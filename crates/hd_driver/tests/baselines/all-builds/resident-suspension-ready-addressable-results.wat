@@ -6309,13 +6309,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 597 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 597 ;; &" "
-            call $rt:release_ref
-          end
           local.get $result.0
           local.get $provider0
           i32.add
@@ -6334,13 +6327,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 597 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 597 ;; &" "
-            call $rt:release_ref
-          end
           local.get $result.0
           local.get $offset'2
           i32.add
@@ -6406,13 +6392,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 597 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 597 ;; &" "
-            call $rt:release_ref
-          end
           local.get $t5
           local.set $text.1
           local.get $result.0
@@ -8669,15 +8648,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1033 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 1033 ;; &" "
-            call $rt:release_ref
-          else
-            call $skipped_test
-          end
           local.get $result.0
           local.get $provider0
           i32.add
@@ -8698,15 +8668,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1033 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 1033 ;; &" "
-            call $rt:release_ref
-          else
-            call $skipped_test
-          end
           local.get $result.0
           local.get $offset'2
           i32.add
@@ -8772,15 +8733,6 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1033 ;; &" "
-          global.get $heap_floor
-          i32.ge_u
-          if
-            i32.const 1033 ;; &" "
-            call $rt:release_ref
-          else
-            call $skipped_test
-          end
           local.get $t5
           local.set $text.1
           local.get $result.0

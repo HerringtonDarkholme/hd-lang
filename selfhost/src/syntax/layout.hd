@@ -41,6 +41,9 @@ pub let TOKEN: u8 = 3
 ## What [`LayoutCursor.peek`] returns past the last token and layout.
 pub let EOF: u8 = 4
 
+## What [`LayoutCursor.peek_kind`] returns where no token stands next.
+pub let NO_KIND: u8 = 255
+
 ## How a suite opened by [`LayoutCursor.open_suite`] continues: a token on
 ## the header's line.
 pub let SAME_LINE: u8 = 0
@@ -117,6 +120,11 @@ pub struct LayoutCursor:
     # For the suite `open_suite` is opening: 1 a closure's, 0 not, 2 none.
     opening: u8
     eof: bool
+    # Whether `next` and `kind` are what `settle` finds in the state now. The
+    # parser asks several times about each token, between two changes.
+    settled: bool = false
+    next: u8 = EOF
+    kind: u8 = NO_KIND
     ## Each error, in the order found.
     pub errors: List[LayoutError] = []
 
@@ -203,10 +211,28 @@ impl LayoutCursor:
     ## What stands next: a layout token ([`NEWLINE`], [`INDENT`],
     ## [`DEDENT`]), [`TOKEN`] for the token at [`pos`], or [`EOF`].
     pub fn peek(&mut self) -> u8:
+        if !self.settled:
+            self.settle()
+        self.next
+
+    ## The kind of the token that stands next, or [`NO_KIND`] at a layout
+    ## token or the end.
+    pub fn peek_kind(&mut self) -> u8:
+        if !self.settled:
+            self.settle()
+        self.kind
+
+    fn settle(&mut self) -> void:
         self.prepare()
+        self.kind = NO_KIND
         if self.has_pending():
-            return self.pending[self.pending_head]
-        if self.pos < self.toks.len(): TOKEN else: EOF
+            self.next = self.pending[self.pending_head]
+        else if self.pos < self.toks.len():
+            self.next = TOKEN
+            self.kind = self.toks.kind[self.pos]
+        else:
+            self.next = EOF
+        self.settled = true
 
     ## The layout token [`peek`] would return, if it is already prepared;
     ## [`TOKEN`] when none is.
@@ -216,7 +242,7 @@ impl LayoutCursor:
     ## Whether exactly one layout token, a [`NEWLINE`], is queued before
     ## the next token.
     pub fn pending_is_one_newline(&mut self) -> bool:
-        self.prepare()
+        _ := self.peek()
         self.pending.len() - self.pending_head == 1 && self.pending[self.pending_head] == NEWLINE
 
     ## Whether the logical line ends after the current token: a line
@@ -247,11 +273,13 @@ impl LayoutCursor:
         self.opening = saved.opening
         self.eof = saved.eof
         self.errors.truncate(saved.errors)
+        self.settled = false
         next != TOKEN
 
     ## Consumes the next layout token, or else the next token.
     pub fn bump(&mut self) -> void:
-        self.prepare()
+        _ := self.peek()
+        self.settled = false
         if self.has_pending():
             self.pending_head += 1
             return
@@ -274,6 +302,7 @@ impl LayoutCursor:
     ## a match arm's `=>`). A token on the same line starts a same-line
     ## suite.
     pub fn open_suite(&mut self, closure: bool) -> u8:
+        self.settled = false
         if self.is_resync(self.pos):
             # The next item ends the brackets holding this header.
             return MISSING
@@ -315,6 +344,7 @@ impl LayoutCursor:
 
     ## The parser finished a same-line suite body.
     pub fn close_inline(&mut self) -> void:
+        self.settled = false
         _ := self.inline.pop()
 
     fn error(&mut self, code: string, at: usize, message: string, fix: string) -> void:

@@ -465,7 +465,8 @@ jobs:
     needs: [build, lint]
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 28 minutes when the site changes too (its Chrome tests take 9 to 12).
+    timeout-minutes: 40
     # The native gates read main's stored count measurements.
     permissions:
       contents: read
@@ -663,15 +664,16 @@ jobs:
       # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
       - name: Self-host package tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 13
+        timeout-minutes: 16
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-          HD_JOBS: 2
+          HD_JOBS: 4
         run: |
           timeout 30 hd fmt --check
-          # One cold release build of the whole port, about 100 s and growing.
-          timeout 280 hd test --release --engine wasmtime
+          # One cold release build of the whole port: 280 to 295 s with two
+          # jobs, so it has the runner's four cores.
+          timeout 420 hd test --release --engine wasmtime
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
           # Their own compiler runs may take 120 s.
           timeout 150 node --test tests/std.test.ts
@@ -1370,6 +1372,9 @@ jobs:
     needs: [dedupe, build, lint]
     env:
       HD_VERIFY: "1"
+      # The limit is for a hung binary. `checked optimized` takes 535 to 546 s
+      # on a usual runner and over 600 s on a slow one (run 51847176743).
+      CI_TEST_LIMIT: "900"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
     if: github.event_name != 'schedule' && needs.dedupe.outputs.conformance != 'false'
     runs-on: ubuntu-latest

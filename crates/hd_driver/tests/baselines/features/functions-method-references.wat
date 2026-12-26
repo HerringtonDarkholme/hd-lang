@@ -99,7 +99,9 @@
         br_if 1
     ;; 34 |         n += g(u)
         local.get $n
+    ;; 33 |     for u in us:
         local.get $us.buffer.ptr
+    ;; 34 |         n += g(u)
         i32.add
         local.set $n
     ;; 33 |     for u in us:

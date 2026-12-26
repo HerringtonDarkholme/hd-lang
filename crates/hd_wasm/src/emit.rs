@@ -28,9 +28,6 @@ mod excl;
 pub(crate) use excl::collect_loans;
 mod indirect;
 pub(crate) use indirect::Params as IndirectParams;
-mod promote;
-pub use promote::{Settled, settled};
-pub(crate) mod susp;
 
 /// Read a fact guaranteed by the named checked/collected producer.
 /// Typed accessors keep the producer proof beside the lookup; sharing this

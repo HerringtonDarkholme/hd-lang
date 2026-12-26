@@ -51,64 +51,64 @@
     end
     local.get $name.1
   )
-  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32) (local $text.0 i32)
+  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 10 |     text := "$left$right"
     local.get $left.1
     local.get $right.1
     i32.add
     local.tee $t0
     i32.const 16
-    local.set $text.0
+    local.set $t1
     if
       local.get $t0
       call $rt:str
-      local.set $text.0
+      local.set $t1
     end
-    local.get $text.0
+    local.get $t1
     local.get $left.0
     local.get $left.1
     call $rt:memory_copy/0/0
-    local.get $text.0
+    local.get $t1
     local.get $left.1
     i32.add
     local.get $right.0
     local.get $right.1
     call $rt:memory_copy/0/0
-    local.get $text.0
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.0
+      local.get $t1
       call $rt:release_known
     end
     local.get $t0
   )
-  (func $fresh (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $text.0 i32) (local $t1 i32) (local $t2 i32)
+  (func $fresh (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     text := "hello " + name
     i32.const 6
     local.get $name.1
     i32.add
     local.tee $t0
     call $rt:str
-    local.tee $text.0
     local.tee $t1
     local.tee $t2
+    local.tee $t3
     i32.const 8303
     i32.store16 $heap offset=4 align=1
-    local.get $t2
+    local.get $t3
     i32.const 1819043176
     i32.store $heap align=1
-    local.get $t1
+    local.get $t2
     i32.const 6
     i32.add
     local.get $name.0
     local.get $name.1
     call $rt:memory_copy/0/0
-    local.get $text.0
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.0
+      local.get $t1
       call $rt:release_known
     end
     local.get $t0

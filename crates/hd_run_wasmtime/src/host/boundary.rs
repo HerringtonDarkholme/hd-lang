@@ -99,6 +99,28 @@ pub(crate) struct Delivery {
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
 
+/// Whether a call may leave its instance waiting inside it
+/// ([`crate::native::Answer::Later`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Parks {
+    Never,
+    /// The instance runs on a stack of its own ([`crate::Resident`]).
+    Resident,
+}
+
+/// Leaves the instance's stack once, and goes on when it is next resumed.
+async fn park() {
+    let mut resumed = false;
+    std::future::poll_fn(|_| {
+        if std::mem::replace(&mut resumed, true) {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+}
+
 /// Defines the import `module` `name` of type `ty` in `linker` as
 /// `dispatch` behind the interception point, numbered by and recorded in
 /// `defined`. `dispatch` writes the scalar results.
@@ -108,6 +130,7 @@ pub(crate) fn define<D>(
     (module, name): (&str, &str),
     ty: FuncType,
     (form, data): (Form, Data),
+    parks: Parks,
     dispatch: D,
 ) -> wasmtime::Result<usize>
 where
@@ -126,9 +149,30 @@ where
         params: ty.params().collect(),
         results: ty.results().collect(),
     };
-    linker.func_new(module, name, ty, move |mut caller, params, out| {
-        site.intercept(&mut caller, params, out, &dispatch)
-    })?;
+    match parks {
+        Parks::Never => {
+            linker.func_new(module, name, ty, move |mut caller, params, out| {
+                site.intercept(&mut caller, params, out, &dispatch)
+            })?;
+        }
+        Parks::Resident => {
+            let import = Arc::new((site, dispatch));
+            linker.func_new_async(module, name, ty, move |mut caller, params, out| {
+                let import = Arc::clone(&import);
+                Box::new(async move {
+                    let (site, dispatch) = &*import;
+                    loop {
+                        site.intercept(&mut caller, params, out, dispatch)?;
+                        if !std::mem::take(&mut caller.data_mut().parked) {
+                            return Ok(());
+                        }
+                        crate::stage::count_fuel(&mut caller);
+                        park().await;
+                    }
+                })
+            })?;
+        }
+    }
     defined.insert((module.to_owned(), name.to_owned()));
     Ok(import)
 }

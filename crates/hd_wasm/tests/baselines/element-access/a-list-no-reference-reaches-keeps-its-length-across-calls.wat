@@ -11,7 +11,7 @@
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -477,7 +477,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
+  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
     ;; 65 |     f := fn() -> i64:
     global.get $stack
     global.get $stack_limit
@@ -662,7 +662,12 @@
     local.get $whole
     if (result i32)
       local.get $b
-      call $"impl[T < Clone] Clone for List[T].clone[i64]"
+      i32.load $heap offset=8
+      local.set $whole
+      local.get $b
+      i32.const 0
+      local.get $whole
+      call $"impl[T < Clone] List[T] #2.cloned[i64]"
       local.set $whole
       local.set $ys.buffer.capacity
     else
@@ -741,7 +746,7 @@
     i32.add
     global.set $stack
   )
-  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 27 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -1187,7 +1192,7 @@
     i32.add
     global.set $stack
   )
-  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit

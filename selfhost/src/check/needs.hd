@@ -77,7 +77,6 @@ use pkg.check.rows.solve.{
     least_rows,
     through,
 }
-use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
@@ -1116,7 +1115,7 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
         let .Some(t) = key_value(l, at) else:
             return NONE
-        if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
+        if rejects_key(l, t, at): NONE else: l.u.full_key(t)
     )?
     if found == NONE:
         return .Err(REPORTED)

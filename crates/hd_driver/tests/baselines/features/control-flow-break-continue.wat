@@ -74,15 +74,17 @@
         local.get $xs.buffer.capacity
         i32.eqz
         br_if 1
-    ;; 10 |         t := x + "!"
         local.get $xs.buffer.ptr
+    ;; 10 |         t := x + "!"
         i32.const 1
         i32.add
         local.tee $xs.len
         call $rt:str
         local.tee $t.0
         local.tee $t1
+    ;; 9 |     for x in xs:
         local.get $xs.buffer.capacity
+    ;; 10 |         t := x + "!"
         local.get $xs.buffer.ptr
         call $rt:memory_copy/0/0
         local.get $t1

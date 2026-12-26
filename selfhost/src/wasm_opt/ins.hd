@@ -67,6 +67,14 @@ fn link_code(i: &Ins) -> u8:
         .CallIndirect(_, _) => CALL_INDIRECT
         .VTable(_) => VTABLE
 
+## [`code`] of a Wasm instruction, [`ABSENT`] of any other: for a walk that
+## asks only for Wasm's own.
+@inline(.Always)
+pub fn op_code(i: &Ins) -> u8:
+    match i:
+        .Op(o) => o.code
+        _ => ABSENT
+
 ## The code of instruction `at` of `b`, [`ABSENT`] past its end.
 @inline(.Always)
 pub fn code_at(b: &List[Ins], at: usize) -> u8:
@@ -187,10 +195,10 @@ pub fn is_void(i: &Ins) -> bool:
     word(i) == BLOCK_EMPTY
 
 pub fn void_block(b: &List[Ins], at: usize) -> bool:
-    code_at(b, at) == op.BLOCK && is_void(&b[at])
+    at < b.len() && op_code(&b[at]) == op.BLOCK && is_void(&b[at])
 
 pub fn void_if(b: &List[Ins], at: usize) -> bool:
-    code_at(b, at) == op.IF && is_void(&b[at])
+    at < b.len() && op_code(&b[at]) == op.IF && is_void(&b[at])
 
 ## How many values block instruction `i` leaves; `.None` of a type index.
 pub fn block_results(i: &Ins) -> usize?:
@@ -378,7 +386,7 @@ pub fn counts(f: &Func) -> Uses:
     let mut reads: List[u32] = List::filled(n, 0)
     let mut writes: List[u32] = List::filled(n, 0)
     for i in &f.body:
-        c := code(i)
+        c := op_code(i)
         if c == op.LOCAL_GET:
             reads[arg(i)] += 1
         else if writes_local(c):

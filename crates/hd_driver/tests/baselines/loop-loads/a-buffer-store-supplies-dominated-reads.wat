@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $smallest (param $xs i32) (param $indices i32) (result i32) (local $result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $value i32)
+  (func $smallest (param $xs i32) (param $indices i32) (result i32) (local $result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $value i32) (local $t4 i32) (local $t5 i32)
     ;; 8 |     for i in 0..indices.len():
     i32.const 0
     local.get $indices
@@ -62,16 +62,18 @@
               i32.mul
               i32.add
               local.tee $value
-              local.get $value
               i32.load $heap
               i32.const 1
               i32.sub
-              local.tee $value
+              local.tee $t4
+              local.set $t5
+              local.get $value
+              local.get $t5
               i32.store $heap
     ;; 11 |         if xs[at] < result:
-              local.get $value
+              local.get $t4
               local.get $result
-              local.get $value
+              local.get $t4
               local.get $result
               i32.lt_s
               select
@@ -135,16 +137,18 @@
               i32.mul
               i32.add
               local.tee $value
-              local.get $value
               i32.load $heap
               i32.const 1
               i32.sub
-              local.tee $value
+              local.tee $t4
+              local.set $t5
+              local.get $value
+              local.get $t5
               i32.store $heap
     ;; 11 |         if xs[at] < result:
-              local.get $value
+              local.get $t4
               local.get $result
-              local.get $value
+              local.get $t4
               local.get $result
               i32.lt_s
               select

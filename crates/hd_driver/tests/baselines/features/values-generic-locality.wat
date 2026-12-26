@@ -72,7 +72,6 @@
     end
     local.tee $u.name.0
     i32.load $heap offset=4
-    local.set $u.name.1
     ;; 33 |     kept := keep(u)
     local.get $u.name.0
     if
@@ -87,7 +86,6 @@
         call $rt:release_known
       end
     end
-    local.get $u.name.1
   )
   (func $"id[&string]" (param $value i32) (result i32)
     ;; 16 |     value

@@ -145,7 +145,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $"impl Shape.radius" (param $self i32) (result i64) (local $r i64)
+  (func $"impl Shape.radius" (param $self i32) (result i64)
     ;; 25 |         match self:
     block
       block
@@ -158,8 +158,6 @@
         br_if 0
         local.get $self
         i64.load $heap offset=8
-        local.set $r
-        local.get $r
     ;; 25 |         match self:
         return
       end

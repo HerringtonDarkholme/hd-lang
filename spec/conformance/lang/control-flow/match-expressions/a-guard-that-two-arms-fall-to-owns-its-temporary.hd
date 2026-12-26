@@ -1,0 +1,17 @@
+# test: a guard that is reached past a failed guard and past another variant drops its temporary once
+# Spec lang/06 Match Guards: flow.match.guard.eval, flow.match.guard.skipped.
+fn found(n: u32) -> List[u32]?:
+    if n % 2 == 0: .Some([n]) else: .None
+
+fn tried(n: u32) -> Result[List[u32], string]:
+    if n == 3: .Err("three") else: .Ok([n])
+
+fn chosen(n: u32) -> u32:
+    match found(n):
+        .Some(items) if items[0] == 2 => 1
+        _ if tried(n).is_ok() => 2
+        _ => 3
+
+tests:
+    it("takes the first arm whose guard holds"):
+        assert_equal([for n in 0..5 => chosen(u32(n))], [2, 2, 1, 3, 2])

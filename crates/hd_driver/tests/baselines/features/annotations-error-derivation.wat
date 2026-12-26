@@ -17,7 +17,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     @error("cannot read $path")
     local.get $self
     i32.load $heap
@@ -50,13 +50,12 @@
       end
       local.get $t1
       local.tee $t2
-      local.tee $t3
       i32.const 543449445
       i32.store $heap offset=8 align=1
-      local.get $t3
+      local.get $t2
       i64.const 8223700941521445219
       i64.store $heap align=1
-      local.get $t2
+      local.get $t1
       i32.const 12
       i32.add
       local.get $text.0
@@ -259,7 +258,9 @@
     ;; 33 |     @error("bad config")
         local.set $t0
       else
+    ;; 40 |         @from
         i32.const 0
+    ;; 33 |     @error("bad config")
       end
     ;; 27 |     @error("cannot read $path")
     end
@@ -308,8 +309,8 @@
     i32.const 0
     i32.const 0
     i64.const 0
-    i32.const 0
     ;; 50 |     value := parse(text)?
+    i32.const 0
     i32.const 0
   )
   (func $"error From 1.0 for LoadError.from" (param $value i64) (result i32 i32 i32 i64 i32 i32)
@@ -329,7 +330,7 @@
     i32.wrap_i64
     i32.const 0
   )
-  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     @error("not found: $path")
     local.get $self
     i32.load $heap
@@ -361,16 +362,15 @@
       end
       local.get $t1
       local.tee $t2
-      local.tee $t3
       i32.const 32
       i32.store8 $heap offset=10
-      local.get $t3
+      local.get $t2
       i32.const 14948
       i32.store16 $heap offset=8 align=1
-      local.get $t3
+      local.get $t2
       i64.const 7959390400869068654
       i64.store $heap align=1
-      local.get $t2
+      local.get $t1
       i32.const 11
       i32.add
       local.get $text.0

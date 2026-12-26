@@ -4,6 +4,7 @@ use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.facts
 use pkg.wasm_opt.ins.{
+    op_code,
     DESCRIPTOR,
     GLOBAL_GET,
     GLOBAL_SET,
@@ -92,7 +93,7 @@ pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
 # a read of its local.
 fn has_pair(b: &List[Ins], reads: &List[u32]) -> bool:
     for k in 0..b.len():
-        c := code(&b[k])
+        c := op_code(&b[k])
         if !writes_local(c):
             continue
         t := arg(&b[k])
@@ -120,7 +121,7 @@ fn copies(c: u8) -> bool:
 # pair that moves is one: only a move brings others together.
 fn has_copy(b: &List[Ins], np: u32, reads: &List[u32], writes: &List[u32]) -> bool:
     for put in 1..b.len():
-        if code(&b[put]) != op.LOCAL_SET || !copies(code(&b[put - 1])):
+        if op_code(&b[put]) != op.LOCAL_SET || !copies(code(&b[put - 1])):
             continue
         t := arg(&b[put])
         if t >= np && reads[t] == 1 && writes[t] == 1:
@@ -141,7 +142,7 @@ pub fn forward(f: &mut Func, uses: &Uses) -> bool:
         return false
     let mut read_at: List[usize] = List::filled(reads.len(), end)
     for i in 0..end:
-        if code(&f.body[i]) == op.LOCAL_GET:
+        if op_code(&f.body[i]) == op.LOCAL_GET:
             read_at[arg(&f.body[i])] = i
     # The prefix is still intact at each reverse step. Removing its last
     # push/set pair links the preceding position directly to the suffix, so
@@ -228,7 +229,7 @@ fn empty_if(b: &List[Ins], at: usize) -> bool:
 
 fn has_drop(b: &List[Ins]) -> bool:
     for at in 0..b.len():
-        if code(&b[at]) == op.DROP || empty_if(b, at):
+        if op_code(&b[at]) == op.DROP || empty_if(b, at):
             return true
     false
 

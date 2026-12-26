@@ -130,7 +130,7 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
     # around the test. The setup before it takes part in the census of writes.
     let branch = at + 1
     while true:
-        if branch >= s.end[at]:
+        if branch >= s.end(at):
             return .None
         c := code(&b[branch])
         if c == op.BR_IF:
@@ -159,7 +159,7 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
                     unrolled: .Some(u32(width)),
                     wide: long,
                     first: branch + 1,
-                    until: s.end[at],
+                    until: s.end(at),
                 },
             )
     let test = branch - 1
@@ -179,12 +179,12 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
     if bound != op.LOCAL_GET && n >= ROOM / u64(COEFFICIENT):
         return .None
     # A backedge or an exit guards the whole rest of the body.
-    target := s.of[branch]
-    let until = s.end[at]
+    target := s.of(branch)
+    let until = s.end(at)
     if target != FUNC && usize(target) > at:
         if !void_block(b, usize(target)):
             return .None
-        until = s.end[target]
+        until = s.end(usize(target))
     .Some(
         Header {
             current: arg(&b[test - 2]),
@@ -308,7 +308,7 @@ struct Census:
 fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32, wide: bool) -> bool:
     if code(&b[at]) == op.LOCAL_TEE || code(&b[at + 1]) != op.BR:
         return false
-    to_loop := s.depth[at + 1] - s.depth[head] - 1
+    to_loop := s.depth(at + 1) - s.depth(head) - 1
     target := arg(&b[at + 1])
     if target < to_loop:
         return false
@@ -401,11 +401,11 @@ fn check_at(
 
 fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
     b := &f.body
-    if head == 0 || !void_block(b, head - 1) || !is_void(&b[head]) || s.nested[head]:
+    if head == 0 || !void_block(b, head - 1) || !is_void(&b[head]) || s.nested(head):
         return .None
     start := head - 1
-    end := s.end[head]
-    if s.end[start] != end + 1:
+    end := s.end(head)
+    if s.end(start) != end + 1:
         return .None
     h := header(b, s, head)?
     gap := h.unrolled.unwrap_or(1)
@@ -510,7 +510,7 @@ fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
                     .Tee
                 else:
                     .Other
-                stop := s.end[test] + 1
+                stop := s.end(test) + 1
                 checks.push(
                     Check {
                         index: kind,
@@ -527,7 +527,7 @@ fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
         next := code_at(b, at + 1)
         leaves := (
             next == op.RETURN
-            || (next == op.BR && arg(&b[at + 1]) >= s.depth[at + 1] - s.depth[head] - 1)
+            || (next == op.BR && arg(&b[at + 1]) >= s.depth(at + 1) - s.depth(head) - 1)
         )
         walk.step(&b[at], leaves)
         at += 1
@@ -695,7 +695,7 @@ fn copy(e: &mut Edit, f: &mut Func, s: &Structure, p: &Plan, fast: bool, shift: 
             at = c.end
             next += 1
             continue
-        inner := s.depth[at] - s.depth[p.start]
+        inner := s.depth(at) - s.depth(p.start)
         i := e.body[at]
         e.one(if shift == 0: i else: relabel(f, i, fn(d): moved(d, inner, shift)), at)
         at += 1

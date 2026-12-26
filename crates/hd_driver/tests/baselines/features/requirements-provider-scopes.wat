@@ -37,6 +37,7 @@
       local.get $t0
       call $rt:release_ref
     end
+    ;; 40 |         apply(fn() -> usize: tag.name().len())
     local.get $s.0
   )
   (func $read_tag (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -86,6 +87,7 @@
       local.get $t0
       call $rt:release_ref
     end
+    ;; 26 |         read_tag()
     local.get $s.0
   )
   (func $"impl Tag for Named.name" (param $self i32) (result i32 i32) (local $t0 i32)
@@ -139,16 +141,14 @@
     local.get $s.1
     ;; 45 |     $.with(Tag=Named { label: s }):
     i32.add
-    ;; (no span)
-    local.set $s.0
     local.get $t0
+    ;; (no span)
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
     end
-    local.get $s.0
   )
   (func $nested (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 29 |     $.with(Tag=Named { label: a }):
@@ -195,13 +195,14 @@
       local.get $b.1
       call $rt:release_ref
     end
+    ;; 30 |         outer := read_tag()
     local.get $a.0
+    ;; 32 |             outer + read_tag()
     local.get $b.0
     i32.add
     ;; 31 |         $.with(Tag=Named { label: b }):
-    local.set $a.0
-    ;; 29 |     $.with(Tag=Named { label: a }):
     local.get $a.1
+    ;; 29 |     $.with(Tag=Named { label: a }):
     global.get $heap_floor
     i32.ge_u
     if
@@ -215,6 +216,5 @@
       local.get $t0
       call $rt:release_ref
     end
-    local.get $a.0
   )
 )

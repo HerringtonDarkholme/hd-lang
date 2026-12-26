@@ -246,8 +246,8 @@
     i32.add
     i32.const 0
     call $"impl[T < Clone] List[T] #2.fill[u8]"
-    ;; 16 |     for x in 0..n:
     i32.const 0
+    ;; 16 |     for x in 0..n:
     local.set $capacity'1
     block
       local.get $t0

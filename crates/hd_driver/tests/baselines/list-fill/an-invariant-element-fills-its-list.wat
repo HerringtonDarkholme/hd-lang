@@ -7,7 +7,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
@@ -578,7 +578,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=40
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     call $ones
     local.tee $block
     call $rt:release_spilled'2
@@ -661,19 +664,18 @@
     i32.add
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
     i32.add
-    local.set $block
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
-    local.tee $t1
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $t1
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     ;; 51 |     s := "hd" + "!"
     local.get $t0
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
-    local.get $t1
+    local.get $block
     i32.const 8
     i32.add
     ;; 51 |     s := "hd" + "!"
@@ -710,12 +712,10 @@
     local.get $s.0
     i32.const 3
     call $points
-    local.tee $t1
+    local.tee $block
     call $rt:release_spilled'5
     local.get $block
-    local.get $t1
     i32.add
-    local.set $block
     i32.const 2
     local.get $s.0
     i32.const 3
@@ -729,7 +729,6 @@
     end
     local.tee $s.0
     call $rt:release_spilled'4
-    local.get $block
     local.get $s.0
     i32.add
     i32.const 2
@@ -1209,7 +1208,7 @@
         i32.const 8
         i32.mul
         i32.add
-        local.set $capacity'2
+        local.tee $capacity'2
         local.get $s.0
         global.get $heap_floor
         i32.ge_u
@@ -1217,7 +1216,6 @@
           local.get $s.0
           call $retain
         end
-        local.get $capacity'2
         local.get $s.0
         i32.store $heap
         local.get $capacity'2

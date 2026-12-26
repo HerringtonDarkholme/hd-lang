@@ -134,7 +134,7 @@
     local.get $n
     i32.div_u
   )
-  (func $calls (param $s.0'1 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t0 i32) (local $s.0'2 i32)
+  (func $calls (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 22 |     let mut t = s
     global.get $stack
     global.get $stack_limit
@@ -153,15 +153,15 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $s.0'1
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.0'1
+      local.get $s.0
       call $retain
     end
     local.get $t0
-    local.get $s.0'1
+    local.get $s.0
     i32.store $heap offset=8
     local.get $t0
     local.get $s.1
@@ -190,15 +190,14 @@
     local.get $s.1
     i32.const 5
     i32.add
-    local.tee $s.0'2
+    local.tee $t1
     i32.eqz
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $s.0'2
+    local.get $t1
     i32.div_u
-    local.set $s.0'2
     local.get $s.1
     i32.const 1
     i32.add
@@ -225,59 +224,53 @@
     end
     local.get $s.1
     i32.div_u
-    local.set $s.1
-    local.get $s.0'1
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.0'1
+      local.get $s.0
       call $rt:release_ref
     end
-    local.get $s.0'2
-    local.get $s.1
     i32.add
-    local.set $s.0'1
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.set $s.1
-    local.tee $s.0'2
-    local.get $s.1
+    local.tee $s.0
     i32.const 1
     i32.add
-    local.get $s.1
+    local.get $s.0
     i32.const 2
     i32.add
     i32.mul
-    local.get $s.1
+    local.get $s.0
     i32.const 3
     i32.add
     i32.mul
-    local.get $s.1
+    local.get $s.0
     i32.const 4
     i32.add
     i32.mul
-    local.get $s.1
+    local.get $s.0
     i32.const 5
     i32.add
-    local.tee $s.1
+    local.tee $s.0
     i32.eqz
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $s.1
+    local.get $s.0
     i32.div_u
-    local.set $s.1
+    local.set $s.0
+    local.tee $s.1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.0'2
+      local.get $s.1
       call $rt:release_ref
     end
-    local.get $s.0'1
-    local.get $s.1
+    local.get $s.0
     i32.add
     local.get $n
     i32.load $heap offset=4
@@ -297,13 +290,13 @@
     i32.load $heap offset=4
     i32.const 5
     i32.add
-    local.tee $s.0'1
+    local.tee $s.0
     i32.eqz
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $s.0'1
+    local.get $s.0
     i32.div_u
     i32.add
     ;; 22 |     let mut t = s

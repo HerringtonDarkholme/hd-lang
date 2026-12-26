@@ -1471,11 +1471,24 @@ impl[T < Clone] List[T]:
     pub fn slice(&self, start: usize, end: usize) -> List[T]:
         if start > end || end > self.len:
             panic_with("index-out-of-bounds", "list slice out of bounds")
-        let mut out = List::[T].with_capacity(end - start)
-        let index = start
-        while index < end:
-            out.push(self[index].clone())
-            index += 1
+        self.cloned(start, end - start)
+
+    # A list of the `count` elements from `start`, each cloned; the caller
+    # checked the range. Plain elements are one block copy, as `to_vec` of a
+    # `Copy` slice is in Rust: a copy is a whole duplicate
+    # (ref.clone.copy.std).
+    fn cloned(&self, start: usize, count: usize) -> List[T]:
+        let mut out = List::[T].with_capacity(count)
+        if count == 0:
+            return out
+        if !needs_drop::[T]() && is_copy::[T]():
+            size := count * size_of::[T]()
+            copy_bytes(out.buffer.at(0).address, self.buffer.at(start).address, size)
+            out.len = count
+            return out
+        while out.len < count:
+            out.buffer.at(out.len).write(self.buffer.at(start + out.len).as_ref().clone())
+            out.len += 1
         out
 
     ## Returns a new list of the elements for which `keep` is true, in order.
@@ -2166,13 +2179,7 @@ impl[T] AsSpan[T] for List[T]:
 impl[T < Clone] Clone for List[T]:
     ## Returns a list of the same length with each element cloned, in order.
     fn clone(&self) -> List[T]:
-        let mut out = List::[T].with_capacity(self.len)
-        let index: usize = 0
-        while index < self.len:
-            out.buffer.at(index).write(self.buffer.at(index).as_ref().clone())
-            index += 1
-            out.len = index
-        out
+        self.cloned(0, self.len)
 
 impl[T < Eq] Eq for List[T]:
     fn eq(&self, other: &List[T]) -> bool:

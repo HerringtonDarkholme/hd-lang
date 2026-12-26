@@ -131,7 +131,18 @@ impl Words<'_, '_> {
         })
     }
 
-    /// `N` targets.
+    /// Reads into `to` what `read` does, when the words say it is there.
+    fn maybe<T>(
+        &mut self,
+        to: &mut Option<T>,
+        read: impl FnOnce(&mut Self) -> Option<T>,
+    ) -> Option<()> {
+        if self.flag() {
+            *to = Some(read(self)?);
+        }
+        Some(())
+    }
+
     fn group<const N: usize>(&mut self) -> Option<[CallTarget; N]> {
         let all: Vec<_> = (0..N).map(|_| self.call()).collect::<Option<_>>()?;
         all.try_into().ok()
@@ -146,38 +157,30 @@ impl Words<'_, '_> {
             handle_ref: self.key(),
             ..BoundaryCodecs::default()
         };
-        if self.flag() {
-            let elem = self.ty()?;
+        self.maybe(&mut out.seq, |w| {
             let mut codec = SeqCodec {
-                elem,
+                elem: w.ty()?,
                 span: None,
                 build: None,
             };
-            if self.flag() {
-                codec.span = Some(self.group()?);
-            }
-            if self.flag() {
-                codec.build = Some(self.group()?);
-            }
-            out.seq = Some(codec);
-        }
-        if self.flag() {
-            let (key, value) = (self.ty()?, self.ty()?);
+            w.maybe(&mut codec.span, Self::group)?;
+            w.maybe(&mut codec.build, Self::group)?;
+            Some(codec)
+        })?;
+        self.maybe(&mut out.table, |w| {
             let mut codec = TableCodec {
-                key,
-                value,
+                key: w.ty()?,
+                value: w.ty()?,
                 walk: None,
                 build: None,
             };
-            if self.flag() {
-                let calls = self.group()?;
-                codec.walk = Some((self.ty()?, self.ty()?, calls));
-            }
-            if self.flag() {
-                codec.build = Some(self.group()?);
-            }
-            out.table = Some(codec);
-        }
+            w.maybe(&mut codec.walk, |w| {
+                let calls = w.group()?;
+                Some((w.ty()?, w.ty()?, calls))
+            })?;
+            w.maybe(&mut codec.build, Self::group)?;
+            Some(codec)
+        })?;
         Some(out)
     }
 
@@ -306,12 +309,8 @@ pub fn read_collected(
     let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
     out.boundary = (w.all(|w| Some((w.ty()?, w.codecs()?)))?.into_iter()).collect();
     out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
-    if w.flag() {
-        out.worker = Some(w.root()?);
-    }
-    if w.flag() {
-        out.step = Some(w.root()?);
-    }
+    w.maybe(&mut out.worker, Words::root)?;
+    w.maybe(&mut out.step, Words::root)?;
     out.threads = w.flag();
     let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))

@@ -386,45 +386,39 @@
       call $rt:release_known
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 605 ;; &"a"
-    local.set $at'1
-    i32.const 606 ;; &"b"
-    local.set $at'2
     i32.const 3
     i32.const 16
-    local.set $width
+    local.set $at'1
     if
       i32.const 3
       call $rt:str
-      local.set $width
+      local.set $at'1
     end
-    local.get $width
-    local.tee $t0
     local.get $at'1
-    i32.load8_u $heap
+    local.tee $at'2
+    i32.const 97
     i32.store8 $heap
-    local.get $t0
+    local.get $at'2
     i32.const 1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t0
+    local.get $at'2
     i32.const 2
     i32.add
-    local.get $at'2
-    i32.load8_u $heap
+    i32.const 98
     i32.store8 $heap
-    local.get $width
+    local.get $at'1
     i32.const 3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
-    local.get $width
+    local.get $at'1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $width
+      local.get $at'1
       call $rt:release_known
     end
   )

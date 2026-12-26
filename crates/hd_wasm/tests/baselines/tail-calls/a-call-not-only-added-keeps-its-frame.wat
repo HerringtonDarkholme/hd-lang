@@ -206,7 +206,7 @@
       i64.mul
     end
   )
-  (func $total (param $cell i32) (result i64) (local $next i32) (local $t0 i64)
+  (func $total (param $cell i32) (result i64) (local $next i32)
     ;; 31 |     match cell.next:
     local.get $cell
     i32.load $heap offset=8
@@ -232,8 +232,5 @@
     local.get $cell
     i64.load $heap
     i64.add
-    ;; 31 |     match cell.next:
-    local.set $t0
-    local.get $t0
   )
 )

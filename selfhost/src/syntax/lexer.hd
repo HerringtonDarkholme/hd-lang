@@ -14,6 +14,7 @@
 ## their interpolations nest without recursion: the lexer keeps a stack
 ## of open strings and interpolations ([`Frame`]), so no input drives the
 ## native stack. The stack is bounded by the limit of 64 open strings.
+use std.simd.Simd
 use pkg.syntax.token.{
     AMP,
     AMP_EQ,
@@ -306,36 +307,57 @@ fn valid_utf8(bytes: &List[u8]) -> bool:
     string::from_utf8(bytes.clone()).is_ok()
 
 # The line table, as `build_lines` makes it: a line ends at `\n`, `\r\n`
-# or a bare `\r`.
+# or a bare `\r`. Most bytes are of no line's ending or flags, and a vector
+# passes them.
 fn build_lines(source: &List[u8], tokens: &mut TokenBuf) -> void:
     size := source.len()
-    let start: usize = 0
-    while true:
-        let end = start
-        let indent: usize = 0
-        let flags: u8 = 0
-        let leading = true
-        while end < size && source[end] != 0x0A && source[end] != 0x0D:
-            byte := source[end]
-            if leading && byte == 0x20:
-                indent += 1
-            else:
-                leading = false
-            if byte >= 0x80:
-                flags = flags | NON_ASCII
-            else if byte == 0x09:
-                flags = flags | HAS_TAB
-            end += 1
-        tokens.line_start.push(u32(start))
+    let mut line = LineScan {}
+    let at: usize = 0
+    while at + 16 <= size:
+        # Signed, the bytes from 0x80 up are below 0.
+        signed := Simd::[u8, 16].load(source, at).bitcast::[i8, 16]()
+        let marks = signed.simd_lt(Simd::splat(0x0E)).to_bitmask()
+        while marks != 0:
+            line.mark(source, at + usize(marks.trailing_zeros()), tokens)
+            marks &= marks - 1
+        at += 16
+    while at < size:
+        line.mark(source, at, tokens)
+        at += 1
+    line.end(source, size, tokens)
+
+# The line that `build_lines` is in.
+struct LineScan:
+    start: usize = 0
+    flags: u8 = 0
+
+impl LineScan:
+    # Reads the byte at `at`: a line's end, a flag of its line, or neither.
+    fn mark(&mut self, source: &List[u8], at: usize, tokens: &mut TokenBuf) -> void:
+        byte := source[at]
+        if byte == 0x0A || byte == 0x0D:
+            # The `\n` of a `\r\n` that ended the line.
+            if at < self.start:
+                return
+            self.end(source, at, tokens)
+            crlf := byte == 0x0D && at + 1 < source.len() && source[at + 1] == 0x0A
+            self.start = at + (if crlf: 2 else: 1)
+            self.flags = 0
+        else if byte >= 0x80:
+            self.flags = self.flags | NON_ASCII
+        else if byte == 0x09:
+            self.flags = self.flags | HAS_TAB
+
+    # Writes the line, which ends at `end`.
+    fn end(&self, source: &List[u8], end: usize, tokens: &mut TokenBuf) -> void:
+        let text = self.start
+        while text < end && source[text] == 0x20:
+            text += 1
+        indent := text - self.start
+        tokens.line_start.push(u32(self.start))
         tokens.line_tok.push(NONE)
         tokens.line_indent.push(if indent > 65535: 65535 else: u16(indent))
-        tokens.line_flags.push(flags)
-        if end == size:
-            break
-        crlf := source[end] == 0x0D && end + 1 < size && source[end + 1] == 0x0A
-        start = end + (if crlf: 2 else: 1)
-        if start > size:
-            break
+        tokens.line_flags.push(self.flags)
 
 fn is_ascii_alpha(byte: u8) -> bool:
     (byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x7A
@@ -481,12 +503,7 @@ impl Lexer:
             0x0A =>
                 self.pos += 1
                 self.new_line()
-            0x0D =>
-                if self.peek(1) == 0x0A:
-                    self.pos += 2
-                    self.new_line()
-                else:
-                    self.bare_return()
+            0x0D => self.carriage_return()
             0x23 => self.comment()
             0x60 => self.raw_identifier()
             0x22 => self.open_string(self.pos, false)
@@ -498,16 +515,20 @@ impl Lexer:
                 else:
                     self.punctuation_or_error()
 
-    # Reports the bare carriage return at the cursor (`lex.line.bare-cr`) and
-    # crosses it as a line ending.
-    fn bare_return(&mut self) -> void:
-        self.error(
-            "invalid-token",
-            self.pos,
-            self.pos + 1,
-            "a bare carriage return is not a line ending",
-        )
-        self.pos += 1
+    # The carriage return at the cursor, in code or in a multiline literal:
+    # with a line feed one line ending, alone an error (`lex.line.bare-cr`).
+    # The line table ends a line there in both cases.
+    fn carriage_return(&mut self) -> void:
+        if self.peek(1) == 0x0A:
+            self.pos += 2
+        else:
+            self.error(
+                "invalid-token",
+                self.pos,
+                self.pos + 1,
+                "a bare carriage return is not a line ending",
+            )
+            self.pos += 1
         self.new_line()
 
     # Crosses a line ending; inside a string frame the new line continues it.
@@ -865,14 +886,8 @@ impl Lexer:
                 self.new_line()
                 f.escaped = false
                 continue
-            if byte == 0x0D && self.peek(1) == 0x0A:
-                self.pos += 2
-                self.new_line()
-                f.escaped = false
-                continue
             if byte == 0x0D:
-                # The line table ends a line here, and so does the cursor.
-                self.bare_return()
+                self.carriage_return()
                 f.escaped = false
                 continue
             if !f.prefixed && byte == 0x5C && !f.escaped:
@@ -1341,6 +1356,22 @@ tests:
         assert_equal(at_limit.diagnostics.len(), 0)
         over := lex(List::filled(FILE_SIZE + 1, 0x20))
         assert_equal(over.diagnostics[0].code, "file-too-large")
+
+    it("refuses a bare carriage return in a multiline literal, and counts its line"):
+        # `x := """a`, the ending, `b"""`, a line feed, `y`.
+        around := fn(ending: List[u8]) -> List[u8]:
+            let mut source = [0x78, 0x20, 0x3A, 0x3D, 0x20, 0x22, 0x22, 0x22, 0x61]
+            source.extend(ending)
+            source.extend([0x62, 0x22, 0x22, 0x22, 0x0A, 0x79])
+            source
+        for ending in [[0x0A], [0x0D, 0x0A]]:
+            assert_equal(lex(around(ending)).diagnostics.len(), 0)
+        bare := lex(around([0x0D]))
+        assert_equal(bare.diagnostics.len(), 1)
+        assert_equal(bare.diagnostics[0].code, "invalid-token")
+        assert_equal(bare.diagnostics[0].lo, 9)
+        # `y` begins the third line, after `x`, `:=` and the literal.
+        assert_equal(bare.tokens.line_tok[2], 3)
 
     it("answers a line of tabs in one scan"):
         # Without the remembered answer, each tab would rescan the tabs

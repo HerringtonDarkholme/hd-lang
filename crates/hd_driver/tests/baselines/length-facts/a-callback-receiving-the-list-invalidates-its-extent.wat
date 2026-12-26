@@ -503,7 +503,6 @@
   (func $probe_changed (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
     ;; ...
     ;; 15 |     for i in 0..n:
-    i32.const 0
     local.set $capacity
     block
       local.get $t0

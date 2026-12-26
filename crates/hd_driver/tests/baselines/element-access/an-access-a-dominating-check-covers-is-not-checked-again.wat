@@ -4,7 +4,7 @@
   (import "fixture" "copy_clone[i64]" (func $"copy_clone[i64]" (param i32) (result i64)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $compound (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64)
+  (func $compound (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i64)
     ;; 24 |     ys[j] += 1
     local.get $j
     local.get $xs.len
@@ -24,10 +24,12 @@
     i32.mul
     i32.add
     local.tee $j
-    local.get $j
     i64.load $heap
     i64.const 1
     i64.add
+    local.set $t0
+    local.get $j
+    local.get $t0
     i64.store $heap
     ;; 25 |     ys[0]
     i32.const 0
@@ -100,7 +102,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $get_index (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $value i64)
+  (func $get_index (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i64)
     ;; 45 |     v := ys.get(j).unwrap_or(0)
     block
       block
@@ -114,7 +116,7 @@
         i32.mul
         i32.add
         call $"copy_clone[i64]"
-        local.set $value
+        local.set $t0
         br 1
       end
     end
@@ -137,7 +139,7 @@
     i32.mul
     i32.add
     ;; 45 |     v := ys.get(j).unwrap_or(0)
-    local.get $value
+    local.get $t0
     ;; 46 |     ys[j] = v
     i64.store $heap
     ;; 47 |     ys[0]

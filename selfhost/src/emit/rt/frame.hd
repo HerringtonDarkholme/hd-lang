@@ -405,7 +405,13 @@ pub fn cancel_child(p: &Program) -> Unit:
 pub fn child_drop(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let mut f = p.func("rt:drop_child", [ptr], [])
+    child := f.local(ptr)
     f.get(0)
     f.load_word(F_CHILD)
+    f.tee(child)
+    f.addr_nonzero()
+    f.then()
+    f.get(child)
     f.run(.ReleaseRef)
+    f.end()
     f.finish()

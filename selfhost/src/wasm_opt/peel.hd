@@ -48,9 +48,9 @@ struct Scan:
 
 impl Scan:
     # Fills `to` with where control goes after instruction `at`.
-    fn edges(&mut self, b: &List[Ins], at: usize) -> void:
+    fn edges(&mut self, at: usize) -> void:
         self.to.clear()
-        targets(b, &self.s, at, &mut self.to)
+        targets(&self.s, at, &mut self.to)
 
     fn trap(&self, at: usize) -> bool:
         at < self.traps.len() && self.traps[at]
@@ -77,7 +77,7 @@ fn scan_of(f: &Func) -> Scan:
         else if c == op.IF || c == op.BR_IF || c == op.BR_TABLE || c == op.RETURN:
             false
         else:
-            w.edges(b, at)
+            w.edges(at)
             w.to[0usize] > at && w.trap(w.to[0usize])
     w
 
@@ -122,19 +122,19 @@ fn loaded(i: &Ins) -> u8?:
 
 fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
     b := &f.body
-    end := w.s.end[start]
-    if end <= start + 1 || w.s.nested[start] || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
+    end := w.s.end(start)
+    if end <= start + 1 || w.s.nested(start) || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
         return .None
-    depth := w.s.depth[start] + 1
+    depth := w.s.depth(start) + 1
     let normal: usize? = .None
     for k in start + 1..end - 1:
         c := code(&b[k])
         # A return is an ordinary exit.
         let exits = c == op.RETURN
         if c == op.BR || c == op.BR_IF:
-            if arg(&b[k]) == w.s.depth[k] - depth:
+            if arg(&b[k]) == w.s.depth(k) - depth:
                 return .None
-            w.edges(b, k)
+            w.edges(k)
             for to in &w.to:
                 exits = exits || ((*to <= start || *to >= end) && !w.trap(*to))
         if exits:
@@ -161,7 +161,7 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
     let k = end - 1
     while k > start + 1:
         k -= 1
-        w.edges(b, k)
+        w.edges(k)
         let live = false
         for to in &w.to:
             live = live || (*to > k && *to < end && reaches[*to - start])
@@ -184,7 +184,7 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
         if !reaches[i - start]:
             continue
         skipped := i < bypass
-        w.edges(b, i)
+        w.edges(i)
         for to in &w.to:
             if *to > i && *to < end && reaches[*to - start] && *to > bypass:
                 bypass = *to

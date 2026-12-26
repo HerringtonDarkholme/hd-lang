@@ -27,7 +27,8 @@
 
 use hd_host_abi::c::{Num, Param};
 use hd_host_abi::schema::{Contract, Interface, Value};
-use hd_run_wasmtime::native::{Bindings, Dispatch};
+use hd_run_wasmtime::SendBindings;
+use hd_run_wasmtime::native::Dispatch;
 
 /// What one of the stage trait's methods does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,8 +63,8 @@ impl Op {
 /// methods does, by method index. Made once per stage, when it loads;
 /// cost: O(the contract).
 pub(crate) struct Ops {
-    /// The contract, identity and import module a call's [`Bindings`]
-    /// name, each kept for the process, as the loaded stage is: one
+    /// The contract, identity and import module an instance's
+    /// registration names, each kept for the process, as the loaded stage is: one
     /// allocation each per stage.
     contract: &'static [u8],
     identity: &'static str,
@@ -123,12 +124,15 @@ impl Ops {
         self.methods.get(method).copied()
     }
 
-    /// One call's registrations: `provider` serves the stage's trait
+    /// An instance's registration: `provider` serves the stage's trait
     /// through `dispatch`.
-    fn bindings(&self, provider: Box<dyn std::any::Any>, dispatch: Dispatch) -> Bindings {
-        let mut bindings = Bindings::new(self.contract);
-        bindings.register_dispatch(self.identity, self.module, provider, dispatch);
-        bindings
+    fn bindings<P: Send + 'static>(&self, provider: P, dispatch: Dispatch) -> SendBindings {
+        SendBindings::new(
+            self.contract,
+            (self.identity, self.module),
+            provider,
+            dispatch,
+        )
     }
 }
 

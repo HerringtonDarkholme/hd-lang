@@ -624,16 +624,17 @@ pub(crate) enum Wanted {
 pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     let mut answer = Vec::with_capacity(text.len() + 1);
-    answer.push(u8::from(wanted == Wanted::Yes));
     answer.extend_from_slice(text.as_bytes());
+    answer.push(u8::from(wanted == Wanted::Yes));
     answer
 }
 
 /// The answer to `source` that holds a parse another instance made, which
 /// `write` adds (`hd_syntax::columns::write_file`).
 pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-    let mut answer = vec![2];
+    let mut answer = Vec::new();
     write(&mut answer);
+    answer.push(2);
     answer
 }
 

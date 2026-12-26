@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -148,9 +148,6 @@
     local.get $items.buffer.ptr
     i32.le_u
     if
-      local.get $t0
-      i32.const 8
-      i32.add
       i32.const 1
       i32.const -1
       local.get $items.buffer.ptr
@@ -165,6 +162,9 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $t0
+      i32.const 8
+      i32.add
       local.get $items.buffer.ptr
       i32.const 1
       i32.add
@@ -189,17 +189,24 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[i32]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[i32]"
     local.set $items.buffer.ptr
     local.set $items.buffer.capacity
     ;; 16 |     let mut kept = items
     i32.store $heap offset=48
     ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $t0
+    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.capacity
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=52
     local.get $t0
+    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.ptr
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=56
     local.get $t0
     i32.const 48
@@ -212,19 +219,19 @@
     local.get $t0
     i32.load $heap offset=56
     local.tee $items.buffer.ptr
-    local.set $items.buffer.capacity
     ;; 20 |     n + kept.len()
-    local.get $items.buffer.ptr
     call $rt:release_spilled
     local.get $t0
     i32.load $heap offset=16
-    local.set $items.buffer.ptr
+    local.set $items.buffer.capacity
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $items.buffer.capacity
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $items.buffer.ptr
+    ;; 20 |     n + kept.len()
+    local.get $items.buffer.capacity
     i32.add
     ;; 16 |     let mut kept = items
     local.get $t0

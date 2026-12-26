@@ -1,0 +1,39 @@
+# @dump: stdout
+# `mixed` and `replaced` read `ck.names` twice. One read for both would be a
+# borrow of the field that lives across `&mut *more` or `&mut ck.names`
+# (invariant 23), though nothing writes in between. `apart` keeps the one
+# read: `more` is a reference parameter, apart from `ck`
+# (`ref.excl.params.disjoint`).
+
+struct Names:
+    list: List[u32]
+
+struct Ck:
+    names: *mut Names
+
+fn mixed(ck: &mut Ck, more: *mut List[u32]) -> void:
+    a := ck.names.list[1]
+    let mut r = &mut *more
+    b := ck.names.list[0]
+    r.push(a + b)
+
+fn apart(ck: &mut Ck, more: &mut List[u32]) -> void:
+    a := ck.names.list[1]
+    let mut r = &mut *more
+    b := ck.names.list[0]
+    r.push(a + b)
+
+fn replaced(ck: &mut Ck) -> u32:
+    a := ck.names.list[1]
+    let mut r = &mut ck.names
+    b := r.list[0]
+    r.list.push(a + b)
+    ck.names.list[2]
+
+pub fn main() -> void $ Console:
+    let mut ck = Ck { names: box(Names { list: [1, 2] }) }
+    more := box(List::[u32].new())
+    let mut own: List[u32] = []
+    mixed(&mut ck, more)
+    apart(&mut ck, &mut own)
+    println("${more[0]} ${own[0]} ${replaced(&mut ck)}")

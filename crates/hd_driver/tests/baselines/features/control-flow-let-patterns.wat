@@ -32,11 +32,15 @@
       local.get $u.name.0
       call $rt:release_ref
     end
+    ;; 12 |     let User { name, tags } = u
     local.get $u.tags.buffer.ptr
     local.get $u.tags.buffer.capacity
+    ;; 13 |     name.len() + tags.len()
     local.get $u.tags.len
     call $rt:release_spilled'1
+    ;; 12 |     let User { name, tags } = u
     local.get $u.name.1
+    ;; 13 |     name.len() + tags.len()
     local.get $u.tags.len
     i32.add
   )
@@ -64,7 +68,6 @@
     local.get $u.tags.buffer.capacity
     local.get $u.tags.len
     call $rt:release_spilled'2
-    ;; 17 |     name
     local.get $u.name.0
     local.get $u.name.1
   )
