@@ -1,43 +1,11 @@
-//! What the generated parts of remote traits read of the program
-//! (`pkg.mono.remote`, `module.remote.*`): the build ID, and whether std's
-//! `Stub` answers a trait.
+//! What the generated parts of remote traits read of the program and the
+//! stage does not have (`pkg.mono.remote`, `module.remote.*`): the build ID.
 
-use hd_base::{DefId, HashSet, SliceSort as _};
-use hd_types::{Ty, TyData};
+use hd_base::SliceSort as _;
 
 use super::Env;
 
 impl Env<'_> {
-    /// Whether `trait_` extends `Remote`, directly or through another
-    /// trait (`module.remote.trait`). Cost: its supertraits once.
-    pub(super) fn is_remote_trait(&self, trait_: DefId) -> bool {
-        let remote = self.run.known.remote;
-        let mut seen = HashSet::default();
-        let mut stack = vec![trait_];
-        while let Some(t) = stack.pop() {
-            if t == remote || !seen.insert(t) {
-                continue;
-            }
-            for &s in self.supertraits(t) {
-                if let TyData::TraitValue { def, .. } = self.run.pool.get(s) {
-                    if def == remote {
-                        return true;
-                    }
-                    stack.push(def);
-                }
-            }
-        }
-        false
-    }
-
-    /// Whether `self_ty` is std's `Stub` and `trait_` a remote trait: the
-    /// stub answers every remote trait, each method generated
-    /// (`module.remote.stub`).
-    pub(super) fn stub_answers(&self, trait_: DefId, self_ty: Ty) -> bool {
-        matches!(self.run.pool.get(self_ty), TyData::Adt(hd_types::AdtId::Declared(def), _) if def == self.run.known.stub)
-            && self.is_remote_trait(trait_)
-    }
-
     /// The build ID every frame carries (`module.remote.handle-call.build`):
     /// the toolchain key and the path and source hash of each library and
     /// executable module, which every executable of a build holds alike.

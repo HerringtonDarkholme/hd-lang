@@ -2594,3 +2594,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | cache collection (#3384) | name | A helper named `dbg`. | `prelude-name-shadow` | Yes | Another name. | Opus 5.6 |
 | 2026-12-26 | cache collection (#3384) | modules | `std.time.now()` in an expression, with no `use`. | `unknown-name: 'std' is not defined` | Partly: it does not say to add a `use`. | `use std.time.now`. | Opus 5.6 |
 | 2026-12-26 | cache collection (#3384) | modules | A program in `src/bin` that uses `pkg.cache.view`. | `private-module: 'pkg.cache.view' is a child module of 'pkg.cache', which does not re-export it` | Yes | The code in a module of `pkg.cache`. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | module | `program/written.hd` used `mono/remote.hd`, which uses `program/build.hd`, which uses `program/written.hd`. | `module-cycle` | Yes | The function moved to `Build`, which each of them has. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | logic | `paths.find(structure, MEMBER, "walk")?` for a name that another stage had made: this one had not yet, and gave no body. | None: 9 of the driver's tests failed on it. | No | `paths.intern`, and a test with fresh paths. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | types | `"${names}"` of a `List[string]`. | `unsatisfied-trait-bound` | Yes: it names `debug`. | `debug(names)`. | Opus 5.6 |
+| 2026-12-26 | written bodies (#3384) | types | `pool.list([ty])` for a parameter of type `&List[u32]`. | `type-mismatch` | Yes | `&[ty]`. | Opus 5.6 |
+| 2026-12-26 | written bodies (#3384) | name | `made := make()`, then `made := made?` two lines on. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
