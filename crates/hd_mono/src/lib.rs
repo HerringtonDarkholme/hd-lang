@@ -41,12 +41,6 @@ use crate::layout::{CanonMemo, LayoutEnv, canon};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
-    /// The run's tables, by which a recording names its ids
-    /// (`hd_tir::replay`); `None` records nothing.
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        None
-    }
-
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
@@ -235,11 +229,6 @@ pub fn class_ref(pool: &InternPool) -> Ty {
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether `t` is a trait value, readonly or `mut`.
-pub fn is_trait_value(pool: &InternPool, t: Ty) -> bool {
-    matches!(pool.get(t), TyData::TraitValue { .. })
 }
 
 /// Whether a call of a member of trait `trait_` at `Self = self_ty` goes

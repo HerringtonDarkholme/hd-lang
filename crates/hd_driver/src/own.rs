@@ -279,9 +279,8 @@ impl Env<'_> {
             && !hd_wasm::runtime_item(&self.run.names().path(item))
     }
 
-    /// The run's tables, by which a recording of a pass names its ids
-    /// (`hd_tir::replay`).
-    pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
+    /// The run's tables, which name the ids of a stage's request.
+    pub(super) fn tables(&self) -> hd_tir::wire::Names<'_> {
         (&self.run.pool, &self.run.paths, &self.run.syms)
     }
 }
