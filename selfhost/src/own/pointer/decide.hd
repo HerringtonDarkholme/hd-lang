@@ -481,7 +481,7 @@ tests:
         let at: u32 = 0
         b := function(fn(d, _p, q):
             t := d.param(DYN)
-            at = d.b.get(t, READ_COPY, UNIQUE_DYN, 1)
+            at = d.part(t, [.Deref], READ_COPY, UNIQUE_DYN)
             l := begin(d, at, 0)
             write(d, q)
             close(d, l, NONE)

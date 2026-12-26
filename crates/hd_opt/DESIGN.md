@@ -178,21 +178,19 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 the name or the engine target, so rows of equal content share every
 cache entry (`equal_content_shares_a_key`).
 
-The steps from checked TIR to emitted code are one ordered table,
-`steps::STEPS`. Each row names its origin (instance, inliner,
+The steps from checked TIR to emitted code are one ordered table in hd,
+`selfhost/src/opt/steps.hd`. Each row names its origin (instance, inliner,
 cleanup, inliner site, ownership, collection, link), the inputs that gate
 it, the inputs its output reads, and the body facts that make it worth
-running. A build reads a gate input only through `steps::Gates`, by
-step: `Gates::runs`, `runs_on` with the body's facts, and `reads`, which
-checks in debug builds that the row declares the input. The level only
-picks the pipeline: no step reads it.
+running. The driver and the link read a gate input only through
+`steps::Gates`. The level only picks the pipeline: no step reads it.
 
-`Gates::key` hashes the whole table and every input: the flags, the
-knobs, the build profile, a checked build and the owned verifier. It is
-in every owned body, unit and program key. So a new input is a `Gates`
-field or a flag, and a new, moved or regated step changes the table;
-both change the key. The test `gate_flip` builds once per gate flipped
-in one store and asserts a miss and a cold build's module.
+`Gates::key` hashes every input: the flags, the knobs, the build profile,
+a checked build and the owned verifier. It is in every owned body, unit
+and program key. The table itself is code, so the store's toolchain key
+covers it, and a new, moved or regated step changes that key. The test
+`gate_flip` builds once per gate flipped in one store and asserts a miss
+and a cold build's module.
 
 rustc's queries and Zig's InternPool key a result by the inputs it read,
 recorded as it runs, and validate them one by one. Here each row

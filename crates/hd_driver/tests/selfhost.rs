@@ -31,9 +31,8 @@
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
-//! `HD_PASS_RECORDINGS=DIR` records the passes of the corpus's builds
-//! instead ([`pass_recordings`]), and `HD_LINK_RECORDINGS=DIR` its links
-//! ([`link_recordings`]).
+//! `HD_LINK_RECORDINGS=DIR` records the links of the corpus's builds
+//! instead ([`link_recordings`]).
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -145,8 +144,6 @@ const CORPUS: &[&str] = &["lib/std", "spec/conformance", "tools", "examples"];
 
 #[path = "support/link_recordings.rs"]
 mod link_recordings;
-#[path = "support/pass_recordings.rs"]
-mod pass_recordings;
 
 fn main() {
     let mut report = false;
@@ -191,10 +188,6 @@ fn main() {
         "HD_STAGE_ONLY={} selects no corpus file",
         only.map_or_else(String::new, |o| o.join(","))
     );
-    if let Some(dir) = std::env::var_os("HD_PASS_RECORDINGS") {
-        pass_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
-        return;
-    }
     if let Some(dir) = std::env::var_os("HD_LINK_RECORDINGS") {
         link_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
         return;
