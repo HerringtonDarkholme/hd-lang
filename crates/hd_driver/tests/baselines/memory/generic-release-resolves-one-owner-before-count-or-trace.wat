@@ -13,6 +13,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
+  (import "fixture" "std/rt.alloc/known" (global $std/rt.alloc/known (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
@@ -144,7 +145,7 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t1 i32)
+  (func $release (param $t0 i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t2 i32)
     block
     ;; (no span)
       local.get $t0
@@ -152,10 +153,21 @@
       i32.lt_u
       br_if 0
       local.get $t0
-      call $block_of
-      local.set $t1
+      local.tee $t1
+      i32.const 16
+      i32.shr_u
+      local.tee $t2
+      global.get $std/rt.alloc/known
+      i32.ge_u
+      if (result i32)
+        i32.const 0
+      else
+        local.get $t1
+        call $block_of
+      end
+      local.set $t3
     end
-    local.get $t1
+    local.get $t3
     i32.eqz
     if
       i32.const 0
@@ -164,33 +176,42 @@
     global.get $std/rt.cycle/mode
     if
       local.get $t0
-      local.get $t1
+      local.get $t3
       i32.const 5
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
     end
-    local.get $t1
+    local.get $t3
     i32.load $heap
     local.tee $t0
     i32.const 1
     i32.eq
     if
-      local.get $t1
+      local.get $t3
       return
     end
-    local.get $t1
+    local.get $t3
     local.get $t0
     i32.const 1
     i32.sub
     i32.store $heap
-    local.get $t1
+    local.get $t3
     i32.load $heap offset=4
     i32.const -2147483648
     i32.and
     if
-      local.get $t1
-      call $suspect
+      local.get $t3
+      local.tee $t1
+      i32.load $heap offset=4
+      local.tee $t2
+      i32.const 1073741824
+      i32.and
+      i32.eqz
+      if
+        local.get $t1
+        call $suspect
+      end
     end
     i32.const 0
   )
@@ -213,6 +234,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
+  (import "fixture" "std/rt.alloc/known" (global $std/rt.alloc/known (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
@@ -401,7 +423,7 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t1 i32)
+  (func $release (param $t0 i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t2 i32)
     block
     ;; (no span)
       local.get $t0
@@ -409,10 +431,21 @@
       i32.lt_u
       br_if 0
       local.get $t0
-      call $block_of
-      local.set $t1
+      local.tee $t1
+      i32.const 16
+      i32.shr_u
+      local.tee $t2
+      global.get $std/rt.alloc/known
+      i32.ge_u
+      if (result i32)
+        i32.const 0
+      else
+        local.get $t1
+        call $block_of
+      end
+      local.set $t3
     end
-    local.get $t1
+    local.get $t3
     i32.eqz
     if
       i32.const 0
@@ -421,33 +454,42 @@
     global.get $std/rt.cycle/mode
     if
       local.get $t0
-      local.get $t1
+      local.get $t3
       i32.const 5
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
     end
-    local.get $t1
+    local.get $t3
     i32.load $heap
     local.tee $t0
     i32.const 1
     i32.eq
     if
-      local.get $t1
+      local.get $t3
       return
     end
-    local.get $t1
+    local.get $t3
     local.get $t0
     i32.const 1
     i32.sub
     i32.store $heap
-    local.get $t1
+    local.get $t3
     i32.load $heap offset=4
     i32.const -2147483648
     i32.and
     if
-      local.get $t1
-      call $suspect
+      local.get $t3
+      local.tee $t1
+      i32.load $heap offset=4
+      local.tee $t2
+      i32.const 1073741824
+      i32.and
+      i32.eqz
+      if
+        local.get $t1
+        call $suspect
+      end
     end
     i32.const 0
   )

@@ -91,7 +91,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32) (local $t13 i32)
+  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
     ;; 27 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -155,20 +155,35 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]"
+    local.set $t13
+    local.tee $t14
+    i32.const 0
+    local.set $t15
+    i32.load $heap offset=20
+    local.tee $t16
+    local.get $t13
+    i32.load $heap offset=20
+    i32.ne
+    if (result i32)
+      local.get $t15
+    else
+      local.get $t14
+      local.get $t13
+      call $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]"
+    end
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t13
+    local.tee $t17
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t13
+    local.get $t17
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 48
     i32.add
-    local.tee $t13
+    local.tee $t17
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t13
+    local.get $t17
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 80
