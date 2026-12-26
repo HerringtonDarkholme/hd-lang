@@ -222,8 +222,7 @@ pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if let Some(there) = there {
         out.bytes.extend(encode(&program.problems));
         out.u8(1);
-        let (text, c_tables) = (None, None);
-        describe(&mut out, Module::native(there), text.as_deref(), c_tables)?;
+        describe(&mut out, Module::native(there), None, None)?;
         return Ok(out.bytes);
     }
     let (diags, artifact) = built::artifact(&program, settings, &store)?;

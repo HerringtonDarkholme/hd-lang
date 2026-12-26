@@ -14,7 +14,11 @@
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path | a [`Module`], or what is wrong with the file |
+## | `libraries` | a program and a module | its C [`Library`] files, and its grants |
+## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
+## | `runs` | where durable runs are kept | each [`Kept`] run |
+## | `cancel`, `providers`, `resume` | that and a run's id | why not, if so |
 ##
 ## The compiler keeps each program and each module until the command ends, and
 ## a module is written or run from there.

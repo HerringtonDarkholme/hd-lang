@@ -122,7 +122,8 @@ fn selected(selection: Selection, fetches: Start? = .None) -> *Selected:
 ## How selection takes what `hd.toml` and `hd.sum` say.
 pub struct Choice:
     pub mode: Mode = .Verify
-    ## The manifest a command is about to write.
+    ## The manifest a command is about to write, read in place of the file
+    ## for all that a program has of it.
     pub edited: Edited? = .None
 
 pub struct Loader:
@@ -433,6 +434,18 @@ tests:
         assert_equal(loaded.programs[0].as_ref().unwrap().problems.len(), 0)
         problems := loaded.programs[1].as_ref().unwrap().problems.map(fn(p): p.place.file)
         assert_equal(problems, [.Some("../hd.sum")])
+
+    it("a program has the grants of the manifest that a command is about to write"):
+        machine := FakeMachine::new()
+        put!(machine, [("/w/app", "")])
+        text := "[package]\nname = \"app\"\n[capabilities]\nConsole = true\n"
+        let written: Edited? = .Some(Edited { directory: "/w/app", text })
+        for (edited, grants) in [(Option.None, 0usize), (written, 1)]:
+            loaded := $.with(Machine=machine, FsRead=machine.files):
+                let mut loader = Loader::new("1.0.0", .None, choice=Choice { edited })
+                loader.add!("/w/app", &mut Remote::new("/cache"))
+                loader.finish()
+            assert_equal(loaded.programs[0].as_ref().unwrap().capabilities.len(), grants)
 
     it("a manifest that is no TOML is the one problem of its program"):
         machine := FakeMachine::new()

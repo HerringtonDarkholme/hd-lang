@@ -180,8 +180,15 @@ fn fixed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     whole(r)?;
     let lint = linter(levels)?;
     let root = disk::targets(&[])?.package.ok_or("the package is gone")?;
-    let diags = match disk::load_package_with(&root, &texts) {
-        Ok(program) => check_cmd::fix_package(program, lint),
+    // What the package grants and requires is of the manifest as fixed.
+    let manifest = texts.iter().find(|(listed, _)| *listed == "hd.toml");
+    let diags = match disk::load_package_with(&root, manifest.map(|&(_, text)| text)) {
+        Ok(mut program) => {
+            for (listed, text) in &texts {
+                program.sources.set_text(listed, text);
+            }
+            check_cmd::fix_package(program, lint)
+        }
         Err(e) => vec![Diag::error(None, &e)],
     };
     Ok(encode(&diags))
