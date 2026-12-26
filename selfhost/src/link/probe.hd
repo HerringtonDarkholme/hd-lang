@@ -3,7 +3,7 @@
 ## body as `pkg.wasm_opt.case` writes one.
 use pkg.emit.rt.probe.{key, runtime}
 use pkg.emit.rt.program.Program
-use pkg.emit.rt.start.Asked
+use pkg.emit.entry.Entry
 use pkg.emit.code.I32
 use pkg.emit.sym.{DataAddr, Import, Sym}
 use pkg.emit.unit.{LOCAL, Static, Unit}
@@ -65,7 +65,7 @@ pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
         optimized,
         settled: Settled { marks: List::filled(insts.len(), 0), runtime: .Some(runtime(false)) },
         insts,
-        asked: Asked { shims: [], entry: .Fixture([for k in 0..roots => key(u64(k))]) },
+        entry: .Fixture([for k in 0..roots => key(u64(k))]),
     }
 
 # std's allocator and what else a session's first module keeps.
@@ -85,7 +85,7 @@ pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
     own.globals = [for k in &keys => .Binding(*k)]
     let mut input = request([own], 0, optimized)
     input.insts[0].key = key(100)
-    input.asked.entry = .Fixture([key(100)])
+    input.entry = .Fixture([key(100)])
     input.open = true
     input.settled.slots = List::filled(n, (4, 4))
     input.settled.bindings = [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })]

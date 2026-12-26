@@ -117,15 +117,8 @@ impl Env<'_> {
                 rows.count(table as usize);
                 rows.ty(from)?;
             }
-            rows.defs(&asks.roots);
-            rows.count(asks.refs.len());
-            for &(key, wrap) in asks.refs {
-                rows.ty(key)?;
-                rows.words.hash(wrap);
-            }
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
-            rows.words.u8(u8::from(asks.steps));
             rows.words.u8(u8::from(asks.tools));
             rows.words.u8(u8::from(asks.held.is_some()));
             for of in asks.held.into_iter().flatten() {

@@ -13,7 +13,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use hd_mono::ProgramEnv;
 use hd_tir::Body;
 
 use super::{ProgramTables, Run, lock};
@@ -65,8 +64,8 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     // verify_owned still checks invariant 24 for each marked instance.
     let template = !body.instance()
         && run.with_env(p, |env| {
-            let owner = ProgramEnv::generics_owner(env, body.item);
-            !ProgramEnv::generic_rows(env, owner).is_empty()
+            let owner = env.generics_owner(body.item);
+            !env.generic_rows(owner).is_empty()
         });
     assert!(
         body.elaborated() && (body.instance() || template),

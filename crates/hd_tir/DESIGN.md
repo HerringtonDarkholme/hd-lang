@@ -441,8 +441,8 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   `registration_body_result` and runs under the std case body, which
   takes the registration's generics and parameters, so the case passes
   the call's arguments, defaults included, unchanged. For a
-  result other than `void`, the driver roots the `std.rt` status
-  function that `report_fn` picks, as for `main`: an `.Err` writes its
+  result other than `void`, collection roots the `std.rt` status
+  function that `pkg.mono.starts.report` picks, as for `main`: an `.Err` writes its
   report and cause chain through `entry_write` into the case's captured
   standard error, and `hd test` prints that text as the case's `FAIL`
   message on standard output (the JSON `message` in `--format json`),

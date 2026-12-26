@@ -259,6 +259,9 @@ Panics run no suite: a panic is a trap
 
 ### 12.4 Rows And Providers
 
+`selfhost/src/mono/keys.hd` makes both. The driver's stores of owned forms and
+of emitted units key a type by the hash of its wire form
+(`hd_types::content`), which nothing compares with these.
 Requirement rows never become type arguments
 ([`req.poly.one-body`](../../spec/lang/11-requirements-and-suspension.md#r-req.poly.one-body)).
 
@@ -280,7 +283,7 @@ Requirement rows never become type arguments
   first 64 bits of the key's content hash, so adding a key elsewhere
   changes no context-using body. Every instance of an item takes the
   open row as the argument of each of its own and inherited row
-  parameters (`hd_mono::rowless`), so one instance serves every row
+  parameters (`Env::node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
   placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned
@@ -442,10 +445,13 @@ trait values (§13.5).
 | --- | --- |
 | executable or task (`hd run`, `hd build`) | the entry wrapper of `main` or `main!` (§16.2), and the init function of every group the entry module reaches |
 | `hd build FILE` | the same, for FILE's module |
-| script: an entry module with top-level statements and no `main` | the module init (`Roots::Script`); its entry row (`module.init.script-profile`) is inferred from the init's direct item calls, and `hd_wasm` emits it as an `Entry::Script` |
+| script: an entry module with top-level statements and no `main` | the module init (`Goal.Script`); its entry row (`module.init.script-profile`) is inferred from the init's direct item calls, and the linker gives it the exports of an `Entry.Script` (`selfhost/src/emit/entry.hd`) |
 | unit test program (one per package, or one per chunk of its cases) | one `TestCase` body per registration and per doc test, in every module of the package (in a chunk, its cases'), and one init export per module with tests, which runs that module's reachable init groups |
 | integration test program (one file) | its `TestCase` bodies, and its reachable init groups |
 | REPL input | the input's top-level statements as an init body |
+
+`selfhost/src/mono/starts.hd` works the roots out, with the init order, from
+what `crates/hd_driver/src/starts.rs` says of the modules.
 
 Only reachable items are compiled, so dead std code never reaches the
 binary, and the import list holds only reachable host methods

@@ -8,7 +8,7 @@
 use std.mem.replace
 
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
-use pkg.emit.rt.start.Asked
+use pkg.emit.entry.Entry
 use pkg.emit.sym.Sym
 use pkg.emit.tables.{ProgramTables, Settled}
 use pkg.emit.unit.{Unit, next_unit}
@@ -17,7 +17,7 @@ use pkg.link.session.Epoch
 use pkg.wasm_opt.parts.Crew
 
 ## The version of the stored form.
-pub let VERSION: u32 = 7
+pub let VERSION: u32 = 8
 
 ## An instance: its key, its row in `Settled.marks`, what its emission made,
 ## and the tables that its unit asks for, by place in `ProgramTables.asked`, one for each `Object.Table` in order.
@@ -69,7 +69,7 @@ pub struct Input:
     pub shims: List[Shim] = []
     pub settled: Settled = Settled {}
     pub made: ProgramTables = ProgramTables {}
-    pub asked: Asked
+    pub entry: Entry
     ## The link of one input of a REPL session.
     pub session: Epoch? = .None
     ## Whether a checked build audits its counts, with the report's hooks.
@@ -135,7 +135,7 @@ impl Input:
         n := self.made.asked.len()
         rows := self.settled.marks.len()
         (
-            self.made.roots.len() == self.asked.roots()
+            self.made.roots.len() == self.entry.roots()
             && self.insts.all(fn(i):
                 usize(i.row) < rows && i.tables.all(fn(t): usize(*t) < n)
             )
@@ -163,7 +163,7 @@ impl Input:
         self.shims.put(&mut o)
         self.settled.put(&mut o)
         self.made.put(&mut o)
-        self.asked.put(&mut o)
+        self.entry.put(&mut o)
         self.session.put(&mut o)
         self.audits.put(&mut o)
         (o.w.bytes, o.tys)
@@ -210,7 +210,7 @@ pub fn rest_of(i: &mut In) -> Input?:
         shims: read(i)?,
         settled: read(i)?,
         made: read(i)?,
-        asked: read(i)?,
+        entry: read(i)?,
         session: read(i)?,
         audits: read(i)?,
     }

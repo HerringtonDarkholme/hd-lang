@@ -14,13 +14,11 @@
 
 use std::sync::OnceLock;
 
-use hd_base::sharded::Memo;
 use hd_base::{DefId, Hash128, InstId, SliceSort as _, StableHasher};
-use hd_mono::layout::CanonMemo;
 use hd_types::Ty;
 
 use crate::module::Facts;
-use crate::{Entry, Input, UnitStore};
+use crate::{Input, UnitStore};
 
 /// A body's hash and the declarations it names; `None` for a body with no
 /// wire form.
@@ -47,32 +45,18 @@ pub(crate) struct Keys<'i, 'a> {
     /// Each distinct body's hash and the declarations it names, made on
     /// first use.
     bodies: Vec<OnceLock<BodyNames>>,
-    /// The entry's roots and held item ([`Entry::root`], [`Entry::held`]).
-    roots: hd_base::HashSet<DefId>,
-    /// Each type's `canon` digest, for the link. In shards by type, so the
-    /// link's threads look a digest up without waiting on each other.
-    canons: Memo<Ty, Hash128, CanonMemo>,
 }
 
 impl<'i, 'a> Keys<'i, 'a> {
     /// The keys of a link of `input`'s instances, whose prepared facts are
     /// `facts`.
-    /// Cost: one pass over the program-wide facts and the entry's roots.
+    /// Cost: one pass over the program-wide facts.
     pub(crate) fn new(
         input: &'i Input<'a>,
         store: &'a dyn UnitStore,
         groups: &'i crate::emit::BodyGroups<'i>,
         facts: &Facts,
     ) -> Self {
-        let roots = match &input.entry {
-            Entry::Main { main, .. } | Entry::Scenario { main, .. } => {
-                [*main].into_iter().collect()
-            }
-            Entry::Tests { case_items, .. } => case_items.clone(),
-            Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => {
-                hd_base::HashSet::default()
-            }
-        };
         let once = |n: usize| (0..n).map(|_| OnceLock::new()).collect();
         let mut keys = Keys {
             input,
@@ -84,19 +68,9 @@ impl<'i, 'a> Keys<'i, 'a> {
             bodies: (0..groups.distinct.len())
                 .map(|_| OnceLock::new())
                 .collect(),
-            roots,
-            canons: Memo::new(hd_sched::map_width()),
         };
         keys.link = keys.link(facts);
         keys
-    }
-
-    /// Type `t`'s `canon` digest, from the link's memo.
-    fn canon(&self, t: Ty) -> Hash128 {
-        let (pool, env) = (self.input.pool, self.input.env);
-        (self.canons).get(t, u64::from(t.0), |memo| {
-            hd_mono::layout::canon(pool, &|d| env.path_hash(d), memo, t)
-        })
     }
 
     /// The part of every key that the run and the whole link give.
@@ -119,7 +93,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             gates,
             threads,
         } = facts;
-        let mut h = StableHasher::new("emit-unit-link-v3");
+        let mut h = StableHasher::new("emit-unit-link-v4");
         h.hash(self.store.fingerprint());
         #[cfg(feature = "checked-report")]
         {
@@ -137,14 +111,6 @@ impl<'i, 'a> Keys<'i, 'a> {
         h.hash(input.collected.link);
         h.hash(gates.key());
         h.u8(input.features.bits());
-        let units = input.entry.test_units();
-        h.len(units.len());
-        for unit in units {
-            h.len(unit.len());
-            for &init in unit {
-                h.hash(init);
-            }
-        }
         h.finish()
     }
 
@@ -177,8 +143,11 @@ impl<'i, 'a> Keys<'i, 'a> {
             h.hash(body);
             h.hash(unit.digest);
             h.u64(t.lent(id));
-            h.u8(u8::from(self.roots.contains(&item)));
-            h.str(&format!("{:?}", input.entry.held(item)));
+            h.u8(u8::from(self.input.roots.contains(&item)));
+            h.str(&format!(
+                "{:?}",
+                input.held.filter(|&(held, _)| held == item)
+            ));
             let mut defs = names.to_vec();
             defs.push(item);
             let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
@@ -259,7 +228,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         let mut h = StableHasher::new("emit-shim-v1");
         h.hash(self.link);
         h.hash(shim);
-        h.hash(self.canon(t));
+        h.hash(self.store.type_content(t)?);
         h.hash(self.store.decls(&[], &[t])?);
         Some(h.finish())
     }

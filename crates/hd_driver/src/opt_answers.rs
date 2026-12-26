@@ -15,7 +15,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
-use hd_mono::ProgramEnv;
 use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};

@@ -25,7 +25,6 @@ use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_mono::ProgramEnv;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::Body;
 use hd_tir::own::{Tri, Uncopied};
@@ -109,8 +108,12 @@ impl Summaries {
     }
 }
 
+/// The marker that an instance has for each row parameter (`pkg.mono`): the
+/// row's keys come in the context.
+const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
+
 /// An instance the summaries describe: an item and its type arguments as
-/// collection keys them (`hd_mono::rowless`). A non-generic item's, and
+/// collection keys them ([`Env::node`]). A non-generic item's, and
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
@@ -372,9 +375,27 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// Instance `(def, args)` as collection keys it ([`Node`]).
+    /// Instance `(def, args)` as collection keys it ([`Node`]): a
+    /// row-polymorphic body is compiled once, whatever keys its row argument
+    /// lists, and takes those keys' providers in a context
+    /// (`req.poly.one-body`, `crates/hd_mono/DESIGN.md` §12.4).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
-        (def, hd_mono::rowless(&self.run.pool, self, def, args))
+        let pool = &self.run.pool;
+        let owner = self.generics_owner(def);
+        let rows = self.generic_rows(owner);
+        if !rows.contains(&true) {
+            return (def, args);
+        }
+        // A trait's own arguments stay as they are: they choose its
+        // implementation.
+        let fixed = (self.parent(owner)).filter(|&(parent, _)| self.impl_head(parent).is_none());
+        let fixed = fixed.map_or(0, |(_, n)| n);
+        let open = pool.intern_ty(&TyData::Canon(OPEN_ROW));
+        let mut all = pool.list_items(args).to_vec();
+        for (arg, _) in (all.iter_mut().zip(rows).skip(fixed)).filter(|&(_, row)| row) {
+            *arg = open;
+        }
+        (def, pool.list(&all))
     }
 
     pub(super) fn supplied_walk_family(
@@ -1147,10 +1168,9 @@ impl Run<'_> {
     /// The store key of generic instance `(def, args)`'s owned form in a
     /// dev build, or `None` where a build may not share it (#2106):
     /// `H(settings, instance key, generic body TIR hash)`, where the
-    /// instance key is `hd_mono::layout::instance_key` over each
-    /// argument's `canon` (types by stable path, so the entry's recorded
-    /// declarations, the arguments' among them, say what each path
-    /// holds). The passes read the instance body, built from the generic
+    /// instance key is [`Run::node_content`] (types by stable path, so the
+    /// entry's recorded declarations, the arguments' among them, say what
+    /// each path holds). The passes read the instance body, built from the generic
     /// body and the impls the arguments choose (the declarations), and
     /// the bodies the folds and the inliner copied into it: the entry
     /// holds those, as a package body's does ([`Run::store_owned`]), and
@@ -1169,8 +1189,8 @@ impl Run<'_> {
     /// bodies: a release build and a build that promotes arguments.
     ///
     /// Cost: the generic body's TIR hash once per run
-    /// ([`LazyBody::tir_hash`]) and one `canon` digest per distinct type
-    /// (`Run::own_canons`), so a key is linear in its arguments.
+    /// ([`LazyBody::tir_hash`]) and one hash per distinct type
+    /// (`Run::type_contents`), so a key is linear in its arguments.
     pub(super) fn instance_owned_key(
         &self,
         p: &ProgramTables,
@@ -1224,22 +1244,25 @@ impl Run<'_> {
             k.hash(b.tir_hash()?);
             self.hash_rendered(b, &mut k);
         }
-        let names = self.names();
-        let args: Vec<_> = self
-            .pool
-            .list_items(args)
-            .iter()
-            .map(|&t| hd_mono::layout::KeyArg::Canon(t))
-            .collect();
-        let instance = hd_mono::layout::instance_key(
-            &self.pool,
-            &|d| names.path_hash(d),
-            &mut lock(&self.own_canons),
-            def,
-            hd_mono::layout::Sub::Body(0),
-            &args,
-        );
-        k.hash(instance);
+        k.hash(self.node_content((def, args))?);
+        Some(k.finish())
+    }
+
+    /// What `t` is across builds ([`hd_types::content`]).
+    pub(super) fn type_content(&self, t: Ty) -> Option<Hash128> {
+        lock(&self.type_contents).hash((&self.pool, &self.paths, &self.syms), t)
+    }
+
+    /// What instance `(def, args)` is across builds: its item's path and its
+    /// arguments' contents.
+    pub(super) fn node_content(&self, (def, args): Node) -> Option<Hash128> {
+        let mut k = StableHasher::new("instance");
+        k.hash(self.names().path_hash(def));
+        let args = self.pool.list_items(args);
+        k.len(args.len());
+        for &t in args {
+            k.hash(self.type_content(t)?);
+        }
         Some(k.finish())
     }
 
