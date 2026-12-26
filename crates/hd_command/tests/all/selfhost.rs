@@ -532,7 +532,8 @@ fn a_repl_input_builds_the_import_index_of_all_of_std() {
     let out = run_stage(&dir, &work, "", None, &["--repl", "session.in"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("`missing` is not defined"), "{out:?}");
-    std::fs::write(dir.join("src/main.hd"), "fn main():\n    max()\n").unwrap();
+    let program = include_str!("programs/selfhost/hint_homes.hd");
+    std::fs::write(dir.join("src/main.hd"), program).unwrap();
     let out = check(&dir, &work);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let homes = "`max` has several public std homes: `std.cmp`, `std.validate`";
