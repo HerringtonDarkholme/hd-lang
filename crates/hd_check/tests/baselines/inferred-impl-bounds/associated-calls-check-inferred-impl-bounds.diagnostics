@@ -2,18 +2,18 @@
 == @build: dev
 error: main.hd:14:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:17:14: unsatisfied-trait-bound: string does not implement Integer
-error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer
-error: main.hd:24:10: unsatisfied-trait-bound: the method `new` of B[string] needs string to satisfy Integer
+error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer; declare that bound on T
+error: main.hd:24:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:50:10: unsatisfied-trait-bound: Key does not implement For[string]
 == @build: checked
 error: main.hd:14:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:17:14: unsatisfied-trait-bound: string does not implement Integer
-error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer
-error: main.hd:24:10: unsatisfied-trait-bound: the method `new` of B[string] needs string to satisfy Integer
+error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer; declare that bound on T
+error: main.hd:24:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:50:10: unsatisfied-trait-bound: Key does not implement For[string]
 == @build: release
 error: main.hd:14:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:17:14: unsatisfied-trait-bound: string does not implement Integer
-error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer
-error: main.hd:24:10: unsatisfied-trait-bound: the method `new` of B[string] needs string to satisfy Integer
+error: main.hd:21:10: unsatisfied-trait-bound: T does not implement Integer; declare that bound on T
+error: main.hd:24:10: unsatisfied-trait-bound: string does not implement Integer
 error: main.hd:50:10: unsatisfied-trait-bound: Key does not implement For[string]

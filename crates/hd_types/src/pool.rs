@@ -134,10 +134,6 @@ impl Prim {
             Prim::U8 | Prim::U16 | Prim::U32 | Prim::U64 | Prim::Usize
         )
     }
-    #[must_use]
-    pub const fn is_float(self) -> bool {
-        matches!(self, Prim::F32 | Prim::F64)
-    }
 }
 
 /// A declared type parameter: (owner item, index).
@@ -217,7 +213,7 @@ impl ConstValue {
 
     /// The inverse of [`Self::prim`] and [`Self::bits`].
     #[must_use]
-    pub fn from_bits(prim: Prim, bits: u64) -> Self {
+    pub(crate) fn from_bits(prim: Prim, bits: u64) -> Self {
         match prim {
             Prim::Bool => ConstValue::Bool(bits != 0),
             Prim::Char => ConstValue::Char(
@@ -303,7 +299,7 @@ impl Inputs {
 
     /// Decodes the flag word of a function type (`bits`).
     #[must_use]
-    pub fn from_bits(w: u32) -> Inputs {
+    pub(crate) fn from_bits(w: u32) -> Inputs {
         if w & 4 != 0 {
             Inputs::Tuple
         } else if w & 2 != 0 {
@@ -441,29 +437,6 @@ impl TyData {
     pub fn sum(args: TyList) -> Self {
         Self::Adt(ANON_SUM, args)
     }
-
-    /// Whether the checker's structural walks over a type (binding
-    /// mutability, open tuple literals, containment, field values) pass
-    /// over it: it is no primitive, ADT, reference or inference variable.
-    /// Each walk handles those four or skips them by name.
-    #[must_use]
-    pub const fn is_inert(&self) -> bool {
-        match self {
-            Self::Never
-            | Self::Poison
-            | Self::Fn { .. }
-            | Self::Closure { .. }
-            | Self::TraitValue { .. }
-            | Self::Opaque { .. }
-            | Self::Param(_)
-            | Self::Const(_)
-            | Self::Assoc { .. }
-            | Self::Canon(_)
-            | Self::Row(_)
-            | Self::Context(_) => true,
-            Self::Prim(_) | Self::Adt(..) | Self::Ref { .. } | Self::Infer(_) => false,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -505,30 +478,30 @@ enum PoolTag {
 
 /// Meta flags (§3.9.2).
 pub mod meta {
-    pub const HAS_INFER: u32 = 1;
-    pub const HAS_POISON: u32 = 2;
-    pub const HAS_PARAM: u32 = 4;
-    pub const HAS_ASSOC: u32 = 8;
-    pub const HAS_CANON: u32 = 16;
-    pub const HAS_REF: u32 = 32;
-    pub const HAS_OPAQUE: u32 = 64;
-    pub const HAS_FN: u32 = 128;
+    pub(crate) const HAS_INFER: u32 = 1;
+    pub(crate) const HAS_POISON: u32 = 2;
+    pub(crate) const HAS_PARAM: u32 = 4;
+    pub(crate) const HAS_ASSOC: u32 = 8;
+    pub(crate) const HAS_CANON: u32 = 16;
+    pub(crate) const HAS_REF: u32 = 32;
+    pub(crate) const HAS_OPAQUE: u32 = 64;
+    pub(crate) const HAS_FN: u32 = 128;
     /// The flag bits; the word's upper half is the depth (`depth`).
-    pub const FLAGS: u32 = 0xFFFF;
+    pub(crate) const FLAGS: u32 = 0xFFFF;
     const DEPTH_SHIFT: u32 = 16;
 
     /// The depth a meta word records: type constructors on the longest
     /// path down to a leaf, a list or a row adding none. Saturates at
     /// `u16::MAX`, past every limit (`hd_base::limits::TYPE_DEPTH`).
     #[must_use]
-    pub const fn depth(m: u32) -> u32 {
+    pub(crate) const fn depth(m: u32) -> u32 {
         m >> DEPTH_SHIFT
     }
 
     /// The flags of both words, and the greater depth: the meta of a
     /// list or row of parts with these metas.
     #[must_use]
-    pub const fn join(a: u32, b: u32) -> u32 {
+    pub(crate) const fn join(a: u32, b: u32) -> u32 {
         let d = if depth(a) > depth(b) { a } else { b };
         (a | b) & FLAGS | d & !FLAGS
     }
@@ -536,7 +509,7 @@ pub mod meta {
     /// The meta of a type constructor over parts whose joined meta is
     /// `m`: one level deeper.
     #[must_use]
-    pub const fn level(m: u32) -> u32 {
+    pub(crate) const fn level(m: u32) -> u32 {
         let d = depth(m);
         let d = if d < FLAGS { d + 1 } else { d };
         m & FLAGS | d << DEPTH_SHIFT
@@ -873,7 +846,7 @@ static NEXT_LOCAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// it is hash-consed, through a body-local table, because the checker
 /// compares variable-holding types with `==`. `resolve` interns the
 /// variable-free results in the global pool.
-pub struct LocalPool {
+pub(crate) struct LocalPool {
     cols: Cols,
     index: RefCell<IdTable>,
     generation: u32,
@@ -890,11 +863,6 @@ impl Default for LocalPool {
 }
 
 impl LocalPool {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     fn intern(&self, c: &Content<'_>, meta: u32, slots: Slots) -> u32 {
         let h32 = low(c.hash());
         let mut idx = self.index.borrow_mut();
@@ -906,12 +874,6 @@ impl LocalPool {
         });
         assert!(row <= LOCAL_ROW, "body-local pool over capacity");
         LOCAL | self.generation << GEN_SHIFT | row
-    }
-
-    /// Items in this pool.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> u32 {
-        self.cols.tag.len()
     }
 }
 
@@ -947,15 +909,6 @@ impl<'a> Types<'a> {
         Self {
             global,
             local: None,
-        }
-    }
-
-    /// The global pool and one body's local pool.
-    #[must_use]
-    pub fn with_local(global: &'a InternPool, local: &'a LocalPool) -> Self {
-        Self {
-            global,
-            local: Some(local),
         }
     }
 
@@ -1248,10 +1201,6 @@ impl InternPool {
     pub fn subst_owner(&self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
         self.types().subst_owner(t, owner, args)
     }
-    #[must_use]
-    pub fn generic_param(&self, owner: DefId, index: u16, row: bool) -> Ty {
-        self.types().generic_param(owner, index, row)
-    }
     pub fn subst_row(&self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
         self.types().subst_row(r, f)
     }
@@ -1429,38 +1378,6 @@ impl<'a> Types<'a> {
         FnDeps(self.intern(PoolTag::Deps, 0, (&words, &[]), 0, Slots::NONE))
     }
 
-    /// The map a closure with inputs `params` and result `result` takes
-    /// from its expected function type, of inputs `want_params`, result
-    /// `want_result` and map `want`, whose result a type hole (a type
-    /// parameter, an inference variable) leaves with no reference slot
-    /// until the closure fills it in: the map the expected type takes once
-    /// its holes are replaced ([`Self::instance_deps`]), and for a map
-    /// still open then, the instance interning gives it
-    /// ([`Self::fn_deps_instance`]), so the closure's type and the
-    /// expected type stay one type with no conversion between them
-    /// (`fn.type.lifetime.result.param`). `None` where `want` already
-    /// gives the result its slots, where the result has none, and where
-    /// the two do not line up.
-    #[must_use]
-    pub fn fn_deps_expected(
-        self,
-        (want_params, want_result, want): (&[Ty], Ty, FnDeps),
-        (params, result): (&[Ty], Ty),
-    ) -> Option<FnDeps> {
-        let n_out = self.ref_slots(result);
-        if self.deps_of(want).is_some_and(|(_, outs)| !outs.is_empty()) || n_out == 0 {
-            return None;
-        }
-        let d = self.instance_deps((want_params, want_result, want), (params, result));
-        match self.deps_of(d)? {
-            (ins, []) => {
-                let n_in = params.iter().map(|&t| self.ref_slots(t)).sum();
-                Some(self.fn_deps_instance(ins, n_in, n_out))
-            }
-            _ => Some(d),
-        }
-    }
-
     /// The map an instance of a function type with an open map, whose
     /// inputs `ins` mark the ones that write a lifetime, takes once its
     /// result has `n_out` reference slots and its inputs `n_in`
@@ -1596,64 +1513,6 @@ impl<'a> Types<'a> {
             })
             .collect();
         self.fn_deps(&in_words, &out_words)
-    }
-
-    /// The (result hole, input hole) pairs of a function value of type
-    /// `inst`, an instance of a function type with parameters `gp` and
-    /// result `gr`: a result slot a hole of `gr` adds depends, by `inst`'s
-    /// map, on an input slot a hole of `gp` adds at another (hole,
-    /// position). This is what a call passing the value for that type may
-    /// make its result hold, as Rust's region inference relates the
-    /// lifetimes from the value it is given
-    /// (`ref.generic.call.function`). `None` when the two do not line up
-    /// or `inst` has no map that lines up with its slots. Cost: one walk
-    /// of each type and one probe per slot.
-    #[must_use]
-    pub fn fn_hole_flows(self, (gp, gr): (&[Ty], Ty), inst: Ty) -> Option<Vec<(Ty, Ty)>> {
-        let f = self.fn_view(inst);
-        let TyData::Fn { params, result, .. } = self.get(f) else {
-            return None;
-        };
-        let ip = self.list_items(params);
-        if gp.len() != ip.len() {
-            return None;
-        }
-        let (mut ins, mut outs) = (Vec::new(), Vec::new());
-        let mut at = 0;
-        for (&g, &i) in gp.iter().zip(ip) {
-            if !self.slot_origins(g, i, &mut at, &mut ins) {
-                return None;
-            }
-        }
-        let mut at_out = 0;
-        if !self.slot_origins(gr, result, &mut at_out, &mut outs) {
-            return None;
-        }
-        let mut pairs: Vec<(Ty, Ty)> = Vec::new();
-        if outs.is_empty() {
-            return Some(pairs);
-        }
-        let (in_words, out_words) = self.fn_ty_deps(f)?;
-        if in_words.len() != ins.len() || out_words.len() != outs.len() {
-            return None;
-        }
-        let mut by_word: HashMap<u32, Vec<(Ty, u32)>> = HashMap::default();
-        for (&w, o) in in_words.iter().zip(&ins) {
-            if let Origin::Hole(h, m) = *o {
-                by_word.entry(w).or_default().push((h, m));
-            }
-        }
-        for (&w, o) in out_words.iter().zip(&outs) {
-            let (Origin::Hole(q, n), Some(from)) = (*o, by_word.get(&w)) else {
-                continue;
-            };
-            for &(p, m) in from {
-                if (p, m) != (q, n) && !pairs.contains(&(q, p)) {
-                    pairs.push((q, p));
-                }
-            }
-        }
-        Some(pairs)
     }
 
     /// Whether one of `ts` holds a type hole outside a function type.
@@ -2067,7 +1926,7 @@ impl<'a> Types<'a> {
     /// (`fn.type.ctor.inputs`): `(A, B)`, `(A, List[T]...)`, or the one
     /// type that stands for it.
     #[must_use]
-    pub fn inputs_tuple(self, params: TyList, inputs: Inputs) -> Ty {
+    pub(crate) fn inputs_tuple(self, params: TyList, inputs: Inputs) -> Ty {
         let ps = self.list_items(params);
         match (inputs, ps) {
             (Inputs::Tuple, [one]) => *one,
@@ -2206,48 +2065,6 @@ impl<'a> Types<'a> {
         }
         let off = c.data[i];
         Some((DefId::from_raw(c.extra[off]), TyList(c.extra[off + 1])))
-    }
-
-    /// Borrow the canonical, DefId-sorted associated bindings without a clone.
-    /// `intern_ty` sorts these words before interning every trait value.
-    #[must_use]
-    pub fn trait_value_bindings(
-        self,
-        t: Ty,
-    ) -> Option<impl ExactSizeIterator<Item = (DefId, Ty)> + 'a> {
-        self.trait_binding_words(t).map(|words| {
-            words
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| (DefId::from_raw(pair[0]), Ty(pair[1])))
-        })
-    }
-
-    /// Find one associated binding in O(log bindings), with no allocation.
-    #[must_use]
-    pub fn trait_value_binding(self, t: Ty, name: DefId) -> Option<Ty> {
-        let words = self.trait_binding_words(t)?;
-        let (mut lo, mut hi) = (0, words.len() / 2);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            match words[2 * mid].cmp(&name.raw()) {
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return Some(Ty(words[2 * mid + 1])),
-            }
-        }
-        None
-    }
-
-    fn trait_binding_words(self, t: Ty) -> Option<&'a [u32]> {
-        let (c, i) = self.at(t.0);
-        if c.tag[i] != PoolTag::TraitValue {
-            return None;
-        }
-        let off = c.data[i];
-        let len = c.extra[off + 2];
-        Some(c.extra.run(off + 3, 2 * len))
     }
 
     /// The trait and argument-list identity of a type its producer made a
@@ -2696,23 +2513,13 @@ impl<'a> Types<'a> {
     /// included (`ref.type.kind-distinct`).
     #[must_use]
     pub fn erase_fn_deps(self, t: Ty) -> Ty {
-        Erase::Deps.ty(self, t)
+        EraseDeps::ty(self, t)
     }
 
     /// [`Self::erase_fn_deps`] over a list.
     #[must_use]
     pub fn erase_fn_deps_list(self, l: TyList) -> TyList {
-        Erase::Deps.list(self, l)
-    }
-
-    /// `t` with every counted reference made local, permission kept, and
-    /// its dependency maps erased: two types that differ only by reference
-    /// kinds, as a counted argument that lends itself to a local reference
-    /// parameter does (`ref.convert.lend`), erase to one. Only a type with a
-    /// reference ([`meta::HAS_REF`]) is walked, each distinct part once.
-    #[must_use]
-    pub fn erase_ref_kinds(self, t: Ty) -> Ty {
-        Erase::Kinds.ty(self, t)
+        EraseDeps::list(self, l)
     }
 
     /// Replaces declared parameters: `f` maps a parameter to its argument,
@@ -2729,7 +2536,7 @@ impl<'a> Types<'a> {
     /// Substitute a forest with one shared memo. Work is proportional
     /// to the roots plus their distinct parameter-bearing nodes, even
     /// when many roots share a large subtree.
-    pub fn subst_many<'t>(
+    pub(crate) fn subst_many<'t>(
         self,
         types: impl IntoIterator<Item = &'t mut Ty>,
         f: &dyn Fn(ParamRef) -> Option<Ty>,
@@ -2771,22 +2578,6 @@ impl<'a> Types<'a> {
         })
     }
 
-    /// [`Self::subst`] of `trait_`'s parameters: index 0 is `Self`, kept
-    /// when `self_ty` is `None`, and index k is `args[k - 1]`, kept past the
-    /// end; a parameter of another owner stays.
-    #[must_use]
-    pub fn subst_trait_params(self, t: Ty, trait_: DefId, self_ty: Option<Ty>, args: &[Ty]) -> Ty {
-        self.subst(t, &|p| {
-            if p.owner != trait_ {
-                None
-            } else if p.index == 0 {
-                self_ty
-            } else {
-                args.get(usize::from(p.index) - 1).copied()
-            }
-        })
-    }
-
     /// The function type from `params` to `result` with effect row `row`,
     /// to finish and intern ([`FnTy`]).
     pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {
@@ -2799,20 +2590,6 @@ impl<'a> Types<'a> {
             inputs: Inputs::Fixed,
             deps: FnDeps::NONE,
         }
-    }
-
-    /// Generic parameter `index` of `owner`: a row parameter, as a row,
-    /// when `row`, else a type parameter.
-    #[must_use]
-    pub fn generic_param(self, owner: DefId, index: u16, row: bool) -> Ty {
-        self.intern_ty(&if row {
-            TyData::Row(self.row(&RowData {
-                keys: Vec::new(),
-                params: vec![RowParamRef { owner, index }],
-            }))
-        } else {
-            TyData::Param(ParamRef { owner, index })
-        })
     }
 
     /// Replaces declared parameters in a row: a row parameter maps through
@@ -2844,9 +2621,6 @@ impl FnTy<'_> {
     }
     pub fn inputs(self, inputs: Inputs) -> Self {
         Self { inputs, ..self }
-    }
-    pub fn deps(self, deps: FnDeps) -> Self {
-        Self { deps, ..self }
     }
     #[must_use]
     pub fn intern(self) -> Ty {
@@ -3063,55 +2837,46 @@ pub fn with_assoc_args(pool: Types<'_>, t: Ty, trait_: DefId, args: TyList) -> T
     memo.get(&t).copied().unwrap_or(t)
 }
 
-/// What [`Types::erase_fn_deps`] and [`Types::erase_ref_kinds`] erase:
-/// the walk is one, and each distinct part of a type is visited once, since
+/// What [`Types::erase_fn_deps`] erases, function types' dependency maps:
+/// each distinct part of a type is visited once, since
 /// a type built by doubling shares its parts and a walk without the memo
 /// would be exponential in its depth.
-#[derive(Clone, Copy)]
-enum Erase {
-    /// Function types' dependency maps.
-    Deps,
-    /// Those, and each counted reference's kind.
-    Kinds,
-}
+struct EraseDeps;
 
-impl Erase {
+impl EraseDeps {
     /// Whether a part with these meta flags may hold something to erase.
-    const fn holds(self, m: u32) -> bool {
-        match self {
-            Erase::Deps => m & (meta::HAS_FN | meta::HAS_REF) == meta::HAS_FN | meta::HAS_REF,
-            Erase::Kinds => m & meta::HAS_REF != 0,
-        }
+    const fn holds(m: u32) -> bool {
+        m & (meta::HAS_FN | meta::HAS_REF) == meta::HAS_FN | meta::HAS_REF
     }
 
-    fn ty(self, p: Types<'_>, t: Ty) -> Ty {
-        if !self.holds(p.meta_of(t)) {
+    fn ty(p: Types<'_>, t: Ty) -> Ty {
+        if !Self::holds(p.meta_of(t)) {
             return t;
         }
-        self.ty_in(p, t, &mut hd_base::HashMap::default())
+        Self::ty_in(p, t, &mut hd_base::HashMap::default())
     }
 
-    fn list(self, p: Types<'_>, l: TyList) -> TyList {
-        if !self.holds(p.list_meta(l)) {
+    fn list(p: Types<'_>, l: TyList) -> TyList {
+        if !Self::holds(p.list_meta(l)) {
             return l;
         }
-        self.list_in(p, l, &mut hd_base::HashMap::default())
+        Self::list_in(p, l, &mut hd_base::HashMap::default())
     }
 
-    fn list_in(self, p: Types<'_>, l: TyList, memo: &mut hd_base::HashMap<Ty, Ty>) -> TyList {
-        if !self.holds(p.list_meta(l)) {
+    fn list_in(p: Types<'_>, l: TyList, memo: &mut hd_base::HashMap<Ty, Ty>) -> TyList {
+        if !Self::holds(p.list_meta(l)) {
             return l;
         }
         let items: Vec<Ty> = p
             .list_items(l)
             .iter()
-            .map(|&e| self.ty_in(p, e, memo))
+            .map(|&e| Self::ty_in(p, e, memo))
             .collect();
         p.list(&items)
     }
 
-    fn ty_in(self, p: Types<'_>, t: Ty, memo: &mut hd_base::HashMap<Ty, Ty>) -> Ty {
-        if !self.holds(p.meta_of(t)) {
+    fn ty_in(p: Types<'_>, t: Ty, memo: &mut hd_base::HashMap<Ty, Ty>) -> Ty {
+        if !Self::holds(p.meta_of(t)) {
             return t;
         }
         if let Some(&r) = memo.get(&t) {
@@ -3119,7 +2884,7 @@ impl Erase {
         }
         let mut children = Vec::new();
         hd_base::stack::all((t, false), |(t, ready), stack| {
-            if !self.holds(p.meta_of(t)) || memo.contains_key(&t) {
+            if !Self::holds(p.meta_of(t)) || memo.contains_key(&t) {
                 return true;
             }
             if !ready {
@@ -3140,7 +2905,7 @@ impl Erase {
                 )
             };
             let map_row = |r| {
-                if !self.holds(p.row_meta(r)) {
+                if !Self::holds(p.row_meta(r)) {
                     return r;
                 }
                 let d = p.row_data(r);
@@ -3157,7 +2922,7 @@ impl Erase {
                 } => TyData::Ref {
                     inner: mapped(inner),
                     mutable,
-                    counted: counted && matches!(self, Erase::Deps),
+                    counted,
                 },
                 TyData::Adt(def, args) => TyData::Adt(def, list(args)),
                 TyData::Opaque {
@@ -3245,99 +3010,6 @@ impl Erase {
 #[cfg(test)]
 mod tests {
     use super::{ANON_SUM, AdtId, PoolTag};
-    /// #2024: `type R0 = &T`, `type R{i} = (R{i-1}, R{i-1})`, and a
-    /// function type over each level. Each count is read from the item's
-    /// own word, set once when the item is interned from its parts' words,
-    /// so building and asking the chain costs pool items linear in its
-    /// levels, where the walk took a step per path (`2^n`).
-    #[test]
-    fn slot_counts_of_a_doubled_chain_cost_its_distinct_nodes() {
-        use super::{FnDeps, Inputs, InternPool, RowId, Ty, TyData};
-        let chain = |n: u32| {
-            let pool = InternPool::new();
-            let before = pool.item_count();
-            let mut r = pool.reference(Ty::I32, false, false);
-            let mut f = Ty::I32;
-            for _ in 0..n {
-                r = pool.product(pool.list(&[r, r]), None);
-                let g = pool.intern_ty(&TyData::Fn {
-                    params: pool.list(&[r]),
-                    result: Ty::I32,
-                    row: RowId::EMPTY,
-                    suspends: false,
-                    inputs: Inputs::Fixed,
-                    deps: FnDeps::NONE,
-                });
-                f = pool.product(pool.list(&[f, g]), None);
-            }
-            let t = pool.types();
-            (
-                t.ref_slots(r),
-                t.fn_written_slots(f),
-                pool.item_count() - before,
-            )
-        };
-        let (refs, written, small) = chain(20);
-        assert_eq!(refs, 1 << 20);
-        // Level i's function type writes the 2^i slots of its input.
-        assert_eq!(written, (1 << 21) - 2);
-        let (refs, written, large) = chain(200);
-        assert_eq!(
-            (refs, written),
-            (u32::MAX as usize, u32::MAX as usize),
-            "saturated"
-        );
-        assert!(
-            large <= 10 * small + 10,
-            "pool items for 20 and 200 levels: {small} and {large}"
-        );
-    }
-
-    /// Each form's counts, as the walks over paths gave them: a counted
-    /// reference adds no slot, a borrowing opaque type one, a union's
-    /// members' slots count and its function types write none, and a
-    /// function type's own slots are outside its enclosing type's.
-    #[test]
-    fn slot_counts_follow_each_type_form() {
-        use super::{FnDeps, Inputs, InternPool, RowId, Ty, TyData};
-        let pool = InternPool::new();
-        let t = pool.types();
-        let r = |inner, counted| pool.reference(inner, true, counted);
-        let local = r(Ty::I32, false);
-        let counted = r(local, true);
-        assert_eq!((t.ref_slots(local), t.ref_slots(counted)), (1, 1));
-        let opaque = |borrows| {
-            pool.intern_ty(&TyData::Opaque {
-                owner: hd_base::DefId::from_raw(5),
-                site: 0,
-                borrows,
-                args: pool.list(&[local]),
-                bound: Ty::I32,
-            })
-        };
-        assert_eq!(
-            (t.ref_slots(opaque(true)), t.ref_slots(opaque(false))),
-            (1, 0)
-        );
-        let f = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[local, counted]),
-            result: local,
-            row: RowId::EMPTY,
-            suspends: false,
-            inputs: Inputs::Fixed,
-            deps: FnDeps::NONE,
-        });
-        assert_eq!((t.ref_slots(f), t.fn_written_slots(f)), (0, 3));
-        let union = pool.intern_ty(&TyData::sum(pool.list(&[local, f])));
-        assert_eq!((t.ref_slots(union), t.fn_written_slots(union)), (1, 0));
-        let held = pool.product(pool.list(&[f, local]), Some(r(f, false)));
-        assert_eq!((t.ref_slots(held), t.fn_written_slots(held)), (2, 6));
-        let adt = pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(hd_base::DefId::from_raw(9)),
-            pool.list(&[held, union]),
-        ));
-        assert_eq!((t.ref_slots(adt), t.fn_written_slots(adt)), (3, 6));
-    }
 
     #[test]
     fn dependency_canonicalization_preserves_order_with_linear_work() {
@@ -3403,88 +3075,8 @@ mod tests {
         assert_ne!(applied, super::Ty::I32);
     }
 
-    use super::{
-        FnDeps, Inputs, InternPool, LocalPool, ParamRef, Prim, RowData, RowId, Ty, TyData, TyList,
-        Types,
-    };
+    use super::{FnDeps, Inputs, InternPool, ParamRef, Prim, RowData, RowId, Ty, TyData, TyList};
     use hd_base::DefId;
-
-    #[test]
-    fn head_readers_preserve_arguments_and_associated_bindings() {
-        let g = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&g, &local);
-        let var = p.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(3)));
-        let def = DefId::from_raw(7);
-        let assoc = DefId::from_raw(9);
-        for inner in [Ty::I32, var] {
-            let args = p.list(&[inner]);
-            let adt_form = TyData::Adt(AdtId::Declared(def), args);
-            let trait_form = TyData::TraitValue {
-                def,
-                args,
-                bindings: vec![(assoc, inner)],
-            };
-            let adt = p.intern_ty(&adt_form);
-            let value = p.intern_ty(&trait_form);
-            assert_eq!(adt.is_local(), inner.is_local());
-            assert_eq!(value.is_local(), inner.is_local());
-            assert_eq!(p.adt(adt), Some((def, args)));
-            assert_eq!(p.trait_value(adt), None);
-            assert_eq!(p.trait_value(value), Some((def, args)));
-            assert_eq!(p.adt(value), None);
-            if !inner.is_local() {
-                assert_eq!(g.adt(adt), Some((def, args)));
-                assert_eq!(g.trait_value(value), Some((def, args)));
-            }
-            assert_eq!(p.list_items(args), &[inner]);
-            assert_eq!(p.get(adt), adt_form);
-            assert_eq!(p.get(value), trait_form, "associated bindings are retained");
-        }
-        // A local binding can make the record local while its arguments stay global.
-        let args = p.list(&[Ty::I32]);
-        let form = TyData::TraitValue {
-            def,
-            args,
-            bindings: vec![(assoc, var)],
-        };
-        let value = p.intern_ty(&form);
-        assert!(value.is_local() && !Ty(args.0).is_local());
-        assert_eq!(p.trait_value(value), Some((def, args)));
-        assert_eq!(p.list_items(args), &[Ty::I32]);
-        assert_eq!(p.get(value), form, "local associated binding is retained");
-    }
-
-    #[test]
-    fn checked_parts_read_global_and_local_records() {
-        let g = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&g, &local);
-        let variable = p.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(3)));
-        let def = DefId::from_raw(7);
-        for item in [Ty::I32, variable] {
-            for mutable in [false, true] {
-                for counted in [false, true] {
-                    let reference = p.reference(item, mutable, counted);
-                    assert_eq!(p.ref_inner(reference), item);
-                    if !reference.is_local() {
-                        assert_eq!(g.ref_inner(reference), item);
-                    }
-                }
-            }
-            let args = p.list(&[item]);
-            let list = p.intern_ty(&TyData::Adt(AdtId::Declared(def), args));
-            assert_eq!(p.adt_parts(list), (def, args));
-            for rest in [None, Some(list)] {
-                let tuple = p.product(args, rest);
-                assert_eq!(p.product_parts(tuple), Some((p.list_items(args), rest)));
-                if !tuple.is_local() {
-                    assert_eq!(g.product_parts(tuple), Some((g.list_items(args), rest)));
-                    assert_eq!(g.adt_parts(list), (def, args));
-                }
-            }
-        }
-    }
 
     #[cfg(debug_assertions)]
     #[test]
@@ -3546,61 +3138,6 @@ mod tests {
             assert_eq!(p.adt(t), None);
             assert_eq!(p.trait_value(t), None);
         }
-    }
-
-    #[test]
-    fn head_readers_reject_foreign_body_even_for_a_wrong_tag() {
-        let g = InternPool::new();
-        let local = LocalPool::new();
-        // Avoid an incidental four-bit stamp collision with concurrent tests.
-        let other = loop {
-            let candidate = LocalPool::new();
-            if candidate.generation != local.generation {
-                break candidate;
-            }
-        };
-        let p = Types::with_local(&g, &local);
-        let t = p.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(3)));
-        let foreign = Types::with_local(&g, &other);
-        let other_var = foreign.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(3)));
-        assert_eq!(t.0 & super::LOCAL_ROW, other_var.0 & super::LOCAL_ROW);
-        assert_ne!(t, other_var, "the bodies have distinct generations");
-        let rejects = |read: &dyn Fn(), why: &str| {
-            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
-                .expect_err("a body-local type must be read only in its body");
-            let message = panic
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| panic.downcast_ref::<&str>().copied())
-                .expect("ownership panic has a string message");
-            assert!(message.contains(why), "unexpected panic: {message}");
-        };
-        let another = "a body-local type read in another body";
-        rejects(
-            &|| {
-                let _ = foreign.adt(t);
-            },
-            another,
-        );
-        rejects(
-            &|| {
-                let _ = foreign.trait_value(t);
-            },
-            another,
-        );
-        let outside = "a body-local type read outside its body";
-        rejects(
-            &|| {
-                let _ = g.types().adt(t);
-            },
-            outside,
-        );
-        rejects(
-            &|| {
-                let _ = g.types().trait_value(t);
-            },
-            outside,
-        );
     }
 
     #[test]
@@ -3886,32 +3423,6 @@ mod tests {
         assert!(p.has_poison(opt));
     }
 
-    /// Variable-holding types go to the body's local pool and never grow
-    /// the global one; variable-free types built through the same view are
-    /// global.
-    #[test]
-    fn variables_stay_body_local() {
-        let g = InternPool::new();
-        let before = g.item_count();
-        let local = LocalPool::new();
-        let p = Types::with_local(&g, &local);
-        let v = p.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(3)));
-        let opt = p.intern_ty(&shared(v));
-        let l = p.list(&[opt, Ty::I32]);
-        assert!(v.is_local() && opt.is_local() && Ty(l.0).is_local());
-        assert_eq!(p.get(opt), shared(v));
-        assert_eq!(p.list_items(l), &[opt, Ty::I32]);
-        assert_eq!(p.intern_ty(&shared(v)), opt, "hash-consed locally");
-        assert!(p.has_infer(opt));
-        let plain = p.intern_ty(&shared(Ty::I32));
-        assert!(!plain.is_local());
-        assert_eq!(
-            g.item_count(),
-            before + 1,
-            "only the variable-free type is global"
-        );
-        assert_eq!(local.len(), 3);
-    }
     /// `fn(&'a i32, &i32) -> T` keeps which inputs write a lifetime, and
     /// an instance whose result holds a reference depends on those
     /// (`fn.type.lifetime.result.param`); with no written input, or
@@ -3950,52 +3461,6 @@ mod tests {
         assert_eq!(types.fn_ty_deps(f(&[r, r], r)), types.deps_of(at_first));
         let none = types.fn_deps(&[1, 2, 3], &[0]);
         assert_eq!(types.fn_ty_deps(f(&[r, r, r], r)), types.deps_of(none));
-    }
-
-    /// A closure for `F < Fn(&'a i32, &i32) -> R` takes the map its
-    /// expected type takes once `R` is the closure's result, and one for
-    /// `F < Fn(T) -> T` the map that ties the result to the input; a
-    /// result with no reference keeps the expected map, open or `NONE`,
-    /// so the closure and its expected type stay one type
-    /// (`fn.closure.lifetime.return.scoped`).
-    #[test]
-    fn a_closure_takes_the_map_its_expected_type_takes_at_its_result() {
-        let pool = InternPool::new();
-        let types = pool.types();
-        let r = pool.reference(Ty::I32, false, false);
-        let param = |index| {
-            pool.intern_ty(&TyData::Param(ParamRef {
-                owner: DefId::from_raw(1),
-                index,
-            }))
-        };
-        let (t, rp) = (param(0), param(1));
-        let open = types.fn_deps_written(&[r, r], rp, &[1, 0]);
-        let at_first = types.fn_deps(&[1, 2], &[1]);
-        assert_eq!(
-            types.fn_deps_expected((&[r, r], rp, open), (&[r, r], r)),
-            Some(at_first)
-        );
-        assert_eq!(
-            types.fn_deps_expected((&[r, r], rp, open), (&[r, r], Ty::I32)),
-            None,
-            "no result slot: the open map stays"
-        );
-        let unwritten = types.fn_deps(&[1], &[0]);
-        assert_eq!(
-            types.fn_deps_expected((&[r], rp, FnDeps::NONE), (&[r], r)),
-            Some(unwritten)
-        );
-        let tied = types.fn_deps(&[1], &[1]);
-        assert_eq!(
-            types.fn_deps_expected((&[t], t, FnDeps::NONE), (&[r], r)),
-            Some(tied)
-        );
-        assert_eq!(
-            types.fn_deps_expected((&[r, r], r, at_first), (&[r, r], r)),
-            None,
-            "a map with result slots stays"
-        );
     }
 
     /// `fn(T) -> T` and `fn(T, U) -> T` at references: a result slot a
@@ -4192,48 +3657,74 @@ mod tests {
             .expect("no stack overflow");
     }
 
+    /// Every form that can hold a function type with a reference is walked:
+    /// the erasure reaches the map through each holder, and a holder with
+    /// nothing to erase comes back unchanged.
     #[test]
-    fn trait_self_queries_at_depth_1000_fit_a_small_stack() {
-        std::thread::Builder::new()
-            // cost: one 96 KiB thread for this test.
-            .stack_size(96 << 10)
-            .spawn(|| {
-                let pool = InternPool::new();
-                let types = pool.types();
-                let owner = DefId::from_raw(1);
-                let param = |owner| pool.intern_ty(&TyData::Param(ParamRef { owner, index: 0 }));
-                let this = param(owner);
-                let other = param(DefId::from_raw(2));
-                let projection = |args| {
-                    pool.intern_ty(&TyData::Assoc {
-                        assoc: DefId::from_raw(3),
-                        trait_: owner,
-                        self_ty: this,
-                        args,
-                    })
-                };
-                let hidden = projection(TyList::EMPTY);
-                let named = projection(pool.list(&[this]));
-                for depth in [100, 1_000] {
-                    for (leaf, expected) in
-                        [(this, true), (other, false), (hidden, false), (named, true)]
-                    {
-                        let mut t = leaf;
-                        for _ in 0..depth {
-                            // Doubling the same child checks graph sharing too:
-                            // the recursive search took 2^depth false paths.
-                            t = pool.product(pool.list(&[t, t]), None);
-                        }
-                        let (found, work) =
-                            crate::work::count_type_nodes(|| types.names_trait_self(t, owner));
-                        assert_eq!(found, expected);
-                        assert_eq!(work, depth + if leaf == named { 2 } else { 1 });
-                    }
-                }
+    fn erasing_fn_deps_reaches_every_holder_form() {
+        use crate::pool::FnDeps;
+        let pool = InternPool::new();
+        let types = pool.types();
+        let local = pool.reference(Ty::I32, false, false);
+        let lending = |deps| {
+            pool.intern_ty(&TyData::Fn {
+                params: pool.list(&[local]),
+                result: local,
+                row: RowId::EMPTY,
+                suspends: false,
+                inputs: Inputs::Fixed,
+                deps,
             })
-            .expect("thread")
-            .join()
-            .expect("no stack overflow");
+        };
+        let (with, without) = (lending(types.fn_deps(&[1], &[1])), lending(FnDeps::NONE));
+        let def = hd_base::DefId::from_raw(7);
+        let other = hd_base::DefId::from_raw(8);
+        let row = |t: Ty| {
+            pool.row(&RowData {
+                keys: vec![t],
+                params: vec![],
+            })
+        };
+        let holders: Vec<Box<dyn Fn(Ty) -> TyData + '_>> = vec![
+            Box::new(|t| TyData::Adt(AdtId::Declared(def), pool.list(&[t]))),
+            Box::new(|t| TyData::Opaque {
+                owner: def,
+                site: 1,
+                borrows: false,
+                args: pool.list(&[t]),
+                bound: t,
+            }),
+            Box::new(|t| TyData::Adt(AdtId::Product { rest: true }, pool.list(&[Ty::I32, t]))),
+            Box::new(|t| TyData::sum(pool.list(&[Ty::I32, t]))),
+            Box::new(|t| TyData::Row(row(t))),
+            Box::new(|t| TyData::Context(row(t))),
+            Box::new(|t| TyData::TraitValue {
+                def,
+                args: pool.list(&[t]),
+                bindings: vec![(other, t)],
+            }),
+            Box::new(|t| TyData::Assoc {
+                assoc: def,
+                trait_: other,
+                self_ty: t,
+                args: pool.list(&[t]),
+            }),
+        ];
+        for (i, holder) in holders.iter().enumerate() {
+            let held = pool.intern_ty(&holder(with));
+            let erased = pool.intern_ty(&holder(without));
+            assert_eq!(pool.erase_fn_deps(held), erased, "holder {i}");
+            assert_eq!(pool.erase_fn_deps(erased), erased, "holder {i} unchanged");
+        }
+        // `sole_arg` answers only for one argument of the named definition.
+        let one = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&[Ty::I32])));
+        let two = pool.intern_ty(&TyData::Adt(
+            AdtId::Declared(def),
+            pool.list(&[Ty::I32, Ty::I32]),
+        ));
+        assert_eq!(types.sole_arg(one, def), Some(Ty::I32));
+        assert_eq!(types.sole_arg(two, def), None);
+        assert_eq!(types.sole_arg(one, other), None);
     }
 
     #[test]
@@ -4338,209 +3829,46 @@ mod tests {
     }
 
     #[test]
-    fn erasing_at_depth_1000_fits_a_small_stack() {
+    fn trait_self_queries_at_depth_1000_fit_a_small_stack() {
         std::thread::Builder::new()
             // cost: one 96 KiB thread for this test.
             .stack_size(96 << 10)
             .spawn(|| {
                 let pool = InternPool::new();
                 let types = pool.types();
-                let reference = |counted| pool.reference(Ty::I32, true, counted);
-                let function = |r, deps| {
-                    pool.intern_ty(&TyData::Fn {
-                        params: pool.list(&[r]),
-                        result: r,
-                        row: RowId::EMPTY,
-                        suspends: false,
-                        inputs: Inputs::Fixed,
-                        deps,
+                let owner = DefId::from_raw(1);
+                let param = |owner| pool.intern_ty(&TyData::Param(ParamRef { owner, index: 0 }));
+                let this = param(owner);
+                let other = param(DefId::from_raw(2));
+                let projection = |args| {
+                    pool.intern_ty(&TyData::Assoc {
+                        assoc: DefId::from_raw(3),
+                        trait_: owner,
+                        self_ty: this,
+                        args,
                     })
                 };
-                let counted = reference(true);
-                let deps = types.fn_deps(&[1], &[1]);
-                let leaf = function(counted, deps);
-                let plain = function(counted, FnDeps::NONE);
-                let local = function(reference(false), FnDeps::NONE);
+                let hidden = projection(TyList::EMPTY);
+                let named = projection(pool.list(&[this]));
                 for depth in [100, 1_000] {
-                    let mut chain = [leaf, plain, local];
-                    for _ in 0..depth {
-                        for t in &mut chain {
-                            *t = pool.product(pool.list(&[*t, *t]), None);
+                    for (leaf, expected) in
+                        [(this, true), (other, false), (hidden, false), (named, true)]
+                    {
+                        let mut t = leaf;
+                        for _ in 0..depth {
+                            // Doubling the same child checks graph sharing too:
+                            // the recursive search took 2^depth false paths.
+                            t = pool.product(pool.list(&[t, t]), None);
                         }
+                        let (found, work) =
+                            crate::work::count_type_nodes(|| types.names_trait_self(t, owner));
+                        assert_eq!(found, expected);
+                        assert_eq!(work, depth + if leaf == named { 2 } else { 1 });
                     }
-                    let (out, work) =
-                        crate::work::count_type_nodes(|| types.erase_fn_deps(chain[0]));
-                    assert_eq!(out, chain[1]);
-                    assert_eq!(work, depth + 1);
-                    let (out, work) =
-                        crate::work::count_type_nodes(|| types.erase_ref_kinds(chain[0]));
-                    assert_eq!(out, chain[2]);
-                    assert_eq!(work, depth + 2);
-                    let (out, work) = crate::work::count_type_nodes(|| {
-                        types.erase_fn_deps_list(pool.list(&[chain[0], chain[0]]))
-                    });
-                    assert_eq!(pool.list_items(out), &[chain[1], chain[1]]);
-                    assert_eq!(work, depth + 1, "one memo shared by list roots");
                 }
             })
             .expect("thread")
             .join()
             .expect("no stack overflow");
-    }
-
-    #[test]
-    fn erasing_fn_deps_keeps_every_reference_kind() {
-        use crate::pool::FnDeps;
-        let pool = InternPool::new();
-        let kinds: Vec<Ty> = [(false, false), (true, false), (false, true), (true, true)]
-            .into_iter()
-            .map(|(mutable, counted)| pool.reference(Ty::I32, mutable, counted))
-            .collect();
-        let local = kinds[0];
-        let types = pool.types();
-        let deps = types.fn_deps(&[1], &[1]);
-        assert_ne!(deps, FnDeps::NONE);
-        let lending = |deps| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(&[local]),
-                result: local,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps,
-            })
-        };
-        let (with, without) = (lending(deps), lending(FnDeps::NONE));
-        assert_ne!(with, without, "the map is part of the type");
-        for (k, &reference) in kinds.iter().enumerate() {
-            assert_eq!(pool.erase_fn_deps(reference), reference, "kind {k} stays");
-            let held = pool.product(pool.list(&[reference, with]), None);
-            let erased = pool.product(pool.list(&[reference, without]), None);
-            assert_eq!(pool.erase_fn_deps(held), erased);
-        }
-        // A type built by doubling: 64 levels, each part walked once.
-        let mut t = with;
-        for _ in 0..64 {
-            t = pool.product(pool.list(&[t, t]), None);
-        }
-        let erased = pool.erase_fn_deps(t);
-        let mut u = without;
-        for _ in 0..64 {
-            u = pool.product(pool.list(&[u, u]), None);
-        }
-        assert_eq!(erased, u);
-        let no_ref = pool.list(&[Ty::I32, without]);
-        assert_eq!(
-            pool.erase_fn_deps_list(no_ref),
-            no_ref,
-            "no reference, no walk"
-        );
-        // Erasing kinds keeps the permission and makes a counted one local.
-        for (k, &reference) in kinds.iter().enumerate() {
-            assert_eq!(types.erase_ref_kinds(reference), kinds[k & 1]);
-        }
-        let in_fn = |inner| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(&[inner]),
-                result: Ty::VOID,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps: FnDeps::NONE,
-            })
-        };
-        assert_eq!(types.erase_ref_kinds(in_fn(kinds[3])), in_fn(kinds[1]));
-    }
-
-    /// Every form that can hold a function type with a reference is walked:
-    /// the erasure reaches the map through each holder, and a holder with
-    /// nothing to erase comes back unchanged.
-    #[test]
-    fn erasing_fn_deps_reaches_every_holder_form() {
-        use crate::pool::FnDeps;
-        let pool = InternPool::new();
-        let types = pool.types();
-        let local = pool.reference(Ty::I32, false, false);
-        let lending = |deps| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(&[local]),
-                result: local,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps,
-            })
-        };
-        let (with, without) = (lending(types.fn_deps(&[1], &[1])), lending(FnDeps::NONE));
-        let def = hd_base::DefId::from_raw(7);
-        let other = hd_base::DefId::from_raw(8);
-        let row = |t: Ty| {
-            pool.row(&RowData {
-                keys: vec![t],
-                params: vec![],
-            })
-        };
-        let holders: Vec<Box<dyn Fn(Ty) -> TyData + '_>> = vec![
-            Box::new(|t| TyData::Adt(AdtId::Declared(def), pool.list(&[t]))),
-            Box::new(|t| TyData::Opaque {
-                owner: def,
-                site: 1,
-                borrows: false,
-                args: pool.list(&[t]),
-                bound: t,
-            }),
-            Box::new(|t| TyData::Adt(AdtId::Product { rest: true }, pool.list(&[Ty::I32, t]))),
-            Box::new(|t| TyData::sum(pool.list(&[Ty::I32, t]))),
-            Box::new(|t| TyData::Row(row(t))),
-            Box::new(|t| TyData::Context(row(t))),
-            Box::new(|t| TyData::TraitValue {
-                def,
-                args: pool.list(&[t]),
-                bindings: vec![(other, t)],
-            }),
-            Box::new(|t| TyData::Assoc {
-                assoc: def,
-                trait_: other,
-                self_ty: t,
-                args: pool.list(&[t]),
-            }),
-        ];
-        for (i, holder) in holders.iter().enumerate() {
-            let held = pool.intern_ty(&holder(with));
-            let erased = pool.intern_ty(&holder(without));
-            assert_eq!(pool.erase_fn_deps(held), erased, "holder {i}");
-            assert_eq!(pool.erase_fn_deps(erased), erased, "holder {i} unchanged");
-        }
-        // `sole_arg` answers only for one argument of the named definition.
-        let one = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&[Ty::I32])));
-        let two = pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(def),
-            pool.list(&[Ty::I32, Ty::I32]),
-        ));
-        assert_eq!(types.sole_arg(one, def), Some(Ty::I32));
-        assert_eq!(types.sole_arg(two, def), None);
-        assert_eq!(types.sole_arg(one, other), None);
-    }
-    #[test]
-    fn trait_bindings_are_borrowed_in_name_order_and_binary_searched() {
-        let pool = InternPool::new();
-        let names = [hd_base::DefId::from_raw(30), hd_base::DefId::from_raw(10)];
-        let key = pool.intern_ty(&TyData::TraitValue {
-            def: hd_base::DefId::from_raw(7),
-            args: TyList::EMPTY,
-            bindings: vec![(names[0], Ty::STRING), (names[1], Ty::I32)],
-        });
-        let types = pool.types();
-        assert_eq!(
-            types.trait_value_bindings(key).unwrap().collect::<Vec<_>>(),
-            [(names[1], Ty::I32), (names[0], Ty::STRING)]
-        );
-        assert_eq!(types.trait_value_binding(key, names[0]), Some(Ty::STRING));
-        assert_eq!(types.trait_value_binding(key, names[1]), Some(Ty::I32));
-        assert_eq!(
-            types.trait_value_binding(key, hd_base::DefId::from_raw(20)),
-            None
-        );
-        assert!(types.trait_value_bindings(Ty::I32).is_none());
     }
 }

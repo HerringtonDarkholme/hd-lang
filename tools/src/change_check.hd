@@ -15,7 +15,6 @@ CORE := [
     "hd_opt",
     "hd_wasm",
     "hd_driver",
-    "hd_structure",
 ]
 
 @derive(Debug, Eq)
@@ -29,6 +28,9 @@ struct Added:
     body: string
     before: List[string]
     in_test: bool
+    # The line it stands for: of a run of removed lines and the added ones
+    # after it, the one at the same place.
+    replaced: string?
 
 struct Change:
     status: string
@@ -107,6 +109,10 @@ impl Context:
         let test_line: usize? = .None
         let mut before: List[string] = []
         let line_number: usize = 0
+        # The removed lines of the run being read, and how many have their
+        # added line.
+        let mut removed: List[string] = []
+        let paired: usize = 0
         for line in diff.split("\n"):
             if line.starts_with("+++ "):
                 file = line.slice(6, line.len()).trim()
@@ -128,6 +134,10 @@ impl Context:
                 before = []
                 continue
             if line.starts_with("-"):
+                if paired > 0:
+                    removed = []
+                    paired = 0
+                removed.push(line.slice(1, line.len()))
                 continue
             body := if line.is_empty(): "" else: line.slice(1, line.len())
             if line.starts_with("+"):
@@ -136,9 +146,14 @@ impl Context:
                         file,
                         body,
                         before: before.clone(),
-                        in_test: test_line.map(fn(start): line_number >= start).unwrap_or(false)
+                        in_test: test_line.map(fn(start): line_number >= start).unwrap_or(false),
+                        replaced: removed.get(paired).map(fn(line): line.clone())
                     }
                 )
+                paired += 1
+            else:
+                removed = []
+                paired = 0
             before.push(body)
             if before.len() > 3:
                 before = before.slice(before.len() - 3, before.len())
@@ -323,7 +338,12 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
     lines := context.added!(["crates/*/src/**"])?
     context.report(
         "UNSUPPORTED IS BANNED: implement the case, or reject it under a real spec rule and ticket the gap",
-        [for row in lines if unsupported.is_match(row.body) && !comment(row.body) => show(&row)],
+        # An edit of a line that had one adds none; `check:cost` holds the
+        # number of them in each crate.
+        [for row in lines if unsupported.is_match(row.body)
+        && !comment(row.body)
+        && !row.replaced.as_ref().is_some_and(fn(old): unsupported.is_match(*old)) =>
+        show(&row)]
     )?
     risky := pattern(r"\btodo!\(|\bunimplemented!\(|\bunreachable!\(|\.expect\(" + "\"")?
     gap := pattern(r"gap: #[0-9]+")?

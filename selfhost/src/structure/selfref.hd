@@ -85,8 +85,9 @@ pub fn mutual() -> Mutual:
     Mutual { graph: online(), group: {} }
 
 impl Mutual:
-    # Finds the component of `root`, and of each declaration it reaches.
-    fn find(&mut self, pool: &Pool, items: Items, root: u32) -> void:
+    # Finds the component of `root`, and of each declaration it reaches. An
+    # item it asks for may write `names`, so none of them stays lent.
+    fn find(&mut self, names: *mut Names, items: Items, root: u32) -> void:
         self.graph.start(root)
         while true:
             match self.graph.next():
@@ -94,7 +95,7 @@ impl Mutual:
                     let mut named: List[u32] = []
                     for group in members(items, def).unwrap_or([]):
                         for m in group:
-                            self.work += name(pool, m, &mut named)
+                            self.work += name(&names.pool, m, &mut named)
                     self.graph.expand(&named)
                 .Component(nodes, _) =>
                     id := self.group.len()
@@ -129,7 +130,7 @@ pub fn self_refs(
     given: &List[u32],
 ) -> SelfRefs:
     let mut found = shared
-    found.find(&names.pool, items, data)
+    found.find(names, items, data)
     let mut out = SelfRefs { names, items, mutual: shared, data }
     let mut named: List[u32] = []
     for t in given:
@@ -374,7 +375,11 @@ tests:
         names := out.unit.names
         def := names.item("app", name)
         u := out.unit
-        items := fn(d: u32) -> (*Item)?: u.item(d)
+        # An item may be another unit's, whose interface is read then, and
+        # its names written.
+        items := fn(d: u32) -> (*Item)?:
+            names.sym("read with $d")
+            u.item(d)
         let mut refs = self_refs(names, items, out.unit.mutual, def, &[])
         types := [for g in members(items, def).expect(name) for t in g => t]
         ([for t in types => refs.member(t)], refs.work)

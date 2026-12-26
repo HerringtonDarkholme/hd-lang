@@ -3,14 +3,11 @@
 # Migrated from #658 sample: a_poisoned_parameter_absorbs_its_argument (#684).
 fn f(a: Nope) -> i32: 1
 > app/main/f
->   %0 = Block 1:i32 : i32
+>   %0 = Poison  : _
+>   %1 = Block %0 : _
 
 fn h() -> i32: f([])
 > app/main/h
->   local $0 $ref: List[_] [assigned]
->   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[_] [_] via Impl (0:usize) : List[_]
->   %1 = Store [$0] %0 : ()
->   %2 = Read move [$0] : List[_]
->   %3 = Call app/main/f[] (%2) : i32
->   %4 = Block %3 : i32
+>   %0 = Poison  : _
+>   %1 = Block %0 : _
 > error: main.hd:100..104: unknown-type: no type named `Nope`

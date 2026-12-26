@@ -12,6 +12,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
 use pkg.mono.keys.Sub
+use pkg.mono.links.{AWAITED, BLOCKING, Links}
 use pkg.mono.program.{CallTarget, Collected, Target}
 use pkg.mono.rows.{has_row_params, slot_methods}
 use pkg.mono.subst.{Scope, close, product_fields, scope_of, strip_newtype, subst, substitute_in}
@@ -51,22 +52,11 @@ pub struct Driven:
     pub only: Set[u32] = Set::new()
     pub ready: Set[Hash128] = Set::new()
 
-# What the scans read of a distinct body.
-struct Shared:
-    # The calls of function values, by sub-body.
-    raw: Map[u32, List[u32]] = {}
-    # The suspension points of the item's own code.
-    points: List[u32] = []
-    topo: Topology? = .None
-
 struct Scan:
     pool: *mut Pool
     env: *dyn ProgramEnv
     c: *Collected
-    # Per instance, its body and the number of that body, `.None` for an
-    # adapter and a body the driver has not.
-    bodies: List[(u32, *Body)?]
-    shared: List[Shared]
+    links: *Links
     at: Map[Hash128, u32]
 
 ## The answers for `c`. `closed`: the types it writes are asked for. `held`
@@ -75,11 +65,14 @@ pub fn whole(
     pool: *mut Pool,
     env: *dyn ProgramEnv,
     c: *Collected,
-    bodies: &Bodies,
+    links: *Links,
     closed: bool,
     held: u32,
 ) -> Outcome[Whole]:
-    let mut s = scan(pool, env, c, bodies)
+    let mut at: Map[Hash128, u32] = {}
+    for i in 0..c.table.len():
+        at[c.table.key[i]] = word(i)
+    s := Scan { pool, env, c, links, at }
     let mut out = Whole {}
     if closed:
         out.written = s.written()
@@ -87,66 +80,6 @@ pub fn whole(
     s.ready(held, &mut out)?
     s.drives(&mut out)
     .Ok(out)
-
-## The bodies of a program's instances.
-pub struct Bodies:
-    ## Per instance, its body and the number of that body, `.None` for an
-    ## adapter and a body the driver has not. The instances of one number
-    ## share a body.
-    pub of: List[(u32, *Body)?] = []
-
-## Cost: one lookup or two an instance.
-pub fn bodies(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected) -> Bodies:
-    t := &c.table
-    # A body is an item's own, or one collection holds by number.
-    let mut numbers: Map[(bool, u32), u32] = {}
-    let mut out = Bodies {}
-    for i in 0..t.len():
-        let id: (bool, u32) = (false, t.item[i])
-        let body: *Body? = .None
-        let own: BodyRef? = match c.bodies.get(&word(i)):
-            .Some(made) => .Some(*made)
-            .None => c.supplied_body(pool, t.item[i], t.args[i])
-        match own:
-            .Some(made) =>
-                id = (true, made.id)
-                body = .Some(made.body)
-            .None =>
-                if t.sub[i] != .Adapter:
-                    body = env.body(t.item[i])
-        let .Some(b) = body else:
-            out.of.push(.None)
-            continue
-        n := *numbers.get_or_insert(id, word(numbers.len()))
-        out.of.push(.Some((n, b)))
-    out
-
-fn scan(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected, bodies: &Bodies) -> Scan:
-    let mut shared: List[Shared] = []
-    let mut at: Map[Hash128, u32] = {}
-    for i in 0..c.table.len():
-        at[c.table.key[i]] = word(i)
-        match bodies.of[i]:
-            .Some((n, b)) if usize(n) == shared.len() => shared.push(shared_of(&*b))
-            _ => pass
-    Scan { pool, env, c, bodies: bodies.of.clone(), shared, at }
-
-fn shared_of(b: &Body) -> Shared:
-    let mut out = Shared {}
-    for i in 0..b.len():
-        t := b.tags[i]
-        if t != CALL_VALUE && !is_await(t):
-            continue
-        if out.topo.is_none():
-            out.topo = .Some(topology(b))
-        let .Some(topo) = &out.topo else:
-            continue
-        sub := topo.sub[i]
-        if t == CALL_VALUE || t == AWAIT_VALUE:
-            out.raw.get_or_insert(sub, []).push(word(i))
-        if is_await(t) && sub == 0:
-            out.points.push(word(i))
-    out
 
 # Whether `item` at `args` is a flag method of `annot.bound.recursive.flag`:
 # a method with no parameters, a `bool` result, no requirement row and no
@@ -186,67 +119,24 @@ impl Scan:
         j := self.callee(call)?
         if self.is_own(usize(j)): .Some(j) else: .None
 
-    # The sub-body that instance `i` runs, `NONE` for an adapter.
-    fn sub_of(&self, i: usize) -> u32:
-        match self.c.table.sub[i]:
-            .Body(k) => u32(k)
-            .Adapter => NONE
-
-    # The calls of function values in instance `i`'s own code.
-    fn raw(&self, i: usize) -> List[u32]:
-        let .Some((n, _)) = self.bodies[i] else:
-            return []
-        match self.shared[usize(n)].raw.get(&self.sub_of(i)):
-            .Some(rows) => rows.clone()
-            .None => []
-
     # The types whose existing objects a body can write: a mutable
     # reference's target, and a reassigned local whose cell a counted
     # reference can keep. An object is written through one of the two alone.
-    fn written(&mut self) -> List[u32]?:
-        t := &self.c.table
+    fn written(&self) -> List[u32]?:
         let mut out: Set[u32] = Set::new()
         let mut seen: Set[u32] = Set::new()
-        let mut done: Set[(u32, u32, u32)] = Set::new()
         let mut work: List[u32] = []
-        for i in 0..t.len():
-            if t.sub[i] == .Adapter:
-                continue
-            let (n, b) = self.bodies[i]?
-            let (item, args) = (t.item[i], t.args[i])
-            if !done.insert((n, item, args)):
-                continue
-            scope := scope_of(self.env, item)
-            for col in [&b.ty, &b.local_ty]:
-                for ty in col:
-                    if !seen.contains(ty):
-                        work.push(self.closed(&scope, args, *ty))
+        for i in 0..self.c.table.len():
+            if self.links.wide[i] == NONE && self.c.table.sub[i] != .Adapter:
+                return .None
+        for w in &self.links.wides:
+            for t in &w.types:
+                if !seen.contains(t):
+                    work.push(*t)
             self.parts(&mut work, &mut seen, &mut out)
-            let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
-            for k in 0..b.len():
-                match stored_local(&*b, k):
-                    .Some((l, true)) => stores[usize(l)] += 1
-                    _ => pass
-            for k in 0..b.len():
-                if b.tags[k] != REF || b.b[k] & REF_LOCAL != 0:
-                    continue
-                let .Some(l) = view(&*b, b.a[k]).local() else:
-                    continue
-                flags := b.local_flags[usize(l)]
-                # A parameter's cell holds the caller's value.
-                if flags & L_PARAM != 0 || flags & L_MUTATED == 0 && stores[usize(l)] < 2:
-                    continue
-                if self.target(self.closed(&scope, args, b.ty[k])).is_some():
-                    continue
-                held := self.closed(&scope, args, b.local_ty[usize(l)])
-                _ := out.insert(strip_newtype(self.pool, self.env, held))
+            for t in &w.cells:
+                _ := out.insert(strip_newtype(self.pool, self.env, *t))
         .Some([for ty in out.iter() => *ty])
-
-    # Type `t` of a body in `scope` at `args`.
-    fn closed(&self, scope: &Scope, args: u32, t: u32) -> u32:
-        if !self.pool.has_param(t) && !self.pool.has_assoc(t):
-            return t
-        close(self.pool, self.env, substitute_in(self.pool, scope, args, t))
 
     # What a mutable reference of type `t` names.
     fn target(&self, t: u32) -> u32?:
@@ -312,12 +202,9 @@ impl Scan:
     fn enters(&self, i: usize, other: u32) -> List[u32]:
         calls := &self.c.calls[i]
         # A body that is not here may call anything.
-        let named = self.bodies[i].is_some() || self.c.table.sub[i] == .Adapter
-        for row in self.raw(i):
-            match calls.get_ref(&row):
-                .Some(.KnownClosure(_)) => pass
-                .Some(.Dead) => pass
-                _ => named = false
+        let named = match self.links.of[i]:
+            .Some(link) => !link.unknown
+            .None => self.c.table.sub[i] == .Adapter
         let mut out: List[u32] = []
         for (_, target) in calls:
             match target:
@@ -352,21 +239,14 @@ impl Scan:
         for i in 0..n:
             if !self.is_own(i) || t.item[i] == held || !self.env.suspends(t.item[i]):
                 continue
-            let .Some((at, b)) = self.bodies[i] else:
+            let .Some(link) = self.links.of[i] else:
                 return bug("a collected bang instance without its body")
             from := edges.len()
-            let ready = true
-            for row in &self.shared[usize(at)].points:
-                let awaited: u32? = if b.tags[usize(*row)] != AWAIT:
-                    .None
-                else:
-                    match self.c.calls[i].get_ref(row):
-                        .Some(.Call(c)) => self.own_callee(.Some(c))
-                        .Some(.Dyn) =>
-                            let .Some(.TraitMethod(_, m, _, _, _, _)) = b.callee(usize(*row)) else:
-                                return bug("a dynamic await without a trait-method callee")
-                            slots.get(&m).copied()
-                        _ => .None
+            let ready = !link.stalls
+            for (row, method) in &link.awaits:
+                awaited := match self.c.calls[i].get_ref(&row):
+                    .Some(.Call(c)) => self.own_callee(.Some(c))
+                    _ => slots.get(&method).copied()
                 match awaited:
                     .Some(j) => edges.push((j, word(i)))
                     .None =>
@@ -426,32 +306,20 @@ impl Scan:
         # A call that no method names may use any slot.
         let known = !self.c.all_slots
         for i in 0..self.c.table.len():
-            calls := &self.c.calls[i]
-            let .Some((n, b)) = self.bodies[i] else:
-                known = known && !calls.values().any(fn(t): *t == .Dyn)
+            let .Some(link) = self.links.of[i] else:
+                known = known && !self.c.calls[i].values().any(fn(t): *t == .Dyn)
                 continue
-            for row in self.raw(i):
-                known = known && !self.cold_call(i, &*b, usize(row))
-            for (row, target) in calls:
-                if *target != .Dyn:
+            known = known && !link.cold
+            for d in &link.dynamics:
+                if !drives_trait(self.env, d.trait_) || !drives_method(self.env, d.method):
                     continue
-                x := usize(*row)
-                # An adapter's target is told at row 0, whatever that row is.
-                callee := if is_call(b.tags[x]): b.callee(x) else: .None
-                let .Some(.TraitMethod(tr, m, _, _, _, _)) = callee else:
-                    known = false
-                    continue
-                if !drives_trait(self.env, tr) || !drives_method(self.env, m):
-                    continue
-                if b.tags[x] == AWAIT:
-                    _ := driven.insert(m)
-                    continue
-                shared := &self.shared[usize(n)]
-                let made: Topology? = if shared.topo.is_none(): .Some(topology(&*b)) else: .None
-                let .Some(topo) = (if made.is_some(): &made else: &shared.topo) else:
-                    continue
-                on := block_on_of(&*b, &topo.blk, &topo.pos, *row, fn(y): is_block_on(calls, y))
-                _ := (if on.is_some(): &mut blocking else: &mut cold).insert(m)
+                into := if d.how == AWAITED:
+                    &mut driven
+                else if d.how == BLOCKING:
+                    &mut blocking
+                else:
+                    &mut cold
+                _ := into.insert(d.method)
         if known:
             out.drive_only = [for m in driven.iter() if !cold.contains(m) => *m]
             out.drive_only.extend(
@@ -459,34 +327,6 @@ impl Scan:
             )
         out.driven = [for m in driven.iter() => *m]
         out.blocking = [for m in blocking.iter() => *m]
-
-    # Whether the call of a function value, row `x` of instance `i`, may make
-    # a suspension that it drops: its result says when it can't.
-    fn cold_call(&self, i: usize, b: &Body, x: usize) -> bool:
-        if b.tags[x] == AWAIT_VALUE:
-            return true
-        match self.c.calls[i].get_ref(&word(x)):
-            .Some(.KnownClosure(_)) => return false
-            _ => pass
-        let .Some(written) = b.value_ty(b.a[x]) else:
-            return true
-        t := &self.c.table
-        ty := subst(self.pool, self.env, t.item[i], t.args[i], written)
-        view := self.pool.fn_view(ty)
-        code := strip_newtype(self.pool, self.env, view)
-        let .Fn(_, result, _, false, _, _) = self.pool.get(code) else:
-            return true
-        given := strip_newtype(self.pool, self.env, result)
-        match self.pool.get(given):
-            .Prim(_) => false
-            .Adt(.Declared(def), _) => def == self.env.suspend_def()
-            .Adt(_, _) => false
-            _ => true
-
-fn is_block_on(calls: &Map[u32, Target], x: u32) -> bool:
-    match calls.get_ref(&x):
-        .Some(.Call(c)) => c.kind == .Intrinsic("block_on")
-        _ => false
 
 # Marks all that waits for what may wait, over `edges` from the one to the
 # other. Gives the nodes and edges visited, each once.
@@ -507,6 +347,7 @@ fn spread(waits: &mut List[bool], edges: &List[(u32, u32)]) -> usize:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.instances.FRESH
+    use pkg.mono.links.links
     use pkg.mono.program.VTable
     use pkg.mono.stable.ZERO
     use pkg.mono.table_env.{Sig, Tables, table_env}
@@ -553,8 +394,8 @@ tests:
         fn answers(self, closed: bool) -> Whole:
             env := table_env(&Paths::new(), &[], self.tables)
             c := box(self.c)
-            held := bodies(self.pool, env, c)
-            whole(self.pool, env, c, &held, closed, NONE).unwrap()
+            found := box(links(self.pool, env, c, closed).unwrap())
+            whole(self.pool, env, c, found, closed, NONE).unwrap()
 
     fn key(i: u32) -> Hash128:
         Hash128 { lo: u64(i) + 1, hi: 0 }

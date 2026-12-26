@@ -1,0 +1,17 @@
+# test: a private function without a result type gives a function
+# Spec 07 Declarations: fn.decl.result-inferred. The requirement row of the
+# function it gives comes from that function's body.
+# expect-stdout: 3
+# expect-stdout: 4
+fn count() -> i32:
+    3
+
+fn given():
+    count
+
+fn made():
+    fn() -> i32: count() + 1
+
+pub fn main() -> void $ Console:
+    println(given()())
+    println(made()())

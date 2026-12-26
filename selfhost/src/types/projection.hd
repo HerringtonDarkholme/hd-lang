@@ -1,7 +1,6 @@
-## Projections on concrete types, and the impl parameters a bound plan
-## fixes: a port of `hd_types::solver`'s `apply_binds_in`,
-## `family_excludes`, `norm_concrete` and `project_concrete` (§3.4, §3.6
-## and §4.3 of `crates/hd_check/DESIGN.md`), with the goals of an impl's
+## Projections on concrete types, and the impl parameters a bound plan fixes: a
+## port of `hd_types::solver`'s `apply_binds_in`, `family_excludes`,
+## `norm_concrete` and `project_concrete` (§3.4), with the goals of an impl's
 ## plan (`plan_goals`, `row_goals`).
 ##
 ## A projection whose base is concrete becomes the binding of the impl
@@ -447,10 +446,30 @@ fn bound_args(
 ## impl's head is `self_ty`, a parameter stays unfixed, or two impls fix
 ## different arguments. Cost: one head match per candidate row.
 pub fn self_fixed_args(pool: &mut Pool, view: &ImplView, trait_: u32, self_ty: u32) -> u32?:
-    let mut seen = universe_reads()
     let found: u32? = .None
-    for c in view.candidates(pool, trait_, self_ty, &[], true, &mut seen):
+    for (_, fixed) in heads_at(pool, view, trait_, self_ty, false):
+        match found:
+            .None => found = .Some(fixed)
+            .Some(f) if f == fixed => pass
+            .Some(_) => return .None
+    found
+
+## Each impl of `trait_` whose head is `self_ty`, with the trait arguments
+## that the self type alone fixes there; with `written`, those alone that the
+## program writes as they are. An impl with a parameter it leaves unfixed is
+## not among them. Cost: one head match per candidate row.
+pub fn heads_at(
+    pool: &mut Pool,
+    view: &ImplView,
+    trait_: u32,
+    self_ty: u32,
+    written: bool,
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for c in view.candidates(pool, trait_, self_ty, &[], true, &mut universe_reads()):
         row := c.r()
+        if written && c.table.origin[row] != .Written:
+            continue
         owner := c.table.def[row]
         head := pool.erase_fn_deps(c.table.head_self[row])
         let .Some(args) = bound_args(pool, view, c.table, row, &[head], &[self_ty]) else:
@@ -458,12 +477,8 @@ pub fn self_fixed_args(pool: &mut Pool, view: &ImplView, trait_: u32, self_ty: u
         if pool.subst_owner(head, owner, &args) != self_ty:
             continue
         erased := pool.erase_fn_deps_list(c.table.head_args[row])
-        fixed := subst_list(pool, erased, owner, &args)
-        match found:
-            .None => found = .Some(fixed)
-            .Some(f) if f == fixed => pass
-            .Some(_) => return .None
-    found
+        out.push((owner, subst_list(pool, erased, owner, &args)))
+    out
 
 ## The bound steps of an impl's plan with its parameters replaced by
 ## `args`, each with its step index.
@@ -587,7 +602,6 @@ pub fn is_template(origin: ImplOrigin) -> bool:
         _ => false
 
 tests:
-    use pkg.types.context_map.context_maps
     use pkg.types.impls.{ImplRow, UnitImpls, impl_table, owner_map, universe_impls, unseen}
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
@@ -607,7 +621,6 @@ tests:
             own: .Some(box(t)),
             units,
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(t: u32) -> usize: 0,
             hidden: box(unseen()),

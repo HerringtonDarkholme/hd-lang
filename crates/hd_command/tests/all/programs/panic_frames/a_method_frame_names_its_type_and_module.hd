@@ -14,7 +14,7 @@ tests:
 
     it("takes past the end"):
         let c = Cart { items: [1] }
-        c.take(4)
+        _ := c.take(4)
 
     it("shows"):
         let c = Cart { items: [1] }

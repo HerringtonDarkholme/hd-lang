@@ -300,7 +300,7 @@ pub fn members(
                     def,
                     name,
                     public: public || is_pub,
-                    data: .Method(owner, s, has_body, call),
+                    data: .Method(owner, box(s), has_body, call),
                     marks,
                 },
             )

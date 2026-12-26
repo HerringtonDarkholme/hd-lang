@@ -806,7 +806,7 @@ impl Run<'_> {
 
     /// Notes, for `Collect` to fail with, that the stored `what` of node
     /// `n` differs from making it again.
-    fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
+    pub(super) fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
         let text = format!(
             "the stored {what} of `{}` differs from making it again: a read it made is not in its record",
             self.names().path(n.0)

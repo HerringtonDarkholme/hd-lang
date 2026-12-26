@@ -1,13 +1,12 @@
-## The bodies of the implementations that `@error` generates
-## (`crates/hd_check/src/error.rs`, spec 14 "Error Derivation"): the message
-## of each variant, its cause, and the variant that holds a `@from`
-## payload. Each is checked as ordinary code of the error type's module, so
-## a message is checked in its variant's scope (`annot.error.message.checked`).
+## The bodies of the implementations that `@error` generates (spec 14 "Error
+## Derivation"): the message of each variant, its cause, and the variant that
+## holds a `@from` payload. Each is checked as ordinary code of the error
+## type's module, so a message is checked in its variant's scope
+## (`annot.error.message.checked`).
 ##
-## A body tests one variant after another, each in the last one's `else`.
-## Rust hd recurses to write them and copies the variants left at each step;
-## here they open in one loop and close in another. Cost: a visit a variant,
-## and each message once.
+## A body tests one variant after another, each in the last one's `else`. They
+## open in one loop and close in another. Cost: a visit a variant, and each
+## message once.
 use std.collections.Set
 use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
@@ -37,6 +36,7 @@ use pkg.resolve.state.Lower
 use pkg.tir.body.{Body, L_ASSIGNED, L_PARAM, Place, Proj, READ_USE, REF_LOCAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{NEW_STRUCT, NEW_VARIANT, READ, REF, SWITCH_TAG, UNREACHABLE}
+use pkg.types.few.Few
 use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING}
@@ -158,13 +158,17 @@ fn error_body(
 ) -> Result[Body, Declined]:
     # Two variants of one name are an error.
     if t.shape.len() != t.fields.len():
-        return .Err("name declared twice")
+        return .Err("ruled out: name declared twice (checked before)")
     move_to(m, t.line)
+    tells := match g:
+        .Display => true
+        _ => false
     let mut ck = Ck {
         m,
         names: m.u.names,
         src: m.src,
         scope: m.scope,
+        tells,
         b: builder(method, 0),
         env: method,
         ret: sig.ret,
@@ -281,7 +285,7 @@ fn cause(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]
     node := v.members[c]
     at := word(node)
     let .Some(erased) = names.pool.sole_arg(x.ret, names.known.option) else:
-        return .Err("result of `Error.source`")
+        return .Err("ruled out: result of `Error.source` (std declares it)")
     ty := names.pool.subst_owner(t.fields[k][c].ty, t.ty, &x.args)
     # `annot.error.cause.type`.
     held := names.pool.sole_arg(ty, names.known.option)
@@ -340,7 +344,7 @@ fn written(ck: &mut Ck, t: &Target, x: &Making, k: usize, text: usize) -> Result
     let mut used: Set[string] = Set::new()
     for name in interpolated(ck.src, text):
         _ := used.insert(name)
-    let mut scope: Map[u32, u32] = {}
+    let mut scope: Few[u32, u32] = Few::new()
     for j in 0..t.fields[k].len():
         f := &t.fields[k][j]
         name := label(names, f)
@@ -357,16 +361,16 @@ fn written(ck: &mut Ck, t: &Target, x: &Making, k: usize, text: usize) -> Result
         sym := names.sym(name)
         l := ck.b.local(bound, sym, L_ASSIGNED, at)
         ck.b.set(l, r, at)
-        scope[sym] = l
+        scope.set(sym, l)
     for f in &t.shared:
         name := names.text(f.name)
-        if !used.contains(&name) || scope.contains_key(&f.name):
+        if !used.contains(&name) || scope.contains(&f.name):
             continue
         def := names.child(t.variants[k]._1, HIDDEN, name)
         r := ck.b.read_global(def, READ_USE, f.ty, word(text))
         l := ck.b.local(f.ty, f.name, L_ASSIGNED, word(text))
         ck.b.set(l, r, word(text))
-        scope[f.name] = l
+        scope.set(f.name, l)
     ck.scopes.push(scope)
     let (r, found) = ck.expr(text, .Some(u32(STRING)))?
     _ := ck.scopes.pop()

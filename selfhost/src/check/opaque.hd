@@ -1,11 +1,10 @@
-## Opaque results (`impl Trait` in a function's result), a port of
-## `crates/hd_check/src/opaque.rs`. A caller keeps the opaque type, whose
-## bound is all it knows (`types.opaque.head-only`). The body that declares
-## it opens each occurrence as a variable, its hidden type: every value that
-## goes there has that one type, with no join and no conversion
-## (`fn.opaque.occurrence-no-join`), and at the body's end the type must meet
-## the bound (`fn.opaque.occurrence-bound`). rustc's defining scope does the
-## same with a hidden type per opaque type.
+## Opaque results (`impl Trait` in a function's result). A caller keeps the
+## opaque type, whose bound is all it knows (`types.opaque.head-only`). The
+## body that declares it opens each occurrence as a variable, its hidden type:
+## every value that goes there has that one type, with no join and no
+## conversion (`fn.opaque.occurrence-no-join`), and at the body's end the type
+## must meet the bound (`fn.opaque.occurrence-bound`). rustc's defining scope
+## does the same with a hidden type per opaque type.
 ##
 ## Cost: a result's type once to open it, each type in it once. A
 ## conversion into a type with an occurrence visits each pair of a value's
@@ -153,10 +152,10 @@ fn own_call(ck: &mut Ck, t: u32) -> u32:
     out
 
 ## Settles each hidden type of the function `n` once its body is checked, and
-## owes its bound (`Ck::check_opaque_result`): the slots from `first` on, the
-## others being those of the functions around it. The bound is an expected
-## type (`types.opaque.expected`): what the body left open waits for it, as
-## at a call (`Ck.settle_bounds`).
+## owes its bound: the slots from `first` on, the others being those of the
+## functions around it. The bound is an expected type
+## (`types.opaque.expected`): what the body left open waits for it, as at a
+## call (`Ck.settle_bounds`).
 pub fn close_result(ck: &mut Ck, first: usize, n: usize) -> Result[void, Declined]:
     let mut circular: Set[u32]? = .None
     for k in first..ck.opened.slots.len():

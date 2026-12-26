@@ -160,7 +160,7 @@
     local.get $t0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $self i32) (local $t1 i64) (local $t0 i32) (local $body i32) (local $t2 i32) (local $at i32)
+  (func $add (param $n i64) (result i64) (local $self i32) (local $t0 i32) (local $body i32) (local $t1 i32) (local $at i32)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
@@ -177,12 +177,6 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 16 ;; &TOTAL
-      i32.load $heap offset=8
-      i32.const 16 ;; &TOTAL
-      i64.load $heap
-      local.set $t1
-      local.set $self
       i32.const 16 ;; &TOTAL
       local.set $self
       local.get $t0
@@ -203,29 +197,29 @@
           local.get $self
           i32.const 8
           i32.add
-          local.set $t2
-          local.get $t2
+          local.set $t1
+          local.get $t1
           local.set $at
           i32.const 0
-          local.set $t2
+          local.set $t1
           i32.const 1
-          local.set $t2
-          local.get $t2
+          local.set $t1
+          local.get $t1
           i32.eqz
-          local.set $t2
-          local.get $t2
+          local.set $t1
+          local.get $t1
           if
           else
             local.get $at
             i32.const 0
             i32.const 1
             i32.atomic.rmw.cmpxchg
-            local.set $t2
-            local.get $t2
+            local.set $t1
+            local.get $t1
             i32.const 0
             i32.ne
-            local.set $t2
-            local.get $t2
+            local.set $t1
+            local.get $t1
             if
               local.get $at
               i32.const 8
@@ -237,18 +231,18 @@
             global.set $held_locks
           end
           local.get $self
-          local.set $t2
+          local.set $t1
           i32.const 0
           local.set $self
           local.get $body
-          local.get $t2
+          local.get $t1
           i32.const 0
           local.get $body
           i32.load $heap
           call_indirect $table0 (param i32 i32 i32) (result i64)
           local.set $n
           i32.const 0
-          local.set $t2
+          local.set $t1
           block
             block
               i32.const 1

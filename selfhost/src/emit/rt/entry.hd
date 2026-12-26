@@ -13,7 +13,7 @@ use pkg.emit.op
 use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.write.Asm
-use pkg.emit.sym.{DataAddr, Global, Helper, Import, RootProvider, TestGraph}
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, RootProvider, TestGraph, with_parts}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
 
@@ -313,10 +313,24 @@ pub fn test_init(p: &Program, part: bool, units: &List[Inits]) -> Unit:
             run_inits(&mut f, p, &units[from])
         else:
             part_case(&mut f, span)
-            f.run(.TestInitPart(units.slice(from, to)))
+            f.run(with_parts(.TestInitPart(units.slice(from, to))))
         f.give()
     close_dispatch(&mut f)
     f.finish()
+
+# Polls `poll`, with its code written here unless it suspends.
+fn run_poll(f: &mut Asm, p: &Program, poll: Helper) -> void:
+    match poll:
+        .Shaped(of) =>
+            match &*of:
+                .EntryPoll(main, providers, results, report, then, .None, context) =>
+                    root := Root { main, providers, context, results, report, then }
+                    run_root(f, p, &root)
+                    return
+                _ => pass
+        _ => pass
+    f.get(1)
+    f.run(poll)
 
 ## `hd.test(case, ctx) -> status`, or a part of its cases (`again` is
 ## `.None`), which has no end of its own: `case`'s poll, written in its arm
@@ -335,15 +349,9 @@ pub fn test_poll(p: &Program, polls: &List[Helper], again: &(List[Hash128]?)) ->
         if span > 1:
             part_case(&mut f, span)
             f.get(1)
-            f.run(.TestPollPart(polls.slice(from, to)))
+            f.run(with_parts(.TestPollPart(polls.slice(from, to))))
         else:
-            match &polls[from]:
-                .EntryPoll(main, providers, results, report, then, .None, context) =>
-                    root := Root { main, providers, context, results, report, then }
-                    run_root(&mut f, p, &root)
-                suspending =>
-                    f.get(1)
-                    f.run(suspending.clone())
+            run_poll(&mut f, p, polls[from])
         f.set(status)
         # Out past the arms still open and the default, into the end.
         f.br(u32(runs.len() - k))
@@ -404,7 +412,7 @@ pub fn test_init_walk(p: &Program, inits: &List[Inits], g: &TestGraph) -> Unit:
     f.then()
     mark(&mut f, g, unit, RUN)
     f.get(unit)
-    f.run(.TestInit(inits.clone()))
+    f.run(with_parts(.TestInit(inits.clone())))
     f.end()
     f.next(unit)
     f.finish()

@@ -4,18 +4,17 @@ app/main/absent
   local $1 value: Envelope [param read captured]
   %0 = Read move [$0] : Result[Envelope, string]
   %1 = Intrinsic Empty [] : ()
-  %2 = Retain %9 Entry local $1 #0 : ()
+  %2 = Retain %8 Entry local $1 #0 : ()
   %3 = Box #1 #1 : ()
   %4 = Ref local [$1 .filter] : &(Payload?)
   %5 = Call app/main/missing[] (%4) : bool
   %6 = LoanEnd [%4] : ()
   %7 = Drop [$1] : ()
-  %8 = Coerce %5 [Identity -] : bool
-  %9 = Block %8 : bool
-  %10 = Closure #1 : fn(Envelope) -> bool
-  %11 = Call std/result/impl[T, E] Result[T, E].map[Envelope, string, bool] (%0, %10) : Result[bool, string]
-  %11 keeps %10
-  %12 = Block %11 : Result[bool, string]
+  %8 = Block %5 : bool
+  %9 = Closure #1 : fn(Envelope) -> bool
+  %10 = Call std/result/impl[T, E] Result[T, E].map[Envelope, string, bool] (%0, %9) : Result[bool, string]
+  %10 keeps %9
+  %11 = Block %10 : Result[bool, string]
   exit sub 0 drops [$0]
   exit sub 1 drops [$1]
   storage sub 1: $1 cell

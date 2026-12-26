@@ -17,7 +17,6 @@ use pkg.opt.prove.cx.Cx as Proof
 use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
 use pkg.program.calls.{Calls, calls}
 use pkg.program.build.{Build, ByType, by_type, Kept}
-use pkg.program.facts.{DECLARED, HAS_BODY, SUSPENDS as MAKES_FRAME}
 use pkg.program.test_items.{Decl, Left, build_over, items}
 use pkg.program.cleaning.{Cleaning, Folder}
 use pkg.opt.cleanup.Questions
@@ -424,7 +423,7 @@ impl OwnCx for Owning:
     # A cold call moves in what the entry it starts owns, but a value with a
     # `Drop`, which its frame takes over.
     fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool:
-        self.kept.calls.transfers(item, ty)
+        self.build.transfers(item, ty)
 
     # A module's init declares the bindings of its module.
     fn declares_binding(&self, init: u32, global: u32) -> bool:
@@ -872,10 +871,7 @@ tests:
         let mut driver = items()
         build := build_over(driver)
         kept := own_types(effects(build.clone()))
-        f := driver.declare(
-            "f",
-            Decl { flags: DECLARED | HAS_BODY | MAKES_FRAME, params: [u32(STRING)] },
-        )
+        f := driver.declare("f", Decl { suspends: true, params: [u32(STRING)] })
         driver.left[f] = Left { settled: false, lent: 1, lends: 1 }
         callee := driver.call(f, [])
         job := owning(&build, &kept, Job { summarizes: true })

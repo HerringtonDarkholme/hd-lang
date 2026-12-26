@@ -1,6 +1,4 @@
-//! What the Rust compiler still reads of an owned body: the facts the
-//! passes are asked ([`OwnCx`]), the write effects, and the count and loan statements the backend
-//! lowers.
+//! What the Rust compiler still reads of an owned body.
 //!
 //! The ownership passes themselves are hd: `selfhost/src/own/run.hd` runs
 //! them over one body in the optimizer stage, and
@@ -10,20 +8,17 @@ use hd_types::Ty;
 
 use crate::ir::{Body, u32_of};
 
-pub mod full_copy;
-
-pub mod loans;
+pub(crate) mod full_copy;
 
 mod reason;
-pub(crate) mod splice;
-pub use splice::{BatchInsert, insert_batch};
 mod storage;
+mod work;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
 
 pub use reason::Reason;
 
-/// Whether a value of a type may be copied ([`OwnCx::copies`]).
+/// Whether a value of a type may be copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tri {
     No,
@@ -48,76 +43,6 @@ pub enum Pass {
     /// keeps), unless the intrinsic takes over its value argument, as
     /// `string_from_bytes` does: the caller keeps its value.
     Lent,
-}
-
-/// The facts the passes read besides the body (`docs/compiler/tir-v2.md`,
-/// "What the passes read"): layout and signature facts, never another
-/// body's.
-pub trait OwnCx {
-    /// Whether `ty` holds an inline `Drop` value; open types may be unknown.
-    fn holds_drop(&self, _ty: Ty) -> Tri {
-        Tri::Maybe
-    }
-
-    /// Whether the body's ABI has requirement keys or its own row parameters.
-    /// An input without a signature infers these keys from its checked declaration.
-    fn has_requirement_row(&self, _item: hd_base::DefId) -> bool {
-        false
-    }
-
-    /// Whether a value of `ty` holds a counted leaf. The passes run over
-    /// instances, whose types are concrete, and over a generic item's own
-    /// body past the instance limit, where a type parameter's value counts.
-    fn counted(&self, ty: Ty) -> bool;
-    /// A reference's target type. None for a value that is not a reference.
-    fn reference_target(&self, _ty: Ty) -> Option<Ty> {
-        None
-    }
-
-    /// Whether parameter `k` of `n` of `item` is declared `&T` or `&mut T`,
-    /// no counted reference: the reads behind it that exclusive mode may
-    /// borrow across a call ([`crate::ir::sub_flags::EXCLUSIVE`]).
-    fn local_ref_param(&self, _item: hd_base::DefId, _k: usize, _n: usize) -> bool {
-        false
-    }
-    /// Whether `ty` is a trait value (`dyn T`, `mut dyn T`): the words of
-    /// the counted pointer it is read through, its object held by that
-    /// pointer's count. The default answers no.
-    fn trait_value(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// How the body of `item` receives its own parameter `k` of `n`:
-    /// `Lent` when its caller keeps the argument alive for the call, so the
-    /// body need not own it (as a call lends it, for a function that
-    /// does not suspend); `Owned` for a value parameter (a type
-    /// parameter's too), for every parameter of a suspending function,
-    /// whose frame holds a count of each, and for a body that is no
-    /// function's. The borrow pass leaves a lent parameter the body never
-    /// stores unowned, and an owned one too when no read of it keeps its
-    /// value and the body does not suspend ([`OwnCx::suspending`]).
-    fn received(&self, item: hd_base::DefId, k: usize, n: usize) -> Pass;
-    /// Whether `item` is a root of the entry that only the entry calls:
-    /// `main`, or a test case. Such a root with no suspension point runs
-    /// as a plain function, on its first poll.
-    fn entry_root(&self, _item: hd_base::DefId) -> bool {
-        false
-    }
-    /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
-    /// when it holds a type declared `!Copy` by value, `Maybe` when it
-    /// holds a type parameter without a `Copy` bound, which an instance decides.
-    /// A `&mut` counts as copied here: a copy of one is a reborrow, which
-    /// takes no count. The copy verifier ([`uncopied`]) reads it. The
-    /// default answers yes.
-    fn copies(&self, _ty: Ty) -> Tri {
-        Tri::Yes
-    }
-    /// Whether the optimized pipeline's release summaries read the body's
-    /// result (`crates/hd_opt/DESIGN.md` §9): an owned parameter
-    /// whose only kept reads go to binding locals is then left unowned too,
-    /// so that callers may lend it.
-    fn summarizes(&self) -> bool {
-        false
-    }
 }
 
 pub mod return_loan;
@@ -146,7 +71,6 @@ impl Writes {
     }
 }
 
-pub use crate::ir::Loc;
 pub use crate::ir::{Operand, Role, operands};
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one

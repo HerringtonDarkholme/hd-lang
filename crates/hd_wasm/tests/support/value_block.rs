@@ -2,6 +2,13 @@ use hd_base::NodeIdx;
 use hd_tir::ir::{Body, NONE, Phase, PrimOp, ReadMode, Ref, Tag, place};
 use hd_types::{Prim, Ty};
 
+fn record(b: &mut Body, words: &[u32]) -> u32 {
+    let at = u32::try_from(b.extra.len()).unwrap();
+    b.extra.push(u32::try_from(words.len()).unwrap());
+    b.extra.extend_from_slice(words);
+    at
+}
+
 fn inst(b: &mut Body, tag: Tag, a: u32, w: u32, ty: Ty) -> u32 {
     let i = u32::try_from(b.len()).unwrap();
     b.tags.push(tag);
@@ -12,7 +19,7 @@ fn inst(b: &mut Body, tag: Tag, a: u32, w: u32, ty: Ty) -> u32 {
 }
 
 fn block(b: &mut Body, items: &[u32], tail: u32, ty: Ty) -> u32 {
-    let list = b.push_record(items);
+    let list = record(b, items);
     inst(b, Tag::Block, list, tail, ty)
 }
 
@@ -51,16 +58,16 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
         ReadMode::Copy as u32,
         Ty::prim(Prim::Usize),
     );
-    let operands = b.push_record(&[n, zero]);
+    let operands = record(&mut b, &[n, zero]);
     let cond = inst(&mut b, Tag::Prim, PrimOp::Eq as u32, operands, Ty::BOOL);
     let take = inst(&mut b, Tag::Break, 0, five, Ty::NEVER);
     let yes = block(&mut b, &[take], NONE, Ty::VOID);
     let skip = inst(&mut b, Tag::Break, 1, NONE, Ty::NEVER);
     let no = block(&mut b, &[skip], NONE, Ty::VOID);
-    let arms = b.push_record(&[yes, no]);
+    let arms = record(&mut b, &[yes, no]);
     let branch = inst(&mut b, Tag::If, cond, arms, Ty::VOID);
     let landing = block(&mut b, &[n, cond, yes, no, branch], NONE, Ty::VOID);
-    let suites = b.push_record(&[]);
+    let suites = record(&mut b, &[]);
     let first = inst(&mut b, Tag::Scope, landing, suites, Ty::VOID);
     let last = block(&mut b, &[], fallback, Ty::prim(Prim::Usize));
     let tail = inst(&mut b, Tag::Scope, last, suites, Ty::prim(Prim::Usize));
@@ -143,15 +150,18 @@ fn enum_reference_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> 
     b.local_flags.clone_from(&original.local_flags);
     b.sub_params.clone_from(&original.sub_params);
     b.sub_flags.clone_from(&original.sub_flags);
-    let place = b.push_record(&[
-        place::ROOT_LOCAL,
-        0,
-        place::PROJ_DEREF,
-        place::PROJ_VARIANT,
-        place::PROJ_FIELD,
-        place::PROJ_DEREF,
-        place::PROJ_FIELD,
-    ]);
+    let place = record(
+        &mut b,
+        &[
+            place::ROOT_LOCAL,
+            0,
+            place::PROJ_DEREF,
+            place::PROJ_VARIANT,
+            place::PROJ_FIELD,
+            place::PROJ_DEREF,
+            place::PROJ_FIELD,
+        ],
+    );
     let read = inst(&mut b, Tag::Read, place, ReadMode::Copy as u32, Ty::I32);
     let root = block(&mut b, &[read], read, Ty::I32);
     b.sub_root.push(root);
@@ -182,7 +192,7 @@ fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option
         ReadMode::Borrow as u32,
         pair_ty,
     );
-    let p = b.push_record(&[place::ROOT_VALUE, whole, place::PROJ_FIELD]);
+    let p = record(&mut b, &[place::ROOT_VALUE, whole, place::PROJ_FIELD]);
     let field = inst(&mut b, Tag::Read, p, ReadMode::Borrow as u32, Ty::I32);
     let root = block(&mut b, &[whole, field], field, Ty::I32);
     b.sub_root.push(root);
@@ -223,7 +233,7 @@ fn bodyless_closure_to_fn(input: &hd_wasm::Input<'_>, path: &str, original: &Bod
         ReadMode::Move as u32,
         closure,
     );
-    let evidence = b.push_record(&[hd_tir::ir::Coercion::ClosureToFn as u32, NONE]);
+    let evidence = record(&mut b, &[hd_tir::ir::Coercion::ClosureToFn as u32, NONE]);
     let coerced = inst(&mut b, Tag::Coerce, read, evidence, signature);
     let root = block(&mut b, &[read, coerced], coerced, signature);
     b.sub_root.push(root);

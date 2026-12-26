@@ -51,6 +51,7 @@ use pkg.tir.tag.{
     TAG_NAMES,
     WITH,
 }
+use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
 use pkg.types.wire.{
@@ -149,15 +150,17 @@ impl Refs:
                 if at & BARE_LOCAL == 0 && !self.place(b, .Const(c), at):
                     return false
             .None => pass
-        match (b.call_footer(i), b.call_providers(i)):
-            (.Some(footer), .Pairs(start, len)) =>
-                if len > 0:
-                    if !self.span(b, .Extra(footer + 1), usize(start), usize(len)):
-                        return false
-                    let k: usize = 0
-                    while k < usize(len):
-                        self.id(.Ty, usize(start) + k)
-                        k += 2
+        match b.call_footer(i):
+            # A row of types and values, for the providers that are pairs.
+            .Some(footer) if b.extra[footer] == 1 && b.extra[footer + 2] > 0 =>
+                start := usize(b.extra[footer + 1])
+                len := usize(b.extra[footer + 2])
+                if !self.span(b, .Extra(footer + 1), start, len):
+                    return false
+                let k: usize = 0
+                while k < len:
+                    self.id(.Ty, start + k)
+                    k += 2
             _ => pass
         self.tag_ids(b, i)
 
@@ -212,31 +215,42 @@ impl Refs:
         true
 
 impl Refs:
-    # The reached runs of `extra`, spans that overlap merged, by start:
-    # start, end and first reach. Cost: a sort of the spans.
-    fn runs(&self) -> List[(usize, usize, usize)]:
-        let mut by_start: List[usize] = [for k in 0..self.spans.len() => k]
-        by_start.sort_by_key(fn(k: &usize) -> usize: self.spans[*k].start)
-        let mut runs: List[(usize, usize, usize)] = []
-        for k in &by_start:
-            start := self.spans[*k].start
-            end := self.spans[*k].end
-            match runs.last():
-                .Some((from, to, first)) =>
-                    if start < to:
-                        last := runs.len() - 1
-                        runs[last] = (from, max(to, end), min(first, *k))
-                    else:
-                        runs.push((start, end, *k))
-                .None => runs.push((start, end, *k))
-        runs
+    # The reached runs of the `words` words of `extra`, spans that overlap
+    # merged, in first-reach order: the start and the end of each. Cost: the
+    # spans and the words, and no sort.
+    fn runs(&self, words: usize) -> List[(usize, usize)]:
+        # Per word, the furthest end of the spans that start there, then the
+        # run that they lie in.
+        let mut starts: List[u32] = List::filled(words, 0)
+        for s in &self.spans:
+            starts[s.start] = max(starts[s.start], word(s.end))
+        let mut runs: List[(usize, usize)] = []
+        let (from, to) = (0usize, 0usize)
+        for at in 0..words:
+            if starts[at] == 0:
+                continue
+            if at >= to:
+                if to > 0:
+                    runs.push((from, to))
+                from = at
+            to = max(to, usize(starts[at]))
+            starts[at] = word(runs.len())
+        if to > 0:
+            runs.push((from, to))
+        let mut laid: List[(usize, usize)] = List::with_capacity(runs.len())
+        for s in &self.spans:
+            k := usize(starts[s.start])
+            if runs[k]._1 > 0:
+                laid.push(runs[k])
+                runs[k] = (0, 0)
+        laid
 
 ## The `extra` words `b`'s references reach, each once; `.None` past
 ## `limit`, or for a reference that is not known. A rebuild leaves records
 ## nothing reaches, which are no part of the body.
 ##
-## Cost: the references until the first record longer than `limit`, and a
-## sort of them; no word is read twice.
+## Cost: the references until the first record longer than `limit`, and the
+## words of `extra`, each once.
 pub fn reached_words(b: &Body, limit: usize) -> usize?:
     let mut refs = Refs {}
     let checked: usize = 0
@@ -252,7 +266,7 @@ pub fn reached_words(b: &Body, limit: usize) -> usize?:
         if len > 0 && !refs.span(b, .SubParams(s), usize(start), usize(len) + 1):
             return .None
     let total: usize = 0
-    for (start, end, _) in &refs.runs():
+    for (start, end) in &refs.runs(b.extra.len()):
         total += end - start
     if total > limit: .None else: .Some(total)
 
@@ -261,7 +275,17 @@ pub fn reached_words(b: &Body, limit: usize) -> usize?:
 ## records whole, and would carry the unreached ones on.
 pub fn compacted(b: &Body) -> Body?:
     let mut refs = references(b)?
-    compact(b, &mut refs)
+    laid := compact(b, &mut refs)?
+    .Some(
+        Body {
+            ...b.clone(),
+            extra: laid.extra,
+            a: laid.a,
+            b: laid.b,
+            sub_params: laid.sub_params,
+            consts: laid.consts,
+        },
+    )
 
 fn holds_record(op: u8) -> bool:
     op == OP_RECORD || op == OP_VALUES || op == OP_BLOCKS
@@ -352,15 +376,52 @@ pub fn id_words(b: &Body, i: usize) -> List[(IdKind, usize)]?:
     let mut refs = Refs {}
     if refs.inst(b, i): .Some(refs.ids) else: .None
 
+# What a body holds of its `extra` words: them, and each column with a pointer
+# to them.
+struct Words['a]:
+    extra: &'a List[u32]
+    a: &'a List[u32]
+    b: &'a List[u32]
+    sub_params: &'a List[(u32, u32)]
+    consts: &'a List[(u32, u64)]
+
+# The same, in lists of their own.
+struct Laid:
+    extra: List[u32]
+    a: List[u32]
+    b: List[u32]
+    sub_params: List[(u32, u32)]
+    consts: List[(u32, u64)]
+
+# What `b` holds, or what is `laid` out anew of it.
+fn words_of['a](b: &'a Body, laid: &'a (Laid?)) -> Words['a]:
+    match laid:
+        .Some(l) =>
+            Words {
+                extra: &l.extra,
+                a: &l.a,
+                b: &l.b,
+                sub_params: &l.sub_params,
+                consts: &l.consts,
+            }
+        .None =>
+            Words {
+                extra: &b.extra,
+                a: &b.a,
+                b: &b.b,
+                sub_params: &b.sub_params,
+                consts: &b.consts,
+            }
+
 # `b` with only the `extra` words its references reach, laid out in
 # first-reach order, and every pointer renumbered (#1423): a rebuild
 # leaves records nothing reaches, whose ids no remapping sees. `.None`
 # when the body is already in that form.
 #
 # Spans that overlap, a record shared or a range inside one, move
-# together: sorted by start, they merge into runs, and the runs are laid
-# out by their first reach. Cost: a sort of the spans and one copy.
-fn compact(b: &Body, refs: &mut Refs) -> Body?:
+# together, as one run, and the runs are laid out by their first reach. Cost:
+# the references and one copy.
+fn compact(b: &Body, refs: &mut Refs) -> Laid?:
     # Every span extends the prefix reached so far or lies inside it: the
     # words are in first-reach order already.
     let prefix: usize = 0
@@ -372,18 +433,21 @@ fn compact(b: &Body, refs: &mut Refs) -> Body?:
         prefix = max(prefix, s.end)
     if ordered && prefix == b.extra.len():
         return .None
-    let mut runs = refs.runs()
-    runs.sort_by_key(fn(r: &(usize, usize, usize)) -> usize: r._2)
     let mut offsets: List[u32] = List::filled(b.extra.len(), NONE)
     let mut extra: List[u32] = List::with_capacity(b.extra.len())
-    for (start, end, _) in &runs:
+    for (start, end) in &refs.runs(b.extra.len()):
         for at in start..end:
             offsets[at] = word(extra.len())
             extra.push(b.extra[at])
     if extra == b.extra:
         return .None
-    let mut out = b.clone()
-    out.extra = extra
+    let mut out = Laid {
+        extra,
+        a: b.a.clone(),
+        b: b.b.clone(),
+        sub_params: b.sub_params.clone(),
+        consts: b.consts.clone(),
+    }
     for k in 0..refs.ids.len():
         let (kind, at) = refs.ids[k]
         refs.ids[k] = (kind, usize(offsets[at]))
@@ -397,10 +461,8 @@ fn compact(b: &Body, refs: &mut Refs) -> Body?:
             .Const(c) => out.consts[c] = (out.consts[c]._0, u64(to))
     .Some(out)
 
-fn put_word(w: &mut Writer, value: u32) -> void:
-    if value <= 252:
-        w.u8(u8(value))
-    else if value == NONE:
+fn put_long(w: &mut BytesOut, value: u32) -> void:
+    if value == NONE:
         w.u8(253)
     else if value <= 0xFFFF:
         w.u8(254)
@@ -412,15 +474,14 @@ fn put_word(w: &mut Writer, value: u32) -> void:
 
 # A column: its byte length, then its word count and its packed words; an
 # empty one is a zero length.
-fn put_col(w: &mut Writer, words: &List[u32]) -> void:
-    at := w.bytes.len()
+fn put_col(w: &mut BytesOut, words: &List[u32]) -> void:
+    start := w.written()
     w.u32(0)
     if words.is_empty():
         return
-    w.u32(word(words.len()))
-    for v in words:
-        put_word(w, *v)
-    w.close(at)
+    w.len(words.len())
+    w.small_words(words, 252, put_long)
+    w.set_u32(start, word(w.written() - start - 4))
 
 # The words of a column of `width`-word rows; `.None` when malformed.
 fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
@@ -483,36 +544,38 @@ struct Enc['a]:
     form: Form
 
 impl['a] Enc['a]:
-    fn col(&self, w: &mut Writer, words: &List[u32]) -> void:
+    fn col(&self, w: &mut BytesOut, words: &List[u32]) -> void:
         match self.form:
             .Packed => put_col(w, words)
             .Plain =>
                 w.len(words.len())
-                w.words(words)
+                w.words(words, 0, words.len())
 
     # A column of small numbers, in a talk a byte each.
-    fn bytes(&self, w: &mut Writer, small: &List[u8]) -> void:
+    fn bytes(&self, w: &mut BytesOut, small: &List[u8]) -> void:
         match self.form:
             .Packed =>
                 put_col(w, &small.map(fn(v: &u8) -> u32: u32(*v)))
-            .Plain => w.blob(small)
+            .Plain =>
+                w.len(small.len())
+                w.bytes(small, 0, small.len())
 
     # Rows of `width` words, whose words `words` are.
-    fn rows(&self, w: &mut Writer, words: &List[u32], width: usize) -> void:
+    fn rows(&self, w: &mut BytesOut, words: &List[u32], width: usize) -> void:
         match self.form:
             .Packed => put_col(w, words)
             .Plain =>
                 w.len(words.len() / width)
-                w.words(words)
+                w.words(words, 0, words.len())
 
-    fn pairs(&self, w: &mut Writer, rows: &List[(u32, u32)]) -> void:
+    fn pairs(&self, w: &mut BytesOut, rows: &List[(u32, u32)]) -> void:
         let mut words: List[u32] = List::with_capacity(2 * rows.len())
         for (x, y) in rows:
             words.push(x)
             words.push(y)
         self.rows(w, &words, 2)
 
-    fn triples(&self, w: &mut Writer, rows: &List[(u32, u32, u32)]) -> void:
+    fn triples(&self, w: &mut BytesOut, rows: &List[(u32, u32, u32)]) -> void:
         let mut words: List[u32] = List::with_capacity(3 * rows.len())
         for (x, y, z) in rows:
             words.push(x)
@@ -522,15 +585,15 @@ impl['a] Enc['a]:
 
     # The two data words of each instruction: pairs as stored, since most
     # are small together, and in a talk the body's own two columns.
-    fn data(&self, w: &mut Writer, b: &Body) -> void:
+    fn data(&self, w: &mut BytesOut, of: &Words) -> void:
         if self.form == .Plain:
-            self.col(w, &b.a)
-            self.col(w, &b.b)
+            self.col(w, of.a)
+            self.col(w, of.b)
             return
-        let mut data: List[u32] = List::with_capacity(2 * b.len())
-        for i in 0..b.len():
-            data.push(b.a[i])
-            data.push(b.b[i])
+        let mut data: List[u32] = List::with_capacity(2 * of.a.len())
+        for i in 0..of.a.len():
+            data.push(of.a[i])
+            data.push(of.b[i])
         put_col(w, &data)
 
     fn tys(&mut self, ts: &List[u32]) -> List[u32]?:
@@ -551,11 +614,17 @@ impl['a] Enc['a]:
 
 # Writes every column of `b`, `extra` already remapped: the length of the
 # hashed ones, or `.None` for a type that has no wire form.
-fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> usize?:
+fn write_columns(
+    b: &Body,
+    words: &Words,
+    extra: &List[u32],
+    e: &mut Enc,
+    w: &mut BytesOut,
+) -> usize?:
     w.u8(b.phase)
     w.u8(if b.instance: 1 else: 0)
     e.bytes(w, &b.tags)
-    e.data(w, b)
+    e.data(w, words)
     tys := e.tys(&b.ty)?
     e.col(w, &tys)
     e.col(w, extra)
@@ -568,16 +637,16 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
     e.col(w, &b.local_flags.map(fn(f: &u16) -> u32: u32(*f)))
     e.col(w, &b.sub_root)
     # An empty range writes start 0, whatever offset a copy left in it.
-    let mut params: List[(u32, u32)] = List::with_capacity(b.sub_params.len())
-    for (start, len) in &b.sub_params:
+    let mut params: List[(u32, u32)] = List::with_capacity(words.sub_params.len())
+    for (start, len) in words.sub_params:
         params.push((if len == 0: 0 else: start, len))
     e.pairs(w, &params)
     e.bytes(w, &b.sub_flags)
     e.col(w, &b.label_inst)
     e.col(w, &b.cap_local)
     e.bytes(w, &b.cap_mode)
-    w.len(b.consts.len())
-    for (ty, bits) in &b.consts:
+    w.len(words.consts.len())
+    for (ty, bits) in words.consts:
         w.u32(e.t.ty(e.pool, e.paths, ty)?)
         w.u64(bits)
     w.len(b.strings.len())
@@ -600,7 +669,7 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
     values := e.bindings(&b.const_values, true)?
     e.rows(w, &values, 4)
     e.col(w, &b.const_words)
-    hashed := w.bytes.len()
+    hashed := w.written()
     e.col(w, &b.syn)
     e.col(w, &b.local_syn)
     e.pairs(w, &b.fallback)
@@ -609,7 +678,7 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
 
 # The ownership passes' columns. As stored they are left out when all are
 # empty, and each of the last seven when it and the later ones are.
-fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void?:
+fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void?:
     tail := if e.form == .Plain || !b.taken.is_empty():
         7
     else if !b.pointers.words.is_empty():
@@ -727,12 +796,12 @@ pub fn tell_body(b: &Body, pool: &Pool, paths: &Paths, told: *mut Told, out: &mu
     let .Some(refs) = references(b) else:
         return false
     let mut refs = refs
-    match compact(b, &mut refs):
-        .Some(moved) => tell(&moved, &refs, pool, paths, told, out).is_some()
-        .None => tell(b, &refs, pool, paths, told, out).is_some()
+    laid := compact(b, &mut refs)
+    tell(b, &words_of(b, &laid), &refs, pool, paths, told, out).is_some()
 
 fn tell(
     b: &Body,
+    words: &Words,
     refs: &Refs,
     pool: &Pool,
     paths: &Paths,
@@ -740,13 +809,13 @@ fn tell(
     out: &mut Writer,
 ) -> void?:
     let mut t = table_telling(told)
-    let mut columns = writer()
-    let (item, _) = encode_columns(b, refs, pool, paths, .Plain, &mut t, &mut columns)?
+    let mut columns = bytes_out(24 * b.len() + 256)
+    let (item, _) = encode_columns(b, words, refs, pool, paths, .Plain, &mut t, &mut columns)?
     out.u32(u32(told.len()))
     t.write(paths, out)
     out.u32(item)
     out.u8(b.kind)
-    out.append(replace(&mut columns.bytes, []))
+    out.append(columns.done())
     out.len(refs.ids.len())
     let mut ids: List[u32] = List::with_capacity(refs.ids.len())
     for (kind, at) in &refs.ids:
@@ -762,16 +831,22 @@ fn tell(
 
 fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     let mut refs = references(b)?
-    match compact(b, &mut refs):
-        .Some(moved) => encode(&moved, &refs, pool, paths, t)
-        .None => encode(b, &refs, pool, paths, t)
+    laid := compact(b, &mut refs)
+    encode(b, &words_of(b, &laid), &refs, pool, paths, t)
 
 # The columns are written first, which assigns table rows in column order;
 # the bytes are the hashed length, the tables, the item and kind, then the
 # columns.
-fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
-    let mut columns = writer()
-    let (item, hashed) = encode_columns(b, refs, pool, paths, .Packed, t, &mut columns)?
+fn encode(
+    b: &Body,
+    words: &Words,
+    refs: &Refs,
+    pool: &Pool,
+    paths: &Paths,
+    t: &mut TableWriter,
+) -> List[u8]?:
+    let mut columns = bytes_out(8 * b.len() + 256)
+    let (item, hashed) = encode_columns(b, words, refs, pool, paths, .Packed, t, &mut columns)?
     let mut w = writer()
     w.u32(0)
     t.write(paths, &mut w)
@@ -782,24 +857,25 @@ fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter
     prefix := word(w.bytes.len() - 4 + hashed)
     for k in 0..4:
         w.bytes[k] = u8((prefix >> u32(8 * k)) & 0xFF)
-    w.bytes.append(&mut columns.bytes)
+    w.append(columns.done())
     .Some(replace(&mut w.bytes, []))
 
 # Writes the columns of `b`, its run ids as rows of `t`: the row of its item,
 # and the length of the hashed columns.
 fn encode_columns(
     b: &Body,
+    words: &Words,
     refs: &Refs,
     pool: &Pool,
     paths: &Paths,
     form: Form,
     t: &mut TableWriter,
-    columns: &mut Writer,
+    columns: &mut BytesOut,
 ) -> (u32, usize)?:
     for i in 0..b.len():
         if !evidence_writes(b, i):
             return .None
-    let mut extra = b.extra.clone()
+    let mut extra = words.extra.clone()
     for (kind, at) in &refs.ids:
         extra[at] = match kind:
             .Def => t.def(paths, extra[at])
@@ -807,7 +883,7 @@ fn encode_columns(
             .List => t.list(pool, paths, extra[at])?
     item := t.def(paths, b.item)
     let mut e = Enc { t, pool, paths, form }
-    hashed := write_columns(b, &extra, &mut e, columns)?
+    hashed := write_columns(b, words, &extra, &mut e, columns)?
     .Some((item, hashed))
 
 ## Decodes a body into this run's tables; `.None` when malformed, which a
@@ -1124,28 +1200,30 @@ tests:
             (0xFFFFFFFE, 5),
             (NONE, 1),
         ]:
-            let mut w = writer()
+            let mut w = bytes_out(0)
             put_col(&mut w, &[value])
-            assert_equal(w.bytes.len(), 8 + size)
-            assert_equal(get_col(&mut reader(w.bytes.clone()), 1), .Some([value]))
-            for end in 0..w.bytes.len():
-                assert_equal(get_col(&mut reader(w.bytes.slice(0, end)), 1), .None)
+            bytes := w.done()
+            assert_equal(bytes.len(), 8 + size)
+            assert_equal(get_col(&mut reader(bytes.clone()), 1), .Some([value]))
+            for end in 0..bytes.len():
+                assert_equal(get_col(&mut reader(bytes.slice(0, end)), 1), .None)
 
     it("refuses a column cut short, past its end, or odd for its rows"):
-        let mut w = writer()
+        let mut w = bytes_out(0)
         put_col(&mut w, &[1, 300, 70000, NONE])
-        size := w.bytes.len() - 4
+        bytes := w.done()
+        size := bytes.len() - 4
         resized := fn(n: usize) -> List[u8]:
-            let mut out = w.bytes.clone()
+            let mut out = bytes.clone()
             out[0] = u8(n)
             out
         # The whole column, then one byte left for the next read.
-        let mut whole = w.bytes.clone()
+        let mut whole = bytes.clone()
         whole.push(9)
         let mut r = reader(whole)
         assert_equal(get_col(&mut r, 2), .Some([1, 300, 70000, NONE]))
         assert_equal((r.u8(), r.ok(), r.at_end()), (9, true, true))
-        assert_equal(get_col(&mut reader(w.bytes.clone()), 3), .None)
+        assert_equal(get_col(&mut reader(bytes.clone()), 3), .None)
         for n in 1..size:
             assert_equal(get_col(&mut reader(resized(n)), 1), .None)
         # A length past what is left moves the reader to its end, bad.

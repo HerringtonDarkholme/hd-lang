@@ -1,11 +1,11 @@
 //! The trait solver's types and entry points (`crates/hd_check/DESIGN.md` (trait solver) §1.3, §2,
 //! §3, §6, §7, §8, §10, §12). The goal, candidate, memo, evidence and
-//! failure records are real definitions; `solve` and `select` are the
-//! table solver: impl heads matched with their bound plans, and the
-//! `Instantiations` and `Methods` goals' candidate schemes (§6.5), over
-//! canonical goals memoized per body and per run (§7: heights, cycles,
-//! fuel charged per proof node); the projection goal is still not
-//! implemented (the checker normalizes).
+//! failure records are real definitions; `select` is the
+//! table solver: impl heads matched with their bound plans, over canonical
+//! goals memoized per body and per run (§7: heights, cycles, fuel charged
+//! per proof node). The collector (`hd_mono`) and the ownership driver ask
+//! it about concrete types; checking, with its inference variables, runs in
+//! hd (`selfhost/src/check`).
 
 use crate::ANON_SUM;
 use crate::AdtId;
@@ -15,24 +15,20 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hd_base::{
-    AppendVec, DefId, Fuel, InferVar, ModuleId, NotImplemented, Stage, StageResult, Symbol,
-};
+use hd_base::{AppendVec, DefId, Fuel, InferVar, ModuleId, NotImplemented, Stage, StageResult};
 
-pub use crate::lookup::{
-    ImplView, Impls, OWN_TABLE, OwnerMap, RefTable, TableAt, UnitImpls, UniverseImpls,
-    UniverseReads, open_arg, unit_table,
-};
+pub use crate::lookup::{Impls, OWN_TABLE, OwnerMap, UnitImpls, UniverseImpls, unit_table};
+pub(crate) use crate::lookup::{UniverseReads, open_arg};
 use crate::pool::{Inputs, ParamRef, Prim, Ty, TyData, TyList, Types};
+pub(crate) use crate::sealed::CopyDecl;
+pub use crate::sealed::Declarations;
 use crate::sealed::Row;
-pub use crate::sealed::{CopyDecl, Declarations, SealedTraits, TypeDecl};
+pub use crate::sealed::{SealedTraits, TypeDecl};
 
 /// Deferred static requirements of a successful proof. Impl edges retain
 /// positions through their selected row and plan step, not type equality.
 #[derive(Clone, Default)]
-pub struct RegionObligations(Option<std::sync::Arc<RegionProof>>);
-
-pub type RegionParts<'a> = (Option<ImplRef>, TyList, &'a [(u16, RegionObligations)]);
+pub(crate) struct RegionObligations(Option<std::sync::Arc<RegionProof>>);
 
 struct RegionProof {
     row: Option<ImplRef>,
@@ -43,21 +39,15 @@ struct RegionProof {
 
 impl RegionObligations {
     #[must_use]
-    pub fn key(&self) -> usize {
+    pub(crate) fn key(&self) -> usize {
         self.0
             .as_ref()
             .map_or(0, |p| std::sync::Arc::as_ptr(p) as usize)
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.0.is_none()
-    }
-
-    /// None is the static leaf; Some supplies the selected impl inputs.
-    #[must_use]
-    pub fn parts(&self) -> Option<RegionParts<'_>> {
-        self.0.as_ref().map(|p| (p.row, p.args, p.steps.as_slice()))
     }
 
     fn new(pool: Types<'_>, row: Option<ImplRef>, args: TyList, steps: Vec<(u16, Self)>) -> Self {
@@ -75,23 +65,6 @@ impl RegionObligations {
 
     fn flags(&self) -> u8 {
         self.0.as_ref().map_or(0, |p| p.flags)
-    }
-
-    /// Instantiate a retained candidate proof once it is selected.
-    #[must_use]
-    pub fn subst(&self, pool: Types<'_>, owner: DefId, args: &[Ty]) -> Self {
-        let mapped = self.try_map(pool, 4, |list| {
-            let values: Vec<_> = pool
-                .list_items(list)
-                .iter()
-                .map(|&t| pool.subst_owner(t, owner, args))
-                .collect();
-            Ok::<_, std::convert::Infallible>(pool.list(&values))
-        });
-        match mapped {
-            Ok(p) => p,
-            Err(never) => match never {},
-        }
     }
 
     /// Each distinct node is mapped once. Closed memo replay is O(1).
@@ -179,40 +152,9 @@ pub struct TraitRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ConcreteTraitRef(pub TraitRef);
 
-/// The three goals (§1.2). A projection is no goal: the checker
-/// normalizes it (`Ck::normalize`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Goal {
-    Implements {
-        tref: TraitRef,
-        bindings: Vec<(DefId, Ty)>,
-    },
-    Instantiations {
-        self_ty: Ty,
-        trait_: DefId,
-    },
-    /// The trait part of method lookup (§6.5): `traits` are the
-    /// available traits that declare `name`, from the asking module's
-    /// method index (what the memo key's availability part stands for),
-    /// in content order. Inherent methods are the checker's.
-    Methods {
-        receiver: Ty,
-        name: Symbol,
-        traits: Vec<DefId>,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum GoalKind {
-    Implements,
-    Instantiations,
-}
-
 /// A canonical goal (§2.2): variables numbered as placeholders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CanonGoal {
-    pub kind: GoalKind,
+pub(crate) struct CanonGoal {
     pub n_vars: u32,
     pub trait_: DefId,
     pub self_ty: Ty,
@@ -221,13 +163,13 @@ pub struct CanonGoal {
 
 /// Maps placeholders back to the asking body's variables.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CanonVars {
+pub(crate) struct CanonVars {
     pub map: Vec<InferVar>,
 }
 
 /// An interned elaborated environment (§2.3); `EMPTY` names no parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct EnvKey(pub u32);
+pub(crate) struct EnvKey(pub u32);
 
 impl EnvKey {
     pub const EMPTY: EnvKey = EnvKey(0);
@@ -256,22 +198,10 @@ pub struct ParamEnv {
     clause_args: Vec<TyList>,
     clause_bindings: Vec<Vec<(DefId, Ty)>>,
     by_self: HashMap<Ty, Vec<u32>>,
-    first_trait: HashMap<(Ty, DefId), u32>,
-    present: HashMap<(Ty, DefId, TyList), u32>,
     /// The projections whose bounds are elaborated, in order, each with
     /// the clause count once it was: truncating below that count drops
     /// the record with the clauses.
     elaborated: Vec<(Ty, u32)>,
-    elaborated_set: HashSet<Ty>,
-    projection_walk: crate::walk_memo::WalkMemo<Ty, (Ty, DefId, Option<TyList>)>,
-    projection_waits: HashMap<Ty, (Ty, DefId, Option<TyList>)>,
-    /// How many truncations dropped clauses: an index over the clauses
-    /// made at one count stays valid while this does, and needs only the
-    /// clauses pushed since ([`Self::epoch`]).
-    truncations: u64,
-    /// How many pushes gave a present clause bindings it lacked: with
-    /// [`Self::len`], whether the environment changed ([`Self::changes`]).
-    merges: usize,
 }
 
 /// Two environments are equal when they hold the same clauses and have
@@ -288,228 +218,23 @@ impl PartialEq for ParamEnv {
 }
 
 impl ParamEnv {
-    /// The number of truncations that dropped clauses so far: a reader's
-    /// index of the clauses is valid while it is unchanged, and covers a
-    /// prefix of each self type's list.
-    #[must_use]
-    pub fn epoch(&self) -> u64 {
-        self.truncations
-    }
-
-    /// A count that grows with every change [`Self::push`] makes: a
-    /// clause appended or a binding merged.
-    #[must_use]
-    pub fn changes(&self) -> usize {
-        self.clause_self.len() + self.merges
-    }
-
     /// How many clauses the environment holds.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.clause_self.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.clause_self.is_empty()
-    }
-
-    /// Appends a clause unless the same self type, trait and arguments
-    /// are already present: whether the environment changed. A present
-    /// clause takes the bindings it lacks
-    /// (`trait.binding.meaning`): `IndexMut[K]` elaborates `Index[K]`
-    /// with none, and a written `Index[K, Out = i32]` beside it still
-    /// fixes `Out`, as rustc keeps a projection predicate beside its trait
-    /// predicate. A binding already present wins. Cost: one hash probe,
-    /// and a merge linear in the two binding lists.
-    pub fn push(
-        &mut self,
-        self_ty: Ty,
-        trait_: DefId,
-        args: TyList,
-        bindings: Vec<(DefId, Ty)>,
-    ) -> bool {
-        let i = self.clause_self.len();
-        let at = u32::try_from(i).unwrap_or(u32::MAX);
-        if let Some(&c) = self.present.get(&(self_ty, trait_, args)) {
-            let have = &mut self.clause_bindings[c as usize];
-            let before = have.len();
-            if have.is_empty() {
-                *have = bindings;
-            } else if !bindings.is_empty() {
-                let known: HashSet<DefId> = have.iter().map(|&(a, _)| a).collect();
-                have.extend(bindings.into_iter().filter(|(a, _)| !known.contains(a)));
-            }
-            let merged = have.len() != before;
-            self.merges += usize::from(merged);
-            if merged {
-                self.keys.truncate(c as usize);
-            }
-            return merged;
-        }
-        self.present.insert((self_ty, trait_, args), at);
-        self.by_self.entry(self_ty).or_default().push(at);
-        self.first_trait.entry((self_ty, trait_)).or_insert(at);
-        self.clause_self.push(self_ty);
-        self.clause_trait.push(trait_);
-        self.clause_args.push(args);
-        self.clause_bindings.push(bindings);
-        self.projection_walk.changed((self_ty, trait_, Some(args)));
-        self.projection_walk.changed((self_ty, trait_, None));
-        true
     }
 
     /// The environment's key, if every clause is keyed: `None` after a
     /// change until [`Self::renew_key`].
     #[must_use]
-    pub fn key(&self) -> Option<EnvKey> {
+    pub(crate) fn key(&self) -> Option<EnvKey> {
         (self.keys.len() == self.len()).then(|| self.keys.last().copied().unwrap_or(EnvKey::EMPTY))
-    }
-
-    /// Keys the clauses added since the longest prefix still keyed, one
-    /// interning each under one lock: an unchanged environment costs one
-    /// comparison, and `n` added bounds cost `n` links, never a pass over
-    /// the earlier clauses.
-    pub fn renew_key(&mut self, global: &GlobalMemo) -> EnvKey {
-        if let Some(k) = self.key() {
-            return k;
-        }
-        let mut m = global.envs.lock().unwrap_or_else(PoisonError::into_inner);
-        crate::work::env_links(self.len() - self.keys.len());
-        for i in self.keys.len()..self.len() {
-            let parent = self.keys.last().copied().unwrap_or(EnvKey::EMPTY);
-            self.keys.push(env_link(&mut m, parent, self, i));
-        }
-        self.keys.last().copied().unwrap_or(EnvKey::EMPTY)
-    }
-
-    /// The clauses, in order: self type, trait, arguments and bindings.
-    #[cfg(feature = "testing")]
-    pub(crate) fn clauses(&self) -> impl Iterator<Item = (Ty, DefId, TyList, &[(DefId, Ty)])> {
-        (0..self.len()).map(|i| {
-            (
-                self.clause_self[i],
-                self.clause_trait[i],
-                self.clause_args[i],
-                self.clause_bindings[i].as_slice(),
-            )
-        })
-    }
-
-    /// Whether a clause on `self_ty`, `trait_` and `args` is present.
-    #[must_use]
-    pub fn contains(&self, self_ty: Ty, trait_: DefId, args: TyList) -> bool {
-        self.present.contains_key(&(self_ty, trait_, args))
     }
 
     /// The indices of the clauses on `self_ty`, in order.
     #[must_use]
-    pub fn clauses_of(&self, self_ty: Ty) -> &[u32] {
+    pub(crate) fn clauses_of(&self, self_ty: Ty) -> &[u32] {
         self.by_self.get(&self_ty).map_or(&[], Vec::as_slice)
-    }
-
-    /// The first clause on this self type and trait, regardless of arguments.
-    /// One index probe; insertion and truncation retain declared order.
-    #[must_use]
-    pub fn first_clause(&self, self_ty: Ty, trait_: DefId) -> Option<u32> {
-        self.first_trait.get(&(self_ty, trait_)).copied()
-    }
-
-    /// Drops the clauses from index `n` on, and the record of each
-    /// projection elaborated into them. A self type's clause indices
-    /// ascend, so the dropped ones are the tail of its list.
-    pub fn truncate(&mut self, n: usize) {
-        if n < self.clause_self.len() {
-            self.truncations += 1;
-        }
-        let dropped = self
-            .clause_self
-            .drain(n..)
-            .zip(self.clause_trait.drain(n..))
-            .zip(self.clause_args.drain(n..));
-        for ((s, t), a) in dropped {
-            self.projection_walk.changed((s, t, Some(a)));
-            self.projection_walk.changed((s, t, None));
-            self.present.remove(&(s, t, a));
-            if self
-                .first_trait
-                .get(&(s, t))
-                .is_some_and(|&i| i as usize >= n)
-            {
-                self.first_trait.remove(&(s, t));
-            }
-            // Every clause's self type has its list (`push`).
-            let list = self.by_self.entry(s).or_default();
-            list.pop();
-            if list.is_empty() {
-                self.by_self.remove(&s);
-            }
-        }
-        self.clause_bindings.truncate(n);
-        self.keys.truncate(n);
-        while let Some(&(p, end)) = self.elaborated.last()
-            && end as usize > n
-        {
-            self.elaborated.pop();
-            self.elaborated_set.remove(&p);
-            self.projection_walk.forget(p);
-        }
-    }
-
-    /// Whether the bounds of projection `p` are already elaborated.
-    #[must_use]
-    pub fn elaborated(&self, p: Ty) -> bool {
-        self.elaborated_set.contains(&p)
-    }
-
-    /// Records that the bounds of projection `p` are now elaborated.
-    pub fn mark_elaborated(&mut self, p: Ty) {
-        if let Some(base) = self.projection_waits.remove(&p) {
-            self.projection_walk.unwatch(base, p);
-        }
-        if self.elaborated_set.insert(p) {
-            let end = u32::try_from(self.clause_self.len()).unwrap_or(u32::MAX);
-            self.elaborated.push((p, end));
-        }
-    }
-
-    /// Start a bounds walk only when its previous traversal is not valid.
-    pub fn projection_scan_enter(&mut self, ty: Ty) -> bool {
-        self.projection_walk.enter(ty)
-    }
-    /// A subtype's bounds walk is a dependency of its containing type's.
-    pub fn projection_scan_child(&mut self, child: Ty, parent: Ty) {
-        self.projection_walk.link(child, parent);
-    }
-    /// Complete a bounds traversal unless a child became stale during it.
-    pub fn projection_scan_done(&mut self, ty: Ty) {
-        self.projection_walk.finish(ty);
-    }
-    /// A missing clause on `base` must wake this projection's bounds walk.
-    pub fn projection_scan_wait(&mut self, ty: Ty, base: Ty, trait_: DefId, args: Option<TyList>) {
-        let key = (base, trait_, args);
-        self.projection_waits.insert(ty, key);
-        self.projection_walk.watch(key, ty);
-    }
-
-    #[must_use]
-    pub fn clause_self(&self) -> &[Ty] {
-        &self.clause_self
-    }
-
-    #[must_use]
-    pub fn clause_trait(&self) -> &[DefId] {
-        &self.clause_trait
-    }
-
-    #[must_use]
-    pub fn clause_args(&self) -> &[TyList] {
-        &self.clause_args
-    }
-
-    #[must_use]
-    pub fn clause_bindings(&self) -> &[Vec<(DefId, Ty)>] {
-        &self.clause_bindings
     }
 }
 
@@ -574,7 +299,7 @@ impl HeadKey {
     /// orders buckets inside a table only; candidates still come out in
     /// row order, so no raw id reaches an answer.
     #[must_use]
-    pub fn code(self) -> u64 {
+    pub(crate) fn code(self) -> u64 {
         let (tag, payload) = match self {
             HeadKey::Ctor(d) => (1, d.raw()),
             HeadKey::Prim(p) => (2, u32::from(p as u8)),
@@ -641,7 +366,7 @@ pub enum PlanStep {
 /// parameter of the template at this index stands for the member that a
 /// step asks about. The template's `T`, its parameter 0, stands for the
 /// tuple.
-pub const MEMBER_PARAM: u16 = u16::MAX;
+pub(crate) const MEMBER_PARAM: u16 = u16::MAX;
 
 /// Which members of a tuple a member step asks about
 /// (`annot.walker.obligation`, `annot.walker.obligation.rest`).
@@ -707,7 +432,7 @@ fn member_goal(
 /// with its step index, numbered from `first` in the order the steps and
 /// the members come (§3.9). Other target shapes ask none.
 #[must_use]
-pub fn positional_goals(
+pub(crate) fn positional_goals(
     pool: Types<'_>,
     template: DefId,
     steps: &[MemberStep],
@@ -758,7 +483,7 @@ pub fn positional_goals(
 /// Fills the impl parameters that `Bind` steps fix from the projections
 /// of parameters the head fixed; a projection that is not concrete yet
 /// leaves its target as it was.
-pub fn apply_binds(
+pub(crate) fn apply_binds(
     pool: Types<'_>,
     impls: Impls<'_>,
     t: &ImplTable,
@@ -812,51 +537,6 @@ pub fn impl_args(
     binds.resize(usize::from(t.n_params[row]).max(binds.len()), None);
     apply_binds(pool, impls, t, row, &mut binds);
     binds.into_iter().collect()
-}
-
-/// The trait arguments that the impls of `trait_` for `self_ty` fix from
-/// the self type alone, as a host boundary reads a collection's element
-/// type from its `AsSpan[T]` (`module.boundary.sequence`). `None` when no
-/// impl's head is `self_ty`, a parameter stays unfixed, or two impls fix
-/// different arguments. The caller then proves the bound at the arguments,
-/// which checks the impl's where-clauses. Cost: one head match per
-/// candidate row of the head index.
-#[must_use]
-pub fn self_fixed_args(
-    pool: Types<'_>,
-    impls: Impls<'_>,
-    trait_: DefId,
-    self_ty: Ty,
-) -> Option<TyList> {
-    let mut reads = UniverseReads::default();
-    let mut found = None;
-    for (r, t) in impls.candidates(pool, trait_, self_ty, &[], true, &mut reads) {
-        let row = r.row as usize;
-        let owner = t.def[row];
-        let head = pool.erase_fn_deps(t.head_self[row]);
-        let mut binds = Vec::new();
-        bind_head(pool, owner, &[head], &[self_ty], &mut binds);
-        binds.resize(usize::from(t.n_params[row]).max(binds.len()), None);
-        apply_binds(pool, impls, t, row, &mut binds);
-        let Some(args) = binds.into_iter().collect::<Option<Vec<Ty>>>() else {
-            continue;
-        };
-        if pool.subst_owner(head, owner, &args) != self_ty {
-            continue;
-        }
-        let fixed: Vec<Ty> = pool
-            .list_items(pool.erase_fn_deps_list(t.head_args[row]))
-            .iter()
-            .map(|&a| pool.subst_owner(a, owner, &args))
-            .collect();
-        let fixed = pool.list(&fixed);
-        match found {
-            None => found = Some(fixed),
-            Some(f) if f == fixed => {}
-            Some(_) => return None,
-        }
-    }
-    found
 }
 
 fn apply_binds_in(
@@ -960,49 +640,6 @@ pub struct ImplTable {
     /// once, so a receiver of a known head finds the traits that may
     /// answer it without asking every trait. Built by `index`.
     pub traits_by_key: HashMap<u64, Vec<DefId>>,
-    /// `traits_by_key` by method name, made on the first ask
-    /// ([`Self::traits_named`]).
-    pub names: std::sync::OnceLock<NameIndex>,
-}
-
-/// Names a trait's methods: calls the second argument with each, and
-/// returns false, naming none, for a trait it does not know.
-pub type TraitNames<'n> = dyn Fn(DefId, &mut dyn FnMut(Symbol)) -> bool + 'n;
-
-/// A table's traits by head key code and method name: those of
-/// `traits_by_key` that declare the name, and those whose names were not
-/// known when it was made, which a caller asks itself. Made once per
-/// table, so a unit's table, which the run shares, is indexed once per
-/// run: one step per (code, trait) entry and per method each declares.
-#[derive(Clone, Debug, Default)]
-pub struct NameIndex {
-    by_name: HashMap<(u64, Symbol), Vec<DefId>>,
-    unnamed: HashMap<u64, Vec<DefId>>,
-}
-
-impl NameIndex {
-    #[must_use]
-    pub fn new(traits_by_key: &HashMap<u64, Vec<DefId>>, names: &TraitNames<'_>) -> Self {
-        let mut ix = NameIndex::default();
-        for (&code, traits) in traits_by_key {
-            for &tr in traits {
-                let known = names(tr, &mut |n| {
-                    ix.by_name.entry((code, n)).or_default().push(tr);
-                });
-                if !known {
-                    ix.unnamed.entry(code).or_default().push(tr);
-                }
-            }
-        }
-        ix
-    }
-
-    /// Appends the traits at `code` that declare `sym`, and the unnamed
-    /// ones: one probe each.
-    pub fn at(&self, code: u64, sym: Symbol, out: &mut Vec<DefId>) {
-        out.extend(self.by_name.get(&(code, sym)).into_iter().flatten());
-        out.extend(self.unnamed.get(&code).into_iter().flatten());
-    }
 }
 
 impl ImplTable {
@@ -1027,7 +664,6 @@ impl ImplTable {
         }
         self.by_key = perm;
         self.traits_by_key = traits_by_key;
-        self.names = std::sync::OnceLock::new();
     }
 
     /// Whether the table has a row a goal of a head key with `codes` may
@@ -1036,44 +672,6 @@ impl ImplTable {
     pub fn has_rows_at(&self, codes: [Option<u64>; 3]) -> bool {
         has_rows_at(&self.traits_by_key, codes)
     }
-
-    /// Appends the traits with a row at `codes` ([`key_codes`]): one probe
-    /// per key code.
-    pub fn traits_at(&self, codes: [Option<u64>; 3], out: &mut Vec<DefId>) {
-        for code in codes.into_iter().flatten() {
-            out.extend(self.traits_by_key.get(&code).into_iter().flatten());
-        }
-    }
-
-    /// Appends the traits with a row at `codes` ([`key_codes`]) that declare
-    /// a method `sym`, and those `names` did not know, from the table's
-    /// [`NameIndex`], made on the first ask: one probe per key code.
-    pub fn traits_named(
-        &self,
-        codes: [Option<u64>; 3],
-        sym: Symbol,
-        names: &TraitNames<'_>,
-        out: &mut Vec<DefId>,
-    ) {
-        let ix = self
-            .names
-            .get_or_init(|| NameIndex::new(&self.traits_by_key, names));
-        for code in codes.into_iter().flatten() {
-            ix.at(code, sym, out);
-        }
-    }
-}
-
-/// The head key codes whose rows a goal of head key `key` may take
-/// ([`ImplTable::candidates`]): `key`'s, `Param`'s and, for a tuple,
-/// `TupleAny`'s. `None` for `Any` and `Param`, which take every code.
-#[must_use]
-pub fn key_codes(key: HeadKey) -> Option<[Option<u64>; 3]> {
-    if matches!(key, HeadKey::Any | HeadKey::Param) {
-        return None;
-    }
-    let tuple = matches!(key, HeadKey::Tuple(_)).then(|| HeadKey::TupleAny.code());
-    Some([Some(key.code()), Some(HeadKey::Param.code()), tuple])
 }
 
 impl ImplTable {
@@ -1089,7 +687,7 @@ impl ImplTable {
     /// exact bucket, the `Param` rows and, for a tuple, the `TupleAny`
     /// rows. A goal whose key is `Any` sees every row of the trait.
     #[must_use]
-    pub fn candidates(&self, trait_: DefId, key: HeadKey) -> Rows<'_> {
+    pub(crate) fn candidates(&self, trait_: DefId, key: HeadKey) -> Rows<'_> {
         debug_assert_eq!(self.by_key.len(), self.def.len(), "ImplTable::index");
         let Some(&(s, e)) = self.by_trait.get(&trait_.raw()) else {
             return Rows::All(0..0);
@@ -1112,7 +710,7 @@ impl ImplTable {
 }
 
 /// The rows a head-index probe returns, in row order (§3.3).
-pub enum Rows<'a> {
+pub(crate) enum Rows<'a> {
     All(std::ops::Range<u32>),
     /// Up to three buckets, each in row order, merged.
     Buckets([&'a [u32]; 3]),
@@ -1141,58 +739,9 @@ impl Iterator for Rows<'_> {
     }
 }
 
-/// A candidate of an `Instantiations` goal (§6.5): a scheme over the
-/// impl's parameters. `impl_args` holds each impl parameter: the type the
-/// target fixed, or the parameter itself when it is fresh (`n_fresh` of
-/// them). `args` is the trait arguments over the same. `residual` lists
-/// the plan steps the solver did not decide: those that read a fresh
-/// parameter, and those that stalled on a variable of the target.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Candidate {
-    pub obligations: RegionObligations,
-    pub row: ImplRef,
-    pub n_fresh: u8,
-    pub impl_args: TyList,
-    pub args: TyList,
-    pub residual: Vec<u16>,
-}
-
-/// The impl candidates of one trait for one receiver (an `Instantiations`
-/// answer, in content order), indexed by the head of each of their first
-/// two trait arguments, as the asker's `head` names it: `heads[j]` maps a
-/// head to the candidates whose argument `j` has it, `open[j]` lists those
-/// whose argument `j` has none. Each list is in candidate order. Built in
-/// one pass, O(candidates); a caller that knows an argument's head finds
-/// its candidates by one probe.
-#[derive(Debug, Default)]
-pub struct Instantiations {
-    pub cands: Vec<Candidate>,
-    pub heads: [HashMap<u64, Vec<u32>>; 2],
-    pub open: [Vec<u32>; 2],
-}
-
-impl Instantiations {
-    pub fn new(pool: Types<'_>, cands: Vec<Candidate>, head: impl Fn(Ty) -> Option<u64>) -> Self {
-        let mut out = Instantiations {
-            cands,
-            ..Instantiations::default()
-        };
-        for (i, c) in (0u32..).zip(&out.cands) {
-            let args = pool.list_items(c.args);
-            for j in 0..2 {
-                match args.get(j).and_then(|&a| head(a)) {
-                    Some(h) => out.heads[j].entry(h).or_default().push(i),
-                    None => out.open[j].push(i),
-                }
-            }
-        }
-        out
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
-pub enum MemoKind {
+pub(crate) enum MemoKind {
     Holds,
     Fails,
     Stalled,
@@ -1203,7 +752,7 @@ pub enum MemoKind {
 /// A memo entry (§7.1), 8 bytes; child slots live in its `MemoRecord`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub struct MemoEntry {
+pub(crate) struct MemoEntry {
     pub answer: u32,
     pub height: u8,
     pub kind: MemoKind,
@@ -1213,32 +762,25 @@ const _: () = assert!(core::mem::size_of::<MemoEntry>() == 8);
 
 /// The memo key: the canonical goal plus what its scope adds (§7.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MemoKey {
+pub(crate) struct MemoKey {
     pub goal: CanonGoal,
     pub env: EnvKey,
     pub universe: Option<ImplUniverseId>,
 }
 
 impl MemoKey {
-    /// The universe part of a goal's key (§2.2, §3.2): every
-    /// `Instantiations` goal, and every goal with an open
-    /// trait argument or a projection to normalize, may read the candidate
+    /// The universe part of a goal's key (§2.2, §3.2): a goal with an open
+    /// trait argument or a projection to normalize may read the candidate
     /// directory, so its answer depends on the asking context's universe.
     /// Other goals key without it.
     #[must_use]
-    pub fn universe_for(
+    pub(crate) fn universe_for(
         pool: Types<'_>,
-        kind: GoalKind,
         args: TyList,
         universe: ImplUniverseId,
     ) -> Option<ImplUniverseId> {
-        let reads = match kind {
-            GoalKind::Instantiations => true,
-            GoalKind::Implements => pool
-                .list_items(args)
-                .iter()
-                .any(|a| open_arg(pool, *a) || pool.has_assoc(*a)),
-        };
+        let reads =
+            (pool.list_items(args).iter()).any(|a| open_arg(pool, *a) || pool.has_assoc(*a));
         reads.then_some(universe)
     }
 
@@ -1248,14 +790,14 @@ impl MemoKey {
         MemoKey {
             goal,
             env,
-            universe: Self::universe_for(pool, goal.kind, goal.args, universe),
+            universe: Self::universe_for(pool, goal.args, universe),
         }
     }
 }
 
 /// A memo slot: a global entry index, or a body entry index with this bit
 /// set (§7.1 "Children are entry indices").
-pub const BODY_ENTRY: u32 = 1 << 31;
+pub(crate) const BODY_ENTRY: u32 = 1 << 31;
 
 /// Levels a goal asked at depth 1 may use: depths 1 to 64 (§7.2, §7.3).
 const LEVELS: u32 = 65;
@@ -1267,13 +809,12 @@ const CYCLE: u8 = u8::MAX;
 /// a memo entry stores. It names no body-local type or variable, so a
 /// trial's rollback cannot leave it dangling. `OutOfFuel` is never stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CanonAnswer {
+pub(crate) enum CanonAnswer {
     Holds {
         obligations: RegionObligations,
         evidence: Evidence,
         learned: Vec<(u32, Ty)>,
     },
-    Candidates(Vec<Candidate>),
     Fails(Box<FailInfo<u32>>),
     Stalled {
         on: Vec<u32>,
@@ -1286,7 +827,7 @@ pub enum CanonAnswer {
 /// (memo slots, in plan order, repeats removed; §7.4), and the impl
 /// probes of its subtree.
 #[derive(Debug)]
-pub struct MemoRecord {
+pub(crate) struct MemoRecord {
     /// The goal's key as its context asked it. A global entry whose
     /// subtree is `scoped` is published under this key with the
     /// context's universe filled in.
@@ -1315,7 +856,7 @@ impl MemoRecord {
     /// answer is the same in every universe whose own and unowned rows
     /// add nothing to its probes, and keeps the asked key.
     #[must_use]
-    pub fn global_key(&self, universe: ImplUniverseId) -> MemoKey {
+    pub(crate) fn global_key(&self, universe: ImplUniverseId) -> MemoKey {
         if self.scoped {
             MemoKey {
                 universe: Some(universe),
@@ -1352,35 +893,6 @@ fn env_link(m: &mut HashMap<EnvLink, EnvKey>, parent: EnvKey, env: &ParamEnv, i:
     *m.entry(link).or_insert(next)
 }
 
-/// What a value of one declaration holds inline, as the checker's value
-/// rule decides it (`data.struct.contains`): rustc's `params_in_repr` and
-/// `representability`, decided for each declaration a value can hold, not
-/// for each instance.
-#[derive(Clone, Debug, PartialEq)]
-pub struct InlineDecl {
-    /// Whether a value holds a value of each parameter inline, by index:
-    /// `struct Box[T]: v: T` holds its `T`, `List[T]` does not.
-    pub repr: Box<[bool]>,
-    /// The declarations that hold one another inline, this one among them:
-    /// the strongly connected component of the graph whose edges are the
-    /// declarations a field holds. One slice per component, shared by its
-    /// members; its first member names it.
-    pub group: Arc<[DefId]>,
-    /// Whether a value holds a value of the declaration itself: its group
-    /// has another member, or a field holds the declaration directly.
-    pub cyclic: bool,
-}
-
-/// [`InlineDecl`] by declaration.
-pub type InlineDecls = HashMap<DefId, InlineDecl>;
-
-/// Requirement superkeys grouped by whole trait arguments, shared per key.
-pub type SupertraitKeyIndex = HashMap<(DefId, TyList), Vec<Ty>>;
-type SharedKeyIndex = Arc<std::sync::OnceLock<Arc<SupertraitKeyIndex>>>;
-type KeySuppliers = Arc<Mutex<Vec<(Ty, Ty)>>>;
-type SharedKeySuppliers = Arc<std::sync::OnceLock<KeySuppliers>>;
-type BoundTraitInstance = ((DefId, TyList), (DefId, Ty));
-
 /// The run's global memo: completed, context-free answers only (rule
 /// TS-4), shared by every body and thread. Entries and records are
 /// append-only, so a published entry never changes and a reader holds it
@@ -1396,58 +908,11 @@ pub struct GlobalMemo {
     /// walk): a type with no parameter, inference variable, projection or
     /// body-local part answers the same in every body.
     copy_blockers: Mutex<HashMap<Ty, Option<Ty>>>,
-    /// Each struct's fields by name, as indices in declaration order: the
-    /// checker's literals and field reads probe it once per name.
-    field_indices: Mutex<HashMap<DefId, Arc<HashMap<Symbol, u32>>>>,
-    /// Which generic slots occur in a callable's immutable input types.
-    /// Body-local functions keep this summary in their own local metadata.
-    const_input_slots: Mutex<HashMap<DefId, Arc<[bool]>>>,
-    /// Each requirement key's strict supertrait keys, the keys it supplies
-    /// beside itself (`req.row.entail.super`): a function of the key and
-    /// the run's trait declarations, so every body shares one walk per key.
-    supertrait_keys: Mutex<HashMap<Ty, Arc<[Ty]>>>,
-    supertrait_key_indexes: Mutex<HashMap<Ty, SharedKeyIndex>>,
-    supertrait_key_suppliers: Mutex<HashMap<(DefId, TyList), KeySuppliers>>,
-    supertrait_instance_suppliers: Mutex<HashMap<Ty, SharedKeySuppliers>>,
-    supertrait_binding_suppliers: Mutex<HashMap<BoundTraitInstance, Vec<KeySuppliers>>>,
-    trait_mutability: Mutex<HashMap<DefId, bool>>,
-    /// The closed types whose containment walk (the checker's
-    /// `ProjectionCycles`) found no projection cycle and no projection
-    /// past the depth limit, by the impl universe it normalized in: a
-    /// later walk in that universe stops at them.
-    contained: Mutex<HashSet<(ImplUniverseId, Ty)>>,
-    /// What the checker's value rule decided about each declaration a
-    /// value can hold (`data.struct.contains`, [`InlineDecl`]): a function
-    /// of the declarations alone, so every body and header of the run
-    /// shares one decision per declaration.
-    inline_decls: Mutex<InlineDecls>,
     hits: AtomicU64,
     misses: AtomicU64,
 }
 
 impl GlobalMemo {
-    /// Input-parameter occurrences for a resolved callable declaration.
-    #[must_use]
-    pub fn const_input_slots(&self, def: DefId) -> Option<Arc<[bool]>> {
-        self.const_input_slots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&def)
-            .cloned()
-    }
-
-    /// Publish a stable declaration summary; concurrent readers share the
-    /// first writer's result, as the other run-local declaration queries do.
-    pub fn remember_const_input_slots(&self, def: DefId, slots: Arc<[bool]>) -> Arc<[bool]> {
-        Arc::clone(
-            self.const_input_slots
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(def)
-                .or_insert(slots),
-        )
-    }
-
     fn shard(&self, k: &MemoKey) -> &Mutex<HashMap<MemoKey, u32>> {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1457,7 +922,7 @@ impl GlobalMemo {
 
     /// The entry published for `k`.
     #[must_use]
-    pub fn lookup(&self, k: &MemoKey) -> Option<u32> {
+    pub(crate) fn lookup(&self, k: &MemoKey) -> Option<u32> {
         self.shard(k)
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1466,17 +931,12 @@ impl GlobalMemo {
     }
 
     #[must_use]
-    pub fn get(&self, k: &MemoKey) -> Option<MemoEntry> {
-        self.lookup(k).map(|i| self.entry(i))
-    }
-
-    #[must_use]
-    pub fn entry(&self, i: u32) -> MemoEntry {
+    pub(crate) fn entry(&self, i: u32) -> MemoEntry {
         *self.entries.get(i).expect("memo entry")
     }
 
     #[must_use]
-    pub fn record(&self, i: u32) -> &MemoRecord {
+    pub(crate) fn record(&self, i: u32) -> &MemoRecord {
         self.records.get(self.entry(i).answer).expect("memo record")
     }
 
@@ -1484,7 +944,12 @@ impl GlobalMemo {
     /// returns the index that holds that key: the first writer wins. Two
     /// writers of one key computed one answer (rule TS-1); debug builds
     /// check it.
-    pub fn publish(&self, rec: MemoRecord, mut e: MemoEntry, universe: ImplUniverseId) -> u32 {
+    pub(crate) fn publish(
+        &self,
+        rec: MemoRecord,
+        mut e: MemoEntry,
+        universe: ImplUniverseId,
+    ) -> u32 {
         let key = rec.global_key(universe);
         let mut shard = self
             .shard(&key)
@@ -1512,7 +977,7 @@ impl GlobalMemo {
     /// on: equal clause lists get equal keys; no clause is
     /// `EnvKey::EMPTY`. A run ID: it keys the memo, never a cache key or
     /// output. [`ParamEnv::renew_key`] keeps it without this pass.
-    pub fn env_key(&self, env: &ParamEnv) -> EnvKey {
+    pub(crate) fn env_key(&self, env: &ParamEnv) -> EnvKey {
         let mut m = self.envs.lock().unwrap_or_else(PoisonError::into_inner);
         (0..env.len()).fold(EnvKey::EMPTY, |parent, i| env_link(&mut m, parent, env, i))
     }
@@ -1526,213 +991,6 @@ impl GlobalMemo {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&t)
             .copied()
-    }
-
-    /// Publishes the copy blocker of each closed type of `answers`, under
-    /// one lock: the first writer wins, and every writer computed the same
-    /// answer.
-    pub fn publish_copy_blockers(&self, answers: impl IntoIterator<Item = (Ty, Option<Ty>)>) {
-        let mut m = self
-            .copy_blockers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        for (t, blocker) in answers {
-            m.entry(t).or_insert(blocker);
-        }
-    }
-
-    /// Whether the closed type `t` was published as clean in `universe`
-    /// ([`Self::publish_contained`]).
-    #[must_use]
-    pub fn contained(&self, universe: ImplUniverseId, t: Ty) -> bool {
-        self.contained
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&(universe, t))
-    }
-
-    /// Publishes closed types whose containment walk in `universe` was
-    /// clean: every walk of them there gives the same answer.
-    pub fn publish_contained(&self, universe: ImplUniverseId, tys: &[Ty]) {
-        self.contained
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(tys.iter().map(|&t| (universe, t)));
-    }
-
-    /// Runs `f` on the run's [`InlineDecls`], with the lock held, so each
-    /// declaration is decided once.
-    pub fn inline_decls<R>(&self, f: impl FnOnce(&mut InlineDecls) -> R) -> R {
-        f(&mut self
-            .inline_decls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// The strict supertrait keys of requirement key `key`, made by `make`
-    /// on the first ask and then shared by every body of the run.
-    pub fn supertrait_keys(&self, key: Ty, make: impl FnOnce() -> Vec<Ty>) -> Arc<[Ty]> {
-        if let Some(keys) = self
-            .supertrait_keys
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-        {
-            return Arc::clone(keys);
-        }
-        let keys: Arc<[Ty]> = make().into();
-        Arc::clone(
-            self.supertrait_keys
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(key)
-                .or_insert(keys),
-        )
-    }
-
-    /// Index a whole key once, publishing its inverse buckets for lexical
-    /// evidence selection. No body copies or rewalks the key's graph.
-    pub fn supertrait_key_index(
-        &self,
-        key: Ty,
-        pool: Types<'_>,
-        make: impl FnOnce() -> SupertraitKeyIndex,
-    ) -> Arc<SupertraitKeyIndex> {
-        let entry = Arc::clone(
-            self.supertrait_key_indexes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(key)
-                .or_default(),
-        );
-        Arc::clone(entry.get_or_init(|| {
-            let index = make();
-            for (&instance, values) in &index {
-                let bucket = Arc::clone(
-                    self.supertrait_key_suppliers
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .entry(instance)
-                        .or_default(),
-                );
-                bucket
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .extend(values.iter().map(|&instance| (key, instance)));
-                for &value in values {
-                    let entry = Arc::clone(
-                        self.supertrait_instance_suppliers
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .entry(value)
-                            .or_default(),
-                    );
-                    let bucket = entry.get_or_init(|| {
-                        let bucket = KeySuppliers::default();
-                        // Register each canonical superkey's bindings once, even
-                        // when many suppliers share that whole superkey.
-                        if let Some(bindings) = pool.trait_value_bindings(value) {
-                            for binding in bindings {
-                                self.supertrait_binding_suppliers
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .entry((instance, binding))
-                                    .or_default()
-                                    .push(Arc::clone(&bucket));
-                            }
-                        }
-                        bucket
-                    });
-                    bucket
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push((key, value));
-                }
-            }
-            Arc::new(index)
-        }))
-    }
-
-    /// Borrow the narrowest binding bucket without cloning all its groups.
-    /// The callback holds at most one supplier bucket lock at a time and must
-    /// not publish another key index. Writers never hold a supplier bucket
-    /// while taking the binding index lock, so this ordering has no cycle.
-    pub fn with_supertrait_key_suppliers<R>(
-        &self,
-        instance: (DefId, TyList),
-        bindings: &[(DefId, Ty)],
-        read: impl FnOnce(&[KeySuppliers]) -> R,
-    ) -> R {
-        if bindings.is_empty() {
-            let buckets = self
-                .supertrait_key_suppliers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            return read(buckets.get(&instance).map_or(&[], std::slice::from_ref));
-        }
-        let buckets = self
-            .supertrait_binding_suppliers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut best: Option<&Vec<KeySuppliers>> = None;
-        for &binding in bindings {
-            let Some(bucket) = buckets.get(&(instance, binding)) else {
-                return read(&[]);
-            };
-            if best.is_none_or(|old| bucket.len() < old.len()) {
-                best = Some(bucket);
-            }
-        }
-        read(best.map_or(&[], Vec::as_slice))
-    }
-
-    /// Receiver permission depends only on immutable trait declarations.
-    pub fn trait_mutability(&self, def: DefId, make: impl FnOnce() -> bool) -> bool {
-        if let Some(&value) = self
-            .trait_mutability
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&def)
-        {
-            return value;
-        }
-        let value = make();
-        *self
-            .trait_mutability
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(def)
-            .or_insert(value)
-    }
-
-    /// The fields of struct `def` by name, as `names` lists them in
-    /// declaration order: made from `names` on the first ask, then shared
-    /// by every body of the run. A name given twice keeps its first index.
-    pub fn field_index(
-        &self,
-        def: DefId,
-        names: impl FnOnce() -> Vec<Symbol>,
-    ) -> Arc<HashMap<Symbol, u32>> {
-        if let Some(index) = self
-            .field_indices
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&def)
-        {
-            return Arc::clone(index);
-        }
-        let mut index = HashMap::default();
-        for (name, i) in names().into_iter().zip(0u32..) {
-            index.entry(name).or_insert(i);
-        }
-        let index = Arc::new(index);
-        Arc::clone(
-            self.field_indices
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(def)
-                .or_insert(index),
-        )
     }
 
     fn count(&self, hit: bool) {
@@ -1769,42 +1027,13 @@ pub struct BodyMemo {
     /// The canonical folds of types canonicalized with no variable
     /// numbered yet ([`canonicalize`]).
     canon: CanonMemo,
-    /// The memo's place in its body's goal recorder
-    /// ([`crate::solve_replay`]).
-    #[cfg(feature = "testing")]
-    replay: Option<crate::solve_replay::Memo>,
 }
 
 impl BodyMemo {
-    /// A memo whose goals `rec` records.
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn recording(rec: &Arc<Mutex<crate::solve_replay::Recorder>>) -> Self {
-        BodyMemo {
-            replay: Some(crate::solve_replay::Memo::new(rec)),
-            ..BodyMemo::default()
-        }
-    }
-
-    /// Forgets every answer: the body's context changed.
-    pub fn reset(&mut self) {
-        #[cfg(feature = "testing")]
-        let replay = (self.replay.as_ref()).map(crate::solve_replay::Memo::renewed);
-        *self = BodyMemo {
-            #[cfg(feature = "testing")]
-            replay,
-            ..BodyMemo::default()
-        };
-    }
-
     /// The body's own entries (not the global ones it used).
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
-    }
-    /// The body's own records.
-    pub fn records(&self) -> impl Iterator<Item = &MemoRecord> {
-        self.records.iter()
     }
 }
 
@@ -1858,7 +1087,7 @@ pub enum BuiltinImpl {
 
 /// What a `Holds` answer carries (§8.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Evidence {
+pub(crate) enum Evidence {
     Impl { row: ImplRef, args: TyList },
     Bound { param: ParamRef, index: u16 },
     TraitValue { trait_: DefId },
@@ -1867,14 +1096,14 @@ pub enum Evidence {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChainStep {
+pub(crate) struct ChainStep {
     pub impl_row: ImplRef,
     pub step: u16,
     pub origin: ImplOrigin,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FailReason {
+pub(crate) enum FailReason {
     NoImpl,
     NotInspectable {
         arg: Ty,
@@ -1887,7 +1116,7 @@ pub enum FailReason {
 
 /// Why a goal failed: the root cause and the committed path (§10.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FailInfo<V = InferVar> {
+pub(crate) struct FailInfo<V = InferVar> {
     pub leaf: CanonGoal,
     pub chain: Vec<ChainStep>,
     pub reason: FailReason,
@@ -1897,13 +1126,12 @@ pub struct FailInfo<V = InferVar> {
 
 /// A solver answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer {
+pub(crate) enum Answer {
     Holds {
         obligations: RegionObligations,
         evidence: Evidence,
         learned: Vec<(InferVar, Ty)>,
     },
-    Candidates(Vec<Candidate>),
     Fails(Box<FailInfo>),
     Stalled {
         on: Vec<InferVar>,
@@ -1939,7 +1167,6 @@ pub struct SolveCx<'a> {
 
 /// The solver's entry points (§1.3).
 pub trait Solver: Sync {
-    fn solve(&self, cx: &mut SolveCx<'_>, goal: &Goal, fuel: &mut Fuel) -> StageResult<Answer>;
     /// Codegen's entry (§8.3): the impl of a concrete trait reference,
     /// asked through the build's context, whose impls, universe and memos
     /// live as long as the build.
@@ -1955,9 +1182,8 @@ pub trait Solver: Sync {
 /// of `u32` type indexes holds: each variable and its placeholder are
 /// distinct types.
 #[must_use]
-pub fn canonicalize(
+pub(crate) fn canonicalize(
     pool: Types<'_>,
-    kind: GoalKind,
     tref: TraitRef,
     shared: Option<&mut CanonMemo>,
 ) -> Option<(CanonGoal, CanonVars)> {
@@ -1974,7 +1200,6 @@ pub fn canonicalize(
         .ok()
         .filter(|&n| n <= crate::CANON_MARKERS)?;
     let goal = CanonGoal {
-        kind,
         n_vars,
         trait_: tref.trait_,
         self_ty,
@@ -1996,7 +1221,7 @@ pub fn canonicalize(
 /// path of the goal's types); an entry, and a hit's copy of it, costs
 /// its variables, which the fold that made the entry already walked and
 /// the fold a hit saves would walk again.
-pub type CanonMemo = HashMap<Ty, (Ty, Box<[InferVar]>)>;
+pub(crate) type CanonMemo = HashMap<Ty, (Ty, Box<[InferVar]>)>;
 
 /// The leaves a fold replaces, each with its replacement: the inference
 /// variables, or the placeholders (`Canon(i)`, given with their type).
@@ -2220,22 +1445,6 @@ fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAn
                 .map(|(v, t)| Some((index(*v)?, fold_vars(pool, *t, &mut place).ok()?)))
                 .collect::<Option<_>>()?,
         },
-        Answer::Candidates(cands) => CanonAnswer::Candidates(
-            cands
-                .iter()
-                .map(|c| {
-                    Some(Candidate {
-                        obligations: c
-                            .obligations
-                            .try_map(pool, 1, |args| fold_list(pool, args, &mut place))
-                            .ok()?,
-                        impl_args: fold_list(pool, c.impl_args, &mut place).ok()?,
-                        args: fold_list(pool, c.args, &mut place).ok()?,
-                        ..c.clone()
-                    })
-                })
-                .collect::<Option<_>>()?,
-        ),
         Answer::Fails(info) => {
             // The leaf is canonical already; a reason's type is global.
             let global = match &info.reason {
@@ -2310,22 +1519,6 @@ fn decanon_answer(pool: Types<'_>, a: &CanonAnswer, vars: &CanonVars) -> Answer 
                 })
                 .collect(),
         },
-        CanonAnswer::Candidates(cands) => Answer::Candidates(
-            cands
-                .iter()
-                .map(|c| Candidate {
-                    obligations: match c.obligations.try_map(pool, 2, |args| {
-                        Ok::<_, std::convert::Infallible>(list(args, &mut back))
-                    }) {
-                        Ok(p) => p,
-                        Err(never) => match never {},
-                    },
-                    impl_args: list(c.impl_args, &mut back),
-                    args: list(c.args, &mut back),
-                    ..c.clone()
-                })
-                .collect(),
-        ),
         CanonAnswer::Fails(info) => Answer::Fails(Box::new(FailInfo {
             leaf: info.leaf,
             chain: info.chain.clone(),
@@ -2356,7 +1549,7 @@ fn decanon_answer(pool: Types<'_>, a: &CanonAnswer, vars: &CanonVars) -> Answer 
 impl CanonAnswer {
     fn kind(&self) -> MemoKind {
         match self {
-            CanonAnswer::Holds { .. } | CanonAnswer::Candidates(_) => MemoKind::Holds,
+            CanonAnswer::Holds { .. } => MemoKind::Holds,
             CanonAnswer::Fails(_) => MemoKind::Fails,
             CanonAnswer::Stalled { .. } => MemoKind::Stalled,
             CanonAnswer::Overflow => MemoKind::Overflow,
@@ -2722,8 +1915,7 @@ fn match_list(
 /// so it matches a function type or a closure, whose signature the plan
 /// then checks. A parameter of the asking item matches, and the bound
 /// step asks its environment. Every other head is decided by `match_ty`
-/// alone. One call is one membership test: a trait with no such head
-/// pays none ([`crate::work::count_blanket_tests`]).
+/// alone.
 fn family_excludes(
     pool: Types<'_>,
     impls: Impls<'_>,
@@ -2738,7 +1930,6 @@ fn family_excludes(
     if p.owner != t.def[r] || matches!(pool.get(self_ty), TyData::Param(_)) {
         return false;
     }
-    crate::work::blanket_test();
     if t.plan[r]
         .iter()
         .any(|step| matches!(step, PlanStep::Call { param, .. } if u16::from(*param) == p.index))
@@ -2767,16 +1958,19 @@ fn family_excludes(
 /// The table solver: poison holds; a parameter's bound is found in the
 /// elaborated environment; otherwise impl heads are matched (§3.4) with
 /// their bound plans (§3.6) solved recursively. A goal whose type is still
-/// open where a head needs structure stalls. `Instantiations` and
-/// `Methods` answer candidate schemes (§6.5); the projection goal is not
-/// implemented.
+/// open where a head needs structure stalls.
 #[derive(Default)]
 pub struct TableSolver;
 
 /// The impl arguments a head match bound, then the plan's bound steps
 /// substituted with them, each with its step index in the plan.
 #[must_use]
-pub fn plan_goals(pool: Types<'_>, t: &ImplTable, row: usize, args: &[Ty]) -> Vec<(u16, TraitRef)> {
+pub(crate) fn plan_goals(
+    pool: Types<'_>,
+    t: &ImplTable,
+    row: usize,
+    args: &[Ty],
+) -> Vec<(u16, TraitRef)> {
     let owner = t.def[row];
     let s = |x: Ty| pool.subst_owner(x, owner, args);
     (0u16..)
@@ -2812,7 +2006,7 @@ pub fn plan_goals(pool: Types<'_>, t: &ImplTable, row: usize, args: &[Ty]) -> Ve
 /// steps' (§3.9), when the context has the template's plan. Step indices
 /// go on after the bound plan's.
 #[must_use]
-pub fn row_goals(
+pub(crate) fn row_goals(
     pool: Types<'_>,
     impls: Impls<'_>,
     t: &ImplTable,
@@ -2860,14 +2054,6 @@ impl Reads {
         self.keys.push((trait_, HeadKey::of(pool, self_ty)));
         impls.candidates(pool, trait_, self_ty, args, open, &mut self.seen)
     }
-}
-
-/// The goals the search memoizes.
-#[derive(Clone, Copy)]
-enum Ask {
-    Implements(TraitRef),
-    /// The self type and the trait.
-    Instantiations(Ty, DefId),
 }
 
 /// A goal's outcome at one depth (§7.3).
@@ -2964,23 +2150,11 @@ impl<'s, 'a> Search<'s, 'a> {
     /// Asks one goal at `depth` (1 at the use): the memo first, else the
     /// goal is computed and its entry published (rule TS-4). `memo` false
     /// asks without a lookup or an entry.
-    fn goal(&mut self, ask: Ask, depth: u32, root: bool, memo: bool) -> StageResult<Outcome> {
+    fn goal(&mut self, tref: TraitRef, depth: u32, root: bool, memo: bool) -> StageResult<Outcome> {
         let pool = self.cx.pool;
-        let (kind, tref) = match ask {
-            Ask::Implements(t) => (GoalKind::Implements, t),
-            Ask::Instantiations(s, tr) => (
-                GoalKind::Instantiations,
-                TraitRef {
-                    trait_: tr,
-                    self_ty: s,
-                    args: TyList::EMPTY,
-                },
-            ),
-        };
         // A goal past the placeholders, which no pool holds, answers as one
         // past the depth cut.
-        let Some((cg, vars)) = canonicalize(pool, kind, tref, Some(&mut self.cx.body_memo.canon))
-        else {
+        let Some((cg, vars)) = canonicalize(pool, tref, Some(&mut self.cx.body_memo.canon)) else {
             return Ok(Outcome {
                 answer: Answer::Overflow,
                 height: 1,
@@ -2999,12 +2173,11 @@ impl<'s, 'a> Search<'s, 'a> {
         // cycle below that edge still overflows (TS-7).
         if let Some(start) = self.stack.iter().position(|k| *k == key) {
             if global
-                && cg.kind == GoalKind::Implements
                 && cg.trait_ == self.cx.decls.sealed().clone
                 && self.structural.last().is_some_and(|&i| i >= start)
                 && self.stack[start..]
                     .iter()
-                    .all(|k| k.goal.trait_ == cg.trait_ && k.goal.kind == GoalKind::Implements)
+                    .all(|k| k.goal.trait_ == cg.trait_)
             {
                 let cycle = self.provisional.get_or_insert_with(|| {
                     Box::new(CloneCycle {
@@ -3053,10 +2226,7 @@ impl<'s, 'a> Search<'s, 'a> {
         }
         let (cstart, rstart, sstart) = (self.children.len(), self.reads.len(), self.scoped);
         self.stack.push(key);
-        let r = match ask {
-            Ask::Implements(t) => self.implements(&key, cg, t, depth, root),
-            Ask::Instantiations(s, tr) => self.instantiations(&key, s, tr, depth, root),
-        };
+        let r = self.implements(&key, cg, tref, depth, root);
         self.stack.pop();
         let (out, heads) = r?;
         let mut members = Vec::new();
@@ -3776,7 +2946,7 @@ impl<'s, 'a> Search<'s, 'a> {
                 self_ty,
                 args: TyList::EMPTY,
             };
-            let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
+            let o = self.goal(sub, depth + 1, false, true)?;
             height = height.max(above(o.height));
             match o.answer {
                 Answer::Holds { .. } => {}
@@ -3841,7 +3011,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let mut k = 0;
         while let Some(&(step, sub)) = goals.get(k) {
             k += 1;
-            let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
+            let o = self.goal(sub, depth + 1, false, true)?;
             height = height.max(above(o.height));
             // A `Copy` bound on an argument still open waits for the
             // construction that fixes it, which checks it there
@@ -4123,303 +3293,6 @@ fn reads_fresh(pool: Types<'_>, owner: DefId, t: Ty, fixed: &[Option<Ty>]) -> bo
     hit.get()
 }
 
-impl Search<'_, '_> {
-    /// `Instantiations { S, Tr }` (§6.5): every impl head of `Tr` that
-    /// matches `S` with all trait arguments open, as schemes in content
-    /// order. The target fixes some impl parameters; the plan steps over
-    /// those alone are solved here, and a candidate whose step fails is
-    /// dropped. Steps that read a fresh parameter, or that stall on a
-    /// variable of `S`, are the candidate's residual obligations.
-    fn instantiations(
-        &mut self,
-        key: &MemoKey,
-        self_ty: Ty,
-        trait_: DefId,
-        depth: u32,
-        root: bool,
-    ) -> StageResult<(Outcome, u16)> {
-        let pool = self.cx.pool;
-        let impls = self.cx.impls;
-        match pool.get(self_ty) {
-            TyData::Poison => {
-                let holds = Answer::Holds {
-                    obligations: RegionObligations::default(),
-                    evidence: Evidence::Poison,
-                    learned: vec![],
-                };
-                return Ok(self.leaf(key, root, holds));
-            }
-            TyData::Infer(v) => {
-                return Ok(self.leaf(
-                    key,
-                    root,
-                    Answer::Stalled {
-                        on: vec![v],
-                        learned: vec![],
-                    },
-                ));
-            }
-            // Bounds, not impl rows, answer these: the checker reads a
-            // parameter's or an opaque result's clauses and a trait value's
-            // own arguments before it asks (`instantiation_args`).
-            TyData::Param(_) | TyData::Opaque { .. } | TyData::TraitValue { .. } => {
-                return Err(NotImplemented::bug(
-                    Stage::Body,
-                    "an Instantiations goal on a parameter, opaque result or trait value, whose bounds the checker reads",
-                ));
-            }
-            // Impl heads match the rest below.
-            TyData::Prim(_)
-            | TyData::Never
-            | TyData::Adt(..)
-            | TyData::Fn { .. }
-            | TyData::Closure { .. }
-            | TyData::Const(_)
-            | TyData::Assoc { .. }
-            | TyData::Ref { .. }
-            | TyData::Canon(_)
-            | TyData::Row(_)
-            | TyData::Context(_) => {}
-        }
-        let mut reads = Reads::default();
-        let mut out = Vec::new();
-        let mut maybe = false;
-        let cands = reads.candidates(impls, pool, trait_, self_ty, &[], true);
-        let heads = u16::try_from(cands.len()).unwrap_or(u16::MAX);
-        // The rows that match, with their impl arguments, before any step
-        // is asked: the probe is charged first (rule TS-5).
-        let mut matched = Vec::new();
-        for (at, t) in cands {
-            let r = at.row as usize;
-            if matches!(
-                t.origin[r],
-                ImplOrigin::TupleTemplate | ImplOrigin::UnionTemplate
-            ) {
-                let fits = matches!(
-                    (t.origin[r], pool.get(self_ty)),
-                    (
-                        ImplOrigin::TupleTemplate,
-                        TyData::Adt(AdtId::Product { .. }, _)
-                    ) | (ImplOrigin::UnionTemplate, TyData::Adt(ANON_SUM, _))
-                );
-                if fits {
-                    matched.push((at, t, None));
-                }
-                continue;
-            }
-            if family_excludes(pool, impls, t, r, self_ty, &mut reads) {
-                continue;
-            }
-            let owner = t.def[r];
-            let mut binds = Vec::new();
-            match match_ty(pool, owner, t.head_self[r], self_ty, &mut binds) {
-                M::No => continue,
-                M::Maybe => {
-                    maybe = true;
-                    continue;
-                }
-                M::Yes => {}
-            }
-            let n = usize::from(t.n_params[r]).max(binds.len());
-            let mut fixed: Vec<Option<Ty>> =
-                (0..n).map(|i| binds.get(i).copied().flatten()).collect();
-            apply_binds_in(pool, impls, t, r, &mut fixed, &mut reads);
-            matched.push((at, t, Some(fixed)));
-        }
-        if reads.seen.dir && key.universe.is_none() {
-            return Err(NotImplemented::bug(
-                Stage::Body,
-                "an Instantiations frame read the directory without a universe",
-            ));
-        }
-        self.read(&reads);
-        if !self.charge(key, heads, root) {
-            return Ok((Outcome::leaf(Answer::OutOfFuel), heads));
-        }
-        let mut height = 1;
-        for (at, t, fixed) in matched {
-            let r = at.row as usize;
-            let Some(fixed) = fixed else {
-                // An anonymous-shape template's member steps decide, as a
-                // fixed parameter's plan steps do below.
-                let first = u16::try_from(t.plan[r].len()).unwrap_or(u16::MAX);
-                let goals = impls
-                    .tuple_plan(t.def[r])
-                    .map_or_default(|steps| match t.origin[r] {
-                        ImplOrigin::TupleTemplate | ImplOrigin::UnionTemplate => {
-                            positional_goals(pool, t.def[r], &steps, self_ty, first)
-                        }
-                        _ => Vec::new(),
-                    });
-                let mut residual = Vec::new();
-                let mut dropped = false;
-                for (i, sub) in goals {
-                    let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
-                    height = height.max(above(o.height));
-                    match o.answer {
-                        Answer::Holds { .. } => {}
-                        Answer::Fails(_) => {
-                            dropped = true;
-                            break;
-                        }
-                        Answer::Stalled { .. } => residual.push(i),
-                        other => {
-                            let o = Outcome {
-                                answer: other,
-                                height,
-                                cut: o.cut,
-                            };
-                            return Ok((o, heads));
-                        }
-                    }
-                }
-                if !dropped {
-                    out.push(Candidate {
-                        obligations: RegionObligations::default(),
-                        row: at,
-                        n_fresh: 0,
-                        impl_args: TyList::EMPTY,
-                        args: t.head_args[r],
-                        residual,
-                    });
-                }
-                continue;
-            };
-            let owner = t.def[r];
-            let impl_args: Vec<Ty> = (0u16..)
-                .zip(&fixed)
-                .map(|(index, a)| {
-                    a.unwrap_or_else(|| pool.intern_ty(&TyData::Param(ParamRef { owner, index })))
-                })
-                .collect();
-            let goals = plan_goals(pool, t, r, &impl_args);
-            let mut residual = Vec::new();
-            let mut requirements = Vec::new();
-            let mut dropped = false;
-            for (i, step) in (0u16..).zip(&t.plan[r]) {
-                let PlanStep::Bound {
-                    param, args: sargs, ..
-                } = step
-                else {
-                    continue;
-                };
-                let open = fixed.get(usize::from(*param)).copied().flatten().is_none()
-                    || pool
-                        .list_items(*sargs)
-                        .iter()
-                        .any(|a| reads_fresh(pool, owner, *a, &fixed));
-                if open {
-                    residual.push(i);
-                    continue;
-                }
-                let Some(&(_, sub)) = goals.iter().find(|(k, _)| *k == i) else {
-                    continue;
-                };
-                let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
-                height = height.max(above(o.height));
-                match o.answer {
-                    Answer::Holds { obligations, .. } => {
-                        if !obligations.is_empty() {
-                            requirements.push((i, obligations));
-                        }
-                    }
-                    Answer::Fails(_) => {
-                        dropped = true;
-                        break;
-                    }
-                    Answer::Stalled { .. } => residual.push(i),
-                    other => {
-                        let o = Outcome {
-                            answer: other,
-                            height,
-                            cut: o.cut,
-                        };
-                        return Ok((o, heads));
-                    }
-                }
-            }
-            if dropped {
-                continue;
-            }
-            let args: Vec<Ty> = pool
-                .list_items(t.head_args[r])
-                .iter()
-                .map(|a| pool.subst_owner(*a, owner, &impl_args))
-                .collect();
-            out.push(Candidate {
-                obligations: if requirements.is_empty()
-                    && !t.head_outlives.get(r).copied().unwrap_or(false)
-                {
-                    RegionObligations::default()
-                } else {
-                    RegionObligations::new(pool, Some(at), pool.list(&impl_args), requirements)
-                },
-                row: at,
-                n_fresh: u8::try_from(fixed.iter().filter(|a| a.is_none()).count())
-                    .unwrap_or(u8::MAX),
-                impl_args: pool.list(&impl_args),
-                args: pool.list(&args),
-                residual,
-            });
-        }
-        let done = |answer| {
-            let o = Outcome {
-                answer,
-                height,
-                cut: false,
-            };
-            Ok((o, heads))
-        };
-        if maybe {
-            let mut on = Vec::new();
-            collect_vars(pool, self_ty, &mut on, &mut HashSet::default());
-            return done(Answer::Stalled {
-                on,
-                learned: vec![],
-            });
-        }
-        if out.is_empty() {
-            let tref = TraitRef {
-                trait_,
-                self_ty,
-                args: TyList::EMPTY,
-            };
-            let Some((leaf, _)) = canonicalize(pool, GoalKind::Instantiations, tref, None) else {
-                return done(Answer::Overflow);
-            };
-            return done(Answer::Fails(Box::new(FailInfo {
-                learned: vec![],
-                leaf,
-                chain: vec![],
-                reason: FailReason::NoImpl,
-            })));
-        }
-        done(Answer::Candidates(out))
-    }
-
-    /// The trait part of `Methods` (§6.5 step 3): one `Instantiations`
-    /// goal per trait, in the given order; a trait the receiver does not
-    /// implement adds nothing. The answer lists every candidate (its
-    /// row's trait tells them apart); none at all is an empty list. The
-    /// `Methods` goal itself is not memoized: its key would need the
-    /// module's availability, and its `Instantiations` goals are.
-    fn methods(&mut self, receiver: Ty, traits: &[DefId]) -> StageResult<Answer> {
-        let s = receiver;
-        let mut all = Vec::new();
-        for tr in traits {
-            match self
-                .goal(Ask::Instantiations(s, *tr), 0, true, true)?
-                .answer
-            {
-                Answer::Candidates(c) => all.extend(c),
-                Answer::Fails(_) => {}
-                other => return Ok(other),
-            }
-        }
-        Ok(Answer::Candidates(all))
-    }
-}
-
 /// The parameter a clause on `t` is about: `t` itself, or the parameter
 /// a rigid projection such as `I::IntoIter` projects from.
 fn clause_param(pool: Types<'_>, t: Ty) -> Option<ParamRef> {
@@ -4443,45 +3316,11 @@ fn clause_param(pool: Types<'_>, t: Ty) -> Option<ParamRef> {
     }
 }
 
-/// Answers one goal: [`Solver::solve`] without its recording hook.
-pub(crate) fn solve_unrecorded(
-    cx: &mut SolveCx<'_>,
-    goal: &Goal,
-    fuel: &mut Fuel,
-) -> StageResult<Answer> {
-    let mut s = Search::new(cx, fuel);
-    match goal {
-        // Bindings do not reach the answer yet, so a goal that has
-        // some is asked without the memo, whose key leaves them out.
-        Goal::Implements { tref, bindings } => Ok(s
-            .goal(Ask::Implements(*tref), 1, true, bindings.is_empty())?
-            .answer),
-        Goal::Instantiations { self_ty, trait_ } => {
-            let ask = Ask::Instantiations(*self_ty, *trait_);
-            Ok(s.goal(ask, 1, true, true)?.answer)
-        }
-        Goal::Methods {
-            receiver, traits, ..
-        } => s.methods(*receiver, traits),
-    }
-}
-
 impl Solver for TableSolver {
-    fn solve(&self, cx: &mut SolveCx<'_>, goal: &Goal, fuel: &mut Fuel) -> StageResult<Answer> {
-        #[cfg(feature = "testing")]
-        if let Some(memo) = cx.body_memo.replay.clone() {
-            let before = fuel.left();
-            let answer = solve_unrecorded(cx, goal, fuel)?;
-            memo.record(cx, goal, (before, fuel.left()), &answer);
-            return Ok(answer);
-        }
-        solve_unrecorded(cx, goal, fuel)
-    }
-
     fn select(&self, cx: &mut SolveCx<'_>, tref: ConcreteTraitRef) -> StageResult<Selection> {
         let mut fuel = Fuel::new(Fuel::BODY_DEFAULT);
         let mut s = Search::new(cx, &mut fuel);
-        match s.goal(Ask::Implements(tref.0), 0, true, true)?.answer {
+        match s.goal(tref.0, 0, true, true)?.answer {
             Answer::Holds {
                 evidence: Evidence::Impl { row, args },
                 ..
@@ -4738,13 +3577,26 @@ fn project_concrete(
 }
 
 /// One probe per present key code, shared by owned and unit-backed tables.
-pub(crate) fn has_rows_at(rows: &HashMap<u64, Vec<DefId>>, codes: [Option<u64>; 3]) -> bool {
+#[must_use]
+pub fn has_rows_at(rows: &HashMap<u64, Vec<DefId>>, codes: [Option<u64>; 3]) -> bool {
     codes.into_iter().flatten().any(|c| rows.contains_key(&c))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::AdtId;
+
+    /// The answer to whether `tref` holds, as [`Solver::select`] asks it.
+    fn solve(
+        cx: &mut SolveCx<'_>,
+        tref: TraitRef,
+        fuel: &mut Fuel,
+    ) -> hd_base::StageResult<super::Answer> {
+        Ok(super::Search::new(cx, fuel)
+            .goal(tref, 1, true, true)?
+            .answer)
+    }
+
     #[test]
     fn tuple_head_keys_keep_arities_above_u16_distinct() {
         let pool = InternPool::new();
@@ -4757,169 +3609,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn whole_key_indexes_are_shared_and_unrelated_state_does_not_rebuild_them() {
-        let memo = super::GlobalMemo::default();
-        let builds = std::sync::atomic::AtomicUsize::new(0);
-        let key = crate::Ty(10);
-        let gp = InternPool::new();
-        let instance = (hd_base::DefId::from_raw(20), crate::TyList::EMPTY);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                // cost: four fixed workers contend on one memoized key.
-                scope.spawn(|| {
-                    let index = memo.supertrait_key_index(key, Types::of(&gp), || {
-                        builds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        [(instance, vec![crate::Ty::I32])].into_iter().collect()
-                    });
-                    assert_eq!(index[&instance], [crate::Ty::I32]);
-                });
-            }
-        });
-        for i in 0..10_000 {
-            memo.supertrait_key_index(crate::Ty(1000 + i), Types::of(&gp), || {
-                [(
-                    (hd_base::DefId::from_raw(1000 + i), crate::TyList::EMPTY),
-                    vec![crate::Ty::I32],
-                )]
-                .into_iter()
-                .collect()
-            });
-        }
-        memo.supertrait_key_index(key, Types::of(&gp), || panic!("cached key rebuilt"));
-        assert_eq!(builds.load(std::sync::atomic::Ordering::Relaxed), 1);
-        memo.with_supertrait_key_suppliers(instance, &[], |suppliers| {
-            assert_eq!(*suppliers[0].lock().unwrap(), [(key, crate::Ty::I32)]);
-        });
-    }
-
-    #[test]
-    fn shared_superkey_binding_facts_grow_once_not_per_supplier() {
-        for n in [100u32, 1000] {
-            let pool = InternPool::new();
-            let memo = GlobalMemo::default();
-            let instance = (hd_base::DefId::from_raw(20), TyList::EMPTY);
-            let key = pool.intern_ty(&TyData::TraitValue {
-                def: instance.0,
-                args: instance.1,
-                bindings: (0..n)
-                    .map(|i| (hd_base::DefId::from_raw(100 + i), Ty::I32))
-                    .collect(),
-            });
-            for i in 0..n {
-                memo.supertrait_key_index(Ty(20000 + i), pool.types(), || {
-                    [(instance, vec![key])].into_iter().collect()
-                });
-            }
-            let bindings = memo.supertrait_binding_suppliers.lock().unwrap();
-            assert_eq!(bindings.len(), n as usize);
-            assert_eq!(bindings.values().map(Vec::len).sum::<usize>(), n as usize);
-            drop(bindings);
-            memo.with_supertrait_key_suppliers(
-                instance,
-                &[(hd_base::DefId::from_raw(100), Ty::I32)],
-                |groups| {
-                    assert_eq!(groups.len(), 1);
-                    assert_eq!(groups[0].lock().unwrap().len(), n as usize);
-                },
-            );
-        }
-    }
-
-    #[test]
-    fn supplier_queries_borrow_groups_without_copying_the_candidate_set() {
-        for n in [100, 1000] {
-            let memo = GlobalMemo::default();
-            let instance = (hd_base::DefId::from_raw(20), TyList::EMPTY);
-            let binding = (hd_base::DefId::from_raw(21), Ty::I32);
-            let groups: Vec<_> = (0..n)
-                .map(|_| std::sync::Arc::new(std::sync::Mutex::new(vec![(Ty::I32, Ty::I32)])))
-                .collect();
-            let address = groups.as_ptr();
-            memo.supertrait_binding_suppliers
-                .lock()
-                .unwrap()
-                .insert((instance, binding), groups);
-            for _ in 0..n {
-                memo.with_supertrait_key_suppliers(instance, &[binding], |buckets| {
-                    assert_eq!(buckets.as_ptr(), address);
-                    assert_eq!(buckets.len(), n);
-                    assert_eq!(buckets[0].lock().unwrap().len(), 1);
-                });
-            }
-        }
-    }
-
     use super::{
-        BodyMemo, ConcreteTraitRef, GlobalMemo, Goal, GoalKind, HeadKey, ImplOrigin, ImplTable,
-        ImplUniverses, M, MemoKey, MemoKind, ParamEnv, SolveCx, Solver, TableSolver, TraitRef,
-        canonicalize, match_ty,
+        BodyMemo, ConcreteTraitRef, GlobalMemo, HeadKey, ImplOrigin, ImplTable, ImplUniverses, M,
+        MemoKey, MemoKind, ParamEnv, SolveCx, Solver, TableSolver, TraitRef, canonicalize,
+        match_ty,
     };
-    use super::{RegionObligations, bind_head};
-    use crate::pool::{
-        InternPool, LocalPool, Prim, RowData, RowParamRef, Ty, TyData, TyList, Types,
-    };
-    use crate::unify::{InferTable, VarKind};
-    use hd_base::{DefId, Fuel, ModuleId, UnitId};
 
-    #[test]
-    fn variable_collection_at_depth_1000_fits_a_small_stack() {
-        std::thread::Builder::new()
-            // cost: one 96 KiB thread for this test.
-            .stack_size(96 << 10)
-            .spawn(|| {
-                let global = InternPool::new();
-                let local = LocalPool::new();
-                let pool = Types::with_local(&global, &local);
-                let mut infer = InferTable::default();
-                let vars: Vec<_> = (0..4)
-                    .map(|_| infer.fresh(pool, VarKind::General))
-                    .collect();
-                let ids: Vec<_> = vars
-                    .iter()
-                    .map(|&t| match pool.get(t) {
-                        TyData::Infer(v) => v,
-                        _ => unreachable!("fresh variable"),
-                    })
-                    .collect();
-                for depth in [100, 1_000] {
-                    let mut t = pool.product(pool.list(&[vars[1], vars[0], vars[1]]), None);
-                    for _ in 0..depth {
-                        t = pool.product(pool.list(&[t, t]), None);
-                    }
-                    let root = pool.intern_ty(&TyData::Fn {
-                        params: pool.list(&[t]),
-                        result: vars[2],
-                        row: pool.row(&RowData {
-                            keys: vec![vars[3]],
-                            params: vec![],
-                        }),
-                        suspends: false,
-                        inputs: crate::Inputs::Fixed,
-                        deps: crate::FnDeps::NONE,
-                    });
-                    let mut out = Vec::new();
-                    let mut seen = hd_base::HashSet::default();
-                    let ((), work) = crate::work::count_type_nodes(|| {
-                        super::collect_vars(pool, root, &mut out, &mut seen);
-                    });
-                    assert_eq!(
-                        out,
-                        [ids[1], ids[0], ids[2]],
-                        "first occurrence order; row variables stay hidden"
-                    );
-                    assert_eq!(work, depth + 5);
-                    let ((), repeat) = crate::work::count_type_nodes(|| {
-                        super::collect_vars(pool, root, &mut out, &mut seen);
-                    });
-                    assert_eq!(repeat, 0);
-                    assert_eq!(out.len(), 3);
-                }
-            })
-            .expect("thread")
-            .join()
-            .expect("no stack overflow");
-    }
+    use crate::pool::{InternPool, Prim, RowData, Ty, TyData, TyList, Types};
+    use hd_base::{DefId, Fuel, ModuleId, UnitId};
 
     #[test]
     fn clause_parameters_at_depth_1000_fit_a_small_stack() {
@@ -5002,8 +3699,11 @@ mod tests {
             }
         }
 
-        fn view<'a>(&'a self, units: &'a dyn crate::lookup::UnitContext) -> super::ImplView<'a> {
-            super::ImplView {
+        fn view<'a>(
+            &'a self,
+            units: &'a dyn crate::lookup::UnitContext,
+        ) -> crate::lookup::ImplView<'a> {
+            crate::lookup::ImplView {
                 paths: &self.paths,
                 owners: &self.owners,
                 own: None,
@@ -5070,60 +3770,6 @@ mod tests {
         assert_eq!(a, u.intern(&[(f(1), &x), (f(2), &x), (f(2), &x)]).0);
         assert_ne!(a, u.intern(&[(f(1), &x)]).0);
         assert_eq!(u.len(), 2);
-    }
-
-    #[test]
-    fn solver_matching_at_depth_1000_fits_a_small_stack() {
-        std::thread::Builder::new()
-            .stack_size(96 << 10)
-            // cost: one 96 KiB thread for this generated depth test.
-            .spawn(|| {
-                let gp = InternPool::new();
-                let lp = LocalPool::new();
-                let p = Types::with_local(&gp, &lp);
-                let owner = DefId::from_raw(1);
-                let param = p.intern_ty(&TyData::Param(crate::ParamRef { owner, index: 0 }));
-                let var = InferTable::default().fresh(p, VarKind::General);
-                let tuple = |x, n| p.product(p.list(&vec![x; n]), None);
-                for depth in [100, 1000] {
-                    for (leaf, goal, answer) in [
-                        (param, Ty::BOOL, M::Yes),
-                        (Ty::I32, var, M::Maybe),
-                        (Ty::I32, Ty::BOOL, M::No),
-                    ] {
-                        let (mut a, mut b) = (leaf, goal);
-                        for _ in 0..depth {
-                            a = tuple(a, 2);
-                            b = tuple(b, 2);
-                        }
-                        let mut binds = Vec::new();
-                        let (got, work) =
-                            crate::work::count_type_nodes(|| match_ty(p, owner, a, b, &mut binds));
-                        assert_eq!(got, answer);
-                        assert_eq!(work, 2 * depth + 1);
-                        if answer == M::Yes {
-                            assert_eq!(binds, [Some(goal)]);
-                        }
-                    }
-                }
-                let (mut a, mut b) = (param, Ty::BOOL);
-                for _ in 0..20 {
-                    a = tuple(a, 2);
-                    b = tuple(b, 2);
-                }
-                for width in [100, 1000] {
-                    let mut binds = Vec::new();
-                    let (got, work) = crate::work::count_type_nodes(|| {
-                        match_ty(p, owner, tuple(a, width), tuple(b, width), &mut binds)
-                    });
-                    assert_eq!(got, M::Yes);
-                    assert_eq!(binds, [Some(Ty::BOOL)]);
-                    assert_eq!(work, 43);
-                }
-            })
-            .unwrap()
-            .join()
-            .unwrap();
     }
 
     #[test]
@@ -5234,140 +3880,6 @@ mod tests {
     }
 
     #[test]
-    fn solver_matching_keeps_binding_and_failure_order() {
-        let gp = InternPool::new();
-        let lp = LocalPool::new();
-        let p = Types::with_local(&gp, &lp);
-        let owner = DefId::from_raw(1);
-        let param = |index| p.intern_ty(&TyData::Param(crate::ParamRef { owner, index }));
-        let tuple = |xs: &[Ty], rest| p.product(p.list(xs), rest);
-        let row = |params| {
-            p.row(&RowData {
-                keys: Vec::new(),
-                params,
-            })
-        };
-        let fn_ty = |params: &[Ty], result, inputs, row| {
-            p.intern_ty(&TyData::Fn {
-                params: p.list(params),
-                result,
-                inputs,
-                row,
-                suspends: false,
-                deps: crate::FnDeps::NONE,
-            })
-        };
-        let empty = row(Vec::new());
-        let row_param = row(vec![RowParamRef { owner, index: 2 }]);
-        let mut binds = Vec::new();
-        // A failed input list skips its later slot, but a function still
-        // visits its result and row, in that order.
-        let a = fn_ty(
-            &[Ty::I32, param(0)],
-            param(1),
-            crate::Inputs::Fixed,
-            row_param,
-        );
-        let b = fn_ty(&[Ty::BOOL, Ty::I32], Ty::BOOL, crate::Inputs::Fixed, empty);
-        assert_eq!(match_ty(p, owner, a, b, &mut binds), M::No);
-        assert_eq!(
-            binds,
-            [None, Some(Ty::BOOL), Some(p.intern_ty(&TyData::Row(empty)))]
-        );
-        // Tuple rests are skipped on a failed elements list.
-        binds.clear();
-        assert_eq!(
-            match_ty(
-                p,
-                owner,
-                tuple(&[Ty::I32], Some(param(0))),
-                tuple(&[Ty::BOOL], Some(Ty::I32)),
-                &mut binds
-            ),
-            M::No
-        );
-        assert!(binds.is_empty());
-        // Reusing a completed pair cannot turn a conflict into success.
-        let shared = tuple(&[param(0)], None);
-        for (goals, want) in [
-            ([Ty::I32, Ty::BOOL, Ty::I32], M::No),
-            ([Ty::I32; 3], M::Yes),
-        ] {
-            binds.clear();
-            let got = goals.map(|x| tuple(&[x], None));
-            assert_eq!(
-                match_ty(
-                    p,
-                    owner,
-                    tuple(&[shared; 3], None),
-                    tuple(&got, None),
-                    &mut binds
-                ),
-                want
-            );
-            assert_eq!(binds, [Some(Ty::I32)]);
-        }
-        // An unknown-arity inputs tuple binds the whole input product.
-        binds.clear();
-        let a = fn_ty(&[param(0)], Ty::I32, crate::Inputs::Tuple, empty);
-        let b = fn_ty(&[Ty::I32, Ty::BOOL], Ty::I32, crate::Inputs::Fixed, empty);
-        assert_eq!(match_ty(p, owner, a, b, &mut binds), M::Yes);
-        assert_eq!(binds, [Some(tuple(&[Ty::I32, Ty::BOOL], None))]);
-        // Identical open heads still bind their parameters.
-        binds.clear();
-        assert_eq!(match_ty(p, owner, shared, shared, &mut binds), M::Yes);
-        assert_eq!(binds, [Some(param(0))]);
-    }
-
-    #[test]
-    fn bind_head_binds_members_and_rests_and_walks_shared_roots_once() {
-        let gp = InternPool::new();
-        let p = gp.types();
-        let owner = DefId::from_raw(1);
-        let param = |index| p.intern_ty(&TyData::Param(crate::ParamRef { owner, index }));
-        let union = p.intern_ty(&TyData::sum(p.list(&[param(0), param(1)])));
-        let goal = p.intern_ty(&TyData::sum(p.list(&[Ty::STRING, Ty::I32])));
-        let mut binds = Vec::new();
-        bind_head(p, owner, &[union], &[goal], &mut binds);
-        assert_eq!(binds, [Some(Ty::STRING), Some(Ty::I32)], "member positions");
-        let tuple = |rest| p.product(p.list(&[Ty::I32]), Some(rest));
-        binds.clear();
-        bind_head(p, owner, &[tuple(param(0))], &[tuple(Ty::BOOL)], &mut binds);
-        assert_eq!(binds, [Some(Ty::BOOL)], "a rest with no fixed occurrence");
-        // A receiver and a trait argument that share a deep head: the one
-        // walk visits each distinct pair once.
-        let (mut a, mut b) = (param(0), Ty::I32);
-        for _ in 0..1000 {
-            a = p.product(p.list(&[a, a]), None);
-            b = p.product(p.list(&[b, b]), None);
-        }
-        binds.clear();
-        let ((), work) =
-            crate::work::count_type_nodes(|| bind_head(p, owner, &[a, a], &[b, b], &mut binds));
-        assert_eq!(binds, [Some(Ty::I32)]);
-        assert_eq!(
-            work,
-            2 * 1000 + 2,
-            "the root list, then one depth-1000 walk"
-        );
-    }
-
-    #[test]
-    fn data_row_parameter_matches_a_concrete_row() {
-        let gp = InternPool::new();
-        let p = gp.types();
-        let owner = DefId::from_raw(1);
-        let pattern = p.generic_param(owner, 0, true);
-        let concrete = p.intern_ty(&TyData::Row(p.row(&RowData {
-            keys: vec![Ty::I32],
-            params: Vec::new(),
-        })));
-        let mut binds = Vec::new();
-        assert_eq!(match_ty(p, owner, pattern, concrete, &mut binds), M::Yes);
-        assert_eq!(binds, vec![Some(concrete)]);
-    }
-
-    #[test]
     fn head_index_returns_matching_rows_in_row_order() {
         let tr = DefId::from_raw(5);
         let mut t = ImplTable::default();
@@ -5396,74 +3908,6 @@ mod tests {
                 .next()
                 .is_none()
         );
-    }
-
-    #[test]
-    fn canonical_goals_share_keys_across_bodies() {
-        let gp = InternPool::new();
-        // Two bodies, each with its own local pool.
-        let (l1, l2) = (LocalPool::new(), LocalPool::new());
-        let (p1, p2) = (Types::with_local(&gp, &l1), Types::with_local(&gp, &l2));
-        let list = DefId::from_raw(1);
-        let eq = DefId::from_raw(2);
-        let mut t1 = InferTable::default();
-        let _ = t1.fresh(p1, VarKind::General);
-        let v3 = t1.fresh(p1, VarKind::General);
-        let mut t2 = InferTable::default();
-        let v0 = t2.fresh(p2, VarKind::General);
-        let g = |p: Types<'_>, v| TraitRef {
-            trait_: eq,
-            self_ty: p.intern_ty(&TyData::Adt(AdtId::Declared(list), p.list(&[v]))),
-            args: TyList::EMPTY,
-        };
-        let (a, _) = canonicalize(p1, GoalKind::Implements, g(p1, v3), None)
-            .expect("within the placeholders");
-        let (b, vars) = canonicalize(p2, GoalKind::Implements, g(p2, v0), None)
-            .expect("within the placeholders");
-        assert!(!a.self_ty.is_local(), "canonical goals are global");
-        assert_eq!(a, b);
-        assert_eq!(vars.map.len(), 1);
-    }
-
-    // #1912: a body's canonical-fold memo answers a type folded before
-    // any variable was numbered with the fold and the variables in order;
-    // a goal that holds it as its leftmost part reuses it, and every goal
-    // canonicalizes as it does with no memo. #1991: a type with nine
-    // variables is kept too.
-    #[test]
-    fn canonical_fold_memo_reuses_a_leading_part_and_changes_no_goal() {
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let mut table = InferTable::default();
-        let (w, show) = (DefId::from_raw(1), DefId::from_raw(2));
-        let vars: Vec<Ty> = (0..9).map(|_| table.fresh(p, VarKind::General)).collect();
-        let adt = |args: &[Ty]| p.intern_ty(&TyData::Adt(AdtId::Declared(w), p.list(args)));
-        let goal = |self_ty: Ty, args: &[Ty]| TraitRef {
-            trait_: show,
-            self_ty,
-            args: p.list(args),
-        };
-        let inner = adt(&[vars[1], vars[0]]);
-        let outer = adt(&[inner, vars[2], vars[1]]);
-        let wide = adt(&vars);
-        let goals = [
-            goal(inner, &[]),
-            goal(outer, &[]),
-            goal(outer, &[vars[3], inner]),
-            goal(wide, &[]),
-            goal(adt(&[wide, vars[0]]), &[]),
-            goal(Ty::I32, &[inner]),
-        ];
-        let mut memo = super::CanonMemo::default();
-        for g in goals {
-            let plain = canonicalize(p, GoalKind::Implements, g, None);
-            let shared = canonicalize(p, GoalKind::Implements, g, Some(&mut memo));
-            assert_eq!(plain, shared, "{g:?}");
-        }
-        assert_eq!(memo.get(&inner).map(|(_, vs)| vs.len()), Some(2));
-        assert_eq!(memo.get(&outer).map(|(_, vs)| vs.len()), Some(3));
-        assert_eq!(memo.get(&wide).map(|(_, vs)| vs.len()), Some(9));
     }
 
     #[test]
@@ -5504,17 +3948,11 @@ mod tests {
             self_ty: Ty::I32,
             args: TyList::EMPTY,
         };
-        let goal = Goal::Implements {
-            tref,
-            bindings: vec![],
-        };
-        let a = TableSolver
-            .solve(&mut cx, &goal, &mut Fuel::new(10))
-            .expect("holds");
+        let goal = tref;
+        let a = solve(&mut cx, goal, &mut Fuel::new(10)).expect("holds");
         assert!(matches!(a, super::Answer::Holds { .. }));
         assert!(TableSolver.select(&mut cx, ConcreteTraitRef(tref)).is_ok());
-        let (cg, _) =
-            canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
+        let (cg, _) = canonicalize(p, tref, None).expect("within the placeholders");
         let key = MemoKey {
             goal: cg,
             env: super::EnvKey::EMPTY,
@@ -5567,566 +4005,6 @@ mod tests {
         t.rank.push(u64::from(n));
     }
 
-    /// §14.2 memo invariance, §3.2's A/B pair: modules `a` and `b` see the
-    /// same traits but different closures, and ask one open goal,
-    /// `Receiver: Pick[?0]`. Only `a`'s closure holds the argument-owned
-    /// `impl Pick[Product] for Receiver`. Each gets its own answer in both
-    /// orders and on several threads, and their keys differ by universe.
-    #[test]
-    fn two_closures_asking_one_open_goal_keep_their_own_answers() {
-        use super::{
-            Answer, EnvKey, Evidence, ImplRef, ImplView, Impls, OwnerMap, UnitImpls, unit_table,
-        };
-        use hd_base::PathId;
-        use hd_intern::{PathKind, PathTable};
-
-        let gp = InternPool::new();
-        let g = gp.types();
-        let paths = PathTable::new();
-        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
-        let mods = ["base", "prod", "a", "b"].map(|m| paths.intern(pkg, PathKind::Module, m));
-        let item =
-            |m: PathId, name: &str| DefId::from_raw(paths.intern(m, PathKind::Item, name).raw());
-        let (pick, receiver, product) = (
-            item(mods[0], "Pick"),
-            item(mods[0], "Receiver"),
-            item(mods[1], "Product"),
-        );
-        let f = UnitId::from_raw;
-        let mut owners = OwnerMap::default();
-        for (i, m) in (0u32..).zip(mods) {
-            owners.insert(m, f(i));
-        }
-        let adt = |def| g.intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY));
-        let (recv_ty, prod_ty) = (adt(receiver), adt(product));
-        let mut t = ImplTable::default();
-        let def = DefId::from_raw(paths.intern(mods[1], PathKind::Impl, "Pick").raw());
-        push_row(
-            &mut t,
-            g,
-            (pick, def),
-            recv_ty,
-            g.list(&[prod_ty]),
-            (0, vec![]),
-        );
-        t.index();
-        let prod = UnitImpls::new(f(1), t, g, &paths, &owners);
-        assert_eq!(prod.arg_impls, [0], "owned only through `Product`");
-        assert!(prod.unowned.is_empty());
-        let empty = UnitImpls::default();
-        let universes = ImplUniverses::default();
-        // Probe the reference directory itself, including head kinds that
-        // the concrete receiver in the solver queries below does not use.
-        let blanket = item(mods[0], "Blanket");
-        let tuple_pick = item(mods[0], "TuplePick");
-        let blanket_impl = DefId::from_raw(paths.intern(mods[1], PathKind::Impl, "Blanket").raw());
-        let tuple_impl = DefId::from_raw(paths.intern(mods[1], PathKind::Impl, "TuplePick").raw());
-        let mut probes = prod.table.clone();
-        push_row(
-            &mut probes,
-            g,
-            (blanket, blanket_impl),
-            param(g, blanket_impl, 0),
-            g.list(&[prod_ty]),
-            (1, vec![]),
-        );
-        let tuple = g.product(TyList::EMPTY, Some(param(g, tuple_impl, 0)));
-        push_row(
-            &mut probes,
-            g,
-            (tuple_pick, tuple_impl),
-            tuple,
-            g.list(&[prod_ty]),
-            (1, vec![]),
-        );
-        probes.index();
-        let probes = UnitImpls::new(f(1), probes, g, &paths, &owners);
-        assert_eq!(probes.arg_impls, [0, 1, 2]);
-        let (universe, extra) = universes.intern(&[(f(1), &probes)]);
-        let all_slots = [(0, &empty), (1, &probes)];
-        let arity = |_: DefId| 1;
-        let view = ImplView {
-            paths: &paths,
-            owners: &owners,
-            own: None,
-            units: &all_slots,
-            universe,
-            extra: &extra,
-            arity: &arity,
-            hidden: crate::lookup::Unseen::default(),
-            plans: None,
-        };
-        let indexed = Impls::Owned(&view);
-        for (key, expected) in [
-            (HeadKey::Any, true),
-            (HeadKey::Param, false),
-            (HeadKey::Tuple(2), false),
-            (HeadKey::of(g, recv_ty), true),
-        ] {
-            assert_eq!(
-                indexed.has_rows(crate::lookup::TableAt::Directory, pick, key),
-                expected
-            );
-        }
-        let mut rows = Vec::new();
-        extra
-            .directory
-            .candidates(blanket, HeadKey::Param, &mut rows);
-        assert_eq!(
-            rows,
-            [ImplRef {
-                module: unit_table(f(1)),
-                row: 1
-            }],
-            "the parameter bucket is appended once"
-        );
-        rows.clear();
-        extra
-            .directory
-            .candidates(tuple_pick, HeadKey::Tuple(2), &mut rows);
-        assert_eq!(
-            rows,
-            [ImplRef {
-                module: unit_table(f(1)),
-                row: 2
-            }],
-            "a fixed tuple reaches the variadic tuple head"
-        );
-        rows.clear();
-        extra
-            .directory
-            .candidates(tuple_pick, HeadKey::Any, &mut rows);
-        assert_eq!(
-            rows,
-            [ImplRef {
-                module: unit_table(f(1)),
-                row: 2
-            }]
-        );
-        let mut full_reads = crate::lookup::UniverseReads::default();
-        let full: Vec<_> = indexed
-            .candidates(g, pick, recv_ty, &[prod_ty], false, &mut full_reads)
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect();
-        assert_eq!(
-            full,
-            [ImplRef {
-                module: unit_table(f(1)),
-                row: 0
-            }]
-        );
-        // The owner map still knows unit 0, but omitting its empty impl
-        // table must not discard the row owned through Product in unit 1.
-        let sparse_slots = [(1, &probes)];
-        let sparse = ImplView {
-            units: &sparse_slots,
-            ..view
-        };
-        let mut sparse_reads = crate::lookup::UniverseReads::default();
-        let found: Vec<_> = Impls::Owned(&sparse)
-            .candidates(g, pick, recv_ty, &[prod_ty], false, &mut sparse_reads)
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect();
-        assert_eq!(found, full);
-        assert!(!sparse_reads.dir && !sparse_reads.unowned);
-        let global = GlobalMemo::default();
-
-        // One context: its closure's units, one open goal.
-        let ask = |closure: &[u32]| -> (Answer, MemoKey) {
-            let mut units: Vec<(u32, &UnitImpls)> = Vec::new();
-            let mut members = Vec::new();
-            for &c in closure {
-                let fi = if c == 1 { &prod } else { &empty };
-                units.push((c, fi));
-                if fi.in_universe() {
-                    members.push((f(c), fi));
-                }
-            }
-            let (universe, extra) = universes.intern(&members);
-            let arity = |_: DefId| 1;
-            let view = ImplView {
-                paths: &paths,
-                owners: &owners,
-                own: None,
-                units: &units,
-                universe,
-                extra: &extra,
-                arity: &arity,
-                hidden: crate::lookup::Unseen::default(),
-                plans: None,
-            };
-            let local = LocalPool::new();
-            let p = Types::with_local(&gp, &local);
-            let v = InferTable::default().fresh(p, VarKind::General);
-            let tref = TraitRef {
-                trait_: pick,
-                self_ty: recv_ty,
-                args: p.list(&[v]),
-            };
-            let env = ParamEnv::default();
-            let mut body = BodyMemo::default();
-            let mut cx = SolveCx {
-                pool: p,
-                env: &env,
-                universe,
-                impls: Impls::Owned(&view),
-                decls: &TestDecls::default(),
-                body_memo: &mut body,
-                global: &global,
-            };
-            let goal = Goal::Implements {
-                tref,
-                bindings: vec![],
-            };
-            let answer = TableSolver
-                .solve(&mut cx, &goal, &mut Fuel::new(100))
-                .expect("solves");
-            let (cg, _) =
-                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
-            (answer, MemoKey::new(p, cg, EnvKey::EMPTY, universe))
-        };
-        let a = || match ask(&[0, 1, 2]) {
-            (
-                Answer::Holds {
-                    evidence: Evidence::Impl { row, .. },
-                    learned,
-                    ..
-                },
-                key,
-            ) => {
-                let at = ImplRef {
-                    module: unit_table(f(1)),
-                    row: 0,
-                };
-                assert_eq!(row, at);
-                assert_eq!(learned.iter().map(|l| l.1).collect::<Vec<_>>(), [prod_ty]);
-                key
-            }
-            other => panic!("`a` sees the impl: {other:?}"),
-        };
-        let b = || match ask(&[0, 3]) {
-            (Answer::Fails(_), key) => key,
-            other => panic!("`b` does not: {other:?}"),
-        };
-        let (ka, kb) = (a(), b());
-        assert_eq!((b(), a()), (kb, ka), "the other order");
-        assert!(ka.universe.is_some() && kb.universe.is_some());
-        assert_ne!(ka, kb, "the universe keeps the two answers apart");
-        assert_eq!(ka.goal, kb.goal);
-        // Equal arg-impl units share one universe: `a` without its own
-        // (empty) unit keys the same.
-        assert_eq!(ask(&[0, 1]).1, ka);
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let (a, b) = (&a, &b);
-                s.spawn(move || {
-                    let keys = if i % 2 == 0 {
-                        (a(), b())
-                    } else {
-                        let kb = b();
-                        (a(), kb)
-                    };
-                    assert_eq!(keys, (ka, kb));
-                });
-            }
-        });
-    }
-
-    /// A goal with known arguments keys without the universe, but its
-    /// proof may read unowned rows: here the misplaced `impl Tag for i32`
-    /// in `prod`, visible only where the closure holds `prod`. `with` and
-    /// `without` each get their own answer in both orders and on several
-    /// threads; `with`'s is published under its universe. A goal whose
-    /// probes meet no unowned row (`Thing: Tag`, owned by `lib`) keeps
-    /// one entry for every universe.
-    #[test]
-    fn a_known_goal_that_read_unowned_rows_is_scoped_to_its_universe() {
-        use super::{Answer, EnvKey, ImplView, Impls, OwnerMap, UnitImpls};
-        use hd_base::PathId;
-        use hd_intern::{PathKind, PathTable};
-
-        let gp = InternPool::new();
-        let g = gp.types();
-        let paths = PathTable::new();
-        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
-        let mods =
-            ["lib", "prod", "with", "without"].map(|m| paths.intern(pkg, PathKind::Module, m));
-        let item =
-            |m: PathId, name: &str| DefId::from_raw(paths.intern(m, PathKind::Item, name).raw());
-        let (tag, thing) = (item(mods[0], "Tag"), item(mods[0], "Thing"));
-        let f = UnitId::from_raw;
-        let mut owners = OwnerMap::default();
-        for (i, m) in (0u32..).zip(mods) {
-            owners.insert(m, f(i));
-        }
-        let thing_ty = g.intern_ty(&TyData::Adt(AdtId::Declared(thing), TyList::EMPTY));
-        let row = |m: PathId, self_ty: Ty| {
-            let mut t = ImplTable::default();
-            let def = DefId::from_raw(paths.intern(m, PathKind::Impl, "Tag").raw());
-            push_row(&mut t, g, (tag, def), self_ty, TyList::EMPTY, (0, vec![]));
-            t.index();
-            t
-        };
-        let lib = UnitImpls::new(f(0), row(mods[0], thing_ty), g, &paths, &owners);
-        assert!(!lib.in_universe(), "`lib` owns `impl Tag for Thing`");
-        let prod = UnitImpls::new(f(1), row(mods[1], Ty::I32), g, &paths, &owners);
-        assert_eq!(prod.unowned, [0], "`prod` owns neither `Tag` nor `i32`");
-        let empty = UnitImpls::default();
-        let universes = ImplUniverses::default();
-        // Unowned rows are visible through the same indexed query APIs
-        // as owned tables, without requiring a full solve to enumerate them.
-        let (universe, extra) = universes.intern(&[(f(1), &prod)]);
-        let slots = [(0, &lib), (1, &prod)];
-        let view = ImplView {
-            paths: &paths,
-            owners: &owners,
-            own: None,
-            units: &slots,
-            universe,
-            extra: &extra,
-            arity: &no_arity,
-            hidden: crate::lookup::Unseen::default(),
-            plans: None,
-        };
-        let indexed = Impls::Owned(&view);
-        let integer = HeadKey::Prim(Prim::I32);
-        assert!(indexed.has_rows(crate::lookup::TableAt::Unowned, tag, integer));
-        assert!(!indexed.has_rows(
-            crate::lookup::TableAt::Unowned,
-            tag,
-            HeadKey::Prim(Prim::Bool)
-        ));
-        let mut traits = Vec::new();
-        indexed.traits_at(
-            crate::lookup::TableAt::Unowned,
-            [Some(integer.code()), None, None],
-            &mut traits,
-        );
-        assert_eq!(traits, [tag]);
-        let global = GlobalMemo::default();
-
-        let ask = |closure: &[u32], self_ty: Ty| -> (Answer, MemoKey, super::ImplUniverseId) {
-            let mut units: Vec<(u32, &UnitImpls)> = Vec::new();
-            let mut members = Vec::new();
-            for &c in closure {
-                let fi = match c {
-                    0 => &lib,
-                    1 => &prod,
-                    _ => &empty,
-                };
-                units.push((c, fi));
-                if fi.in_universe() {
-                    members.push((f(c), fi));
-                }
-            }
-            let (universe, extra) = universes.intern(&members);
-            let arity = |_: DefId| 0;
-            let view = ImplView {
-                paths: &paths,
-                owners: &owners,
-                own: None,
-                units: &units,
-                universe,
-                extra: &extra,
-                arity: &arity,
-                hidden: crate::lookup::Unseen::default(),
-                plans: None,
-            };
-            let local = LocalPool::new();
-            let p = Types::with_local(&gp, &local);
-            let tref = TraitRef {
-                trait_: tag,
-                self_ty,
-                args: TyList::EMPTY,
-            };
-            let env = ParamEnv::default();
-            let mut body = BodyMemo::default();
-            let mut cx = SolveCx {
-                pool: p,
-                env: &env,
-                universe,
-                impls: Impls::Owned(&view),
-                decls: &TestDecls::default(),
-                body_memo: &mut body,
-                global: &global,
-            };
-            let goal = Goal::Implements {
-                tref,
-                bindings: vec![],
-            };
-            let answer = TableSolver
-                .solve(&mut cx, &goal, &mut Fuel::new(100))
-                .expect("solves");
-            let (cg, _) =
-                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
-            (
-                answer,
-                MemoKey::new(p, cg, EnvKey::EMPTY, universe),
-                universe,
-            )
-        };
-        let with = || match ask(&[0, 1, 2], Ty::I32) {
-            (Answer::Holds { .. }, key, u) => (key, u),
-            other => panic!("`with` sees the misplaced impl: {other:?}"),
-        };
-        let without = || match ask(&[0, 3], Ty::I32) {
-            (Answer::Fails(_), key, u) => (key, u),
-            other => panic!("`without` does not: {other:?}"),
-        };
-        let (kw, ko) = (without(), with());
-        assert_eq!((with(), without()), (ko, kw), "the other order");
-        let (key, uw, uo) = (kw.0, kw.1, ko.1);
-        assert_eq!(
-            (key, key.universe),
-            (ko.0, None),
-            "the asked key has no universe"
-        );
-        assert_ne!(uw, uo);
-        // `without` read no unowned row: its answer is every such
-        // universe's, under the asked key. `with` read one: its answer is
-        // scoped to its universe.
-        let scoped = |u| MemoKey {
-            universe: Some(u),
-            ..key
-        };
-        let i = global.lookup(&key).expect("the unscoped entry");
-        assert!(!global.record(i).scoped);
-        assert_eq!(global.entry(i).kind, MemoKind::Fails);
-        assert!(global.lookup(&scoped(uw)).is_none());
-        let i = global.lookup(&scoped(uo)).expect("the scoped entry");
-        assert!(global.record(i).scoped);
-        assert_eq!(global.entry(i).kind, MemoKind::Holds);
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let (with, without) = (&with, &without);
-                s.spawn(move || {
-                    if i % 2 == 0 {
-                        assert_eq!((with(), without()), (ko, kw));
-                    } else {
-                        let o = without();
-                        assert_eq!((with(), o), (ko, kw));
-                    }
-                });
-            }
-        });
-        // Sharing is kept for a goal that read no unowned row.
-        let (a, ka, _) = ask(&[0, 3], thing_ty);
-        let (b, kb, _) = ask(&[0, 1, 2], thing_ty);
-        assert!(matches!(
-            (&a, &b),
-            (Answer::Holds { .. }, Answer::Holds { .. })
-        ));
-        assert_eq!((ka, ka.universe), (kb, None));
-        let i = global.lookup(&ka).expect("one unscoped entry");
-        assert!(!global.record(i).scoped);
-    }
-
-    /// §3.2's debug check: a goal whose arguments are all known keys
-    /// without a universe, so a frame of it that reads the directory (here
-    /// through a `Bind` step whose projection leaves the trait's argument
-    /// implicit) is an internal error, not a silently shared answer.
-    #[test]
-    fn a_directory_read_under_a_key_without_a_universe_is_an_internal_error() {
-        use super::{ImplView, Impls, MemoKey, OwnerMap, PlanStep, UnitImpls, UniverseImpls};
-        use crate::pool::ParamRef;
-        use hd_base::PathId;
-        use hd_intern::{PathKind, PathTable};
-
-        let gp = InternPool::new();
-        let g = gp.types();
-        let paths = PathTable::new();
-        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
-        let base = paths.intern(pkg, PathKind::Module, "base");
-        let item = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Item, name).raw());
-        let (pick, sup, item_ty, receiver, product, wrap, imp) = (
-            item("Pick"),
-            item("Sup"),
-            item("Sup.Item"),
-            item("Receiver"),
-            item("Product"),
-            item("Wrap"),
-            item("impl"),
-        );
-        let mut owners = OwnerMap::default();
-        owners.insert(base, UnitId::from_raw(0));
-        let adt = |def, args: &[Ty]| g.intern_ty(&TyData::Adt(AdtId::Declared(def), g.list(args)));
-        let param = g.intern_ty(&TyData::Param(ParamRef {
-            owner: imp,
-            index: 0,
-        }));
-        // `impl[I, Q] Pick[Product] for Wrap[I]` where `I < Sup[Item = Q]`,
-        // the bound leaving `Sup`'s argument implicit.
-        let mut t = ImplTable::default();
-        let bind = PlanStep::Bind {
-            param: 0,
-            trait_: sup,
-            args: TyList::EMPTY,
-            assoc: item_ty,
-            target: 1,
-        };
-        push_row(
-            &mut t,
-            g,
-            (pick, imp),
-            adt(wrap, &[param]),
-            g.list(&[adt(product, &[])]),
-            (2, vec![bind]),
-        );
-        t.index();
-        let fi = UnitImpls::new(UnitId::from_raw(0), t, g, &paths, &owners);
-        let units = [(0, &fi)];
-        let extra = UniverseImpls::default();
-        let arity = |d: DefId| usize::from(d == sup || d == pick);
-        let (universe, _) = ImplUniverses::default().intern(&[]);
-        let view = ImplView {
-            paths: &paths,
-            owners: &owners,
-            own: None,
-            units: &units,
-            universe,
-            extra: &extra,
-            arity: &arity,
-            hidden: crate::lookup::Unseen::default(),
-            plans: None,
-        };
-        let tref = TraitRef {
-            trait_: pick,
-            self_ty: adt(wrap, &[adt(receiver, &[])]),
-            args: g.list(&[adt(product, &[])]),
-        };
-        assert_eq!(
-            MemoKey::universe_for(g, GoalKind::Implements, tref.args, universe),
-            None,
-            "known arguments key without a universe"
-        );
-        assert_eq!(
-            MemoKey::universe_for(g, GoalKind::Instantiations, TyList::EMPTY, universe),
-            Some(universe)
-        );
-        let env = ParamEnv::default();
-        let global = GlobalMemo::default();
-        let mut body = BodyMemo::default();
-        let mut cx = SolveCx {
-            pool: g,
-            env: &env,
-            universe,
-            impls: Impls::Owned(&view),
-            decls: &TestDecls::default(),
-            body_memo: &mut body,
-            global: &global,
-        };
-        let goal = Goal::Implements {
-            tref,
-            bindings: vec![],
-        };
-        let err = TableSolver
-            .solve(&mut cx, &goal, &mut Fuel::new(100))
-            .expect_err("internal error");
-        assert!(err.bug, "{}", err.what);
-    }
-
     /// Solves `tref` over the asking module's own table, with no
     /// environment.
     fn solve_in(p: Types<'_>, t: &ImplTable, tref: TraitRef) -> super::Answer {
@@ -6145,13 +4023,8 @@ mod tests {
             body_memo: &mut body,
             global: &global,
         };
-        let goal = Goal::Implements {
-            tref,
-            bindings: vec![],
-        };
-        TableSolver
-            .solve(&mut cx, &goal, &mut Fuel::new(100))
-            .expect("solves")
+        let goal = tref;
+        solve(&mut cx, goal, &mut Fuel::new(100)).expect("solves")
     }
 
     fn adt(p: Types<'_>, def: DefId, args: &[Ty]) -> Ty {
@@ -6217,7 +4090,7 @@ mod tests {
         };
         assert_eq!(
             info.leaf,
-            canonicalize(p, GoalKind::Implements, leaf, None)
+            canonicalize(p, leaf, None)
                 .expect("within the placeholders")
                 .0
         );
@@ -6234,148 +4107,6 @@ mod tests {
                 origin: ImplOrigin::Written
             }]
         );
-    }
-
-    /// Rule TS-2 (b): two heads that an open goal could still pick
-    /// between stall it on its variables; neither is tried. One head
-    /// alone commits.
-    #[test]
-    fn several_possible_heads_stall_an_open_goal() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, money, boxed, d1, d2] = [5, 6, 7, 8, 9].map(DefId::from_raw);
-        let mut infer = InferTable::default();
-        let v = infer.fresh(p, VarKind::General);
-        let TyData::Infer(var) = p.get(v) else {
-            panic!("a variable");
-        };
-        let money_ty = adt(p, money, &[]);
-        // impl Pick[i32] for Money; impl Pick[string] for Money
-        let mut t = ImplTable::default();
-        push_row(
-            &mut t,
-            p,
-            (pick, d1),
-            money_ty,
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        push_row(
-            &mut t,
-            p,
-            (pick, d2),
-            money_ty,
-            p.list(&[Ty::STRING]),
-            (0, vec![]),
-        );
-        t.index();
-        let open = TraitRef {
-            trait_: pick,
-            self_ty: money_ty,
-            args: p.list(&[v]),
-        };
-        assert_eq!(
-            solve_in(p, &t, open),
-            Answer::Stalled {
-                on: vec![var],
-                learned: vec![]
-            }
-        );
-        // impl Pick for Box[i32]; impl Pick for Box[string]: two `Maybe`s.
-        let mut t2 = ImplTable::default();
-        let (b_i32, b_str) = (adt(p, boxed, &[Ty::I32]), adt(p, boxed, &[Ty::STRING]));
-        push_row(&mut t2, p, (pick, d1), b_i32, TyList::EMPTY, (0, vec![]));
-        push_row(&mut t2, p, (pick, d2), b_str, TyList::EMPTY, (0, vec![]));
-        t2.index();
-        let open_self = TraitRef {
-            trait_: pick,
-            self_ty: adt(p, boxed, &[v]),
-            args: TyList::EMPTY,
-        };
-        assert_eq!(
-            solve_in(p, &t2, open_self),
-            Answer::Stalled {
-                on: vec![var],
-                learned: vec![]
-            }
-        );
-        // With one head, the open argument commits to it.
-        let mut one = ImplTable::default();
-        push_row(
-            &mut one,
-            p,
-            (pick, d1),
-            money_ty,
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        one.index();
-        assert_eq!(row_of(&solve_in(p, &one, open)), Some(0));
-    }
-
-    /// Rule TS-2 (c): a head that matches by binding its parameters to
-    /// the goal's variables, beside a head the variables could still
-    /// become, stalls too. Once the goal is known, only one head matches.
-    #[test]
-    fn a_yes_head_beside_a_maybe_head_stalls_until_the_goal_is_known() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [conv, boxed, d1, d2] = [5, 6, 7, 8].map(DefId::from_raw);
-        let mut infer = InferTable::default();
-        let (v0, v1) = (
-            infer.fresh(p, VarKind::General),
-            infer.fresh(p, VarKind::General),
-        );
-        let var = |t: Ty| match p.get(t) {
-            TyData::Infer(x) => x,
-            _ => panic!("a variable"),
-        };
-        // impl[T] Convert[T] for Box[T]; impl Convert[i32] for Box[string]
-        let mut t = ImplTable::default();
-        let tp = param(p, d1, 0);
-        push_row(
-            &mut t,
-            p,
-            (conv, d1),
-            adt(p, boxed, &[tp]),
-            p.list(&[tp]),
-            (1, vec![]),
-        );
-        let b_str = adt(p, boxed, &[Ty::STRING]);
-        push_row(
-            &mut t,
-            p,
-            (conv, d2),
-            b_str,
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        t.index();
-        let goal = |self_ty, arg| TraitRef {
-            trait_: conv,
-            self_ty,
-            args: p.list(&[arg]),
-        };
-        assert_eq!(
-            solve_in(p, &t, goal(adt(p, boxed, &[v1]), v0)),
-            Answer::Stalled {
-                on: vec![var(v1), var(v0)],
-                learned: vec![]
-            }
-        );
-        assert_eq!(
-            solve_in(p, &t, goal(b_str, v0)),
-            Answer::Stalled {
-                on: vec![var(v0)],
-                learned: vec![]
-            }
-        );
-        assert_eq!(row_of(&solve_in(p, &t, goal(b_str, Ty::I32))), Some(1));
-        assert_eq!(row_of(&solve_in(p, &t, goal(b_str, Ty::STRING))), Some(0));
     }
 
     /// Rule TS-2 (d), §5.4: two heads match a known goal only beside an
@@ -6425,6 +4156,7 @@ mod tests {
         assert_eq!(row_of(&b), Some(0));
         std::thread::scope(|s| {
             for _ in 0..4 {
+                // cost: four threads of one test.
                 s.spawn(|| {
                     let p = gp.types();
                     assert_eq!(solve_in(p, &first_generic, tref), a);
@@ -6485,135 +4217,6 @@ mod tests {
         assert!(info.chain.is_empty(), "no head matched: {info:?}");
     }
 
-    fn ask(p: Types<'_>, t: &ImplTable, goal: &Goal) -> super::Answer {
-        let env = ParamEnv::default();
-        let global = GlobalMemo::default();
-        let mut body = BodyMemo::default();
-        let unit = TestUnit::new(p, Some(t));
-        let units = [(0, &unit.impls)];
-        let view = unit.view(&units);
-        let mut cx = SolveCx {
-            pool: p,
-            env: &env,
-            universe: view.universe,
-            impls: super::Impls::Owned(&view),
-            decls: &TestDecls::default(),
-            body_memo: &mut body,
-            global: &global,
-        };
-        TableSolver
-            .solve(&mut cx, goal, &mut Fuel::new(100))
-            .expect("solves")
-    }
-
-    /// `Pick` over `Family` and `Box`, and `Show` over `Family`:
-    /// row 0 `impl Pick[i32] for Family`, row 1 `impl[U < Show] Pick[U]
-    /// for Family`, row 2 `impl[T < Missing] Pick[T] for Box[T]`, row 3
-    /// `impl Show for Family`.
-    fn pick_table(p: Types<'_>) -> (ImplTable, [DefId; 7]) {
-        let ids = [10, 11, 12, 13, 14, 15, 16].map(DefId::from_raw);
-        let [pick, show, missing, family, boxed, imp1, imp2] = ids;
-        let fam = adt(p, family, &[]);
-        let mut t = ImplTable::default();
-        push_row(
-            &mut t,
-            p,
-            (pick, DefId::from_raw(17)),
-            fam,
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        push_row(
-            &mut t,
-            p,
-            (pick, imp1),
-            fam,
-            p.list(&[param(p, imp1, 0)]),
-            (1, bound(0, show)),
-        );
-        push_row(
-            &mut t,
-            p,
-            (pick, imp2),
-            adt(p, boxed, &[param(p, imp2, 0)]),
-            p.list(&[param(p, imp2, 0)]),
-            (1, bound(0, missing)),
-        );
-        push_row(
-            &mut t,
-            p,
-            (show, DefId::from_raw(18)),
-            fam,
-            TyList::EMPTY,
-            (0, vec![]),
-        );
-        t.index();
-        (t, ids)
-    }
-
-    /// §6.5: the candidates are schemes in content order. A parameter the
-    /// target does not fix stays fresh and its bound is a residual step;
-    /// a step over fixed parameters runs, and one that fails drops its
-    /// candidate; one that stalls on the target's variable is residual.
-    #[test]
-    fn instantiations_are_schemes_with_residual_bounds_in_content_order() {
-        use super::{Answer, Candidate};
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let (t, [pick, _, _, family, boxed, imp1, _]) = pick_table(p);
-        let inst = |self_ty| Goal::Instantiations {
-            self_ty,
-            trait_: pick,
-        };
-        let Answer::Candidates(c) = ask(p, &t, &inst(adt(p, family, &[]))) else {
-            panic!("Family has two instantiations");
-        };
-        let u = param(p, imp1, 0);
-        assert_eq!(
-            c.iter()
-                .map(|c: &Candidate| (c.row.row, c.n_fresh, c.args, c.residual.clone()))
-                .collect::<Vec<_>>(),
-            [
-                (0, 0, p.list(&[Ty::I32]), vec![]),
-                (1, 1, p.list(&[u]), vec![0]),
-            ]
-        );
-        assert_eq!(c[1].impl_args, p.list(&[u]), "U is fresh");
-        // `Box[Family]`: T is fixed, `Family: Missing` fails.
-        let plain = adt(p, boxed, &[adt(p, family, &[])]);
-        assert!(matches!(ask(p, &t, &inst(plain)), Answer::Fails(_)));
-        // `Box[?0]`: T is `?0`, and `?0: Missing` waits.
-        let mut infer = InferTable::default();
-        let v = infer.fresh(p, VarKind::General);
-        let Answer::Candidates(c) = ask(p, &t, &inst(adt(p, boxed, &[v]))) else {
-            panic!("one candidate with a residual");
-        };
-        assert_eq!((c.len(), c[0].residual.clone()), (1, vec![0]));
-        assert_eq!(c[0].args, p.list(&[v]));
-        // A variable self type stalls.
-        assert!(matches!(ask(p, &t, &inst(v)), Answer::Stalled { .. }));
-    }
-
-    /// §6.5 `Methods`, trait part: each trait's candidates in the given
-    /// order; a trait the receiver does not implement adds none.
-    #[test]
-    fn methods_lists_the_candidates_of_each_trait() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let p = gp.types();
-        let (t, [pick, show, missing, family, ..]) = pick_table(p);
-        let goal = Goal::Methods {
-            receiver: adt(p, family, &[]),
-            name: hd_base::Symbol::from_raw(0),
-            traits: vec![show, missing, pick],
-        };
-        let Answer::Candidates(c) = ask(p, &t, &goal) else {
-            panic!("candidates");
-        };
-        assert_eq!(c.iter().map(|c| c.row.row).collect::<Vec<_>>(), [3, 0, 1]);
-    }
-
     /// One body of a memo test over the module's own table: its pool, memo
     /// and fuel, and the run's shared global memo.
     fn solve_body(
@@ -6621,7 +4224,7 @@ mod tests {
         t: &ImplTable,
         env: &ParamEnv,
         (global, body, fuel): (&GlobalMemo, &mut BodyMemo, &mut Fuel),
-        goal: &Goal,
+        goal: TraitRef,
     ) -> super::Answer {
         let unit = TestUnit::new(p, Some(t));
         let units = [(0, &unit.impls)];
@@ -6635,14 +4238,11 @@ mod tests {
             body_memo: body,
             global,
         };
-        TableSolver.solve(&mut cx, goal, fuel).expect("solves")
+        solve(&mut cx, goal, fuel).expect("solves")
     }
 
-    fn implements(tref: TraitRef) -> Goal {
-        Goal::Implements {
-            tref,
-            bindings: vec![],
-        }
+    fn implements(tref: TraitRef) -> TraitRef {
+        tref
     }
 
     /// Row 0 `impl Show for i32`, row 1 `impl[T < Show] Show for Box[T]`,
@@ -6779,15 +4379,11 @@ mod tests {
         (0..n).fold(Ty::I32, |t, _| adt(p, boxed, &[t]))
     }
 
-    /// One body asking ground goals and goals with variables, each answer
-    /// checked against a fresh solve; returns the fuel it spent.
+    /// One body asking ground goals, each answer checked against a fresh
+    /// solve; returns the fuel it spent.
     fn memo_body(gp: &InternPool, t: &ImplTable, global: &GlobalMemo) -> u64 {
         let [show, pick, boxed, money] = [20, 21, 22, 23].map(DefId::from_raw);
-        let local = LocalPool::new();
-        let p = Types::with_local(gp, &local);
-        let mut infer = InferTable::default();
-        let v = infer.fresh(p, VarKind::General);
-        let w = infer.fresh(p, VarKind::General);
+        let p = gp.types();
         let show_of = |self_ty| TraitRef {
             trait_: show,
             self_ty,
@@ -6797,11 +4393,10 @@ mod tests {
             show_of(boxes(p, boxed, 2)),
             show_of(boxes(p, boxed, 1)),
             show_of(adt(p, boxed, &[Ty::STRING])),
-            show_of(adt(p, boxed, &[v])),
             TraitRef {
                 trait_: pick,
                 self_ty: adt(p, money, &[]),
-                args: p.list(&[w]),
+                args: p.list(&[Ty::I32]),
             },
             show_of(boxes(p, boxed, 2)),
         ];
@@ -6810,16 +4405,16 @@ mod tests {
         let mut fuel = Fuel::new(1000);
         for g in goals {
             let cx = (global, &mut body, &mut fuel);
-            let a = solve_body(p, t, &env, cx, &implements(g));
+            let a = solve_body(p, t, &env, cx, implements(g));
             assert_eq!(a, solve_in(p, t, g), "{g:?}");
         }
         fuel.spent()
     }
 
     /// §14.2 memo invariance: a hit, from the body's memo or from another
-    /// body's global entry, answers as a fresh solve, in the asking body's
-    /// own variables. Ground goals are shared across bodies and threads;
-    /// a warm memo charges a body the fuel a cold one does (rule TS-5).
+    /// body's global entry, answers as a fresh solve. Goals are shared across bodies
+    /// and threads; a warm memo charges a body the fuel a cold one does
+    /// (rule TS-5).
     #[test]
     fn a_memo_hit_answers_as_a_fresh_solve() {
         let gp = InternPool::new();
@@ -6827,1132 +4422,22 @@ mod tests {
         let global = GlobalMemo::default();
         let cold = memo_body(&gp, &t, &global);
         let stats = |hits, misses| super::MemoStats { hits, misses };
-        assert_eq!(global.stats(), stats(2, 8));
+        assert_eq!(global.stats(), stats(2, 6));
         assert_eq!(
             memo_body(&gp, &t, &global),
             cold,
             "fuel does not see the memo"
         );
-        // The second body found its three ground goals in the global memo
-        // and computed again the two with variables (and a subgoal).
-        assert_eq!(global.stats(), stats(6, 11));
+        // The second body found every goal in the global memo and computed
+        // none again.
+        assert_eq!(global.stats(), stats(7, 6));
         let shared = GlobalMemo::default();
         std::thread::scope(|s| {
             for _ in 0..8 {
+                // cost: eight threads of one test.
                 s.spawn(|| assert_eq!(memo_body(&gp, &t, &shared), cold));
             }
         });
-    }
-
-    /// §14.2 memo invariance: contexts that differ only by their
-    /// environment key a goal on a parameter apart, in both orders and on
-    /// several threads; a goal that names no parameter has one entry.
-    #[test]
-    fn contexts_that_differ_only_by_environment_get_their_own_entries() {
-        use super::{Answer, EnvKey};
-        let gp = InternPool::new();
-        let g = gp.types();
-        let (t, [show, _, boxed, _]) = show_table(g);
-        let tp = param(g, DefId::from_raw(40), 0);
-        let mut bounded = ParamEnv::default();
-        bounded.push(tp, show, TyList::EMPTY, vec![]);
-        let plain = ParamEnv::default();
-        let show_of = |self_ty| TraitRef {
-            trait_: show,
-            self_ty,
-            args: TyList::EMPTY,
-        };
-        // `Box[T]: Show` asks `T: Show`, which only the bound answers.
-        let on_param = show_of(adt(g, boxed, &[tp]));
-        let ground = show_of(boxes(g, boxed, 1));
-        let gp = &gp;
-        let ask = |global: &GlobalMemo, env: &ParamEnv| {
-            let mut body = BodyMemo::default();
-            let mut fuel = Fuel::new(100);
-            let mut one = |tref| {
-                let cx = (global, &mut body, &mut fuel);
-                solve_body(gp.types(), &t, env, cx, &implements(tref))
-            };
-            (one(on_param), one(ground))
-        };
-        let yes = ask(&GlobalMemo::default(), &bounded);
-        let no = ask(&GlobalMemo::default(), &plain);
-        assert!(matches!(yes.0, Answer::Holds { .. }), "{yes:?}");
-        assert!(matches!(no.0, Answer::Fails(_)), "{no:?}");
-        assert_eq!(yes.1, no.1);
-        let (universe, _) = ImplUniverses::default().intern(&[]);
-        let key = |tref, env| {
-            let (cg, _) =
-                canonicalize(g, GoalKind::Implements, tref, None).expect("within the placeholders");
-            MemoKey::new(g, cg, env, universe)
-        };
-        for bounded_first in [true, false] {
-            let global = GlobalMemo::default();
-            let order = if bounded_first {
-                [(&bounded, &yes), (&plain, &no)]
-            } else {
-                [(&plain, &no), (&bounded, &yes)]
-            };
-            for (env, want) in order {
-                assert_eq!(&ask(&global, env), want);
-            }
-            let with_bound = global.get(&key(on_param, global.env_key(&bounded)));
-            let without = global.get(&key(on_param, EnvKey::EMPTY));
-            assert_eq!(with_bound.map(|e| e.kind), Some(MemoKind::Holds));
-            assert_eq!(without.map(|e| e.kind), Some(MemoKind::Fails));
-            assert!(global.get(&key(ground, EnvKey::EMPTY)).is_some());
-            assert!(global.get(&key(ground, global.env_key(&bounded))).is_none());
-        }
-        let global = GlobalMemo::default();
-        let envs = [(&bounded, &yes), (&plain, &no)];
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let (global, ask) = (&global, &ask);
-                s.spawn(move || {
-                    for k in 0..2 {
-                        let (env, want) = envs[(i + k) % 2];
-                        assert_eq!(&ask(global, env), want);
-                    }
-                });
-            }
-        });
-    }
-
-    /// A rolled-back trial (`hd_check`'s `Ck::rollback`) truncates the
-    /// environment to its mark: the clauses it added go, with the record of
-    /// each projection it elaborated, so the body adds that projection's
-    /// bounds again when it next names it. What came before the mark
-    /// stays, and the environment keys as one that never held the rest.
-    #[test]
-    fn truncating_forgets_projections_elaborated_past_the_mark() {
-        use super::EnvKey;
-        let gp = InternPool::new();
-        let g = gp.types();
-        let (_, [show, pick, boxed, _]) = show_table(g);
-        let tp = param(g, DefId::from_raw(40), 0);
-        let projection = |self_ty| {
-            g.intern_ty(&TyData::Assoc {
-                assoc: DefId::from_raw(50),
-                trait_: show,
-                self_ty,
-                args: TyList::EMPTY,
-            })
-        };
-        let (outer, inner) = (projection(tp), projection(adt(g, boxed, &[tp])));
-        let mut env = ParamEnv::default();
-        assert!(env.is_empty());
-        let global = GlobalMemo::default();
-        assert_eq!(global.env_key(&env), EnvKey::EMPTY);
-        assert!(env.push(tp, show, TyList::EMPTY, vec![]));
-        assert!(env.push(outer, show, TyList::EMPTY, vec![]));
-        env.mark_elaborated(outer);
-        let before = env.clone();
-        let mark = env.len();
-        // The trial: a clause on a self type the mark already has, and a
-        // projection's bounds.
-        assert!(env.push(tp, pick, TyList::EMPTY, vec![]));
-        assert!(env.push(inner, show, TyList::EMPTY, vec![]));
-        env.mark_elaborated(inner);
-        assert!(env.elaborated(inner));
-        env.truncate(mark);
-        assert_eq!(env.len(), mark);
-        assert!(env.elaborated(outer));
-        assert!(!env.elaborated(inner));
-        assert_eq!(env.clauses_of(tp), [0]);
-        assert_eq!(env.clauses_of(inner), [] as [u32; 0]);
-        assert!(env.contains(tp, show, TyList::EMPTY));
-        assert!(!env.contains(tp, pick, TyList::EMPTY));
-        assert!(!env.contains(inner, show, TyList::EMPTY));
-        assert_eq!(global.env_key(&env), global.env_key(&before));
-        // The next time the body names it, its bounds go in again.
-        assert!(env.push(inner, show, TyList::EMPTY, vec![]));
-        env.mark_elaborated(inner);
-        assert!(env.elaborated(inner));
-        assert_eq!(env.clauses_of(inner), [2]);
-        // A present clause takes the bindings it lacks, once, and keeps
-        // its own (`trait.binding.meaning`): no second clause.
-        let (out, other) = (DefId::from_raw(50), DefId::from_raw(51));
-        let changes = env.changes();
-        assert!(env.push(tp, show, TyList::EMPTY, vec![(out, Ty::I32)]));
-        assert!(!env.push(tp, show, TyList::EMPTY, vec![(out, Ty::BOOL)]));
-        assert!(env.push(tp, show, TyList::EMPTY, vec![(other, Ty::STRING)]));
-        assert!(!env.push(tp, show, TyList::EMPTY, vec![]));
-        assert_eq!(env.changes(), changes + 2);
-        assert_eq!(env.clauses_of(tp), [0]);
-        assert_eq!(
-            env.clause_bindings()[0],
-            [(out, Ty::I32), (other, Ty::STRING)]
-        );
-    }
-
-    /// #2257: every change drops the key of the prefixes it touched, and
-    /// a renewal links only the clauses after them; the renewed key is the
-    /// one a whole pass gives, so a query never reads a stale key.
-    #[test]
-    fn a_changed_environment_renews_its_key_from_the_changed_clause() {
-        use super::EnvKey;
-        let gp = InternPool::new();
-        let g = gp.types();
-        let (_, [show, pick, _, _]) = show_table(g);
-        let (a, b) = (
-            param(g, DefId::from_raw(40), 0),
-            param(g, DefId::from_raw(40), 1),
-        );
-        let global = GlobalMemo::default();
-        let mut env = ParamEnv::default();
-        assert_eq!(env.key(), Some(EnvKey::EMPTY));
-        assert!(env.push(a, show, TyList::EMPTY, vec![]));
-        assert_eq!(env.key(), None);
-        let one = env.renew_key(&global);
-        assert!(env.push(b, pick, TyList::EMPTY, vec![]));
-        let ((), linked) = crate::work::count_env_links(|| {
-            env.renew_key(&global);
-        });
-        assert_eq!(linked, 1, "only the new clause is linked");
-        let two = env.key().expect("renewed");
-        assert_eq!(two, global.env_key(&env));
-        // An unchanged environment keeps its key without linking.
-        let ((), linked) = crate::work::count_env_links(|| {
-            assert!(!env.push(b, pick, TyList::EMPTY, vec![]));
-            assert_eq!(env.renew_key(&global), two);
-        });
-        assert_eq!(linked, 0);
-        // A binding merged into the first clause re-keys both.
-        assert!(env.push(a, show, TyList::EMPTY, vec![(DefId::from_raw(50), Ty::I32)],));
-        assert_eq!(env.key(), None);
-        let merged = env.renew_key(&global);
-        assert_ne!(merged, two);
-        assert_eq!(merged, global.env_key(&env));
-        // Truncating keeps the prefix keyed: the merged first clause alone.
-        env.truncate(1);
-        assert_ne!(env.key(), Some(one));
-        assert_eq!(env.key(), Some(global.env_key(&env)));
-        env.truncate(0);
-        assert_eq!(env.key(), Some(EnvKey::EMPTY));
-    }
-
-    #[test]
-    fn stalled_learning_substitutes_one_shared_forest_once() {
-        use super::Answer;
-        let measure = |width: u32| {
-            let gp = InternPool::new();
-            let local = LocalPool::new();
-            let p = Types::with_local(&gp, &local);
-            let [pick, wait, boxed, wrap, forest, imp] =
-                [40, 41, 42, 43, 44, 45].map(DefId::from_raw);
-            let mut infer = InferTable::default();
-            let root = infer.fresh(p, VarKind::General);
-            let tp = param(p, imp, 0);
-            let mut shared = tp;
-            for _ in 0..20 {
-                shared = adt(p, wrap, &[shared]);
-            }
-            let branches: Vec<_> = (0..width)
-                .map(|i| adt(p, DefId::from_raw(1_000 + i), &[shared]))
-                .collect();
-            let pattern = adt(p, forest, &branches);
-            let args: Vec<_> = (0..width)
-                .map(|_| infer.fresh(p, VarKind::General))
-                .collect();
-            let mut table = ImplTable::default();
-            push_row(
-                &mut table,
-                p,
-                (pick, imp),
-                adt(p, boxed, &[tp]),
-                p.list(&vec![pattern; width as usize]),
-                (1, bound(0, wait)),
-            );
-            table.index();
-            let goal = TraitRef {
-                trait_: pick,
-                self_ty: adt(p, boxed, &[root]),
-                args: p.list(&args),
-            };
-            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
-            let Answer::Stalled { learned, .. } = answer else {
-                panic!("selected head waits");
-            };
-            let expected = p.subst_owner(pattern, imp, &[root]);
-            assert_eq!(learned.len(), width as usize);
-            assert!(learned.iter().all(|&(_, t)| t == expected));
-            assert!(
-                work <= u64::from(width) * 50 + 1_000,
-                "shared forest work: {work}"
-            );
-            work
-        };
-        let small = measure(100);
-        let large = measure(1_000);
-        assert!(
-            large <= small * 11,
-            "tenfold width AND shared DAG: {small} -> {large}"
-        );
-    }
-
-    #[test]
-    fn selected_self_equations_are_symmetric_and_preserve_literal_classes() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, wait, triple, imp] = [40, 41, 42, 43].map(DefId::from_raw);
-        let mut table = ImplTable::default();
-        let (tp, up) = (param(p, imp, 0), param(p, imp, 1));
-        push_row(
-            &mut table,
-            p,
-            (pick, imp),
-            adt(p, triple, &[tp, tp, up]),
-            TyList::EMPTY,
-            (2, bound(1, wait)),
-        );
-        table.index();
-        let mut infer = InferTable::default();
-        let x = infer.fresh(p, VarKind::General);
-        let y = infer.fresh(p, VarKind::General);
-        let goal = |args: &[Ty]| TraitRef {
-            trait_: pick,
-            self_ty: adt(p, triple, args),
-            args: TyList::EMPTY,
-        };
-        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(&[Ty::I32, x, y])) else {
-            panic!("nested bound waits");
-        };
-        let TyData::Infer(v) = p.get(x) else {
-            panic!("a variable");
-        };
-        assert_eq!(learned, [(v, Ty::I32)]);
-        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(&[x, Ty::I32, y])) else {
-            panic!("the same parameter equality is independent of field order");
-        };
-        assert_eq!(learned, [(v, Ty::I32)]);
-        // A memo's canonical values are caller-independent, not permission
-        // to bypass the new caller's numeric literal class.
-        let global = GlobalMemo::default();
-        let env = ParamEnv::default();
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(100);
-        let first = implements(goal(&[Ty::I32, x, y]));
-        let _ = solve_body(p, &table, &env, (&global, &mut body, &mut fuel), &first);
-        let float = infer.fresh(p, VarKind::FloatLit);
-        let other = infer.fresh(p, VarKind::General);
-        let hits = global.stats().hits;
-        let answer = solve_body(
-            p,
-            &table,
-            &env,
-            (&global, &mut body, &mut fuel),
-            &implements(goal(&[Ty::I32, float, other])),
-        );
-        assert_eq!(global.stats().hits, hits + 1);
-        let Answer::Stalled { learned, .. } = answer else {
-            panic!("memo preserves the stall");
-        };
-        assert_eq!(learned.len(), 1);
-        let (v, rhs) = learned[0];
-        let lhs = p.intern_ty(&TyData::Infer(v));
-        assert!(matches!(
-            infer.unify(p, lhs, rhs),
-            Err(crate::UnifyError::Kind { .. })
-        ));
-    }
-
-    #[test]
-    fn typed_arguments_confirm_only_bare_variables_and_keep_selection_boundaries() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, missing, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
-        let tp = param(p, imp, 0);
-        let mut table = ImplTable::default();
-        push_row(
-            &mut table,
-            p,
-            (pick, imp),
-            adt(p, boxed, &[tp]),
-            p.list(&[tp, tp]),
-            (1, bound(0, missing)),
-        );
-        table.index();
-        let mut infer = InferTable::default();
-        let value = infer.fresh(p, VarKind::General);
-        let TyData::Infer(var) = p.get(value) else {
-            panic!("variable");
-        };
-        let goal = |self_ty, args: &[Ty]| TraitRef {
-            trait_: pick,
-            self_ty,
-            args: p.list(args),
-        };
-        let Answer::Fails(info) = solve_in(
-            p,
-            &table,
-            goal(adt(p, boxed, &[value]), &[Ty::I32, Ty::I32]),
-        ) else {
-            panic!("the head confirms i32 before its missing bound fails");
-        };
-        assert_eq!(info.learned, [(var, Ty::I32)]);
-        let Answer::Fails(info) = solve_in(
-            p,
-            &table,
-            goal(adt(p, boxed, &[value]), &[Ty::I32, Ty::STRING]),
-        ) else {
-            panic!("conflicting repeated arguments reject the whole head");
-        };
-        assert!(info.learned.is_empty());
-        let float = infer.fresh(p, VarKind::FloatLit);
-        let Answer::Fails(info) = solve_in(
-            p,
-            &table,
-            goal(adt(p, boxed, &[float]), &[Ty::I32, Ty::I32]),
-        ) else {
-            panic!("the caller still has to validate the float class");
-        };
-        assert!(matches!(
-            infer.unify_batch(p, &info.learned),
-            Err(crate::UnifyError::Kind { .. })
-        ));
-        let structured = adt(p, boxed, &[value]);
-        let Answer::Stalled { learned, .. } = solve_in(
-            p,
-            &table,
-            goal(adt(p, boxed, &[structured]), &[Ty::I32, Ty::I32]),
-        ) else {
-            panic!("structured open previous bindings remain maybe");
-        };
-        assert!(learned.is_empty());
-        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(value, &[Ty::I32, Ty::I32]))
-        else {
-            panic!("a trait name does not choose a bare unknown receiver");
-        };
-        assert!(learned.is_empty());
-        // A specialized concrete head still cannot choose an unknown
-        // component, even when the bucket has only this one impl.
-        let mut specialized = ImplTable::default();
-        push_row(
-            &mut specialized,
-            p,
-            (pick, imp),
-            adt(p, boxed, &[Ty::I32]),
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        specialized.index();
-        let Answer::Stalled { learned, .. } =
-            solve_in(p, &specialized, goal(adt(p, boxed, &[value]), &[Ty::I32]))
-        else {
-            panic!("specialized receiver matching stays maybe");
-        };
-        assert!(learned.is_empty());
-    }
-
-    #[test]
-    fn typed_argument_confirmation_counts_width_one_thousand_depth_twenty() {
-        use super::Answer;
-        let measure = |width: usize| {
-            let gp = InternPool::new();
-            let local = LocalPool::new();
-            let p = Types::with_local(&gp, &local);
-            let [pick, missing, boxed, wrap, imp] = [40, 41, 42, 43, 44].map(DefId::from_raw);
-            let mut pattern = param(p, imp, 0);
-            let mut actual = Ty::I32;
-            for _ in 0..20 {
-                pattern = adt(p, wrap, &[pattern]);
-                actual = adt(p, wrap, &[actual]);
-            }
-            let mut table = ImplTable::default();
-            push_row(
-                &mut table,
-                p,
-                (pick, imp),
-                adt(p, boxed, &[param(p, imp, 0)]),
-                p.list(&vec![pattern; width]),
-                (1, bound(0, missing)),
-            );
-            table.index();
-            let mut infer = InferTable::default();
-            let value = infer.fresh(p, VarKind::General);
-            let goal = TraitRef {
-                trait_: pick,
-                self_ty: adt(p, boxed, &[value]),
-                args: p.list(&vec![actual; width]),
-            };
-            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
-            let Answer::Fails(info) = answer else {
-                panic!("confirmed head reaches its failing bound");
-            };
-            assert_eq!(info.learned.len(), 1);
-            assert_eq!(info.learned[0].1, Ty::I32);
-            assert!(
-                work <= u64::try_from(width).unwrap() * 100 + 1_000,
-                "work {work}"
-            );
-            work
-        };
-        let small = measure(100);
-        let large = measure(1_000);
-        assert!(large <= small * 11, "tenfold width: {small} -> {large}");
-    }
-
-    #[test]
-    fn a_failed_selected_head_keeps_values_and_remaps_cached_variable_ids() {
-        use super::{Answer, CanonAnswer};
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, missing, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
-        let tp = param(p, imp, 0);
-        let mut table = ImplTable::default();
-        push_row(
-            &mut table,
-            p,
-            (pick, imp),
-            adt(p, boxed, &[tp]),
-            p.list(&[tp]),
-            (1, bound(0, missing)),
-        );
-        table.index();
-        let mut infer = InferTable::default();
-        let global = GlobalMemo::default();
-        let env = ParamEnv::default();
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(100);
-        for shift in [0, 3] {
-            for _ in 0..shift {
-                let _ = infer.fresh(p, VarKind::General);
-            }
-            let value = infer.fresh(p, VarKind::FloatLit);
-            let TyData::Infer(var) = p.get(value) else {
-                panic!("fresh variable");
-            };
-            let goal = implements(TraitRef {
-                trait_: pick,
-                self_ty: adt(p, boxed, &[Ty::STRING]),
-                args: p.list(&[value]),
-            });
-            let hits = global.stats().hits;
-            let Answer::Fails(info) =
-                solve_body(p, &table, &env, (&global, &mut body, &mut fuel), &goal)
-            else {
-                panic!("the chosen head has an unsatisfied nested bound");
-            };
-            if shift != 0 {
-                assert_eq!(global.stats().hits, hits + 1);
-            }
-            assert_eq!(info.learned, [(var, Ty::STRING)]);
-            assert_eq!(info.chain.len(), 1);
-            assert_eq!(info.leaf.self_ty, Ty::STRING);
-            assert!(infer.unify_batch(p, &info.learned).is_err());
-        }
-        for record in body.records() {
-            if let CanonAnswer::Fails(info) = &record.answer {
-                assert!(info.learned.iter().all(|(_, t)| !t.is_local()));
-            }
-        }
-        let Answer::Fails(info) = solve_in(
-            p,
-            &table,
-            TraitRef {
-                trait_: missing,
-                self_ty: Ty::STRING,
-                args: TyList::EMPTY,
-            },
-        ) else {
-            panic!("a missing head fails");
-        };
-        assert!(info.learned.is_empty());
-    }
-
-    #[test]
-    fn stalled_answer_retains_learning_from_earlier_successful_bounds() {
-        use super::{Answer, PlanStep};
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, iter, wait, triple, reader, imp, reader_imp] =
-            [40, 41, 42, 43, 44, 45, 46].map(DefId::from_raw);
-        let (ap, bp, cp) = (param(p, imp, 0), param(p, imp, 1), param(p, imp, 2));
-        let mut table = ImplTable::default();
-        let mut plan = vec![PlanStep::Bound {
-            param: 0,
-            trait_: iter,
-            args: p.list(&[bp]),
-        }];
-        plan.extend(bound(2, wait));
-        push_row(
-            &mut table,
-            p,
-            (pick, imp),
-            adt(p, triple, &[ap, bp, cp]),
-            p.list(&[bp]),
-            (3, plan),
-        );
-        let reader = adt(p, reader, &[]);
-        push_row(
-            &mut table,
-            p,
-            (iter, reader_imp),
-            reader,
-            p.list(&[Ty::I32]),
-            (0, vec![]),
-        );
-        table.index();
-        let mut infer = InferTable::default();
-        let b = infer.fresh(p, VarKind::General);
-        let c = infer.fresh(p, VarKind::General);
-        let z = infer.fresh(p, VarKind::General);
-        let Answer::Stalled { learned, .. } = solve_in(
-            p,
-            &table,
-            TraitRef {
-                trait_: pick,
-                self_ty: adt(p, triple, &[reader, b, c]),
-                args: p.list(&[z]),
-            },
-        ) else {
-            panic!("last bound waits");
-        };
-        let var = |t| match p.get(t) {
-            TyData::Infer(v) => v,
-            _ => panic!("a variable"),
-        };
-        assert_eq!(learned, [(var(b), Ty::I32), (var(z), Ty::I32)]);
-        let b = infer.fresh(p, VarKind::General);
-        let z = infer.fresh(p, VarKind::General);
-        let Answer::Fails(info) = solve_in(
-            p,
-            &table,
-            TraitRef {
-                trait_: pick,
-                self_ty: adt(p, triple, &[reader, b, Ty::STRING]),
-                args: p.list(&[z]),
-            },
-        ) else {
-            panic!("the last closed bound fails");
-        };
-        assert_eq!(info.learned, [(var(b), Ty::I32), (var(z), Ty::I32)]);
-    }
-
-    #[test]
-    fn a_selected_head_keeps_stalled_equations_and_remaps_memo_hits() {
-        use super::{Answer, CanonAnswer};
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let [pick, wait, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
-        let tp = param(p, imp, 0);
-        let mut table = ImplTable::default();
-        push_row(
-            &mut table,
-            p,
-            (pick, imp),
-            adt(p, boxed, &[tp]),
-            p.list(&[tp]),
-            (1, bound(0, wait)),
-        );
-        table.index();
-        let global = GlobalMemo::default();
-        let env = ParamEnv::default();
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(100);
-        let mut infer = InferTable::default();
-        let variable = |t| match p.get(t) {
-            TyData::Infer(v) => v,
-            _ => panic!("a variable"),
-        };
-        let goal = |a, b| {
-            implements(TraitRef {
-                trait_: pick,
-                self_ty: adt(p, boxed, &[a]),
-                args: p.list(&[b]),
-            })
-        };
-        let mark = infer.trial_mark();
-        let a = infer.fresh(p, VarKind::General);
-        let b = infer.fresh(p, VarKind::General);
-        let first = solve_body(
-            p,
-            &table,
-            &env,
-            (&global, &mut body, &mut fuel),
-            &goal(a, b),
-        );
-        assert_eq!(
-            first,
-            Answer::Stalled {
-                on: vec![variable(a)],
-                learned: vec![(variable(b), a)]
-            }
-        );
-        infer.rollback_trial(mark);
-        let _reused = infer.fresh(p, VarKind::General);
-        let c = infer.fresh(p, VarKind::General);
-        let d = infer.fresh(p, VarKind::General);
-        let hits = global.stats().hits;
-        let second = solve_body(
-            p,
-            &table,
-            &env,
-            (&global, &mut body, &mut fuel),
-            &goal(c, d),
-        );
-        assert_eq!(
-            second,
-            Answer::Stalled {
-                on: vec![variable(c)],
-                learned: vec![(variable(d), c)]
-            }
-        );
-        assert_eq!(global.stats().hits, hits + 1);
-        assert_eq!(
-            body.len(),
-            2,
-            "outer goal plus its one nested bound, no replay"
-        );
-        for record in body.records() {
-            if let CanonAnswer::Stalled { learned, .. } = &record.answer {
-                assert!(learned.iter().all(|(_, t)| !t.is_local()));
-            }
-        }
-    }
-
-    #[test]
-    fn stalled_head_equations_scale_linearly_at_width_one_thousand_depth_twenty() {
-        use super::Answer;
-        let measure = |width: usize| {
-            let gp = InternPool::new();
-            let local = LocalPool::new();
-            let p = Types::with_local(&gp, &local);
-            let [pick, wait, boxed, wrap, imp] = [40, 41, 42, 43, 44].map(DefId::from_raw);
-            let mut infer = InferTable::default();
-            let root = infer.fresh(p, VarKind::General);
-            let mut pattern = param(p, imp, 0);
-            for _ in 0..20 {
-                pattern = adt(p, wrap, &[pattern]);
-            }
-            let mut args = Vec::new();
-            let mut variables = Vec::new();
-            for _ in 0..width {
-                let mut arg = infer.fresh(p, VarKind::General);
-                let TyData::Infer(v) = p.get(arg) else {
-                    panic!("a variable");
-                };
-                variables.push(v);
-                for _ in 0..20 {
-                    arg = adt(p, wrap, &[arg]);
-                }
-                args.push(arg);
-            }
-            let mut table = ImplTable::default();
-            push_row(
-                &mut table,
-                p,
-                (pick, imp),
-                adt(p, boxed, &[param(p, imp, 0)]),
-                p.list(&vec![pattern; width]),
-                (1, bound(0, wait)),
-            );
-            table.index();
-            let goal = TraitRef {
-                trait_: pick,
-                self_ty: adt(p, boxed, &[root]),
-                args: p.list(&args),
-            };
-            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
-            let Answer::Stalled { learned, .. } = answer else {
-                panic!("selected head must wait");
-            };
-            assert_eq!(
-                learned,
-                variables.into_iter().map(|v| (v, root)).collect::<Vec<_>>()
-            );
-            assert!(
-                work < u64::try_from(width).unwrap() * 200,
-                "node budget: {work}"
-            );
-            work
-        };
-        let small = measure(100);
-        let large = measure(1_000);
-        assert!(small > 0);
-        assert!(large <= small * 11, "tenfold width: {small} -> {large}");
-    }
-
-    /// §2.2: body memo entries are canonical, so a trial that cached one
-    /// and rolled back, dropping its variables (whose numbers come back),
-    /// leaves no stale entry: a later variable reuses the entry under its
-    /// own name, and no entry names a body-local type.
-    #[test]
-    fn a_rolled_back_trial_leaves_no_stale_body_entry() {
-        use super::{Answer, CanonAnswer};
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let (t, [_, pick, _, money]) = show_table(gp.types());
-        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(100);
-        let mut infer = InferTable::default();
-        let pick_of = |v| {
-            implements(TraitRef {
-                trait_: pick,
-                self_ty: adt(p, money, &[]),
-                args: p.list(&[v]),
-            })
-        };
-        let var = |t: Ty| match p.get(t) {
-            TyData::Infer(x) => x,
-            _ => panic!("a variable"),
-        };
-        let learned = |a: Answer| match a {
-            Answer::Holds { learned, .. } => learned,
-            other => panic!("holds: {other:?}"),
-        };
-        let mark = infer.trial_mark();
-        let v = infer.fresh(p, VarKind::General);
-        let a = solve_body(p, &t, &env, (&global, &mut body, &mut fuel), &pick_of(v));
-        assert_eq!(learned(a), [(var(v), Ty::I32)]);
-        assert_eq!(body.len(), 1, "a goal with a variable is the body's");
-        infer.rollback_trial(mark);
-        let reused = infer.fresh(p, VarKind::General);
-        assert_eq!(
-            var(reused),
-            var(v),
-            "the trial's variable number comes back"
-        );
-        let w = infer.fresh(p, VarKind::General);
-        let hits = global.stats().hits;
-        let b = solve_body(p, &t, &env, (&global, &mut body, &mut fuel), &pick_of(w));
-        assert_eq!(global.stats().hits, hits + 1);
-        assert_eq!(learned(b), [(var(w), Ty::I32)]);
-        assert_eq!(body.len(), 1);
-        for r in body.records() {
-            let g = r.key.goal;
-            assert!(!g.self_ty.is_local());
-            assert!(p.list_items(g.args).iter().all(|a| !a.is_local()));
-            if let CanonAnswer::Holds { learned, .. } = &r.answer {
-                assert!(learned.iter().all(|(_, t)| !t.is_local()));
-            }
-        }
-    }
-
-    /// #2846: a goal of 300 distinct variables numbers each with its own
-    /// placeholder, all below the monomorphization markers, so the impl
-    /// `impl Wide[T0, ..., T299] for i32` teaches each variable its own
-    /// type, from a fresh solve and from the memo entry a second asks.
-    #[test]
-    fn a_goal_of_three_hundred_variables_keeps_each_its_own_placeholder() {
-        const N: u32 = 300;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let wide = DefId::from_raw(40);
-        let heads: Vec<Ty> = (0..N)
-            .map(|i| adt(gp.types(), DefId::from_raw(1_000 + i), &[]))
-            .collect();
-        let mut t = ImplTable::default();
-        let head = gp.types().list(&heads);
-        push_row(
-            &mut t,
-            gp.types(),
-            (wide, DefId::from_raw(41)),
-            Ty::I32,
-            head,
-            (0, vec![]),
-        );
-        t.index();
-        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(100);
-        let mut infer = InferTable::default();
-        let mut ask = |body: &mut BodyMemo, fuel: &mut Fuel| {
-            let vars: Vec<Ty> = (0..N).map(|_| infer.fresh(p, VarKind::General)).collect();
-            let tref = TraitRef {
-                trait_: wide,
-                self_ty: Ty::I32,
-                args: p.list(&vars),
-            };
-            let (cg, _) =
-                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
-            assert_eq!(cg.n_vars, N);
-            let numbers: Vec<TyData> = p.list_items(cg.args).iter().map(|&a| p.get(a)).collect();
-            assert_eq!(numbers, (0..N).map(TyData::Canon).collect::<Vec<_>>());
-            let a = solve_body(p, &t, &env, (&global, body, fuel), &implements(tref));
-            let super::Answer::Holds { learned, .. } = a else {
-                panic!("holds: {a:?}");
-            };
-            let want: Vec<(super::InferVar, Ty)> = vars
-                .iter()
-                .zip(&heads)
-                .filter_map(|(&v, &h)| match p.get(v) {
-                    TyData::Infer(v) => Some((v, h)),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(want.len(), heads.len());
-            assert_eq!(learned, want);
-        };
-        ask(&mut body, &mut fuel);
-        let hits = global.stats().hits;
-        ask(&mut body, &mut fuel);
-        assert_eq!(global.stats().hits, hits + 1, "the second reuses the entry");
-    }
-
-    /// Rule TS-7, §7.3: a goal that meets itself answers `Overflow` at once,
-    /// not 64 levels down, and every goal of the cycle stores `Overflow`
-    /// with the cycle height, which a later use in any body reuses.
-    #[test]
-    fn a_cycle_overflows_at_once_and_is_memoized() {
-        use super::{Answer, EnvKey, PlanStep};
-        let gp = InternPool::new();
-        let g = gp.types();
-        let [pair, imp] = [50, 51].map(DefId::from_raw);
-        // impl[T, U < Pair[T]] Pair[U] for T
-        let step = PlanStep::Bound {
-            param: 1,
-            trait_: pair,
-            args: g.list(&[param(g, imp, 0)]),
-        };
-        let mut t = ImplTable::default();
-        let (target, args) = (param(g, imp, 0), g.list(&[param(g, imp, 1)]));
-        push_row(&mut t, g, (pair, imp), target, args, (2, vec![step]));
-        t.index();
-        let goal = |self_ty, a| TraitRef {
-            trait_: pair,
-            self_ty,
-            args: g.list(&[a]),
-        };
-        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
-        let mut body = BodyMemo::default();
-        let mut fuel = Fuel::new(1000);
-        let first = implements(goal(Ty::I32, Ty::BOOL));
-        let a = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), &first);
-        assert_eq!(a, Answer::Overflow);
-        assert_eq!(
-            fuel.spent(),
-            4,
-            "two goals of one head each; the repeat is met"
-        );
-        let (universe, _) = ImplUniverses::default().intern(&[]);
-        for (s, x) in [(Ty::I32, Ty::BOOL), (Ty::BOOL, Ty::I32)] {
-            let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), None)
-                .expect("within the placeholders");
-            let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe);
-            let e = global.get(&key).expect("memoized");
-            assert_eq!((e.kind, e.height), (MemoKind::Overflow, u8::MAX));
-        }
-        let mut other = BodyMemo::default();
-        let hits = global.stats().hits;
-        let second = implements(goal(Ty::BOOL, Ty::I32));
-        let b = solve_body(g, &t, &env, (&global, &mut other, &mut fuel), &second);
-        assert_eq!((b, global.stats().hits), (Answer::Overflow, hits + 1));
-        let fresh = solve_in(g, &t, goal(Ty::BOOL, Ty::I32));
-        assert_eq!(fresh, Answer::Overflow);
-    }
-
-    /// §7.3: whether a goal overflows depends on the goal and the depth of
-    /// its use, never on which ask computed it first: `Box` nested `n` deep
-    /// over `i32` holds up to 63 and overflows from 64, in any order, in
-    /// one body (whose `AtLeast` entries are reused or improved) or across
-    /// bodies.
-    #[test]
-    fn heights_keep_overflow_independent_of_the_first_asker() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let g = gp.types();
-        let (t, [show, _, boxed, _]) = show_table(g);
-        let show_of = |n| TraitRef {
-            trait_: show,
-            self_ty: boxes(g, boxed, n),
-            args: TyList::EMPTY,
-        };
-        let env = ParamEnv::default();
-        let fresh: Vec<Answer> = (0..=70)
-            .map(|n| {
-                let (global, mut body) = (GlobalMemo::default(), BodyMemo::default());
-                let cx = (&global, &mut body, &mut Fuel::new(10_000));
-                solve_body(g, &t, &env, cx, &implements(show_of(n)))
-            })
-            .collect();
-        assert!(matches!(fresh[63], Answer::Holds { .. }), "{:?}", fresh[63]);
-        assert_eq!(fresh[64], Answer::Overflow);
-        let orders = [
-            [10, 70, 64, 65, 66, 63, 70, 1],
-            [70, 66, 65, 64, 10, 63, 1, 70],
-        ];
-        for order in orders {
-            let global = GlobalMemo::default();
-            let mut shared = BodyMemo::default();
-            for n in order {
-                let mut fuel = Fuel::new(10_000);
-                let goal = implements(show_of(n));
-                let cx = (&global, &mut shared, &mut fuel);
-                assert_eq!(solve_body(g, &t, &env, cx, &goal), fresh[n], "n = {n}");
-                let mut own = BodyMemo::default();
-                let cx = (&global, &mut own, &mut fuel);
-                let b = solve_body(g, &t, &env, cx, &goal);
-                assert_eq!(b, fresh[n], "a new body, n = {n}");
-            }
-        }
-    }
-
-    /// Rule TS-5, §7.4: a shared subgoal is charged once per body, so the
-    /// DAG `P(k) = Pair[P(k-1), P(k-1)]` of 21 goals costs 42 steps, not
-    /// two million, cold or warm; a repeat of the asked goal costs one.
-    #[test]
-    fn a_shared_subgoal_is_charged_once_per_body() {
-        use super::{Answer, PlanStep};
-        let gp = InternPool::new();
-        let g = gp.types();
-        let [eq, pair, imp, for_i32] = [60, 61, 62, 63].map(DefId::from_raw);
-        let step = |param| PlanStep::Bound {
-            param,
-            trait_: eq,
-            args: TyList::EMPTY,
-        };
-        // impl Eq for i32; impl[A < Eq, B < Eq] Eq for Pair[A, B]
-        let mut t = ImplTable::default();
-        push_row(
-            &mut t,
-            g,
-            (eq, for_i32),
-            Ty::I32,
-            TyList::EMPTY,
-            (0, vec![]),
-        );
-        let target = adt(g, pair, &[param(g, imp, 0), param(g, imp, 1)]);
-        let plan = (2, vec![step(0), step(1)]);
-        push_row(&mut t, g, (eq, imp), target, TyList::EMPTY, plan);
-        t.index();
-        let deep = (0..20).fold(Ty::I32, |x, _| adt(g, pair, &[x, x]));
-        let goal = implements(TraitRef {
-            trait_: eq,
-            self_ty: deep,
-            args: TyList::EMPTY,
-        });
-        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
-        for _ in 0..2 {
-            let mut body = BodyMemo::default();
-            let mut fuel = Fuel::new(1000);
-            let a = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), &goal);
-            assert!(matches!(a, Answer::Holds { .. }), "{a:?}");
-            assert_eq!(fuel.spent(), 42);
-            let _ = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), &goal);
-            assert_eq!(fuel.spent(), 43);
-        }
-    }
-
-    /// lookup.rs `OWN_TABLE`: a module answers with its own impl rows
-    /// first, so an entry that probed a bucket where the asking module
-    /// has own rows is that module's alone, in either order; a goal whose
-    /// probes miss its own table uses the global entry.
-    #[test]
-    fn a_module_with_its_own_rows_keeps_its_own_answer() {
-        use super::{
-            Answer, Evidence, ImplRef, ImplView, Impls, OWN_TABLE, OwnerMap, UnitImpls,
-            UniverseImpls, unit_table,
-        };
-        use hd_base::PathId;
-        use hd_intern::{PathKind, PathTable};
-
-        let gp = InternPool::new();
-        let g = gp.types();
-        let paths = PathTable::new();
-        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
-        let base = paths.intern(pkg, PathKind::Module, "base");
-        let user = paths.intern(pkg, PathKind::Module, "user");
-        let item = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Item, name).raw());
-        let imp = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Impl, name).raw());
-        let (show, foo, bar) = (item("Show"), item("Foo"), item("Bar"));
-        let f0 = UnitId::from_raw(0);
-        let mut owners = OwnerMap::default();
-        owners.insert(base, f0);
-        owners.insert(user, UnitId::from_raw(1));
-        let (foo_ty, bar_ty) = (adt(g, foo, &[]), adt(g, bar, &[]));
-        let row = |t: &mut ImplTable, d, s| {
-            push_row(t, g, (show, d), s, TyList::EMPTY, (0, vec![]));
-        };
-        // `base` declares both impls; its own table holds only the first
-        // here, so the probe for `Bar` misses it.
-        let mut unit = ImplTable::default();
-        row(&mut unit, imp("Foo"), foo_ty);
-        row(&mut unit, imp("Bar"), bar_ty);
-        unit.index();
-        let fi = UnitImpls::new(f0, unit, g, &paths, &owners);
-        let mut own = ImplTable::default();
-        row(&mut own, imp("Foo"), foo_ty);
-        own.index();
-        let empty = UnitImpls::default();
-        let units = [(0, &fi), (1, &empty)];
-        let extra = UniverseImpls::default();
-        let arity = |_: DefId| 0;
-        let (universe, _) = ImplUniverses::default().intern(&[]);
-        let view = |own| ImplView {
-            paths: &paths,
-            owners: &owners,
-            own,
-            units: &units,
-            universe,
-            extra: &extra,
-            arity: &arity,
-            hidden: crate::lookup::Unseen::default(),
-            plans: None,
-        };
-        let (in_base, in_user) = (view(Some(&own)), view(None));
-        let ask = |global: &GlobalMemo, v: &ImplView<'_>, self_ty| {
-            let env = ParamEnv::default();
-            let mut body = BodyMemo::default();
-            let mut cx = SolveCx {
-                pool: g,
-                env: &env,
-                universe,
-                impls: Impls::Owned(v),
-                decls: &TestDecls::default(),
-                body_memo: &mut body,
-                global,
-            };
-            let goal = implements(TraitRef {
-                trait_: show,
-                self_ty,
-                args: TyList::EMPTY,
-            });
-            let a = TableSolver
-                .solve(&mut cx, &goal, &mut Fuel::new(100))
-                .expect("solves");
-            let row = match a {
-                Answer::Holds {
-                    evidence: Evidence::Impl { row, .. },
-                    ..
-                } => row,
-                other => panic!("holds: {other:?}"),
-            };
-            (row, body.len())
-        };
-        let mine = ImplRef {
-            module: OWN_TABLE,
-            row: 0,
-        };
-        let unit_row = |row| ImplRef {
-            module: unit_table(f0),
-            row,
-        };
-        for base_first in [true, false] {
-            let global = GlobalMemo::default();
-            let asks = if base_first {
-                [(&in_base, (mine, 1)), (&in_user, (unit_row(0), 0))]
-            } else {
-                [(&in_user, (unit_row(0), 0)), (&in_base, (mine, 1))]
-            };
-            for (v, want) in asks {
-                assert_eq!(ask(&global, v, foo_ty), want);
-            }
-            assert_eq!(ask(&global, &in_user, bar_ty), (unit_row(1), 0));
-            let hits = global.stats().hits;
-            assert_eq!(ask(&global, &in_base, bar_ty), (unit_row(1), 0));
-            assert_eq!(global.stats().hits, hits + 1, "`base` shares `Bar`'s entry");
-        }
     }
 
     // ------------------------------------------- compiler-supplied rows
@@ -8114,9 +4599,7 @@ mod tests {
             body_memo: &mut body,
             global,
         };
-        let answer = TableSolver
-            .solve(&mut cx, &implements(tref), &mut fuel)
-            .expect("solves");
+        let answer = solve(&mut cx, implements(tref), &mut fuel).expect("solves");
         (answer, fuel.spent())
     }
 
@@ -8195,8 +4678,7 @@ mod tests {
         assert_eq!(builtin_of(&a), Some(super::BuiltinImpl::AnyVal));
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |t| {
-            let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), None)
-                .expect("within the placeholders");
+            let (cg, _) = canonicalize(p, on(2, t), None).expect("within the placeholders");
             MemoKey::new(p, cg, super::EnvKey::EMPTY, universe)
         };
         for t in [mile, Ty::I32] {
@@ -8208,45 +4690,6 @@ mod tests {
         }
         let i = global.lookup(&key(mile)).expect("entry");
         assert_eq!(global.record(i).children.len(), 1, "the base is a child");
-    }
-
-    /// `types.sealed.type-parameter`: a parameter is in a category, a
-    /// tuple or inspectable only through its environment; every type
-    /// parameter is `Any`. An unknown type waits, except for `Any`.
-    #[test]
-    fn a_parameter_answers_only_from_its_environment() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let decls = sealed_decls(p);
-        let global = GlobalMemo::default();
-        let tp = param(p, DefId::from_raw(40), 0);
-        let mut bounded = ParamEnv::default();
-        bounded.push(tp, DefId::from_raw(3), TyList::EMPTY, vec![]);
-        let plain = ParamEnv::default();
-        let a = ask_row(p, &decls, &bounded, &global, on(3, tp));
-        assert!(
-            matches!(
-                a,
-                Answer::Holds {
-                    evidence: super::Evidence::Bound { index: 0, .. },
-                    ..
-                }
-            ),
-            "{a:?}"
-        );
-        for tr in [2, 3, 4, 5, 6] {
-            let a = ask_row(p, &decls, &plain, &global, on(tr, tp));
-            assert!(matches!(a, Answer::Fails(_)), "trait {tr}: {a:?}");
-        }
-        let a = ask_row(p, &decls, &plain, &global, on(1, tp));
-        assert_eq!(builtin_of(&a), Some(super::BuiltinImpl::Any));
-        let v = InferTable::default().fresh(p, VarKind::General);
-        let a = ask_row(p, &decls, &plain, &global, on(3, v));
-        assert!(matches!(a, Answer::Stalled { .. }), "{a:?}");
-        let a = ask_row(p, &decls, &plain, &global, on(1, v));
-        assert_eq!(builtin_of(&a), Some(super::BuiltinImpl::Any));
     }
 
     /// The `Tuple` and `Structure` rows: every tuple is a `Tuple`; a tuple
@@ -8347,60 +4790,6 @@ mod tests {
         }
     }
 
-    /// §9.3: a trait value satisfies its own trait with equal arguments
-    /// and each supertrait, with trait-value evidence; no other trait.
-    #[test]
-    fn a_trait_value_satisfies_its_trait_and_supertraits() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let local = LocalPool::new();
-        let p = Types::with_local(&gp, &local);
-        let decls = sealed_decls(p);
-        let env = ParamEnv::default();
-        let global = GlobalMemo::default();
-        let id = DefId::from_raw;
-        let value = |def, args: &[Ty]| {
-            p.intern_ty(&TyData::TraitValue {
-                def,
-                args: p.list(args),
-                bindings: vec![],
-            })
-        };
-        let fancy = value(id(31), &[]);
-        for tr in [30, 31] {
-            let a = ask_row(p, &decls, &env, &global, on(tr, fancy));
-            assert!(
-                matches!(
-                    a,
-                    Answer::Holds {
-                        evidence: super::Evidence::TraitValue { trait_ },
-                        ..
-                    } if trait_ == id(31)
-                ),
-                "{a:?}"
-            );
-        }
-        let a = ask_row(p, &decls, &env, &global, on(32, fancy));
-        assert!(matches!(a, Answer::Fails(_)), "{a:?}");
-        // `dyn Pick[i32]: Pick[i32]` holds, `Pick[bool]` does not, and a
-        // bare variable learns the value's argument.
-        let pick = |a: Ty| TraitRef {
-            trait_: id(33),
-            self_ty: value(id(33), &[Ty::I32]),
-            args: p.list(&[a]),
-        };
-        let a = ask_row(p, &decls, &env, &global, pick(Ty::I32));
-        assert!(matches!(a, Answer::Holds { .. }), "{a:?}");
-        let a = ask_row(p, &decls, &env, &global, pick(Ty::BOOL));
-        assert!(matches!(a, Answer::Fails(_)), "{a:?}");
-        let v = InferTable::default().fresh(p, VarKind::General);
-        let Answer::Holds { learned, .. } = ask_row(p, &decls, &env, &global, pick(v)) else {
-            panic!("holds");
-        };
-        assert_eq!(learned.len(), 1);
-        assert_eq!(learned[0].1, Ty::I32);
-    }
-
     /// Codegen's `select` (§8.3) answers a sealed trait's goal with the
     /// compiler-supplied impl.
     #[test]
@@ -8459,43 +4848,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_ordinary_impl_row_does_not_query_template_plans() {
-        use super::{ImplView, Impls, OwnerMap, UniverseImpls};
-        use hd_intern::PathTable;
-
-        let gp = InternPool::new();
-        let p = gp.types();
-        let mut t = ImplTable::default();
-        push_row(
-            &mut t,
-            p,
-            (DefId::from_raw(1), DefId::from_raw(2)),
-            Ty::I32,
-            TyList::EMPTY,
-            (0, vec![]),
-        );
-        let paths = PathTable::new();
-        let owners = OwnerMap::default();
-        let extra = UniverseImpls::default();
-        let (universe, _) = ImplUniverses::default().intern(&[]);
-        let arity = |_: DefId| 0;
-        let provider = RejectPlans;
-        let view = ImplView {
-            paths: &paths,
-            owners: &owners,
-            own: None,
-            units: &(),
-            universe,
-            extra: &extra,
-            arity: &arity,
-            hidden: crate::lookup::Unseen::default(),
-            plans: Some(&provider),
-        };
-
-        assert!(super::row_goals(p, Impls::Owned(&view), &t, 0, &[Ty::I32]).is_empty());
-    }
-
     /// The paths and owners of the tuple-template tests: `Hash`, `List`,
     /// the `List` impl and the tuple template, all in unit 0.
     struct TupleWorld {
@@ -8544,9 +4896,10 @@ mod tests {
         w: &TupleWorld,
         (walks_rest, plans): (bool, bool),
         env: &ParamEnv,
-        goal: &Goal,
+        goal: TraitRef,
     ) -> super::Answer {
-        use super::{ImplView, Impls, MemberOn, MemberStep, UnitImpls, UniverseImpls};
+        use super::{Impls, MemberOn, MemberStep, UnitImpls, UniverseImpls};
+        use crate::lookup::ImplView;
         let mut t = ImplTable::default();
         for (i, self_ty) in [Ty::I32, Ty::STRING].into_iter().enumerate() {
             push_row(
@@ -8618,13 +4971,480 @@ mod tests {
             body_memo: &mut body,
             global: &global,
         };
-        TableSolver
-            .solve(&mut cx, goal, &mut Fuel::new(100))
-            .expect("solves")
+        solve(&mut cx, goal, &mut Fuel::new(100)).expect("solves")
     }
 
     fn tuple(p: Types<'_>, elems: &[Ty], rest: Option<Ty>) -> Ty {
         p.product(p.list(elems), rest)
+    }
+
+    /// Template goals put the member for [`super::MEMBER_PARAM`] and the
+    /// concrete tuple or union for `T` in the step arguments.
+    #[test]
+    fn member_steps_substitute_the_member_and_the_anonymous_target() {
+        use super::{MEMBER_PARAM, MemberOn, MemberStep, positional_goals};
+        let gp = InternPool::new();
+        let p = gp.types();
+        let (template, tr) = (DefId::from_raw(7), DefId::from_raw(8));
+        let step = MemberStep {
+            on: MemberOn::Elements,
+            trait_: tr,
+            args: p.list(&[param(p, template, MEMBER_PARAM), param(p, template, 0)]),
+        };
+        let pair = tuple(p, &[Ty::I32, Ty::STRING], None);
+        let goals = positional_goals(p, template, std::slice::from_ref(&step), pair, 1);
+        let got: Vec<(u16, Ty, Vec<Ty>)> = goals
+            .iter()
+            .map(|(i, g)| (*i, g.self_ty, p.list_items(g.args).to_vec()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (1, Ty::I32, vec![Ty::I32, pair]),
+                (2, Ty::STRING, vec![Ty::STRING, pair])
+            ]
+        );
+        assert!(positional_goals(p, template, &[], Ty::I32, 0).is_empty());
+        let union = p.intern_ty(&TyData::sum(p.list(&[Ty::I32, Ty::STRING])));
+        let goals = positional_goals(p, template, &[step], union, 3);
+        assert_eq!(goals[0].0, 3);
+        assert_eq!(goals[0].1.self_ty, Ty::I32);
+        assert_eq!(p.list_items(goals[0].1.args), [Ty::I32, union]);
+        assert_eq!(goals[1].1.self_ty, Ty::STRING);
+    }
+
+    /// §3.2's debug check: a goal whose arguments are all known keys
+    /// without a universe, so a frame of it that reads the directory (here
+    /// through a `Bind` step whose projection leaves the trait's argument
+    /// implicit) is an internal error, not a silently shared answer.
+    #[test]
+    fn a_directory_read_under_a_key_without_a_universe_is_an_internal_error() {
+        use super::{Impls, MemoKey, OwnerMap, PlanStep, UnitImpls, UniverseImpls};
+        use crate::lookup::ImplView;
+        use crate::pool::ParamRef;
+        use hd_base::PathId;
+        use hd_intern::{PathKind, PathTable};
+
+        let gp = InternPool::new();
+        let g = gp.types();
+        let paths = PathTable::new();
+        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
+        let base = paths.intern(pkg, PathKind::Module, "base");
+        let item = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Item, name).raw());
+        let (pick, sup, item_ty, receiver, product, wrap, imp) = (
+            item("Pick"),
+            item("Sup"),
+            item("Sup.Item"),
+            item("Receiver"),
+            item("Product"),
+            item("Wrap"),
+            item("impl"),
+        );
+        let mut owners = OwnerMap::default();
+        owners.insert(base, UnitId::from_raw(0));
+        let adt = |def, args: &[Ty]| g.intern_ty(&TyData::Adt(AdtId::Declared(def), g.list(args)));
+        let param = g.intern_ty(&TyData::Param(ParamRef {
+            owner: imp,
+            index: 0,
+        }));
+        // `impl[I, Q] Pick[Product] for Wrap[I]` where `I < Sup[Item = Q]`,
+        // the bound leaving `Sup`'s argument implicit.
+        let mut t = ImplTable::default();
+        let bind = PlanStep::Bind {
+            param: 0,
+            trait_: sup,
+            args: TyList::EMPTY,
+            assoc: item_ty,
+            target: 1,
+        };
+        push_row(
+            &mut t,
+            g,
+            (pick, imp),
+            adt(wrap, &[param]),
+            g.list(&[adt(product, &[])]),
+            (2, vec![bind]),
+        );
+        t.index();
+        let fi = UnitImpls::new(UnitId::from_raw(0), t, g, &paths, &owners);
+        let units = [(0, &fi)];
+        let extra = UniverseImpls::default();
+        let arity = |d: DefId| usize::from(d == sup || d == pick);
+        let (universe, _) = ImplUniverses::default().intern(&[]);
+        let view = ImplView {
+            paths: &paths,
+            owners: &owners,
+            own: None,
+            units: &units,
+            universe,
+            extra: &extra,
+            arity: &arity,
+            hidden: crate::lookup::Unseen::default(),
+            plans: None,
+        };
+        let tref = TraitRef {
+            trait_: pick,
+            self_ty: adt(wrap, &[adt(receiver, &[])]),
+            args: g.list(&[adt(product, &[])]),
+        };
+        assert_eq!(
+            MemoKey::universe_for(g, tref.args, universe),
+            None,
+            "known arguments key without a universe"
+        );
+        let env = ParamEnv::default();
+        let global = GlobalMemo::default();
+        let mut body = BodyMemo::default();
+        let mut cx = SolveCx {
+            pool: g,
+            env: &env,
+            universe,
+            impls: Impls::Owned(&view),
+            decls: &TestDecls::default(),
+            body_memo: &mut body,
+            global: &global,
+        };
+        let goal = tref;
+        let err = solve(&mut cx, goal, &mut Fuel::new(100)).expect_err("internal error");
+        assert!(err.bug, "{}", err.what);
+    }
+
+    /// Rule TS-7, §7.3: a goal that meets itself answers `Overflow` at once,
+    /// not 64 levels down, and every goal of the cycle stores `Overflow`
+    /// with the cycle height, which a later use in any body reuses.
+    #[test]
+    fn a_cycle_overflows_at_once_and_is_memoized() {
+        use super::{Answer, EnvKey, PlanStep};
+        let gp = InternPool::new();
+        let g = gp.types();
+        let [pair, imp] = [50, 51].map(DefId::from_raw);
+        // impl[T, U < Pair[T]] Pair[U] for T
+        let step = PlanStep::Bound {
+            param: 1,
+            trait_: pair,
+            args: g.list(&[param(g, imp, 0)]),
+        };
+        let mut t = ImplTable::default();
+        let (target, args) = (param(g, imp, 0), g.list(&[param(g, imp, 1)]));
+        push_row(&mut t, g, (pair, imp), target, args, (2, vec![step]));
+        t.index();
+        let goal = |self_ty, a| TraitRef {
+            trait_: pair,
+            self_ty,
+            args: g.list(&[a]),
+        };
+        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
+        let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(1000);
+        let first = implements(goal(Ty::I32, Ty::BOOL));
+        let a = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), first);
+        assert_eq!(a, Answer::Overflow);
+        assert_eq!(
+            fuel.spent(),
+            4,
+            "two goals of one head each; the repeat is met"
+        );
+        let (universe, _) = ImplUniverses::default().intern(&[]);
+        for (s, x) in [(Ty::I32, Ty::BOOL), (Ty::BOOL, Ty::I32)] {
+            let (cg, _) = canonicalize(g, goal(s, x), None).expect("within the placeholders");
+            let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe);
+            let e = global.entry(global.lookup(&key).expect("memoized"));
+            assert_eq!((e.kind, e.height), (MemoKind::Overflow, u8::MAX));
+        }
+        let mut other = BodyMemo::default();
+        let hits = global.stats().hits;
+        let second = implements(goal(Ty::BOOL, Ty::I32));
+        let b = solve_body(g, &t, &env, (&global, &mut other, &mut fuel), second);
+        assert_eq!((b, global.stats().hits), (Answer::Overflow, hits + 1));
+        let fresh = solve_in(g, &t, goal(Ty::BOOL, Ty::I32));
+        assert_eq!(fresh, Answer::Overflow);
+    }
+
+    /// §7.3: whether a goal overflows depends on the goal and the depth of
+    /// its use, never on which ask computed it first: `Box` nested `n` deep
+    /// over `i32` holds up to 63 and overflows from 64, in any order, in
+    /// one body (whose `AtLeast` entries are reused or improved) or across
+    /// bodies.
+    #[test]
+    fn heights_keep_overflow_independent_of_the_first_asker() {
+        use super::Answer;
+        let gp = InternPool::new();
+        let g = gp.types();
+        let (t, [show, _, boxed, _]) = show_table(g);
+        let show_of = |n| TraitRef {
+            trait_: show,
+            self_ty: boxes(g, boxed, n),
+            args: TyList::EMPTY,
+        };
+        let env = ParamEnv::default();
+        let fresh: Vec<Answer> = (0..=70)
+            .map(|n| {
+                let (global, mut body) = (GlobalMemo::default(), BodyMemo::default());
+                let cx = (&global, &mut body, &mut Fuel::new(10_000));
+                solve_body(g, &t, &env, cx, implements(show_of(n)))
+            })
+            .collect();
+        assert!(matches!(fresh[63], Answer::Holds { .. }), "{:?}", fresh[63]);
+        assert_eq!(fresh[64], Answer::Overflow);
+        let orders = [
+            [10, 70, 64, 65, 66, 63, 70, 1],
+            [70, 66, 65, 64, 10, 63, 1, 70],
+        ];
+        for order in orders {
+            let global = GlobalMemo::default();
+            let mut shared = BodyMemo::default();
+            for n in order {
+                let mut fuel = Fuel::new(10_000);
+                let goal = implements(show_of(n));
+                let cx = (&global, &mut shared, &mut fuel);
+                assert_eq!(solve_body(g, &t, &env, cx, goal), fresh[n], "n = {n}");
+                let mut own = BodyMemo::default();
+                let cx = (&global, &mut own, &mut fuel);
+                let b = solve_body(g, &t, &env, cx, goal);
+                assert_eq!(b, fresh[n], "a new body, n = {n}");
+            }
+        }
+    }
+
+    /// Rule TS-5, §7.4: a shared subgoal is charged once per body, so the
+    /// DAG `P(k) = Pair[P(k-1), P(k-1)]` of 21 goals costs 42 steps, not
+    /// two million, cold or warm; a repeat of the asked goal costs one.
+    #[test]
+    fn a_shared_subgoal_is_charged_once_per_body() {
+        use super::{Answer, PlanStep};
+        let gp = InternPool::new();
+        let g = gp.types();
+        let [eq, pair, imp, for_i32] = [60, 61, 62, 63].map(DefId::from_raw);
+        let step = |param| PlanStep::Bound {
+            param,
+            trait_: eq,
+            args: TyList::EMPTY,
+        };
+        // impl Eq for i32; impl[A < Eq, B < Eq] Eq for Pair[A, B]
+        let mut t = ImplTable::default();
+        push_row(
+            &mut t,
+            g,
+            (eq, for_i32),
+            Ty::I32,
+            TyList::EMPTY,
+            (0, vec![]),
+        );
+        let target = adt(g, pair, &[param(g, imp, 0), param(g, imp, 1)]);
+        let plan = (2, vec![step(0), step(1)]);
+        push_row(&mut t, g, (eq, imp), target, TyList::EMPTY, plan);
+        t.index();
+        let deep = (0..20).fold(Ty::I32, |x, _| adt(g, pair, &[x, x]));
+        let goal = implements(TraitRef {
+            trait_: eq,
+            self_ty: deep,
+            args: TyList::EMPTY,
+        });
+        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
+        for _ in 0..2 {
+            let mut body = BodyMemo::default();
+            let mut fuel = Fuel::new(1000);
+            let a = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), goal);
+            assert!(matches!(a, Answer::Holds { .. }), "{a:?}");
+            assert_eq!(fuel.spent(), 42);
+            let _ = solve_body(g, &t, &env, (&global, &mut body, &mut fuel), goal);
+            assert_eq!(fuel.spent(), 43);
+        }
+    }
+
+    /// lookup.rs `OWN_TABLE`: a module answers with its own impl rows
+    /// first, so an entry that probed a bucket where the asking module
+    /// has own rows is that module's alone, in either order; a goal whose
+    /// probes miss its own table uses the global entry.
+    #[test]
+    fn a_module_with_its_own_rows_keeps_its_own_answer() {
+        use super::{
+            Answer, Evidence, ImplRef, Impls, OWN_TABLE, OwnerMap, UnitImpls, UniverseImpls,
+            unit_table,
+        };
+        use crate::lookup::ImplView;
+        use hd_base::PathId;
+        use hd_intern::{PathKind, PathTable};
+
+        let gp = InternPool::new();
+        let g = gp.types();
+        let paths = PathTable::new();
+        let pkg = paths.intern(PathId::NONE, PathKind::Package, "pkg");
+        let base = paths.intern(pkg, PathKind::Module, "base");
+        let user = paths.intern(pkg, PathKind::Module, "user");
+        let item = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Item, name).raw());
+        let imp = |name: &str| DefId::from_raw(paths.intern(base, PathKind::Impl, name).raw());
+        let (show, foo, bar) = (item("Show"), item("Foo"), item("Bar"));
+        let f0 = UnitId::from_raw(0);
+        let mut owners = OwnerMap::default();
+        owners.insert(base, f0);
+        owners.insert(user, UnitId::from_raw(1));
+        let (foo_ty, bar_ty) = (adt(g, foo, &[]), adt(g, bar, &[]));
+        let row = |t: &mut ImplTable, d, s| {
+            push_row(t, g, (show, d), s, TyList::EMPTY, (0, vec![]));
+        };
+        // `base` declares both impls; its own table holds only the first
+        // here, so the probe for `Bar` misses it.
+        let mut unit = ImplTable::default();
+        row(&mut unit, imp("Foo"), foo_ty);
+        row(&mut unit, imp("Bar"), bar_ty);
+        unit.index();
+        let fi = UnitImpls::new(f0, unit, g, &paths, &owners);
+        let mut own = ImplTable::default();
+        row(&mut own, imp("Foo"), foo_ty);
+        own.index();
+        let empty = UnitImpls::default();
+        let units = [(0, &fi), (1, &empty)];
+        let extra = UniverseImpls::default();
+        let arity = |_: DefId| 0;
+        let (universe, _) = ImplUniverses::default().intern(&[]);
+        let view = |own| ImplView {
+            paths: &paths,
+            owners: &owners,
+            own,
+            units: &units,
+            universe,
+            extra: &extra,
+            arity: &arity,
+            hidden: crate::lookup::Unseen::default(),
+            plans: None,
+        };
+        let (in_base, in_user) = (view(Some(&own)), view(None));
+        let ask = |global: &GlobalMemo, v: &ImplView<'_>, self_ty| {
+            let env = ParamEnv::default();
+            let mut body = BodyMemo::default();
+            let mut cx = SolveCx {
+                pool: g,
+                env: &env,
+                universe,
+                impls: Impls::Owned(v),
+                decls: &TestDecls::default(),
+                body_memo: &mut body,
+                global,
+            };
+            let goal = implements(TraitRef {
+                trait_: show,
+                self_ty,
+                args: TyList::EMPTY,
+            });
+            let a = solve(&mut cx, goal, &mut Fuel::new(100)).expect("solves");
+            let row = match a {
+                Answer::Holds {
+                    evidence: Evidence::Impl { row, .. },
+                    ..
+                } => row,
+                other => panic!("holds: {other:?}"),
+            };
+            (row, body.len())
+        };
+        let mine = ImplRef {
+            module: OWN_TABLE,
+            row: 0,
+        };
+        let unit_row = |row| ImplRef {
+            module: unit_table(f0),
+            row,
+        };
+        for base_first in [true, false] {
+            let global = GlobalMemo::default();
+            let asks = if base_first {
+                [(&in_base, (mine, 1)), (&in_user, (unit_row(0), 0))]
+            } else {
+                [(&in_user, (unit_row(0), 0)), (&in_base, (mine, 1))]
+            };
+            for (v, want) in asks {
+                assert_eq!(ask(&global, v, foo_ty), want);
+            }
+            assert_eq!(ask(&global, &in_user, bar_ty), (unit_row(1), 0));
+            let hits = global.stats().hits;
+            assert_eq!(ask(&global, &in_base, bar_ty), (unit_row(1), 0));
+            assert_eq!(global.stats().hits, hits + 1, "`base` shares `Bar`'s entry");
+        }
+    }
+
+    /// §9.3: a trait value satisfies its own trait with equal arguments
+    /// and each supertrait, with trait-value evidence; no other trait.
+    #[test]
+    fn a_trait_value_satisfies_its_trait_and_supertraits() {
+        use super::Answer;
+        let gp = InternPool::new();
+        let p = gp.types();
+        let decls = sealed_decls(p);
+        let env = ParamEnv::default();
+        let global = GlobalMemo::default();
+        let id = DefId::from_raw;
+        let value = |def, args: &[Ty]| {
+            p.intern_ty(&TyData::TraitValue {
+                def,
+                args: p.list(args),
+                bindings: vec![],
+            })
+        };
+        let fancy = value(id(31), &[]);
+        for tr in [30, 31] {
+            let a = ask_row(p, &decls, &env, &global, on(tr, fancy));
+            assert!(
+                matches!(
+                    a,
+                    Answer::Holds {
+                        evidence: super::Evidence::TraitValue { trait_ },
+                        ..
+                    } if trait_ == id(31)
+                ),
+                "{a:?}"
+            );
+        }
+        let a = ask_row(p, &decls, &env, &global, on(32, fancy));
+        assert!(matches!(a, Answer::Fails(_)), "{a:?}");
+        // `dyn Pick[i32]: Pick[i32]` holds, `Pick[bool]` does not, and a
+        // bare variable learns the value's argument.
+        let pick = |a: Ty| TraitRef {
+            trait_: id(33),
+            self_ty: value(id(33), &[Ty::I32]),
+            args: p.list(&[a]),
+        };
+        let a = ask_row(p, &decls, &env, &global, pick(Ty::I32));
+        assert!(matches!(a, Answer::Holds { .. }), "{a:?}");
+        let a = ask_row(p, &decls, &env, &global, pick(Ty::BOOL));
+        assert!(matches!(a, Answer::Fails(_)), "{a:?}");
+    }
+
+    #[test]
+    fn an_ordinary_impl_row_does_not_query_template_plans() {
+        use super::{Impls, OwnerMap, UniverseImpls};
+        use crate::lookup::ImplView;
+        use hd_intern::PathTable;
+
+        let gp = InternPool::new();
+        let p = gp.types();
+        let mut t = ImplTable::default();
+        push_row(
+            &mut t,
+            p,
+            (DefId::from_raw(1), DefId::from_raw(2)),
+            Ty::I32,
+            TyList::EMPTY,
+            (0, vec![]),
+        );
+        let paths = PathTable::new();
+        let owners = OwnerMap::default();
+        let extra = UniverseImpls::default();
+        let (universe, _) = ImplUniverses::default().intern(&[]);
+        let arity = |_: DefId| 0;
+        let provider = RejectPlans;
+        let view = ImplView {
+            paths: &paths,
+            owners: &owners,
+            own: None,
+            units: &(),
+            universe,
+            extra: &extra,
+            arity: &arity,
+            hidden: crate::lookup::Unseen::default(),
+            plans: Some(&provider),
+        };
+
+        assert!(super::row_goals(p, Impls::Owned(&view), &t, 0, &[Ty::I32]).is_empty());
     }
 
     /// §3.9, `annot.template.tuple.implements` and `.unmet`: a tuple
@@ -8647,7 +5467,7 @@ mod tests {
                 self_ty,
                 args: TyList::EMPTY,
             });
-            tuple_ask(p, &w, (true, true), &env, &goal)
+            tuple_ask(p, &w, (true, true), &env, goal)
         };
         let pair = tuple(p, &[Ty::I32, Ty::STRING], None);
         match holds(pair) {
@@ -8702,7 +5522,7 @@ mod tests {
                 self_ty,
                 args: TyList::EMPTY,
             });
-            tuple_ask(p, &w, (walks_rest, true), &env, &goal)
+            tuple_ask(p, &w, (walks_rest, true), &env, goal)
         };
         let ints = tuple(p, &[Ty::I32], Some(adt(p, list, &[Ty::I32])));
         let floats = tuple(p, &[Ty::I32], Some(adt(p, list, &[f64_ty])));
@@ -8719,96 +5539,6 @@ mod tests {
                 other => panic!("expected a failure: {other:?}"),
             }
         }
-    }
-
-    /// A generic element is answered through the environment: `(T, i32)`
-    /// holds under `T < Hash` and fails without it.
-    #[test]
-    fn a_generic_element_is_answered_through_the_environment() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let p = gp.types();
-        let w = tuple_world();
-        let hash = w.hash;
-        let tp = param(p, DefId::from_raw(99), 0);
-        let goal = implements(TraitRef {
-            trait_: hash,
-            self_ty: tuple(p, &[tp, Ty::I32], None),
-            args: TyList::EMPTY,
-        });
-        let mut bounded = ParamEnv::default();
-        bounded.push(tp, hash, TyList::EMPTY, vec![]);
-        assert!(matches!(
-            tuple_ask(p, &w, (true, true), &bounded, &goal),
-            Answer::Holds { .. }
-        ));
-        assert!(matches!(
-            tuple_ask(p, &w, (true, true), &ParamEnv::default(), &goal),
-            Answer::Fails(_)
-        ));
-    }
-
-    /// `Instantiations` (§6.5) keeps the tuple template as a candidate
-    /// only for a tuple whose elements meet its member steps; a context
-    /// with no plan for the template asks none.
-    #[test]
-    fn instantiations_drop_a_tuple_template_whose_elements_fail() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let p = gp.types();
-        let w = tuple_world();
-        let hash = w.hash;
-        let f64_ty = p.intern_ty(&TyData::Prim(Prim::F64));
-        let env = ParamEnv::default();
-        let cands = |self_ty, plans| {
-            let goal = Goal::Instantiations {
-                self_ty,
-                trait_: hash,
-            };
-            match tuple_ask(p, &w, (true, plans), &env, &goal) {
-                Answer::Candidates(c) => c.len(),
-                Answer::Fails(_) => 0,
-                other => panic!("expected candidates: {other:?}"),
-            }
-        };
-        assert_eq!(cands(tuple(p, &[Ty::I32, Ty::STRING], None), true), 1);
-        assert_eq!(cands(tuple(p, &[Ty::I32, f64_ty], None), true), 0);
-        assert_eq!(cands(tuple(p, &[Ty::I32, f64_ty], None), false), 1);
-    }
-
-    /// Template goals put the member for [`super::MEMBER_PARAM`] and the
-    /// concrete tuple or union for `T` in the step arguments.
-    #[test]
-    fn member_steps_substitute_the_member_and_the_anonymous_target() {
-        use super::{MEMBER_PARAM, MemberOn, MemberStep, positional_goals};
-        let gp = InternPool::new();
-        let p = gp.types();
-        let (template, tr) = (DefId::from_raw(7), DefId::from_raw(8));
-        let step = MemberStep {
-            on: MemberOn::Elements,
-            trait_: tr,
-            args: p.list(&[param(p, template, MEMBER_PARAM), param(p, template, 0)]),
-        };
-        let pair = tuple(p, &[Ty::I32, Ty::STRING], None);
-        let goals = positional_goals(p, template, std::slice::from_ref(&step), pair, 1);
-        let got: Vec<(u16, Ty, Vec<Ty>)> = goals
-            .iter()
-            .map(|(i, g)| (*i, g.self_ty, p.list_items(g.args).to_vec()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                (1, Ty::I32, vec![Ty::I32, pair]),
-                (2, Ty::STRING, vec![Ty::STRING, pair])
-            ]
-        );
-        assert!(positional_goals(p, template, &[], Ty::I32, 0).is_empty());
-        let union = p.intern_ty(&TyData::sum(p.list(&[Ty::I32, Ty::STRING])));
-        let goals = positional_goals(p, template, &[step], union, 3);
-        assert_eq!(goals[0].0, 3);
-        assert_eq!(goals[0].1.self_ty, Ty::I32);
-        assert_eq!(p.list_items(goals[0].1.args), [Ty::I32, union]);
-        assert_eq!(goals[1].1.self_ty, Ty::STRING);
     }
 
     #[test]
@@ -8832,7 +5562,7 @@ mod tests {
                 &table,
                 &env,
                 (&warm, &mut seed_body, &mut seed_fuel),
-                &goal
+                goal
             ),
             Answer::Holds { .. }
         ));
@@ -8848,14 +5578,14 @@ mod tests {
                 &table,
                 &env,
                 (&cold, &mut cold_body, &mut cold_fuel),
-                &goal,
+                goal,
             );
             let b = solve_body(
                 p,
                 &table,
                 &env,
                 (&warm, &mut warm_body, &mut warm_fuel),
-                &goal,
+                goal,
             );
             assert_eq!(a, b, "budget {budget}: memoization changes no answer");
             assert_eq!(
@@ -8869,100 +5599,6 @@ mod tests {
                 assert!(matches!(a, Answer::Holds { .. }));
             }
         }
-    }
-
-    #[test]
-    fn answer_boundary_exhausted_instantiations_do_not_poison_the_next_body() {
-        use super::Answer;
-        let gp = InternPool::new();
-        let p = gp.types();
-        let (table, [pick, _, _, family, ..]) = pick_table(p);
-        let goal = Goal::Instantiations {
-            self_ty: adt(p, family, &[]),
-            trait_: pick,
-        };
-        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
-        let exhausted = solve_body(
-            p,
-            &table,
-            &env,
-            (&global, &mut BodyMemo::default(), &mut Fuel::new(0)),
-            &goal,
-        );
-        assert_eq!(exhausted, Answer::OutOfFuel);
-        let fresh = solve_body(
-            p,
-            &table,
-            &env,
-            (&global, &mut BodyMemo::default(), &mut Fuel::new(100)),
-            &goal,
-        );
-        assert_eq!(fresh, ask(p, &table, &goal));
-        assert!(matches!(fresh, Answer::Candidates(ref candidates) if candidates.len() == 2));
-    }
-
-    #[test]
-    fn answer_boundary_poison_propagates_through_instantiations_and_methods() {
-        use super::{Answer, Evidence};
-        let gp = InternPool::new();
-        let p = gp.types();
-        let (table, [pick, show, ..]) = pick_table(p);
-        let expected = Answer::Holds {
-            obligations: RegionObligations::default(),
-            evidence: Evidence::Poison,
-            learned: vec![],
-        };
-        assert_eq!(
-            ask(
-                p,
-                &table,
-                &Goal::Instantiations {
-                    self_ty: Ty::POISON,
-                    trait_: pick,
-                }
-            ),
-            expected
-        );
-        assert_eq!(
-            ask(
-                p,
-                &table,
-                &Goal::Methods {
-                    receiver: Ty::POISON,
-                    name: hd_base::Symbol::from_raw(0),
-                    traits: vec![pick, show]
-                }
-            ),
-            expected
-        );
-    }
-
-    #[test]
-    fn answer_boundary_methods_keep_the_receivers_stalled_variable() {
-        use super::Answer;
-        let (gp, local) = (InternPool::new(), LocalPool::new());
-        let p = Types::with_local(&gp, &local);
-        let (table, [pick, show, ..]) = pick_table(p);
-        let variable = InferTable::default().fresh(p, VarKind::General);
-        let direct = ask(
-            p,
-            &table,
-            &Goal::Instantiations {
-                self_ty: variable,
-                trait_: pick,
-            },
-        );
-        let methods = ask(
-            p,
-            &table,
-            &Goal::Methods {
-                receiver: variable,
-                name: hd_base::Symbol::from_raw(0),
-                traits: vec![pick, show],
-            },
-        );
-        assert_eq!(methods, direct);
-        assert!(matches!(methods, Answer::Stalled { ref on, .. } if on.len() == 1));
     }
 
     #[test]
@@ -9022,20 +5658,19 @@ mod tests {
         };
         for (self_ty, writes) in [(f, false), (closure(false), false), (closure(true), true)] {
             for trait_ in [decls.sealed.fn_trait, decls.sealed.fn_mut_trait] {
-                let solve = |cx: &mut SolveCx<'_>, args: &[Ty]| {
-                    TableSolver
-                        .solve(
-                            cx,
-                            &implements(TraitRef {
-                                trait_,
-                                self_ty,
-                                args: p.list(args),
-                            }),
-                            &mut Fuel::new(100),
-                        )
-                        .expect("function trait query")
+                let ask = |cx: &mut SolveCx<'_>, args: &[Ty]| {
+                    solve(
+                        cx,
+                        implements(TraitRef {
+                            trait_,
+                            self_ty,
+                            args: p.list(args),
+                        }),
+                        &mut Fuel::new(100),
+                    )
+                    .expect("function trait query")
                 };
-                let answer = solve(&mut cx, &[input, Ty::BOOL, empty_row]);
+                let answer = ask(&mut cx, &[input, Ty::BOOL, empty_row]);
                 if writes && trait_ == decls.sealed.fn_trait {
                     assert!(
                         matches!(answer, Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
@@ -9049,7 +5684,7 @@ mod tests {
                     [input, Ty::BOOL, wrong_row],
                 ] {
                     assert!(
-                        matches!(solve(&mut cx, &args), Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
+                        matches!(ask(&mut cx, &args), Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
                     );
                 }
             }
@@ -9057,31 +5692,37 @@ mod tests {
     }
 
     #[test]
-    fn answer_boundary_missing_supertrait_binding_returns_no_supplier_group() {
+    fn bind_head_binds_members_and_rests_and_walks_shared_roots_once() {
         let gp = InternPool::new();
         let p = gp.types();
-        let global = GlobalMemo::default();
-        let instance = (DefId::from_raw(200), TyList::EMPTY);
-        let binding = (DefId::from_raw(201), Ty::I32);
-        let missing = (DefId::from_raw(202), Ty::STRING);
-        let key = p.intern_ty(&TyData::TraitValue {
-            def: instance.0,
-            args: instance.1,
-            bindings: vec![binding],
-        });
-        global.supertrait_key_index(key, p, || [(instance, vec![key])].into_iter().collect());
-        global.with_supertrait_key_suppliers(instance, &[binding], |groups| {
-            assert_eq!(groups.len(), 1);
-        });
-        for bindings in [
-            vec![missing],
-            vec![binding, missing],
-            vec![missing, binding],
-        ] {
-            global.with_supertrait_key_suppliers(instance, &bindings, |groups| {
-                assert!(groups.is_empty());
-            });
+        let owner = DefId::from_raw(1);
+        let param = |index| p.intern_ty(&TyData::Param(crate::ParamRef { owner, index }));
+        let union = p.intern_ty(&TyData::sum(p.list(&[param(0), param(1)])));
+        let goal = p.intern_ty(&TyData::sum(p.list(&[Ty::STRING, Ty::I32])));
+        let mut binds = Vec::new();
+        super::bind_head(p, owner, &[union], &[goal], &mut binds);
+        assert_eq!(binds, [Some(Ty::STRING), Some(Ty::I32)], "member positions");
+        let tuple = |rest| p.product(p.list(&[Ty::I32]), Some(rest));
+        binds.clear();
+        super::bind_head(p, owner, &[tuple(param(0))], &[tuple(Ty::BOOL)], &mut binds);
+        assert_eq!(binds, [Some(Ty::BOOL)], "a rest with no fixed occurrence");
+        // A receiver and a trait argument that share a deep head: the one
+        // walk visits each distinct pair once.
+        let (mut a, mut b) = (param(0), Ty::I32);
+        for _ in 0..1000 {
+            a = p.product(p.list(&[a, a]), None);
+            b = p.product(p.list(&[b, b]), None);
         }
+        binds.clear();
+        let ((), work) = crate::work::count_type_nodes(|| {
+            super::bind_head(p, owner, &[a, a], &[b, b], &mut binds);
+        });
+        assert_eq!(binds, [Some(Ty::I32)]);
+        assert_eq!(
+            work,
+            2 * 1000 + 2,
+            "the root list, then one depth-1000 walk"
+        );
     }
 }
 

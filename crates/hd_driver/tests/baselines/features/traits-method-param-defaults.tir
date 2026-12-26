@@ -10,6 +10,8 @@ struct Joiner:
 
 impl Joiner:
     fn join(&self, sep: string = ", ") -> usize:
+> app/main/impl Joiner.join.sep
+>   %0 = Block ", " : string
         self.parts.len() * sep.len()
 > app/main/impl Joiner.join
 >   local $1 sep: string [param read captured]

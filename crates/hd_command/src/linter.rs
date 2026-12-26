@@ -262,7 +262,7 @@ impl Linter {
         };
         for d in &found {
             // The policy sets the severity.
-            out.push(d.code, Severity::Warning, here(d.primary), &d.message, None);
+            out.push(d.code, Severity::Warning, here(d.primary), &d.message);
             for fix in &d.fixes {
                 let edits: Vec<_> = (fix.edits.iter())
                     .map(|(span, text)| (here(*span), text.as_str()))

@@ -1,11 +1,10 @@
-## The receiver of a method call through a reference (`ref.read.auto`): a port
-## of the receiver half of `Ck::member_call` (`crates/hd_check/src/call.rs`)
-## and of `Ck::own_value_pick` (`receiver.rs`).
+## The receiver of a method call through a reference (`ref.read.auto`).
 ##
 ## Cost: for each reference level, one goal for each trait in scope that
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, CHOICE_TRAIT_VALUE}
+use pkg.check.crowd.{is_crowded, narrowed}
 use pkg.check.goals.{PENDING, choose, fitting, judge, trait_vars}
 use pkg.check.methods.ambiguous
 use pkg.types.canon.TraitRef
@@ -16,16 +15,21 @@ use pkg.types.intern.NONE
 ## the reference by value.
 pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
     if !ck.m.knows_traits:
-        return .Err("trait in scope that cannot be read")
+        return .Err(
+            "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+        )
     let mut found: Member? = .None
-    for (trait_, def) in ck.traits_with(name):
+    all := if is_crowded(ck.m, name): narrowed(ck, t, name) else: ck.traits_with(name)
+    for (trait_, def) in all:
         if by_value && ck.receiver_kind(def).is_err():
             # An associated function is no method.
             continue
         if by_value && ck.receiver_kind(def)?.is_some():
             continue
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         let written: u32? = .None
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
             .Fails(_, _) => continue
@@ -55,7 +59,9 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
                 # The one implementation that fits fixes the trait's arguments
                 # and what is open of the type.
                 choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
-            .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
+            .None =>
+                ck.chosen_for(t, trait_)
+                    .ok_or("ruled out: method of an unproved trait (checked before)")?
         found = .Some(
             Member {
                 def,

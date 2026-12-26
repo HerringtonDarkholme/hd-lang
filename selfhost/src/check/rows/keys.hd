@@ -1,6 +1,4 @@
-## Which key of a requirement row supplies a needed one: a port of
-## `KeyCandidates`, `KeyIndex` and `supertrait_keys`
-## (`crates/hd_check/src/rows.rs`).
+## Which key of a requirement row supplies a needed one.
 ##
 ## A row's keys are indexed by trait and arguments, each key with the
 ## supertrait keys it supplies, so a question compares keys of one trait
@@ -10,6 +8,7 @@
 ## Cost: one visit a supertrait key of each row to build its index, once a
 ## row and module; one probe and the narrowed keys a question.
 use std.collections.Set
+use pkg.check.collide.can_coincide
 use pkg.resolve.state.Unit
 use pkg.types.pool.{EMPTY_ROW, POISON, Pool, RowData, is_local}
 
@@ -152,6 +151,11 @@ impl KeyIndex:
             .None =>
                 if self.all.contains(&want): .Some(want) else: .None
 
+    ## The arguments of `trait_` in each instance of it that a key of the row
+    ## is or has as a supertrait. Cost: a visit to each instance of any trait.
+    pub fn instances(&self, trait_: u32) -> List[u32]:
+        [for (of, args) in self.by_trait.keys() if of == trait_ => args]
+
     ## A key listed for this very trait instance, not one that supplies it
     ## through a supertrait.
     pub fn direct_supplier(&self, pool: &Pool, want: u32) -> u32?:
@@ -162,11 +166,47 @@ impl KeyIndex:
             return held.direct
         held.plain.map(fn(at: usize) -> u32: held.values[at]._0)
 
+## Listed keys by their trait, for whether a new one can become the same key
+## as one of them (`req.with.collision`): two keys of different traits never
+## do, nor do two that name no type parameter.
+pub struct Listed:
+    # Those of each trait that name no type parameter, and those that do.
+    of: Map[u32, (List[u32], List[u32])] = {}
+
+impl Listed:
+    pub fn new() -> Listed:
+        Listed {}
+
+    pub fn push(&mut self, pool: &Pool, key: u32) -> void:
+        let .Some((def, _)) = pool.trait_value(key) else:
+            return
+        held := self.of.get_or_insert(def, ([], []))
+        if pool.has_param(key):
+            held._1.push(key)
+        else:
+            held._0.push(key)
+
+    ## The first key that can become the same one as `key`, another key.
+    ## Cost: the listed keys of its trait where one of the two names a type
+    ## parameter.
+    pub fn meets(&self, pool: &Pool, key: u32) -> u32?:
+        let (def, _) = pool.trait_value(key)?
+        held := self.of.get(&def)?
+        for other in &held._1:
+            if key != *other && can_coincide(pool, key, *other):
+                return .Some(*other)
+        if pool.has_param(key):
+            for other in &held._0:
+                if can_coincide(pool, key, *other):
+                    return .Some(*other)
+        .None
+
 ## The indexes made so far. A key or row of a body's own tier leaves the
 ## pool with the body, so only the module tier's are kept.
 pub struct RowKeys:
     supers: Map[u32, *List[u32]] = {}
     rows: Map[u32, *KeyIndex] = {}
+    listed: Map[u32, *Listed] = {}
 
 impl RowKeys:
     pub fn new() -> RowKeys:
@@ -190,6 +230,19 @@ impl RowKeys:
         made := self.index_of(u, &u.names.pool.row_data(row).keys)
         if !is_local(row):
             self.rows[row] = made
+        made
+
+    ## The keys of the row `row` by their trait.
+    pub fn listed(&mut self, pool: &Pool, row: u32) -> *Listed:
+        match self.listed.get(&row):
+            .Some(known) => return *known
+            .None => pass
+        let mut out = Listed::new()
+        for key in pool.row_data(row).keys:
+            out.push(pool, key)
+        made := box(out)
+        if !is_local(row):
+            self.listed[row] = made
         made
 
     ## The index of the listed keys `keys`, in their order.

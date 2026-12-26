@@ -1,0 +1,7 @@
+# test: a part of never
+# Spec 04 Never: types.never.fits, types.never.abrupt.
+fn f(n: *mut never) -> void:
+    _ := n.zork.fly
+
+fn g(n: *mut never) -> void:
+    n[0] = 3

@@ -316,7 +316,7 @@ impl DebugWriter:
         DebugMap { out: self, count: 0, shown: shown }
 
     # The layout below is the builders', and the printers that the checker
-    # generates for `dbg` call it directly (crates/hd_structure/src/dbg.rs).
+    # generates for `dbg` call it directly (selfhost/src/structure/dbg.hd).
 
     # Opens a part one level deeper. Under `dbg`'s limits a part deeper than
     # 10 levels writes `…` instead and stays closed, so this returns false

@@ -4,6 +4,7 @@
 ## topological order needs: a union costs the parts added, never the set that
 ## receives them.
 
+use std.iter.Iterator
 use std.ops.FnMut
 
 ## A set of `u32`. Its size in 64-bit words is at most half its member
@@ -13,6 +14,29 @@ pub enum LoanSet:
     Sparse(members: List[u32])
     ## Bit `b` of `words[i]` is member `(base + i) * 64 + b`.
     Dense(base: u32, len: usize, words: List[u64])
+
+## A walk of a set's members.
+pub struct Members['a]:
+    of: &'a LoanSet
+    # The next member of a list, or the word of a bitset at hand and its
+    # members that are left.
+    at: usize
+    left: u64
+
+impl['a] Iterator[u32] for Members['a]:
+    fn next(&mut self) -> u32?:
+        match self.of:
+            .Sparse(v) =>
+                x := v.get(self.at)?
+                self.at += 1
+                .Some(x)
+            .Dense(base, _, words) =>
+                while self.left == 0:
+                    self.at += 1
+                    self.left = words.get(self.at)?
+                x := (base + u32(self.at)) * 64 + self.left.trailing_zeros()
+                self.left = self.left & (self.left - 1)
+                .Some(x)
 
 impl LoanSet:
     pub fn empty() -> LoanSet:
@@ -39,15 +63,13 @@ impl LoanSet:
             .Sparse(v) => (v.len() + 1) / 2
             .Dense(_, _, words) => words.len()
 
-    ## The members, in increasing order.
-    pub fn members(&self) -> List[u32]:
-        match self:
-            .Sparse(v) => v.clone()
-            .Dense(base, len, words) =>
-                let mut out: List[u32] = List::with_capacity(len)
-                for i in 0..words.len():
-                    push_bits(base + u32(i), words[i], &mut out)
-                out
+    ## The members, in increasing order. Cost: a step for each, and for each
+    ## word of a bitset; no list.
+    pub fn members['a](&'a self) -> Members['a]:
+        left := match self:
+            .Sparse(_) => 0u64
+            .Dense(_, _, words) => words.get(0).unwrap_or(0)
+        Members { of: self, at: 0, left }
 
     ## The lowest member that `keep` accepts.
     pub fn find[F < FnMut(u32) -> bool](&self, mut keep: F) -> u32?:
@@ -97,6 +119,10 @@ impl Builder:
     pub fn new() -> Builder:
         Builder {}
 
+    pub fn clear(&mut self) -> void:
+        self.members.clear()
+        self.words.clear()
+
     pub fn insert(&mut self, x: u32) -> void:
         self.members.push(x)
 
@@ -120,6 +146,9 @@ impl Builder:
     pub fn finish(&mut self) -> LoanSet:
         if self.members.is_empty() && self.words.is_empty():
             return .Sparse([])
+        # Most sets have one member.
+        if self.members.len() == 1 && self.words.is_empty():
+            return .Sparse([self.members[0]])
         let lo: u32 = 0xFFFFFFFF
         let hi: u32 = 0
         for x in &self.members:
@@ -137,6 +166,16 @@ impl Builder:
             members.sort()
             members.dedup()
             return from_sorted(members)
+        if span == 1:
+            let bits: u64 = 0
+            for (_, w) in &self.words:
+                bits |= w
+            for x in &self.members:
+                bits |= 1u64 << u64(*x % 64)
+            len := usize(bits.count_ones())
+            if len > 1:
+                return .Dense(lo, len, [bits])
+            return .Sparse([lo * 64 + bits.trailing_zeros()])
         let mut bits: List[u64] = List::filled(span, 0)
         for (i, w) in &self.words:
             bits[usize(i - lo)] |= w
@@ -163,7 +202,7 @@ tests:
     it("a set keeps its members in either form"):
         let sparse: List[u32] = [900, 3, 70_000, 3]
         s := made(sparse)
-        assert_equal(s.members(), [3, 900, 70_000])
+        assert_equal([for x in s.members() => x], [3, 900, 70_000])
         assert(s.contains(900) && !s.contains(901))
         dense := made([for i in 0u32..200 => 199 - i])
         assert_equal(dense.len(), 200)

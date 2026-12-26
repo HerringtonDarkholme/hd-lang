@@ -24,6 +24,7 @@ use pkg.emit.sym.{
     Sym,
     TestGraph,
     TypeIdParts,
+    with_parts,
 }
 use pkg.emit.unit.StoredBinding
 
@@ -90,19 +91,23 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         wrap: .Some(key(34)),
         owned: true,
     }
-    poll := Helper.EntryPoll(
-        key(33),
-        [
-            RootProvider { ...plain.clone(), key: 1, supers: [] },
-            RootProvider { ...wrapped.clone(), key: 2, supers: [] },
-        ],
-        0,
-        .None,
-        [(key(35), true)],
-        .None,
-        .Some([plain, wrapped]),
+    poll := with_parts(
+        .EntryPoll(
+            key(33),
+            [
+                RootProvider { ...plain.clone(), key: 1, supers: [] },
+                RootProvider { ...wrapped.clone(), key: 2, supers: [] },
+            ],
+            0,
+            .None,
+            [(key(35), true)],
+            .None,
+            .Some([plain, wrapped]),
+        ),
     )
-    cases := [for k in 0..CASES => Helper.EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None)]
+    cases := [for k in 0..CASES => with_parts(
+        .EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None),
+    )]
     inits := [for k in 0..CASES => [(key(1000 + k), k % 2 == 1)]]
     graph := TestGraph {
         at: DataAddr { data: ABSOLUTE, offset: 256 },
@@ -146,16 +151,18 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("opaque_ref", .Opaque),
         (
             "retain_node",
-            .RetainFields(
-                [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
-                [(0, .Optional(0, true)), (1, .Address(0, false))],
+            with_parts(
+                .RetainFields(
+                    [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
+                    [(0, .Optional(0, true)), (1, .Address(0, false))],
+                ),
             ),
         ),
-        ("release_spilled", .ReleaseSpilled(2 * word, text.clone(), key(36))),
-        ("texts", .ListBuf(texts.clone())),
-        ("copy_texts", .CopyElems(texts)),
-        ("nodes", .ListBuf(nodes)),
-        ("ints", .ListBuf(ints)),
+        ("release_spilled", with_parts(.ReleaseSpilled(2 * word, text.clone(), key(36)))),
+        ("texts", with_parts(.ListBuf(texts.clone()))),
+        ("copy_texts", with_parts(.CopyElems(texts))),
+        ("nodes", with_parts(.ListBuf(nodes))),
+        ("ints", with_parts(.ListBuf(ints))),
         ("str", .Str),
         ("append", .StrAppend),
         ("str_eq", .StrEq),
@@ -165,80 +172,86 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("panic", .Panic("it broke")),
         ("panic_str", .PanicStr),
         ("panic_with", .PanicWith),
-        ("prim_text", .HostPrim("echo", .None)),
-        ("prim_int", .HostPrim("count", .Some(I32))),
+        ("prim_text", with_parts(.HostPrim("echo", .None))),
+        ("prim_int", with_parts(.HostPrim("count", .Some(I32)))),
         ("map_seed", .MapSeed),
         ("path_is_windows", .PathIsWindows),
         ("copy", .MemoryCopy(0, 0)),
         ("copy_out", .MemoryCopy(0, 1)),
         ("fill", .MemoryFill(0)),
-        ("index_digits", .BytesIndexSet(.Some(digits))),
-        ("index_scattered", .BytesIndexSet(.Some(scattered))),
-        ("index_set", .BytesIndexSet(.None)),
+        ("index_digits", with_parts(.BytesIndexSet(.Some(digits)))),
+        ("index_scattered", with_parts(.BytesIndexSet(.Some(scattered)))),
+        ("index_set", with_parts(.BytesIndexSet(.None))),
         ("index", .BytesIndex),
         ("index_pair", .BytesIndexPair),
         ("mismatch", .BytesMismatch),
         ("ctx_new", .CtxNew),
         ("ctx_find", .CtxFind),
-        ("adapt", .RowAdapter(adapter)),
-        ("adapt_closed", .RowAdapter(closed)),
+        ("adapt", with_parts(.RowAdapter(adapter))),
+        ("adapt_closed", with_parts(.RowAdapter(closed))),
         ("step_foreign", .StepForeign),
         ("poll", poll.clone()),
         ("collect_poll", .CollectPoll(box(poll.clone()))),
-        ("checked_poll", .CheckedPoll(box(poll), key(18))),
-        ("test_poll", .TestPoll(cases, [key(35)])),
-        ("test_init", .TestInit(inits.clone())),
-        ("test_init_walk", .TestInitWalk(inits.slice(0, 5), graph)),
-        ("init", .EntryInit([(key(35), true), (key(1000), false)])),
+        ("checked_poll", with_parts(.CheckedPoll(box(poll), key(18)))),
+        ("test_poll", with_parts(.TestPoll(cases, [key(35)]))),
+        ("test_init", with_parts(.TestInit(inits.clone()))),
+        ("test_init_walk", with_parts(.TestInitWalk(inits.slice(0, 5), graph))),
+        ("init", with_parts(.EntryInit([(key(35), true), (key(1000), false)]))),
         ("reset", .EntryReset),
         ("teardown", .Teardown),
         ("thread", .ThreadStart),
-        ("handle_release", .PackageHandleRelease("app/handles")),
+        ("handle_release", with_parts(.PackageHandleRelease("app/handles"))),
         ("forbid_check", .ForbidCheck),
         ("can_cancel", .CanCancel),
         ("cancellation_root", .CancellationRoot),
         (
             "slot",
-            .DynSlot(
-                key(30),
-                false,
-                .Address(0, false),
-                .Some(text.clone()),
-                .Some(1),
-                [I64, ptr, ptr],
-                [ptr, ptr],
-                .Address(0, false),
-                [(1, .None), (2, .Address(0, false))],
-                [],
-                .None,
+            with_parts(
+                .DynSlot(
+                    key(30),
+                    false,
+                    .Address(0, false),
+                    .Some(text.clone()),
+                    .Some(1),
+                    [I64, ptr, ptr],
+                    [ptr, ptr],
+                    .Address(0, false),
+                    [(1, .None), (2, .Address(0, false))],
+                    [],
+                    .None,
+                ),
             ),
         ),
         (
             "read",
-            .DynRead(
-                key(31),
-                .None,
-                RefRead { value },
-                [I64],
-                [I64],
-                .None,
-                [(1, .None)],
-                [],
-                .None,
+            with_parts(
+                .DynRead(
+                    key(31),
+                    .None,
+                    RefRead { value },
+                    [I64],
+                    [I64],
+                    .None,
+                    [(1, .None)],
+                    [],
+                    .None,
+                ),
             ),
         ),
-        ("dyn_trap", .DynTrap([ptr], [I64])),
-        ("type_id", .TypeIdOf(parts.clone())),
-        ("runtime_type", .RuntimeType(parts)),
+        ("dyn_trap", with_parts(.DynTrap([ptr], [I64]))),
+        ("type_id", with_parts(.TypeIdOf(parts.clone()))),
+        ("runtime_type", with_parts(.RuntimeType(parts))),
     ]
 
 fn build(p: &Program) -> Result[List[u8], string]:
     ptr := if p.memory64: I64 else: I32
     word := p.word()
     # A node's payload is an optional next node, then a text.
-    node := Helper.DropParts(
-        [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
-        [(0, .Optional(0, true)), (1, .Address(0, false))],
+    node := with_parts(
+        .DropParts(
+            [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
+            [(0, .Optional(0, true)), (1, .Address(0, false))],
+        ),
     )
     # Only Wasm32 has the inline classes, so no Wasm64 program asks for them.
     wanted := [for (name, h) in roots(p) if !p.memory64 || !name.starts_with(

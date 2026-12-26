@@ -67,8 +67,6 @@ fn const_parameters_and_parameter_arguments_survive_an_interface() {
             index: 1,
         })
     );
-    names.record_params(keep);
-    assert_eq!(show_ty(&names, sig.ret), "Buffer[T, N]");
 }
 
 #[test]

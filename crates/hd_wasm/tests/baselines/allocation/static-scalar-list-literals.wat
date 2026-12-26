@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (result f64) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 f64) (local $t6 f64) (local $t7 f64)
+  (func $local (result f64) (local $t0 i32) (local $t5 f64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
     ;; 10 |     values := [1.5, 2.5, 3.5]
     global.get $stack
     global.get $stack_limit
@@ -46,30 +46,24 @@
       local.get $t4
       local.get $t1
       i32.store $heap offset=8
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.8p+0
-      local.set $t5
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      i32.const 0
+      local.set $t1
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.4p+1
-      local.set $t6
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      i32.const 0
+      local.set $t1
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.cp+1
-      local.set $t7
-      local.get $t4
-      local.set $t1
-      local.get $t1
-      local.get $t5
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.set $t1
-      local.get $t1
-      local.get $t6
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
-      i32.const 0
-      local.set $t1
-      local.get $t4
-      local.set $t1
-      local.get $t1
-      local.get $t7
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
@@ -221,15 +215,6 @@
   (func $top (result f64) (local $t2 f64) (local $t0 i32) (local $t1 i32)
     ;; 7 |     top_values[1]
     block
-      i32.const 16 ;; &top_values
-      i32.load $heap
-      i32.const 16 ;; &top_values
-      i32.load $heap offset=4
-      i32.const 16 ;; &top_values
-      i32.load $heap offset=8
-      local.set $t0
-      local.set $t0
-      local.set $t0
       i32.const 16 ;; &top_values
       local.set $t0
       local.get $t0

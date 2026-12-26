@@ -1,0 +1,28 @@
+# test: a row that another parameter's type fixes leaves one open in a pattern
+# expect-stdout: a
+# expect-stdout: mem
+use std.console.{Console, println}
+
+struct Of[$ R]:
+    f: fn() -> void $ R
+
+fn both[$ A, $ B](a: Of[$ A], f: fn() -> void $ A + B) -> void $ A + B:
+    (a.f)()
+    f()
+
+trait Db:
+    fn name(&self) -> string
+
+struct Mem:
+    n: i32
+
+impl Db for Mem:
+    fn name(&self) -> string:
+        "mem"
+
+fn log() -> void $ Db + Console:
+    println($.use(Db).name())
+
+pub fn main() -> void $ Console:
+    $.with(Db=Mem { n: 1 }):
+        both(Of { f: fn(): println("a") }, fn(): log())

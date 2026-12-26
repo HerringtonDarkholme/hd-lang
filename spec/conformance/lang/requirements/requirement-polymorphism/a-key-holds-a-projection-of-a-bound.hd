@@ -1,0 +1,38 @@
+# test: a key holds a projection of a bound
+# Spec 11 Requirement Keys: req.key.binding.identity, trait.assoc.projection.
+# expect-stdout: 6 6
+use std.console.{Console, println}
+
+trait As:
+    type Out
+    fn o(&self) -> Self::Out
+
+trait Kv[K]:
+    fn kv(&self, k: K) -> i32
+
+struct P:
+    x: i32
+
+impl As for P:
+    type Out = i32
+    fn o(&self) -> i32:
+        self.x
+
+struct Kx: pass
+
+impl Kv[i32] for Kx:
+    fn kv(&self, k: i32) -> i32:
+        k + 1
+
+fn says[T < As](t: T) -> i32 $ Kv[T::Out]:
+    $.use(Kv[T::Out]).kv(t.o())
+
+fn found[T < As](t: T):
+    says(t)
+
+fn f(p: P) -> i32 $ Kv[i32]:
+    says(p) + $.use(Kv[i32]).kv(1)
+
+pub fn main() -> void $ Console:
+    $.with(Kv[i32]=Kx {}):
+        println("${f(P { x: 3 })} ${found(P { x: 5 })}")

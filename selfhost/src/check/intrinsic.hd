@@ -1,9 +1,5 @@
-## Calls of std's intrinsics that checking gives a form of their own, a port
-## of `Ck::lowered_call` and of the intrinsic part of `Ck::emit_call`
-## (`crates/hd_check/src/call.rs`): a `std.simd` operation is one
-## instruction, a `Ptr` reads and writes the place it names, `Fn.call` calls
-## the function value its receiver refers to, and `identity_of` reads its
-## reference's identity. Their arguments are checked as any call's are.
+## Calls of std's intrinsics that checking gives a form of their own. Their
+## arguments are checked as any call's are.
 ##
 ## Cost: one comparison of the key with the names below.
 use pkg.check.body.{Ck, Declined}
@@ -73,7 +69,7 @@ pub fn lowered(
 # (`expr.call.callee-place`).
 fn callee(ck: &mut Ck, r: u32, syn: u32) -> Result[u32, Declined]:
     if is_const(r):
-        return .Err("function value with no reference")
+        return .Err("ruled out: function value with no reference (std declares it)")
     at := usize(r)
     t := ck.b.body.ty[at]
     if ck.b.body.tags[at] == REF:

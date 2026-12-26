@@ -58,7 +58,7 @@ use pkg.emit.rt.wake.{
     remove_blocking,
 }
 use pkg.emit.rt.write.{Asm, BUF}
-use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, Sym}
+use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, Sym, with_parts}
 use pkg.emit.unit.Unit
 
 ## A leaf's arguments, after its handle at [`F_SAVED`], laid out as one
@@ -90,13 +90,15 @@ pub fn result_classes(res: &HostRes) -> List[u8]:
 impl['a] HostLeaf['a]:
     fn poll(&self, blocking: bool) -> Sym:
         .Helper(
-            .HostPoll(
-                blocking,
-                self.module.clone(),
-                self.method.clone(),
-                self.args.clone(),
-                self.area.clone(),
-                self.res.clone(),
+            with_parts(
+                .HostPoll(
+                    blocking,
+                    self.module.clone(),
+                    self.method.clone(),
+                    self.args.clone(),
+                    self.area.clone(),
+                    self.res.clone(),
+                ),
             ),
         )
 
@@ -116,7 +118,7 @@ fn leaf_drop(area: &Elem, parts: &List[(u32, Counted)]) -> Sym?:
     if parts.is_empty():
         return .None
     leaves := [for l in &area.leaves => Leaf { ...l.clone(), offset: l.offset + LEAF_ARGS }]
-    .Some(.Helper(.DropParts(leaves, parts.clone())))
+    .Some(.Helper(with_parts(.DropParts(leaves, parts.clone()))))
 
 ## Fills the zeroed leaf in local `at` with the parameters. It has no handle
 ## yet, which is a negative one.
@@ -233,7 +235,7 @@ fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> void:
             f.end()
         .Buf(b) =>
             f.i32(0)
-            f.run(.Dec(b.clone()))
+            f.run(with_parts(.Dec(b.clone())))
             f.op(op.DROP)
 
 ## `rt:MODULE/METHOD.drive(data, arguments) -> (frame, results)`: starts the
@@ -277,13 +279,15 @@ pub fn host_drive(p: &Program, blocking: bool, leaf: &HostLeaf, counts: &HostCou
         for k in 0..storage:
             f.get(k)
         f.run(
-            .HostCold(
-                leaf.module.clone(),
-                leaf.method.clone(),
-                leaf.args.clone(),
-                leaf.area.clone(),
-                box(counts.clone()),
-                leaf.res.clone(),
+            with_parts(
+                .HostCold(
+                    leaf.module.clone(),
+                    leaf.method.clone(),
+                    leaf.args.clone(),
+                    leaf.area.clone(),
+                    box(counts.clone()),
+                    leaf.res.clone(),
+                ),
             ),
         )
         f.set(at)
@@ -323,7 +327,10 @@ pub fn drive(
     returns.extend(results.clone())
     let mut f = p.func(if blocking: "rt:block_drive" else: "rt:drive", takes, returns)
     let ready = match cold:
-        .DynSlot(_, body, _, _, _, _, _, _, _, _, _) => body
+        .Shaped(of) =>
+            match &*of:
+                .DynSlot(_, body, _, _, _, _, _, _, _, _, _) => body
+                _ => false
         _ => false
     if ready:
         f.addr(0)
@@ -610,7 +617,7 @@ pub fn pending_cold(p: &Program, results: &List[u8]) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let mut f = p.func("rt:pending_cold", [], [ptr])
     at := new_zeroed(&mut f, p, Zeroed { size: F_SAVED, glue: .None })
-    set_slot(&mut f, at, F_POLL, .Helper(.PendingPoll(results.clone())))
+    set_slot(&mut f, at, F_POLL, .Helper(with_parts(.PendingPoll(results.clone()))))
     set_cancel(&mut f, p, at, .Helper(.PendingCancel))
     f.get(at)
     f.finish()

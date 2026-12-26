@@ -179,7 +179,7 @@ pub fn delegations(
                 text := names.text(name)
                 def := names.child(it.def, MEMBER, text)
                 fsig := forward_sig(names, s, method, def, d, &targs)
-                let data: ItemData = .Method(it.def, fsig, true, CallAttrs {})
+                let data: ItemData = .Method(it.def, box(fsig), true, CallAttrs {})
                 forwarders.push(Item { def, name, public: true, data })
             found.push(Taken { module: m, item: i, binds, forwarders })
     for t in found:
@@ -319,7 +319,7 @@ pub fn caller_chains(modules: &mut List[List[Item]], edges: &List[(u32, u32)]) -
 tests:
     fn tracked(def: u32, reads: bool) -> Item:
         attrs := FnAttrs { track_caller: true, reads_site: reads, reads_args: reads }
-        Item { def, name: 0, public: true, data: .Fn(FnSig { ret: 0, row: 0 }, attrs) }
+        Item { def, name: 0, public: true, data: .Fn(box(FnSig { ret: 0, row: 0 }), attrs) }
 
     it("a chain of n callers follows each edge at most twice"):
         for n in [4u32, 64, 1024]:

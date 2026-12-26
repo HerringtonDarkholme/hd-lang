@@ -13,4 +13,4 @@ fn ready!() -> string $ Process:
     "ready"
 
 it("a SIGINT sent to hd completes a test's wait of its kind"):
-    join!(wait_for(.Interrupt), ready())
+    _ := join!(wait_for(.Interrupt), ready())

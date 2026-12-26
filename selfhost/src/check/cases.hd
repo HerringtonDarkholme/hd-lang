@@ -99,7 +99,7 @@ impl Kind:
             .Prop => "it_prop"
             .PropWith => "it_prop_with"
 
-## One test case of a module (`hd_check::tests::TestReg`), in source order.
+## One test case of a module, in source order.
 pub struct Case:
     pub name: string
     pub kind: Kind
@@ -623,7 +623,7 @@ pub fn case_items(m: *Module, cases: &Cases, bodies: &List[Checked], binds: u32)
             keys.push(names.pool.bare_trait(names.item(TESTING, "TestRunner")))
         row := names.pool.row(&RowData { keys, params: [] })
         sig := FnSig { params: [], variadic: false, ret: case.ret, row, suspends: true }
-        let data: ItemData = .Fn(sig, FnAttrs {})
+        let data: ItemData = .Fn(box(sig), FnAttrs {})
         out.push(Item { def: case.def, name: names.sym(case.item), public: false, data })
     out
 

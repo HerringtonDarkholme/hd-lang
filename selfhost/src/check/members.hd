@@ -1,6 +1,5 @@
 ## What a derive template asks of the members of the types that derive with it
-## (`crates/hd_check/src/derive.rs`, annotations, "Walkers, Describers, and
-## Sources").
+## (annotations, "Walkers, Describers, and Sources").
 ##
 ## A template's body is checked once for every `T < Structure`. Only a target
 ## says which types the members have, and generated code calls the `member[F]`
@@ -9,18 +8,18 @@
 ## `member` (`annot.walker.obligation`). The walker's type is the one the body's
 ## check gives the argument, wherever its value came from.
 ##
-## Rust hd checks the body again for each derivation to find these calls. What
-## a call asks is the same for every target, so it is read here once from the
-## checked body, over the template's `T`, and each derivation puts its target
-## in. rustc instead generates a body for each `derive`, whose errors point
-## into code that nobody wrote.
+## What a call asks is the same for every target, so it is read here once from
+## the checked body, over the template's `T`, and each derivation puts its
+## target in. rustc instead generates a body for each `derive`, whose errors
+## point into code that nobody wrote.
 ##
 ## Cost: one pass over each template's checked body, and for each derivation a
 ## goal for each member and each different bound of the calls.
 use std.collections.Set
 use pkg.check.body.{Checked, Module}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL, deep_message}
-use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
+use pkg.check.derive.{Covered, Places, edit, member_at, member_lines, members_covered}
+use pkg.check.fulfil.member_escapes
 use pkg.check.held.{Held, declaration, opaque}
 use pkg.check.instance.Settled
 use pkg.check.report.REFUSED
@@ -33,6 +32,7 @@ use pkg.resolve.src.Span
 use pkg.resolve.state.Unit
 use pkg.tir.body.{Body, Callee, KIND_FN}
 use pkg.tir.tag.{AWAIT, CALL}
+use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.impls.{MEMBER_PARAM, MemberOn, MemberStep}
 use pkg.types.intern.{MEMBER, NONE}
@@ -67,7 +67,7 @@ struct Reads:
     asked: List[Asked]
 
 ## What the bodies of the templates' methods ask, by method: `.Err` for one
-## whose body the port does not check, with the reason. A derivation reads
+## whose body the checker does not check, with the reason. A derivation reads
 ## those of its trait's template, which may be another module's.
 pub struct Asks:
     of: Map[u32, Result[Reads, string]] = {}
@@ -96,8 +96,7 @@ impl Asks:
                 .Err(why) => .Err(why.clone())
 
     ## What the methods of `template`, one that tuples or unions derive with,
-    ## ask of each member, each step once (`Ck::tuple_plan_steps`). `.None`
-    ## when the port cannot tell.
+    ## ask of each member, each step once. `.None` when the checker cannot tell.
     pub fn plan(&self, u: *mut Unit, template: u32) -> List[MemberStep]?:
         it := u.item(template)?
         pool := &mut u.names.pool
@@ -153,7 +152,7 @@ pub fn compared(names: &Names, trait_: u32) -> bool:
 # The derivations of the module `m` that have a template, each with it.
 fn templated(m: *Module) -> List[(*Item, u32)]:
     let mut out: List[(*Item, u32)] = []
-    for it in &m.u.derivations_in(m.u.names.module(m.path)):
+    for it in &m.u.derivations_in(m.node):
         let .Impl(data) = &it.data else:
             continue
         if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:
@@ -201,7 +200,7 @@ fn asked(m: *Module, owner: u32, def: u32, body: &Body) -> Result[Reads, string]
             if method != names.child(known, MEMBER, name):
                 continue
             let .Some(w) = names.pool.list_items(targs).first() else:
-                return .Err("a call of `$name` without its type")
+                return .Err("ruled out: a call of `$name` without its type (checked before)")
             calls.push((protocol, name == "build", w))
     if calls.is_empty():
         return .Ok(Reads { calls: false, asked: [] })
@@ -228,19 +227,27 @@ fn one_call(m: *Module, template: u32, protocol: (u32, bool), w: u32) -> Result[
         args.push(names.pool.reference(VOID, false, false))
     goal := TraitRef { trait_, self_ty: w, args: names.pool.list(&args) }
     let .Proves(p) = m.bounds.judge_declared(goal) else:
-        return .Err("the implementation of a walker, describer or source")
+        return .Err(
+            "ruled out: the implementation of a walker, describer or source (name resolution gives each one it names)",
+        )
     if p.choice._0 == CHOICE_BOUND:
         return .Ok(.None)
     if p.choice._0 != CHOICE_IMPL:
-        return .Err("the implementation of a walker, describer or source")
+        return .Err(
+            "ruled out: the implementation of a walker, describer or source (name resolution gives each one it names)",
+        )
     def := p.choice._1
     own := m.bounds.impl_args(&p)
     let .Some(it) = m.u.item(def) else:
-        return .Err("an implementation without its item")
+        return .Err(
+            "ruled out: an implementation without its item (name resolution gives each one it names)",
+        )
     let .Impl(data) = &it.data else:
-        return .Err("an implementation without its item")
+        return .Err(
+            "ruled out: an implementation without its item (name resolution gives each one it names)",
+        )
     let .Some((owner, bounds)) = hook(m, data, "member", &own) else:
-        return .Err("a walker, describer or source without `member`")
+        return .Err("ruled out: a walker, describer or source without `member` (std declares it)")
     let (data_owner, data_bounds) = match hook(m, data, "data_member", &own):
         .Some(found) => found
         .None => (owner, bounds.clone())
@@ -348,7 +355,7 @@ struct Member:
 # The members of the struct or enum `def`, whose item is `target`, that the
 # derivation `it` covers: those that no line of its block omits
 # (`annot.bound.omitted`). With `reads`, also the facts of each; an error when
-# the port cannot tell the type of one.
+# the checker cannot tell the type of one.
 fn covered(
     h: &mut Held,
     it: &Item,
@@ -398,6 +405,7 @@ fn covered(
 # One derivation, with what its messages name.
 struct Derives:
     it: *Item
+    of: *Item
     template: u32
     target: u32
     is_struct: bool
@@ -419,7 +427,9 @@ fn one_derivation(
     let .Some((def, args)) = names.pool.adt(data.self_ty) else:
         return .Ok(.None)
     let .Some(target) = m.u.item(def) else:
-        return .Err("a type that cannot be read")
+        return .Err(
+            "ruled out: a type that cannot be read (name resolution gives each one it names)",
+        )
     is_struct := match &target.data:
         .Struct(_, _) => true
         .Enum(_, _, _) => false
@@ -439,9 +449,10 @@ fn one_derivation(
         &names.pool.list_items(args),
         known || skips,
     ) else:
-        return .Err("a fact whose type the port cannot tell")
+        return .Err("ruled out: a fact whose type the checker cannot tell (checked before)")
     d := Derives {
         it,
+        of: target,
         template,
         target: data.self_ty,
         is_struct,
@@ -493,9 +504,13 @@ fn calls_of(
     for (name, _) in &data.methods:
         _ := written.insert(name)
     let .Some(from) = m.u.item(template) else:
-        return .Err("a template that cannot be read")
+        return .Err(
+            "ruled out: a template that cannot be read (name resolution gives each one it names)",
+        )
     let .Impl(shape) = &from.data else:
-        return .Err("a template that cannot be read")
+        return .Err(
+            "ruled out: a template that cannot be read (name resolution gives each one it names)",
+        )
     let mut calls: List[(u32, Asked)] = []
     for (name, method) in &shape.methods:
         if written.contains(&name):
@@ -506,7 +521,10 @@ fn calls_of(
                     calls.push((method, a.clone()))
             .Some(.Err(why)) if why == REFUSED => return .Err(REFUSED)
             .Some(.Err(why)) => return .Err("a template's body: $why")
-            .None => return .Err("the bodies of a template of another package")
+            .None =>
+                return .Err(
+                    "ruled out: the bodies of a template of another package (checked before)",
+                )
     .Ok(calls)
 
 # The members whose types do not meet a bound of `calls`, those `skipped`
@@ -557,9 +575,31 @@ fn unmet(
                             d.span,
                             deep_message(names, TraitRef { trait_, self_ty: x.ty, args }),
                         )
-                    .Unsure =>
-                        _ := h.left.insert("member-not-derivable: a goal the port cannot tell")
+                    .Proves(_) if held_too_short(m, d, x, args) =>
+                        failed[k] = .Some(
+                            "the member `${x.label}` of type ${show_ty(names, x.ty)} implements ${show_ty(names, bound)} only with a lifetime that is `'static`, so ${d.shown} cannot derive ${d.trait_}",
+                        )
+                        break
+                    # A bound in error, which its declaration reports.
                     _ => pass
+
+# Whether the last proof, of a trait at `args` for the member `x`, asks for a
+# lifetime that is `'static` where the member writes another
+# (`ref.generic.static.impl`).
+fn held_too_short(m: *Module, d: &Derives, x: &Covered, args: u32) -> bool:
+    if m.bounds.asks == NO_PROOF:
+        return false
+    let .Impl(data) = &d.it.data else:
+        return false
+    let .Some(field) = member_at(&*d.of, x.place) else:
+        return false
+    asked := (
+        args,
+        [for t in m.u.names.pool.list_items(args) => [for _ in 0..m.bounds.slots.count(t) => u16(
+            0,
+        )]],
+    )
+    member_escapes(m.bounds, m.u.names, m.bounds.asks, data, &*d.of, field, &asked).unwrap_or(false)
 
 # What JSON writes for a payload without a name has one shape, so no fact
 # whose value the program finds may change it (`std-serde.skip-none.positional-error`,
@@ -610,10 +650,13 @@ fn no_defaults(
             .Fails(_, _) =>
                 why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
                 h.error_at("omitted-member-without-default", d.span, why)
+            .Proves(_) if held_too_short(m, d, x, EMPTY_LIST) =>
+                why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} implements `Default` only with a lifetime that is `'static`, so ${d.shown} cannot derive ${d.trait_}"
+                h.error_at("omitted-member-without-default", d.span, why)
             .Proves(p) => settled.skipped[x.place] = .Some(p.choice)
             .Deep => h.error_at("trait-resolution-depth", d.span, deep_message(names, goal))
-            .Unsure =>
-                _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
+            # A bound in error, which its declaration reports.
+            .Unsure => pass
             .Waits(_) => pass
 
 tests:
@@ -767,7 +810,9 @@ tests:
             [
                 (
                     "use std.core.Listed\n\n@derive(Listed)\nstruct P:\n    a: i32\n",
-                    ["left member-not-derivable: the bodies of a template of another package"],
+                    [
+                        "left member-not-derivable: ruled out: the bodies of a template of another package (checked before)",
+                    ],
                 ),
             ],
             alone=true,

@@ -754,23 +754,7 @@ pub enum Helper:
     MemoryFill(u32)
     CanCancel
     CancellationRoot
-    EntryInit(inits: List[(Hash128, bool)])
-    EntryPoll(
-        main: Hash128,
-        providers: List[RootProvider],
-        results: u32,
-        report: Hash128?,
-        then: List[(Hash128, bool)],
-        bang: List[u8]?,
-        context: List[RootProvider]?,
-    )
-    CheckedPoll(poll: *Helper, audit: Hash128)
     CollectPoll(poll: *Helper)
-    TestPoll(polls: List[Helper], reinit: List[Hash128])
-    TestInit(inits: List[List[(Hash128, bool)]])
-    TestPollPart(polls: List[Helper])
-    TestInitWalk(inits: List[List[(Hash128, bool)]], graph: TestGraph)
-    TestInitPart(inits: List[List[(Hash128, bool)]])
     EntryReset
     Teardown
     Collect
@@ -794,16 +778,91 @@ pub enum Helper:
     ReleaseDrain
     RetainKnown
     ReleaseKnown
+    CtxFind
+    CtxNew
+    MapSeed
+    StrAppend
+    FmtInt(signed: bool)
+    StrEq
+    BytesIndex
+    BytesIndexPair
+    BytesMismatch
+    ForbidCheck
+    HostCancel
+    Fit
+    LebPut
+    LebGet
+    Frame(Hash128)
+    FrameEnsure(Hash128)
+    PollCheck
+    CancelCheck
+    CancelEnter
+    CancelLeave
+    CancelChild
+    WakeMark
+    WakeTake
+    WakeSlot
+    WakeRegister
+    WakeRemove
+    WakeSignal
+    WakerNew
+    WakerParent
+    WakerSlot
+    WakerLive
+    WakerDrop
+    WakeLink
+    WakeNotify
+    EntryCancel(abandon: bool)
+    EntryCall(func: Hash128)
+    RetainAny
+    ChildDrop
+    CleanupCold
+    CleanupPoll
+    CleanupCancel
+    PendingCancel
+    WaitCell
+    WaitCold
+    WaitPoll
+    WaitSignal
+    IdleHook
+    IdleWake
+    ThreadStart
+    IdleBlock
+    PathIsWindows
+    NewCycle
+    NewFixedCycle(size: u32)
+    StepForeign
+    ## A helper of parts, behind a pointer: a value holds a slot for each field
+    ## of each variant, so with these in it a copy of any helper is 700 bytes.
+    Shaped(*Shaped)
+
+## A helper that lists, layouts or other helpers tell apart from others of its
+## kind.
+@derive(Eq, Hash, Debug)
+pub enum Shaped:
+    EntryInit(inits: List[(Hash128, bool)])
+    EntryPoll(
+        main: Hash128,
+        providers: List[RootProvider],
+        results: u32,
+        report: Hash128?,
+        then: List[(Hash128, bool)],
+        bang: List[u8]?,
+        context: List[RootProvider]?,
+    )
+    CheckedPoll(poll: *Helper, audit: Hash128)
+    TestPoll(polls: List[Helper], reinit: List[Hash128])
+    TestInit(inits: List[List[(Hash128, bool)]])
+    TestPollPart(polls: List[Helper])
+    TestInitWalk(inits: List[List[(Hash128, bool)]], graph: TestGraph)
+    TestInitPart(inits: List[List[(Hash128, bool)]])
     RetainFields(leaves: List[Leaf], parts: List[(u32, Counted)])
     ReleaseSpilled(size: u32, leaves: List[Leaf], shim: Hash128)
     DropParts(leaves: List[Leaf], parts: List[(u32, Counted)])
     ListBuf(elem: Elem)
     DropElems(elem: Elem)
-    CtxFind
-    CtxNew
     RowAdapter(RowAdapter)
     CopyElems(elem: Elem)
-    MapSeed
     DynSlot(
         target: Hash128,
         body: bool,
@@ -832,15 +891,8 @@ pub enum Helper:
     TypeInfo(TypeIdParts)
     RuntimeType(TypeIdParts)
     DynTrap(params: List[u8], results: List[u8])
-    StrAppend
-    FmtInt(signed: bool)
-    StrEq
     BytesIndexSet((u64, u64, u64, u64)?)
-    BytesIndex
-    BytesIndexPair
-    BytesMismatch
     HostPrim(name: string, result: u8?)
-    ForbidCheck
     HostCold(
         module: string,
         method: string,
@@ -857,7 +909,6 @@ pub enum Helper:
         area: Elem,
         res: HostRes,
     )
-    HostCancel
     HostDrive(
         blocking: bool,
         module: string,
@@ -871,56 +922,13 @@ pub enum Helper:
     HostCall(module: string, method: string, args: List[HostArg], result: CallRes, owned: Elem?)
     HandleSlot(inner: *Helper, params: List[u8], ctx: bool, results: List[u8])
     PackageHandleRelease(module: string)
-    Fit
-    LebPut
-    LebGet
     Enc(LTy)
     Dec(LTy)
-    Frame(Hash128)
-    FrameEnsure(Hash128)
-    PollCheck
-    CancelCheck
-    CancelEnter
-    CancelLeave
-    CancelChild
-    WakeMark
-    WakeTake
-    WakeSlot
-    WakeRegister
-    WakeRemove
-    WakeSignal
-    WakerNew
-    WakerParent
-    WakerSlot
-    WakerLive
-    WakerDrop
-    WakeLink
-    WakeNotify
-    EntryCancel(abandon: bool)
-    EntryCall(func: Hash128)
-    RetainAny
-    ChildDrop
-    CleanupCold
-    CleanupPoll
-    CleanupCancel
     PendingCold(results: List[u8])
     PendingPoll(results: List[u8])
-    PendingCancel
-    WaitCell
-    WaitCold
-    WaitPoll
-    WaitSignal
-    IdleHook
-    IdleWake
-    ThreadStart
-    IdleBlock
     Race(part: u8, results: List[u8], counted: Counted)
     RaceDrop(results: List[u8], counted: Counted)
     All(part: u8, elem: Elem)
-    PathIsWindows
-    NewCycle
-    NewFixedCycle(size: u32)
-    StepForeign
 
 impl Coded for Helper:
     fn put(&self, o: &mut Out) -> void:
@@ -934,42 +942,9 @@ impl Coded for Helper:
                 x.put(o)
             .CanCancel => o.w.u8(2)
             .CancellationRoot => o.w.u8(3)
-            .EntryInit(inits) =>
-                o.w.u8(4)
-                inits.put(o)
-            .EntryPoll(main, providers, results, report, then, bang, context) =>
-                o.w.u8(5)
-                main.put(o)
-                providers.put(o)
-                results.put(o)
-                report.put(o)
-                then.put(o)
-                bang.put(o)
-                context.put(o)
-            .CheckedPoll(poll, audit) =>
-                o.w.u8(6)
-                poll.put(o)
-                audit.put(o)
             .CollectPoll(poll) =>
                 o.w.u8(7)
                 poll.put(o)
-            .TestPoll(polls, reinit) =>
-                o.w.u8(8)
-                polls.put(o)
-                reinit.put(o)
-            .TestInit(inits) =>
-                o.w.u8(9)
-                inits.put(o)
-            .TestPollPart(polls) =>
-                o.w.u8(10)
-                polls.put(o)
-            .TestInitWalk(inits, graph) =>
-                o.w.u8(11)
-                inits.put(o)
-                graph.put(o)
-            .TestInitPart(inits) =>
-                o.w.u8(12)
-                inits.put(o)
             .EntryReset => o.w.u8(13)
             .Teardown => o.w.u8(14)
             .Collect => o.w.u8(15)
@@ -1000,6 +975,200 @@ impl Coded for Helper:
             .ReleaseDrain => o.w.u8(35)
             .RetainKnown => o.w.u8(36)
             .ReleaseKnown => o.w.u8(37)
+            .CtxFind => o.w.u8(45)
+            .CtxNew => o.w.u8(46)
+            .MapSeed => o.w.u8(52)
+            .StrAppend => o.w.u8(74)
+            .FmtInt(signed) =>
+                o.w.u8(75)
+                signed.put(o)
+            .StrEq => o.w.u8(76)
+            .BytesIndex => o.w.u8(78)
+            .BytesIndexPair => o.w.u8(79)
+            .BytesMismatch => o.w.u8(80)
+            .ForbidCheck => o.w.u8(83)
+            .HostCancel => o.w.u8(86)
+            .Fit => o.w.u8(92)
+            .LebPut => o.w.u8(93)
+            .LebGet => o.w.u8(94)
+            .Frame(x) =>
+                o.w.u8(97)
+                x.put(o)
+            .FrameEnsure(x) =>
+                o.w.u8(98)
+                x.put(o)
+            .PollCheck => o.w.u8(99)
+            .CancelCheck => o.w.u8(100)
+            .CancelEnter => o.w.u8(101)
+            .CancelLeave => o.w.u8(102)
+            .CancelChild => o.w.u8(103)
+            .WakeMark => o.w.u8(104)
+            .WakeTake => o.w.u8(105)
+            .WakeSlot => o.w.u8(106)
+            .WakeRegister => o.w.u8(107)
+            .WakeRemove => o.w.u8(108)
+            .WakeSignal => o.w.u8(109)
+            .WakerNew => o.w.u8(110)
+            .WakerParent => o.w.u8(111)
+            .WakerSlot => o.w.u8(112)
+            .WakerLive => o.w.u8(113)
+            .WakerDrop => o.w.u8(114)
+            .WakeLink => o.w.u8(115)
+            .WakeNotify => o.w.u8(116)
+            .EntryCancel(abandon) =>
+                o.w.u8(117)
+                abandon.put(o)
+            .EntryCall(func) =>
+                o.w.u8(118)
+                func.put(o)
+            .RetainAny => o.w.u8(119)
+            .ChildDrop => o.w.u8(120)
+            .CleanupCold => o.w.u8(121)
+            .CleanupPoll => o.w.u8(122)
+            .CleanupCancel => o.w.u8(123)
+            .PendingCancel => o.w.u8(126)
+            .WaitCell => o.w.u8(127)
+            .WaitCold => o.w.u8(128)
+            .WaitPoll => o.w.u8(129)
+            .WaitSignal => o.w.u8(130)
+            .IdleHook => o.w.u8(131)
+            .IdleWake => o.w.u8(132)
+            .ThreadStart => o.w.u8(133)
+            .IdleBlock => o.w.u8(134)
+            .PathIsWindows => o.w.u8(138)
+            .NewCycle => o.w.u8(139)
+            .NewFixedCycle(size) =>
+                o.w.u8(140)
+                size.put(o)
+            .StepForeign => o.w.u8(143)
+            .Shaped(x) => x.put(o)
+
+    fn get(i: &mut In) -> Helper?:
+        match i.r.u8():
+            0 => .Some(.MemoryCopy(read(i)?, read(i)?))
+            1 => .Some(.MemoryFill(read(i)?))
+            2 => .Some(.CanCancel)
+            3 => .Some(.CancellationRoot)
+            7 => .Some(.CollectPoll(read(i)?))
+            13 => .Some(.EntryReset)
+            14 => .Some(.Teardown)
+            15 => .Some(.Collect)
+            16 => .Some(.CycleTrace)
+            17 => .Some(.CycleRelease)
+            18 => .Some(.CycleFree)
+            19 => .Some(.Opaque)
+            20 => .Some(.Panic(read(i)?))
+            21 => .Some(.PanicStr)
+            24 => .Some(.PanicWith)
+            25 => .Some(.ToBuf)
+            26 => .Some(.Alloc)
+            27 => .Some(.New)
+            28 => .Some(.NewFixed(read(i)?))
+            29 => .Some(.AllocClass(read(i)?, read(i)?))
+            30 => .Some(.FreeClass)
+            31 => .Some(.FreeClassLoaded)
+            32 => .Some(.FreeFrame)
+            33 => .Some(.Str)
+            34 => .Some(.ReleaseRef)
+            35 => .Some(.ReleaseDrain)
+            36 => .Some(.RetainKnown)
+            37 => .Some(.ReleaseKnown)
+            45 => .Some(.CtxFind)
+            46 => .Some(.CtxNew)
+            52 => .Some(.MapSeed)
+            74 => .Some(.StrAppend)
+            75 => .Some(.FmtInt(read(i)?))
+            76 => .Some(.StrEq)
+            78 => .Some(.BytesIndex)
+            79 => .Some(.BytesIndexPair)
+            80 => .Some(.BytesMismatch)
+            83 => .Some(.ForbidCheck)
+            86 => .Some(.HostCancel)
+            92 => .Some(.Fit)
+            93 => .Some(.LebPut)
+            94 => .Some(.LebGet)
+            97 => .Some(.Frame(read(i)?))
+            98 => .Some(.FrameEnsure(read(i)?))
+            99 => .Some(.PollCheck)
+            100 => .Some(.CancelCheck)
+            101 => .Some(.CancelEnter)
+            102 => .Some(.CancelLeave)
+            103 => .Some(.CancelChild)
+            104 => .Some(.WakeMark)
+            105 => .Some(.WakeTake)
+            106 => .Some(.WakeSlot)
+            107 => .Some(.WakeRegister)
+            108 => .Some(.WakeRemove)
+            109 => .Some(.WakeSignal)
+            110 => .Some(.WakerNew)
+            111 => .Some(.WakerParent)
+            112 => .Some(.WakerSlot)
+            113 => .Some(.WakerLive)
+            114 => .Some(.WakerDrop)
+            115 => .Some(.WakeLink)
+            116 => .Some(.WakeNotify)
+            117 => .Some(.EntryCancel(read(i)?))
+            118 => .Some(.EntryCall(read(i)?))
+            119 => .Some(.RetainAny)
+            120 => .Some(.ChildDrop)
+            121 => .Some(.CleanupCold)
+            122 => .Some(.CleanupPoll)
+            123 => .Some(.CleanupCancel)
+            126 => .Some(.PendingCancel)
+            127 => .Some(.WaitCell)
+            128 => .Some(.WaitCold)
+            129 => .Some(.WaitPoll)
+            130 => .Some(.WaitSignal)
+            131 => .Some(.IdleHook)
+            132 => .Some(.IdleWake)
+            133 => .Some(.ThreadStart)
+            134 => .Some(.IdleBlock)
+            138 => .Some(.PathIsWindows)
+            139 => .Some(.NewCycle)
+            140 => .Some(.NewFixedCycle(read(i)?))
+            143 => .Some(.StepForeign)
+            kind => .Some(.Shaped(box(shaped(kind, i)?)))
+
+## The helper of these parts.
+pub fn with_parts(of: Shaped) -> Helper:
+    .Shaped(box(of))
+
+impl Coded for Shaped:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .EntryInit(inits) =>
+                o.w.u8(4)
+                inits.put(o)
+            .EntryPoll(main, providers, results, report, then, bang, context) =>
+                o.w.u8(5)
+                main.put(o)
+                providers.put(o)
+                results.put(o)
+                report.put(o)
+                then.put(o)
+                bang.put(o)
+                context.put(o)
+            .CheckedPoll(poll, audit) =>
+                o.w.u8(6)
+                poll.put(o)
+                audit.put(o)
+            .TestPoll(polls, reinit) =>
+                o.w.u8(8)
+                polls.put(o)
+                reinit.put(o)
+            .TestInit(inits) =>
+                o.w.u8(9)
+                inits.put(o)
+            .TestPollPart(polls) =>
+                o.w.u8(10)
+                polls.put(o)
+            .TestInitWalk(inits, graph) =>
+                o.w.u8(11)
+                inits.put(o)
+                graph.put(o)
+            .TestInitPart(inits) =>
+                o.w.u8(12)
+                inits.put(o)
             .RetainFields(leaves, parts) =>
                 o.w.u8(40)
                 leaves.put(o)
@@ -1019,15 +1188,12 @@ impl Coded for Helper:
             .DropElems(elem) =>
                 o.w.u8(44)
                 elem.put(o)
-            .CtxFind => o.w.u8(45)
-            .CtxNew => o.w.u8(46)
             .RowAdapter(x) =>
                 o.w.u8(47)
                 x.put(o)
             .CopyElems(elem) =>
                 o.w.u8(48)
                 elem.put(o)
-            .MapSeed => o.w.u8(52)
             .DynSlot(
                 target,
                 body,
@@ -1077,22 +1243,13 @@ impl Coded for Helper:
                 o.w.u8(71)
                 params.put(o)
                 results.put(o)
-            .StrAppend => o.w.u8(74)
-            .FmtInt(signed) =>
-                o.w.u8(75)
-                signed.put(o)
-            .StrEq => o.w.u8(76)
             .BytesIndexSet(x) =>
                 o.w.u8(77)
                 x.put(o)
-            .BytesIndex => o.w.u8(78)
-            .BytesIndexPair => o.w.u8(79)
-            .BytesMismatch => o.w.u8(80)
             .HostPrim(name, result) =>
                 o.w.u8(82)
                 name.put(o)
                 result.put(o)
-            .ForbidCheck => o.w.u8(83)
             .HostCold(module, method, args, area, counts, res) =>
                 o.w.u8(84)
                 module.put(o)
@@ -1109,7 +1266,6 @@ impl Coded for Helper:
                 args.put(o)
                 area.put(o)
                 res.put(o)
-            .HostCancel => o.w.u8(86)
             .HostDrive(blocking, module, method, args, area, counts, res) =>
                 o.w.u8(87)
                 blocking.put(o)
@@ -1141,65 +1297,18 @@ impl Coded for Helper:
             .PackageHandleRelease(module) =>
                 o.w.u8(91)
                 module.put(o)
-            .Fit => o.w.u8(92)
-            .LebPut => o.w.u8(93)
-            .LebGet => o.w.u8(94)
             .Enc(x) =>
                 o.w.u8(95)
                 x.put(o)
             .Dec(x) =>
                 o.w.u8(96)
                 x.put(o)
-            .Frame(x) =>
-                o.w.u8(97)
-                x.put(o)
-            .FrameEnsure(x) =>
-                o.w.u8(98)
-                x.put(o)
-            .PollCheck => o.w.u8(99)
-            .CancelCheck => o.w.u8(100)
-            .CancelEnter => o.w.u8(101)
-            .CancelLeave => o.w.u8(102)
-            .CancelChild => o.w.u8(103)
-            .WakeMark => o.w.u8(104)
-            .WakeTake => o.w.u8(105)
-            .WakeSlot => o.w.u8(106)
-            .WakeRegister => o.w.u8(107)
-            .WakeRemove => o.w.u8(108)
-            .WakeSignal => o.w.u8(109)
-            .WakerNew => o.w.u8(110)
-            .WakerParent => o.w.u8(111)
-            .WakerSlot => o.w.u8(112)
-            .WakerLive => o.w.u8(113)
-            .WakerDrop => o.w.u8(114)
-            .WakeLink => o.w.u8(115)
-            .WakeNotify => o.w.u8(116)
-            .EntryCancel(abandon) =>
-                o.w.u8(117)
-                abandon.put(o)
-            .EntryCall(func) =>
-                o.w.u8(118)
-                func.put(o)
-            .RetainAny => o.w.u8(119)
-            .ChildDrop => o.w.u8(120)
-            .CleanupCold => o.w.u8(121)
-            .CleanupPoll => o.w.u8(122)
-            .CleanupCancel => o.w.u8(123)
             .PendingCold(results) =>
                 o.w.u8(124)
                 results.put(o)
             .PendingPoll(results) =>
                 o.w.u8(125)
                 results.put(o)
-            .PendingCancel => o.w.u8(126)
-            .WaitCell => o.w.u8(127)
-            .WaitCold => o.w.u8(128)
-            .WaitPoll => o.w.u8(129)
-            .WaitSignal => o.w.u8(130)
-            .IdleHook => o.w.u8(131)
-            .IdleWake => o.w.u8(132)
-            .ThreadStart => o.w.u8(133)
-            .IdleBlock => o.w.u8(134)
             .Race(part, results, counted) =>
                 o.w.u8(135)
                 part.put(o)
@@ -1213,185 +1322,78 @@ impl Coded for Helper:
                 o.w.u8(137)
                 part.put(o)
                 elem.put(o)
-            .PathIsWindows => o.w.u8(138)
-            .NewCycle => o.w.u8(139)
-            .NewFixedCycle(size) =>
-                o.w.u8(140)
-                size.put(o)
-            .StepForeign => o.w.u8(143)
 
-    fn get(i: &mut In) -> Helper?:
-        match i.r.u8():
-            0 => .Some(.MemoryCopy(read(i)?, read(i)?))
-            1 => .Some(.MemoryFill(read(i)?))
-            2 => .Some(.CanCancel)
-            3 => .Some(.CancellationRoot)
-            4 => .Some(.EntryInit(read(i)?))
-            5 =>
-                .Some(
-                    .EntryPoll(
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                    ),
-                )
-            6 => .Some(.CheckedPoll(read(i)?, read(i)?))
-            7 => .Some(.CollectPoll(read(i)?))
-            8 => .Some(.TestPoll(read(i)?, read(i)?))
-            9 => .Some(.TestInit(read(i)?))
-            10 => .Some(.TestPollPart(read(i)?))
-            11 => .Some(.TestInitWalk(read(i)?, read(i)?))
-            12 => .Some(.TestInitPart(read(i)?))
-            13 => .Some(.EntryReset)
-            14 => .Some(.Teardown)
-            15 => .Some(.Collect)
-            16 => .Some(.CycleTrace)
-            17 => .Some(.CycleRelease)
-            18 => .Some(.CycleFree)
-            19 => .Some(.Opaque)
-            20 => .Some(.Panic(read(i)?))
-            21 => .Some(.PanicStr)
-            24 => .Some(.PanicWith)
-            25 => .Some(.ToBuf)
-            26 => .Some(.Alloc)
-            27 => .Some(.New)
-            28 => .Some(.NewFixed(read(i)?))
-            29 => .Some(.AllocClass(read(i)?, read(i)?))
-            30 => .Some(.FreeClass)
-            31 => .Some(.FreeClassLoaded)
-            32 => .Some(.FreeFrame)
-            33 => .Some(.Str)
-            34 => .Some(.ReleaseRef)
-            35 => .Some(.ReleaseDrain)
-            36 => .Some(.RetainKnown)
-            37 => .Some(.ReleaseKnown)
-            40 => .Some(.RetainFields(read(i)?, read(i)?))
-            41 => .Some(.ReleaseSpilled(read(i)?, read(i)?, read(i)?))
-            42 => .Some(.DropParts(read(i)?, read(i)?))
-            43 => .Some(.ListBuf(read(i)?))
-            44 => .Some(.DropElems(read(i)?))
-            45 => .Some(.CtxFind)
-            46 => .Some(.CtxNew)
-            47 => .Some(.RowAdapter(read(i)?))
-            48 => .Some(.CopyElems(read(i)?))
-            52 => .Some(.MapSeed)
+    fn get(i: &mut In) -> Shaped?:
+        kind := i.r.u8()
+        shaped(kind, i)
+
+# The helper of parts that `kind` starts.
+fn shaped(kind: u8, i: &mut In) -> Shaped?:
+    .Some(
+        match kind:
+            4 => .EntryInit(read(i)?)
+            5 => .EntryPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            6 => .CheckedPoll(read(i)?, read(i)?)
+            8 => .TestPoll(read(i)?, read(i)?)
+            9 => .TestInit(read(i)?)
+            10 => .TestPollPart(read(i)?)
+            11 => .TestInitWalk(read(i)?, read(i)?)
+            12 => .TestInitPart(read(i)?)
+            40 => .RetainFields(read(i)?, read(i)?)
+            41 => .ReleaseSpilled(read(i)?, read(i)?, read(i)?)
+            42 => .DropParts(read(i)?, read(i)?)
+            43 => .ListBuf(read(i)?)
+            44 => .DropElems(read(i)?)
+            47 => .RowAdapter(read(i)?)
+            48 => .CopyElems(read(i)?)
             62 =>
-                .Some(
-                    .DynSlot(
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                    ),
+                .DynSlot(
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
                 )
             63 =>
-                .Some(
-                    .DynRead(
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                    ),
+                .DynRead(
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
                 )
-            68 => .Some(.TypeIdOf(read(i)?))
-            69 => .Some(.TypeInfo(read(i)?))
-            70 => .Some(.RuntimeType(read(i)?))
-            71 => .Some(.DynTrap(read(i)?, read(i)?))
-            74 => .Some(.StrAppend)
-            75 => .Some(.FmtInt(read(i)?))
-            76 => .Some(.StrEq)
-            77 => .Some(.BytesIndexSet(read(i)?))
-            78 => .Some(.BytesIndex)
-            79 => .Some(.BytesIndexPair)
-            80 => .Some(.BytesMismatch)
-            82 => .Some(.HostPrim(read(i)?, read(i)?))
-            83 => .Some(.ForbidCheck)
-            84 => .Some(.HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
-            85 => .Some(.HostPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
-            86 => .Some(.HostCancel)
-            87 =>
-                .Some(
-                    .HostDrive(
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                        read(i)?,
-                    ),
-                )
-            88 => .Some(.Drive(read(i)?, read(i)?, read(i)?, read(i)?))
-            89 => .Some(.HostCall(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
-            90 => .Some(.HandleSlot(read(i)?, read(i)?, read(i)?, read(i)?))
-            91 => .Some(.PackageHandleRelease(read(i)?))
-            92 => .Some(.Fit)
-            93 => .Some(.LebPut)
-            94 => .Some(.LebGet)
-            95 => .Some(.Enc(read(i)?))
-            96 => .Some(.Dec(read(i)?))
-            97 => .Some(.Frame(read(i)?))
-            98 => .Some(.FrameEnsure(read(i)?))
-            99 => .Some(.PollCheck)
-            100 => .Some(.CancelCheck)
-            101 => .Some(.CancelEnter)
-            102 => .Some(.CancelLeave)
-            103 => .Some(.CancelChild)
-            104 => .Some(.WakeMark)
-            105 => .Some(.WakeTake)
-            106 => .Some(.WakeSlot)
-            107 => .Some(.WakeRegister)
-            108 => .Some(.WakeRemove)
-            109 => .Some(.WakeSignal)
-            110 => .Some(.WakerNew)
-            111 => .Some(.WakerParent)
-            112 => .Some(.WakerSlot)
-            113 => .Some(.WakerLive)
-            114 => .Some(.WakerDrop)
-            115 => .Some(.WakeLink)
-            116 => .Some(.WakeNotify)
-            117 => .Some(.EntryCancel(read(i)?))
-            118 => .Some(.EntryCall(read(i)?))
-            119 => .Some(.RetainAny)
-            120 => .Some(.ChildDrop)
-            121 => .Some(.CleanupCold)
-            122 => .Some(.CleanupPoll)
-            123 => .Some(.CleanupCancel)
-            124 => .Some(.PendingCold(read(i)?))
-            125 => .Some(.PendingPoll(read(i)?))
-            126 => .Some(.PendingCancel)
-            127 => .Some(.WaitCell)
-            128 => .Some(.WaitCold)
-            129 => .Some(.WaitPoll)
-            130 => .Some(.WaitSignal)
-            131 => .Some(.IdleHook)
-            132 => .Some(.IdleWake)
-            133 => .Some(.ThreadStart)
-            134 => .Some(.IdleBlock)
-            135 => .Some(.Race(read(i)?, read(i)?, read(i)?))
-            136 => .Some(.RaceDrop(read(i)?, read(i)?))
-            137 => .Some(.All(read(i)?, read(i)?))
-            138 => .Some(.PathIsWindows)
-            139 => .Some(.NewCycle)
-            140 => .Some(.NewFixedCycle(read(i)?))
-            143 => .Some(.StepForeign)
-            _ => .None
+            68 => .TypeIdOf(read(i)?)
+            69 => .TypeInfo(read(i)?)
+            70 => .RuntimeType(read(i)?)
+            71 => .DynTrap(read(i)?, read(i)?)
+            77 => .BytesIndexSet(read(i)?)
+            82 => .HostPrim(read(i)?, read(i)?)
+            84 => .HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            85 => .HostPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            87 => .HostDrive(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            88 => .Drive(read(i)?, read(i)?, read(i)?, read(i)?)
+            89 => .HostCall(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            90 => .HandleSlot(read(i)?, read(i)?, read(i)?, read(i)?)
+            91 => .PackageHandleRelease(read(i)?)
+            95 => .Enc(read(i)?)
+            96 => .Dec(read(i)?)
+            124 => .PendingCold(read(i)?)
+            125 => .PendingPoll(read(i)?)
+            135 => .Race(read(i)?, read(i)?, read(i)?)
+            136 => .RaceDrop(read(i)?, read(i)?)
+            137 => .All(read(i)?, read(i)?)
+            _ => return .None
+    )
 
 ## A function of an instance beside its own symbol.
 @derive(Eq, Hash, Debug)
@@ -1479,7 +1481,7 @@ impl Coded for Sym:
                 o.w.u8(3)
                 x.put(o)
                 y.put(o)
-            .Helper(x) => put_helper(x, o)
+            .Helper(x) => put_helper(&x, o)
             .Import(x) =>
                 o.w.u8(5)
                 x.put(o)

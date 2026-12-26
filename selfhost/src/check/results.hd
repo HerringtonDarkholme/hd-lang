@@ -1,7 +1,6 @@
 ## The results of the functions and inherent methods that write none
 ## (`fn.decl.result-inferred`): the order in which their bodies are checked,
-## and the errors of the declarations that must write one
-## (`crates/hd_check/src/results.rs`).
+## and the errors of the declarations that must write one.
 ##
 ## A body that reads the result of one not checked yet waits: its check is
 ## dropped and runs again after that one's ([`drive`]). They wait on a list,
@@ -37,7 +36,7 @@ use pkg.syntax.kind.{BLOCK, PARAMETER_LIST}
 use pkg.types.pool.POISON
 use pkg.types.unify.GENERAL
 
-let UNKNOWN: Declined = "call of a function with an omitted result"
+let UNKNOWN: Declined = "ruled out: call of a function with an omitted result (an error of a body it reads, which has its own)"
 
 ## The functions of a module that write no result, as their bodies are
 ## checked.
@@ -58,7 +57,7 @@ pub struct Reads:
     guessed: Set[u32] = Set::new()
     # Whose results each read.
     read: Map[u32, List[u32]] = {}
-    # Those with a part that the port did not check, or that read such a one.
+    # Those with a part that the checker did not check, or that read such a one.
     partial: Set[u32] = Set::new()
     # Those with an error of their own.
     erring: Set[u32] = Set::new()
@@ -139,10 +138,11 @@ fn ahead(ck: &mut Ck, def: u32) -> void:
             report(ck, "top-level-read-before-initialization", top.at, says)
         _ => pass
 
-## The functions of a module that write no result: the declaration of each,
-## and those of each name that no body waited for by its name.
+## The functions of a module that write no result: the declarations of each,
+## the last one first, and those of each name that no body waited for by its
+## name. One of a `@cfg` pair has two (`annot.cfg.pair`).
 pub struct Bodies:
-    nodes: Map[u32, usize] = {}
+    nodes: Map[u32, List[usize]] = {}
     named: Map[string, List[u32]] = {}
 
 impl Bodies:
@@ -150,10 +150,23 @@ impl Bodies:
         let mut out = Bodies {}
         for group in groups:
             for (def, node) in group:
-                out.nodes[def] = node
+                if out.nodes.contains_key(&def):
+                    out.nodes.get_or_insert(def, []).insert(0, node)
+                    continue
+                out.nodes[def] = [node]
                 for t in src.name(node):
                     out.named.get_or_insert(src.text(t), []).push(def)
         out
+
+    # The declaration of `def` that is checked next, and whether another
+    # follows it.
+    fn next(&self, def: u32) -> (usize, bool):
+        left := &self.nodes[&def]
+        (left[left.len() - 1], left.len() > 1)
+
+    fn pass_one(&mut self, def: u32) -> void:
+        for left in self.nodes.get_mut(&def):
+            _ := left.pop()
 
 # What is still to do for a function: its check, or those of each function
 # of a name.
@@ -180,7 +193,8 @@ pub fn drive(m: *Module, root: u32) -> void:
                 continue
         if m.reads.done.contains(&def):
             continue
-        node := m.reads.bodies.nodes[&def]
+        let (node, paired) = m.reads.bodies.next(def)
+        before := m.results.get(&def).copied()
         _ := m.reads.waiting.insert(def)
         m.reads.active = .Some(def)
         let mut uses = Uses {}
@@ -203,10 +217,39 @@ pub fn drive(m: *Module, root: u32) -> void:
             continue
         _ := m.reads.waiting.remove(&def)
         _ := m.reads.guessed.remove(&def)
-        _ := m.reads.done.insert(def)
-        group.push(conclude(m, def, node, checked, uses, taken))
+        let mut ended = conclude(m, def, node, checked, uses, taken)
+        for t in before:
+            other_result(m, &mut ended, t)
+        group.push(ended)
+        if paired:
+            # The other body of a pair reads the result of this one.
+            m.reads.bodies.pass_one(def)
+            _ := waited.remove(&def)
+            stack.push(.Check(def))
+        else:
+            _ := m.reads.done.insert(def)
     settle_group(m, &mut group)
-    m.reads.checked.append(&mut group)
+    m.reads.checked.extend(group)
+
+# The second body `c` of a pair has the result `t` of the first, or is no part
+# of one signature (`annot.cfg.signature`).
+fn other_result(m: *Module, c: &mut Checked, t: u32) -> void:
+    found := m.results.get(&c.def).copied().unwrap_or(t)
+    m.results[c.def] = t
+    pool := &m.u.names.pool
+    if found == t || pool.has_poison(found) || pool.has_poison(t) || c.body.is_err():
+        return
+    c.body = .Err(REFUSED)
+    c.refusal = Refusal { rows: [unlike_pair(m.src.span(c.node))] }
+
+## The error of a `@cfg` pair whose second declaration, at `span`, has another
+## signature than the first.
+pub fn unlike_pair(span: Span) -> Diag:
+    Diag {
+        code: "invalid-cfg-declaration",
+        span,
+        message: "the `.Debug` and `.Release` declarations must have identical signatures",
+    }
 
 # The names that the body of the function at `node` holds.
 fn names_in(src: &Src, node: usize) -> List[string]:
@@ -298,7 +341,7 @@ fn cyclic(src: &Src, c: &mut Checked) -> void:
     c.body = .Err(REFUSED)
 
 ## `fn.decl.result-required-pub`: the function at `node` must write its
-## result. Its body gives `ret`, if the port can tell; `resolve.sig` reports
+## result. Its body gives `ret`, if the checker can tell; `resolve.sig` reports
 ## one without a body.
 pub fn unstated(m: *Module, node: usize, ret: u32?) -> void:
     code := "missing-result-type"

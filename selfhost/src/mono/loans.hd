@@ -7,10 +7,10 @@ use pkg.emit.taken.taken
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.BodyRef
 use pkg.mono.keys.Sub
+use pkg.mono.links.{Link, Links, Wide}
 use pkg.mono.program.{CallTarget, Collected, Target}
 use pkg.own.pointer.context.{CallLoans, Conversion, Enters, PointerCx, ProgramCx, Reference}
 use pkg.own.pointer.decide.{Decisions, Instance, decide}
-use pkg.mono.whole.Bodies
 use pkg.own.pointer.found.{
     Facts,
     Found,
@@ -158,7 +158,7 @@ pub struct Linking:
 struct Program:
     shapes: *dyn Shapes
     collected: *Collected
-    bodies: Bodies
+    links: *Links
     # Per row its instance.
     ids: List[u32]
     # The row of each instance key.
@@ -185,7 +185,8 @@ pub fn note_facts(shapes: *dyn Shapes, b: &mut Body) -> void:
     b.taken = taken(b, fn(ty: u32) -> bool: shapes.large(ty))
 
 fn with_facts(of: BodyRef, shapes: *dyn Shapes, done: &mut Map[u32, BodyRef]) -> BodyRef:
-    if of.held != NONE && of.body.instance:
+    # One the driver kept back has them there.
+    if of.held != NONE && (of.body.instance || of.body.item == NONE):
         return of
     match done.get(&of.id):
         .Some(made) => return *made
@@ -203,7 +204,7 @@ fn with_facts(of: BodyRef, shapes: *dyn Shapes, done: &mut Map[u32, BodyRef]) ->
 ## once.
 pub fn link_loans(
     collected: *Collected,
-    bodies: &Bodies,
+    links: *Links,
     shapes: *dyn Shapes,
     linking: Linking,
     runtime: fn(u32) -> bool,
@@ -211,43 +212,34 @@ pub fn link_loans(
     table := &collected.table
     let mut inits: Set[Hash128] = Set::new()
     inits.extend(collected.inits.clone())
-    let mut facts: Map[u32, Shared] = {}
     let mut sources: Map[(u32, u32, u32), u32] = {}
     let mut instances: List[Instance] = []
     let mut ids: List[u32] = []
     let mut at: Map[Hash128, u32] = {}
-    # Per instance the number of its body, whose facts it shares.
-    let mut numbers: List[u32] = []
+    # Per row, what its body says.
+    let mut wide: List[*Wide] = []
     let mut written: Set[u32] = Set::new()
     for k in 0..table.len():
         let .Body(sub) = table.sub[k] else:
             continue
-        let .Some((n, b)) = bodies.of[k] else:
+        let .Some(shared) = links.wide_of(k) else:
             continue
-        if !facts.contains_key(&n):
-            found := unpacked(b)
-            facts[n] = Shared {
-                subs: [for f in found.subs => box(f)],
-                globals: box(found.globals),
-                dyns: box(found.dyns),
-            }
-        shared := &facts[&n]
         key := (table.item[k], table.args[k], u32(sub))
         source := *sources.get_or_insert(key, word(sources.len()))
         at[table.key[k]] = word(ids.len())
         ids.push(word(k))
-        numbers.push(n)
+        wide.push(shared)
         instances.push(Instance { found: shared.subs[usize(sub)], source })
         # An init's store of a whole binding runs before any reference to
         # the binding exists (`ref.excl.alias.global`).
         starts := inits.contains(&table.key[k])
-        for g in &*shared.globals:
+        for g in &shared.globals:
             if g.how & WRITTEN != 0 || g.how & STORED != 0 && !starts:
                 _ := written.insert(g.def)
     let mut addressed: List[List[(u32, u32)]] = List::filled(table.len(), [])
     let mut objects: Set[u32] = Set::new()
     for row in 0..ids.len():
-        for g in &*facts[&numbers[row]].globals:
+        for g in &wide[row].globals:
             changes := written.contains(&g.def)
             read := g.how & READ_AT != 0
             named := (
@@ -259,23 +251,14 @@ pub fn link_loans(
                 if linking.open || changes:
                     _ := objects.insert(g.def)
     let work: *mut usize = box(0)
-    program := box(
-        Program { shapes, collected, bodies: bodies.clone(), ids: ids.clone(), at, objects, work },
-    )
+    program := box(Program { shapes, collected, links, ids: ids.clone(), at, objects, work })
     let mut decisions = decide(&instances, program)
     decisions.work += *work
     let mut lent: List[List[Lent]] = List::filled(table.len(), [])
     if !decisions.lent.is_empty():
         for row in 0..ids.len():
-            dyns := facts[&numbers[row]].dyns
-            lent[usize(ids[row])] = reached(&decisions, &*instances[row].found, &*dyns)
+            lent[usize(ids[row])] = reached(&decisions, &*instances[row].found, &wide[row].dyns)
     Linked { decisions, rows: ids, lent, written, addressed }
-
-# A body's facts, shared by its instances.
-struct Shared:
-    subs: List[*Found]
-    globals: *List[Global]
-    dyns: *List[(u32, u32)]
 
 fn reached(d: &Decisions, found: &Found, dyns: &List[(u32, u32)]) -> List[Lent]:
     let mut out: List[Lent] = []
@@ -311,8 +294,8 @@ impl Program:
             .Some(row) => .Row(row)
             .None => .Anything
 
-    fn body(&self, row: usize) -> *Body:
-        self.bodies.of[usize(self.ids[row])].unwrap()._1
+    fn link(&self, row: usize) -> *Link:
+        self.links.of[usize(self.ids[row])].unwrap()
 
 impl ProgramCx for Program:
     fn reference(&self, ty: u32) -> Reference?:
@@ -325,14 +308,13 @@ impl ProgramCx for Program:
         self.objects.contains(&def)
 
     fn calls(&self, row: u32) -> List[(u32, Enters)]:
-        tags := &self.body(usize(row)).tags
+        let mut calls: Set[u32] = Set::new()
+        calls.extend(self.link(usize(row)).enters.clone())
         let mut out: List[(u32, Enters)] = []
         for (i, target) in &self.collected.calls[usize(self.ids[usize(row)])]:
-            tag := tags[usize(*i)]
-            calls := tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL
             let enters: Enters = match target:
                 .Default(call, _, _) => self.entered(&call)
-                _ if !calls => continue
+                _ if !calls.contains(i) => continue
                 .Call(call) => self.entered(&call)
                 .CrossingNumber(call, _) => self.entered(&call)
                 .KnownClosure(key) => self.enters(key)
@@ -347,11 +329,9 @@ impl ProgramCx for Program:
         let mut out: List[Conversion] = []
         let mut seen: Set[u32] = Set::new()
         for row in 0..self.ids.len():
-            b := self.body(row)
-            for (i, target) in &self.collected.calls[usize(self.ids[row])]:
-                let .VTable(root) = target else:
-                    continue
-                if b.tags.get(usize(*i)) != .Some(COERCE) || is_const(b.a[usize(*i)]):
+            calls := &self.collected.calls[usize(self.ids[row])]
+            for (i, from) in &self.link(row).conversions:
+                let .Some(.VTable(root)) = calls.get(&i).copied() else:
                     continue
                 let mut traits: List[u32] = []
                 let mut open = [root]
@@ -365,7 +345,7 @@ impl ProgramCx for Program:
                     traits.push(table.trait_)
                     for k in 0..table.parents.len():
                         open.push(table.parents[table.parents.len() - 1 - k])
-                out.push(Conversion { from: b.ty[usize(b.a[usize(*i)])], traits })
+                out.push(Conversion { from, traits })
         out
 
 tests:

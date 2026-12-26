@@ -129,9 +129,9 @@ fn opaque_bounds_keep_their_names_and_references_keep_dyn() {
     with_names(|names, pool, _| {
         let owner = names.item("app.make", "create");
         let trait_ = names.item("app.api", "Shown");
-        for (args, short, qualified) in [
-            (pool.list(&[]), "Shown", "app.api.Shown"),
-            (pool.list(&[Ty::I32]), "Shown[i32]", "app.api.Shown[i32]"),
+        for (args, short) in [
+            (pool.list(&[]), "Shown"),
+            (pool.list(&[Ty::I32]), "Shown[i32]"),
         ] {
             let bound = pool.intern_ty(&TyData::TraitValue {
                 def: trait_,
@@ -147,14 +147,6 @@ fn opaque_bounds_keep_their_names_and_references_keep_dyn() {
             });
             assert_eq!(show_ty(names, opaque), format!("impl {short}"));
             assert_eq!(show_ty_full(names, opaque), format!("impl {short}"));
-            assert_eq!(
-                hd_iface::iface::show_ty_qualified_in(names, pool.types(), opaque, false),
-                format!("impl {qualified} returned by app.make.create[string]")
-            );
-            assert_eq!(
-                hd_iface::iface::show_ty_diagnostic_in(names, pool.types(), opaque, false),
-                format!("impl {short} returned by create[string]")
-            );
             for (counted, prefix) in [(false, "&"), (true, "*")] {
                 let reference = pool.reference(bound, false, counted);
                 assert_eq!(show_ty(names, reference), format!("{prefix}dyn {short}"));
