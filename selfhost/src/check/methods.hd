@@ -346,5 +346,11 @@ trait Con
                 "struct Box[T]:\n    x: T\n\nimpl Box[i32]:\n    fn go(&self) -> i32: 1\n\nimpl Box[bool]:\n    fn go(&self) -> bool: true\n\nfn f(b: Box[string]) -> bool: b.go()\n",
                 "10 unknown-method",
             ),
+            # A projection that nothing binds has its bounds' methods alone.
+            (
+                "types.assoc.projection",
+                "trait Supplier_:\n    type Item\n    fn give(self) -> Self::Item\n\nfn f[S < Supplier_](s: S) -> i32:\n    s.give().zork()\n",
+                "6 unknown-method",
+            ),
         ]:
             assert_equal(told([], source), says, reason="$rule: $source")

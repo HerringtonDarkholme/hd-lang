@@ -1292,6 +1292,9 @@ pub fn position(ck: &Ck, n: usize) -> string:
         return "value"
     if [LITERAL_PATTERN, RANGE_PATTERN, TUPLE_PATTERN].contains(&ck.src.kind(n)):
         return "pattern"
+    # A compound assignment stores what its operator gives.
+    if ck.src.kind(n) == ASSIGNMENT_STMT:
+        return "assignment"
     parents := above(ck)
     let at = n
     while at != 0:

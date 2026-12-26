@@ -5480,9 +5480,11 @@ impl Ck:
             .Prim(p) => .Prim(p)
             .Param => return family_method(self, solved, sym)
             .Any =>
-                # A closure's own type has the methods of its traits.
+                # A closure's own type has the methods of its traits, and a
+                # projection that nothing binds has those of its bounds.
                 own := match self.names.pool.get(solved):
                     .Closure(_, _, _, _, _, _) => true
+                    .Assoc(_, _, _, _) => !self.names.pool.has_infer(solved)
                     _ => solved == NEVER
                 if own:
                     return .Ok(.None)
@@ -7653,12 +7655,12 @@ impl Ck:
             return .Err("ruled out: bare variant pattern (the parser builds no other)")
         last := names[names.len() - 1]
         if names.len() > 1:
-            self.names_subject(&names.slice(0, names.len() - 1), def, p)
+            _ := self.names_subject(&names.slice(0, names.len() - 1), def, p)
         .Ok(last)
 
     # Reports the pattern `p` when its type, written by the tokens `names`, is
     # not the matched value's own, `def` (`flow.match.data.nominal`).
-    fn names_subject(&mut self, names: &List[u32], def: u32, p: usize) -> void:
+    fn names_subject(&mut self, names: &List[u32], def: u32, p: usize) -> bool:
         text := self.src.text(names[0])
         let of = NONE
         if names.len() == 1 && text == "Self":
@@ -7698,14 +7700,17 @@ impl Ck:
                                 .unwrap_or(NONE)
                         _ => pass
                 .None => pass
-        if of == def || failed_use(self, text):
-            return
+        if of == def:
+            return true
+        if failed_use(self, text):
+            return false
         written := [for t in names => self.src.text(*t)].join(".")
         if self.m.u.item(of).is_none():
             report(self, "unknown-type", p, "no type named `$written`")
-            return
+            return false
         wanted := self.names.display_name(def)
         report(self, "type-mismatch", p, "in pattern: expected $wanted, found $written")
+        false
 
     pub fn data_pattern(
         &mut self,
@@ -7716,6 +7721,9 @@ impl Ck:
     ) -> Result[What, Declined]:
         let mut parts: List[Part] = []
         let mut named: Set[u32] = Set::new()
+        # Whether the pattern names the value's struct; else its error is said,
+        # and nothing is known of what its fields bind.
+        let fits = true
         let count: usize? = match self.names.pool.adt(t):
             .Some((def, _)) =>
                 match self.m.u.item(def):
@@ -7723,7 +7731,7 @@ impl Ck:
                         match &item.data:
                             .Struct(fields, _) =>
                                 written := type_tokens(self.src, p)
-                                self.names_subject(&written, def, p)
+                                fits = self.names_subject(&written, def, p)
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
                             _ =>
@@ -7741,6 +7749,10 @@ impl Ck:
                 repeated_field(self, name, f)
                 _ := reject(self, f, seen)?
                 continue
+            if !fits:
+                seen.rejected = true
+                _ := reject(self, f, seen)?
+                continue
             let .Some((k, ty)) = pattern_field(self, t, name, f)? else:
                 _ := reject(self, f, seen)?
                 continue
@@ -7756,6 +7768,7 @@ impl Ck:
                 self.pattern(subs[0], ty, below, seen)?
             parts.push(Part { k, ty, at: word(f), pattern, short: subs.is_empty() })
         match count:
+            .Some(_) if !fits => .Ok(.Wild)
             .Some(n) => .Ok(.Data(word(n), parts))
             # A value of another kind has no field, and each one named is an
             # error.

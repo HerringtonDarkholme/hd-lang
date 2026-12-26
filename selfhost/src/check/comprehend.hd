@@ -11,7 +11,7 @@ use pkg.check.report.{mismatch, not_known, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call}
+use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call, waits}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -187,6 +187,15 @@ fn builds(
                 for h in &*heads:
                     if h.def == choice._1 && matched(ck, h, t, &own).is_some():
                         return .Ok(.Some((own, choice)))
+            # A type with open parts that no implementation is of is not built.
+            if waits(choice._1) && !ck.is_open(ck.shallow(t)):
+                heads := ck.m.bounds.heads(goal)
+                    .ok_or("ruled out: literal builder of a trait value (checked before)")?
+                mark := ck.infer.snapshot()
+                fits := (&*heads).iter().any(fn(h): matched(ck, *h, t, &targs).is_some())
+                ck.infer.rollback(mark)
+                if !fits:
+                    return .Ok(.None)
             return .Ok(.Some((targs, choice)))
     heads := ck.m.bounds.heads(goal)
         .ok_or("ruled out: literal builder of a trait value (checked before)")?
@@ -367,8 +376,11 @@ tests:
             # types.lct.no-common
             ("_x := [if b: 1 else: true]", "no-common-type"),
             ("_x := [1, true]", "no-common-type"),
+            # A reference is built from no literal.
+            ("_x := [k].same([k])", "type-mismatch"),
+            ("_x := [1].same([1])", "type-mismatch"),
         ]:
-            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
+            source := "use std.collections.List\n\ntrait Same:\n    fn same(&self, other: &Self) -> void\n\nimpl[T] Same for List[T]:\n    fn same(&self, other: &Self) -> void: pass\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
             assert_equal(verdict_with_lists(source), says, reason=body)
 
     it("gives an item of a hidden type's own literal that one type"):

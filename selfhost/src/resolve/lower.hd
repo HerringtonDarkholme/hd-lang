@@ -2187,6 +2187,8 @@ fn projection(l: &mut Lower, n: usize) -> u32:
     base := if kids.is_empty(): VOID else: ty(l, kids[0])
     let .Some(t) = l.src.name(n) else:
         return POISON
+    if base == POISON:
+        return POISON
     name := l.sym(t)
     span := l.src.span(n)
     let mut cands: List[(u32, u32)] = []
