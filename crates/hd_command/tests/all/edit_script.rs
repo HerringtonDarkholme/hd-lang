@@ -16,20 +16,6 @@ use std::path::{Path, PathBuf};
 
 use hd_testkit::Scratch;
 
-/// Copies the tree at `from` to `to`.
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).expect("dir");
-    for entry in std::fs::read_dir(from).expect("read dir") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("type").is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), target).expect("copy");
-        }
-    }
-}
-
 type Outcome = (Option<i32>, String, String);
 
 /// `hd check` with `args` in `dir` over the cache `cache`: its status and
@@ -349,7 +335,7 @@ fn every_edit_kind_checks_warm_as_it_checks_clean() {
     let clean = |at: &Path, step: usize| -> [Outcome; 2] {
         [&[][..], &["--tests"]].map(|args| {
             let cache: PathBuf = dir.join(format!("clean-{step}"));
-            copy_tree(&empty.cache(), &cache);
+            crate::copy_tree(&empty.cache(), &cache);
             let out = check_with(at, &cache, args);
             std::fs::remove_dir_all(&cache).expect("rm clean cache");
             out
@@ -370,7 +356,7 @@ fn every_edit_kind_checks_warm_as_it_checks_clean() {
     assert!(failed >= 6, "{failed} steps failed to check");
     // A second checkout of the same package, over the same warm cache.
     let other = dir.join("checkout");
-    copy_tree(&root, &other);
+    crate::copy_tree(&root, &other);
     assert_eq!(
         check(&other, &warm),
         clean(&other, EDITS.len() + 1),

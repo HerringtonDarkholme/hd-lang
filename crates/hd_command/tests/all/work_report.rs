@@ -71,20 +71,6 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
     assert_eq!(again, report);
 }
 
-/// Copies the tree at `from` to `to`.
-fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("dir");
-    for entry in std::fs::read_dir(from).expect("read dir") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("type").is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), target).expect("copy");
-        }
-    }
-}
-
 /// #1969: the scale check runs each shape in a fresh directory with a
 /// copy of one warm cache. Two such runs of one program count the same
 /// work, allocations included: the cache store's own work, whose pack
@@ -98,7 +84,7 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     let parens = format!("{}1{}", "(".repeat(40), ")".repeat(40));
     let run = |name: &str| {
         let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
-        copy_tree(&warm.cache(), &dir.cache());
+        crate::copy_tree(&warm.cache(), &dir.cache());
         // Saved last: a run reads a file saved within `disk::SETTLE` another
         // way, and on a slow machine the copy takes longer than that.
         fill(&dir);

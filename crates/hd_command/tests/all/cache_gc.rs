@@ -688,7 +688,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
             (0..8)
                 .map(|_| {
                     let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-                    c.env("HD_CACHE", crate::shared_images(&cache))
+                    c.env("HD_CACHE", &cache)
                         .env_remove("HD_CACHE_MAX_SIZE")
                         .current_dir(&pkg)
                         .arg("check")
