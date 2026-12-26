@@ -1933,7 +1933,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `std.rt.checked`'s) buffers a `CYCLIC` object when it leaves a count
   above zero (`suspect`). Bit 30 of the descriptor word (`BUFFERED`) says
   whether the object is in the buffer, which makes it purple outside a
-  collection, so `suspect` returns at once for one already there. The
+  collection, so a release calls nothing for one already there. The
   release of any other object is the decrement alone. A retain does not
   blacken a purple object: a needless candidate costs a walk, not
   correctness.
@@ -2168,7 +2168,8 @@ references, and open values.
 
 - **Known counts.** The runtime's `retain_known` and `release_known`
   entries use `address - 8`. Null and static zero-count objects stay
-  uncounted. Final releases use the existing allocation-free release
+  uncounted. `rt:release_known` holds std's release itself and calls std's
+  only for an object that becomes a candidate. Final releases use the existing allocation-free release
   worklist. Both release paths visit only while `Tracing` is set, buffer
   only `CYCLIC` objects; a `BUFFERED` block's free waits for the collector. Collection
   header copies inherit their original cycle eligibility. The emitter uses

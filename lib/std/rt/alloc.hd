@@ -431,7 +431,8 @@ pub fn release_block(block: usize) -> usize:
     if count == 1:
         return block
     store_u32(block, count - 1)
-    if (usize(load_u32(block + 4)) & CYCLIC) != 0:
+    # A candidate already in the buffer stays as it is.
+    if (usize(load_u32(block + 4)) & (CYCLIC | BUFFERED)) == CYCLIC:
         suspect(block)
     0
 
@@ -446,7 +447,8 @@ pub fn release_known(address: usize) -> usize:
     if count == 1:
         return block
     store_u32(block, count - 1)
-    if (usize(load_u32(block + 4)) & CYCLIC) != 0:
+    # A candidate already in the buffer stays as it is.
+    if (usize(load_u32(block + 4)) & (CYCLIC | BUFFERED)) == CYCLIC:
         suspect(block)
     0
 

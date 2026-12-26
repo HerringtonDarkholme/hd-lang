@@ -449,15 +449,30 @@ fn load_bit(f: &mut Asm, block: u32, bits: u32) -> void:
 ## the last; else returns from the function. A reference released while the
 ## collector traces goes to its `visit`; a nested drain counts even then.
 fn take_last_count(f: &mut Asm, p: &Program, value: u32, block: u32, known: bool) -> void:
-    if known && p.acyclic && !p.checked():
+    if known && !p.checked():
         # std's known release, inline: null and a static object, whose count
-        # is 0, stay; a count above 1 loses one.
+        # is 0, stay; a count above 1 loses one, in std when that makes the
+        # object a new candidate of the collector.
         count := f.local(I32)
         f.get(value)
         f.on_addr(op.I32_EQZ)
         f.then()
         f.give()
         f.end()
+        if !p.acyclic:
+            f.global_get(.Tracing)
+            f.then()
+            f.global_get(.Releasing)
+            f.op(op.I32_EQZ)
+            f.then()
+            f.get(value)
+            f.table_slot(.Inst(p.runtime.visit))
+            f.call_indirect([f.ptr()], [I32])
+            f.then()
+            f.give()
+            f.end()
+            f.end()
+            f.end()
         f.get(value)
         f.with_addr(op.I32_SUB, HEADER)
         f.tee(block)
@@ -467,6 +482,17 @@ fn take_last_count(f: &mut Asm, p: &Program, value: u32, block: u32, known: bool
         f.then()
         f.get(count)
         f.then()
+        if !p.acyclic:
+            f.get(block)
+            f.load32(4)
+            f.with_i32(op.I32_AND, CYCLIC | BUFFERED)
+            f.with_i32(op.I32_EQ, CYCLIC)
+            f.then()
+            f.get(value)
+            f.inst(p.runtime.release_known)
+            f.op(op.DROP)
+            f.give()
+            f.end()
         f.get(block)
         f.get(count)
         f.with_i32(op.I32_SUB, 1)
