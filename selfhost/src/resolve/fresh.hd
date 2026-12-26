@@ -80,20 +80,20 @@ pub fn makes_own(src: &Src, value: usize) -> bool:
             # A method of a value takes it by a hidden local, so a base is a
             # place even where the field is only read.
             let base = true
-            for c in src.children(n):
+            for c in src.each(n):
                 work.push((c, base))
                 base = false
         else if kind == REF_EXPR:
-            for c in src.children(n):
+            for c in src.each(n):
                 work.push((c, true))
         else if kind == DEREF_EXPR:
-            for c in src.children(n):
+            for c in src.each(n):
                 work.push((c, false))
         else if kind == CALL_EXPR && !placed:
-            for c in src.children(n):
+            for c in src.each(n):
                 work.push((c, false))
         else if kind == ARGUMENT_LIST || kind == ARGUMENT || kind == NAMED_ARGUMENT:
-            for c in src.children(n):
+            for c in src.each(n):
                 work.push((c, false))
         else:
             return true

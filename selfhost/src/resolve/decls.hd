@@ -174,7 +174,7 @@ fn members_of(src: &Src, node: usize) -> List[usize]:
     let mut out: List[usize] = []
     match src.child(node, BLOCK):
         .Some(b) =>
-            for c in src.children(b):
+            for c in src.each(b):
                 k := src.kind(c)
                 if k == FN_DECL || k == ASSOCIATED_TYPE_DECL:
                     out.push(c)

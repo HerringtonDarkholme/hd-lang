@@ -123,6 +123,10 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     dispatcher_arms(cx, &mut scan)
     if scan.sub == 0:
         cx.hash_signature(scan.item, scan.args, &mut scan.reps)
+        for (_, t, _, _) in &b.const_values:
+            at := cx.subst(scan.item, scan.args, t)
+            scan.trace.binding(at)
+            cx.note_binding(at, id)?
     scan.kind.hash_into(&mut scan.reps)
     reps := scan.reps.finish()
     derived := b.kind == KIND_DERIVE_INSTANCE

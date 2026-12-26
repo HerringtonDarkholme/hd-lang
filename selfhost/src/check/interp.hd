@@ -263,7 +263,7 @@ fn write_piece(ck: &mut Ck, at: u32, offset: u32, p: &Piece, n: usize) -> Result
 fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined]:
     kids := ck.src.children(n)
     let next: usize = 0
-    for t in ck.src.direct_tokens(n):
+    for t in ck.src.each_token(n):
         kind := ck.src.tkind(t).unwrap_or(0)
         if kind != STRING && kind != STR_HEAD && kind != STR_MID && kind != STR_TAIL:
             continue
@@ -610,7 +610,7 @@ enum Column:
 
 # The format spec of the interpolation `ip`, and where its token is.
 fn spec_of(ck: &Ck, ip: usize) -> (Spec, Span)?:
-    for t in ck.src.direct_tokens(ip):
+    for t in ck.src.each_token(ip):
         if ck.src.tkind(t) == .Some(FORMAT_SPEC):
             text := ck.src.text(t)
             return .Some((read_spec(text.slice(1, text.len())), ck.src.token_span(t)))

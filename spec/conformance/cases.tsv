@@ -2906,6 +2906,7 @@ lang/expressions/unary-and-binary-operators/operator-traits/operator-rhs-default
 lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-is-checked-against-the-selected-implementation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch
 lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-head-selects-the-implementation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch.right-type
 lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-with-two-implementations-cannot-be-inferred.hd	type	reject	lang/05-expressions.md#r-expr.op.left-dispatch.right-type.tie
+lang/expressions/unary-and-binary-operators/operator-traits/operator-operand-of-a-literal-type-chooses-the-implementation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch.right-type
 lang/functions/generic-functions/type-argument-list-too-long.hd	type	reject	lang/07-functions.md#r-fn.generic.explicit.too-long-count
 lang/types/generics/generic-arguments/written-type-too-many-arguments.hd	type	reject	lang/04-type-system.md#r-types.generic.too-long
 lang/grammar/types/requirement-key-bindings.hd	parse	accept	lang/02-grammar.md#r-grammar.type.row.key-binding
@@ -6116,6 +6117,7 @@ lang/references/boxes/box-local-reference-alias-write.hd	type	reject	lang/13-val
 lang/references/local-references/counted-field-holding-local-reference.hd	type	reject	lang/13-values-and-references.md#r-ref.local.holding.counted
 lang/references/boxes/a-box-holding-a-local-reference-is-local.hd	type	accept	lang/13-values-and-references.md#r-ref.box.local
 lang/references/boxes/a-box-of-a-local-reference-is-written-and-read-through-every-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.local
+lang/references/boxes/a-store-through-a-copy-of-a-box-of-a-local-reference-is-read-through-the-original.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.local
 lang/modules/prelude/box-prelude-shadow.hd	type	reject	lang/10-modules.md#r-module.prelude.box
 lang/references/boxes/box-inference-and-weakening.hd	type	accept	lang/13-values-and-references.md#r-ref.box.check
 lang/references/boxes/box-new-object.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.new

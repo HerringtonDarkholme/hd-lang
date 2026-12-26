@@ -111,6 +111,8 @@ pub struct TopLevel:
     ## The first instruction of each statement, which `Ck.close` renumbers.
     pub first: List[usize] = []
     pub globals: Map[string, Global] = {}
+    ## The names that the current statement binds.
+    pub made: List[string] = []
     ## The statement whose value a REPL input shows, or `NONE`, and that
     ## value once it is checked.
     pub shown: usize = usize(NONE)
@@ -310,7 +312,7 @@ fn init_steps(
         close_literals(&mut ck, start)
         for value in replace(&mut top.value, .None):
             show_value(&mut ck, value, word(stmts[i]))
-        settle(&mut ck, i)
+        settle(&mut ck)
     match failed:
         .Some(why) => return .Err(why)
         .None => pass
@@ -428,16 +430,14 @@ pub fn script_result(m: *Module) -> u32:
     args := names.pool.list(&[VOID, held])
     names.pool.intern_ty(&.Adt(.Declared(names.known.result), args))
 
-# Records the types that statement `i` decided. One still open is not a
-# type another body can read yet.
-fn settle(ck: &mut Ck, i: usize) -> void:
+# Records the types that the statement just checked decided. One still open is
+# not a type another body can read yet.
+fn settle(ck: &mut Ck) -> void:
     let .Some(top) = ck.top else:
         return
-    let mut made: List[(string, u32, u32)] = []
-    for (name, g) in &top.globals:
-        if g.stmt == i:
-            made.push((*name, g.def, g.ty))
-    for (name, def, ty) in made:
+    for name in replace(&mut top.made, []):
+        let .Some((def, ty)) = top.globals.get(&name).map(fn(g): (g.def, g.ty)) else:
+            continue
         t := ck.infer.resolve(&mut ck.names.pool, ty)
         ck.m.globals[name] = if ck.names.pool.has_infer(t): .None else: .Some((def, t))
 
@@ -529,7 +529,7 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let mut defaults: List[usize?] = []
     match ck.src.child(s, PARAMETER_LIST):
         .Some(list) =>
-            for p in ck.src.children(list):
+            for p in ck.src.each(list):
                 defaults.push(
                     match ck.src.child(p, DEFAULT_VALUE):
                         .Some(d) => ck.src.first_child(d)
@@ -690,7 +690,9 @@ fn met_twice(ck: &mut Ck, name: string, at: usize) -> void:
 fn declare(ck: &mut Ck, name: string, ty: u32) -> u32:
     def := ck.names.item(ck.m.path, name)
     match ck.top:
-        .Some(top) => top.globals[name] = Global { def, ty, stmt: top.stmt }
+        .Some(top) =>
+            top.globals[name] = Global { def, ty, stmt: top.stmt }
+            top.made.push(name)
         .None => pass
     def
 

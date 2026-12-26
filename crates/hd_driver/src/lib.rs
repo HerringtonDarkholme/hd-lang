@@ -8204,7 +8204,7 @@ impl Run<'_> {
             let _ = self.written[mi].set(index);
         }
         let index_uses = self.records_uses(mi);
-        let fresh_facts = self.probing(mi) || index_uses;
+        let fresh_facts = self.probing(mi) || self.annotates(mi) || index_uses;
         let (cached, _owed) =
             if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
                 (None, None)

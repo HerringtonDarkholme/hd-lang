@@ -276,7 +276,7 @@ fn hook(m: *Module, data: &ImplData, name: string, args: &List[u32]) -> (u32, Li
         item := m.u.item(def)?
         let .Method(owner, _, _, _) = &item.data else:
             return .None
-        g := item.own_generics().first()?
+        g := item.own_generic(0)?
         let mut bounds: List[u32] = []
         for b in &g.bounds:
             bounds.push(names.pool.subst_owner(*b, owner, args))

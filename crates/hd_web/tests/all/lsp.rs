@@ -76,5 +76,9 @@ fn completion_in_the_playground_offers_a_receivers_members() {
         .iter()
         .map(|i| (i.item.label.as_str(), i.item.detail.as_deref()))
         .collect();
-    assert_eq!(shown, [("twice", None), ("x", Some("i64"))]);
+    // A struct of `Copy` members has `clone` (`ref.clone.auto`).
+    assert_eq!(
+        shown,
+        [("clone", None), ("twice", None), ("x", Some("i64"))]
+    );
 }

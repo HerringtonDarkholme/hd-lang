@@ -34,7 +34,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
-use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads, self_fixed_args}
+use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads_of_rows, self_fixed_args}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{Solver, global_memo, solver}
 
@@ -333,7 +333,7 @@ impl Choosing:
     ## for a chain past the limit, which the checker refuses.
     pub fn normal(&mut self, t: u32) -> u32:
         view := self.view
-        match self.settled(fn(pool): normalize(pool, &*view, t, &mut reads())):
+        match self.settled(fn(pool): normalize(pool, &*view, t, &mut reads_of_rows())):
             .Done(n) => n
             .TooDeep(_) => POISON
 

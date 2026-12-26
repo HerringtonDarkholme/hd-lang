@@ -48,7 +48,7 @@ use std.mem.replace
 
 ## The type children of an implementation: its trait, if any, and target.
 pub fn header_types(l: &Lower, n: usize) -> List[usize]:
-    [for c in l.src.children(n) if is_type(l.src.kind(c)) => c]
+    [for c in l.src.each(n) if is_type(l.src.kind(c)) => c]
 
 ## The distinct types inside `t`, itself first: every part, an opaque
 ## type's arguments and bound included, on an explicit stack (`ty_any`). A
@@ -417,7 +417,7 @@ pub fn broken_impl(l: &mut Lower, n: usize, at: usize, out: &mut List[Item]) -> 
 # The identifier after `by` in an implementation header, and its token.
 fn by_name(l: &Lower, n: usize) -> (string, u32)?:
     let after = false
-    for t in l.src.direct_tokens(n):
+    for t in l.src.each_token(n):
         if after:
             return .Some((l.src.text(t), t))
         if l.src.tkind(t) == .Some(IDENT) && l.src.text(t) == "by":

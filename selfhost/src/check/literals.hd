@@ -122,7 +122,7 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let cur = ""
     kids := ck.src.children(n)
     let next: usize = 0
-    for t in ck.src.direct_tokens(n):
+    for t in ck.src.each_token(n):
         kind := ck.src.tkind(t).unwrap_or(0)
         if kind != STRING && kind != STR_HEAD && kind != STR_MID && kind != STR_TAIL:
             continue

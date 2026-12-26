@@ -55,7 +55,7 @@ impl Run<'_> {
     /// `owned` and the sections `form` are kept: its hash, and the rows of
     /// what it was made from.
     pub(super) fn scans_at(owned: Hash128, form: [&[u8]; 4]) -> Scans {
-        let mut key = StableHasher::new("scans-v2");
+        let mut key = StableHasher::new("scans-v3");
         key.hash(owned);
         let mut of = StableHasher::new("scans-of-v1");
         for section in form {

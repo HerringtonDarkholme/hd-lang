@@ -65,7 +65,7 @@ impl Enclosing:
             let mut captures = e.frames[around].captures
             if kind == IMPL:
                 let mut types: List[usize] = []
-                for c in src.children(n):
+                for c in src.each(n):
                     if is_type(src.kind(c)):
                         types.push(c)
                 at := src.span(n).lo
