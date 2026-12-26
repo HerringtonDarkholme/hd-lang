@@ -986,6 +986,7 @@ lang/traits/generic-bounds-and-static-dispatch/an-associated-type-binding-fixes-
 lang/traits/generic-bounds-and-static-dispatch/bounds-a-bound-two-levels-deep-proves.hd	type	accept	lang/09-traits.md#r-trait.bound.depth
 lang/traits/traits.hd	type	accept	lang/09-traits.md
 lang/control-flow/break-continue-and-loop-else/break-value-without-else.hd	type	reject	lang/06-control-flow.md#break-continue-and-loop-else
+lang/control-flow/return/bare-return-in-a-function-with-a-result.hd	type	reject	lang/06-control-flow.md#r-flow.return.bare
 lang/control-flow/return/top-level-return.hd	type	reject	lang/06-control-flow.md#return
 lang/control-flow/return/top-level-nested-return.hd	type	reject	lang/06-control-flow.md#return
 lang/control-flow/return/top-level-loop-return.hd	type	reject	lang/06-control-flow.md#return
@@ -2425,6 +2426,7 @@ lang/modules/prelude/it-shadowed.hd	type	reject	lang/10-modules.md#r-module.prel
 lang/modules/standard-testing/suspending-test-body.hd	runtime	accept	lang/10-modules.md#r-module.testing.it.body
 lang/control-flow/return/test-body-return.hd	runtime	accept	lang/06-control-flow.md#r-flow.return.callback
 lang/expressions/postfix-expressions/propagation/test-body-explicit-closure.hd	runtime	accept	lang/05-expressions.md#r-expr.try.test.explicit-closure
+lang/expressions/postfix-expressions/propagation/test-body-final-value-not-void.hd	type	reject	lang/05-expressions.md#r-expr.try.test.final-value
 lang/expressions/postfix-expressions/propagation/test-body-string-error.hd	type	reject	lang/05-expressions.md#r-expr.try.test.converts.reference-values
 std/testing/table-test-rows/it-each-rows.hd	runtime	accept	std/testing.md#r-std-testing.it-each
 lang/modules/standard-testing/unit-test-missing-requirement.hd	type	reject	lang/10-modules.md#r-module.testing.unit-row.test-runner

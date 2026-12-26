@@ -12,4 +12,4 @@ fn ready!() -> string $ Process:
 
 # No wait owns SIGINT, so it takes its default action and ends `hd test`.
 it("a SIGINT no test waits for ends hd test"):
-    join!(wait_for(.Hangup), ready())
+    _ := join!(wait_for(.Hangup), ready())
