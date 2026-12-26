@@ -186,6 +186,8 @@ pub struct FakeLauncher:
     ## What a worker answers to a job, and the workers that had one.
     pub answer: fn(List[u8]) -> List[u8]? = no_answer
     pub sent: *mut List[u32] = box([])
+    ## Whether it has Wasmtime.
+    pub native: bool = true
     ## What `granted!` answers.
     pub libraries: List[u8] = []
     ## What the compiler answers to a job.
@@ -223,7 +225,10 @@ impl Launcher for FakeLauncher:
         "http://releases.test/"
 
     fn target(&self) -> string?:
-        "x86_64-unknown-linux-gnu"
+        if self.native: .Some("x86_64-unknown-linux-gnu") else: .None
+
+    fn default_engine(&self) -> string:
+        "node"
 
     fn granted!(
         &mut self,

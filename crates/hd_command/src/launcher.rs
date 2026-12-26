@@ -107,6 +107,7 @@ enum Asked {
     DefaultJobs,
     Releases,
     Target,
+    DefaultEngine,
     Compile(Vec<u8>),
     Granted {
         members: Vec<String>,
@@ -197,6 +198,13 @@ fn told(asked: &Asked) -> Answered {
         Asked::Target => {
             let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
+        }
+        Asked::DefaultEngine => {
+            let name = match crate::engine::EngineKind::default() {
+                crate::engine::EngineKind::Node => "node",
+                crate::engine::EngineKind::Wasmtime => "wasmtime",
+            };
+            return Ok(Value::Text(name.to_owned()));
         }
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),

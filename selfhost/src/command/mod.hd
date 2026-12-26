@@ -7,6 +7,7 @@ pub use self.{
     clean,
     compile,
     crew,
+    engine,
     fetch,
     fmt,
     help,
