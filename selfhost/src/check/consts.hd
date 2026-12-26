@@ -153,7 +153,7 @@ pub fn settle(
                         ck,
                         "generic-kind-mismatch",
                         node.unwrap_or(argument_at(ck, k)),
-                        "argument ${k + 1} fills a $slot parameter, not $found",
+                        "argument ${k + 1} of `${ck.names.display_name(def)}` fills a $slot parameter, not $found",
                     )
                     return .Err(REPORTED)
     .Ok(())

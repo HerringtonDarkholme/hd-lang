@@ -1105,20 +1105,21 @@ fn type_param_in_row(l: &mut Lower, c: usize, name: string, sym: u32) -> bool:
                 )
             return true
         .None => pass
-    message := "`$name` is a type parameter used in a row: declare it as `\$$name`"
-    let .Some(i) = l.gn.decls.last_index(sym) else:
-        # A parameter of the body around a local function, whose declaration is
-        # another's to change.
-        if l.gn.tys.last_index(sym).is_none():
-            return false
+    message := "`$name` is a type parameter, not a row parameter: declare it as `\$$name`"
+    let at: Span? = match l.gn.decls.last_index(sym):
+        .Some(i) => .Some(l.gn.decls.items[i].span)
+        .None if l.gn.tys.last_index(sym).is_none() => return false
+        # One of a declaration around a local function.
+        .None =>
+            l.within_at(name).or_else(fn(): l.outer_at(sym).flatten())
+    let .Some(decl) = at else:
         l.error("generic-kind-mismatch", l.src.span(c), message)
         return true
-    decl := l.gn.decls.items[i].span
     if l.kind_reported.contains_key(&decl.lo):
         return true
     l.kind_reported[decl.lo] = true
     l.error("generic-kind-mismatch", l.src.span(c), message)
-    l.diags.add_fix("declare `$name` as a row parameter", true, before(decl), "\$")
+    l.diags.add_fix("mark the parameter as a row parameter", true, before(decl), "\$")
     true
 
 # An alias written in a row (`req.row.alias.expand`): a row alias stands
