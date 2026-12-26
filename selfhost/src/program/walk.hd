@@ -1,24 +1,173 @@
-## What a release walk of the program does with the bodies it reached, each
-## already inlined: what each writes, and the order the passes own them in.
+## How the bodies that the program reaches are owned: which ones a walk from
+## some of them reads, and which the driver works on at once.
 ##
-## A body's passes read what its callees' passes left, so a component of the
-## calls (`pkg.program.component`) is owned after every one it calls. As in
-## LLVM's CGSCC order, but a level at a time: a component's level is one above
-## the highest it calls, so those of one level read nothing of each other and
-## the driver owns them at once.
+## The driver names a body by a number, and makes, stores and owns bodies on
+## its threads. The walk asks for what each round found:
 ##
-## The driver names a body by its place in the job, and gives them in an order
-## that is a function of the program, not of how the walk found them. The
-## members of a component, and the components of a level, keep it.
+##   `w_reach`: these bodies, each inlined or taken from the store, and what
+##     each calls;
+##   `w_probe`: what the store holds of these, which no walk may ever reach;
+##   `w_own`: keep what each of these writes, then own these components, which
+##     read nothing of each other.
 ##
-## Cost: linear in the bodies and their calls.
-use pkg.program.memory.solved
+## In a dev build the passes over a body read nothing of its callees', so all
+## that a walk made are owned in one round at its end, where a long body stalls
+## no discovery. In a release build they read what the callees' passes left, so
+## a component of the calls (`pkg.program.component`) is owned after every one
+## it calls. As in LLVM's CGSCC order, but a level at a time: a component's
+## level is one above the highest it calls, so those of one level read nothing
+## of each other. Discovery is as rustc's mono-item collection maps newly found
+## items in parallel.
+##
+## Cost: each body the walk reaches once, and linear in their calls. A chain of
+## calls takes as many rounds as it has bodies, each the work of its own.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.own.memory_effects.{Call, Equation, Writes, external, solve}
+use pkg.program.asker.Asker
+use pkg.program.memory.{read_equation, read_writes, write_writes}
 use pkg.resolve.scc.{components, is_cycle}
-use pkg.types.wire.{Reader, Writer}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# What a `w_reach` says of a body.
+#
+# Not the walk's to own: another did, or it has none, or is too deep.
+let ELSEWHERE: u8 = 0
+# Owned, from the store.
+let STORED: u8 = 1
+# Made, and to be owned.
+let MADE: u8 = 2
+
+# A body that a release walk made: its number, what orders it among them, one
+# that no edit elsewhere in the program changes, and what it calls and writes.
+struct Body:
+    n: u32
+    id: Hash128
+    callees: List[u32]
+    equation: Equation
+
+fn asked(asker: &mut dyn Asker, kind: string, words: Writer) -> Reader:
+    let mut r = reader(asker.ask(kind, &words.bytes))
+    # Its note, which none of these has.
+    _ := r.u32()
+    r
+
+fn numbered(ns: &List[u32]) -> Writer:
+    let mut w = writer()
+    w.len(ns.len())
+    for n in ns:
+        w.u32(*n)
+    w
+
+fn numbers(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+## Owns the bodies `roots` and all that they reach; in a release build,
+## `whole`, by component.
+pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void, string]:
+    let mut seen: Set[u32] = Set::new()
+    let mut batch = roots.filter(fn(n): seen.insert(*n))
+    let mut alone: List[u32] = []
+    let mut bodies: List[Body] = []
+    # What each body that is not this walk's writes.
+    let mut settled: Map[u32, Writes] = {}
+    while !batch.is_empty():
+        let mut r = asked(asker, "w_reach", numbered(&batch))
+        let mut found: List[u32] = []
+        let mut stored: List[u32] = []
+        for n in &batch:
+            state := r.u8()
+            if state == ELSEWHERE:
+                if whole:
+                    settled[*n] = read_writes(&mut r)
+                continue
+            callees := numbers(&mut r)
+            if state == STORED:
+                stored.extend(callees)
+                continue
+            found.extend(callees.clone())
+            if whole:
+                id := r.hash()
+                equation := read_equation(&mut r)
+                bodies.push(Body { n: *n, id, callees, equation })
+            else:
+                alone.push(*n)
+        if !r.ok():
+            return .Err("what a walk reached does not read")
+        # A body from the store ends this walk, but not those that reach what
+        # it calls.
+        while !stored.is_empty():
+            let mut r = asked(asker, "w_probe", numbered(&stored))
+            stored = numbers(&mut r)
+            if !r.ok():
+                return .Err("what the store holds does not read")
+        batch = found.filter(fn(n): seen.insert(*n))
+    if !whole:
+        return own(
+            asker,
+            writer(),
+            &[for n in alone => Component { members: [n], recursive: false }],
+        )
+    bodies.sort_by_key(fn(b): (b.id.hi, b.id.lo))
+    let (writes, all) = placed(bodies, &settled)
+    # They are told before the first body is owned.
+    let mut told = writes
+    for level in &all:
+        own(asker, told, level)?
+        told = writer()
+    .Ok(())
+
+# What each of `bodies` writes, as `w_own` tells it, and their components by
+# level.
+fn placed(bodies: List[Body], settled: &Map[u32, Writes]) -> (Writer, List[List[Component]]):
+    let mut work: usize = 0
+    let place: Map[u32, usize] = {for (k, b) in bodies.enumerate() => b.n: k}
+    names := bodies.map(fn(b): b.n)
+    runs := [for b in &bodies => [for n in &b.callees if place.contains_key(n) => place[n]]]
+    let mut all: List[Equation] = []
+    for b in bodies:
+        let mut equation = Equation { direct: b.equation.direct, calls: [] }
+        for call in b.equation.calls:
+            callee := u32(call.callee)
+            match place.get(&callee):
+                .Some(k) => equation.calls.push(Call { callee: *k, transfer: call.transfer })
+                # One this walk did not take: owned before, or refused.
+                .None =>
+                    writes := settled.get(&callee).map(fn(w): w.clone()).unwrap_or_else(external)
+                    _ := equation.direct.join(&call.transfer.apply(&writes, &mut work))
+        all.push(equation)
+    let mut w = numbered(&names)
+    for writes in &solve(&all, &mut work):
+        write_writes(writes, &mut w)
+    let mut out: List[List[Component]] = []
+    for row in levels(&runs, &mut work):
+        out.push(
+            [for c in row => Component {
+                members: [for m in c.members => names[usize(m)]],
+                recursive: c.recursive,
+            }],
+        )
+    (w, out)
+
+# Has `all` owned, after the bodies that `writes` names have what they write;
+# it names none where it is empty.
+fn own(asker: &mut dyn Asker, writes: Writer, all: &List[Component]) -> Result[void, string]:
+    if all.is_empty():
+        return .Ok(())
+    let mut w = writes
+    if w.bytes.is_empty():
+        w.len(0)
+    w.len(all.len())
+    for c in all:
+        w.u8(if c.recursive: 1 else: 0)
+        w.len(c.members.len())
+        for n in &c.members:
+            w.u32(*n)
+    if asked(asker, "w_own", w).ok(): .Ok(()) else: .Err("the bodies of a walk were not owned")
 
 ## Bodies that call each other, or one alone.
 struct Component:
-    members: List[usize]
+    members: List[u32]
     ## Whether one calls itself, or they call each other.
     recursive: bool
 
@@ -43,35 +192,142 @@ fn levels(runs: &List[List[usize]], work: &mut usize) -> List[List[Component]]:
         if at == out.len():
             out.push([])
         recursive := is_cycle(runs, &members)
-        out[at].push(Component { members, recursive })
-    # Tarjan's order is the calls', not the job's.
+        out[at].push(Component { members: [for m in members => u32(m)], recursive })
+    # Tarjan's order is the calls', not the walk's.
     for row in out.iter_mut():
         row.sort_by_key(fn(c): c.members[0])
     out
 
-## A job's bodies: what `pkg.program.memory` reads of them, then for each a
-## count and the places of the bodies that its calls run. The result is what
-## each writes; then the levels: a count, and for each its components: a
-## count, and for each whether it is recursive and its members' places.
-pub fn walked(r: &mut Reader, out: &mut Writer) -> void:
-    n := solved(r, out)
-    runs := [for _ in 0..n => [for _ in 0..r.count() => usize(r.u32())]]
-    if !r.ok():
-        return
-    let mut work: usize = 0
-    order := levels(&runs, &mut work)
-    out.len(order.len())
-    for row in &order:
-        out.len(row.len())
-        for c in row:
-            out.u8(if c.recursive: 1 else: 0)
-            out.len(c.members.len())
-            for m in &c.members:
-                out.u32(u32(*m))
-
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.types.wire.{reader, writer}
+    use pkg.own.memory_effects.Transfer
+    use pkg.program.memory.write_transfer
+
+    # A program: what each body calls, each passing on its first parameter.
+    # Those in `held` are in the store, those in `writes` write through theirs.
+    struct Bodies:
+        calls: List[List[u32]]
+        held: List[u32] = []
+        writes: List[u32] = []
+        whole: bool = true
+        # Each question: its kind, and what it named, a component in brackets.
+        asked: List[string] = []
+        named: usize = 0
+        kept: Map[u32, Writes] = {}
+
+    impl Bodies:
+        fn reached(&self, n: u32, w: &mut Writer) -> void:
+            calls := &self.calls[usize(n)]
+            if self.held.contains(&n):
+                if self.whole:
+                    w.u8(ELSEWHERE)
+                    write_writes(&self.own(n), w)
+                else:
+                    w.u8(STORED)
+                    w.bytes.append(&mut numbered(calls).bytes)
+                return
+            w.u8(MADE)
+            w.bytes.append(&mut numbered(calls).bytes)
+            if !self.whole:
+                return
+            # The driver orders them from the last.
+            w.hash(Hash128 { lo: 0, hi: 1000 - u64(n) })
+            write_writes(&self.own(n), w)
+            w.len(calls.len())
+            for c in calls:
+                w.u32(*c)
+                write_transfer(&Transfer.Arguments([.Parameter(0)]), w)
+
+        fn own(&self, n: u32) -> Writes:
+            if self.writes.contains(&n): Writes::parameter(0) else: Writes {}
+
+    impl Asker for Bodies:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+            let mut r = reader(request.clone())
+            let mut w = writer()
+            w.u32(0xFFFF_FFFF)
+            let mut line: List[string] = []
+            if kind == "w_own":
+                written := numbers(&mut r)
+                self.named += written.len()
+                for n in &written:
+                    self.kept[*n] = read_writes(&mut r)
+                if !written.is_empty():
+                    line.push("writes ${debug(&written)}")
+                for _ in 0..r.count():
+                    mark := if r.u8() != 0: "*" else: ""
+                    line.push("${debug(&numbers(&mut r))}$mark")
+            else:
+                names := numbers(&mut r)
+                self.named += names.len()
+                line.push(debug(&names))
+                if kind == "w_reach":
+                    for n in &names:
+                        self.reached(*n, &mut w)
+                else:
+                    let mut next: List[u32] = []
+                    for n in &names:
+                        if self.held.contains(n):
+                            next.extend(self.calls[usize(*n)].clone())
+                    w.bytes.append(&mut numbered(&next).bytes)
+            assert(r.ok() && r.at_end())
+            self.asked.push("$kind ${line.join(" ")}")
+            w.bytes
+
+    it("a dev walk makes each body once and owns them in one round"):
+        # 1 is in the store, and what it calls is probed: 4 is there too.
+        let mut all = Bodies { calls: [[1, 2], [4], [3, 2], [], [3]], held: [1, 4], whole: false }
+        assert_equal(walk(&mut all, false, [0, 0]), .Ok(()))
+        assert_equal(
+            all.asked,
+            [
+                "w_reach [0]",
+                "w_reach [1, 2]",
+                "w_probe [4]",
+                "w_probe [3]",
+                "w_reach [3]",
+                "w_own [0] [2] [3]",
+            ],
+        )
+
+    it("a release walk owns callees first, each level at once"):
+        # 0 calls 1 and 4; 1 and 2 call each other, and 2 calls 3 and 5,
+        # which is owned; 4 calls itself.
+        let mut all = Bodies {
+            calls: [[1, 4], [2], [1, 3, 5], [], [4], []],
+            held: [5],
+            writes: [3],
+        }
+        assert_equal(walk(&mut all, true, [0]), .Ok(()))
+        assert_equal(
+            all.asked,
+            [
+                "w_reach [0]",
+                "w_reach [1, 4]",
+                "w_reach [2]",
+                "w_reach [3, 5]",
+                "w_own writes [4, 3, 2, 1, 0] [4]* [3]",
+                "w_own [2, 1]*",
+                "w_own [0]",
+            ],
+        )
+        # What 3 writes through its parameter, those that pass theirs on do.
+        for (n, writes) in [(0, true), (1, true), (2, true), (3, true), (4, false)]:
+            assert_equal(all.kept[&u32(n)].any(), writes)
+
+    it("a walk names each body and each call a fixed number of times"):
+        for n in [100u32, 400]:
+            chain := [for i in 0..n => if i + 1 < n: [i + 1] else: []]
+            star := [for i in 0..n => if i == 0: [for k in 1..n => k] else: []]
+            for (calls, whole) in [
+                (chain.clone(), true),
+                (chain, false),
+                (star.clone(), true),
+                (star, false),
+            ]:
+                let mut all = Bodies { calls, whole }
+                assert_equal(walk(&mut all, whole, [0]), .Ok(()))
+                assert_equal(all.named, usize(n) * (if whole: 2 else: 1))
 
     fn shown(runs: &List[List[usize]]) -> string:
         let mut work: usize = 0
@@ -98,28 +354,3 @@ tests:
                 let mut work: usize = 0
                 assert_equal(levels(&runs, &mut work).len(), deep)
                 assert_equal(work, n + calls)
-
-    it("reads the calls after the equations"):
-        let mut w = writer()
-        w.len(2)
-        for _ in 0..2:
-            # It writes nothing, and calls nothing that may.
-            w.u8(0)
-            w.u64(0)
-            w.u64(0)
-            w.len(0)
-        w.len(1)
-        w.u32(1)
-        w.len(0)
-        let mut r = reader(w.bytes)
-        let mut out = writer()
-        walked(&mut r, &mut out)
-        assert(r.ok() && r.at_end())
-        let mut got = reader(out.bytes)
-        for _ in 0..2:
-            _ := (got.u8(), got.u64(), got.u64())
-        # Two levels of one component each, the callee's first.
-        assert_equal([for _ in 0..2 => got.count()], [2, 1])
-        assert_equal((got.u8(), got.count(), got.u32()), (0, 1, 1))
-        assert_equal((got.count(), got.u8(), got.count(), got.u32()), (1, 0, 1, 0))
-        assert(got.at_end())
