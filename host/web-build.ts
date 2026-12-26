@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { constants, gzipSync, zstdCompressSync } from "node:zlib";
 import { createInterface } from "node:readline";
 import { instantiateCompilerModule } from "../website/playground/src/compiler-host.ts";
 import type { CompilerExports } from "../website/playground/src/compiler-wire.ts";
@@ -18,6 +18,22 @@ export const WAT_WASM = join(root, "website/playground/assets/hd_wat.wasm");
 export function sizes(path: string): { raw: number; gzip: number } {
   const bytes = readFileSync(path);
   return { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length };
+}
+/**
+ * The compiler as the page is served it: one Zstandard frame whose window is
+ * the whole module. gzip, which servers would send it with, looks back only
+ * 32 KB: 4.0 MB where this is 3.6 MB. `worker.ts` unpacks it.
+ *
+ * cost: one compression at zstd's highest level, about 3 s for 6.6 MB.
+ */
+export function servedCompiler(): Uint8Array {
+  const module = readFileSync(COMPILER_WASM);
+  return zstdCompressSync(module, {
+    params: {
+      [constants.ZSTD_c_compressionLevel]: 22,
+      [constants.ZSTD_c_windowLog]: Math.max(10, Math.ceil(Math.log2(module.length))),
+    },
+  });
 }
 export function formatBytes(bytes: number): string {
   return `${bytes} B (${(bytes / 1e6).toFixed(2)} MB)`;
