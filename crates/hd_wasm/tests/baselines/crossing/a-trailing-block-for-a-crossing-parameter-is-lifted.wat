@@ -897,12 +897,14 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
+    i32.load $heap offset=16
+    local.set $shared.len
+    local.get $t0
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $shared.len
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $shared.len
     local.set $t1
@@ -1090,12 +1092,14 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $t0
+    i32.load $heap offset=64
+    local.set $block'2
+    local.get $t0
     local.get $t0
     i32.const 56
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=64
+    local.get $block'2
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $block'2
     local.set $t1

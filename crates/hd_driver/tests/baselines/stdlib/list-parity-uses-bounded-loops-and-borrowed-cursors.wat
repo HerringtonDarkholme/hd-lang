@@ -2740,14 +2740,18 @@
     local.get $t0
     local.get $alignment'1
     i32.store $heap offset=40
+    ;; 26 |     saved := items.clone()
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $block
+    ;; 25 |     let mut items = ["aa", "ab", "bbb", "cc"]
     local.get $t0
     ;; 26 |     saved := items.clone()
     local.get $t0
     i32.const 32
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=40
+    local.get $block
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $block
     local.set $alignment'1

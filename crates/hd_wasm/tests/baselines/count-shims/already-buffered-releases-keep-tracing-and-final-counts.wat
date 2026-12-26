@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $replace (param $t1 i32) (param $t2 i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t3 i32) (local $t4 i32)
+  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     let mut held = xs.clone()
     global.get $stack
     global.get $stack_limit
@@ -34,10 +34,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $held.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $held.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
     local.get $held.buffer.ptr
@@ -58,14 +58,16 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
+    i32.load $heap offset=16
+    local.set $held.len
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $held.len
     call $"impl[T < Clone] List[T] #2.cloned[*mut Ring]"
-    local.set $t1
-    local.set $t2
+    local.set $held.len
+    local.set $held.buffer.capacity
     local.set $held.buffer.ptr
     ;; 13 |     held = [xs[0]]
     i32.const 12
@@ -108,21 +110,21 @@
     i32.load $heap offset=8
     i32.load $heap
     local.tee $block
-    local.set $t3
+    local.set $t1
     block
-      local.get $t3
+      local.get $t1
       i32.eqz
       br_if 0
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
-      local.tee $t3
+      local.tee $t1
       i32.load $heap
-      local.tee $t4
+      local.tee $t2
       i32.eqz
       br_if 0
-      local.get $t3
-      local.get $t4
+      local.get $t1
+      local.get $t2
       i32.const 1
       i32.add
       i32.store $heap
@@ -144,8 +146,8 @@
     i32.load $heap offset=56
     ;; 12 |     let mut held = xs.clone()
     local.get $held.buffer.ptr
-    local.get $t2
-    local.get $t1
+    local.get $held.buffer.capacity
+    local.get $held.len
     call $rt:release_spilled
     local.get $t0
     i32.const 64

@@ -11,7 +11,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Item]" (func $"impl[T] List[T].push[Item]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[Item]" (func $"impl[T < Clone] Clone for List[T].clone[Item]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[Item]" (func $"impl[T < Clone] List[T] #2.cloned[Item]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[Item]]" (func $"release_value[List[Item]]" (param i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -339,9 +339,14 @@
     i32.store $heap offset=124
     ;; 51 |     shared := items.clone()
     local.get $t0
+    i32.load $heap offset=104
+    local.set $block
+    local.get $t0
     i32.const 96
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[Item]"
+    i32.const 0
+    local.get $block
+    call $"impl[T < Clone] List[T] #2.cloned[Item]"
     local.set $block
     local.set $shared.buffer.capacity
     local.set $shared.buffer.ptr
