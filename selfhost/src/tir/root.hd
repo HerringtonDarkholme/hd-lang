@@ -47,7 +47,6 @@ use pkg.tir.tag.{
     I_STR_EQ,
     I_STR_INDEX,
     I_TAG_MAP,
-    LOAN_BEGIN,
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
@@ -176,16 +175,13 @@ pub fn root_across(b: &mut Body, pure: impl Fn(&Callee) -> bool) -> Result[void,
 # The folds of both rootings. `quiet` marks the statements that leave every
 # place as it was beside the inert ones, and then only a read one of them
 # stands after folds; it is empty for the first rooting. The instructions
-# that `batch` inserts already count: a loan's begin uses its site, and none
-# of them is inert.
+# that `batch` inserts already count: none of them is inert.
 fn fold_reads(b: &mut Body, topo: &Topology, quiet: &List[bool], batch: &mut Edits) -> void:
     n := b.len()
-    let mut all = uses(b)
+    all := uses(b)
     let mut added: List[u64] = List::with_capacity(batch.inserts.len())
     for ed in &batch.inserts:
         added.push(place_key(ed.block, ed.pos))
-        if ed.tag == LOAN_BEGIN:
-            all.first[usize(ed.a)] = NONE
     added.sort()
     let mut gone: List[bool] = List::filled(n, false)
     let mut mark: List[u32] = List::filled(n, NONE)
