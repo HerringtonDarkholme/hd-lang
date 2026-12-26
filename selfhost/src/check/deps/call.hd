@@ -659,16 +659,18 @@ impl Calls:
         i: usize,
         ret: u32?,
     ) -> Result[(*CallSig)?, string]:
-        args := b.call_args(i)
         result_ty := b.ty[i]
         let holds = ls.holds(result_ty)
         let held = false
-        for a in &args:
-            if !is_const(*a) && *a != NONE && ls.holds(b.ty[usize(*a)]):
-                holds = true
-                held = true
+        for at in b.call_footer(i):
+            for k in usize(b.b[i]) + 1..at:
+                a := b.extra[k]
+                if !is_const(a) && a != NONE && ls.holds(b.ty[usize(a)]):
+                    holds = true
+                    held = true
         if !holds:
             return .Ok(.None)
+        args := b.call_args(i)
         if b.tags[i] == DEFAULT_CALL:
             return .Ok(self.of_default(ls, b, i)?.map(fn(sig): shared(sig)))
         if b.tags[i] == CALL_VALUE:

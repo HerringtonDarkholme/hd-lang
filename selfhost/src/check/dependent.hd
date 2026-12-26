@@ -691,9 +691,10 @@ pub fn dependent(
     let mut held: List[(u32, u32)] = []
     let mut rows: List[LoanSlot] = []
     for (call, sig) in &found.calls:
-        args := ck.b.body.call_args(usize(*call))
-        for p in &sig.held:
-            held.push((*call, args[*p]))
+        if !sig.held.is_empty():
+            args := ck.b.body.call_args(usize(*call))
+            for p in &sig.held:
+                held.push((*call, args[*p]))
         for row in &sig.loan_slots:
             rows.push(LoanSlot { ...row.clone(), call: *call })
     held.sort()
@@ -836,6 +837,8 @@ pub fn dependent(
         _ => pass
     let mut parts: Map[u32, (u32, Path)] = {}
     for (call, sig) in &found.calls:
+        if sig.parts.is_empty():
+            continue
         args := b.call_args(usize(*call))
         for (p, steps) in &sig.parts:
             a := args[p]

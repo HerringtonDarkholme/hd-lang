@@ -78,11 +78,27 @@ impl HeadKey:
     # parameter heads' and, for a tuple, the any-tuple heads'. `Any`
     # takes every row, and asks no code.
     fn codes(&self) -> List[u64]:
+        let mut out: List[u64] = []
+        while true:
+            match self.code_at(out.len()):
+                .Some(code) => out.push(code)
+                .None => return out
+
+    # Code `k` of [`HeadKey.codes`].
+    fn code_at(&self, k: usize) -> u64?:
+        if self == .Any:
+            return .None
+        if k == 0:
+            return .Some(self.code())
+        if k == 1 && self != .Param:
+            return .Some(HeadKey.Param.code())
         match self:
-            .Any => []
-            .Param => [self.code()]
-            .Tuple(_) => [self.code(), HeadKey.Param.code(), HeadKey.TupleAny.code()]
-            _ => [self.code(), HeadKey.Param.code()]
+            .Tuple(_) if k == 2 => .Some(HeadKey.TupleAny.code())
+            _ => .None
+
+## The table id of the asking module's own impls. Its rows sit in its
+## unit's table too; this table is read first.
+pub let OWN_TABLE: u32 = 0xFFFF_FFFE
 
 ## Where an impl row comes from.
 @derive(Eq, Hash, Debug)
@@ -302,32 +318,54 @@ impl ImplTable:
     ## exact bucket, the parameter rows and, for a tuple, the any-tuple
     ## rows. A goal whose key is `Any` sees every row of the trait.
     pub fn candidates(&self, trait_: u32, k: HeadKey) -> List[u32]:
+        let mut refs: List[ImplRef] = []
+        self.candidates_onto(trait_, k, NONE, OWN_TABLE, &mut refs)
+        [for r in &refs => r.row]
+
+    ## Appends the rows of [`ImplTable.candidates`] that may answer a goal
+    ## whose first argument is of the declared type `first`, or `NONE`, as
+    ## those of the table `module`. Cost: a search a head key, a step a row,
+    ## and a sort when two head keys have rows.
+    fn candidates_onto(
+        &self,
+        trait_: u32,
+        k: HeadKey,
+        first: u32,
+        module: u32,
+        refs: &mut List[ImplRef],
+    ) -> void:
         let .Some((s, e)) = self.by_trait.get(&trait_).copied() else:
-            return []
+            return
         if k == .Any:
-            return [for r in s..e => u32(r)]
-        let mut out: List[u32] = []
+            for r in s..e:
+                if self.takes_first(u32(r), first):
+                    refs.push(ImplRef { module, row: u32(r) })
+            return
+        from := refs.len()
         let buckets: usize = 0
-        for code in k.codes():
+        let at: usize = 0
+        while true:
+            let .Some(code) = k.code_at(at) else:
+                break
+            at += 1
             lo := self.lower(s, e, code)
             hi := self.lower(lo, e, code + 1)
             if lo < hi:
                 buckets += 1
             for j in lo..hi:
-                out.push(self.by_key[j])
-        if buckets > 1:
-            out.sort()
-        out
+                row := self.by_key[j]
+                if self.takes_first(row, first):
+                    refs.push(ImplRef { module, row })
+        if buckets > 1 && refs.len() > from + 1:
+            let mut rows = refs.split_off(from)
+            rows.sort_by_key(fn(r: &ImplRef) -> u32: r.row)
+            refs.extend(rows)
 
     # Whether row `r` may answer a goal whose first argument is of the declared
     # type `first`, or `NONE`.
     fn takes_first(&self, r: u32, first: u32) -> bool:
         of := self.first_arg[usize(r)]
         of == first || of == NONE || first == NONE
-
-## The table id of the asking module's own impls. Its rows sit in its
-## unit's table too; this table is read first.
-pub let OWN_TABLE: u32 = 0xFFFF_FFFE
 
 ## Which unit declares what: module path node to unit.
 pub struct OwnerMap:
@@ -601,17 +639,11 @@ impl ImplView:
         let mut refs: List[ImplRef] = []
         first := first_declared(pool, args)
         match self.own:
-            .Some(t) =>
-                for row in t.candidates(trait_, k):
-                    if t.takes_first(row, first):
-                        refs.push(ImplRef { module: OWN_TABLE, row })
+            .Some(t) => t.candidates_onto(trait_, k, first, OWN_TABLE, &mut refs)
             .None => pass
         for unit in owners:
             match self.units.get(&unit):
-                .Some(u) =>
-                    for row in u.table.candidates(trait_, k):
-                        if u.table.takes_first(row, first):
-                            refs.push(ImplRef { module: unit, row })
+                .Some(u) => u.table.candidates_onto(trait_, k, first, unit, &mut refs)
                 .None => pass
         before := refs.len()
         self.extra.unowned.candidates(trait_, k, &mut refs)

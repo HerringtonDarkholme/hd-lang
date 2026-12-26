@@ -363,7 +363,7 @@ pub fn lower_item(l: &mut Lower, h: &Head, out: &mut List[Item]) -> void:
 fn docs_of(l: &Lower, node: usize) -> string:
     let (first, _) = l.src.span_tokens(node)
     let text = doc_text(l.src.parse, l.src.text, first)
-    head := l.src.direct_tokens(node).first().unwrap_or(first)
+    head := l.src.each_token(node).next().unwrap_or(first)
     if head != first:
         below := doc_text(l.src.parse, l.src.text, head)
         if text.is_empty():

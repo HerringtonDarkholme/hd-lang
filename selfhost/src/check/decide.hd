@@ -98,9 +98,13 @@ impl Row:
         true
 
 fn replaced[T < Clone](list: &List[T], j: usize, new: &List[T]) -> List[T]:
-    let mut out = list.slice(0, j)
-    out.extend(new.clone())
-    out.extend(list.slice(j + 1, list.len()))
+    let mut out: List[T] = List::with_capacity(list.len() + new.len())
+    for k in 0..j:
+        out.push(list[k].clone())
+    for x in new:
+        out.push(x.clone())
+    for k in j + 1..list.len():
+        out.push(list[k].clone())
     out
 
 # A matrix to build the tree of.
@@ -315,7 +319,7 @@ impl Decision:
                 _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, NONE)
                 return
             let j: usize = 0
-            cells := m.rows[start].cells.clone()
+            cells := &m.rows[start].cells
             while j < cells.len() && cells[j] == NONE:
                 j += 1
             if j == cells.len():
@@ -325,9 +329,11 @@ impl Decision:
                         start += 1
                         continue
                     .None => return
-            m.rows = m.rows.slice(start, m.rows.len())
-            start = 0
-            first := &self.patterns[usize(cells[j])]
+            tested := cells[j]
+            if start > 0:
+                m.rows = m.rows.slice(start, m.rows.len())
+                start = 0
+            first := &self.patterns[usize(tested)]
             let at = first.at
             let kind: u8 = match &first.what:
                 .Tuple(_) => 0

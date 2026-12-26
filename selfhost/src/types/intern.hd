@@ -294,25 +294,24 @@ impl Paths:
 ## and the segment, length first. XXH3-128 over those bytes is what the
 ## streaming hasher computes.
 pub fn child_hash(parent: Hash128, kind: u8, seg: string) -> Hash128:
-    text := seg.to_utf8()
-    let mut bytes: List[u8] = List::with_capacity(33 + text.len())
-    put_str(&mut bytes, &"path".to_utf8())
+    let mut bytes: List[u8] = List::with_capacity(33 + seg.len())
+    put_str(&mut bytes, "path")
     put_u64(&mut bytes, parent.lo)
     put_u64(&mut bytes, parent.hi)
     bytes.push(kind)
-    put_str(&mut bytes, &text)
+    put_str(&mut bytes, seg)
     xxh3_128(&bytes)
 
 fn put_u64(bytes: &mut List[u8], value: u64) -> void:
     for k in 0..8:
         bytes.push(u8((value >> u64(8 * k)) & 0xFF))
 
-fn put_str(bytes: &mut List[u8], text: &List[u8]) -> void:
+fn put_str(bytes: &mut List[u8], text: string) -> void:
     n := u64(text.len())
     for k in 0..4:
         bytes.push(u8((n >> u64(8 * k)) & 0xFF))
-    for b in text:
-        bytes.push(*b)
+    for b in text.bytes():
+        bytes.push(b)
 
 tests:
     it("interns each path once, with the stable hash the Rust table gives"):

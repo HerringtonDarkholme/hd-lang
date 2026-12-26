@@ -228,13 +228,25 @@ fn value_text(v: u32) -> string:
     if is_const(v): "%c${v & ~CONST_BIT}" else: "%$v"
 
 impl PlaceRoot:
-    ## The root's words in a place record: its kind, then what it names.
+    ## The root's words in a place record.
     pub fn words(&self) -> List[u32]:
+        let mut out: List[u32] = []
+        self.put(&mut out)
+        out
+
+    ## Appends the root's words in a place record: its kind, then what it
+    ## names.
+    fn put(&self, out: &mut List[u32]) -> void:
+        let (kind, named) = match self:
+            .Local(l) => (ROOT_LOCAL, l)
+            .Global(d, _) => (ROOT_GLOBAL, d)
+            .Value(v) => (ROOT_VALUE, v)
+            .Ptr(v) => (ROOT_PTR, v)
+        out.push(kind)
+        out.push(named)
         match self:
-            .Local(l) => [ROOT_LOCAL, l]
-            .Global(d, t) => [ROOT_GLOBAL, d, t]
-            .Value(v) => [ROOT_VALUE, v]
-            .Ptr(v) => [ROOT_PTR, v]
+            .Global(_, t) => out.push(t)
+            _ => pass
 
 impl Proj:
     ## The step's word in a place record.
@@ -248,14 +260,17 @@ impl Place:
     ## The record's words after its length; `.None` for a bare local.
     pub fn words(&self) -> List[u32]?:
         match &self.root:
-            .Local(_) =>
-                if self.proj.is_empty():
-                    return .None
+            .Local(_) if self.proj.is_empty() => return .None
             _ => pass
-        let mut w = self.root.words()
+        let mut out: List[u32] = List::with_capacity(3 + self.proj.len())
+        self.put(&mut out)
+        .Some(out)
+
+    ## Appends the record's words after its length.
+    pub fn put(&self, out: &mut List[u32]) -> void:
+        self.root.put(out)
         for p in &self.proj:
-            w.push(p.word())
-        .Some(w)
+            out.push(p.word())
 
     ## Whether a `Store` or a mutable `Ref` may reach the place: a local or
     ## global root, a pointer's target, or a dereference on the way.

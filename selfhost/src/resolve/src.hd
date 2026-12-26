@@ -3,6 +3,7 @@
 ## over the green tree, and the tree walks `hd_syntax::NodeRef` gives.
 ## A node is its preorder index; its descendants are the run of indices
 ## after it, so every walk here is a loop, never a recursion.
+use pkg.syntax.green.Direct
 use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
@@ -30,6 +31,16 @@ impl Iterator[usize] for Kids:
             return .None
         self.next = c + usize(self.parse.tree.subtree_len[c])
         .Some(c)
+
+## A walk of the tokens that a node holds itself ([`Src.each_token`]).
+pub struct Tokens:
+    parse: *Parse
+    walk: Direct
+
+impl Iterator[u32] for Tokens:
+    fn next(&mut self) -> u32?:
+        t := self.parse.tree.next_direct(&mut self.walk)
+        if t == NONE: .None else: .Some(t)
 
 ## A parsed module: its index in its unit, its parse and its text. The
 ## parse is shared with whoever holds the file, so a module costs its
@@ -159,6 +170,10 @@ impl Src:
     ## The tokens the node holds itself, outside its children.
     pub fn direct_tokens(&self, node: usize) -> List[u32]:
         self.parse.tree.direct_tokens(node)
+
+    ## The tokens the node holds itself, one at a time and without a list.
+    pub fn each_token(&self, node: usize) -> Tokens:
+        Tokens { parse: self.parse, walk: self.parse.tree.direct(node) }
 
     ## The first direct token of `kind`.
     pub fn direct_token(&self, node: usize, kind: u8) -> u32?:
