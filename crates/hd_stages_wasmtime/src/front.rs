@@ -1,8 +1,7 @@
 //! The compiler's side of the front stage (#3389,
 //! `crates/hd_iface/DESIGN.md` §4.13): the native provider of the
 //! stage's host trait, and the instance that takes one run's jobs
-//! (`hd_driver::selfhost::Front`). The other programs that take jobs run
-//! the same way.
+//! ([`Front`]). The other programs that take jobs run the same way.
 //!
 //! Beside the column methods, the stage calls two methods of the trait:
 //!
@@ -28,12 +27,12 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use hd_driver::selfhost::{Front, Given};
 use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
 use hd_syntax::columns::Column;
 
 use super::{Op, Ops};
 use hd_stages::columns::{copied, put};
+use hd_stages::{Front, Given};
 
 /// How the thread that runs a job answers what the job asks.
 type Serve = dyn FnMut(&[u8]) -> Vec<u8>;
@@ -169,20 +168,20 @@ fn dispatch(
 }
 
 /// A loaded stage that takes jobs, and the ops of its trait.
-pub(crate) struct FrontStage {
+pub(super) struct FrontStage {
     stage: hd_run_wasmtime::Stage,
     ops: Arc<Ops>,
 }
 
 impl FrontStage {
-    pub(crate) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
+    pub(super) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
         let ops = Arc::new(Ops::of(name, stage.contract())?);
         Ok(FrontStage { stage, ops })
     }
 
     /// Starts an instance whose first job is `settings`, which gives
     /// nothing.
-    pub(crate) fn start_with(&self, settings: Vec<u8>) -> Result<Running, String> {
+    pub(super) fn start_with(&self, settings: Vec<u8>) -> Result<Running, String> {
         let mut running = self.start()?;
         let none = Given::Unit(Box::default());
         running.run(settings, none, &mut |_| Vec::new())?;
@@ -190,7 +189,7 @@ impl FrontStage {
     }
 
     /// Starts an instance, which waits for its first job.
-    pub(crate) fn start(&self) -> Result<Running, String> {
+    pub(super) fn start(&self) -> Result<Running, String> {
         let state = Arc::default();
         let call = FrontCall {
             ops: Arc::clone(&self.ops),
@@ -212,7 +211,7 @@ const ENDED: &str = "the stage ended before its jobs did";
 
 /// An instance that takes jobs. Dropping it ends the instance and frees its
 /// heap.
-pub(crate) struct Running {
+pub(super) struct Running {
     /// Gone once the stage ended or failed.
     instance: Option<hd_run_wasmtime::Resident>,
     state: Arc<Mutex<State>>,

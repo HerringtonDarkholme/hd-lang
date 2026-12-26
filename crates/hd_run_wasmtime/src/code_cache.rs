@@ -173,20 +173,29 @@ impl Drop for CodeCache {
 /// a refused entry is), and on a platform with neither check.
 #[must_use]
 pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
+    owned(store).map(install)
+}
+
+/// The packs of `store`, where only the running user can write one.
+#[cfg_attr(
+    unix,
+    expect(clippy::unnecessary_wraps, reason = "Windows refuses some")
+)]
+pub(crate) fn owned(store: hd_cache::DiskStore) -> Option<Arc<dyn Packs>> {
     #[cfg(unix)]
     {
-        let packs = Private {
+        Some(Arc::new(Private {
             store,
             owner: rustix::process::geteuid().as_raw(),
-        };
-        Some(install(Arc::new(packs)))
+        }))
     }
     #[cfg(windows)]
     {
         // cost: one directory open and ACL read per command.
         let user = windows::user()?;
         let dir = store.root().join(EntryKind::Clpack.as_str());
-        windows::private_dir(&dir, &user).then(|| install(Arc::new(Private { store, user })))
+        windows::private_dir(&dir, &user)
+            .then(|| Arc::new(Private { store, user }) as Arc<dyn Packs>)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -195,7 +204,6 @@ pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
     }
 }
 
-#[cfg(any(unix, windows))]
 fn install(packs: Arc<dyn Packs>) -> CodeCache {
     let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
     installed.holders += 1;
