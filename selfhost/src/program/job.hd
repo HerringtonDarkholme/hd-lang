@@ -60,7 +60,7 @@ use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
 use pkg.tables.program.{read_asks, run as tables}
-use pkg.program.walk.walked
+use pkg.program.walk.walk
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
@@ -220,10 +220,7 @@ impl Stage:
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == WALK:
-            let mut out = writer()
-            out.u8(MADE)
-            walked(&mut r, &mut out)
-            if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
+            self.walk(&mut r)
         else if kind == SITES:
             self.sites(&mut r)
         else if kind == LAYOUTS:
@@ -243,6 +240,18 @@ impl Stage:
             out.u32(*n)
         out.bytes.append(&mut made)
         out.bytes
+
+    # Owns the bodies that some reach (`pkg.program.walk`): whether by
+    # component, then their numbers. The result is empty.
+    fn walk(&self, r: &mut Reader) -> List[u8]:
+        whole := r.u8() != 0
+        roots := [for _ in 0..r.count() => r.u32()]
+        if !r.ok():
+            return flagged(FAILED, "the job does not read")
+        let mut asker = self.build.asker
+        match walk(&mut *asker, whole, roots):
+            .Ok(_) => [MADE]
+            .Err(why) => flagged(FAILED, why)
 
     # Learns, in the first job, what starts a fact list, which the settings
     # leave to the bodies. A job calls this once it has read all that it was

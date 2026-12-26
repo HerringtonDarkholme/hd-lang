@@ -40,6 +40,7 @@ mod facts;
 mod made;
 mod program;
 pub(crate) mod reuse;
+mod rounds;
 pub(super) mod scans;
 mod sites;
 pub(super) mod supplied;
@@ -2002,145 +2003,6 @@ impl Run<'_> {
         })
     }
 
-    /// In dev without argument promotion, ownership reads neither summaries
-    /// nor callees' owned forms. Even recursive members are independent.
-    /// Like rustc's parallel mono-item collection, visit each instance
-    /// once, here in batches of newly discovered callees. Keep the passes
-    /// for one final batch so a long body cannot stall discovery.
-    ///
-    /// Cost: O(nodes + call edges) scheduling per walk, with one visited
-    /// set and one pending body per miss. A batch contains only previously
-    /// unseen nodes, so at most one round per node on a chain. No SCCs,
-    /// reverse edges, path sorting or depth levels (#3351).
-    fn own_independent(&self, p: &ProgramTables, roots: Vec<Node>) {
-        let mut seen = hd_base::HashSet::default();
-        let mut batch = roots;
-        batch.retain(|&n| seen.insert(n));
-        lock(&p.probes).seen.extend(batch.iter().copied());
-        let mut pending = Vec::new();
-        while !batch.is_empty() {
-            let serial = batch.len() == 1;
-            let prepare = |&n: &Node| {
-                let _work = OwnWork::enter();
-                self.with_env(p, |env| {
-                    let probe = lock(&p.probes).made.remove(&n);
-                    let probe = probe.or_else(|| {
-                        if serial {
-                            lock(&self.counters).owned_serial_probes += 1;
-                        }
-                        self.probe_owned(env, n)
-                    })?;
-                    if let Some(hit) = probe.hit {
-                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
-                    }
-                    if let Some(mut stored) = probe.stored {
-                        let calls = std::mem::take(&mut stored.callees);
-                        return Some((calls, Some(stored), None));
-                    }
-                    let (made, reads) = reading(|| env.inlined_instance(n));
-                    // Its error is reported by the task that emits it.
-                    let Ok(Some(Expanded { body, hash, facts })) = made else {
-                        return Some((Vec::new(), None, None));
-                    };
-                    let calls = facts.callees;
-                    let mut bodies = Inlined::default();
-                    let store = probe.key.map(|key| Store {
-                        key,
-                        reads,
-                        callees: calls.clone(),
-                    });
-                    bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, store));
-                    let component = std::sync::Mutex::new(Some((vec![n], false, bodies)));
-                    Some((calls, None, Some(component)))
-                })
-            };
-            let got = if serial {
-                vec![prepare(&batch[0])]
-            } else {
-                hd_sched::par_map(&batch, prepare)
-            };
-            let before = pending.len();
-            let mut next = Vec::new();
-            let mut hits = Vec::new();
-            for (n, result) in batch.into_iter().zip(got) {
-                let Some((calls, stored, component)) = result else {
-                    continue;
-                };
-                if let Some(stored) = stored {
-                    self.take_stored(p, n, stored);
-                    hits.extend(calls);
-                } else {
-                    next.extend(calls.into_iter().filter(|&c| seen.insert(c)));
-                    pending.extend(component);
-                }
-            }
-            if !serial {
-                lock(&self.counters).batched_inlines += pending.len() - before;
-            }
-            if !next.is_empty() {
-                lock(&p.probes).seen.extend(next.iter().copied());
-            }
-            // Cache hits stop this walk. Prefetch their callees for later
-            // roots, excluding everything already scheduled here.
-            if !hits.is_empty() {
-                self.probe_callees(p, &hits);
-            }
-            batch = next;
-        }
-        let own = |c: &Component| self.with_env(p, |env| self.own_component(p, env, c));
-        if pending.len() < 2 {
-            for c in &pending {
-                own(c);
-            }
-        } else {
-            hd_sched::par_map(&pending, own);
-        }
-    }
-
-    /// The inlined body of each unowned node a release walk from `roots`
-    /// reaches. The inliner reads no summary the walk records
-    /// ([`Env::effects_digest`]), so a body is inlined as soon as it is
-    /// found, and those found together are inlined at once on the task's
-    /// threads; the walk then finds the components of a graph it has.
-    /// Precedent: rustc's mono-item collection, which maps newly found
-    /// items in parallel (`rustc_monomorphize::collector`).
-    ///
-    /// Cost: each reached node once. A round takes every node the last one
-    /// found, so a chain of calls has as many rounds as nodes, each round
-    /// the work of its own nodes.
-    fn inline_reached(&self, p: &ProgramTables, roots: &[Node]) -> HashMap<Node, Walked> {
-        let mut out = HashMap::default();
-        let mut seen = hd_base::HashSet::default();
-        let mut batch = roots.to_vec();
-        batch.retain(|&n| seen.insert(n));
-        while !batch.is_empty() {
-            let made = hd_sched::par_map(&batch, |&n| {
-                let _work = OwnWork::enter();
-                if self.is_owned(p, n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
-                    return None;
-                }
-                self.with_env(p, |env| {
-                    let walked = self.inline_recorded(p, env, n, || env.inlined_instance(n));
-                    let calls = match &walked {
-                        Ok(Some((_, _, facts))) => facts.callees.clone(),
-                        _ => Vec::new(),
-                    };
-                    Some((walked, calls))
-                })
-            });
-            let mut next = Vec::new();
-            for (n, made) in batch.into_iter().zip(made) {
-                let Some((walked, calls)) = made else {
-                    continue;
-                };
-                out.insert(n, walked);
-                next.extend(calls.into_iter().filter(|&c| seen.insert(c)));
-            }
-            batch = next;
-        }
-        out
-    }
-
     /// Whether node `n` is owned, or has no body to own.
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
         if n.1 == TyList::EMPTY {
@@ -2151,10 +2013,8 @@ impl Run<'_> {
         }
     }
 
-    /// Owns the instances `roots` reach by their calls: dev bodies, which
-    /// read nothing of each other, from a worklist
-    /// ([`Run::own_independent`]), and release ones callees first
-    /// ([`Run::own_walk`]).
+    /// Owns the instances `roots` reach by their calls, in the rounds the
+    /// stage asks for (`pkg.program.walk`; `own/walk.rs` works them).
     /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
     /// "Where they are computed"), which its callers' passes read. Dev
     /// records none, and takes a body from the store while its key
@@ -2186,115 +2046,9 @@ impl Run<'_> {
         // on other threads what the job's own reading wants
         // ([`reading`]).
         debug_assert!(READS.with_borrow(Vec::is_empty), "a walk inside a job");
-        if self.summaries.is_none() {
-            self.own_independent(p, roots);
-            return;
-        }
         // A stage that fails here leaves the bodies unowned.
-        if let Err(e) = self.with_env(p, |env| self.own_walk(p, env, &roots)) {
+        if let Err(e) = self.with_env(p, |env| env.own_walk(&roots)) {
             lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
-        }
-    }
-
-    /// Owns what a release walk from `roots` reaches, in the levels the
-    /// stage gives (`pkg.program.walk`): the components of one read only
-    /// what lower levels left, so they are owned at once on the task's
-    /// threads. Each writes only its members' entries, so the result is the
-    /// same at any thread count.
-    fn own_walk(&self, p: &ProgramTables, env: &Env<'_>, roots: &[Node]) -> StageResult<()> {
-        let mut made: Vec<(Node, Walked)> = self.inline_reached(p, roots).into_iter().collect();
-        // An order that no edit elsewhere in the program changes.
-        made.sort_stable_by_cached_key(|(n, _)| self.stable_id(*n).0);
-        let walk::Order { writes, levels } = env.ordered(&made)?;
-        if let Some(all) = &self.summaries {
-            for ((n, _), writes) in made.iter().zip(writes) {
-                self.register(*n);
-                all.recorded.set_memory(*n, writes);
-            }
-        }
-        // The driver of a component takes its bodies. A refused one stays
-        // unowned: `owned_instance` reports it.
-        let mut bodies: Vec<_> = (made.into_iter())
-            .map(|(n, walked)| {
-                let form = walked.ok().flatten().map(|(form, hash, _)| (form, hash));
-                (n, form)
-            })
-            .collect();
-        for level in levels {
-            let components: Vec<Component> = (level.into_iter())
-                .map(|(places, recursive)| {
-                    let mut inlined = Inlined::default();
-                    let mut members = Vec::with_capacity(places.len());
-                    for k in places {
-                        let (n, form) = &mut bodies[k];
-                        members.push(*n);
-                        if let Some((form, hash)) = form.take() {
-                            inlined.insert(*n, (form, hash, None));
-                        }
-                    }
-                    if let Some(all) = self.summaries.as_ref().filter(|_| recursive) {
-                        lock(&all.cycle).extend(members.iter().map(|&m| (m, members[0])));
-                    }
-                    std::sync::Mutex::new(Some((members, recursive, inlined)))
-                })
-                .collect();
-            if let [c] = &components[..] {
-                self.own_component(p, env, c);
-            } else {
-                hd_sched::par_map(&components, |c| {
-                    self.with_env(p, |env| self.own_component(p, env, c));
-                });
-            }
-        }
-        Ok(())
-    }
-
-    /// Probes the store for each of `callees` that no walk has probed or
-    /// entered, all at once on the task's threads (a level of rustc's
-    /// parallel query prefetch): the probes are the walks' serial cost.
-    /// A probe that finds the stored owned form finishes that callee's
-    /// walk here, as [`Run::owned_bottom_up`] would take it, and its own
-    /// callees are probed next, a level at a time; a body taken from the
-    /// store ends its walk at once, so without this collection walked a
-    /// stored body's callees one after another (#2637). Other probes wait
-    /// for the walk that enters their node ([`Probes`]). Fewer than
-    /// [`PROBE_BATCH`] fresh callees are left to the walk, one after
-    /// another.
-    /// cost: one probe per fresh callee, on the task's threads, and one
-    /// store of each hit's owned form on this thread.
-    fn probe_callees(&self, p: &ProgramTables, callees: &[Node]) {
-        let mut fresh = fresh_callees(p, callees);
-        while fresh.len() >= PROBE_BATCH {
-            let got = hd_sched::par_map(&fresh, |&c| {
-                let _work = OwnWork::enter();
-                self.with_env(p, |env| {
-                    let probe = self.probe_owned(env, c)?;
-                    let next = probe.stored.as_ref().map(|stored| stored.callees.clone());
-                    Some((probe, next))
-                })
-            });
-            let mut next = Vec::new();
-            for (c, got) in fresh.into_iter().zip(got) {
-                match got {
-                    Some((
-                        OwnedProbe {
-                            hit: Some(hit),
-                            stored: Some(stored),
-                            ..
-                        },
-                        Some(callees),
-                    )) => {
-                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
-                        self.take_stored(p, c, stored);
-                        next.extend(callees);
-                    }
-                    Some((probe, _)) => {
-                        lock(&p.probes).made.insert(c, probe);
-                    }
-                    None => {}
-                }
-            }
-            fresh = fresh_callees(p, &next);
         }
     }
 
@@ -2455,7 +2209,7 @@ impl Run<'_> {
     }
 }
 
-/// A program's dev store probes ([`Run::probe_callees`]): the nodes
+/// A program's dev store probes ([`Run::probe_round`]): the nodes
 /// probed or walked, so none is probed twice, and the probes no walk has
 /// taken yet. Each probe is a function of its node and the unchanged
 /// bodies, so any later walk may take it.
@@ -2570,21 +2324,6 @@ pub(super) fn keep_wire(
     let at = std::ptr::from_ref(body).addr();
     p.wires.write(at as u64).insert(at, wire);
 }
-
-/// The nodes of `callees` no walk or probe has seen yet, now marked.
-fn fresh_callees(p: &ProgramTables, callees: &[Node]) -> Vec<Node> {
-    let seen = &mut lock(&p.probes).seen;
-    callees
-        .iter()
-        .copied()
-        .filter(|&c| seen.insert(c))
-        .collect()
-}
-
-/// The fewest fresh callees a walk probes on the task's threads. A probe
-/// is a store read and a body decode, about 10 µs; a map's round trip
-/// through the pool costs about one probe, so fewer run in order.
-const PROBE_BATCH: usize = 4;
 
 /// Whether instance `n` is past collection's type-argument depth limit:
 /// collection stops there before it asks for the body, so the walk does
