@@ -239,6 +239,7 @@ use pkg.check.binds.{
     unpicked,
 }
 use pkg.check.goals.{
+    Made,
     PENDING,
     UNPROVED,
     choose,
@@ -830,6 +831,12 @@ pub struct Module:
     pub known: *mut Known
     # By token, the symbol of its text, or `NONE` until a body asks.
     pub symbols: *mut List[u32]
+    # The calls of trait methods that forms made, by the method, the type and
+    # the first argument's.
+    pub made: *mut Map[(u32, u32, u32), *Made]
+    # The operands that calls of a trait took: the trait, the closed type, and
+    # the operand's type or its kind of literal, with the type it got.
+    pub taken: *mut Map[(u32, u32, u32, u8), u32]
     # The bounds proved for the module's bodies.
     pub bounds: *mut Bounds
     # The methods of the traits in the module's scope, by name: each trait
@@ -1342,6 +1349,8 @@ fn opened(
         projected: box(Projected::new()),
         known: told.known(u),
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
+        made: box({}),
+        taken: box({}),
         bounds: solver,
         by_method,
         crowds: box({}),
@@ -8055,13 +8064,9 @@ impl Ck:
             .None => finish_places(&mut self.b.body, &*topo, &loans)?
         end := self.b.body.sub_root[0]
         modes := capture_modes(self, &crossing)?
-        match replace(&mut self.b, builder(0, 0)).finish(end, &modes, &[]):
-            .Ok(body) =>
-                let mut done = body
-                erase_deps(&mut done, &mut self.names.pool)
-                .Ok(done)
-            .Err(errs) =>
-                .Err("ruled out: verifier: ${errs[0].what} (the verifier takes each body)")
+        let mut done = replace(&mut self.b, builder(0, 0)).close(end, &modes)
+        erase_deps(&mut done, &mut self.names.pool)
+        .Ok(done)
 
 # [`finish_places`] of a module's initialization, which adds and folds
 # instructions: `first`, the first one of each statement, is kept to their

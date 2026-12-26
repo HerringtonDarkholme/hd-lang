@@ -543,6 +543,19 @@ tests:
                     "3 clone `x` where it moves: .clone()",
                 ],
             ),
+            # A round that gives the local no new value uses the moved one.
+            (
+                "fn f[T < Clone](y: T, c: bool) -> void:\n    let x = y.clone()\n    while c:\n        take(x)\n        if c:\n            x = y.clone()\n",
+                [
+                    "4 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "4 clone `x` where it moves: .clone()",
+                ],
+            ),
+            # One declared in the loop has its value anew in each round.
+            (
+                "fn f[T < Clone](y: T, c: bool) -> void:\n    while c:\n        x := y.clone()\n        take(x)\n",
+                [],
+            ),
             # ref.move.field
             (
                 "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",

@@ -1318,6 +1318,12 @@ impl Bounds:
             && !pool.has_opaque(t)
         )
 
+    ## Whether what this body proved of types that mean the same in every body
+    ## holds in each: no implementation has a place, no `where` condition of
+    ## the body may be what proved it, and no proof marks the body it is for.
+    pub fn proves_for_all(&self) -> bool:
+        self.view.hidden.extents.is_empty() && !self.wheres && !self.regional && !self.excused
+
     ## The normal form of `t`, when [`Bounds.keep_normal`] was told it.
     pub fn normal_of(&self, t: u32) -> u32?:
         self.normals.get(&t).copied()
