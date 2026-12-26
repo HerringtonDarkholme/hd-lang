@@ -31,7 +31,7 @@ pub struct InstanceTable {
     pub origin: Vec<hd_tir::SourceAt>,
     pub key: Vec<Hash128>,
     /// Per instance, bit k: it receives its value parameter k lent, decided
-    /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
+    /// once after the whole-program pass (`Collected.decide_lending` of `pkg.mono.program`);
     /// empty until then.
     pub lent: Vec<u64>,
     /// The instances with no known closure and no default, by what they are.

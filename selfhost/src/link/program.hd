@@ -1,0 +1,433 @@
+## The link of a program, as one job of the code stage: the collected program
+## in, one WebAssembly module out. The job takes each instance's unit and each
+## count shim's from the compiler's store or has them emitted
+## (`pkg.link.units`), makes the program's tables (`pkg.tables.program`), and
+## links them (`pkg.link.link`). What it asks of the compiler meanwhile is
+## `pkg.link.host`'s.
+##
+## Cost: linear in the program's rows and in its units' bytes.
+use std.collections.Set
+use std.mem.replace
+use pkg.emit.asking.asking
+use pkg.emit.count.{CELL_DROP, RETAIN}
+use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
+use pkg.emit.emitter
+use pkg.emit.layout.too_large
+use pkg.emit.request.{
+    MUL_DIVIDE,
+    OPEN_WORLD,
+    OPTIMIZED,
+    ORIGINS,
+    PROMOTE_ARGS,
+    RELEASE,
+    WASM64,
+    WIDE_ARITHMETIC,
+}
+use pkg.emit.sym.Sym
+use pkg.emit.unit.{ShimRequest, Unit}
+use pkg.hash.xxh3.Hash128
+use pkg.link.host.Host
+use pkg.link.input.{Input, Inst, Shim}
+use pkg.link.keys.{BodyFacts, Keys, keys}
+use pkg.link.link.link
+use pkg.link.session.{Epoch, Session}
+use pkg.link.units.{Gives, Refused, Units, fault, units}
+use pkg.link.write.Linked
+use pkg.mono.bindings.held as held_of
+use pkg.mono.file.{ProgramFile, program_file}
+use pkg.opt.builds.{optimizes, verifies}
+use pkg.opt.pipeline.{F_ARG_PROMOTE, F_DOUBLE_ADD, F_EMIT_OPTIMIZED, F_INLINE_COUNTS, F_MUL_DIVIDE}
+use pkg.program.asker.Asker
+use pkg.program.build.Build
+use pkg.program.settings.{Settings, read_settings}
+use pkg.tables.program.{Asks, tabled}
+use pkg.types.wire.{Reader, reader, writer}
+use pkg.wasm_opt.parts.Crew
+
+## The version of the job's form (`hd_driver::link`).
+pub let VERSION: u32 = 1
+
+# The bits of its flags word: code outside the module may call any function
+# (`Input.open`); a tool asks what each function holds; a checked build audits
+# its counts; it is the link of one input of a REPL session; the engine has
+# wide arithmetic; the compiler stores its units; and each stored one is
+# emitted again and compared.
+let OPEN: u32 = 1
+let TOOLS: u32 = 2
+let AUDITS: u32 = 4
+let INPUT: u32 = 8
+let WIDE: u32 = 16
+let STORES: u32 = 32
+let COMPARES: u32 = 64
+
+# What the job says beside the program.
+struct Job:
+    flags: u32
+    # The most requests to the emitter at once, and the most instances of this
+    # stage that take part of the link.
+    workers: usize
+    # `std.core.Result`.
+    result: u32
+    settings: Settings
+    # What the earlier inputs of a REPL session define.
+    previous: Session?
+    # The instances in the order of the module, by row.
+    rows: List[u32]
+    # The body of each, by the instance's row in the program, or `NONE`.
+    body_of: List[u32]
+    bodies: List[BodyFacts]
+    # What the store's keys hold of the build's settings, the paths that the
+    # bodies name, and the declarations' fingerprints.
+    run: Hash128
+    named: List[Hash128]
+    decls: Map[Hash128, Hash128]
+
+impl Job:
+    fn on(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+    fn has(&self, flag: u32) -> bool:
+        self.settings.pipeline.flags & flag != 0
+
+    # The emitter's options (`pkg.emit.request`).
+    fn options(&self) -> u32:
+        let mut out: u32 = 0
+        for (on, bit) in [
+            (self.settings.wasm64, WASM64),
+            (self.settings.release, RELEASE),
+            (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
+            (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
+            (self.has(F_MUL_DIVIDE), MUL_DIVIDE),
+            (self.on(OPEN), OPEN_WORLD),
+            (self.on(WIDE), WIDE_ARITHMETIC),
+            (self.on(TOOLS | AUDITS), ORIGINS),
+        ]:
+            if on:
+                out = out | bit
+        out
+
+fn hashes(r: &mut Reader) -> List[Hash128]:
+    [for _ in 0..r.count() => r.hash()]
+
+# What the store's keys are made from: of each body its hash, if it has one,
+# and the paths it names.
+fn read_bodies(r: &mut Reader, stores: bool) -> List[BodyFacts]:
+    let mut out: List[BodyFacts] = []
+    for _ in 0..r.count():
+        weight := usize(r.u32())
+        let mut body = BodyFacts { weight, function: r.u8() }
+        if stores && r.u8() != 0:
+            body.hash = .Some(r.hash())
+            n := r.count()
+            body.names = r.words(n)
+        out.push(body)
+    out
+
+## The answer to `request`, whose questions `host` answers, and `asker` those
+## about its types; `inner` answers the emitter where this instance does that
+## job too, and `crew` takes parts of the link.
+##
+## It begins with a 1, or with a 0 for no module: then why, the row of the
+## instance that asks for what is refused, or `NONE`, and the words. Else: the
+## emitter's steps, how many instances' units the store had, the rows of the
+## others, and how many count shims were emitted; what each function holds, for
+## a tool; what the modules of a session define, as the next one's job takes
+## it; and the module.
+pub fn answer(
+    request: List[u8],
+    host: *mut dyn Host,
+    asker: *mut dyn Asker,
+    inner: *mut dyn Asker,
+    crew: *mut dyn Crew,
+) -> List[u8]:
+    match module(request, host, asker, inner, crew):
+        .Ok(out) => out
+        .Err(refused) =>
+            let why: u8 = match refused.why:
+                .Emitter => 0
+                .Linker => 1
+                .ValueSize => 2
+                .LaneCount => 3
+                .Vector => 4
+            let mut out = writer()
+            out.u8(0)
+            out.u8(why)
+            out.u32(refused.row)
+            out.str(refused.message)
+            out.bytes
+
+fn module(
+    request: List[u8],
+    host: *mut dyn Host,
+    asker: *mut dyn Asker,
+    inner: *mut dyn Asker,
+    crew: *mut dyn Crew,
+) -> Gives[List[u8]]:
+    let (input, mut out) = prepared(request, host, asker, inner)?
+    let mut input = input
+    if input.workers > 1:
+        input.crew = .Some(crew)
+    match link(input):
+        .Ok(linked) =>
+            out.w.append(finished(linked))
+            .Ok(out.w.bytes)
+        .Err(message) => .Err(Refused { why: .Linker, message })
+
+# What `answer` gives of the module after what it says of the units.
+fn finished(linked: Linked) -> List[u8]:
+    let mut out = new_out()
+    linked.functions.put(&mut out)
+    let mut form = new_out()
+    match linked.session:
+        .Some(session) => session.put(&mut form)
+        .None => pass
+    out.w.take_blob(form.w.bytes)
+    out.w.append(linked.wasm)
+    out.w.bytes
+
+# All that the module is linked from, and the answer up to it. What only this
+# reads is given back before the link.
+fn prepared(
+    request: List[u8],
+    host: *mut dyn Host,
+    asker: *mut dyn Asker,
+    inner: *mut dyn Asker,
+) -> Gives[(Input, Out)]:
+    let mut r = reader(request)
+    if r.u32() != VERSION:
+        return fault("the link's job is of another version")
+    given := r.blob()
+    settings := read_settings(&mut reader(given.clone()))
+    let .Some(asks) = asking(asker, given) else:
+        return fault("the link's settings do not read")
+    build := asks.build.clone()
+    let .Some(job) = read_job(&mut r, &build, settings) else:
+        return fault("the link's job is of another form")
+    let mut job = job
+    let .Some(read) = program_file(r.blob(), build.pool, build.paths) else:
+        return fault("the link's program does not read")
+    if job.has(F_EMIT_OPTIMIZED) && !optimizes() || job.settings.verify && !verifies():
+        message := "this linker makes dev builds alone, and verifies none"
+        return .Err(Refused { why: .Linker, message })
+    file := box(read)
+    let held: (List[Hash128], List[Hash128])? = if job.on(INPUT):
+        .Some(
+            match &job.previous:
+                .Some(session) => session.bindings()
+                .None => ([], [])
+        )
+    else:
+        .None
+    let mut units = job.units(host, inner, &build, file, &held)
+
+    let mut insts: List[(u32, u32, u32)] = List::with_capacity(job.rows.len())
+    for row in &job.rows:
+        let mut file = file
+        let .Some(of) = file.callee(*row) else:
+            return fault("the program has no such instance")
+        insts.push((*row, of.item, of.args))
+    made := units.instances(&insts)?
+    let mut out = new_out()
+    let mut queue = Queue {}
+    let mut merged: List[Inst] = List::with_capacity(made.len())
+    let mut asks_of = Coercions {}
+    let mut emitted: List[u32] = []
+    for (unit, stored) in made:
+        let mut file = file
+        row := insts[merged.len()]._0
+        if !stored:
+            emitted.push(row)
+        queue.extend(&unit.shims)
+        let .Some(tables) = asks_of.of(&mut *file, row, &unit) else:
+            return fault("a unit's vtable that its instance does not make")
+        merged.push(Inst { key: file.key_of(row), row, unit, tables })
+
+    # The tables ask for count shims too, and a shim's unit for its parts'.
+    let mut file = file
+    asked := Asks {
+        coercions: asks_of.all,
+        result: job.result,
+        open: job.on(OPEN),
+        session: held.map(fn(of): held_of(&of._0, &of._1)),
+        tools: job.on(TOOLS | AUDITS),
+    }
+    program := match tabled(&build, asks.env, &mut *file, &asked):
+        .Ok(program) => program
+        .Err(.Bug(what)) => return fault(what)
+        .Err(.Vector) =>
+            message := "a `std.simd` vector at the host boundary"
+            return .Err(Refused { why: .Vector, message })
+        .Err(.TooLarge(what)) => return .Err(Refused { why: .ValueSize, message: too_large(what) })
+    unknown := build.take_declined()
+    if !unknown.is_empty():
+        return fault("no answer for $unknown")
+    queue.extend(&program.shims)
+    let mut found = units.shims(queue.waits.clone())?
+    let mut shims: List[Shim] = []
+    while true:
+        let .Some(ask) = queue.waits.pop() else:
+            break
+        let .Some(unit) = found.remove(&ask.key) else:
+            return fault("a count shim has no unit")
+        queue.extend(&unit.shims)
+        shims.push(Shim { sym: symbol(&ask, &unit), unit })
+
+    out.w.u8(1)
+    out.w.u64(units.steps)
+    out.w.len(merged.len() - emitted.len())
+    out.w.len(emitted.len())
+    out.w.words(&emitted)
+    out.w.u32(units.shims)
+    previous := replace(&mut job.previous, .None)
+    input := Input {
+        memory64: job.settings.wasm64,
+        optimized: job.has(F_EMIT_OPTIMIZED),
+        inline_counts: job.has(F_INLINE_COUNTS),
+        double: job.has(F_DOUBLE_ADD),
+        release: job.settings.release,
+        threads: program.threads,
+        counts_polls: !job.settings.release,
+        open: job.on(OPEN),
+        tools: job.on(TOOLS),
+        verify: job.settings.verify,
+        workers: job.workers,
+        source: replace(&mut units.bytes, []),
+        insts: merged,
+        inits: program.inits,
+        shims,
+        settled: program.settled,
+        made: program.tables,
+        entry: program.entry,
+        session: if job.on(INPUT): .Some(Epoch { previous }) else: .None,
+        audits: job.on(AUDITS),
+    }
+    .Ok((input, out))
+
+# The job, but its version, its settings and the program, which comes last.
+fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
+    t := build.read(r)?
+    result := t.def(r.u32())?
+    flags := r.u32()
+    workers := usize(r.u32())
+    run := r.hash()
+    form := r.blob()
+    let previous: Session? = if form.is_empty(): .None else: .Some(read(&mut new_in(form, []))?)
+    let mut lists: List[List[u32]] = []
+    for _ in 0..2:
+        n := r.count()
+        lists.push(r.words(n))
+    body_of := lists.pop()?
+    let mut job = Job {
+        flags,
+        workers,
+        result,
+        settings,
+        previous,
+        rows: lists.pop()?,
+        body_of,
+        bodies: read_bodies(r, flags & STORES != 0),
+        run,
+        named: hashes(r),
+        decls: {},
+    }
+    for _ in 0..r.count():
+        path := r.hash()
+        job.decls[path] = r.hash()
+    if r.ok(): .Some(job) else: .None
+
+impl Job:
+    fn units(
+        &mut self,
+        host: *mut dyn Host,
+        asker: *mut dyn Asker,
+        build: &Build,
+        file: *mut ProgramFile,
+        held: &((List[Hash128], List[Hash128])?),
+    ) -> Units:
+        bodies := box(replace(&mut self.bodies, []))
+        let mut own: (*mut Keys)? = .None
+        if self.on(STORES):
+            decls := replace(&mut self.decls, {})
+            of := self.body_of.clone()
+            own = .Some(
+                box(
+                    keys(
+                        build.pool,
+                        build.paths,
+                        file,
+                        self.run,
+                        decls,
+                        &self.named,
+                        bodies,
+                        &self.rows,
+                        of,
+                    ),
+                ),
+            )
+        body_of := box(replace(&mut self.body_of, []))
+        options := self.options()
+        verify := self.on(COMPARES)
+        units(
+            host,
+            fn(request): emitter.answer(request, asker),
+            build.pool,
+            build.paths,
+            own,
+            bodies,
+            body_of,
+            options,
+            held,
+            self.workers,
+            self.on(TOOLS),
+            verify,
+        )
+
+# The count shims that the link's units and tables ask for: of one shape, the
+# first type's.
+struct Queue:
+    seen: Set[(Hash128, u8, bool)] = Set::new()
+    waits: List[ShimRequest] = []
+
+impl Queue:
+    fn extend(&mut self, asked: &List[ShimRequest]) -> void:
+        for ask in asked:
+            if self.seen.insert((ask.at, ask.kind, ask.by_value)):
+                self.waits.push(ask.clone())
+
+# The symbol of the count shim `ask`.
+fn symbol(ask: &ShimRequest, unit: &Unit) -> Sym:
+    if ask.kind == CELL_DROP:
+        return .CellDrop(ask.key)
+    .Shim(ask.key, ask.kind == RETAIN, u32(unit.main.params.len()), ask.hooked)
+
+# The distinct coercions to a trait value that units name, each by collection's
+# table for it and its payload's type.
+struct Coercions:
+    all: List[(u32, u32)] = []
+    at: Map[(u32, u32), u64] = {}
+
+impl Coercions:
+    # The places among them of those that `unit` names, of instance `row`.
+    fn of(&mut self, file: &mut ProgramFile, row: u32, unit: &Unit) -> List[u64]?:
+        let mut out: List[u64] = []
+        let mut ats: List[u32] = []
+        let mut froms: List[u32] = []
+        for object in &unit.objects:
+            match object:
+                .Table(ask) =>
+                    ats.push(ask.at)
+                    froms.push(ask.from)
+                .Code(_) => pass
+        if ats.is_empty():
+            return .Some(out)
+        tables := file.tables_at(row, &ats)?
+        for k in 0..ats.len():
+            one := (tables[k], froms[k])
+            match self.at.get(&one):
+                .Some(at) => out.push(*at)
+                .None =>
+                    at := u64(self.all.len())
+                    self.at[one] = at
+                    self.all.push(one)
+                    out.push(at)
+        .Some(out)

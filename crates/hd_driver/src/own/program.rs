@@ -2,7 +2,7 @@
 //! instance's TIR, for the decisions that need a fact of every body, which
 //! the per-body passes cannot see. Today: what each instance receives lent
 //! ([`Env::program_lent`]), which collection then puts on
-//! each call once (`hd_mono::Collected::decide_lending`). It writes a table
+//! each call once (`Collected.decide_lending` of `pkg.mono.program`). It writes a table
 //! of its own: the summaries stay as each component left them, which is
 //! all the passes and the inliner read.
 

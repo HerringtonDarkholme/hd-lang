@@ -547,6 +547,6 @@ tests:
         let (first, release) = handles(&mut cx, traits[0], .Some(Way {}))
         assert_equal((first, release), (0, .None))
         assert_equal(handle_tables(&mut cx), .Ok(()))
-        assert_equal(cx.tables.len(), n + 1)
-        assert(cx.tables.all(fn(t): !t.is_empty()))
+        assert_equal(cx.made.tables.len(), n + 1)
+        assert(cx.made.tables.all(fn(t): !t.slots.is_empty()))
         assert(!build.declines())

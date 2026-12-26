@@ -1,31 +1,31 @@
-//! A program's tables in the optimizer's stage (#3384): the vtables its
-//! code names, its host's providers and what its packages say of their
-//! hosts, made in hd (`selfhost/src/tables/program.hd`). This is the
-//! driver's side: the job, the answers `pkg.tables.cx` reads, and the
-//! tables, which only the linker written in hd reads.
+//! What a program's link and its emitter ask of the driver beside what its
+//! declarations say (#3384): the bodies of the callees (`pkg.emit.asking`),
+//! and what the packages say of their hosts (`pkg.tables.cx`).
 //!
-//! Cost: one answer per distinct question of the job.
+//! Cost: one answer per distinct question.
 
 use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, HashMap};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
-use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
-use hd_wasm::ported::{CalleeBody, Program, TableAsks};
+use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::collect_stage::Given;
 use super::opt_answers::unhex;
-use super::opt_stage::{Made, Message, TABLES};
+use super::opt_stage::Message;
 
-/// What a job's result says after its status (`pkg.tables.program`).
-const MADE: u8 = 0;
-const BUG: u8 = 1;
-const VECTOR: u8 = 2;
-const TOO_LARGE: u8 = 3;
+/// What a callee's own body says to the emitter: whether it is a function's,
+/// its parameters as its locals have them, which is what it counts by, and
+/// what it does with those it may take by address ([`hd_tir::Body::taken`]).
+pub(super) struct CalleeBody {
+    pub(super) function: bool,
+    pub(super) params: Vec<Ty>,
+    pub(super) taken: Vec<u32>,
+}
 
 /// What a job about a link may ask of it.
 pub(super) struct OfLink<'a> {
@@ -38,42 +38,6 @@ pub(super) struct OfLink<'a> {
 }
 
 impl Env<'_> {
-    /// The tables that `asks` asks for. `c` holds the
-    /// table of each host trait whose provider is a C library's.
-    ///
-    /// # Errors
-    /// A type with no form at a host's boundary or no layout, or a failed
-    /// internal check.
-    pub(super) fn program_tables(
-        &self,
-        asks: &TableAsks<'_>,
-        c: &HashMap<DefId, Table>,
-    ) -> StageResult<Program> {
-        let link = OfLink {
-            callee: None,
-            c,
-            given: RefCell::default(),
-        };
-        let bug = |why: &str| {
-            NotImplemented::bug(
-                Stage::Emit,
-                format!("the `opt` stage did not make a program's tables: {why}"),
-            )
-        };
-        let made = self.talk(
-            |w| {
-                self.ask_tables(asks, w)
-                    .ok_or("a type has no wire form".to_owned())
-            },
-            &mut |request, told| self.link_answer(request, told, &link),
-            |r, told, _| self.read_tables(r, told),
-        );
-        match made {
-            Ok(Made::Done(done)) => done,
-            Ok(Made::Refused(why)) | Err(why) => Err(bug(&why)),
-        }
-    }
-
     /// The answer to `request`, a question of a job about `link`: its
     /// tables, or its units (`pkg.emit.asking`).
     pub(super) fn link_answer(&self, request: &str, told: &mut Told, link: &OfLink<'_>) -> Vec<u8> {
@@ -89,50 +53,6 @@ impl Env<'_> {
             self.collect_answer(request, told, &mut link.given.borrow_mut())
         };
         answer.unwrap_or_default()
-    }
-
-    /// Writes the job (`pkg.tables.program.read_asks`); `None` for a type
-    /// with no wire form.
-    fn ask_tables(&self, asks: &TableAsks<'_>, w: &mut Message<'_>) -> Option<()> {
-        w.u8(TABLES);
-        self.rows(w, |rows| {
-            rows.count(asks.coercions.len());
-            for &(table, from) in &asks.coercions {
-                rows.count(table as usize);
-                rows.ty(from)?;
-            }
-            rows.def(asks.result);
-            rows.words.u8(u8::from(asks.open));
-            rows.words.u8(u8::from(asks.tools));
-            rows.words.u8(u8::from(asks.held.is_some()));
-            for of in asks.held.into_iter().flatten() {
-                rows.words.len_of(of);
-                for &key in of {
-                    rows.words.hash(key);
-                }
-            }
-            rows.words.blob(asks.program);
-            Some(())
-        })
-    }
-
-    /// What a job's result holds (`pkg.tables.program.run`), or why there is
-    /// none.
-    fn read_tables(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<StageResult<Program>> {
-        Some(Err(match r.u8() {
-            MADE => {
-                let t = self.read_told(r, told)?;
-                let types = (0..r.count())
-                    .map(|_| t.ty(r.u32()))
-                    .collect::<Option<Vec<_>>>()?;
-                let bytes = r.blob().to_vec();
-                return Program::read(bytes, r.blob(), &types).map(Ok);
-            }
-            BUG => NotImplemented::bug(Stage::Emit, r.str().to_owned()),
-            VECTOR => NotImplemented::new(Stage::Emit, "a `std.simd` vector at the host boundary"),
-            TOO_LARGE => NotImplemented::limit(Stage::Emit, Limit::ValueSize, r.str().to_owned()),
-            _ => return None,
-        }))
     }
 
     /// The answer to `request`, a question that only a job about a link asks;

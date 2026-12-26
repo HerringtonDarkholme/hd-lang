@@ -741,7 +741,7 @@ impl Env<'_> {
     /// What the whole-program pass (`Env::own_program`) decided that `node`
     /// receives lent beside what its declaration lends
     /// (`pkg.program.build.Build.lends`), which collection puts on each call
-    /// (`hd_mono::Collected::decide_lending`). The decision only turns a
+    /// (`Collected.decide_lending` of `pkg.mono.program`). The decision only turns a
     /// lend into an owned pass, never the reverse: every answer read
     /// before it lends at least what it lends. Those answers are the
     /// summary's mask ([`Env::summary_masks`]), which is

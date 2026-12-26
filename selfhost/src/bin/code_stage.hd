@@ -1,56 +1,46 @@
 # The code stage of `hd` (#3384), which holds the emitter and the linker: it
-# makes the functions of a link, and then one module of them. They are one
-# program because they share the stored form of a unit, the optimizer and the
-# standard library, so a compiler holds and starts one module, not two.
+# makes one module of a program. They are one program because they share the
+# stored form of a unit, the optimizer and the standard library, so a compiler
+# holds and starts one module, not two.
 #
 # It takes jobs until it gets an empty one, and a job's last byte says what is
-# asked. The answer is column 1: each instance's unit in the linker's stored
-# form, or why it makes none (`hd_wasm::ported::read_units`), for which it asks
-# the compiler what types are; a 1 and the
-# module, or a 0 and why there is none; or what a step of a part of a module's
-# functions gives (`pkg.wasm_opt.parts`).
-#
-# While it links, it gives parts to other instances of this stage: its one
-# request besides the next job holds a job for each, a list of blobs, and the
-# answer is theirs, one after another. The compiler starts an instance when it first has a job.
+# asked. The answer is column 1: the module of a program, or why there is none
+# (`pkg.link.program`); or what this instance does for the one that links it,
+# which a program large enough gives work to several (`pkg.link.host`): some of
+# the program's units (`pkg.emit.emitter`), or a step of a part of the module's
+# functions (`pkg.wasm_opt.parts`).
 #
 # Cost: the emission or the link, and one copy each way.
 use pkg.emit.emitter
 use pkg.host.Compiler
-use pkg.link.answer
+use pkg.link.host.{INNER, Outside}
+use pkg.link.program
 use pkg.program.asker.Host
-use pkg.wasm_opt.parts.{Crew, new_worker}
+use pkg.wasm_opt.parts.new_worker
 
 ## What a job asks for (`hd_driver::selfhost`).
-let UNITS: u8 = 1
-let MODULE: u8 = 2
+let LINK: u8 = 1
+let UNITS: u8 = 2
 let PART: u8 = 3
 
-fn ask(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
-    let mut into = List::filled(compiler.ask(request), u8(0))
+fn next(compiler: *mut dyn Compiler) -> List[u8]:
+    let mut into = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
     compiler.answer(&mut into)
     into
 
-struct Hired:
-    compiler: *mut dyn Compiler
-
-impl Crew for Hired:
-    fn run(&mut self, jobs: List[u8]) -> List[u8]:
-        ask(self.compiler, &jobs)
-
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    next := "next".to_utf8()
+    asker := box(Host { compiler })
     let mut worker = new_worker()
     while true:
-        let mut job = ask(compiler, &next)
+        let mut job = next(compiler)
         let .Some(asked) = job.pop() else:
             return
-        if asked == UNITS:
-            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
-        else if asked == MODULE:
-            workers := usize(job.pop().unwrap_or(1))
-            crew := box(Hired { compiler })
-            compiler.bytes(1, &answer.answer(job, .Some(crew), workers))
+        if asked == LINK:
+            outside := box(Outside { compiler })
+            inner := box(Host { compiler, mark: .Some(INNER) })
+            compiler.bytes(1, &program.answer(job, outside, asker, inner, outside))
+        else if asked == UNITS:
+            compiler.bytes(1, &emitter.answer(job, asker))
         else if asked == PART:
             compiler.bytes(1, &worker.run(job))

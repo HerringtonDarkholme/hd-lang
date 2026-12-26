@@ -1,7 +1,6 @@
-## What a link asks of the emitter, whose writing side is
-## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, its
-## instances' bodies and what their calls do, what the driver alone knows of
-## each instance, the count shims it asks for, and the program's file
+## What a link asks of the emitter. One blob holds the instances' bodies, which
+## the compiler has; what the link writes (`pkg.link.units`): its options, the
+## instances and the count shims it asks for; and the program's file
 ## (`pkg.mono.file`), where the instances and what they call are read. What a
 ## type is, the emitter asks when it first lays one out (`pkg.emit.asking`).
 ##
@@ -44,8 +43,8 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
-## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 19
+## The version of the request this reads (`hd_driver::link`).
+pub let VERSION: u32 = 21
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -392,7 +391,14 @@ struct Part:
 fn part(i: &mut In) -> Part?:
     row := i.r.u32()
     let body: u32? = read(i)?
-    flags := i.r.u32()
+    flags := i.r.u8()
+    let bits: u32 = (
+        (if flags & 1 != 0: GIVES else: 0)
+        | (if flags & 2 != 0: ROOT else: 0)
+        | (if flags & 4 != 0: HELD else: 0)
+        | (if flags & 8 != 0: HELD_ACTIVE else: 0)
+    )
+    let flags = bits
     .Some(Part { row, body, flags })
 
 fn nothing() -> Part:
@@ -784,15 +790,18 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let (build, env) = (asking.build.clone(), asking.env)
     let (mut pool, mut paths) = (build.pool, build.paths)
     t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
-    let mut i = In { r, tys: [] }
-    i.tys = named(&mut i, &t)?
-    shim_items := [t.def(i.r.u32())?, t.def(i.r.u32())?]
-    let mut options = i.r.u32()
+    shim_items := [t.def(r.u32())?, t.def(r.u32())?]
     let mut bodies: List[(usize, usize)] = []
-    for _ in 0..i.r.count():
-        start := i.r.pos() + 4
-        i.r.skip_blob()
-        bodies.push((start, i.r.pos()))
+    for _ in 0..r.count():
+        start := r.pos() + 4
+        r.skip_blob()
+        bodies.push((start, r.pos()))
+    # What the link writes (`pkg.link.units`), whose types are of its own
+    # tables.
+    of_shims := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
+    let mut i = In { r, tys: [] }
+    i.tys = named(&mut i, &of_shims)?
+    let mut options = i.r.u32()
     let session: Held? = if i.r.u8() == 0:
         .None
     else:

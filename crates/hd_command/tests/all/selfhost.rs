@@ -256,7 +256,7 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         };
         // The build made `units` anew, and asked the stage for no other. A
         // debug `hd` asks for the units its store holds too, to compare them
-        // (`hd_wasm::UnitStore::verify`), so there only the first is known.
+        // (`selfhost/src/link/units.hd`), so there only the first is known.
         let made = |report: &str, units: u64| {
             assert_eq!(counter(report, "units_emitted"), units, "{report}");
             if !cfg!(debug_assertions) {

@@ -5104,11 +5104,7 @@ impl Run<'_> {
                     cases: full.starts.cases[lo..hi].to_vec(),
                     price: None,
                 };
-                let mut c = self.collect_program(p, env, starts, full.prog_key)?;
-                // The whole program's pass ran over the full collection.
-                c.collected
-                    .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
-                Some(c)
+                self.collect_program(p, env, starts, full.prog_key)
             })
         });
         let collected: Vec<CollectOut> = collected.into_iter().collect::<Option<_>>()?;
@@ -5736,7 +5732,7 @@ impl Run<'_> {
     /// The whole-program ownership pass over collection's output `out`
     /// (`Env::own_program`), then how each call passes its arguments,
     /// decided once and put on the call
-    /// (`hd_mono::Collected::decide_lending`): the link reads nothing else.
+    /// (`Collected.decide_lending` of `pkg.mono.program`): the link reads nothing else.
     /// `None` once a stop is reported.
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
         {
@@ -5749,13 +5745,11 @@ impl Run<'_> {
             );
             self.stage(Stage::Collect, done)?;
         }
-        out.collected
-            .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
         Some(())
     }
 }
 
-impl<'a> Run<'a> {
+impl Run<'_> {
     /// The deep hash of each of program `p`'s non-std declarations
     /// (`unit_decls`), made once per program: a stored unit's key and a
     /// stored owned form's recorded declarations read them. std's are the
@@ -6084,7 +6078,7 @@ impl Env<'_> {
     /// rechosen, its facts folded, then, in release, inlined; and owned.
     /// Collection and emission both use it in place of the ordinary body,
     /// and in release its summary decides how the instance takes its
-    /// parameters ([`Collected::decide_lending`]). `None` keeps the ordinary body.
+    /// parameters (`Collected.decide_lending`). `None` keeps the ordinary body.
     pub(crate) fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
         // A non-generic item's own body is its one instance's.
         if args == TyList::EMPTY {

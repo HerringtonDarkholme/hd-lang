@@ -1,23 +1,14 @@
 ## What a link is given: the units of the emitted instances, what the program
 ## says of each, its trait tables, and its entry.
 ##
-## The driver writes it beside the emitter's request, and its stored form is
-## the units' own (`pkg.emit.codec`).
-##
 ## Cost: linear in what it holds.
-use std.mem.replace
-
-use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.entry.Entry
 use pkg.emit.sym.Sym
 use pkg.emit.tables.{ProgramTables, Settled}
-use pkg.emit.unit.{Unit, next_unit}
+use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
 use pkg.link.session.Epoch
 use pkg.wasm_opt.parts.Crew
-
-## The version of the stored form.
-pub let VERSION: u32 = 8
 
 ## An instance: its key, its row in `Settled.marks`, what its emission made,
 ## and the tables that its unit asks for, by place in `ProgramTables.asked`, one for each `Object.Table` in order.
@@ -54,12 +45,10 @@ pub struct Input:
     ## (`pkg.wasm_opt.verify`).
     pub verify: bool = false
     ## The instances of the compiler that may take part of the work, at most
-    ## `workers` of them. They are no part of the stored form: the module does
-    ## not depend on them.
+    ## `workers` of them. The module does not depend on them.
     pub crew: (*mut dyn Crew)? = .None
     pub workers: usize = 1
-    ## What it was read from, where the code of its units is stored
-    ## (`Unit.codes`). No part of the stored form either.
+    ## Where the code of its units is stored (`Unit.codes`).
     pub source: List[u8] = []
     ## The instances, in content order.
     pub insts: List[Inst] = []
@@ -74,224 +63,3 @@ pub struct Input:
     pub session: Epoch? = .None
     ## Whether a checked build audits its counts, with the report's hooks.
     pub audits: bool = false
-
-# A unit numbers its own types.
-fn put_unit(unit: &Unit, o: &mut Out) -> void:
-    let (bytes, tys) = unit.encode()
-    bytes.put(o)
-    o.w.len(tys.len())
-    for t in &tys:
-        o.ty(*t)
-
-# Its types are after its bytes, which are read where they are: a program's
-# units are nearly all of its input. With `thin`, its code stays stored.
-fn read_unit(i: &mut In, thin: bool) -> Unit?:
-    n := i.r.count()
-    start := i.r.pos()
-    i.r.skip(n)
-    let mut tys: List[u32] = []
-    for _ in 0..i.r.count():
-        tys.push(i.ty()?)
-    if !i.r.ok():
-        return .None
-    after := i.r.pos()
-    i.r.seek(start)
-    outer := replace(&mut i.tys, tys)
-    unit := next_unit(i, thin)
-    i.tys = outer
-    if !i.r.ok() || i.r.pos() != start + n:
-        return .None
-    i.r.seek(after)
-    unit
-
-impl Coded for Shim:
-    fn put(&self, o: &mut Out) -> void:
-        self.sym.put(o)
-        put_unit(&self.unit, o)
-
-    fn get(i: &mut In) -> Shim?:
-        let sym: Sym = read(i)?
-        .Some(Shim { sym, unit: read_unit(i, false)? })
-
-impl Coded for Inst:
-    fn put(&self, o: &mut Out) -> void:
-        self.key.put(o)
-        self.row.put(o)
-        put_unit(&self.unit, o)
-        self.tables.put(o)
-
-    fn get(i: &mut In) -> Inst?:
-        read_inst(i, false)
-
-fn read_inst(i: &mut In, thin: bool) -> Inst?:
-    let key: Hash128 = read(i)?
-    let row: u32 = read(i)?
-    unit := read_unit(i, thin)?
-    .Some(Inst { key, row, unit, tables: read(i)? })
-
-impl Input:
-    # Whether the roots are the entry's, and each unit's tables are made.
-    fn holds(&self) -> bool:
-        n := self.made.asked.len()
-        rows := self.settled.marks.len()
-        (
-            self.made.roots.len() == self.entry.roots()
-            && self.insts.all(fn(i):
-                usize(i.row) < rows && i.tables.all(fn(t): usize(*t) < n)
-            )
-        )
-
-    pub fn encode(&self) -> (List[u8], List[u32]):
-        let mut o = new_out()
-        o.w.u32(VERSION)
-        flags := [
-            self.memory64,
-            self.optimized,
-            self.inline_counts,
-            self.double,
-            self.release,
-            self.threads,
-            self.counts_polls,
-            self.open,
-            self.tools,
-            self.verify,
-        ]
-        for f in &flags:
-            f.put(&mut o)
-        self.insts.put(&mut o)
-        self.inits.put(&mut o)
-        self.shims.put(&mut o)
-        self.settled.put(&mut o)
-        self.made.put(&mut o)
-        self.entry.put(&mut o)
-        self.session.put(&mut o)
-        self.audits.put(&mut o)
-        (o.w.bytes, o.tys)
-
-## The input stored as `bytes`, whose types are `tys`; `.None` when they are
-## not one of this version.
-pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
-    let mut i = new_in(bytes, tys)
-    rest_of(&mut i)
-
-## The input that is the rest of `i`, or `.None` as [`decode_input`].
-pub fn rest_of(i: &mut In) -> Input?:
-    if i.r.u32() != VERSION:
-        return .None
-    let memory64: bool = read(i)?
-    let optimized: bool = read(i)?
-    let inline_counts: bool = read(i)?
-    let double: bool = read(i)?
-    let release: bool = read(i)?
-    let threads: bool = read(i)?
-    let counts_polls: bool = read(i)?
-    let open: bool = read(i)?
-    let tools: bool = read(i)?
-    let verify: bool = read(i)?
-    # A tool reads whole functions before the passes do.
-    thin := !tools
-    let mut insts: List[Inst] = []
-    for _ in 0..i.r.count():
-        insts.push(read_inst(i, thin)?)
-    input := Input {
-        memory64,
-        optimized,
-        inline_counts,
-        double,
-        release,
-        threads,
-        counts_polls,
-        open,
-        tools,
-        verify,
-        insts,
-        inits: read(i)?,
-        shims: read(i)?,
-        settled: read(i)?,
-        made: read(i)?,
-        entry: read(i)?,
-        session: read(i)?,
-        audits: read(i)?,
-    }
-    if !i.r.ok() || !i.r.at_end() || !input.holds():
-        return .None
-    let mut input = input
-    input.source = i.r.give()
-    .Some(input)
-
-tests:
-    use pkg.emit.rt.probe.{key, runtime}
-    use pkg.emit.tables.{COLD, ConstInit, ROOT, RUNTIME, rank_bits}
-    use pkg.emit.sym.DataAddr
-    use pkg.emit.tables.Table
-    use pkg.link.probe.{host, request, unit}
-    use std.testing.{assert, assert_equal}
-
-    fn full() -> Input:
-        a := unit(
-            "a",
-            [.Inst(key(1)), host("seen")],
-            [.Bytes([1, 2], 1)],
-            "static #0 0; call #1; call #0",
-        )
-        b := unit("b", [], [], "")
-        let mut input = request([a, b], 1, true)
-        input.memory64 = true
-        input.double = true
-        input.release = true
-        input.verify = true
-        # So its functions are read whole.
-        input.tools = true
-        input.insts[1].tables = [0]
-        input.inits = [key(1)]
-        input.shims = [Shim { sym: .Inst(key(9)), unit: unit("shim", [], [], "") }]
-        input.settled = Settled {
-            marks: [rank_bits(ROOT), COLD | RUNTIME],
-            runtime: .Some(runtime(true)),
-            slots: [(4, 4), (8, 8)],
-            ready: [key(1)],
-            const_inits: [ConstInit { key: key(4), val: 0, bits: 5, reset: true }],
-            labels: [(DataAddr { data: 1, offset: 8 }, "app/main/a")],
-            storage_names: [(key(4), "app/main/b")],
-            bindings: [(key(5), DataAddr { data: 0, offset: 8 })],
-        }
-        input.made = ProgramTables {
-            tables: [Table { slots: [.Inst(key(1))] }, Table { parents: [0], drives: [host("d")] }],
-            asked: [1],
-            lends: true,
-            sections: [("hd.contract", [1, 2, 3])],
-        }
-        input.audits = true
-        input
-
-    it("a stored input reads back as it was"):
-        let (bytes, tys) = full().encode()
-        again := decode_input(bytes.clone(), tys.clone()).unwrap()
-        assert_equal(again.encode(), (bytes, tys))
-        assert(
-            again.memory64 && again.optimized && again.release && again.made.lends && again.verify,
-        )
-        assert(
-            again.double
-            && !again.inline_counts
-            && !again.threads
-            && !again.counts_polls
-            && !again.open,
-        )
-        assert_equal(
-            [for i in &again.insts => (i.key, again.settled.marks[i.row])],
-            [(key(0), rank_bits(ROOT)), (key(1), COLD | RUNTIME)],
-        )
-        assert(again.made.tables == full().made.tables)
-        assert_equal(again.made.sections.clone(), [("hd.contract", [1, 2, 3])])
-
-    it("an input that is cut short, or runs on, or is of another version, is refused"):
-        let (bytes, tys) = full().encode()
-        for n in 0..bytes.len():
-            assert(decode_input(bytes.slice(0, n), tys.clone()).is_none(), "$n bytes")
-        let mut longer = bytes.clone()
-        longer.push(0)
-        assert(decode_input(longer, tys.clone()).is_none())
-        let mut newer = bytes.clone()
-        newer[0] += 1
-        assert(decode_input(newer, tys.clone()).is_none())

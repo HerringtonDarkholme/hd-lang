@@ -27,15 +27,10 @@ name = "page-stage"
 module = "bin.page_stage"
 
 # The emitter and the linker in one program, which makes the functions and
-# the module of every link (#3384), through the same trait, and the linker on
-# a recorded request.
+# the module of every link (#3384), through the same trait.
 [[executable]]
 name = "code-stage"
 module = "bin.code_stage"
-
-[[executable]]
-name = "link"
-module = "bin.link"
 
 # Links a program of a shape and size, for `tests/link/steps.test.ts`.
 [[executable]]

@@ -196,7 +196,7 @@ check keys, so it cannot reuse an unchecked result.
   instead, so a test build compiles the library once, not again in test
   mode: `[lib] test = false`, and a `testing` feature, which the crate's
   dev-dependency on itself turns on, exports what they reach
-  (`hd_driver/src/testing.rs`, `hd_wasm/src/testing.rs`, and `hd_run_wasmtime/src/internals.rs`, whose
+  (`hd_driver/src/testing.rs`, and `hd_run_wasmtime/src/internals.rs`, whose
   crate already has a public `testing` module). Run them with
   `cargo test -p <crate> --test unit`.
 - Compiler output is tested with stage cases: a plain `.hd` file under

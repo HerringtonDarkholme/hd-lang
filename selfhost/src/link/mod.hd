@@ -1,18 +1,23 @@
-## The linker: the units of a program's instances in, one WebAssembly module out
-## (`link.link`). It is the compiler's last stage, and the only caller of the
-## optimizer (`pkg.wasm_opt`).
+## The linker: a collected program in, one WebAssembly module out
+## (`program.answer`), from the units of its instances (`link.link`). It is the
+## compiler's last stage, and the only caller of the optimizer
+## (`pkg.wasm_opt`).
 pub use self.{
-    answer,
+    batch,
     bulk,
     choices,
     data,
     fold,
+    host,
     inits,
     input,
+    keys,
     leaves,
     link,
     linker,
     probe,
+    program,
+    units,
     wide,
     write,
 }

@@ -68,7 +68,6 @@ use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
-use pkg.tables.program.{read_asks, run as tables}
 use pkg.program.walk.walk
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -128,7 +127,6 @@ let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
-let TABLES: u8 = 10
 let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
@@ -290,8 +288,6 @@ impl Stage:
             self.callees(&mut r)
         else if kind == COLLECT:
             self.collected(&mut r)
-        else if kind == TABLES:
-            self.tables(&mut r)
         else if kind == WRITE:
             self.write(&mut r)
         else if kind == EFFECTS:
@@ -733,23 +729,6 @@ impl Stage:
     # The program as collection reads it.
     fn program(&self) -> Asked?:
         asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
-
-    # The tables of the program's link, or one step's frame
-    # (`pkg.tables.program`).
-    fn tables(&self, r: &mut Reader) -> List[u8]:
-        let .Some(asks) = read_asks(&self.build, r) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        let .Some(program) = self.program() else:
-            return self.refused("the build says nothing of itself")
-        made := tables(&self.build, box(program), asks)
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        out.append(made)
-        out.bytes
 
     # A collection's plan, whose calls a runtime test holds, and whether no
     # later input of a session extends an optimized program.
