@@ -604,9 +604,10 @@ impl Ported {
         })
     }
 
-    /// Each form of the module that hd's checker does not support, and what it
-    /// is of: a body, the module's declarations or a derivation.
-    fn unsupported(&self, names: &Names<'_>, path: &str) -> Vec<(NodeIdx, String)> {
+    /// Each question of the module that hd's checker left open, which is a
+    /// compiler bug, and what it is of: a body, the module's declarations or
+    /// a derivation.
+    fn left_open(&self, names: &Names<'_>, path: &str) -> Vec<(NodeIdx, String)> {
         let bodies = self.order.iter().filter_map(|key| match &self.bodies[key] {
             Given::Declined(why) => {
                 let item = names.path(key.def).clone();
@@ -650,8 +651,8 @@ impl Ported {
     /// `@cfg` function.
     ///
     /// # Errors
-    /// The module has no error and a form that the checker does not support, or
-    /// a body or a record does not read, which is a bug of the stage.
+    /// The module has no error and the checker left a question open, or a body
+    /// or a record does not read. Each is a bug of the stage.
     pub fn module(
         &self,
         names: &Names<'_>,
@@ -691,9 +692,9 @@ impl Ported {
             report(file, &cases.errors, diags);
         }
         // One in a module with an error may owe it to that.
-        let unsupported = self.unsupported(names, path);
+        let left_open = self.left_open(names, path);
         if !diags.has_errors()
-            && let Some((node, what)) = unsupported.into_iter().next()
+            && let Some((node, what)) = left_open.into_iter().next()
         {
             let span = src.span(match node {
                 NodeIdx::NONE => src.root(),
