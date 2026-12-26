@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf};
+use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf, TokenKind};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -145,7 +145,7 @@ pub struct FileSkim {
     /// only the test role's closure.
     pub test_uses: Vec<String>,
     pub has_tests_block: bool,
-    /// Whether the text holds both `@` and `host`, so it may declare a
+    /// Whether a decorator of the text is named `host`, so it may declare a
     /// host trait, which `check_host_declarations` then parses it for.
     pub host_marker: bool,
     /// Whether the text names `derive` or `Structure`, so it may opt in to
@@ -171,6 +171,14 @@ pub struct FileSkim {
     pub newlines: Option<Vec<u32>>,
     /// An entry module's [`EntryFacts`], set once a run parses it.
     pub entry: OnceLock<EntryFacts>,
+}
+
+/// Whether a decorator is named `host`. Cost: one look at each token.
+fn names_host(text: &str, tokens: &TokenBuf) -> bool {
+    tokens.kind.windows(2).enumerate().any(|(k, pair)| {
+        let named = tokens.start[k + 1] as usize..tokens.end[k + 1] as usize;
+        *pair == [TokenKind::At, TokenKind::Ident] && text.get(named) == Some("host")
+    })
 }
 
 /// Whether every line of `lines`, the starts of the lines on which a token
@@ -237,7 +245,7 @@ impl FileSkim {
             doc_hash: docs.0,
             len: u32::try_from(text.len()).unwrap_or(u32::MAX),
             has_tests_block: sk.bodies.iter().any(|b| b.kind == HeaderKind::Tests),
-            host_marker: text.contains('@') && text.contains("host"),
+            host_marker: names_host(text, tokens),
             derives: text.contains("derive") || text.contains("Structure"),
             fences: text.contains("```"),
             doc_includes: docs.2,
@@ -525,6 +533,14 @@ mod tests {
         assert!(only_uses(include_str!("file_skim_facade.hd")));
         assert!(only_uses(include_str!("file_skim_documented_facade.hd")));
         assert!(!only_uses(include_str!("file_skim_facade_with_item.hd")));
+    }
+
+    /// Only a decorator marks a host trait, so a file that writes `host` and
+    /// `@` elsewhere is not parsed for one.
+    #[test]
+    fn a_decorator_named_host_marks_a_file() {
+        assert!(skim(include_str!("file_skim_host_trait.hd")).host_marker);
+        assert!(!skim(include_str!("file_skim_host_elsewhere.hd")).host_marker);
     }
 
     #[test]

@@ -276,6 +276,13 @@ pub fn write_map(map: &NameMap, names: &Names) -> List[u8]:
     out.append(w.bytes)
     out.bytes
 
+## Whether the map in `bytes` has a name of `def`, which its tables say. Cost:
+## its definitions.
+pub fn names_def(bytes: List[u8], names: *mut Names, def: u32) -> bool:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])
+    tables.is_some_and(fn(t): t.paths.contains(&def))
+
 ## The map in `bytes`, or `.None` when [`write_map`] did not write them.
 pub fn read_map(bytes: List[u8], names: *mut Names) -> NameMap?:
     let mut r = reader(bytes)
@@ -321,6 +328,9 @@ tests:
         map := name_map(m, &checked, &facts, &built.anchors[k], &built.scopes[k], &parts, false)
         back := read_map(write_map(&map, names), names).expect("the map reads")
         assert_equal(&back.names, &map.names)
+        for n in &map.names:
+            assert(n.kind == LOCAL || names_def(write_map(&map, names), names, n.def))
+        assert(!names_def(write_map(&NameMap {}, names), names, names.known.error))
         assert_equal(&back.borrows, &map.borrows)
         assert_equal(&back.needs, &map.needs)
         (back, unit.mods[k].src, names)

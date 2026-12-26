@@ -17,7 +17,7 @@
 ## of its file.
 use pkg.driver.Driver
 use pkg.ide.declared.{Declarations, declarations}
-use pkg.ide.names.{Name, NameMap, read_map}
+use pkg.ide.names.{Name, NameMap, names_def, read_map}
 use pkg.ide.placed.{Places, unit_places}
 use pkg.ide.wire.{LOCAL, MODULE, At, Fact, Facts, Reference, Use, write_facts, write_reference}
 use pkg.resolve.names.Names
@@ -172,10 +172,13 @@ impl Editor:
             declares: n.declares,
         }]
 
-    # The names of `def` that a check read, in the order of `modules`.
+    # The names of `def` that a check read, in the order of `modules`. Cost: the
+    # definitions that each module names, and the maps of those that name `def`.
     fn uses(&mut self, modules: &List[string], def: u32) -> List[Use]:
         let mut out: List[Use] = []
         for path in modules:
+            if !names_def(self.live.give("map", *path), self.names(), def):
+                continue
             m := self.module(*path)
             for n in &m.map.names:
                 if n.def == def && n.kind != LOCAL && !n.guessed:
