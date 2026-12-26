@@ -147,8 +147,7 @@ function reportLines(at: string, name: string, verdict: Verdict, input?: string)
   return [];
 }
 
-const runs = (test: WireTest): boolean =>
-  test.run !== null && test.ignore === null && test.unsupported === null;
+const runs = (test: WireTest): boolean => test.run !== null && test.ignore === null;
 
 /** Loads the property engine's module (std.testing.engine), once. */
 export type EngineLoader = () => Promise<WebAssembly.Module>;
@@ -215,8 +214,6 @@ async function collectRecords({
   return undefined;
 }
 
-const cannotRun = (test: WireTest): boolean => test.unsupported !== null || test.run === null;
-
 function failureSummary(
   name: string,
   verdict: Extract<Verdict, { outcome: "failed" | "panicked" }>,
@@ -244,15 +241,14 @@ function summarizeCases(
   let first: { status: RunResult["status"]; summary: string } | undefined;
   for (const [at, test] of cases.entries()) {
     const where = `${test.file}:${test.line}`;
-    if (test.unsupported === null && test.ignore !== null) {
+    if (test.ignore !== null) {
       ignored += 1;
       emit(`IGNORED ${where}: ${test.name} (${test.ignore})`);
       continue;
     }
-    if (cannotRun(test)) {
+    if (test.run === null) {
       unsupported += 1;
-      const what = test.unsupported ?? "a case without a checked body";
-      emit(`UNSUPPORTED ${where}: ${test.name} (${what} cannot run yet)`);
+      emit(`UNSUPPORTED ${where}: ${test.name} (a case without a checked body cannot run yet)`);
       continue;
     }
     for (const record of records[at]!) {
