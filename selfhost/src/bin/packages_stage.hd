@@ -276,7 +276,7 @@ tests:
 
     ## What `replies` makes of `jobs`, which follow the settings.
     fn ran!(jobs: List[string], replies: fn(string) -> List[u8]) -> *Program:
-        let mut all = ["{\"cache\": \"/c\", \"toolchain\": \"1.0.0\", \"windows\": false}"]
+        let mut all = ["{\"cache\": \"/c\", \"toolchain\": \"1.0.0\", \"windows\": false, \"target\": \"x\", \"fetches_assets\": false}"]
         all.extend(jobs)
         program := box(Program { jobs: all, replies })
         $.with(Compiler=program):

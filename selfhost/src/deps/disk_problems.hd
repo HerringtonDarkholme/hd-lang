@@ -17,7 +17,7 @@ use std.collections.Set
 use std.fs.{FsRead, canonicalize}
 use std.path.Path
 
-let FILE: string = "hd.toml"
+pub let FILE: string = "hd.toml"
 
 ## A problem, and the line of the package's own manifest it is about, which
 ## orders it.
@@ -126,7 +126,9 @@ fn add_executable_problems(package: &Listed, out: &mut List[Placed]) -> void:
     let mut names: Set[string] = Set::new()
     let main_listed = false
     for e in &m.executables:
-        main_listed = main_listed || e.module == .Some("main")
+        # A table without a module, which is a problem of its own, may be
+        # the one meant for it.
+        main_listed = main_listed || e.module.unwrap_or("main") == "main"
         let (.Some(name), .Some(module)) = (e.name, e.module) else:
             continue
         if module_file(module, &package.files).is_none():

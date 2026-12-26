@@ -83,21 +83,9 @@ impl Projects for DiskProjects {
                 .ok()?
                 .join(path.file_name()?),
         };
-        let dir = full.parent()?;
-        match disk::package_root(dir).filter(|root| disk::under_root(root, &full)) {
-            Some(root) => {
-                let rel = full
-                    .strip_prefix(&root)
-                    .ok()?
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                Some((
-                    format!("{PACKAGE}{}", root.display()),
-                    disk::listed_path(&root, &rel),
-                ))
-            }
+        let found = disk::file_in(&full).ok()?;
+        match found.package.filter(|_| !found.alone) {
+            Some(root) => Some((format!("{PACKAGE}{}", root.display()), found.listed)),
             None => Some((
                 format!("{FILE}{}", full.display()),
                 full.file_name()?.to_string_lossy().into_owned(),
@@ -107,7 +95,7 @@ impl Projects for DiskProjects {
 
     fn load(&self, root: &str, run: &mut dyn FnMut(Result<Project<'_>, String>)) {
         let program = if let Some(dir) = root.strip_prefix(PACKAGE) {
-            disk::load_package(Path::new(dir), "main")
+            disk::load_package(Path::new(dir))
         } else if let Some(file) = root.strip_prefix(FILE) {
             disk::load_file(Path::new(file))
         } else {

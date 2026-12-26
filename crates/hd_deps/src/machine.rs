@@ -50,6 +50,10 @@ enum Ask {
     Fetching {
         key: String,
     },
+    Download {
+        url: String,
+        path: String,
+    },
     Scratch {
         parent: String,
     },
@@ -81,6 +85,7 @@ enum Ask {
 enum Kind {
     File,
     Directory,
+    Symlink,
     Other,
 }
 
@@ -90,6 +95,8 @@ impl Kind {
             Kind::File
         } else if kind.is_dir() {
             Kind::Directory
+        } else if kind.is_symlink() {
+            Kind::Symlink
         } else {
             Kind::Other
         }
@@ -246,6 +253,10 @@ impl Machine {
                 eprintln!("hd: fetching {key}");
                 Ok(Vec::new())
             }
+            Ask::Download { url, path } => {
+                download(&url, Path::new(&path)).map_err(Fault::Because)?;
+                Ok(Vec::new())
+            }
             Ask::Scratch { parent } => {
                 let made = Scratch::new(Path::new(&parent)).map_err(Fault::Because)?;
                 let path = utf8(&made.path)?.to_owned();
@@ -273,6 +284,16 @@ impl Machine {
             }
         }
     }
+}
+
+/// cost: one streaming pass over the bytes that `url` serves.
+fn download(url: &str, path: &Path) -> Result<(), String> {
+    let transport =
+        crate::stage::downloads()?.ok_or("this `hd` has no transport for release assets")?;
+    let mut file = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
+    transport(url, &mut file)?;
+    // Before the caller publishes it under the name of its bytes.
+    file.sync_all().map_err(|e| e.to_string())
 }
 
 fn json<T: Serialize>(value: &T) -> Vec<u8> {

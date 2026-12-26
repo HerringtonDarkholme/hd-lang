@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hd_deps::{Remote, grant_problem};
+use hd_deps::grant_problem;
 use hd_project::Grant;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -325,28 +325,26 @@ struct Source {
     owner: String,
     revision: String,
     reinstall: String,
-    selection: Option<(hd_deps::Selection, usize)>,
+    program: disk::Program,
 }
 
 fn source(word: &str) -> Result<Source, String> {
-    let named = Remote::new(crate::cache_root()).install_source(word)?;
-    Ok(match named {
-        hd_deps::Source::Path { directory } => {
-            let directory = hd_run::canonicalize(directory).map_err(io)?;
-            Source {
-                owner: format!("path:{}", directory.display()),
-                directory: directory.clone(),
-                revision: "local".into(),
-                reinstall: directory.to_string_lossy().into_owned(),
-                selection: None,
-            }
-        }
-        hd_deps::Source::Fetched { source } => Source {
-            directory: source.package().directory.clone(),
-            owner: format!("host:{}", source.host),
-            revision: source.version,
-            reinstall: source.key,
-            selection: Some((source.selection, source.first)),
+    let (found, program) = disk::load_installed(word)?;
+    let directory = found.directory;
+    Ok(match found.fetched {
+        None => Source {
+            owner: format!("path:{}", directory.display()),
+            revision: "local".into(),
+            reinstall: directory.to_string_lossy().into_owned(),
+            directory,
+            program,
+        },
+        Some(fetched) => Source {
+            directory,
+            owner: format!("host:{}", fetched.host),
+            revision: fetched.version,
+            reinstall: fetched.key,
+            program,
         },
     })
 }
@@ -585,11 +583,7 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
     let extension = if native { "cwasm" } else { "wasm" };
     let word = options.operand.expect("source was checked");
     let selected = source(&word).map_err(|e| rep.fail(&e))?;
-    if !disk::declares_package(&selected.directory).map_err(|e| rep.fail(&e))? {
-        return Err(rep.fail("installation source needs an hd.toml declaring a package"));
-    }
-    let package = disk::package_name(&selected.directory).map_err(|e| rep.fail(&e))?;
-    let executables = disk::executables(&selected.directory, &package);
+    let executables = &selected.program.executables;
     if executables.is_empty() {
         return Err(rep.fail("the installation source has no executables"));
     }
@@ -602,16 +596,7 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
                 executable.name
             )));
         }
-        let mut program = match &selected.selection {
-            Some((selection, first)) => disk::load_selected_package(
-                &selected.directory,
-                &executable.file,
-                selection,
-                *first,
-            ),
-            None => disk::load_package(&selected.directory, &executable.file),
-        }
-        .map_err(|e| rep.fail(&e))?;
+        let mut program = selected.program.clone().with_entry(&executable.file);
         for denied in &options.deny {
             if program
                 .capabilities
@@ -641,7 +626,7 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
             wasm
         };
         built.push((
-            executable.name,
+            executable.name.clone(),
             bytes,
             grants(&program.capabilities, &selected.directory),
             libraries,

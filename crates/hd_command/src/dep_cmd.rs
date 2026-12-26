@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use hd_deps::{Change, Edits, Mode, Refused, Remote, Sum};
+use hd_deps::{Change, Edits, Mode, Refused, Remote, Start, Sum};
 use hd_diag::Code;
 
 use crate::report::{Diag, Reporter};
@@ -17,14 +17,14 @@ use crate::{HD_FAILURE, disk, fail};
 
 /// The package a dependency command edits (`cli.dep.package-only`,
 /// `cli.dep.workspace-member-only`).
-fn package(command: &str) -> Result<PathBuf, String> {
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    if crate::disk::workspace_root(&cwd).is_some() {
+fn package(command: &str) -> Result<(PathBuf, Start), String> {
+    let targets = disk::targets(&[])?;
+    if targets.workspace.is_some() {
         return Err(format!(
             "`hd {command}` edits one package's requirements, and this is a workspace root; run it in a member's directory"
         ));
     }
-    crate::disk::package_root(&cwd).ok_or_else(|| {
+    targets.package.zip(targets.start).ok_or_else(|| {
         format!(
             "`hd {command}` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`"
         )
@@ -65,19 +65,18 @@ struct Target {
 
 impl Target {
     fn open(command: &'static str) -> Result<Target, String> {
-        let root = package(command)?;
+        let (root, start) = package(command)?;
         let path = root.join("hd.toml");
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        crate::disk::parse_manifest(&text).map_err(|e| format!("hd.toml: {e}"))?;
-        let (sum_dir, members) = disk::selection_start(&root);
+        disk::parse_manifest(&text).map_err(|e| format!("hd.toml: {e}"))?;
         let shown = hd_run::canonicalize(&root).unwrap_or_else(|_| root.clone());
         Ok(Target {
             command,
             root,
             shown,
-            sum_dir,
-            members,
+            sum_dir: start.sum_directory,
+            members: start.members,
             text,
         })
     }
@@ -130,11 +129,61 @@ pub(crate) fn write_files(files: &[(PathBuf, String)]) -> Result<(), String> {
 /// The `hd.sum` in `sum_dir`, or the reported error of why it cannot be
 /// read.
 fn read_sum(rep: &mut Reporter, shown: &Path, sum_dir: &Path) -> Result<Sum, ExitCode> {
-    disk::read_sum(sum_dir).map_err(|(line, message)| {
-        let file = disk::shown_from(shown, &sum_dir.join("hd.sum"));
+    sum_in(sum_dir).map_err(|(line, message)| {
+        let file = shown_from(shown, &sum_dir.join("hd.sum"));
         rep.diag(&Diag::error(None, &message).at(&file, Some(line as usize)));
         rep.finish(HD_FAILURE)
     })
+}
+
+/// The `hd.sum` in `dir`, empty when it has none, or the line and message
+/// of why it cannot be read.
+fn sum_in(dir: &Path) -> Result<Sum, (u32, String)> {
+    match std::fs::read_to_string(dir.join("hd.sum")) {
+        Ok(text) => Sum::parse(&text).map_err(|e| (e.line, e.message)),
+        Err(_) => Ok(Sum::default()),
+    }
+}
+
+/// `path` as shown from the directory `from`: relative to it when both
+/// are below one directory, else as it is.
+fn shown_from(from: &Path, path: &Path) -> String {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = path.components().collect();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return path.display().to_string();
+    }
+    let mut parts: Vec<String> = vec!["..".to_owned(); from.len() - common];
+    parts.extend(
+        to[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    parts.join("/")
+}
+
+/// A dependency problem as a diagnostic at its line of `hd.toml`, shown
+/// from the directory `from`.
+fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
+    let file = shown_from(from, &p.place.directory.join("hd.toml"));
+    Diag::error(p.code, &p.message).at(&file, Some(p.place.line as usize))
+}
+
+/// Whether `dir` holds a manifest that declares a package
+/// (`module.path-dep.no-package`).
+fn declares_package(dir: &Path) -> Result<bool, String> {
+    let path = dir.join("hd.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(false);
+    };
+    let read = disk::parse_manifest(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(!read.manifest.name.is_empty())
+}
+
+/// A rule that the manifest shown as `file` breaks.
+fn manifest_diag(problem: &hd_deps::ManifestProblem, file: &str) -> Diag {
+    Diag::error(Some(problem.code), &problem.message).at(file, Some(problem.line as usize))
 }
 
 /// Each member's requirements that break a rule of the manifest alone
@@ -155,19 +204,18 @@ fn invalid_diags(
             Some(e) => Ok(e.text.to_owned()),
             None => std::fs::read_to_string(&path).map_err(|e| e.to_string()),
         };
-        let read =
-            match text.and_then(|t| crate::disk::parse_manifest(&t).map_err(|e| e.to_string())) {
-                Ok(read) => read,
-                Err(e) => return Err(format!("{}: {e}", path.display())),
-            };
-        let file = disk::shown_from(shown, &hd_run::canonicalize(&path).unwrap_or(path));
+        let read = match text.and_then(|t| disk::parse_manifest(&t).map_err(|e| e.to_string())) {
+            Ok(read) => read,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let file = shown_from(shown, &hd_run::canonicalize(&path).unwrap_or(path));
         if let Some(p) = &read.name_problem {
-            diags.push(disk::manifest_diag(p, &file));
+            diags.push(manifest_diag(p, &file));
         }
         let (m, own) = (read.manifest, read.problems);
         for p in &own {
             if p.code == Code::InvalidRequirement {
-                diags.push(disk::manifest_diag(p, &file));
+                diags.push(manifest_diag(p, &file));
             }
         }
         // A path requirement names a package (`module.path-dep.no-package`).
@@ -176,7 +224,7 @@ fn invalid_diags(
             if own.iter().any(|p| p.line == r.line) {
                 continue;
             }
-            match disk::declares_package(&dir.join(path)) {
+            match declares_package(&dir.join(path)) {
                 Ok(true) => {}
                 Ok(false) => diags.push(
                     Diag::error(
@@ -227,7 +275,7 @@ fn commit(
         text: edited,
         ..target.edits()
     };
-    let own = disk::shown_from(&target.shown, &target.shown.join("hd.toml"));
+    let own = shown_from(&target.shown, &target.shown.join("hd.toml"));
     let mut diags = match invalid_diags(&target.shown, &target.members, Some(edit)) {
         Ok(d) => d,
         Err(e) => return Err(rep.command_fail(target.command, &e)),
@@ -246,7 +294,7 @@ fn commit(
         let mut diags: Vec<Diag> = sel
             .problems
             .iter()
-            .map(|p| disk::problem_diag(&target.shown, p))
+            .map(|p| problem_diag(&target.shown, p))
             .collect();
         for &line in new_lines {
             unplace(&mut diags, &own, line);
@@ -257,9 +305,12 @@ fn commit(
     #[cfg(feature = "wasmtime")]
     let mut sel = sel;
     #[cfg(feature = "wasmtime")]
-    if let Err(diags) = crate::native_assets::prepare_selected(&mut sel, &target.members) {
-        rep.diags(&diags);
-        return Err(rep.finish(HD_FAILURE));
+    match crate::native_fetch::prepare(remote, &target.members, Some(edit)) {
+        Ok(pins) => sel.sums.extend(pins),
+        Err(diags) => {
+            rep.diags(&diags);
+            return Err(rep.finish(HD_FAILURE));
+        }
     }
     let mut files = Vec::new();
     if *edited != target.text {
@@ -434,15 +485,16 @@ pub(crate) fn fetch(args: &[OsString]) -> ExitCode {
     if let Some(w) = words.first() {
         return rep.fail(&format!("`hd fetch` takes no operand or option `{w}`"));
     }
-    let cwd = match std::env::current_dir() {
-        Ok(c) => c,
-        Err(e) => return rep.fail(&e.to_string()),
+    let targets = match disk::targets(&[]) {
+        Ok(targets) => targets,
+        Err(e) => return rep.fail(&e),
     };
-    let (shown, sum_dir, members) = if let Some((ws, members)) = disk::workspace_root(&cwd) {
+    let (shown, sum_dir, members) = if let Some(ws) = targets.workspace {
+        let members = targets.members.unwrap_or_default();
+        let members = members.into_iter().map(|m| m.directory).collect();
         (ws.clone(), ws, members)
-    } else if let Some(root) = disk::package_root(&cwd) {
-        let (sum_dir, members) = disk::selection_start(&root);
-        (root, sum_dir, members)
+    } else if let Some((root, start)) = targets.package.zip(targets.start) {
+        (root, start.sum_directory, start.members)
     } else {
         return rep.fail(
             "`hd fetch` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
@@ -461,23 +513,27 @@ pub(crate) fn fetch(args: &[OsString]) -> ExitCode {
         Ok(s) => s,
         Err(code) => return code,
     };
-    let selected = Remote::new(crate::cache_root()).select(&members, None, &sum, Mode::Record);
+    let mut remote = Remote::new(crate::cache_root());
+    let selected = remote.select(&members, None, &sum, Mode::Record);
     let sel = match selected {
         Ok(sel) => sel,
         Err(e) => return rep.fail(&e),
     };
     if !sel.problems.is_empty() {
         for p in &sel.problems {
-            rep.diag(&disk::problem_diag(&shown, p));
+            rep.diag(&problem_diag(&shown, p));
         }
         return rep.finish(HD_FAILURE);
     }
     #[cfg(feature = "wasmtime")]
     let mut sel = sel;
     #[cfg(feature = "wasmtime")]
-    if let Err(diags) = crate::native_assets::prepare_selected(&mut sel, &members) {
-        rep.diags(&diags);
-        return rep.finish(HD_FAILURE);
+    match crate::native_fetch::prepare(&mut remote, &members, None) {
+        Ok(pins) => sel.sums.extend(pins),
+        Err(diags) => {
+            rep.diags(&diags);
+            return rep.finish(HD_FAILURE);
+        }
     }
     let mut added = sum.clone();
     for (key, hash) in sel.sums {

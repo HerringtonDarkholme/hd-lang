@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hd_base::lines::LineIndex;
-use hd_project::SourceSet as _;
 
 use crate::formatter::{Formatter, Refused};
 use crate::report::{self, Diag};
@@ -45,16 +44,15 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     }
     // Each file to format: its path on disk and the path to show.
     if files.is_empty() {
-        let cwd = match std::env::current_dir() {
-            Ok(c) => c,
-            Err(e) => return fail(&e.to_string()),
+        let targets = match disk::targets(&flags.packages) {
+            Ok(targets) => targets,
+            Err(e) => return fail(&e),
         };
-        let roots: Vec<_> = match disk::scope(&cwd, &flags.packages) {
-            Ok(Some(members)) => members
-                .into_iter()
-                .map(|(root, member)| (root, Some(member)))
+        let roots: Vec<_> = match targets.members {
+            Some(members) => (members.into_iter())
+                .map(|m| (m.directory, Some(m.shown)))
                 .collect(),
-            Ok(None) => match disk::package_root(&cwd) {
+            None => match targets.package {
                 Some(root) => vec![(root, None)],
                 None => {
                     return fail(
@@ -62,23 +60,26 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
                     );
                 }
             },
-            Err(e) => return fail(&e),
         };
         // cost: reuse command scope once, then discover each selected package
         // once; formatting below reads each selected file once, in order.
         for (root, member) in roots {
             // `cli.fmt.package`: the source root, the test root and `tasks`.
-            let sources = match disk::format_sources(&root) {
+            let sources = match hd_deps::sources(&root) {
                 Ok(sources) => sources,
                 Err(e) => return fail(&e),
             };
-            files.extend(sources.list().into_iter().map(|e| {
-                let shown = sources.display(&e.path);
-                let shown = match &member {
-                    Some(member) => format!("{member}/{shown}"),
-                    None => shown,
+            files.extend(sources.files.iter().map(|listed| {
+                let on_disk = match listed.strip_prefix("src/") {
+                    Some(rest) => format!("{}/{rest}", sources.directory),
+                    None => listed.clone(),
                 };
-                (sources.disk_path(&e.path), shown)
+                let path = root.join(&on_disk);
+                let shown = match &member {
+                    Some(member) => format!("{member}/{on_disk}"),
+                    None => on_disk,
+                };
+                (path, shown)
             }));
         }
     }

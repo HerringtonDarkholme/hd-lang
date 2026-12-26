@@ -36,11 +36,11 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         }
         Err(error) => return rep.fail(&error),
     }
-    let cwd = match std::env::current_dir() {
-        Ok(path) => path,
-        Err(error) => return rep.fail(&error.to_string()),
+    let targets = match disk::targets(&[]) {
+        Ok(targets) => targets,
+        Err(error) => return rep.fail(&error),
     };
-    let Some(root) = disk::package_root(&cwd) else {
+    let Some(root) = targets.package else {
         return rep.command_fail(
             "release",
             "`hd release` needs a package in a Git repository",

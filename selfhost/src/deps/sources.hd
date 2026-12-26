@@ -11,6 +11,7 @@
 ##
 ## Cost: one listing per source directory. No file is opened or looked at
 ## beyond its kind, and only a symbolic link takes a request of its own.
+use std.encoding.Serialize
 use std.fs.{Entry, EntryKind, FsError, FsRead, canonicalize, list_dir, stat}
 use std.path.Path
 
@@ -27,7 +28,7 @@ pub enum Scope:
     Format
 
 ## The files of a package, in the order a walk by name meets them.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Sources:
     ## The source root on disk, below the package's directory.
     pub directory: string

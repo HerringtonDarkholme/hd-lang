@@ -32,6 +32,8 @@ mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
 mod native_assets;
+#[cfg(feature = "wasmtime")]
+mod native_fetch;
 mod new_cmd;
 mod node;
 #[cfg(test)]
@@ -1220,8 +1222,7 @@ fn build_traced<'a>(
     if program.c_tables
         && let Some(root) = &program.package_dir
     {
-        let package = disk::package_name(root).map_err(|e| rep.fail(&e))?;
-        write_header(root, &package, &out.c_tables).map_err(|e| rep.fail(&e))?;
+        write_header(root, &program.package, &out.c_tables).map_err(|e| rep.fail(&e))?;
     }
     let positions = out.positions(&mut hd_driver::PositionPool::default());
     let Some(wasm) = out.wasm else {
@@ -1683,11 +1684,16 @@ fn run_wasm_command(args: &[OsString]) -> ExitCode {
             Ok(path) => path,
             Err(e) => return rep.fail(&format!("{shown}: {e}")),
         };
-        let Some(root) = absolute.parent().and_then(disk::package_root) else {
+        let above = absolute.parent().unwrap_or(Path::new("."));
+        let root = match disk::targets_in(above, &[]) {
+            Ok(found) => found.package,
+            Err(e) => return rep.fail(&e),
+        };
+        let Some(root) = root else {
             return rep.fail("package host capabilities need an app hd.toml above the Wasm file");
         };
-        let program = match disk::load_package(&root, "src/main.hd") {
-            Ok(program) => program,
+        let program = match disk::load_package(&root) {
+            Ok(program) => program.with_entry("src/main.hd"),
             Err(e) => return rep.fail(&e),
         };
         if rep.diags(&program.problems) {
@@ -1825,16 +1831,10 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
 
 /// The message of every command that needs a package and finds none
 /// (`cli.run.package-only`).
-fn no_package(command: &str) -> String {
+pub(crate) fn no_package(command: &str) -> String {
     format!(
         "`hd {command}` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`"
     )
-}
-
-/// The package directory of the working directory.
-pub(crate) fn package_of_cwd(command: &str) -> Result<PathBuf, String> {
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    disk::package_root(&cwd).ok_or_else(|| no_package(command))
 }
 
 /// Whether a word names a file or a directory, not a NAME.
@@ -1879,24 +1879,20 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
             )
         });
     }
-    let root = match workspace_member(cwd, name.as_deref(), &w.packages) {
-        Some(Ok(r)) => r,
-        Some(Err(e)) => return rep.fail(&e),
-        None => match disk::package_root(cwd) {
-            Some(r) => r,
-            None => return rep.fail(&no_package("run")),
-        },
+    let root = match disk::package_to_run(cwd, name.as_deref(), &w.packages) {
+        Ok(Some(root)) => root,
+        Ok(None) => return rep.fail(&no_package("run")),
+        Err(e) => return rep.fail(&e),
     };
-    if let Some(d) = disk::manifest_syntax_problem(&root) {
-        rep.diag(&d);
-        return rep.finish(HD_FAILURE);
-    }
-    let package = match disk::package_name(&root) {
+    let program = match disk::load_package(&root) {
         Ok(p) => p,
         Err(e) => return rep.fail(&e),
     };
-    let executables = disk::executables(&root, &package);
-    let tasks = disk::tasks(&root);
+    if program.unread {
+        rep.diags(&program.problems);
+        return rep.finish(HD_FAILURE);
+    }
+    let (package, executables, tasks) = (&program.package, &program.executables, &program.tasks);
     if let Some(t) = tasks
         .iter()
         .find(|t| executables.iter().any(|e| e.name == t.name))
@@ -1920,7 +1916,7 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
                 ));
             }
         },
-        Some(n) => match executables.iter().chain(&tasks).find(|r| r.name == n) {
+        Some(n) => match executables.iter().chain(tasks).find(|r| r.name == n) {
             Some(r) => r,
             None => {
                 return rep.fail(&format!(
@@ -1929,10 +1925,8 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
             }
         },
     };
-    let mut program = match disk::load_package(&root, &chosen.file) {
-        Ok(p) => p,
-        Err(e) => return rep.fail(&e),
-    };
+    let chosen = chosen.clone();
+    let mut program = program.with_entry(&chosen.file);
     program.only_program(&chosen.file);
     let pipeline = Pipeline::for_run(w.engine, w.release);
     // A durable run pins the module's bytes, so it builds no native artifact.
@@ -1958,7 +1952,7 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         Ok(built) => built,
         Err(code) => return code,
     };
-    if chosen.is_task
+    if chosen.file.starts_with("tasks/")
         && let Err(e) = std::env::set_current_dir(&root)
     {
         return rep.fail(&format!("{}: {e}", root.display()));
@@ -1981,71 +1975,6 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         ),
         &mut rep,
     )
-}
-
-/// In workspace mode, or with `-p NAME` flags, the member whose executable
-/// or task `hd run NAME` runs (`cli.workspace.run-name`, `.run-ambiguous`,
-/// `.run-missing`, `.run-bare`, `cli.workspace.select.*`): among the
-/// selected members when flags select some. One selected member runs as a
-/// package does. `None` in plain package mode. `cwd` is the working
-/// directory.
-fn workspace_member(
-    cwd: &Path,
-    name: Option<&str>,
-    packages: &[String],
-) -> Option<Result<PathBuf, String>> {
-    let members = match disk::scope(cwd, packages) {
-        Ok(members) => members?,
-        Err(e) => return Some(Err(e)),
-    };
-    if let [(one, _)] = members.as_slice()
-        && !packages.is_empty()
-    {
-        return Some(Ok(one.clone()));
-    }
-    let rel = |dir: &Path| {
-        members
-            .iter()
-            .find(|(d, _)| d == dir)
-            .map_or_else(String::new, |(_, r)| r.clone())
-    };
-    let members: Vec<PathBuf> = members.iter().map(|(d, _)| d.clone()).collect();
-    let runnables = |dir: &Path| -> Vec<String> {
-        let package = disk::package_name(dir).unwrap_or_default();
-        disk::executables(dir, &package)
-            .into_iter()
-            .chain(disk::tasks(dir))
-            .map(|r| r.name)
-            .collect()
-    };
-    let Some(name) = name else {
-        let lists: Vec<String> = members
-            .iter()
-            .map(|dir| format!("{}: {}", rel(dir), runnables(dir).join(", ")))
-            .collect();
-        return Some(Err(format!(
-            "this is a workspace; run one member's executable or task with `hd run NAME`: {}",
-            lists.join("; ")
-        )));
-    };
-    let having: Vec<&PathBuf> = members
-        .iter()
-        .filter(|dir| runnables(dir).iter().any(|n| n == name))
-        .collect();
-    Some(match having.as_slice() {
-        [one] => Ok((*one).clone()),
-        [] => Err(format!(
-            "no member of this workspace has an executable or task named `{name}`"
-        )),
-        several => Err(format!(
-            "several members have an executable or task named `{name}`: {}; run it from inside one",
-            several
-                .iter()
-                .map(|d| rel(d))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    })
 }
 
 /// `epochs`: the image is for a run whose time limit or sampling needs
@@ -2243,30 +2172,7 @@ fn build_command(args: &[OsString]) -> ExitCode {
     let mut rep = Reporter::stdout(w.json);
     let pipeline = Pipeline::of(w.engine.kind, w.release);
     let built = match w.positional.as_slice() {
-        [] if !w.packages.is_empty() => {
-            match std::env::current_dir()
-                .map_err(|e| e.to_string())
-                .and_then(|cwd| disk::select_members(&cwd, &w.packages))
-            {
-                Ok(members) => members.iter().try_for_each(|(root, _)| {
-                    build_package(root, (w.release, pipeline, w.portable), &mut rep)
-                }),
-                Err(e) => Err(rep.fail(&e)),
-            }
-        }
-        [] => match std::env::current_dir()
-            .ok()
-            .and_then(|cwd| disk::workspace_root(&cwd))
-        {
-            // `cli.workspace.members`: each member in turn.
-            Some((_, members)) => members.iter().try_for_each(|root| {
-                build_package(root, (w.release, pipeline, w.portable), &mut rep)
-            }),
-            None => match package_of_cwd("build") {
-                Ok(root) => build_package(&root, (w.release, pipeline, w.portable), &mut rep),
-                Err(e) => Err(rep.fail(&e)),
-            },
-        },
+        [] => built_packages(&w.packages, (w.release, pipeline, w.portable), &mut rep),
         [file] => build_file(Path::new(file), (w.release, pipeline, w.portable), &mut rep),
         _ => Err(rep.fail("`hd build` takes at most one FILE")),
     };
@@ -2276,31 +2182,50 @@ fn build_command(args: &[OsString]) -> ExitCode {
     }
 }
 
+/// Builds the package of the working directory, or each member that the
+/// command works on in turn (`cli.workspace.members`).
+fn built_packages(
+    names: &[String],
+    how: (bool, Pipeline, bool),
+    rep: &mut Reporter,
+) -> Result<(), ExitCode> {
+    let found = disk::targets(names).map_err(|e| rep.fail(&e))?;
+    let programs = match (&found.members, &found.package) {
+        (Some(members), _) => disk::load_members(members),
+        (None, Some(root)) => disk::load_packages(&[root]),
+        (None, None) => Err(no_package("build")),
+    };
+    for program in programs.map_err(|e| rep.fail(&e))? {
+        build_package(&program.map_err(|e| rep.fail(&e))?, how, rep)?;
+    }
+    Ok(())
+}
+
 /// A whole-package `hd build`: each executable to its module; a package with
 /// no executable is checked and writes no `.wasm` file.
 fn build_package(
-    root: &Path,
+    loaded: &disk::Program,
     (release, pipeline, portable): (bool, Pipeline, bool),
     rep: &mut Reporter,
 ) -> Result<(), ExitCode> {
-    if let Some(d) = disk::manifest_syntax_problem(root) {
-        rep.diag(&d);
+    if loaded.unread {
+        rep.diags(&loaded.problems);
         return Err(rep.finish(HD_FAILURE));
     }
-    let package = disk::package_name(root).map_err(|e| rep.fail(&e))?;
-    let executables = disk::executables(root, &package);
-    if executables.is_empty() {
-        let mut program = disk::load_package(root, "main").map_err(|e| rep.fail(&e))?;
+    let root = loaded.package_dir.as_deref().unwrap_or(Path::new("."));
+    let package = &loaded.package;
+    if loaded.executables.is_empty() {
+        let mut program = loaded.clone();
         program.only_program("");
         return if binds_c(&program) {
-            c_header(&program, root, &package, true, rep)
+            c_header(&program, root, package, true, rep)
         } else {
             build_goal(&program, &Goal::Analyze, BuildProfile::Checked, rep).map(|_| ())
         };
     }
     let mut header = None;
-    for exe in &executables {
-        let mut program = disk::load_package(root, &exe.file).map_err(|e| rep.fail(&e))?;
+    for exe in &loaded.executables {
+        let mut program = loaded.clone().with_entry(&exe.file);
         program.only_program(&exe.file);
         // The artifact's own check gives the C tables, and its build writes
         // the header (`cli.host.c.header`): one pass over the package.
@@ -2322,10 +2247,10 @@ fn build_package(
     // build of the same inputs wrote stands. Only a removed header needs
     // the package checked again for its tables.
     if let Some(mut program) = header
-        && !header_path(root, &package).is_file()
+        && !header_path(root, package).is_file()
     {
         program.only_program("");
-        c_header(&program, root, &package, false, rep)?;
+        c_header(&program, root, package, false, rep)?;
     }
     Ok(())
 }
@@ -2466,16 +2391,13 @@ fn build_file(
     }
     let full =
         hd_run::canonicalize(file).map_err(|e| rep.fail(&format!("{}: {e}", file.display())))?;
-    let dir = full.parent().unwrap_or(Path::new("."));
-    let Some(root) = disk::package_root(dir) else {
+    let found = disk::file_in(file).map_err(|e| rep.fail(&e))?;
+    let Some(root) = found.package else {
         return Err(rep.fail(&no_package("build")));
     };
-    let Ok(rel) = full.strip_prefix(&root) else {
-        return Err(rep.fail("FILE is outside its package"));
-    };
-    let rel = disk::listed_path(&root, &rel.to_string_lossy().replace('\\', "/"));
-    let mut program = disk::load_package(&root, &rel).map_err(|e| rep.fail(&e))?;
-    program.only_program(&rel);
+    let loaded = disk::load_package(&root).map_err(|e| rep.fail(&e))?;
+    let mut program = loaded.with_entry(&found.listed);
+    program.only_program(&found.listed);
     let stem = full
         .file_stem()
         .map_or_default(|s| s.to_string_lossy().into_owned());
@@ -2503,7 +2425,7 @@ mod stored_artifact_tests {
     /// `hd build`'s artifact of the package at `root`, listed now, and
     /// whether it was the stored one.
     fn build(root: &Path, store: &CountingStore) -> (Vec<u8>, bool) {
-        let mut program = disk::load_package(root, "main").expect("package");
+        let mut program = disk::load_package(root).expect("package");
         program.only_program("main");
         let pipeline = Pipeline::of(engine::EngineKind::default(), false);
         store.reset();
@@ -2562,7 +2484,7 @@ mod stored_artifact_tests {
     }
 
     fn load(root: &Path) -> disk::Program {
-        let mut program = disk::load_package(root, "main").expect("package");
+        let mut program = disk::load_package(root).expect("package");
         program.only_program("main");
         program
     }

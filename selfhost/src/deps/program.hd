@@ -81,6 +81,8 @@ pub struct Program:
     pub pins: Map[string, string] = {}
     ## What stops the command before it compiles anything.
     pub problems: List[Report] = []
+    ## Whether its manifest is no TOML, so nothing else of it is known.
+    pub unread: bool = false
     pub capabilities: List[(string, Grant)] = []
     pub dev_capabilities: List[(string, Grant)] = []
     pub lint: LintTable? = .None
@@ -235,7 +237,7 @@ impl Loader:
             .Some(line),
             column=column,
         )
-        Program { files: self.out.files.len() - 1, problems: [report] }
+        Program { files: self.out.files.len() - 1, problems: [report], unread: true }
 
     ## The program of a package with no dependency.
     fn alone(&self, files: usize, manifest: (*Manifest)?) -> Program:

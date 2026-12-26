@@ -42,6 +42,8 @@ fn install() {
         start,
         key: hd_base::Hash128(0),
         toolchain: "1.2.0",
+        target: "x86_64-unknown-linux-gnu",
+        download: None,
         kept: Some(|| {
             static ROOT: OnceLock<Scratch> = OnceLock::new();
             let root = ROOT.get_or_init(|| temp("answers"));

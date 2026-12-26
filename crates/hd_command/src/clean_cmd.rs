@@ -43,16 +43,13 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
 
 /// `cli.clean.build`, `.build.none`, `.build.workspace`, `.build.package-only`.
 fn clean_build() -> Result<Vec<String>, String> {
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    let dirs: Vec<(PathBuf, String)> = if let Some((ws, members)) = disk::workspace_root(&cwd) {
+    let targets = disk::targets(&[])?;
+    let dirs: Vec<(PathBuf, String)> = if let Some(members) = targets.members {
         members
             .into_iter()
-            .map(|m| {
-                let rel = disk::member_path(&ws, &m);
-                (m.join("build"), format!("{rel}/build"))
-            })
+            .map(|m| (m.directory.join("build"), format!("{}/build", m.shown)))
             .collect()
-    } else if let Some(root) = disk::package_root(&cwd) {
+    } else if let Some(root) = targets.package {
         vec![(root.join("build"), "build".to_owned())]
     } else {
         return Err(

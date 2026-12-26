@@ -33,7 +33,7 @@ pub struct Workspace:
 
 ## A member's directory, and how a command names it: its place below the
 ## workspace root, with `/`.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Member:
     pub directory: string
     pub shown: string

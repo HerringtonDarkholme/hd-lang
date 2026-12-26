@@ -397,7 +397,7 @@ fn workspace_of(dir: &Path) -> Result<Option<(PathBuf, String)>, String> {
     let Some(parent) = dir.parent() else {
         return Ok(None);
     };
-    let Some((root, _)) = disk::workspace_root(parent) else {
+    let Some(root) = disk::targets_in(parent, &[])?.workspace else {
         return Ok(None);
     };
     let full = hd_run::canonicalize(dir).map_err(|e| e.to_string())?;
