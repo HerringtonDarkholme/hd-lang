@@ -347,3 +347,63 @@ pub fn alone!(
             problems: single.problems,
         },
     )
+
+tests:
+    use pkg.deps.program.{Dependency, HostPackage}
+    use pkg.graph.owners.{Listed, Owning, read_owners, write_owners}
+    use pkg.project.manifest.{HostDeclarations, HostProvider}
+    use std.testing.assert_equal
+
+    # The libraries fetched for a program whose dependency `lamp` lists a trait
+    # without a library and two of the library `bulb`, and whose own grants are
+    # `capabilities`.
+    fn libraries_of(capabilities: List[(string, Grant)]) -> List[string]:
+        entry := fn(trait_path: string, c: string?) -> HostProvider:
+            HostProvider { trait_path, c, line: 1 }
+        host := fn(identity: string, providers: List[HostProvider]) -> HostPackage:
+            HostPackage {
+                identity,
+                versioned_source: .None,
+                declarations: .Some(HostDeclarations { providers: .Some(providers), line: 1 }),
+                manifest: "hd.toml",
+                libraries: [],
+            }
+        listed := fn(path: string) -> Listed:
+            Listed { path, selectors: ["dep.lamp.$path", "pkg.$path"] }
+        files := [for name in ["app", "lamp"] => Files {
+            directory: "/w/$name",
+            name,
+            source_directory: "/w/$name/src",
+            files: [],
+        }]
+        lamps := [entry("Js", .None), entry("a.On", .Some("bulb")), entry("Off", .Some("bulb"))]
+        program := Program {
+            files: 0,
+            dependencies: [Dependency { files: 1, identity: "lamp", fetched: false, requires: [] }],
+            host_packages: [host(".", []), host("../lamp", lamps)],
+            capabilities,
+        }
+        owned := [
+            Owning { root: "app", known: .None },
+            Owning {
+                root: "lamp",
+                known: .None,
+                listed: [listed("Js"), listed("a.On"), listed("Off")],
+            },
+        ]
+        owners := read_owners(write_owners(&owned, &[])).unwrap()
+        [for w in granted(
+            &program,
+            &files,
+            &owners,
+        ) => "${w.directory} ${w.package} ${w.library} ${w.trait_path}"]
+
+    it("a library is fetched when a name of its trait is granted and none is denied"):
+        assert_equal(libraries_of([]), [])
+        assert_equal(
+            libraries_of([("dep.lamp.a.On", .All), ("dep.lamp.Js", .All)]),
+            ["/w/lamp lamp bulb a.On"],
+        )
+        assert_equal(libraries_of([("pkg.Off", .All), ("dep.lamp.Off", .Deny)]), [])
+        assert_equal(libraries_of([("pkg.Off", .Scopes(["/a"]))]), [])
+        assert_equal(libraries_of([("pkg.Off", .Deny), ("pkg.Off", .All)]), [])
