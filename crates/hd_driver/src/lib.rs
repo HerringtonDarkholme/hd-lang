@@ -37,7 +37,7 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::{Collected, HostItems};
+use hd_mono::Collected;
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
 };
@@ -69,8 +69,8 @@ mod diag_rows;
 pub mod diagnostics;
 mod front;
 use front::{
-    GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, encode_overlaps,
-    item_section, split_sections,
+    GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
+    split_sections,
 };
 mod host_declarations;
 pub mod ide;
@@ -989,8 +989,6 @@ struct ProgramTables {
     supplied_rets: Mutex<HashMap<DefId, Ty>>,
     supplied_families: Mutex<HashMap<(DefId, Ty), SuppliedFamilyCell>>,
     private_templates: OnceLock<Vec<(DefId, DefId, DefId)>>,
-    /// Public prelude export identities, resolved once for this checked program.
-    prelude_names: PreludeNames,
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
@@ -1021,37 +1019,6 @@ struct ProgramTables {
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
     decls: OnceLock<unit_decls::Decls>,
-}
-
-/// Immutable late-program naming metadata. The fixed prelude is resolved
-/// once; repeated nominal renders perform only one declaration-ID lookup.
-#[derive(Default)]
-struct PreludeNames(OnceLock<HashMap<DefId, &'static str>>);
-
-impl PreludeNames {
-    fn get(
-        &self,
-        def: DefId,
-        mut exported: impl FnMut(&str, &str) -> Option<DefId>,
-    ) -> Option<&'static str> {
-        if def == DefId::NONE {
-            return None;
-        }
-        self.0
-            .get_or_init(|| {
-                let mut names = HashMap::default();
-                for &(module, bindings) in hd_iface::PRELUDE {
-                    for &name in bindings {
-                        if let Some(def) = exported(module, name).filter(|d| *d != DefId::NONE) {
-                            names.entry(def).or_insert(name);
-                        }
-                    }
-                }
-                names
-            })
-            .get(&def)
-            .copied()
-    }
 }
 
 /// The items collected for one program, each decoded on first use: a program reads
@@ -2092,7 +2059,7 @@ struct RunCaches {
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
     /// What the program links of the runtime ([`Run::runtime`]).
-    runtime: OnceLock<Runtime>,
+    runtime: OnceLock<Vec<(String, String)>>,
     /// The items emitted glue calls by name ([`Run::glue_items`]).
     glue_items: OnceLock<hd_base::HashSet<DefId>>,
 }
@@ -4474,8 +4441,9 @@ impl Run<'_> {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
 
-    /// What every program links of the runtime ([`Runtime`]).
-    fn runtime(&self) -> &Runtime {
+    /// The runtime's functions that emitted code calls, each with its module
+    /// (`selfhost/src/emit/runtime.hd`).
+    fn runtime(&self) -> &[(String, String)] {
         // ruled out: `Run::with_env` has it before any step of a program.
         self.runtime.get().expect("the runtime of a program")
     }
@@ -4553,6 +4521,20 @@ impl Run<'_> {
             syms: &self.syms,
             known: &self.known,
         }
+    }
+
+    /// What the prelude names, each with its name, in the prelude's order.
+    fn prelude_names(&self) -> Vec<(DefId, &'static str)> {
+        let mut out = Vec::new();
+        for &(module, bindings) in hd_iface::PRELUDE {
+            let unit = self.table.unit_of_module(module);
+            let Some(iface) = unit.and_then(|unit| self.iface_of(unit)) else {
+                continue;
+            };
+            let named = |name| iface.export(module, self.syms.intern(name));
+            out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?.def, name))));
+        }
+        out
     }
 
     /// A module's path as its declarations print (trait.typeid.name.*): a
@@ -4780,33 +4762,20 @@ impl Run<'_> {
 
     /// The runtime functions emitted code calls, from the table the emitter
     /// reads its calls from, and an entry's status functions.
-    /// The std items a host boundary calls (`hd_mono::HostItems`).
-    fn host_items(&self) -> HostItems {
-        let known = self.names().known;
-        HostItems {
-            encode: known.host_encode,
-            decode: known.host_decode,
-            package_encode: known.package_encode,
-            package_decode: known.package_decode,
-            host_provider: known.host_provider,
-            boundary: known.boundary,
-        }
-    }
-
     fn glue_items(&self) -> &hd_base::HashSet<DefId> {
         self.glue_items.get_or_init(|| {
             let names = self.names();
-            let host = self.host_items();
-            (self.runtime().functions.iter())
+            let known = names.known;
+            (self.runtime().iter())
                 .map(|(module, name)| (module.as_str(), name.as_str()))
                 .chain(ENTRY_STATUS_FNS.map(|name| (ENTRY_MODULE, name)))
                 .map(|(module, name)| names.item(module, name))
                 .chain([
-                    host.encode,
-                    host.decode,
-                    host.package_encode,
-                    host.package_decode,
-                    host.host_provider,
+                    known.host_encode,
+                    known.host_decode,
+                    known.package_encode,
+                    known.package_decode,
+                    known.host_provider,
                 ])
                 .collect()
         })
@@ -4992,7 +4961,6 @@ impl Run<'_> {
             supplied_rets: Mutex::new(HashMap::default()),
             supplied_families: Mutex::new(HashMap::default()),
             private_templates: OnceLock::new(),
-            prelude_names: PreludeNames::default(),
             build_id: OnceLock::new(),
             bodies: Bodies {
                 all: bodies,
@@ -6674,16 +6642,6 @@ impl Run<'_> {
     }
 }
 
-/// What every program of a build links of the runtime
-/// (`selfhost/src/emit/runtime.hd`).
-#[derive(Default)]
-struct Runtime {
-    /// The module whose inits run first.
-    init: String,
-    /// The functions that emitted code calls, each with its module.
-    functions: Vec<(String, String)>,
-}
-
 /// Tarjan's strongly connected components of the graph `edges` reaches
 /// from `starts`, each as it completes, so a component comes after every
 /// component it reaches; and each node's component (`usize::MAX` when
@@ -6727,20 +6685,6 @@ impl ProgramTables {
             return Some(body);
         }
         self.bodies.all.get(&hash)
-    }
-}
-
-impl Env<'_> {
-    fn prelude_name(&self, def: DefId) -> Option<&'static str> {
-        // Env exists only over the collected checked program. These published
-        // interfaces stay immutable; no header query or invalidation is needed.
-        self.p.prelude_names.get(def, |module, name| {
-            let unit = self.run.table.unit_of_module(module)?;
-            let iface = self.run.iface_of(unit)?;
-            iface
-                .export(module, self.run.syms.intern(name))
-                .map(|export| export.def)
-        })
     }
 }
 
@@ -6905,36 +6849,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    /// The std items a host boundary calls: the host codecs of a
-    /// private-field type and the handle reference wrapper.
-    pub(crate) fn host_items(&self) -> HostItems {
-        self.run.host_items()
-    }
-
-    /// The wire format of a root provider or a returned handle.
-    pub(crate) fn host_boundary(&self, def: DefId, handle: bool) -> hd_mono::HostBoundary {
-        use hd_mono::HostBoundary;
-        // The same ABI lookups as rt::host_vtable and boundary::handle_of.
-        let path = self.run.names().path(def).replace('/', ".");
-        let row = if handle {
-            hd_host_abi::handle_trait(&path)
-        } else {
-            hd_host_abi::host_trait(&path)
-        };
-        if row.is_some() {
-            HostBoundary::Abi
-        } else if self.run.package_host_identity(def).is_some() {
-            HostBoundary::Package
-        } else {
-            HostBoundary::Profile
-        }
-    }
-
-    /// The item's stable path, for diagnostics.
-    pub(crate) fn describe(&self, def: DefId) -> String {
-        self.run.names().path(def)
-    }
-
     /// The methods and factories whose instances at `self_ty` run a body the
     /// compiler writes, `method`'s first, then the cached helpers it calls
     /// (a tuple's `Structure`, `crates/hd_mono/DESIGN.md` §13.6). Each
@@ -6952,29 +6866,6 @@ impl Env<'_> {
         Ok(family
             .filter(|family| family.index.contains_key(&method))
             .map(|family| family.bodies.iter().map(|body| body.item).collect()))
-    }
-
-    /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
-    /// and `Wire` (`fn.crossing.lift`); `None` without `std.remote`.
-    pub(crate) fn crossing_items(&self) -> Option<(DefId, DefId, DefId, DefId)> {
-        let names = self.run.names();
-        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
-        let items = (
-            item("crossing_number"),
-            item("crossing_run"),
-            item("worker_serve"),
-            self.run.known.wire,
-        );
-        (items.0 != DefId::NONE).then_some(items)
-    }
-
-    /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
-    /// dispatcher and root (`std-remote.steps.serve`); `None` without them.
-    pub(crate) fn step_items(&self) -> Option<(DefId, DefId)> {
-        let names = self.run.names();
-        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
-        let items = (item("step_pick"), item("step_serve"));
-        (items.0 != DefId::NONE).then_some(items)
     }
 
     /// The private `by Structure` templates (`DbgStructural`,
@@ -7130,20 +7021,6 @@ impl Env<'_> {
 
 /// What the stages' questions read of the program.
 impl Env<'_> {
-    /// A declaration's name in a diagnostic: a prelude name as written, any
-    /// other declaration by its absolute qualified name.
-    fn type_name(&self, def: DefId) -> String {
-        if let Some(name) = self.prelude_name(def) {
-            return name.to_owned();
-        }
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        // A package name's `-` is written `_` (trait.typeid.name.package).
-        // The name is also the identity a `TypeId` compares, so a package
-        // that shares its name with an earlier one keeps its own module
-        // root here (`module.package.identity-part`).
-        format!("{}.{name}", module.replace('-', "_"))
-    }
     /// Whether `def` has a body ([`Env::body`]), asked without running the
     /// passes over it: a fact of the declarations, which every owned key
     /// holds, so no read of the body's content is noted.
@@ -7151,47 +7028,8 @@ impl Env<'_> {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
     }
-    /// Public HD capability -> internal wire trait and ordinary generic
-    /// library adapter. Rich message state never crosses a host boundary.
-    fn host_bridge(&self, key: Ty) -> Option<hd_mono::HostBridge> {
-        let TyData::TraitValue { def, args, .. } = self.run.pool.get(key) else {
-            return None;
-        };
-        if args != TyList::EMPTY {
-            return None;
-        }
-        let names = self.run.names();
-        let path = names.path(def).replace('/', ".");
-        let bridge = hd_host_abi::provider_bridge(&path)?;
-        let (module, name) = bridge.wire_path.rsplit_once('.')?;
-        let wire = names.item(module, name);
-        self.p.items.get(wire)?;
-        let (module, name) = bridge.adapter.rsplit_once('.')?;
-        let adapter = names.item(module, name);
-        self.p.items.get(adapter)?;
-        Some(hd_mono::HostBridge {
-            wire: self.run.pool.bare_trait(wire),
-            adapter,
-        })
-    }
     fn body(&self, def: DefId) -> Option<&Body> {
         self.run.body_of(self.p, def).map(|b| &b.0)
-    }
-    /// Source parameter names (`self` first), when declaration metadata exists.
-    fn parameter_names(&self, def: DefId) -> Option<Vec<String>> {
-        self.sig(def).map(|s| {
-            s.params
-                .iter()
-                .map(|(name, _)| {
-                    let text = self.run.names().text(*name).to_owned();
-                    if text.is_empty() {
-                        "_".to_owned()
-                    } else {
-                        text
-                    }
-                })
-                .collect()
-        })
     }
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool {
@@ -7233,54 +7071,6 @@ impl Env<'_> {
             ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
             _ => None,
         }
-    }
-    /// Variant and payload field names in declaration order,
-    /// for generated host interfaces. `None` when names are unavailable.
-    fn enum_variant_names(&self, def: DefId) -> Option<Vec<(String, Vec<String>)>> {
-        let ItemData::Enum { variants, .. } = &self.p.items.get(def.get()?)?.data else {
-            return None;
-        };
-        let names = self.run.names();
-        Some(
-            variants
-                .iter()
-                .map(|v| {
-                    (
-                        names.text(v.name).to_owned(),
-                        v.fields
-                            .iter()
-                            .map(|f| names.text(f.name).to_owned())
-                            .collect(),
-                    )
-                })
-                .collect(),
-        )
-    }
-    /// The names of `def`'s data fields, in [`Env::data_fields`]'
-    /// order, for development tools that name a value's parts
-    /// (`value_paths` of `selfhost/src/layout/facts.hd`); `None` when unknown.
-    fn data_field_names(&self, def: DefId) -> Option<Vec<String>> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Struct(fs, _) => {
-                let names = self.run.names();
-                Some(fs.iter().map(|f| names.text(f.name).to_owned()).collect())
-            }
-            _ => None,
-        }
-    }
-    /// A declaration as it prints (trait.typeid.name.*): a package root by
-    /// its manifest name, a single-file program's by nothing.
-    fn printed_name(&self, def: DefId) -> String {
-        if let Some(name) = self.prelude_name(def) {
-            return name.to_owned();
-        }
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        format!("{}.{name}", self.run.printed_module(&module))
-    }
-    /// The source declaration name, without its package or module path.
-    fn source_type_name(&self, def: DefId) -> String {
-        self.run.names().display_name(def).to_owned()
     }
 }
 

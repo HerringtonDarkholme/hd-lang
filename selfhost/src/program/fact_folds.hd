@@ -177,20 +177,16 @@ impl Folding:
             .Some(known) => return known
             .None => pass
         build := &self.build
-        let (mut r, _) = build.ask("c_fact_names", &build.tables(), &[])
-        let mut found = Lookups {
-            names: Names { list: NONE, index: NONE, option: NONE, items: build.known.shape.items },
-            finds: [],
+        let mut paths = build.paths
+        found := Lookups {
+            names: Names {
+                list: build.known.types.list,
+                index: paths.item("std", "ops", "Index"),
+                option: paths.item("std", "core", "Option"),
+                items: build.known.shape.items,
+            },
+            finds: [build.known.fact_find, build.known.fact_find_ref],
         }
-        match build.read(&mut r):
-            .Some(t) =>
-                found.names.list = t.def_or_none(r.u32()).unwrap_or(NONE)
-                found.names.index = t.def_or_none(r.u32()).unwrap_or(NONE)
-                found.names.option = t.def_or_none(r.u32()).unwrap_or(NONE)
-                found.finds = [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
-            .None => pass
-        if !r.ok():
-            build.decline("what a fact lookup names")
         let kept: *Lookups = box(found)
         let mut names = self.names
         *names = .Some(kept)

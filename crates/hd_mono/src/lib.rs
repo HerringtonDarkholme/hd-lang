@@ -54,38 +54,6 @@ pub struct Unit {
     pub reached: Vec<Ty>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct HostBridge {
-    pub wire: Ty,
-    pub adapter: DefId,
-}
-
-/// Only profiles and package hosts use private-field codecs. Built-in
-/// ABI rows lower the fields directly (`selfhost/src/tables/boundary.hd`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum HostBoundary {
-    Abi,
-    Profile,
-    Package,
-}
-
-/// The std items a host boundary calls (`module.boundary.serialize.exact`,
-/// `.deserialize.exact`): `std.host`'s codecs, `&T -> string` out of hd and
-/// `string -> T` into it, for a profile's own host and for a package host,
-/// and `std.rt.host_provider`, which puts a host handle that enters hd as a
-/// trait value reference behind a new object (`selfhost/src/mono/boundary.hd`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HostItems {
-    pub encode: DefId,
-    pub decode: DefId,
-    pub package_encode: DefId,
-    pub package_decode: DefId,
-    pub host_provider: DefId,
-    /// The trait items a sequence or a map crosses through
-    /// (`selfhost/src/mono/boundary.hd`).
-    pub boundary: hd_types::BoundaryItems,
-}
-
 /// The output of `Collect` (`crates/hd_mono/DESIGN.md` §11.3), as the driver
 /// reads it.
 #[derive(Debug, Default)]
