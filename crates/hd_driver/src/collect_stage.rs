@@ -313,13 +313,14 @@ impl Env<'_> {
             }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
+                let near = r.u32() as usize;
                 let mut left = Vec::new();
                 for _ in 0..r.count() {
                     left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
+                self.own_together(left.get(..near)?);
                 if scanned {
-                    self.own_together(&left);
                     let kept = self.kept_scans(&left);
                     self.give_begun(&left, &items, &kept, given, w)?;
                     left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
@@ -609,7 +610,6 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {

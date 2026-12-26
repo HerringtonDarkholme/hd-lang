@@ -17,10 +17,6 @@ use hd_base::{DefId, Hash128, InstId};
 use hd_tir::Body;
 use hd_types::{InternPool, Ty, TyList};
 
-mod type_depth;
-
-pub use type_depth::type_argument_depth;
-
 pub use crate::layout::Sub;
 
 /// Where calls go: the callee's instance, its item, arguments and result type

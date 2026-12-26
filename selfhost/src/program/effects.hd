@@ -323,17 +323,23 @@ impl Effects:
         Told { direct, calls }
 
     ## Writes what the walk reads of an inlined body: tables, the instances
-    ## `runs` whose bodies its calls run, and its equation
+    ## of each list of `reached` (`pkg.program.reached`), and its equation
     ## (`pkg.program.memory`): the instances it calls, then what it writes
     ## itself and each call's transfer, in the calls' order, as bytes; none
     ## outside a whole build. It asks nothing, as the driver reads a job's
     ## result after its questions.
-    pub fn tell_walk(&self, runs: &List[(u32, u32)], made: &Told?, out: &mut Writer) -> void:
+    pub fn tell_walk(
+        &self,
+        reached: &List[List[(u32, u32)]],
+        made: &Told?,
+        out: &mut Writer,
+    ) -> void:
         let mut tables = self.build.tables()
         let mut words: List[u32] = []
-        for (def, args) in runs:
-            if !self.name(&mut tables, &mut words, def, args):
-                return
+        for nodes in reached:
+            for (def, args) in nodes:
+                if !self.name(&mut tables, &mut words, def, args):
+                    return
         let none: List[Call] = []
         calls := match made:
             .Some(made) => &made.calls
@@ -344,10 +350,13 @@ impl Effects:
                 return
         let mut told = self.build.told
         tables.tell(&*self.build.paths, &mut *told, out)
-        out.len(runs.len())
-        named := 2 * runs.len()
-        for w in words.slice(0, named):
-            out.u32(w)
+        let named: usize = 0
+        for nodes in reached:
+            out.len(nodes.len())
+            from := named
+            named += 2 * nodes.len()
+            for w in words.slice(from, named):
+                out.u32(w)
         let .Some(made) = made else:
             out.len(0)
             out.len(0)

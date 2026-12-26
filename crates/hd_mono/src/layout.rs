@@ -37,9 +37,6 @@ pub struct InstanceTable {
 // Provenance is one 12-byte value per instance, not part of its key.
 const _: () = assert!(core::mem::size_of::<hd_tir::SourceAt>() == 12);
 
-/// How far an instance's type arguments may grow along its chain (§13.4).
-pub const MAX_DEPTH: u8 = 32;
-
 impl InstanceTable {
     /// The plain instance of `item`'s code `sub` at `args`, if collected.
     #[must_use]

@@ -70,6 +70,7 @@ use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.program.cleaning.Folder
 use pkg.tables.program.{read_asks, run as tables}
+use pkg.program.reached.{Reached, Reaching, reaching}
 use pkg.program.walk.walk
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -152,6 +153,8 @@ pub struct Stage:
     inliner: Folder
     # What the ownership passes asked of types, kept between jobs.
     types: OwnTypes
+    # What a body makes the walk of the program reach.
+    reaching: Reaching
     # Whether the settings read, and whether they ask only for what this
     # stage holds (`pkg.opt.builds`).
     ready: bool
@@ -193,13 +196,15 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
             },
         ),
     )
+    types := own_types(effects)
     folds := box(Folds { cleaner, facts: declared_facts(&build), clone: build.known.clone_trait })
     Stage {
         copies,
         folds,
         inliner: folder,
         build,
-        types: own_types(effects),
+        reaching: reaching(&types.effects, &types.calls),
+        types,
         ready,
         holds,
         pipeline,
@@ -429,7 +434,15 @@ impl Stage:
             .Some(effects.equation(&body))
         else:
             .None
-        runs := if folded.is_ok(): self.types.calls.runs(&body) else: []
+        let (mut runs, mut others) = if folded.is_ok():
+            (self.reaching.runs(&body), self.reaching.of(&body))
+        else:
+            ([], Reached {})
+        # Only a release walk owns callees first, so only it tells them apart.
+        if !self.build.whole:
+            runs.append(&mut others.nodes)
+            others = Reached {}
+        reached := others.after(runs)
         let mut out = self.made(body, open, folded, args, alone)
         let mut inliner = self.inliner
         match &mut *inliner:
@@ -441,7 +454,7 @@ impl Stage:
                     told.u32(word(*k))
                 for n in [work.preparations, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
-                effects.tell_walk(&runs, equation.as_ref(), &mut told)
+                effects.tell_walk(&reached, equation.as_ref(), &mut told)
                 unknown := self.build.take_declined()
                 if !unknown.is_empty():
                     return flagged(DECLINED, unknown)
@@ -1032,7 +1045,9 @@ impl Passes for Stage:
         if made.stopped.what.is_empty(): .Ok(made.body) else: .Err(made.stopped.what)
 
     fn runs(&self, b: &Body) -> List[(u32, u32)]:
-        self.types.calls.runs(b)
+        let mut out = self.reaching.runs(b)
+        out.append(&mut self.reaching.of(b).nodes)
+        out
 
     fn cx(&self) -> Cx:
         self.folds.cleaner.cx.clone()
@@ -1467,7 +1482,8 @@ tests:
                 _ := r.u64()
             assert(table.talk.reads(&mut r))
             # Its callee has no body, so the walk goes no further.
-            assert_equal(r.count(), 0)
+            for _ in 0..4:
+                assert_equal(r.count(), 0)
             # It writes what its calls do: each an item, its arguments and a
             # transfer of no argument.
             assert_equal([for _ in 0..r.count() => (r.u32(), r.u32())._1], List::filled(n, 0u32))
