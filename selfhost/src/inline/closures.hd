@@ -115,7 +115,7 @@ pub fn inline_local_closures[C < RowCost](
     cost: &C,
     mut fits: impl FnMut(&Body, usize, &mut Body) -> bool,
 ) -> Result[bool, string]:
-    if !b.tags.contains(&CLOSURE):
+    if !b.tags.contains(&CLOSURE) || !b.tags.contains(&CALL_VALUE):
         return .Ok(false)
     uses := flow(b)
     rows := index(b)

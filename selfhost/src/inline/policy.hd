@@ -8,7 +8,8 @@ use pkg.inline.args.{arg_mask, has, independent_values, uncounted_lends, Origin}
 use pkg.inline.calls.{copyable, known_call, place_params}
 use pkg.inline.cells.{Cells}
 use pkg.inline.closures.writes_beyond_cells
-use pkg.inline.price.{RowCost, cold_rows, sized}
+use pkg.inline.judged.{Price, Reader}
+use pkg.inline.price.{RowCost, cold_rows, lowered_size, sized}
 use pkg.inline.program.{Hint, Passes, Program}
 use pkg.opt.static_data.statics.{Statics}
 use pkg.tir.body.{
@@ -80,6 +81,8 @@ pub let COLD_SITE_THRESHOLD: usize = wasm_threshold(45)
 pub let CALL_PENALTY: usize = wasm_threshold(25)
 ## At every site in a `@cold` function: LLVM's `OptSizeThreshold` 75.
 pub let OPT_SIZE_THRESHOLD: usize = wasm_threshold(75)
+## The most a site allows with what it is credited for the call it removes.
+pub let HIGHEST_THRESHOLD: usize = LOCALLY_HOT_THRESHOLD + 1 + CALL_PENALTY
 # How many times per entry of its caller a site must run to be locally
 # hot: LLVM's `-hot-callsite-rel-freq` 60.
 let HOT_RELATIVE_FREQUENCY: u64 = 60
@@ -408,6 +411,16 @@ impl[C < RowCost] Policy[C]:
             return false
         self.priced(copy, limit, rows, true)
 
+    ## What [`Policy.fits_size`] compares, by the policy's own rows and up
+    ## to the most any site allows.
+    pub fn price(&self, pool: *mut Pool, copy: &Body) -> Price:
+        Price {
+            size: lowered_size(copy, HIGHEST_THRESHOLD, &self.rows),
+            retained: self.entry_work(copy),
+            copyable: copyable(copy),
+            borrows: result_holds_local(pool, copy),
+        }
+
     ## Whether `copy`, the body of `key`, may inline at some site: within
     ## the most any site allows, with the reference rule its hint selects.
     ## Each site then holds it to its own threshold.
@@ -552,9 +565,7 @@ impl[C < RowCost] Policy[C]:
     ## promotion, this keeps each address and its lifetime, an open or
     ## uncopyable referent's included.
     pub fn read_only_refs(&self, pool: *mut Pool, copy: &Body, lends: u64) -> bool:
-        match self.reference_params(pool, copy, true):
-            .Some(refs) => self.read_only_inputs(pool, &refs, copy, lends)
-            .None => false
+        self.reader(pool, copy).takes(lends)
 
     pub fn read_only_inputs(
         &self,
@@ -563,30 +574,34 @@ impl[C < RowCost] Policy[C]:
         copy: &Body,
         lends: u64,
     ) -> bool:
+        self.reads(pool, refs, copy).takes(lends)
+
+    ## How `copy` reads through its reference parameters.
+    pub fn reader(&self, pool: *mut Pool, copy: &Body) -> Reader:
+        match self.reference_params(pool, copy, true):
+            .Some(refs) => self.reads(pool, &refs, copy)
+            .None => Reader {}
+
+    fn reads(&self, pool: *mut Pool, refs: &List[(usize, u32)], copy: &Body) -> Reader:
         # A mutable-reference parameter establishes its call loan even if
         # this body only reads it: keep that boundary.
         let mask: u64 = 0
         for (k, t) in refs:
             if k >= 64 || !is_shared_ref(pool, t):
-                return false
+                return Reader {}
             mask |= shifted(k)
         if mask == 0 || self.writes_beyond_cells(pool, copy):
-            return false
+            return Reader {}
         # An unused receiver still has its argument's loan and view cleanup
         # contract: each reference must be read through.
         if mask & ~self.read_parameters(copy) != 0:
-            return false
+            return Reader {}
         deep := self.passes.read_through_params(copy, mask)
         counted := match root_type(copy):
             .Some(t) => self.env.counted_value(t)
             .None => true
-        if counted:
-            # A reader that returns a count read from an element of a place
-            # a counted pointer leads to makes its caller count that
-            # pointer too, where the call counts only the result.
-            self.passes.read_only_params(copy, mask) | (deep & lends) == mask
-        else:
-            deep == mask
+        shallow := if counted: self.passes.read_only_params(copy, mask) else: 0u64
+        Reader { params: mask, shallow, deep, counted }
 
     # The parameters `copy` reads through: a place, a `match`, or a call
     # that only reads its input.

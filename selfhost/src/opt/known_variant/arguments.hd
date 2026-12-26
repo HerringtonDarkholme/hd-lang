@@ -16,7 +16,8 @@ use pkg.opt.known_variant.exposure.{MANY, exposure, merge_escape}
 use pkg.opt.known_variant.stores.{Tree, single_stores, tree}
 use pkg.opt.known_variant.walk.Given
 use pkg.tir.body.{Body, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, READ_MOVE, is_const, word}
-use pkg.tir.tag.{COERCE, NEW_STRUCT, NEW_VARIANT, READ, REF}
+use pkg.tir.facts.direct_value
+use pkg.tir.tag.{COERCE, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{topology, view}
 use pkg.types.intern.NONE
 
@@ -74,6 +75,65 @@ pub fn counted_arguments(b: &Body, work: &mut usize) -> Arguments:
                     out.referent_needs[i] = need
                 .None => pass
     out
+
+## Which locals may hold what [`arguments`] resolves: a cheap first look,
+## one pass over the rows.
+pub struct Holders:
+    # Whether the body makes a variant at all.
+    any: bool
+    local: List[bool]
+
+pub fn holders(b: &Body) -> Holders:
+    if !b.tags.contains(&NEW_VARIANT):
+        return Holders { any: false, local: [] }
+    let mut local: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != STORE || !resolves(b, b.b[i]):
+            continue
+        match view(b, b.a[i]).local():
+            .Some(l) => local[usize(l)] = true
+            .None => pass
+    Holders { any: true, local }
+
+# Whether a stored value may be a variant or hold one: what a call or an
+# operator gives does neither. A scope gives its block's tail, or what a
+# `Break` to it carries.
+fn resolves(b: &Body, value: u32) -> bool:
+    if is_const(value):
+        return false
+    let tag = b.tags[usize(value)]
+    if tag == SCOPE:
+        tail := b.b[usize(b.a[usize(value)])]
+        if tail == NONE:
+            return true
+        if is_const(tail):
+            return false
+        tag = b.tags[usize(tail)]
+    (
+        tag == NEW_VARIANT
+        || tag == NEW_STRUCT
+        || tag == NEW_TUPLE
+        || tag == COERCE
+        || tag == READ
+        || tag == REF
+        || tag == SCOPE
+    )
+
+impl Holders:
+    ## Whether [`Arguments.given`] may know a variant call `call` passes.
+    pub fn may_give(&self, b: &Body, call: usize) -> bool:
+        self.any && b.call_args(call).any(fn(w: &u32) -> bool: self.may_be(b, *w))
+
+    fn may_be(&self, b: &Body, w: u32) -> bool:
+        let .Some(i) = direct_value(b, w) else:
+            return false
+        tag := b.tags[i]
+        if tag != READ && tag != REF:
+            return tag == NEW_VARIANT
+        match view(b, b.a[i]).root:
+            .Local(l) => self.local[usize(l)]
+            .Value(_) => true
+            _ => false
 
 impl Arguments:
     # The resolved source of value `v` and the call it holds for, when it is.

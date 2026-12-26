@@ -23,10 +23,9 @@ use pkg.tir.body.{
     ROOT_VALUE,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.facts.{is_value, local_in_place, local_read, shares, use_counts}
+use pkg.tir.facts.{is_value, local_in_place, local_read, shares, stored_local, use_counts}
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.splice.push_record
-use pkg.tir.stores.local_stores
 use pkg.tir.tag.{
     BLOCK,
     CALL_VALUE,
@@ -64,15 +63,25 @@ pub fn has(mask: u64, k: usize) -> bool:
 ## Per local, the value of its one whole store, but `NONE` for a parameter
 ## or a local a `Ref` takes.
 pub fn value_sets(b: &Body) -> List[u32]:
-    stores := local_stores(b)
-    let mut sets: List[u32] = [for l in 0..b.local_ty.len() => if b.local_flags[l] & L_PARAM != 0:
-        NONE
-    else:
-        stores.unique(l).unwrap_or(NONE)]
+    n := b.local_ty.len()
+    let mut sets: List[u32] = List::filled(n, NONE)
+    # A local that takes no value any more: one stored to already, lent, or
+    # a parameter.
+    let mut shut: List[bool] = [for l in 0..n => b.local_flags[l] & L_PARAM != 0]
     for i in 0..b.len():
-        if b.tags[i] == REF:
+        tag := b.tags[i]
+        if tag == REF:
             match local_in_place(b, b.a[i]):
-                .Some(l) => sets[usize(l)] = NONE
+                .Some(l) =>
+                    sets[usize(l)] = NONE
+                    shut[usize(l)] = true
+                .None => pass
+        else if tag == STORE:
+            match stored_local(b, i):
+                .Some((l, whole)) =>
+                    k := usize(l)
+                    sets[k] = if whole && !shut[k]: b.b[i] else: NONE
+                    shut[k] = true
                 .None => pass
     sets
 
@@ -435,6 +444,21 @@ tests:
         assert_equal(independent_values(&args, 7, 8, &origins), 7)
         assert_equal(fresh_writer_args(&b, c, &writer_uses(&b)), 5)
         assert_equal(reference_read_args(&b, c), 8)
+
+    it("gives a local's one whole store, and none once it is lent"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        locals := [for k in 0..5u32 => t.local(INT, 0, if k == 0: L_PARAM else: L_ASSIGNED, N)]
+        values := [for k in 0..5u64 => t.const_value(INT, k)]
+        for k in 0..5:
+            if k == 3:
+                _ := t.emit(REF, locals[k] | BARE_LOCAL, 0, INT, N)
+            t.set(locals[k], values[k], N)
+        t.set(locals[2], values[0], N)
+        _ := t.emit(REF, locals[4] | BARE_LOCAL, 0, INT, N)
+        # A parameter, one store, two, one after a `&`, one before it.
+        b := finished(&mut t, block)
+        assert_equal(value_sets(&b), [NONE, values[1], NONE, NONE, NONE])
 
     it("follows a called value through locals and record fields"):
         let mut t = builder(1, KIND_FN)
