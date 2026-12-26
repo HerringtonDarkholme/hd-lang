@@ -1915,6 +1915,11 @@ impl Em:
                     .Some(slot) =>
                         let .Some(m) = self.link.cx.mem(self.ty_of(i)) else:
                             return .Err("a type with no layout")
+                        match self.link.constants.get(&h).copied():
+                            .Some(bits) if m.leaves.len() == 1 =>
+                                self.code.scalar(m.leaves[0].val, bits)
+                                return self.store(i)
+                            _ => pass
                         for l in &m.leaves:
                             self.code.address(&slot)
                             self.code.load(l, 0)
