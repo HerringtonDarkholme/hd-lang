@@ -514,3 +514,39 @@ pub fn step_leaf(cx: &mut Cx, bytes: u32, reply: u32) -> Made[Helper]:
     moved := cx.holds_drop(bytes)
     let (area, counts) = area_of(cx, &[bytes], &[moved])?
     .Ok(.HostCold("hd:rt", "step", [arg], area, box(counts), res))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.program.{BoundaryCodecs, Collected}
+    use pkg.mono.table_env.{Sig, Tables, table_env}
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tables.cx.new_cx
+    use pkg.types.intern.NONE
+
+    # `trait H0: fn next(&self) -> *dyn H1`, and so on: `n` of them, and one
+    # whose method gives a number.
+    it("makes the tables of a long chain of handles that return handles"):
+        n := 20_000
+        build := build_over(items())
+        let mut pool = build.pool
+        let mut paths = build.paths
+        traits := [for i in 0..=n => paths.item("app", "main", "H${i}")]
+        let mut tables = Tables {}
+        let mut out = Collected {}
+        for i in 0..=n:
+            next := paths.item("app", "main", "H${i}.next")
+            let mut ret = u32(I32)
+            if i < n:
+                value := pool.intern_ty(&.TraitValue(traits[i + 1], EMPTY_LIST, []))
+                ret = pool.reference(value, false, true)
+                out.boundary[ret] = BoundaryCodecs { handle_ref: .Some(Hash128 { hi: 0, lo: 1 }) }
+            tables.methods[traits[i]] = [next]
+            tables.sigs[next] = Sig { params: [u32(I32)], ret }
+            _ := out.dyn_methods.insert(next)
+        let mut cx = new_cx(&build, table_env(&*paths, &traits, tables), out)
+        let (first, release) = handles(&mut cx, traits[0], .Some(Way {}))
+        assert_equal((first, release), (0, .None))
+        assert_equal(handle_tables(&mut cx), .Ok(()))
+        assert_equal(cx.tables.len(), n + 1)
+        assert(cx.tables.all(fn(t): !t.is_empty()))
+        assert(!build.declines())
