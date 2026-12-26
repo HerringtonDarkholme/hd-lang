@@ -177,8 +177,8 @@
     i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
-    local.set $a.0
     ;; 12 |     t.len() + a.len() + b.len()
+    local.set $a.0
     local.tee $b.0
     global.get $heap_floor
     i32.ge_u
@@ -186,9 +186,7 @@
       local.get $b.0
       call $rt:release_ref
     end
-    ;; 11 |     t += "x"
     local.get $a.0
-    ;; 12 |     t.len() + a.len() + b.len()
     local.get $a.1
     i32.add
     local.get $b.1
@@ -330,14 +328,13 @@
     i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
-    local.set $a.0
     ;; 31 |     n + t.len()
+    local.set $a.0
     local.set $self.0
     ;; 29 |     n := a.len()
     local.get $a.1
-    ;; 30 |     t += "x"
-    local.get $a.0
     ;; 31 |     n + t.len()
+    local.get $a.0
     local.get $self.0
     global.get $heap_floor
     i32.ge_u
@@ -355,6 +352,7 @@
     i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
+    ;; 18 |     t.len()
     local.set $a.0
     ;; 16 |     let t = a
     local.tee $a.1
@@ -364,7 +362,7 @@
       local.get $a.1
       call $rt:release_ref
     end
-    ;; 17 |     t += "x"
+    ;; 18 |     t.len()
     local.get $a.0
   )
 )

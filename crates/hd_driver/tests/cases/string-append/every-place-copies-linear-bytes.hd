@@ -1,0 +1,338 @@
+# @dump: stdout
+# @build: dev std | checked std | release std | release checked std
+# Appending to a string copies bytes in proportion to what is appended, in
+# whatever place the string lies: its buffer doubles, and moves only then.
+# Each line compares the bytes that 500 and 2000 appends copied out of the
+# buffers they left: about 4 times as many is linear, and a copy per append
+# would make 16 times as many (#3397).
+use std.meta.inline
+use std.ops.Fn
+use std.rt.memory.string_bytes
+use std.task.block_on
+
+let PIECE: string = "0123456789012345678901234567890123456789"
+
+struct W:
+    n: i32 = 0
+    out: string = ""
+
+struct Outer:
+    w: W = W {}
+    pair: (i32, string) = (0, "")
+
+struct Item:
+    name: string
+    tags: List[string]
+
+enum Page:
+    Text(size: i32, text: string)
+    Blank
+
+# The bytes that left one buffer for another.
+struct Moves:
+    at: usize = 0
+    len: usize = 0
+    copied: usize = 0
+
+impl Moves:
+    @inline(.Never)
+    fn see(&mut self, text: &string) -> void:
+        at := string_bytes(*text).address
+        if at != self.at:
+            self.copied += self.len
+        self.at = at
+        self.len = text.len()
+
+let binding: string = ""
+let mut record: W = W {}
+
+@inline(.Never)
+fn item() -> Item:
+    Item { name: PIECE, tags: [PIECE.slice(1, 9)] }
+
+@inline(.Never)
+fn touch(w: &mut W) -> string:
+    w.out += "!"
+    PIECE
+
+@inline(.Never)
+fn through(w: &mut W, text: string) -> void:
+    w.out += text
+
+@inline(.Never)
+fn through_and_touched(w: &mut W) -> void:
+    w.out += touch(w)
+
+@inline(.Never)
+fn through_in_a_chain(w: &mut W, n: usize) -> void:
+    w.out = w.out + "${n % 10}" + PIECE
+
+@inline(.Never)
+fn boxed_and_touched(w: *mut W) -> void:
+    w.out += touch(&mut *w)
+
+@inline(.Never)
+fn nested(o: &mut Outer, text: string) -> void:
+    o.w.out += text
+
+@inline(.Never)
+fn element(o: &mut Outer, text: string) -> void:
+    o.pair._1 += text
+
+@inline(.Never)
+fn bare(text: &mut string, more: string) -> void:
+    *text += more
+
+@inline(.Never)
+fn boxed(w: *mut W, text: string) -> void:
+    w.out += text
+
+@inline(.Never)
+fn call(add: fn(string) -> void, text: string) -> void:
+    add(text)
+
+@inline(.Never)
+fn payload(page: &mut Page, text: string) -> void:
+    match page:
+        .Text(size, out) =>
+            size += 1
+            out += text
+        .Blank => pass
+
+fn local(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for _ in 0..n:
+        out += PIECE
+        moves.see(&out)
+    moves.copied
+
+fn field(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += PIECE
+        moves.see(&w.out)
+    moves.copied
+
+fn field_through_reference(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        through(&mut w, PIECE)
+        moves.see(&w.out)
+    moves.copied
+
+fn nested_field(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut o = Outer {}
+    for _ in 0..n:
+        nested(&mut o, PIECE)
+        moves.see(&o.w.out)
+    moves.copied
+
+fn tuple_element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut o = Outer {}
+    for _ in 0..n:
+        element(&mut o, PIECE)
+        moves.see(&o.pair._1)
+    moves.copied
+
+fn reference(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut out = ""
+    for _ in 0..n:
+        bare(&mut out, PIECE)
+        moves.see(&out)
+    moves.copied
+
+fn boxed_field(n: usize) -> usize:
+    let mut moves = Moves {}
+    w := box(W {})
+    for _ in 0..n:
+        boxed(w, PIECE)
+        moves.see(&w.out)
+    moves.copied
+
+fn list_element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut xs = ["", ""]
+    for _ in 0..n:
+        xs[1] += PIECE
+        moves.see(&xs[1])
+    moves.copied
+
+fn field_of_list_element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut xs = [W {}, W {}]
+    for _ in 0..n:
+        xs[1].out += PIECE
+        moves.see(&xs[1].out)
+    moves.copied
+
+fn map_value(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut m: Map[i32, string] = { 7: "" }
+    for _ in 0..n:
+        m[&7] += PIECE
+        moves.see(&m[&7])
+    moves.copied
+
+fn top_level_binding(n: usize) -> usize:
+    let mut moves = Moves {}
+    binding = ""
+    for _ in 0..n:
+        binding += PIECE
+        moves.see(&binding)
+    moves.copied
+
+fn field_of_top_level_binding(n: usize) -> usize:
+    let mut moves = Moves {}
+    record.out = ""
+    for _ in 0..n:
+        record.out += PIECE
+        moves.see(&record.out)
+    moves.copied
+
+fn interpolation(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += "${n % 10}, ${n % 7}"
+        moves.see(&w.out)
+    moves.copied
+
+fn part_of_a_temporary(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += item().name
+        moves.see(&w.out)
+    moves.copied
+
+fn chain(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out = w.out + PIECE + ", " + item().name
+        moves.see(&w.out)
+    moves.copied
+
+fn suffix_that_appends_too(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += touch(&mut w)
+        moves.see(&w.out)
+    moves.copied
+
+fn suffix_that_appends_through_the_reference_too(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        through_and_touched(&mut w)
+        moves.see(&w.out)
+    moves.copied
+
+fn chain_through_reference(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        through_in_a_chain(&mut w, n)
+        moves.see(&w.out)
+    moves.copied
+
+fn suffix_that_appends_to_the_box_too(n: usize) -> usize:
+    let mut moves = Moves {}
+    w := box(W {})
+    for _ in 0..n:
+        boxed_and_touched(w)
+        moves.see(&w.out)
+    moves.copied
+
+fn payload_of_an_enum(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut page = Page.Text(0, "")
+    for _ in 0..n:
+        payload(&mut page, PIECE)
+        match &page:
+            .Text(_, out) => moves.see(&out)
+            .Blank => pass
+    moves.copied
+
+fn captured(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    let mut add = fn(text: string) -> void: w.out += text
+    for _ in 0..n:
+        call(add, PIECE)
+        moves.see(&w.out)
+    moves.copied
+
+fn ready!() -> void:
+    pass
+
+fn append_in_a_frame!(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += PIECE
+        ready!()
+        moves.see(&w.out)
+    moves.copied
+
+fn piece!() -> string:
+    ready!()
+    PIECE
+
+fn append_what_a_wait_gives!(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out += piece!()
+        moves.see(&w.out)
+    moves.copied
+
+fn field_after_a_wait(n: usize) -> usize:
+    match block_on(append_what_a_wait_gives(n)):
+        .Completed(copied) => copied
+        _ => panic("no result")
+
+fn field_in_a_frame(n: usize) -> usize:
+    match block_on(append_in_a_frame(n)):
+        .Completed(copied) => copied
+        _ => panic("no result")
+
+fn show(name: string, count: impl Fn(usize) -> usize) -> void $ Console:
+    let (few, many) = (count(500), count(2000))
+    shown := if many <= 5 * few: "linear" else: "$few, then $many"
+    println("$name: $shown")
+
+pub fn main() -> void $ Console:
+    show("local", local)
+    show("field", field)
+    show("field through reference", field_through_reference)
+    show("nested field", nested_field)
+    show("tuple element", tuple_element)
+    show("reference", reference)
+    show("boxed field", boxed_field)
+    show("list element", list_element)
+    show("field of list element", field_of_list_element)
+    show("map value", map_value)
+    show("top level binding", top_level_binding)
+    show("field of top level binding", field_of_top_level_binding)
+    show("interpolation", interpolation)
+    show("part of a temporary", part_of_a_temporary)
+    show("chain", chain)
+    show("suffix that appends too", suffix_that_appends_too)
+    show("payload of an enum", payload_of_an_enum)
+    show(
+        "suffix that appends through the reference too",
+        suffix_that_appends_through_the_reference_too,
+    )
+    show("chain through reference", chain_through_reference)
+    show("suffix that appends to the box too", suffix_that_appends_to_the_box_too)
+    show("captured", captured)
+    show("field in a frame", field_in_a_frame)
+    show("field after a wait", field_after_a_wait)

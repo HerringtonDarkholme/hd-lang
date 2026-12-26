@@ -36,10 +36,10 @@ fn sequential!(left: string, right: string) -> string:
 >   local $3 b: string [read assigned]
 >   local $4 c: string [read assigned]
 >   local $5 d: string [read assigned]
->   %0 = Retain %58 Cold local $0 #0 : ()
->   %1 = Retain %58 Entry local $0 #0 : ()
->   %2 = Retain %58 Cold local $1 #0 : ()
->   %3 = Retain %58 Entry local $1 #0 : ()
+>   %0 = Retain %56 Cold local $0 #0 : ()
+>   %1 = Retain %56 Entry local $0 #0 : ()
+>   %2 = Retain %56 Cold local $1 #0 : ()
+>   %3 = Retain %56 Entry local $1 #0 : ()
     let (a, b) = join!(ready(left), ready(right))
 >   %4 = Read move [$0] : string
 >   %5 = Intrinsic Empty [] : ()
@@ -61,16 +61,16 @@ fn sequential!(left: string, right: string) -> string:
 >   %21 = Store [$3] %19 : ()
 >   %23 = Block - : never
 >   %24 = Match %10 [%23 %15] : ()
->   %58 = Block %55 : string
->   %69 = Intrinsic ParamOwned [0:i32] : bool
->   %70 = Drop [$0] : ()
->   %71 = Block - : ()
->   %72 = If %69 [%71 -] : ()
->   %73 = Intrinsic ParamOwned [1:i32] : bool
->   %74 = Drop [$1] : ()
+>   %56 = Block %52 : string
+>   %67 = Intrinsic ParamOwned [0:i32] : bool
+>   %68 = Drop [$0] : ()
+>   %69 = Block - : ()
+>   %70 = If %67 [%69 -] : ()
+>   %71 = Intrinsic ParamOwned [1:i32] : bool
+>   %72 = Drop [$1] : ()
+>   %73 = Block - : ()
+>   %74 = If %71 [%73 -] : ()
 >   %75 = Block - : ()
->   %76 = If %73 [%75 -] : ()
->   %77 = Block - : ()
     let (c, d) = join!(ready(a), ready(b))
 >   %25 = Read copy [$2] : string
 >   %26 = Retain %25 Value #0 : ()
@@ -97,19 +97,17 @@ fn sequential!(left: string, right: string) -> string:
 >   %47 = Intrinsic Empty [] : ()
 >   %48 = Read move [$4] : string
 >   %49 = Intrinsic Empty [] : ()
->   %50 = Intrinsic StrConcat [%46 %48] : string
->   %51 = Drop [%48] : ()
->   %52 = Drop [%46] : ()
->   %53 = Read move [$5] : string
->   %54 = Intrinsic Empty [] : ()
->   %55 = Intrinsic StrConcat [%50 %53] : string
->   %56 = Drop [%53] : ()
->   %57 = Drop [%50] : ()
+>   %50 = Read move [$5] : string
+>   %51 = Intrinsic Empty [] : ()
+>   %52 = Intrinsic StrConcat [%46 %48 %50] : string
+>   %53 = Drop [%50] : ()
+>   %54 = Drop [%48] : ()
+>   %55 = Drop [%46] : ()
 >   exit sub 0 drops [$0 $1 $2]
 >   summary none
 >   cancel %10 releases [%6 %9 %2147483650 %4294967295]
 >   cancel %31 releases [%27 %30 %2147483650 %4294967295]
->   cancel %58 releases [%4 %69 %4 %73]
+>   cancel %56 releases [%4 %67 %4 %71]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

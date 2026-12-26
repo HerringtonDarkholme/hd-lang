@@ -254,6 +254,9 @@ pub struct Em:
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
+    ## The stores of an append whose access it checked for them, and whether
+    ## their place gave it the count to release (`text.appended`).
+    pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
     ## The arguments that a call through a value ends.
@@ -515,6 +518,7 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         by_value: {},
         moved: new_dense(),
+        appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
         ended: new_dense(),
@@ -776,6 +780,7 @@ impl Em:
         self.counts.start_unit()
         self.borrowed.clear()
         self.moved.clear()
+        self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
         self.ended.clear()
