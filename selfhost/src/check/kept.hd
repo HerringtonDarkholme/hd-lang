@@ -232,7 +232,11 @@ impl Entry:
                     def,
                     bytes,
                     profile,
-                    if b.kind == KIND_DERIVE_INSTANCE: .None else: .Some(b.syn.clone())
+                    if b.kind == KIND_DERIVE_INSTANCE: .None else: .Some(b.syn.clone()),
+                    [for (i, read) in &b.fallback => (
+                        i,
+                        if read == 0: "" else: self.names.text(b.local_name[usize(read) - 1])
+                    )]
                 )
             .None =>
                 at := self.src.span(0)
@@ -243,9 +247,16 @@ impl Entry:
         if self.poison.is_none():
             self.poison = .Some(self.names.path(def))
         if self.writes:
-            self.push(def, [], profile, .Some([]))
+            self.push(def, [], profile, .Some([]), [])
 
-    fn push(&mut self, def: u32, bytes: List[u8], profile: string?, nodes: List[u32]?) -> void:
+    fn push(
+        &mut self,
+        def: u32,
+        bytes: List[u8],
+        profile: string?,
+        nodes: List[u32]?,
+        fallback: List[(u32, string)],
+    ) -> void:
         let key = self.names.paths.hash(def)
         let flag: u8 = 0
         for line in profile:
@@ -254,7 +265,9 @@ impl Entry:
             h.str(profile_name(line))
             key = finish(&h)
             flag = profile_flag(line)
-        self.bodies.push(Whole { key, bytes, framed: Framed { def, profile: flag, nodes } })
+        self.bodies.push(
+            Whole { key, bytes, framed: Framed { def, profile: flag, nodes, fallback } },
+        )
 
 ## Writes what the check gave of the module `m`, the `k`th of the build
 ## `built`, whose bodies are `checked`:
@@ -490,6 +503,7 @@ fn frame_section(e: &Entry, items: &List[*Item]) -> List[u8]:
         def: b.framed.def,
         profile: b.framed.profile,
         nodes: b.framed.nodes.clone(),
+        fallback: b.framed.fallback.clone(),
     }]
     write_frames(e.names, items, e.src, e.lines, &framed, &mut w)
     w.bytes

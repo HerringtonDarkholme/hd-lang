@@ -78,16 +78,6 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
         let cells = captures.iter().filter(|c| c.1 == hd_tir::Capture::Cell);
         assert_eq!((captures.len(), cells.count()), (2, 1));
         assert_eq!(body.captures(2), None);
-        // `spare - 1`: its type is the default of the literal that `spare` is.
-        let names: Vec<_> = (body.fallback())
-            .map(|(at, name)| (at, name.map(|s| syms.resolve(s).to_owned())))
-            .collect();
-        assert!(
-            names
-                .iter()
-                .any(|(_, name)| name.as_deref() == Some("spare"))
-        );
-        assert_eq!(stored.fallback(), Some(names));
     }
     assert!(seen);
 }

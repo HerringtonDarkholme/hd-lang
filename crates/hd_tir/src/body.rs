@@ -142,7 +142,6 @@ mod seen {
     pub(super) const RET: usize = 2;
     pub(super) const POISONED: usize = 3;
     pub(super) const PARAMS: usize = 4;
-    pub(super) const FALLBACK: usize = 5;
     pub(super) const TAKEN: usize = 6;
     pub(super) const UNMADE: usize = 7;
     pub(super) const CLOSURES: usize = 10;
@@ -506,17 +505,6 @@ impl Body {
         (0..n).map_while(move |k| row(at + 2 * k))
     }
 
-    /// Its operations whose `usize` type is a literal's default, each with the
-    /// name of the local that it reads, if any.
-    pub fn fallback(&self) -> impl Iterator<Item = (u32, Option<Symbol>)> + '_ {
-        let (at, n) = self.part(seen::FALLBACK);
-        (0..n).map(move |k| {
-            let name = self.seen(at + 2 * k + 1);
-            let name = self.ids.syms.get(name as usize).copied();
-            (self.seen(at + 2 * k), name)
-        })
-    }
-
     /// What it does with the parameters that it may take by address, as
     /// `pkg.emit.taken` writes it.
     #[must_use]
@@ -705,29 +693,6 @@ impl<'b> Stored<'b> {
         let at = (self.block).checked_add(word(self.bytes, self.block + at::NODES)? as usize)?;
         let packed = *self.bytes.get(self.block)? == 0;
         nodes(&mut Reader::new(self.bytes.get(at..)?), packed)
-    }
-
-    /// Each operation whose `usize` type is a literal's default, with the
-    /// name of the local that it reads, if any. Cost: these, and where there
-    /// are any, the symbols of the body.
-    #[must_use]
-    pub fn fallback(&self) -> Option<Vec<(u32, Option<String>)>> {
-        let seen = |k: usize| word(self.bytes, self.block + at::OUTLINE + 4 + 4 * k);
-        let at = seen(seen::FALLBACK)? as usize;
-        let n = seen(at)? as usize;
-        if n == 0 {
-            return Some(Vec::new());
-        }
-        let mut r = Reader::new(self.bytes.get(HEADER..)?);
-        let texts = Tables::skip(&mut r)?;
-        rows(&mut r, Some)?;
-        let syms = rows(&mut r, |row| texts.get(row as usize))?;
-        (0..n)
-            .map(|k| {
-                let name = syms.get(seen(at + 2 + 2 * k)? as usize);
-                Some((seen(at + 1 + 2 * k)?, name.map(|s| (**s).to_owned())))
-            })
-            .collect()
     }
 }
 

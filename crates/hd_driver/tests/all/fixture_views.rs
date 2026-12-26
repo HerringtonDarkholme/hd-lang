@@ -69,19 +69,17 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                     .iter()
                     .any(|c| c.subject == "app.main.Value [text.0]")
             );
-            let mut pool = hd_driver::PositionPool::default();
-            let positions = mapped.positions(&mut pool);
+            let spans = hd_testkit::stages::spans::Spans::of(&mapped, "main.hd");
             for c in &f.counts {
                 assert!(
                     f.instructions.iter().any(|i| i.offset == c.offset),
                     "count has an actual encoded opcode"
                 );
                 let origin = c.origin.expect("a real source instruction");
-                let (file, lo, hi) = positions
+                let (lo, hi) = spans
                     .span(f.item.as_deref().expect("item"), origin)
                     .expect("source span");
-                assert_eq!(file, "main.hd");
-                assert!(lo < hi && hi as usize <= SOURCE.len());
+                assert!(lo < hi && hi <= SOURCE.len());
             }
             for origin in f
                 .before_opt
@@ -90,7 +88,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                 .flatten()
             {
                 assert!(
-                    positions
+                    spans
                         .span(f.item.as_deref().expect("item"), *origin)
                         .is_some(),
                     "internal metadata tokens never escape"

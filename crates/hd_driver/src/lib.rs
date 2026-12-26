@@ -201,7 +201,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 }
 
 pub use hd_base::Stage;
-pub use positions::{BodyAt, PositionPool, Positions};
+pub use positions::{PositionPool, Positions};
 pub use report::{Counters, InlineWork, PipelineReport, Tally};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
@@ -717,9 +717,11 @@ pub struct Output {
     /// Per file, its module's `check` entry, which [`Output::positions`]
     /// reads.
     checks: Vec<Option<Arc<[u8]>>>,
-    /// Parses and source columns already read by this build. Missing data
-    /// stays lazy in `Positions`, including modules skipped by a warm link.
-    position_inputs: Vec<Arc<positions::ModuleInput>>,
+    /// Per file, the line of each of its code lines, from its skim, which the
+    /// places in a `check` entry count from.
+    code_lines: Vec<Arc<[u32]>>,
+    /// The profile that the run built.
+    profile: BuildProfile,
     /// Per file, its module's path as a panic frame names it
     /// (`cli.test.report.frame`), which [`Output::positions`] reads.
     printed: Vec<String>,
@@ -835,6 +837,20 @@ impl Output {
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
         Positions::new(pool, self)
+    }
+
+    /// The bodies of the module at place `m` as its `check` entry stores them,
+    /// each with its path; none when the run read no entry of it.
+    #[must_use]
+    pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
+        let check = self.checks.get(m).and_then(Option::as_ref);
+        let sections = check.and_then(|check| split_sections(check));
+        match sections.as_deref() {
+            Some([_, _, _, bodies, _, _, _, frames, ..]) => {
+                positions::bodies((bodies, frames), self.profile)
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn file_name(&self, s: Span) -> String {
@@ -3164,12 +3180,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let mut position_inputs: Vec<_> = (0..run.table.modules.len())
-        .map(|_| positions::ModuleInput {
-            profile: run.build_profile,
-            ..positions::ModuleInput::default()
-        })
-        .collect();
     let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
@@ -3198,7 +3208,10 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                     .and_then(|c| c.entry.clone())
             })
             .collect(),
-        position_inputs: Vec::new(),
+        code_lines: (run.skim.iter())
+            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
+            .collect(),
+        profile: run.build_profile,
         printed: run
             .table
             .modules
@@ -3250,12 +3263,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 std::mem::size_of_val(output.instruction_origins.as_slice());
         }
     }
-    // The run is finished. Move its parses instead of cloning their trees.
-    for (m, (input, parse)) in position_inputs.iter_mut().zip(run.parse).enumerate() {
-        input.parse = parse.into_inner().map(Arc::new);
-        input.code_lines = Some(Arc::from(run.skim[m].file.code_line_numbers.as_slice()));
-    }
-    output.position_inputs = position_inputs.into_iter().map(Arc::new).collect();
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         // The CLI enables this Cargo feature, but ordinary run/test builds
@@ -3325,11 +3332,8 @@ fn failed_output(
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept. The files share one empty input.
-        position_inputs: {
-            let empty = Arc::new(positions::ModuleInput::default());
-            vec![empty; n]
-        },
+        code_lines: Vec::new(),
+        profile: packages.build_profile,
         printed: Vec::new(),
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),

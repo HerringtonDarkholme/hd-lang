@@ -1059,6 +1059,7 @@ dependencies = [
  "hd_sched",
  "hd_stages",
  "hd_syntax",
+ "hd_tir",
  "serde",
  "serde_json",
  "toml",
