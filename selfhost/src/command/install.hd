@@ -717,7 +717,7 @@ tests:
         assert_equal(
             world.compiler.lines(),
             [
-                "programs jobs=0 now=5 /work",
+                "programs jobs=0 /work",
                 "module 0 entry=src/main.hd release node own",
                 "libraries 0 7",
                 "write 7 $at",

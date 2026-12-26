@@ -11,7 +11,7 @@
 ##
 ## Cost: one listing per source directory. No file is opened or looked at
 ## beyond its kind, and only a symbolic link takes a request of its own.
-use std.encoding.Serialize
+use std.encoding.{Serialize, skip}
 use std.fs.{Entry, EntryKind, FsError, FsRead, canonicalize, list_dir, stat}
 use std.path.Path
 
@@ -34,6 +34,9 @@ pub struct Sources:
     pub directory: string
     ## The path of each file as discovery lists it, with `/`.
     pub files: List[string] = []
+    ## Each file as the walk found it, a link as what it leads to.
+    @skip()
+    pub entries: List[Entry] = []
 
 impl Sources:
     ## A listed path as it is on disk, below the package's directory.
@@ -56,6 +59,8 @@ struct Next:
     shown: string
     # A `.File`, a `.Directory`, or the `.Symlink` that leads to one.
     kind: EntryKind
+    # The file.
+    entry: Entry? = .None
     # The number of directories the walk has open around it.
     depth: usize
 
@@ -83,7 +88,7 @@ pub fn list!(root: string, directory: string, scope: Scope) -> Result[Sources, s
     let mut out = Sources { directory }
     for (below, prefix) in roots!(Path(root), directory, scope):
         start := if below == "": Path(root) else: Path(root).join(below)
-        walk!(start, prefix, scope, &mut out.files)?
+        walk!(start, prefix, scope, &mut out)?
     .Ok(out)
 
 ## Lists the files below `start`, each as `prefix` and its path from there.
@@ -100,7 +105,7 @@ fn walk!(
     start: Path,
     prefix: string,
     scope: Scope,
-    files: &mut List[string],
+    out: &mut Sources,
 ) -> Result[void, string] $ FsRead:
     # The real path of each open directory, the outermost first.
     let mut open: List[Path] = []
@@ -108,8 +113,10 @@ fn walk!(
     while true:
         let .Some(next) = stack.pop() else:
             return .Ok(())
+        for entry in next.entry:
+            out.files.push(next.shown)
+            out.entries.push(entry)
         if next.kind == .File:
-            files.push(next.shown)
             continue
         open.truncate(next.depth)
         real := match open.last():
@@ -137,9 +144,12 @@ fn visited!(entry: Entry, of: &Next, scope: Scope) -> Result[Next?, string] $ Fs
         return .Ok(.None)
     source := entry.path.extension() == .Some("hd")
     let kind = entry.kind
+    let found = entry
     if kind == .Symlink:
         match stat!(entry.path):
-            .Ok(.Some(to)) if to.kind == .File => kind = .File
+            .Ok(.Some(to)) if to.kind == .File =>
+                kind = .File
+                found = to
             .Ok(.Some(to)) if to.kind == .Directory => ()
             .Ok(.Some(_)) => return .Ok(.None)
             .Ok(.None) if source && scope == .Format =>
@@ -149,7 +159,8 @@ fn visited!(entry: Entry, of: &Next, scope: Scope) -> Result[Next?, string] $ Fs
     shown := "${of.shown}${entry.name}"
     depth := of.depth + 1
     match kind:
-        .File if source => .Ok(.Some(Next { path: entry.path, shown, kind, depth }))
+        .File if source =>
+            .Ok(.Some(Next { path: entry.path, shown, kind, entry: .Some(found), depth }))
         .Directory => .Ok(.Some(Next { path: entry.path, shown: "$shown/", kind, depth }))
         .Symlink => .Ok(.Some(Next { path: entry.path, shown: "$shown/", kind, depth }))
         _ => .Ok(.None)

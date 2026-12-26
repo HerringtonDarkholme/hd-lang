@@ -1,0 +1,178 @@
+## The places where a run enters a module, as section 4 of its `check` entry
+## keeps them (`pkg.check.kept`): its test cases, and what each of its entry
+## points needs of the host. A test case is one, and so are the `main` of an
+## entry module and the statements of a script (`module.init.script`). A manifest
+## grants what they need (`cli.cap.total.needs`), and `pkg.check.entries` asks for it.
+##
+## The check knows the keys of each row, those that a body uses and does not
+## write too (`pkg.check.needs`). So nothing looks at the program again, and a run
+## that takes the stored entry reads no text.
+##
+## Cost: linear in the cases and the keys.
+use pkg.check.body.Checked
+use pkg.check.cases.Cases
+use pkg.check.code_lines.{CodeLines, KeptLines}
+use pkg.check.init.init_statements
+use pkg.check.part.INITIALIZATION
+use pkg.resolve.heads.Head
+use pkg.resolve.item.Item
+use pkg.resolve.names.Names
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.world.ModIn
+use pkg.syntax.kind.REQUIREMENT_ROW
+use pkg.types.pool.EMPTY_ROW
+use pkg.types.wire.{Reader, Writer, writer}
+use std.collections.Set
+
+## A test case, in source order.
+pub struct Case:
+    pub name: string
+    ## The name of its registration function: `it`, `it_each`, `it_prop` or
+    ## `it_prop_with`.
+    pub kind: string
+    ## The name of its body in the module.
+    pub item: string
+    pub ignore: string?
+    pub expect_panic: string?
+    ## Where its call starts.
+    pub at: u32
+    ## The host traits that its body needs, each its module and its name.
+    pub needs: List[(string, string)]
+
+## What `main` or a script needs.
+pub struct Need:
+    pub main: bool
+    ## Where that is said: the row that `main` writes, its head when it writes
+    ## none, or the first statement.
+    pub lo: u32
+    pub hi: u32
+    pub written: bool
+    pub needs: List[(string, string)]
+
+# An entry point that is no test case.
+struct Start:
+    # `main`'s definition, `.None` for a script's statements, whose row is
+    # `row`.
+    main: u32?
+    row: u32
+    at: Span
+    written: bool
+
+## The entry points of a module that is checked.
+pub struct Starts:
+    cases: *Cases
+    starts: List[Start]
+
+## Those of the module `asked`, whose declarations are `heads`: the test cases
+## when the job asks for them, and the others of an entry module.
+pub fn starts_of(
+    names: *mut Names,
+    asked: &ModIn,
+    cases: *Cases,
+    heads: &List[Head],
+    checked: &List[Checked],
+) -> Starts:
+    src := asked.src
+    let mut starts: List[Start] = []
+    if asked.entry:
+        for h in heads:
+            if h.def == names.item(asked.path, "main"):
+                row := src.child(h.node, REQUIREMENT_ROW)
+                at := src.span(row.unwrap_or(h.node))
+                starts.push(
+                    Start { main: .Some(h.def), row: EMPTY_ROW, at, written: row.is_some() },
+                )
+                break
+        for c in checked:
+            for first in init_statements(src).first():
+                if c.part == INITIALIZATION:
+                    starts.push(
+                        Start { main: .None, row: c.row, at: src.span(first), written: false },
+                    )
+    Starts { cases: if asked.binds.is_empty(): box(Cases {}) else: cases, starts }
+
+impl Starts:
+    ## The test cases: a count, and for each its name, that of its registration
+    ## function, its item's, its `ignore` and its `expect_panic`, each a text or
+    ## none, and with `lines` where its call starts.
+    pub fn cases_in(&self, lines: (*CodeLines)?) -> List[u8]:
+        let mut w = writer()
+        w.len(self.cases.found.len())
+        for case in &self.cases.found:
+            w.str(case.name)
+            w.str(case.kind.name())
+            w.str(case.item)
+            write_text(case.ignore, &mut w)
+            write_text(case.expect_panic, &mut w)
+            for at in lines:
+                at.write(case.at, &mut w)
+        w.bytes
+
+    ## The section: the test cases; the needs of each; and a count and the other
+    ## entry points, each whether it is `main`, where that is said, whether
+    ## `main` writes it, and its needs. `items` are the module's.
+    pub fn section(&self, names: *mut Names, lines: *CodeLines, items: &List[*Item]) -> List[u8]:
+        let mut rows: Map[u32, u32] = {}
+        for it in items:
+            for sig in it.sig():
+                rows[it.def] = sig.row
+        let mut w = writer()
+        w.append(self.cases_in(.Some(lines)))
+        for case in &self.cases.found:
+            write_needs(names, rows.get(&case.def), &mut w)
+        w.len(self.starts.len())
+        for s in &self.starts:
+            w.u8(if s.main.is_some(): 1 else: 0)
+            lines.write_span(s.at, &mut w)
+            w.u8(if s.written: 1 else: 0)
+            row := match s.main:
+                .Some(def) => rows.get(&def)
+                .None => .Some(&s.row)
+            write_needs(names, row, &mut w)
+        w.bytes
+
+fn write_text(text: string?, w: &mut Writer) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for t in text:
+        w.str(t)
+
+# The traits that `row` names, each once.
+fn write_needs(names: *mut Names, row: (&u32)?, w: &mut Writer) -> void:
+    let mut seen: Set[u32] = Set::new()
+    let mut defs: List[u32] = []
+    for key in names.pool.row_data(row.copied().unwrap_or(EMPTY_ROW)).keys:
+        for (def, _) in names.pool.trait_value(key):
+            if seen.insert(def):
+                defs.push(def)
+    w.len(defs.len())
+    for def in defs:
+        w.str(names.module_of(def))
+        w.str(names.display_name(def))
+
+## Reads the section `r` of a module whose file's code lines are `lines`.
+pub fn read_starts(r: &mut Reader, lines: &KeptLines) -> (List[Case], List[Need]):
+    let mut cases = [for _ in 0..r.count() => Case {
+        name: r.str(),
+        kind: r.str(),
+        item: r.str(),
+        ignore: read_text(r),
+        expect_panic: read_text(r),
+        at: lines.read(r),
+        needs: [],
+    }]
+    for case in &mut cases:
+        case.needs = read_needs(r)
+    needs := [for _ in 0..r.count() => Need {
+        main: r.u8() == 1,
+        lo: lines.read(r),
+        hi: lines.read(r),
+        written: r.u8() == 1,
+        needs: read_needs(r),
+    }]
+    (cases, needs)
+
+fn read_text(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+fn read_needs(r: &mut Reader) -> List[(string, string)]:
+    [for _ in 0..r.count() => (r.str(), r.str())]

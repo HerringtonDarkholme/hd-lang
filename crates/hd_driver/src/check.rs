@@ -3,4 +3,3 @@
 //! types and declarations that later passes ask in Rust.
 
 pub mod init;
-pub mod tests;

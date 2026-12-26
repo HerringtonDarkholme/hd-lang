@@ -58,6 +58,7 @@ mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
 pub mod diagnostics;
+mod entries;
 mod front;
 use body_facts::BodyFacts;
 use front::{
@@ -75,7 +76,6 @@ mod opt_answers;
 pub mod opt_stage;
 mod own;
 mod own_answers;
-mod package_result;
 pub use own::copy_report_label;
 mod positions;
 mod remote;
@@ -83,7 +83,6 @@ mod report;
 mod rows;
 pub mod selfhost;
 mod skims;
-mod stamps;
 mod starts;
 mod stdlib;
 mod table_stage;
@@ -442,8 +441,6 @@ pub struct TestCase {
     pub kind: String,
     pub ignore: Option<String>,
     pub expect_panic: Option<String>,
-    /// Why the case cannot run yet.
-    pub unsupported: Option<String>,
     /// For a case that runs: its numbers for `hd.test(i, ctx)` and
     /// `hd.test.init(j)`, in its chunk's program.
     pub run: Option<(u32, u32)>,
@@ -1556,8 +1553,11 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module, in a test run: the registrations its check entry holds.
-    regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
+    /// Per module: its test cases and other entry points, section 4 of its
+    /// `check` entry (`entries.rs`).
+    starts: Vec<OnceLock<Box<[u8]>>>,
+    /// The test plan, its cases numbered as those of one program.
+    plan: OnceLock<Vec<entries::Planned>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
     dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
@@ -1839,9 +1839,7 @@ pub struct Packages<'a> {
     pub entry_capabilities: bool,
     /// Expose the C table of each root-package host trait bound to a C
     /// provider, from its checked signatures (`Output::c_tables`), for the
-    /// header `hd build` writes (`cli.host.c.header`). A check that asks
-    /// for them takes no stored package result; an artifact build's caller
-    /// key still applies, since the header outlives the run.
+    /// header `hd build` writes (`cli.host.c.header`).
     pub c_tables: bool,
     /// Development tooling: emit instruction origins without changing module bytes.
     /// Mapped builds bypass the linked-byte cache; checked bodies may still be cached.
@@ -1920,10 +1918,6 @@ pub struct Packages<'a> {
     /// The unit interfaces an earlier build of the caller decoded or
     /// built ([`Reuse`]); an empty one is filled by this build.
     pub reuse: Option<&'a Reuse>,
-    /// Where [`result_key`] leaves its table for this build, which takes
-    /// it instead of discovering again: the caller passes one only to a
-    /// result key and a build over the same sources and packages.
-    pub discovered: Option<&'a Discovered>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1981,7 +1975,8 @@ impl Packages<'_> {
 
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
-    fn wasm_features(&self) -> HostTargets<WasmFeatures> {
+    #[must_use]
+    pub fn wasm_features(&self) -> HostTargets<WasmFeatures> {
         let Some(mut targets) = self.features else {
             return HostTargets::fixed(WasmFeatures::for_target(self.target));
         };
@@ -2048,21 +2043,9 @@ pub struct Session {
 #[derive(Default)]
 pub struct Reuse {
     snapshot: OnceLock<Reused>,
-    allow_package_result: bool,
 }
 
 impl Reuse {
-    /// A CLI check only needs the stored package result on a hit. Leave
-    /// the snapshot empty until a member actually needs a build. Callers
-    /// that require a full Output keep the default behavior.
-    #[must_use]
-    pub fn for_checks() -> Self {
-        Self {
-            allow_package_result: true,
-            ..Self::default()
-        }
-    }
-
     /// Give a workspace member a private slot for its library → test pair.
     /// The first member fills the shared snapshot directly. Later members
     /// share its interners and interfaces, retaining only their own root
@@ -2079,24 +2062,9 @@ impl Reuse {
                 ifaces: Arc::clone(&seed.ifaces),
                 member: Some(OnceLock::new()),
             }),
-            allow_package_result: self.allow_package_result,
         })
     }
-
-    /// Whether a run with this reuse may take a stored package result.
-    pub(crate) fn allows_package_result(&self) -> bool {
-        self.allow_package_result
-    }
 }
-
-/// The files [`result_key`] listed and stamped, with the texts the
-/// stamps were read from, so the build keys each file by the text it
-/// reads ([`Packages::discovered`]).
-#[derive(Default)]
-pub struct Discovered(Mutex<Option<Stamped>>);
-
-/// A stamped listing and, per file, its text if the stamping read it.
-type Stamped = (modules::Listing, Vec<Option<Arc<str>>>);
 
 /// What [`Reuse`] holds: the filling build's interners, which the reused
 /// interfaces' items name, and the interfaces by the key of their unit's source.
@@ -2503,57 +2471,9 @@ impl SourceSet for SessionView<'_> {
     fn partial(&self) -> bool {
         true
     }
-    fn metadata_stamps(&self) -> bool {
-        self.inner.metadata_stamps()
-    }
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
         self.inner.detach()
     }
-}
-
-/// The key of what a caller derives from a run of `goal` alone, such as
-/// the CLI's whole `hd check` report or `hd build`'s artifact (#1510): the
-/// run's inputs as its package-result key ([`package_result`]) holds them,
-/// or `None` when the run could not take one. It lists the packages and
-/// hashes each path and content stamp; it reads only the files its sets'
-/// stamp tables do not vouch for ([`stamps::resolve`]).
-#[must_use]
-pub fn result_key(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    goal: &Goal,
-) -> Option<ResultKey> {
-    if package == "std" {
-        return None;
-    }
-    let _span = phase("result key");
-    let e = host.std;
-    let ins = package_ins(host, package, packages, e);
-    let mut listing = modules::listing(&ins);
-    let toolchain = toolchain(
-        packages.wasm_target,
-        &format!("a1=bounded;std={:032x}", e.hash.0),
-    );
-    let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let texts = Texts::lazy(&listing.files, &sets);
-    stamps::resolve(
-        &mut listing,
-        &sets,
-        &texts,
-        host.store,
-        (toolchain, host.executor),
-    );
-    let key = package_result::key(
-        true, goal, package, packages, host, &ins, &listing, toolchain,
-    );
-    if let Some(d) = packages.discovered {
-        *lock(&d.0) = Some((listing, texts.read()));
-    }
-    Some(ResultKey {
-        toolchain,
-        key: key?,
-    })
 }
 
 /// `f` of each of `items`, in their order, on the run's threads (#1802):
@@ -2589,7 +2509,7 @@ fn phase(name: &'static str) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || name.to_owned())
 }
 
-/// See [`result_key`].
+/// The key of what is kept of a job, for one toolchain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResultKey {
     toolchain: Hash128,
@@ -2597,6 +2517,14 @@ pub struct ResultKey {
 }
 
 impl ResultKey {
+    /// That of a job whose inputs have the hash `key`, on this compiler with
+    /// `std` and `target`.
+    #[must_use]
+    pub fn new(std: &StandardLibrary, target: WasmTarget, key: Hash128) -> ResultKey {
+        let toolchain = toolchain(target, &format!("a1=bounded;std={:032x}", std.hash.0));
+        ResultKey { toolchain, key }
+    }
+
     /// The opaque build-input identity, including the caller's further inputs.
     #[must_use]
     pub fn entry(self, client: Hash128) -> Hash128 {
@@ -2667,40 +2595,23 @@ fn build_packages_inner(
         };
         ins[0].sources = &view;
     }
-    // The files its result key listed and stamped are taken as they are.
-    let taken = packages.discovered.and_then(|d| lock(&d.0).take());
-    let stamped = taken.is_some();
-    let (mut listing, read) = taken.unwrap_or_else(|| {
-        let _span = phase("list");
-        (modules::listing(&ins), Vec::new())
-    });
+    let listing = modules::listing(&ins);
     // Texts are read on first use: a warm run takes an unchanged file's
     // skim from its set's last-run record and reads no text it does not
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let listed = Texts::lazy(&listing.files, &sets).with_read(read);
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", std_hash.0),
     );
-    if !stamped {
-        let _span = phase("stamps");
-        stamps::resolve(
-            &mut listing,
-            &sets,
-            &listed,
-            host.store,
-            (toolchain, host.executor),
-        );
-    }
     let discover = phase("discover");
     let mut failed = None;
-    let (table, places) = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
+    let table = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
         failed = Some(why);
-        Default::default()
+        ModuleTable::default()
     });
-    let lazy = Texts::lazy(&table.sources, &sets).with_read(listed.read_at(&places));
+    let lazy = Texts::lazy(&table.sources, &sets);
     drop(discover);
     if failed.is_some() || host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
@@ -2708,42 +2619,9 @@ fn build_packages_inner(
             Some(why) => diags.internal_error(modules::NOWHERE, &why),
             None => std_source_error(host.std, &mut diags),
         }
-        let mut output = stored_output(
-            &table,
-            &lazy,
-            package_result::Stored {
-                entry_capabilities: Vec::new(),
-                diags,
-                analysis_diags: DiagBuf::default(),
-                uses: Vec::new(),
-            },
-            package,
-            packages,
-            toolchain,
-        );
-        output.counters.hits.clear();
+        let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
         return (output, Vec::new());
     }
-    // A warm `hd check` whose every listed file kept its stamp takes the
-    // stored package result: no record decode and no per-module lookup
-    // (#1510).
-    let stored = phase("package result");
-    let result_key = if consent.is_some() {
-        None
-    } else {
-        package_result::key(
-            false, goal, package, packages, host, &ins, &listing, toolchain,
-        )
-    };
-    if let Some(key) = result_key
-        && let Some(stored) = package_result::read(host.store, toolchain, key, table.modules.len())
-    {
-        return (
-            stored_output(&table, &lazy, stored, package, packages, toolchain),
-            Vec::new(),
-        );
-    }
-    drop(stored);
     let run = run_setup(
         (host, package, packages, goal),
         consent,
@@ -2775,13 +2653,10 @@ fn build_packages_inner(
         }
     }
     let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
-    (
-        run_output(run, host, packages, result_key, toolchain),
-        granted,
-    )
+    (run_output(run, host, packages), granted)
 }
 
-/// The run of a build whose package result is not stored: its tables,
+/// The run of a build: its tables,
 /// interners and settings, on the heap. A frame of its own, so its
 /// temporaries never sit under the run's tasks or its output on the
 /// caller's stack (#2423).
@@ -3087,7 +2962,8 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        regs: (0..n).map(|_| OnceLock::new()).collect(),
+        starts: (0..n).map(|_| OnceLock::new()).collect(),
+        plan: OnceLock::new(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
@@ -3168,13 +3044,7 @@ fn run_setup<'r>(
 /// never sit under the run's tasks, which check on the caller's stack
 /// (#2423).
 #[inline(never)]
-fn run_output(
-    mut run: Box<Run<'_>>,
-    host: &Host<'_>,
-    packages: &Packages<'_>,
-    result_key: Option<Hash128>,
-    toolchain: Hash128,
-) -> Output {
+fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
         let ifaces = std::mem::take(&mut *lock(left));
@@ -3284,7 +3154,16 @@ fn run_output(
     } else {
         Vec::new()
     };
-    let cases = run.test_cases();
+    let plan = run.test_plan();
+    // Each body by its stable item path, with its case's name: what a panic
+    // frame in the body names.
+    let test_bodies = (plan.iter())
+        .map(|p| {
+            let names = run.names();
+            let item = names.item(&p.case.module, &p.item);
+            (names.path(item), p.case.name.clone())
+        })
+        .collect();
     // Each module's uses, and the module above each used one, whose
     // `pub use` lines decide whether it is visible.
     let uses = run
@@ -3312,7 +3191,7 @@ fn run_output(
         },
         entry_capabilities,
         c_tables,
-        tests: cases,
+        tests: plan.into_iter().map(|p| p.case).collect(),
         wasm,
         chunks,
         host_artifacts,
@@ -3339,7 +3218,7 @@ fn run_output(
             .iter()
             .map(|m| run.frame_module(&m.path))
             .collect(),
-        test_bodies: run.test_bodies(),
+        test_bodies,
         shown_roots: run.table.shown_roots.clone(),
         counters,
         report,
@@ -3430,63 +3309,32 @@ fn run_output(
             output.chunks = programs;
         }
     }
-    if let Some(key) = result_key
-        && !host.std.has_read_errors()
-        && package_result::storable(&output.diags)
-        && package_result::storable(&output.analysis_diags)
-    {
-        package_result::write(
-            host.store,
-            toolchain,
-            key,
-            &output,
-            packages.check_roots.as_deref(),
-        );
-    }
     output
 }
 
-/// The output of a run that took its stored package result
-/// ([`package_result`]): the stored check's diagnostics, findings, entry
-/// rows and FILE closure, with the table's files and lazy texts, and no
-/// file skimmed, parsed or checked this run. Each output left empty is one
-/// a run that takes a stored result does not want
-/// (`package_result::Wants::stored_result_satisfies`).
-fn stored_output(
+/// The output of a run that stopped before it checked anything: what stopped
+/// it, and the modules it had found.
+fn failed_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
-    stored: package_result::Stored,
+    diags: DiagBuf,
     package: &str,
     packages: &Packages<'_>,
     toolchain: Hash128,
 ) -> Output {
     let n = table.modules.len();
-    let mut counters = Counters::default();
-    counters.hits.insert("package", 1);
-    // The files the diagnostics are located in are read now, as the run
-    // that stored them read them: a set that cannot detach keeps only the
-    // texts read before the run returns. One read per such file; a clean
-    // run reads none.
-    let spans = [&stored.diags, &stored.analysis_diags]
-        .into_iter()
-        .flat_map(|d| d.primary.iter().chain(d.edits.iter().map(|e| &e.span)));
-    for span in spans {
-        if span.file.get().is_some() {
-            let _ = texts.get(span.file.idx());
-        }
-    }
     Output {
-        analysis_diags: stored.analysis_diags,
-        entry_capabilities: stored.entry_capabilities,
+        analysis_diags: DiagBuf::default(),
+        entry_capabilities: Vec::new(),
         c_tables: Vec::new(),
         wasm: None,
         chunks: Vec::new(),
         host_artifacts: None,
         instruction_origins: Vec::new(),
-        diags: stored.diags,
+        diags,
         files: table.files.clone(),
         texts: texts.detach(),
-        uses: stored.uses,
+        uses: vec![Vec::new(); n],
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
@@ -3498,7 +3346,7 @@ fn stored_output(
         printed: Vec::new(),
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),
-        counters,
+        counters: Counters::default(),
         report: PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -3727,7 +3575,7 @@ fn one_package(
     };
     let alone = [alone];
     let listing = modules::listing(&alone);
-    Ok(modules::discover(&alone, &listing, store)?.0)
+    modules::discover(&alone, &listing, store)
 }
 
 /// The skims of a one-package `table` over `sources`, through the set's
@@ -3931,11 +3779,17 @@ impl Run<'_> {
     /// A provider publishes its failed read before this flag. Healthy tasks
     /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
-        if !self.host.std.has_read_errors() {
+        let std = self.host.std.has_read_errors();
+        let changed = self.texts.changed();
+        if !std && changed.is_none() {
             return false;
         }
         self.source_error_reported.get_or_init(|| {
-            std_source_error(self.host.std, &mut lock(&self.diags));
+            let mut diags = lock(&self.diags);
+            match changed {
+                Some(why) if !std => diags.internal_error(modules::NOWHERE, why),
+                _ => std_source_error(self.host.std, &mut diags),
+            }
         });
         true
     }
@@ -4538,11 +4392,8 @@ impl Run<'_> {
                 let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
-                    .filter_map(|(m, r)| {
-                        let body = r.body.as_ref().filter(|_| r.ignore.is_none())?;
-                        let path = &self.table.modules[m].path;
-                        Some((names.item(path, body), Some(m)))
-                    })
+                    .filter(|p| p.case.run.is_some())
+                    .map(|p| (names.item(&p.case.module, &p.item), Some(p.module)))
                     .collect();
                 if cases.is_empty() {
                     return;
@@ -4932,102 +4783,6 @@ impl Run<'_> {
         }
     }
 
-    /// The selected registrations of a test run, in content order: module
-    /// order, then registration order (§19.2). `--filter` keeps the names
-    /// that contain it (`cli.test.filter`), and an `it_each` call whose row
-    /// names `name[i]` may contain it.
-    fn test_plan(&self) -> Vec<(usize, crate::check::tests::TestReg)> {
-        let Goal::Tests { module, filter } = &self.goal else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (m, md) in self.table.modules.iter().enumerate() {
-            if md.package != 0 || module.as_ref().is_some_and(|x| *x != md.path) {
-                continue;
-            }
-            for r in self.regs[m].get().into_iter().flatten() {
-                // A row name `name[i]` selects its `it_each` case, whose
-                // rows the runner selects by name.
-                let row_of = |f: &str| {
-                    r.kind == "it_each"
-                        && f.rsplit_once('[').is_some_and(|(n, _)| r.name.ends_with(n))
-                };
-                if filter
-                    .as_ref()
-                    .is_none_or(|f| r.name.contains(f.as_str()) || row_of(f))
-                {
-                    out.push((m, r.clone()));
-                }
-            }
-        }
-        out
-    }
-
-    /// Each body of the test plan, by its stable item path, with its
-    /// case's registered name: what a panic frame in the body names.
-    fn test_bodies(&self) -> Vec<(String, String)> {
-        let names = self.names();
-        self.test_plan()
-            .into_iter()
-            .filter_map(|(m, r)| {
-                let body = r.body.as_ref()?;
-                let item = names.item(&self.table.modules[m].path, body);
-                Some((names.path(item), r.name))
-            })
-            .collect()
-    }
-
-    /// The test plan as `Output::tests` lists it: running cases get their
-    /// numbers for `hd.test(i, ctx)` and `hd.test.init(j)`, in the order
-    /// `collect` roots them, each in its chunk's program.
-    fn test_cases(&self) -> Vec<TestCase> {
-        // Each chunk's running cases, which number from 0 in each.
-        let counts = self.chunk_cases.get().map_or(&[][..], Vec::as_slice);
-        let (mut chunk, mut left) = (0, counts.first().copied().unwrap_or(u32::MAX));
-        // Each module's init number, by its first running case.
-        let mut modules: HashMap<usize, u32> = HashMap::default();
-        let mut next = 0u32;
-        let mut out = Vec::new();
-        for (m, r) in self.test_plan() {
-            let run = if r.body.is_some() && r.ignore.is_none() {
-                if left == 0 {
-                    chunk += 1;
-                    left = counts.get(chunk).copied().unwrap_or(u32::MAX);
-                    modules.clear();
-                    next = 0;
-                }
-                left -= 1;
-                let fresh = u32_of(modules.len());
-                let j = *modules.entry(m).or_insert(fresh);
-                next += 1;
-                Some((next - 1, j))
-            } else {
-                None
-            };
-            // The skim's newlines place the case without the text.
-            let line = if let Some(lines) = &self.skim_of(m).file.newlines {
-                lines.partition_point(|&n| n < r.at) + 1
-            } else {
-                let text = &self.texts[m];
-                let upto = text.get(..r.at as usize).unwrap_or("");
-                upto.matches('\n').count() + 1
-            };
-            out.push(TestCase {
-                module: self.table.modules[m].path.clone(),
-                file: self.table.files.get(m).cloned().unwrap_or_default(),
-                line: u32_of(line),
-                name: r.name,
-                kind: r.kind,
-                ignore: r.ignore,
-                expect_panic: r.expect_panic,
-                unsupported: r.unsupported,
-                run,
-                chunk: u32_of(chunk),
-            });
-        }
-        out
-    }
-
     /// The modules whose initialization a test run of module `m` starts from
     /// too, those that its `tests:` block uses (`module.init.tests`).
     fn tests_use(&self, m: usize) -> Vec<usize> {
@@ -5056,180 +4811,6 @@ impl Run<'_> {
                 (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
             .collect()
-    }
-
-    /// Read checked signatures after the task graph on cold and warm runs.
-    /// Manifest checks must not depend on imports that dead-code removal kept.
-    fn entry_capabilities(&self) -> Vec<EntryCapability> {
-        let names = self.names();
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let Some(Some(checked)) = self.check[m].get() else {
-                continue;
-            };
-            // Only an entry module or one with test bodies is parsed: a
-            // warm run reads no other module's text (`crates/hd_cache/DESIGN.md` §5.5),
-            // and decodes no other module's items.
-            let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-            if checked.has_errors() || !self.capabilities_read(m, regs) {
-                continue;
-            }
-            let entry = self.entry_module(m) && module.role != Role::Test;
-            let Some(sections) = checked.entry.as_deref().and_then(split_sections) else {
-                continue;
-            };
-            let Some(items) = sections
-                .get(2)
-                .and_then(|b| hd_iface::decode_items(&names, b))
-            else {
-                continue;
-            };
-            let at = |(lo, hi): (u32, u32)| Span {
-                file: module.file,
-                lo,
-                hi,
-            };
-            let mut entries = Vec::new();
-            if entry {
-                let facts = self.entry_facts(m);
-                let main = names.item(&module.path, "main");
-                if let Some((head, row)) = facts.main {
-                    let entry = if module.role == Role::Task {
-                        CapabilityEntry::Task
-                    } else {
-                        CapabilityEntry::Main
-                    };
-                    entries.push((main, at(row.unwrap_or(head)), entry, row.is_some()));
-                }
-                if module.role == Role::Task {
-                    let init = crate::check::init::default_body_def(
-                        &names,
-                        names.item(&module.path, "init"),
-                        "init",
-                    );
-                    if let Some(statement) = facts.init {
-                        self.capabilities_for_keys(
-                            self.entry_init_keys(init),
-                            at(statement),
-                            &CapabilityEntry::Task,
-                            false,
-                            &mut out,
-                        );
-                    }
-                }
-            }
-            for registration in self.regs[m].get().into_iter().flatten() {
-                if let Some(body) = &registration.body {
-                    let span = at((
-                        registration.at,
-                        registration.at + u32_of(registration.kind.len()),
-                    ));
-                    entries.push((
-                        names.item(&module.path, body),
-                        span,
-                        CapabilityEntry::Test(registration.name.clone()),
-                        false,
-                    ));
-                }
-            }
-            for (def, span, entry, written_row) in entries {
-                if let Some(item) = items.0.iter().find(|i| i.def == def)
-                    && let ItemData::Fn(sig, _) = &item.data
-                {
-                    self.capabilities_for_keys(
-                        self.pool.row_data(sig.row).keys,
-                        span,
-                        &entry,
-                        written_row,
-                        &mut out,
-                    );
-                }
-            }
-        }
-        out.sort_stable_by(|a, b| {
-            (a.span.file.raw(), a.span.lo, &a.selectors).cmp(&(
-                b.span.file.raw(),
-                b.span.lo,
-                &b.selectors,
-            ))
-        });
-        out
-    }
-
-    /// Module `m`'s [`skims::EntryFacts`]: its skim's, else from its parse,
-    /// kept in the skim for the next run.
-    fn entry_facts(&self, m: usize) -> skims::EntryFacts {
-        let skim = Arc::clone(&self.skim_of(m).file);
-        if let Some(facts) = skim.entry.get() {
-            return facts.clone();
-        }
-        let src = self.src(m);
-        let span = |node| {
-            let s = src.span(node);
-            (s.lo, s.hi)
-        };
-        let facts = skims::EntryFacts {
-            main: (src.declarations())
-                .find(|(name, _)| *name == "main")
-                .map(|(_, node)| {
-                    let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
-                    (span(node), row.map(span))
-                }),
-            init: crate::check::init::init_statements(&src)
-                .first()
-                .map(|s| span(*s)),
-        };
-        if skim.entry.set(facts.clone()).is_ok() {
-            self.files.gained(&self.table, m);
-        }
-        facts
-    }
-
-    fn entry_init_keys(&self, def: DefId) -> Vec<Ty> {
-        let Some(p) = self.program() else {
-            return Vec::new();
-        };
-        self.with_env(p, |env| env.root_keys(&[def])).concat()
-    }
-
-    fn capabilities_for_keys(
-        &self,
-        keys: Vec<Ty>,
-        span: Span,
-        entry: &CapabilityEntry,
-        written_row: bool,
-        out: &mut Vec<EntryCapability>,
-    ) {
-        for key in keys {
-            let TyData::TraitValue { def, .. } = self.pool.get(key) else {
-                continue;
-            };
-            let Some((_, identity)) = self.package_trait_identity(def) else {
-                continue;
-            };
-            let selectors = if identity.package == "std" {
-                hd_host_abi::TABLE
-                    .iter()
-                    .find(|t| {
-                        hd_host_abi::public_provider_path(t)
-                            == format!("std.{}", identity.trait_path)
-                            && hd_project::CAPABILITY_KEYS.contains(&t.key)
-                    })
-                    .map_or_else(Vec::new, |t| vec![t.key.to_owned()])
-            } else if self.package_host_identity(def).is_some() {
-                self.package_host_selectors(def)
-            } else {
-                Vec::new()
-            };
-            if !selectors.is_empty() {
-                out.push(EntryCapability {
-                    span,
-                    selectors,
-                    entry: entry.clone(),
-                    written_row,
-                });
-            }
-        }
     }
 
     fn package_trait_identity(&self, d: DefId) -> Option<(u16, hd_host_abi::schema::Identity)> {
@@ -5511,21 +5092,6 @@ impl Env<'_> {
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
-    /// The external keys that the row of each root in `defs` requires: its
-    /// signature's, or for a module initializer, which has none, those its
-    /// body reads (`module.init.script-profile`). The entry's capability
-    /// checks read the same answer as collection and emission. None once a
-    /// stop is noted.
-    pub(crate) fn root_keys(&self, defs: &[DefId]) -> Vec<Vec<Ty>> {
-        match self.told_keys(defs) {
-            Ok(keys) => keys,
-            Err(e) => {
-                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
-                Vec::new()
-            }
-        }
-    }
-
     /// The closure's `Closure` instruction in its item's body after the
     /// ownership passes, which add captures (a pointer's loan counter):
     /// each capture's type there, a shared one's cell

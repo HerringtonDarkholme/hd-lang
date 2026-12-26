@@ -32,6 +32,8 @@ pub struct Texts<'a> {
     sources: Arc<[(u16, String)]>,
     /// Per package, where its texts come from.
     from: Arc<[Origin<'a>]>,
+    /// What a set says of the first text that is not the one it listed.
+    changed: Arc<OnceLock<String>>,
 }
 
 /// The empty text, for a module whose text cannot be read.
@@ -49,6 +51,7 @@ impl<'a> Texts<'a> {
             lines: sources.iter().map(|_| OnceLock::new()).collect(),
             sources: sources.into(),
             from,
+            changed: Arc::default(),
         }
     }
 
@@ -61,30 +64,8 @@ impl<'a> Texts<'a> {
             cells: texts.into_iter().map(OnceLock::from).collect(),
             sources,
             from: Arc::new([Origin::Gone]),
+            changed: Arc::default(),
         }
-    }
-
-    /// The text of each module of `places`, if it was read.
-    pub(crate) fn read_at(&self, places: &[usize]) -> Vec<Option<Arc<str>>> {
-        places
-            .iter()
-            .map(|&m| self.cells[m].get().cloned())
-            .collect()
-    }
-
-    /// Per module, its text if it was read.
-    pub(crate) fn read(&self) -> Vec<Option<Arc<str>>> {
-        self.cells.iter().map(|c| c.get().cloned()).collect()
-    }
-
-    /// These texts, with those `read` holds already read.
-    pub(crate) fn with_read(self, read: Vec<Option<Arc<str>>>) -> Self {
-        for (cell, text) in self.cells.iter().zip(read) {
-            if let Some(text) = text {
-                let _ = cell.set(text);
-            }
-        }
-        self
     }
 
     /// The same cells, readable after the run: each package's set is
@@ -104,7 +85,14 @@ impl<'a> Texts<'a> {
             lines: Arc::clone(&self.lines),
             sources: Arc::clone(&self.sources),
             from,
+            changed: Arc::clone(&self.changed),
         }
+    }
+
+    /// Why a text that was read is not the one that its set listed, so what
+    /// was made of it has the wrong keys.
+    pub(crate) fn changed(&self) -> Option<&str> {
+        self.changed.get().map(String::as_str)
     }
 
     #[must_use]
@@ -126,7 +114,15 @@ impl<'a> Texts<'a> {
             return Some(t);
         }
         let (package, path) = &self.sources[m];
-        let read = |set: &dyn SourceSet| set.text(path).unwrap_or_else(|| Arc::clone(empty()));
+        let read = |set: &dyn SourceSet| {
+            let text = set.text(path).unwrap_or_else(|| Arc::clone(empty()));
+            if set.has_read_errors()
+                && let Some(why) = set.read_error()
+            {
+                let _ = self.changed.set(why);
+            }
+            text
+        };
         let text = match self.from.get(usize::from(*package))? {
             Origin::Set(s) => read(*s),
             Origin::Detached(s) => read(&**s),

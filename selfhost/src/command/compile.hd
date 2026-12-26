@@ -17,6 +17,7 @@
 ## | `close` | a project that `analyze` needs no more | nothing |
 ## | `session`, `repl` | a REPL's ([`pkg.command.session`]) | |
 ## | `reply` | an answer | what the job that asked says next |
+## | `kept` | keys | what the cache has under each |
 ## | `programs`, `single` | what is loaded | the number that each program gets |
 ## | `granted` | packages that are loaded | the reports that stop it, or the C libraries that they grant |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
@@ -319,18 +320,18 @@ fn put_builds(w: &mut Writer, builds: &Builds) -> void:
     put_settings(w, builds.target, builds.jobs)
 
 ## Has the compiler take the packages that the `pkg.deps.program.Loaded` with the
-## JSON text `loaded` holds, listed from `now` on, in Unix milliseconds: a file
-## that changed later is read again. Gives each program's number, or why it has
-## none.
+## JSON text `loaded` holds, whose files hold `contents`, as
+## [`pkg.command.contents.Contents`] writes it. Gives each program's number, or
+## why it has none.
 pub fn programs!(
     builds: &Builds,
-    now: i64,
     loaded: string,
+    contents: List[u8],
 ) -> Result[List[Result[u64, string]], string] $ Launcher:
     let mut w = job("programs")
     put_builds(&mut w, builds)
-    w.u64(if now > 0: u64(now) else: 0)
     w.str(loaded)
+    w.append(contents)
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
 
 ## The C libraries of the host traits that the packages of `loaded`, as
@@ -359,19 +360,19 @@ fn read_wanted(r: &mut Reader) -> Wanted:
 fn numbered(r: &mut Reader) -> Result[u64, string]:
     if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
 
-## Has the compiler take the file at `path` as a program of its own, or with
-## `text` what standard input holds. `found` is the JSON text of its
+## Has the compiler take the file at `path`, or with none standard input, as a
+## program of its own that holds `bytes`. `found` is the JSON text of its
 ## `pkg.deps.place.FileIn`. Gives its number.
 pub fn single!(
     builds: &Builds,
-    path: string,
-    text: string?,
+    path: string?,
+    bytes: &List[u8],
     found: string,
 ) -> Result[u64, string] $ Launcher:
     let mut w = job("single")
     put_builds(&mut w, builds)
-    w.str(path)
-    put_text(&mut w, text)
+    put_text(&mut w, path)
+    w.blob(bytes)
     w.str(found)
     asked!(w, fn(r): r.u64())
 

@@ -107,14 +107,13 @@ fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
 }
 
 /// The files of a run's packages, by package and then in the order their
-/// sets list them. What a stored result depends on is known from these, so
-/// a run that takes one finds no modules.
+/// sets list them.
 #[derive(Default)]
 pub struct Listing {
     /// Each file's package and its path there.
     pub files: Vec<(u16, String)>,
     /// Per file, its stamp ([`SourceEntry::stamp`]).
-    pub stamps: Vec<Option<Hash128>>,
+    pub stamps: Vec<Hash128>,
     /// Per package, where its files end.
     ends: Vec<usize>,
 }
@@ -126,7 +125,7 @@ pub struct Listing {
 pub fn listing(packages: &[PackageIn<'_>]) -> Listing {
     let mut out = Listing::default();
     for (p, package) in (0u16..).zip(packages) {
-        for SourceEntry { path, stamp, .. } in package.sources.list() {
+        for SourceEntry { path, stamp } in package.sources.list() {
             if package.scope == Scope::All || role_of(&path) == Role::Lib {
                 out.files.push((p, path));
                 out.stamps.push(stamp);
@@ -138,8 +137,7 @@ pub fn listing(packages: &[PackageIn<'_>]) -> Listing {
 }
 
 /// The modules of `packages`, whose files are `listing`: the root package
-/// first, and std last in a build. With them, the place of each module's
-/// file in `listing`.
+/// first, and std last in a build.
 ///
 /// # Errors
 /// The stage failed.
@@ -147,7 +145,7 @@ pub fn discover(
     packages: &[PackageIn<'_>],
     listing: &Listing,
     store: &dyn CacheStore,
-) -> Result<(ModuleTable, Vec<usize>), String> {
+) -> Result<ModuleTable, String> {
     let starts = std::iter::once(&0).chain(&listing.ends);
     let ranges: Vec<_> = starts.zip(&listing.ends).map(|(a, b)| *a..*b).collect();
     let mut w = Writer::default();
@@ -180,7 +178,7 @@ pub fn discover(
         let files = ranges.get(usize::from(package))?.clone();
         Some(files.start + at as usize).filter(|k| files.contains(k))
     };
-    let places = answer(
+    answer(
         store,
         &[b"t", &w.bytes[..]].concat(),
         &mut |_, _| Vec::new(),
@@ -189,7 +187,7 @@ pub fn discover(
     table.listing = w.bytes;
     let found = u64::try_from(table.modules.len()).unwrap_or(u64::MAX);
     hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, found);
-    Ok((table, places))
+    Ok(table)
 }
 
 fn requires(w: &mut Writer, list: &[(String, u16)]) {
@@ -200,15 +198,13 @@ fn requires(w: &mut Writer, list: &[(String, u16)]) {
     }
 }
 
-/// Fills `table` in, and gives the place in `listing` of each module's file.
-/// `place` is that of a package's file by its place in the package.
+/// Fills `table` in. `place` is that of a package's file by its place in the package.
 fn read_table(
     r: &mut Reader<'_>,
     table: &mut ModuleTable,
     listing: &Listing,
     place: &dyn Fn(u16, u32) -> Option<usize>,
-) -> Option<Vec<usize>> {
-    let mut places = Vec::new();
+) -> Option<()> {
     for _ in 0..r.count() {
         table.roots.push(r.str().to_owned());
         table.uses.push(PackageUses {
@@ -224,7 +220,6 @@ fn read_table(
         let id = ModuleId::from_raw(crate::u32_of(m));
         let package = u16::try_from(r.u32()).ok()?;
         let at = place(package, r.u32())?;
-        places.push(at);
         table.sources.push(listing.files[at].clone());
         table.stamps.push(listing.stamps[at]);
         table.files.push(r.str().to_owned());
@@ -277,7 +272,7 @@ fn read_table(
     for _ in 0..r.count() {
         table.package_cycles.push(r.str().to_owned());
     }
-    Some(places)
+    Some(())
 }
 
 /// What a module's uses name.

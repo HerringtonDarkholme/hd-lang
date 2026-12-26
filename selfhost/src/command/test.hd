@@ -259,10 +259,9 @@ fn known(case: &Case) -> Verdict?:
         .Some(.Passed) => return .Some(.Passed)
         .Some(.Failed(why)) => return .Some(.Failed(why))
         .None => ()
-    match (case.unsupported, case.ignore):
-        (.Some(what), _) => .Some(.Unsupported(what))
-        (_, .Some(reason)) => .Some(.Ignored(reason))
-        _ =>
+    match case.ignore:
+        .Some(reason) => .Some(.Ignored(reason))
+        .None =>
             if case.exports.is_some():
                 .None
             else:
@@ -559,7 +558,8 @@ tests:
             let mut r = reader(bytes)
             let mut w = writer()
             kind := r.str()
-            jobs.push(kind)
+            if kind != "kept":
+                jobs.push(kind)
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
             match kind:

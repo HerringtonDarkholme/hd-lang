@@ -452,7 +452,7 @@ tests:
         (
             "a.hd --engine node -- x",
             [
-                "single jobs=0 a.hd",
+                "single jobs=0 file=a.hd holds=",
                 "module 0 node own",
                 "exec 7 a.hd(x) node program=0 in=/work table: caps: 0/0",
             ],
@@ -460,7 +460,7 @@ tests:
         (
             "a.hd --release --durable --engine wasmtime",
             [
-                "single jobs=0 a.hd",
+                "single jobs=0 file=a.hd holds=",
                 "module 0 release wasmtime own",
                 "exec 7 a.hd() wasmtime optimized program=0 durable=/work:/work/a.hd in=/work table: caps: 0/0",
             ],

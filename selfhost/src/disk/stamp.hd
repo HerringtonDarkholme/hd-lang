@@ -1,0 +1,56 @@
+## Whether a file on disk is as it was in the last run, without reading it
+## (`crates/hd_cache/DESIGN.md` §5.5).
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.stable
+use std.fs.Entry
+use std.time.{Timestamp, s}
+
+## The change stamp of a file: its size, its times and which file it is. Any
+## write moves the change time, which no tool can set back, and a file put in
+## its place is another file. `.None`, so the file is read, for one that
+## changed less than two seconds before `started`, when its directory was not
+## listed yet: a write in the same tick would keep every field (git's "racily
+## clean" entries), and a file system may count in ticks of two seconds. So
+## too where the host does not say when a file changed.
+pub fn change_stamp(entry: &Entry, started: Timestamp) -> Hash128?:
+    modified := entry.modified?
+    changed := entry.changed?
+    file := entry.file_id?
+    if modified + 2s >= started || changed + 2s >= started:
+        return .None
+    let mut h = stable("disk-stamp")
+    h.u64(entry.size)
+    for time in [modified, changed]:
+        h.str("${time.unix_milliseconds()}")
+    h.str(debug(&file))
+    .Some(h.finish())
+
+tests:
+    use std.fs.{FsRead, FsWrite, MemoryFs}
+    use std.path.Path
+    use std.testing.it_each
+
+    ## The stamp of the file `/a` of `files` when it holds `text`.
+    fn stamp!(files: *mut MemoryFs, modified: i64, changed: i64, text: string = "a") -> Hash128?:
+        files.write_text!(Path("/a"), text).unwrap()
+        entry := files.stat!(Path("/a")).unwrap().unwrap()
+        aged := Entry {
+            ...entry,
+            modified: .Some(Timestamp::from_unix_milliseconds(modified)),
+            changed: .Some(Timestamp::from_unix_milliseconds(changed)),
+        }
+        change_stamp(&aged, Timestamp::from_unix_milliseconds(10_000))
+
+    it_each(
+        "a file has a stamp once it has settled",
+        [(7_999, 7_999, true), (8_000, 7_999, false), (7_999, 8_000, false), (20_000, 0, false)],
+        body=fn!(row: (i64, i64, bool)):
+            assert_equal(stamp!(MemoryFs::new(), row._0, row._1).is_some(), row._2)
+    )
+
+    it("another time or size is another stamp"):
+        files := MemoryFs::new()
+        first := stamp!(files, 1, 1)
+        assert(first == stamp!(files, 1, 1))
+        for other in [stamp!(files, 2, 1), stamp!(files, 1, 2), stamp!(files, 1, 1, text="ab")]:
+            assert(other.is_some() && other != first)

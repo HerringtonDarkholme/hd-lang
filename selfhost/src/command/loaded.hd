@@ -2,8 +2,10 @@
 ## ([`pkg.deps.program`], [`pkg.deps.place`]), and taken by the compiler, which
 ## names each by a number.
 ##
-## Cost: the load, and what it found once to the compiler as JSON.
+## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
+## found once to the compiler as JSON.
 use pkg.command.compile.{Builds, granted, programs, single}
+use pkg.command.contents.contents
 use pkg.command.places.{cache_root, here}
 use pkg.deps.assets.Assets
 use pkg.deps.cache.Cache
@@ -13,16 +15,18 @@ use pkg.deps.place.{FileIn, file_in, targets}
 use pkg.deps.program.{Choice, Files, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
 use pkg.deps.select.Edited
+use pkg.deps.sources.has
 use pkg.deps.workspace.{Manifests, Start, read_sum}
 use pkg.diag.record.{Report, error}
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
+use pkg.types.wire.writer
 use std.encoding.Serialize
 use std.encoding.json.encode
-use std.fs.{FsRead, FsWrite, canonicalize, write_atomic}
+use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_atomic}
 use std.host.{Env, Sys}
 use std.path.Path
-use std.time.{Clock, now}
+use std.time.{Clock, Timestamp, now}
 
 ## A package that is ready to compile.
 pub struct Package:
@@ -62,7 +66,7 @@ pub fn load!(
     builds: &Builds,
     edited: Edited? = .None,
 ) -> Result[List[Package], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
+    started := now()
     let mut remote = Remote::new("${cache_root()?}")
     let mut loaded = read!(&directories, Choice { edited: edited.clone() }, &mut remote)
     let (any, failed) = fetched!(&directories, &loaded, edited.clone(), &mut remote)?
@@ -72,7 +76,7 @@ pub fn load!(
         match &mut loaded.programs[i]:
             .Ok(program) => program.problems = [reports..., program.problems.clone()...]
             .Err(_) => ()
-    taken!(loaded, listed, builds)
+    taken!(loaded, started, builds)
 
 ## Fetches the C libraries that the packages in `directories` grant and lack
 ## (`cli.host.c.asset.*`) and adds their lines to `hd.sum`
@@ -166,7 +170,7 @@ pub fn installed!(
     word: string,
     builds: &Builds,
 ) -> Result[Installed, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
+    started := now()
     cache := "${cache_root()?}"
     let mut loader = loader(cache, Choice {})
     let mut remote = Remote::new(cache)
@@ -184,11 +188,17 @@ pub fn installed!(
         .Fetched(source) =>
             loader.add_selected!(source.selection, source.first)
             .Some(Fetched { host: source.host, version: source.version, key: source.key })
-    .Ok(Installed { package: one(taken!(loader.finish(), listed, builds)?)?, fetched })
+    .Ok(Installed { package: one(taken!(loader.finish(), started, builds)?)?, fetched })
 
-## Has the compiler take what a loader found, listed from the time `listed` on.
-fn taken!(loaded: Loaded, listed: i64, builds: &Builds) -> Result[List[Package], string] $ Launcher:
-    numbers := programs!(builds, listed, json(&loaded))?
+## Has the compiler take what a loader found from the time `started` on.
+fn taken!(
+    loaded: Loaded,
+    started: Timestamp,
+    builds: &Builds,
+) -> Result[List[Package], string] $ FsRead + Launcher:
+    let mut w = writer()
+    contents!(&loaded, started)?.put(&mut w)
+    numbers := programs!(builds, json(&loaded), w.bytes)?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
     for (program, number) in programs.into_iter().zip(numbers):
@@ -282,7 +292,13 @@ pub fn alone!(
     builds: &Builds,
 ) -> Result[Alone, string] $ FsRead + Launcher + Sys:
     found := whose!(file)?
-    number := single!(builds, file, text, json(&found))?
+    let (path, bytes) = match text:
+        .Some(text) => (Option.None, text.to_utf8())
+        .None =>
+            # An editor may have one that is not saved.
+            there := has!(Path(file), .File)
+            (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
+    number := single!(builds, path, &bytes, json(&found))?
     single := found.single?
     if text.is_some():
         return .Ok(Alone { number, directory: .None, capabilities: [], problems: single.problems })

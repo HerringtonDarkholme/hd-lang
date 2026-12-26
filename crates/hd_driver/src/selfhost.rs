@@ -417,16 +417,19 @@ impl Held<'_> {
         })
     }
 
-    /// The rows of the job `report` (`selfhost/src/check/reported.hd`), placed.
+    /// The answer to `job` about all that the checks of a run gave: `report`
+    /// (`selfhost/src/check/reported.hd`), and `plan` and `needs`
+    /// (`selfhost/src/check/entries.hd`). A trace names it `what`.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn reported(
+    pub(crate) fn package(
         &mut self,
+        what: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer("report", Stage::PackageResult, job, serve, |r| {
+        self.answer(what, Stage::PackageResult, job, serve, |r| {
             Some(r.rest().to_vec())
         })
     }

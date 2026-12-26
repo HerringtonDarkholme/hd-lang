@@ -514,7 +514,6 @@ pub fn tests(p: &Program, at: Build) -> String {
         for (label, value) in [
             ("ignore", &case.ignore),
             ("expect panic", &case.expect_panic),
-            ("cannot run", &case.unsupported),
         ] {
             if let Some(value) = value {
                 let _ = write!(out, "; {label}: {value}");

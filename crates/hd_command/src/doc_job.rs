@@ -206,7 +206,7 @@ fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) 
     out.len_of(&output.ifaces);
     for (unit, blob) in &output.ifaces {
         out.str(unit);
-        out.blob(blob);
+        out.blob(blob.as_ref());
     }
 }
 

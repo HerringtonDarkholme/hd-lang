@@ -89,8 +89,6 @@ pub struct Case:
     pub line: u32 = 1
     pub ignore: string? = .None
     pub expect_panic: string? = .None
-    ## What of it cannot run yet.
-    pub unsupported: string? = .None
     ## The numbers that its program runs it by.
     pub exports: (u32, u32)? = .None
     pub fixed: Fixed? = .None
@@ -294,7 +292,6 @@ fn case(r: &mut Reader) -> Case:
     line := r.u32()
     ignore := text(r)
     expect_panic := text(r)
-    unsupported := text(r)
     exports := numbers(r)
     let fixed: Fixed? = .None
     if flag(r):
@@ -314,7 +311,6 @@ fn case(r: &mut Reader) -> Case:
         line,
         ignore,
         expect_panic,
-        unsupported,
         exports,
         fixed,
         snapshots,

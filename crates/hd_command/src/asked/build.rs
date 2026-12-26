@@ -7,21 +7,21 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
-use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
+use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, ResultKey, WasmFeatures};
 use hd_host_abi::c::Table;
 use hd_project::Grant;
 use hd_run::artifact::Native;
 use sha2::{Digest as _, Sha256};
 
 use super::{put_text, text, whole};
-use crate::disk::Program;
+use crate::disk::{Contents, Program};
+use crate::doc_include::Trace;
 use crate::engine::{Choice, EngineKind};
-use crate::{Pipeline, built, disk, engine, wat};
+use crate::{Pipeline, built, disk, engine, kept as keep};
 
 /// A module, or a native image with its metadata.
 pub(crate) struct Module {
@@ -101,11 +101,19 @@ impl Kept {
 /// The packages that the program has loaded.
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::settings(r).set()?;
-    let now = UNIX_EPOCH + Duration::from_millis(r.u64());
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
+    let tables: Vec<_> = (0..r.count()).map(|_| (r.hash(), r.blob())).collect();
+    let contents = Contents::read(r);
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::programs(loaded, now)?;
+    let programs = disk::programs(loaded, Some(&contents))?;
+    if !tables.is_empty() {
+        let store = hd_cache::DeferredStore::new(crate::disk_store());
+        for (key, table) in tables {
+            table_key(key)?.write(&store, TABLE, table);
+        }
+        crate::publish_later(store);
+    }
     out.len_of(&programs);
     for program in programs {
         match program {
@@ -122,16 +130,43 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// What the program keeps under each key: the tables that say what the files
+/// of a directory hold (`selfhost/src/command/contents.hd`).
+pub(super) fn tables(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let keys: Vec<_> = (0..r.count()).map(|_| r.hash()).collect();
+    whole(r)?;
+    crate::publish_all();
+    let store = crate::disk_store();
+    let mut out = Writer::default();
+    out.len_of(&keys);
+    for key in keys {
+        let table = table_key(key)?.read(&store, TABLE);
+        out.u8(table.is_some().into());
+        if let Some(table) = table {
+            out.blob(&table);
+        }
+    }
+    Ok(out.bytes)
+}
+
+const TABLE: Hash128 = Hash128(0x5354_414d_5053);
+
+/// The key of a table, which no `--target` changes.
+fn table_key(key: Hash128) -> Result<ResultKey, String> {
+    let std = crate::stdlib::library()?;
+    Ok(ResultKey::new(std, hd_driver::WasmTarget::Wasm32, key))
+}
+
 /// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::settings(r).set()?;
-    let path = r.str();
-    let written = text(r);
-    let found = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
+    let (path, bytes, found) = (text(r), r.blob(), r.str());
     whole(r)?;
-    let program = match written {
-        Some(written) => disk::load_text(written, found)?,
-        None => disk::load_alone(Path::new(path), found)?,
+    let inputs = hd_base::hash128(found.as_bytes());
+    let found = serde_json::from_str(found).map_err(|e| e.to_string())?;
+    let program = match path {
+        Some(path) => disk::load_alone(Path::new(path), bytes, found, inputs)?,
+        None => disk::load_text(bytes, found, inputs)?,
     };
     let mut out = Writer::default();
     out.u64(kept().keep(program));
@@ -205,11 +240,10 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     };
     let input_key = || {
         let tag = tag.as_ref()?;
-        built::image_key(&program, settings, &store, tag)
+        built::image_key(&program, settings, tag)
     };
     let key = input_key();
     let there = image
-        .filter(|_| !wat::requested())
         .zip(key)
         .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
     let mut out = Writer::default();
@@ -306,11 +340,20 @@ pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             features: None,
         },
     );
-    let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
-    let mut out = Writer::default();
-    out.bytes.extend(encode(&diags));
-    let c_tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
-    put_c_tables(&mut out, c_tables);
+    // The tables are of a run.
+    let key = built::key(&program, settings, "package").filter(|_| !c_tables);
+    let mut tables = None;
+    let report = keep::read(&program, key, &store).unwrap_or_else(|| {
+        let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
+        tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
+        let report = encode(&diags);
+        if diags.iter().all(|d| d.code.is_some() || !d.is_error()) {
+            keep::write(&program, key, &store, Some(&Trace::default()), &report);
+        }
+        report
+    });
+    let mut out = Writer { bytes: report };
+    put_c_tables(&mut out, tables);
     crate::publish_last(store);
     Ok(out.bytes)
 }

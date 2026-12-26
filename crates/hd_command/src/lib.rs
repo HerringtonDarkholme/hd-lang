@@ -17,6 +17,7 @@ mod doc_include;
 mod doc_job;
 mod engine;
 mod host_text;
+mod kept;
 mod launcher;
 mod linter;
 #[cfg(any(unix, windows))]
@@ -108,7 +109,7 @@ pub fn main() -> ExitCode {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => command_main(),
     };
-    join_publishing();
+    publish_all();
     selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
@@ -140,17 +141,48 @@ fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
     }
 }
 
+/// The stores of builds whose entries wait for the report to be printed.
+type Waiting = std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>>;
+
 /// What [`publish_last`] holds.
-static LAST: std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>> =
-    std::sync::Mutex::new(Vec::new());
+static LAST: Waiting = Waiting::new(Vec::new());
+
+/// What [`publish_later`] holds.
+static LATER: Waiting = Waiting::new(Vec::new());
+
+/// Publishes `store`'s waiting entries with those of the next build: a load
+/// of packages has no report.
+fn publish_later(store: hd_cache::DeferredStore<work::Store>) {
+    LATER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(store);
+}
+
+/// Publishes all that waits, at the command's end or before the next load.
+fn publish_all() {
+    let later = std::mem::take(
+        &mut *LATER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    drop(later);
+    join_publishing();
+}
 
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
 fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
-    LAST.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(store);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    last.append(
+        &mut LATER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    last.push(store);
 }
 
 /// Publishes what [`publish_last`] holds while the user's program runs.
@@ -669,16 +701,6 @@ fn build_output(
     out
 }
 
-/// The manifest text a stored result's client key holds: a package's,
-/// which `caps::required` reads; `None` for a single-file program, which
-/// reads none.
-pub(crate) fn manifest_text(program: &disk::Program) -> Option<std::sync::Arc<[u8]>> {
-    if program.single_file {
-        return None;
-    }
-    hd_project::SourceSet::read(&program.sources, "hd.toml")
-}
-
 /// Compiles a program to Wasm bytes, reporting diagnostics.
 fn compile(
     program: &disk::Program,
@@ -730,11 +752,6 @@ mod std_frame_lines;
 mod stored_artifact_tests {
     use super::*;
     use hd_testkit::{CountingStore, Scratch};
-
-    /// Waits until every file written so far has a stamp.
-    fn settle() {
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
-    }
 
     /// A package `shop` of `n` modules besides `src/main.hd`, whose `main`
     /// panics in `pick`, which `src/f0/mod.hd` declares.
@@ -849,21 +866,19 @@ mod stored_artifact_tests {
     }
 
     /// Cost Model (#1510): a warm `hd run` with nothing changed takes the
-    /// stored module with one lookup beside the set's stamp table, at 2
-    /// modules as at 40, and builds
+    /// stored module with one lookup, at 2 modules as at 41, and builds
     /// nothing until a panic asks for its frames, which then print the
-    /// lines the cold run's do. A settled edit builds again.
+    /// lines the cold run's do. An edit builds again.
     #[test]
     fn a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         for n in [1, 40] {
             let dir = panicking(&format!("run-stored-module-{n}"), n);
-            settle();
             let store = CountingStore::default();
             let program = load(&dir);
             let (cold, gets) = compiled(&program, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
             let (warm, gets) = compiled(&program, &store);
-            assert_eq!(gets, 2, "{n}: warm");
+            assert_eq!(gets, 1, "{n}: warm");
             assert_eq!(warm, cold);
             assert_eq!(
                 panic_lines(&warm),
@@ -881,12 +896,11 @@ mod stored_artifact_tests {
                 include_str!("tests/programs/lib/a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines.hd"),
             )
             .expect("edit");
-            settle();
             let program = load(&dir);
             let (_, gets) = compiled(&program, &store);
             assert!(gets > 1, "{n}: an edit builds again");
             let (warm, gets) = compiled(&program, &store);
-            assert_eq!(gets, 2, "{n}: warm after the edit");
+            assert_eq!(gets, 1, "{n}: warm after the edit");
             assert_eq!(
                 panic_lines(&warm),
                 [
@@ -900,10 +914,9 @@ mod stored_artifact_tests {
     }
 
     /// Cost Model (#1510): a warm `hd FILE` with nothing changed takes the
-    /// stored module with one lookup beside its stamp table, as a
-    /// package's run does, though the
-    /// file reaches std modules; its panic names the cold run's lines,
-    /// under the file's stem. A settled edit builds again.
+    /// stored module with one lookup, as a package's run does, though
+    /// the file reaches std modules; its panic names the cold run's lines,
+    /// under the file's stem. An edit builds again.
     #[test]
     fn a_warm_single_file_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         let dir = Scratch::new(
@@ -916,13 +929,12 @@ mod stored_artifact_tests {
                 .replace("{{COMMENT}}", comment)
         };
         std::fs::write(&file, text("")).expect("file");
-        settle();
         let store = CountingStore::default();
         let program = disk::load_file(&file).expect("file");
         let (cold, gets) = compiled(&program, &store);
         assert!(gets > 3, "cold, {gets} lookups");
         let (warm, gets) = compiled(&program, &store);
-        assert_eq!(gets, 2, "warm");
+        assert_eq!(gets, 1, "warm");
         assert_eq!(warm, cold);
         assert_eq!(
             panic_lines(&warm),
@@ -933,12 +945,11 @@ mod stored_artifact_tests {
             ]
         );
         std::fs::write(&file, text("# Picks.\n")).expect("edit");
-        settle();
         let program = disk::load_file(&file).expect("file");
         let (_, gets) = compiled(&program, &store);
         assert!(gets > 1, "an edit builds again");
         let (warm, gets) = compiled(&program, &store);
-        assert_eq!(gets, 2, "warm after the edit");
+        assert_eq!(gets, 1, "warm after the edit");
         assert_eq!(
             panic_lines(&warm),
             [
@@ -949,15 +960,15 @@ mod stored_artifact_tests {
         );
     }
 
-    /// Cost Model (#1510): standard input is keyed by its text, which needs
-    /// no settling: the same text again takes the stored module with one
+    /// Cost Model (#1510): standard input is keyed by its text: the same text again takes the stored module with one
     /// lookup, and another text builds its own.
     #[test]
     fn a_warm_stdin_run_is_keyed_by_its_text() {
         let stdin = |n: i32| {
             let text = format!("pub fn main() -> void:\n    let _ = [{n}]\n");
             let found = hd_deps::file_in(&PathBuf::from("/main.hd"), Path::new(""));
-            disk::load_text(&text, found.expect("a file")).expect("stdin")
+            disk::load_text(text.as_bytes(), found.expect("a file"), hd_base::Hash128(1))
+                .expect("stdin")
         };
         let store = CountingStore::default();
         let one = stdin(1);

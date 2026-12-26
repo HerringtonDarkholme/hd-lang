@@ -3,14 +3,13 @@
 //! the same from `hd run`, from `build/` and from an installation. A build of
 //! the same inputs takes the stored one (#1510).
 
-use std::time::Instant;
-
 use hd_cache::CacheStore;
-use hd_driver::{BuildProfile, Goal, Host};
+use hd_driver::{BuildProfile, Goal, ResultKey};
 use hd_host_abi::c::Table;
 
+use crate::doc_include::Trace;
 use crate::report::Diag;
-use crate::{Pipeline, Wall, disk, executor, wat};
+use crate::{Pipeline, disk, kept, wat};
 
 /// A module, with what else its build gave.
 pub(crate) struct Artifact {
@@ -23,20 +22,18 @@ pub(crate) struct Artifact {
     pub(crate) c_tables: Option<Vec<(String, String, Table)>>,
 }
 
-/// The module of `program`, stored in and replayed from `store`, and what
-/// its build reports; none when that has an error.
+/// The module of `program`, kept in `store` once it is built (#1510), and
+/// what its build reports; none when that has an error.
 ///
-/// cost: with nothing changed one lookup beside the stamp table, no
-/// per-module entry. A build that writes its text (`HD_WAT`) builds, for the
+/// cost: with nothing changed one lookup, no per-module entry. A build that writes its text (`HD_WAT`) builds, for the
 /// functions' names.
 pub(crate) fn artifact(
     program: &disk::Program,
     settings: (BuildProfile, Pipeline),
     store: &dyn CacheStore,
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
-    let stored =
-        stored_key(program, settings, store, "cli-build-artifact-v1").filter(|_| !wat::requested());
-    if let Some(wasm) = stored.and_then(|(key, client)| key.read(store, client)) {
+    let key = key(program, settings, "program");
+    if let Some(wasm) = kept::read(program, key, store) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -79,10 +76,8 @@ pub(crate) fn artifact(
         wasm.extend(section);
     }
     // Only a build that reported nothing: a hit reports nothing either.
-    if let Some((key, client)) = stored
-        && diags.is_empty()
-    {
-        key.write(store, client, &wasm);
+    if diags.is_empty() {
+        kept::write(program, key, store, Some(&Trace::default()), &wasm);
     }
     let artifact = Artifact {
         wasm,
@@ -92,50 +87,28 @@ pub(crate) fn artifact(
     Ok((diags, Some(artifact)))
 }
 
-/// The key of what a client keeps of `program`'s build, `client_tag` naming
-/// what. It holds the inputs of the program build, and what the CLI reads
-/// besides them, a package's manifest text (`caps::required`, which a
-/// single-file program skips). The module is a function of these: the
-/// positions in it come from the same sources. A single file (`hd FILE`) and
-/// standard input take it too: the file has a stamp and the input's is its
-/// text's hash.
-pub(crate) fn stored_key(
+/// The key of what is made of a build of `program`, `what` naming it. The
+/// module is a function of these: the positions in it come from the same
+/// sources.
+pub(crate) fn key(
     program: &disk::Program,
     (profile, pipeline): (BuildProfile, Pipeline),
-    store: &dyn CacheStore,
-    client_tag: &str,
-) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
-    let packages = hd_driver::Packages {
-        build_profile: profile,
+    what: &str,
+) -> Option<ResultKey> {
+    // The features as the build reads them: a run that spells out those of
+    // its engine, as `hd run` does, builds what `hd build` does.
+    let features = hd_driver::Packages {
         target: pipeline.target,
-        level: pipeline.level,
         features: pipeline.features,
         ..program.packages()
-    };
-    let goal = Goal::Program {
-        entry: program.entry.clone(),
-    };
-    let key = hd_driver::result_key(&host, &program.package, &packages, &goal)?;
-    let mut client = hd_base::StableHasher::new(client_tag);
-    match crate::manifest_text(program) {
-        Some(text) => client.hash(hd_base::hash128(&text)),
-        None => client.u8(0),
     }
-    // Default clients remain byte-for-byte unchanged. Profile artifacts retain
-    // native symbol names and must not share a client with stripped builds.
-    if hd_run::NativeProfiler::from_env().is_some() {
-        client.u8(1);
-    }
-    Some((key, client.finish()))
+    .wasm_features();
+    let mut job = hd_base::StableHasher::new(what);
+    let Pipeline { target, level, .. } = pipeline;
+    job.str(&format!("{profile:?} {target:?} {level:?} {features:?}"));
+    // A module for a native profile keeps the names of its functions.
+    job.u8(u8::from(hd_run::NativeProfiler::from_env().is_some()));
+    program.key(&program.sources, job)
 }
 
 /// The key of a native image of `program`, whose tag has the native
@@ -143,12 +116,10 @@ pub(crate) fn stored_key(
 pub(crate) fn image_key(
     program: &disk::Program,
     settings: (BuildProfile, Pipeline),
-    store: &dyn CacheStore,
     tag: &str,
 ) -> Option<hd_base::Hash128> {
-    stored_key(program, settings, store, tag)
-        .map(|(key, client)| key.entry(client))
-        .filter(|key| key.0 != 0)
+    let key = key(program, settings, tag)?.entry(hd_base::Hash128(0));
+    Some(key).filter(|key| key.0 != 0)
 }
 
 /// The `hd.positions` section of `wasm`: each row of its line table resolved

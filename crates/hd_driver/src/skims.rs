@@ -12,7 +12,7 @@ use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
 use hd_syntax::columns::Syntax;
 
-pub use hd_syntax::{EntryFacts, FileSkim};
+pub use hd_syntax::FileSkim;
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
@@ -322,7 +322,8 @@ impl<'a> FileSkims<'a> {
                 return skim;
             }
             let record = self.records[usize::from(table.modules[m].package)].as_ref();
-            if let (Some(record), Some(stamp)) = (record, table.stamps[m]) {
+            if let Some(record) = record {
+                let stamp = table.stamps[m];
                 let known = record
                     .files(self.store, self.toolchain)
                     .and_then(|files| files.get(path))
@@ -348,18 +349,6 @@ impl<'a> FileSkims<'a> {
         }))
     }
 
-    /// Notes that module `m`'s skim gained facts this run
-    /// ([`FileSkim::entry`]), so its set's record is written again.
-    pub(crate) fn gained(&self, table: &ModuleTable, m: usize) {
-        if table.stamps[m].is_some()
-            && let Some(record) = &self.records[usize::from(table.modules[m].package)]
-        {
-            record
-                .fresh
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
     /// After the run: records the `depfiles` entry if it was missed, and
     /// says whether it was read (`Some(true)` on a hit), or `None` when the
     /// run skimmed no std module. Writes each source set's record again
@@ -383,20 +372,17 @@ impl<'a> FileSkims<'a> {
         std_hit
     }
 
-    /// Writes package `p`'s record when this run skimmed a stamped file it
-    /// did not hold or a file it holds is gone: each stamped module's skim,
-    /// this run's or the old record's for a module the run did not skim.
-    /// A module listed without a stamp is left out, so it is read again.
+    /// Writes package `p`'s record when this run skimmed a file it did not
+    /// hold or a file it holds is gone: each module's skim, this run's or
+    /// the old record's for a module the run did not skim.
     /// A partial listing keeps the old rows of the files it does not list.
-    /// Cost: one write of every stamped file's skim, only on a run that
+    /// Cost: one write of every file's skim, only on a run that
     /// changed the package's files.
     fn record_package(&self, table: &ModuleTable, modules: &[usize], record: &SourceRecord) {
         let old = record.files(self.store, self.toolchain);
         let mut rows: Vec<(&str, Hash128, &FileSkim)> = Vec::new();
         for &m in modules {
-            let Some(stamp) = table.stamps[m] else {
-                continue;
-            };
+            let stamp = table.stamps[m];
             if self.failed[m].load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
             }

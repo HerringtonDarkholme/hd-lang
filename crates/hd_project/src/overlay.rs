@@ -46,10 +46,9 @@ impl<'a> Overlay<'a> {
 }
 
 fn merged(base: Vec<SourceEntry>, files: &Files) -> Vec<SourceEntry> {
-    let entry = |(path, (bytes, stamp)): (&String, &(Arc<[u8]>, Hash128))| SourceEntry {
+    let entry = |(path, (_, stamp)): (&String, &(Arc<[u8]>, Hash128))| SourceEntry {
         path: path.clone(),
-        size: bytes.len() as u64,
-        stamp: Some(*stamp),
+        stamp: *stamp,
     };
     let mut out = Vec::with_capacity(base.len() + files.len());
     let mut over = files.iter().peekable();
@@ -106,9 +105,6 @@ impl SourceSet for Overlay<'_> {
     fn partial(&self) -> bool {
         self.base.partial()
     }
-    fn metadata_stamps(&self) -> bool {
-        self.base.metadata_stamps()
-    }
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
         Some(Arc::new(Detached {
             base: self.base.detach()?,
@@ -139,15 +135,12 @@ impl SourceSet for Detached {
     fn partial(&self) -> bool {
         self.base.partial()
     }
-    fn metadata_stamps(&self) -> bool {
-        self.base.metadata_stamps()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Overlay;
-    use crate::{MemorySources, SourceSet};
+    use crate::{MemorySources, SourceSet, content_stamp};
 
     #[test]
     fn an_overlay_replaces_and_adds_files_in_path_order() {
@@ -158,14 +151,14 @@ mod tests {
             &base,
             [("src/c.hd", "C!"), ("src/b.hd", "b"), ("src/d.hd", "d")],
         );
-        let listed: Vec<_> = o.list().into_iter().map(|e| (e.path, e.size)).collect();
+        let listed: Vec<_> = o.list().into_iter().map(|e| (e.path, e.stamp)).collect();
         assert_eq!(
             listed,
             [
-                ("src/a.hd".to_owned(), 1),
-                ("src/b.hd".to_owned(), 1),
-                ("src/c.hd".to_owned(), 2),
-                ("src/d.hd".to_owned(), 1)
+                ("src/a.hd".to_owned(), content_stamp(b"a")),
+                ("src/b.hd".to_owned(), content_stamp(b"b")),
+                ("src/c.hd".to_owned(), content_stamp(b"C!")),
+                ("src/d.hd".to_owned(), content_stamp(b"d"))
             ]
         );
         assert_eq!(o.read("src/c.hd").as_deref(), Some(&b"C!"[..]));

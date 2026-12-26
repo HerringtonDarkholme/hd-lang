@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hd_cache::{CacheStore, DeferredStore};
-use hd_driver::{Goal, Host, Output};
+use hd_driver::{Goal, Host, Output, ResultKey};
 
 use hd_project::{Role, SourceSet, role_of};
 
+use crate::doc_include::Trace;
 use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag};
-use crate::{Wall, disk, executor};
+use crate::{Wall, disk, executor, kept};
 
 /// What the check of each target covers.
 #[derive(Default)]
@@ -55,14 +56,13 @@ fn check_one(
 
 pub(crate) type Checked = (Vec<Diag>, usize);
 
-/// A stored report miss, with the discovery needed to finish it once.
+/// A check whose report is not kept, and the key to keep it under.
 struct Work {
     t: Target,
     tests: bool,
     lint: Option<Arc<Linter>>,
     left_out: Vec<Diag>,
-    stored: Option<(hd_driver::ResultKey, hd_base::Hash128)>,
-    found: Option<hd_driver::Discovered>,
+    key: Option<ResultKey>,
 }
 
 fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Checked> {
@@ -72,13 +72,9 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
     let lint = o.lint.clone();
     let (tests, left_out) = scope(&mut t, o, store);
     // A warm run whose inputs are unchanged replays the report a run over
-    // them stored (#1510), before the doc tests' skims or any build. A
-    // plain check's build takes the table its key discovered.
-    let found = hd_driver::Discovered::default();
-    let stored = stored_report(&t, tests, lint.as_deref(), store, &found);
-    if let Some(mut shown) =
-        stored.and_then(|(key, client)| hd_driver::diagnostics::decode(&key.read(store, client)?))
-    {
+    // them kept (#1510), before the doc tests' skims or any build.
+    let key = report_key(&t, &t.program.sources, tests, lint.as_deref());
+    if let Some(mut shown) = kept_report(&t, key, store) {
         report::relocate(&mut shown, |f| t.program.sources.display(f));
         let mut diags = t.program.problems;
         diags.extend(left_out);
@@ -90,8 +86,7 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
         tests,
         lint,
         left_out,
-        stored,
-        found: (!tests).then_some(found),
+        key,
     })
 }
 
@@ -106,11 +101,10 @@ fn compile(
         tests,
         lint,
         left_out,
-        stored,
-        found,
+        key,
     } = work;
-    // The levels, once no stored report answers: an invalid table stores
-    // none, and its text is part of a report's key.
+    // The levels, once no kept report answers: an invalid table keeps none,
+    // and its text is part of a report's key.
     let policy = match lint.as_deref().map(|l| l.policy(t.program.lint.as_ref())) {
         None => None,
         Some(Ok(policy)) => Some(policy),
@@ -124,7 +118,8 @@ fn compile(
             return (t.program.problems, 0);
         }
     };
-    let lint = lint.as_deref().zip(policy.as_ref());
+    let linter = lint.as_deref();
+    let lint = linter.zip(policy.as_ref());
     // `cli.check.tests.doc`: the doc tests too, but for compile-fail ones.
     let docs: Vec<crate::test_cmd::Doc> = if tests && t.program.as_written.is_none() {
         crate::test_cmd::doc_tests(
@@ -158,7 +153,7 @@ fn compile(
     };
     // Both roles use the same store. Share their validated interfaces
     // even when this is the only package selected.
-    let local = hd_driver::Reuse::for_checks();
+    let local = hd_driver::Reuse::default();
     let member = reuse
         .filter(|_| tests)
         .and_then(hd_driver::Reuse::for_member);
@@ -166,16 +161,23 @@ fn compile(
         .as_ref()
         .or(reuse)
         .or_else(|| tests.then_some(&local));
-    let found = found.as_ref();
-    let (mut shown, mut checked) = check_role(
-        &t,
-        (store, reuse),
-        lib_sources,
-        &Goal::Analyze,
-        &[],
-        lint,
-        found,
-    );
+    // The library's own report, which plain `hd check` keeps too: an edit of
+    // a test leaves it as it was.
+    let library_key = if tests {
+        report_key(&t, lib_sources, false, linter)
+    } else {
+        key
+    };
+    let kept = tests
+        .then(|| kept_report(&t, library_key, store))
+        .flatten()
+        .map(|shown| (shown, Vec::new()));
+    let (mut shown, mut checked) = kept.unwrap_or_else(|| {
+        let role = (lib_sources, &Goal::Analyze);
+        let found = check_role(&t, (store, reuse), role, &[], lint);
+        keep_report(&t, library_key, store, (&found.0, lint.is_some()));
+        found
+    });
     library_ready();
     if tests {
         for d in &docs {
@@ -184,21 +186,15 @@ fn compile(
         let (more, names) = check_role(
             &t,
             (store, reuse),
-            &t.program.sources,
-            &Goal::CheckTests,
+            (&t.program.sources, &Goal::CheckTests),
             &docs,
             lint,
-            None,
         );
         merge_role(&mut shown, more);
         checked.extend(names);
         checked.sort_stable();
         checked.dedup();
-    }
-    if let Some((key, client)) = stored
-        && shown.iter().all(|d| d.code.is_some() || !d.is_error())
-    {
-        key.write(store, client, &hd_driver::diagnostics::encode(&shown));
+        keep_report(&t, key, store, (&shown, true));
     }
     report::relocate(&mut shown, |f| t.program.sources.display(f));
     let mut diags = t.program.problems;
@@ -249,65 +245,47 @@ fn merge_role(shown: &mut Vec<Diag>, more: Vec<Diag>) {
     }
 }
 
-/// The key of `t`'s stored report (#1510): the package-result key of a
-/// check over its sources, and the hash of what the report reads besides
-/// them: the scope, the FILE, a single file as the command line wrote it
-/// (`cli.diagnostic.file` names its diagnostics so), the lint policy
-/// and a package's manifest text (`caps::required` reads its capability
-/// tables). A report is a function of these alone: the doc tests come from
-/// the sources, and every other input is the run's. `None` when the run
-/// could not take a stored result.
-fn stored_report(
+/// The key of the report of a check of `t` over `sources`, which is a function
+/// of these alone: the doc tests come from the sources.
+fn report_key(
     t: &Target,
+    sources: &disk::DiskSources,
     tests: bool,
     lint: Option<&Linter>,
-    store: &dyn CacheStore,
-    found: &hd_driver::Discovered,
-) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: t.program.std,
-        render_tir: &[],
-        sources: &t.program.sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
-    let packages = hd_driver::Packages {
-        discovered: Some(found),
-        ..t.program.packages()
-    };
-    let key = hd_driver::result_key(&host, &t.program.package, &packages, &Goal::Analyze)?;
-    let mut client = hd_base::StableHasher::new("cli-check-report-v4");
-    if tests || lint.is_some() {
-        let only = if lint.is_some() {
-            None
-        } else {
-            t.only.as_deref()
-        };
-        client.hash(crate::doc_include::fingerprint(
-            &t.program, store, &key, only,
-        )?);
-    }
-    client.u8(u8::from(tests));
-    client.str(t.only.as_deref().unwrap_or(""));
-    match &t.program.as_written {
-        Some(file) => {
-            client.u8(1);
-            client.str(file);
-        }
-        None => client.u8(0),
-    }
-    client.u8(u8::from(lint.is_some()));
+) -> Option<ResultKey> {
+    let mut job = hd_base::StableHasher::new("check-report");
+    job.u8(u8::from(tests));
+    job.str(t.only.as_deref().unwrap_or(""));
+    job.u8(u8::from(lint.is_some()));
     if let Some(linter) = lint {
-        linter.tag(&mut client);
+        linter.tag(&mut job);
     }
-    client.str(&t.program.entry);
-    match crate::manifest_text(&t.program) {
-        Some(text) => client.hash(hd_base::hash128(&text)),
-        None => client.u8(0),
+    t.program.key(sources, job)
+}
+
+fn kept_report(t: &Target, key: Option<ResultKey>, store: &dyn CacheStore) -> Option<Vec<Diag>> {
+    hd_driver::diagnostics::decode(&kept::read(&t.program, key, store)?)
+}
+
+/// Keeps `report` under `key`, unless a part of it is of no source: a failure
+/// of the compiler may come from a damaged entry. `documented` says whether
+/// the check read what the documentation includes.
+fn keep_report(
+    t: &Target,
+    key: Option<ResultKey>,
+    store: &dyn CacheStore,
+    (report, documented): (&[Diag], bool),
+) {
+    if key.is_none() || report.iter().any(|d| d.code.is_none() && d.is_error()) {
+        return;
     }
-    Some((key, client.finish()))
+    let trace = if documented {
+        Trace::of(&t.program, store, t.only.as_deref())
+    } else {
+        Some(Trace::default())
+    };
+    let report = hd_driver::diagnostics::encode(report);
+    kept::write(&t.program, key, store, trace.as_ref(), &report);
 }
 
 /// One role's run over `t`'s sources: its diagnostics, with the doc tests'
@@ -315,11 +293,9 @@ fn stored_report(
 fn check_role(
     t: &Target,
     (store, reuse): (&dyn CacheStore, Option<&hd_driver::Reuse>),
-    sources: &disk::DiskSources,
-    goal: &Goal,
+    (sources, goal): (&disk::DiskSources, &Goal),
     docs: &[crate::test_cmd::Doc],
     lint: Option<(&Linter, &Policy)>,
-    discovered: Option<&hd_driver::Discovered>,
 ) -> (Vec<Diag>, Vec<String>) {
     let clock = Wall(Instant::now());
     let host = Host {
@@ -334,7 +310,6 @@ fn check_role(
     // they use, deeply (crates/hd_command/DESIGN.md §7.2), the modules `shown`
     // keeps.
     let mut packages = t.program.packages();
-    packages.discovered = discovered;
     packages.reuse = reuse;
     packages.check_output = hd_driver::CheckOutput::Diagnostics;
     packages.doc_scopes =
@@ -417,7 +392,7 @@ fn relocate_docs(shown: &mut [Diag], docs: &[crate::test_cmd::Doc]) {
 /// members validate their own keys. Keep the first compilation on its
 /// normal pool so a cold standard library can use the entire job budget.
 fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usize) -> Checked {
-    let reuse = (ts.len() > 1).then(hd_driver::Reuse::for_checks);
+    let reuse = (ts.len() > 1).then(hd_driver::Reuse::default);
     let (mut diags, mut modules_checked) = (Vec::new(), 0);
     let mut show = |member: Option<String>, (mut ds, n): Checked| {
         if let Some(m) = member {
@@ -747,7 +722,6 @@ mod stored_report_tests {
                 ),
             );
         }
-        settle();
         let options = Options {
             tests: true,
             ..Options::default()
@@ -863,11 +837,6 @@ mod stored_report_tests {
         }
     }
 
-    /// Waits until every file written so far has a stamp.
-    fn settle() {
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
-    }
-
     fn write(root: &Path, path: &str, text: &str) {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
@@ -893,7 +862,6 @@ mod stored_report_tests {
                 "tests/programs/check_cmd/a_doc_test_diagnostic_ends_in_its_source_file.hd"
             ),
         );
-        settle();
         let o = Options {
             tests: true,
             ..Options::default()
@@ -969,7 +937,6 @@ mod stored_report_tests {
                 &format!("pub fn v() -> i32: {i}\n"),
             );
         }
-        settle();
         let lint = Some(Arc::new(Linter::new(Vec::new())));
         let runs = [
             Options::default(),
@@ -1000,11 +967,9 @@ mod stored_report_tests {
                     o.tests,
                     o.lint.is_some()
                 );
-                // Stamp table and stored report, plus one include-source-list
-                // lookup for documentation readers, independent of package size.
                 assert_eq!(
                     gets,
-                    2 + usize::from(o.tests || o.lint.is_some()),
+                    1,
                     "tests {}, lint {}, {only:?}",
                     o.tests,
                     o.lint.is_some()
@@ -1053,12 +1018,11 @@ mod stored_report_tests {
         let mut last = run(&root, &store, lint, None).0;
         for (change, apply) in changes {
             apply();
-            settle();
             let (report, gets) = run(&root, &store, lint, None);
             assert!(gets > 1, "{change} misses");
             assert_ne!(report, last, "{change}");
             let (again, gets) = run(&root, &store, lint, None);
-            assert_eq!((&again, gets), (&report, 3), "after {change}");
+            assert_eq!((&again, gets), (&report, 1), "after {change}");
             last = report;
         }
         assert!(
@@ -1068,11 +1032,9 @@ mod stored_report_tests {
     }
 
     /// Cost Model (#1510): a warm `hd check FILE` or `hd lint FILE` of a
-    /// single-file program replays its report with one lookup beside its
-    /// stamp table's (`hd_driver::stamps`), though the
-    /// file reaches std modules. The report names the file as the command
-    /// line wrote it, so another spelling of it stores its own; a settled
-    /// edit misses.
+    /// single-file program replays its report with one lookup, though the file reaches std modules. The report names the file as the command
+    /// line wrote it, so another spelling of it stores its own; an edit
+    /// misses.
     #[test]
     fn a_warm_single_file_report_replays_with_one_lookup() {
         let dir = Scratch::new(
@@ -1082,7 +1044,6 @@ mod stored_report_tests {
         let file = dir.join("alone.hd");
         let text = |n: i32| format!("pub fn main() -> void:\n    unread := +{n}\n");
         std::fs::write(&file, text(1)).expect("file");
-        settle();
         let store = CountingStore::default();
         let run = |path: &Path, o: &Options| {
             let t = Target {
@@ -1102,7 +1063,7 @@ mod stored_report_tests {
             let (cold, gets) = run(&file, o);
             assert!(gets > 3, "cold, {gets} lookups");
             let (warm, gets) = run(&file, o);
-            assert_eq!((&warm, gets), (&cold, 2), "lint {}", o.lint.is_some());
+            assert_eq!((&warm, gets), (&cold, 1), "lint {}", o.lint.is_some());
         }
         let (named, _) = run(&file, &lint);
         assert!(
@@ -1115,11 +1076,10 @@ mod stored_report_tests {
         let (other, gets) = run(&spelled, &lint);
         assert!(gets > 1, "another spelling stores its own report");
         let (again, gets) = run(&spelled, &lint);
-        assert_eq!((&again, gets), (&other, 2));
+        assert_eq!((&again, gets), (&other, 1));
         std::fs::write(&file, text(2)).expect("edit");
-        settle();
         let (_, gets) = run(&file, &lint);
         assert!(gets > 1, "an edit misses");
-        assert_eq!(run(&file, &lint).1, 2, "warm after the edit");
+        assert_eq!(run(&file, &lint).1, 1, "warm after the edit");
     }
 }

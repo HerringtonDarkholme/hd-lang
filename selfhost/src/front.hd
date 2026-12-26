@@ -12,6 +12,9 @@
 ##   question about several of them (`pkg.check.together`).
 ## - `hosts` and what the packages' tables say of their host traits
 ##   (`pkg.check.hosts`).
+## - `plan` and `needs` and what the checks say of the entry points of the
+##   root package: the test cases that run, and the capabilities that a manifest
+##   must grant (`pkg.check.entries`).
 ## - `graph start` and `graph told`: the loop of the run's front half, which
 ##   names the other jobs (`pkg.graph.job`).
 ## - `report` and all that the run's jobs found: the rows of each, placed in
@@ -43,6 +46,7 @@
 ## interface it opens; an item of one is decoded when it is asked for.
 ## Memory: the trees and texts of the run's files and the items of its units.
 use std.collections.Set
+use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
 use pkg.check.reported.reported
@@ -179,6 +183,12 @@ impl Front:
             return
         for asked in after("hosts\n", &job):
             self.compiler.bytes(1, &hosts.answer(asked))
+            return
+        for asked in after("plan\n", &job):
+            self.compiler.bytes(1, &planned(asked, self.driver))
+            return
+        for asked in after("needs\n", &job):
+            self.compiler.bytes(1, &needed(asked, self.driver, self.store))
             return
         for asked in after("report\n", &job):
             self.compiler.bytes(1, &reported(asked, self.driver, self.store))
