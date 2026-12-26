@@ -1,0 +1,232 @@
+## The tables of one program, as one job makes them for its link
+## (`crates/hd_driver/src/table_stage.rs` writes the job and reads the result):
+## the vtables that its units' coercions name, the host's providers of its
+## roots' rows, and what its packages say of their hosts.
+##
+## Cost: linear in the program's tables, its host's methods and the types
+## that cross, with one question for each package, name and cyclic type.
+use std.collections.Set
+use pkg.emit.codec.{Coded, new_out}
+use pkg.emit.sym.{LTy, put_helper}
+use pkg.emit.tables.{Key, Root}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.dyn_graph.dyn_paths
+use pkg.mono.env.ProgramEnv
+use pkg.mono.naming.shown_type
+use pkg.mono.program.Collected
+use pkg.mono.told.read_for_tables
+use pkg.program.build.Build
+use pkg.tables.contract.sections
+use pkg.tables.cx.{Cx, Driven, Made, Stop, new_cx}
+use pkg.tables.host.{provider, step_leaf}
+use pkg.tables.slots.coercions
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, VOID}
+use pkg.types.wire.{Reader, Tables, writer}
+
+# What a result says after its status: the tables, or why there are none.
+let TABLES: u8 = 0
+let BUG: u8 = 1
+let VECTOR: u8 = 2
+let TOO_LARGE: u8 = 3
+
+## What the link asks for.
+pub struct Asks:
+    # Each coercion that a unit names, by collection's table and its payload's
+    # type.
+    coercions: List[(u32, u32)]
+    # The entry's functions, as the entry lists them.
+    roots: List[u32]
+    # The type of a step's frame bytes, and of its answer's, for that call's
+    # frame alone.
+    step: (u32, u32)?
+    # The keys whose host's provider something puts behind a new object.
+    refs: List[(u32, Hash128)]
+    driven: Driven
+    ready: Set[Hash128]
+    # `std.core.Result`.
+    result: u32
+    open: bool
+    steps: bool
+    collected: Collected
+
+fn defs(r: &mut Reader, t: &Tables) -> List[u32]?:
+    let mut out: List[u32] = []
+    for _ in 0..r.count():
+        out.push(t.def(r.u32())?)
+    .Some(out)
+
+fn set_of(defs: List[u32]) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for d in &defs:
+        _ := out.insert(*d)
+    out
+
+## The job after its kind: tables, and their rows. `.None` when it does not
+## read.
+pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
+    t := build.read(r)?
+    let mut coercions: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        coercions.push((r.u32(), t.ty(r.u32())?))
+    roots := defs(r, &t)?
+    let mut step: (u32, u32)? = .None
+    if r.u8() != 0:
+        step = .Some((t.ty(r.u32())?, t.ty(r.u32())?))
+    let mut refs: List[(u32, Hash128)] = []
+    for _ in 0..r.count():
+        refs.push((t.ty(r.u32())?, r.hash()))
+    driven := Driven {
+        awaited: set_of(defs(r, &t)?),
+        blocking: set_of(defs(r, &t)?),
+        only: set_of(defs(r, &t)?),
+    }
+    let mut ready: Set[Hash128] = Set::new()
+    for _ in 0..r.count():
+        _ := ready.insert(r.hash())
+    result := t.def_or_none(r.u32())?
+    open := r.u8() != 0
+    steps := r.u8() != 0
+    collected := read_for_tables(r.blob(), build.pool, build.paths)?
+    if !r.ok():
+        return .None
+    .Some(Asks { coercions, roots, step, refs, driven, ready, result, open, steps, collected })
+
+## The answer to `asks`: a status, then, for a program's tables, the types
+## that its count shims name, by their rows; the tables, or a step's cold
+## frame, in their stored form; and the shims. A stop states its words.
+pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
+    let mut collected = asks.collected
+    # A step's frame holds no slot, so its instance reads no decision that
+    # only the whole program makes.
+    if asks.step.is_none():
+        decide_lending(build, &mut collected)
+    let mut cx = new_cx(build, env, collected)
+    cx.driven = asks.driven
+    cx.result = asks.result
+    cx.open = asks.open
+    cx.steps = asks.steps
+    cx.ready = asks.ready
+    for (key, wrap) in &asks.refs:
+        cx.refs[key] = wrap
+    let mut made = new_out()
+    let mut out = writer()
+    let done: Made[void] = match asks.step:
+        .Some((bytes, reply)) =>
+            match step_leaf(&mut cx, bytes, reply):
+                .Ok(leaf) => .Ok(put_helper(&leaf, &mut made))
+                .Err(why) => .Err(why)
+        .None =>
+            match whole(&mut cx, &asks.coercions, &asks.roots):
+                .Ok(_) => .Ok(cx.made.put_after(&cx.tables, &mut made))
+                .Err(why) => .Err(why)
+    match done:
+        .Ok(_) => pass
+        .Err(.Bug(what)) =>
+            out.u8(BUG)
+            out.str(what)
+            return out.bytes
+        .Err(.Vector) =>
+            out.u8(VECTOR)
+            return out.bytes
+        .Err(.TooLarge(what)) =>
+            out.u8(TOO_LARGE)
+            out.str(what)
+            return out.bytes
+    let mut shims = new_out()
+    cx.shims().put(&mut shims)
+    let mut tables = build.tables()
+    rows := [for t in &shims.tys => tables.ty(&*build.pool, &*build.paths, *t).unwrap_or(NONE)]
+    out.u8(TABLES)
+    let mut told = build.told
+    tables.tell(&*build.paths, &mut *told, &mut out)
+    out.len(rows.len())
+    out.words(&rows)
+    out.take_blob(made.w.bytes)
+    out.take_blob(shims.w.bytes)
+    if !made.tys.is_empty():
+        build.decline("a table with a type in it")
+    out.bytes
+
+# Asks what each target receives lent, all at once.
+fn decide_lending(build: &Build, out: &mut Collected) -> void:
+    let mut at: Map[(u32, u32), usize] = {}
+    let mut tables = build.tables()
+    let mut words: List[u32] = []
+    out.decide_lending(fn(item: u32, args: u32) -> u64:
+        if !at.contains_key(&(item, args)):
+            at[(item, args)] = at.len()
+            words.push(tables.def(&*build.paths, item))
+            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
+        0
+    )
+    if at.is_empty():
+        return
+    let (mut r, _) = build.ask("t_lent", &tables, &words)
+    masks := [for _ in 0..at.len() => r.u64()]
+    if !r.ok():
+        build.decline("a target the driver does not know")
+    out.decide_lending(fn(item: u32, args: u32) -> u64: masks[at[&(item, args)]])
+
+fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]:
+    coercions(cx, asked)?
+    let mut keys: Map[u32, u32] = {}
+    for def in roots:
+        let mut row: List[u32] = []
+        for k in cx.env.row_keys(cx.pool, *def, EMPTY_LIST):
+            match keys.get(&k).copied():
+                .Some(at) => row.push(at)
+                .None =>
+                    made := key(cx, k)?
+                    at := u32(cx.made.keys.len())
+                    cx.made.keys.push(made)
+                    keys[k] = at
+                    row.push(at)
+        results := cx.vals(cx.env.ret(*def).unwrap_or(VOID))?
+        cx.made.roots.push(Root { row, results })
+    if cx.steps:
+        cx.made.names = .Some(key_names(cx))
+    let mut named: List[LTy] = []
+    for ty in &cx.named:
+        match ty:
+            .Some(ty) => named.push(ty.clone())
+            .None => return .Err(.Bug("a recursive boundary type with no definition"))
+    cx.made.named = named
+    sections(cx)
+
+# The host's provider of key `k`.
+fn key(cx: &mut Cx, k: u32) -> Made[Key]:
+    wrap := cx.refs.get(&k).copied()
+    bridge := cx.env.host_bridge(k)
+    wire := match &bridge:
+        .Some(b) => b.wire
+        .None => k
+    # A step's row may name a key that a key of the entry's row supplies
+    # through its supertraits, as the checker entails it.
+    let mut supers: List[(u64, List[u32])] = []
+    if cx.steps:
+        let mut paths = dyn_paths(cx.pool, cx.env, k, fn(def): cx.out.slots(cx.env, def).len())
+        for (sup, path) in paths.supers():
+            supers.push((cx.key_id(sup), path))
+    let .TraitValue(def, _, _) = cx.pool.get(wire) else:
+        return .Err(.Bug("a key of a row that is no trait"))
+    table := provider(cx, def)?
+    .Ok(
+        Key {
+            id: cx.key_id(k),
+            supers,
+            table: u32(table),
+            wrap,
+            owned: bridge.is_some() && wrap.is_some(),
+        },
+    )
+
+# Each key that a context of the program can hold, with its trait's name in
+# backquotes, by its number.
+fn key_names(cx: &mut Cx) -> List[(u64, string)]:
+    let mut at: Map[u64, string] = {}
+    for k in &cx.out.context_keys.clone():
+        at[cx.key_id(*k)] = "`${shown_type(cx.pool, cx.env, *k)}`"
+    let mut ids = [for id in at.keys() => *id]
+    ids.sort()
+    [for id in &ids => (*id, at[id])]

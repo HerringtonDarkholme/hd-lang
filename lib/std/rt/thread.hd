@@ -153,7 +153,8 @@ pub fn run[T](block: usize) -> void:
     store_usize(candidates_of(block), detach())
     # Release publication: a consumer seeing STORED owns both the value
     # and its detached candidates. The remaining table teardown is raw
-    # storage only (hd_wasm::rt::free_tables), with no counted releases.
+    # storage only (`free_tables` in selfhost/src/emit/rt/entry.hd), with no
+    # counted releases.
     if atomic_compare_exchange_u32(handoff_of(block), PENDING, STORED) != PENDING:
         # Cancellation raced detachment. Restore this collector before
         # dropping the value; publish its resulting garbage for retirement.

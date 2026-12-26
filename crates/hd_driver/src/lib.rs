@@ -88,6 +88,7 @@ pub mod selfhost;
 mod skims;
 mod stamps;
 mod stdlib;
+mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -11225,7 +11226,7 @@ impl Run<'_> {
                         identity.trait_path.clone(),
                         library.to_owned(),
                         hd_host_abi::c::Table {
-                            module: hd_wasm::package_module(&identity, handle),
+                            module: identity.module(handle),
                             ..table
                         },
                     ));
@@ -11532,7 +11533,7 @@ impl Run<'_> {
             out.insert(
                 d,
                 hd_host_abi::c::Table {
-                    module: hd_wasm::package_module(&identity, handle),
+                    module: identity.module(handle),
                     trait_name: name(d),
                     handle,
                     methods,
@@ -11965,8 +11966,6 @@ impl Run<'_> {
                 rem: float_key(hd_wasm::FLOAT_REM_F64),
                 pow_f32: float_key(hd_wasm::FLOAT_POW_F32),
             };
-            let package_trait = |d| self.package_trait_identity(d);
-            let package_host = |d| self.package_host_identity(d);
             // The root package is 0 and std the last (`HostPackage::package`).
             let packages = self.table.packages.len();
             let data_rank = |d| {
@@ -11980,13 +11979,10 @@ impl Run<'_> {
                     _ => DataRank::Toolchain,
                 }
             };
-            let package_trait = |d| package_trait(d).map(|(_, identity)| identity);
-            let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
-            let package_c = |d| c_tables.get(&d).cloned();
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
-            // Resolve bridges exactly as rt::root_provider does. One probe
+            // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
             // per row key, no work for fixed targets or host-free packages.
             let features = if self.host_contract_key.is_some()
                 && self.features != HostTargets::fixed(self.features.default)
@@ -12061,6 +12057,8 @@ impl Run<'_> {
             };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
+                env,
+                c_tables: &c_tables,
                 pool: &self.pool,
                 paths: &self.paths,
                 syms: &link_syms,
@@ -12072,10 +12070,6 @@ impl Run<'_> {
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
-                package_host: &package_host,
-                package_trait: &package_trait,
-                package_selectors: &package_selectors,
-                package_c: &package_c,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
@@ -13099,8 +13093,6 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
-    /// What the owner of a component keeps while its passes run.
-    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -13654,96 +13646,8 @@ impl Env<'_> {
         if !family.index.contains_key(&method) {
             return Ok(None);
         }
-        // The bodies are independent: each is owned as it was generated.
-        let bodies = hd_sched::par_map(&family.bodies, |body| {
-            self.run.with_env(self.p, |env| {
-                env.owned_generated(body.clone(), own::Marking::Template)
-            })
-        });
-        bodies
-            .into_iter()
-            .collect::<StageResult<Vec<_>>>()
+        self.owned_family(family.bodies.clone(), own::Marking::Template)
             .map(Some)
-    }
-
-    /// The body of one of the selection functions the compiler supplies per
-    /// concrete argument (`dbg_printer[ty]`, `debug_texts[args]`; spec/lang/10-modules.md
-    /// "Debug Printing"; `wire_put[ty]`, `wire_take[ty]`, `module.remote.codec`;
-    /// `remote[ty]`, `serve[ty]`, `build_id[]`, `module.remote.stub`;
-    /// `unique[ty]`, `fn.crossing.mode.unique`; `is_copy[ty]`,
-    /// `module.rt.ptr.is-copy`).
-    /// `holds`: `ty` meets the trait the key asks about, `Debug` for
-    /// `dbg_printer` and `Copy` for `is_copy`; `false` for any other key.
-    pub(crate) fn dbg_body(
-        &self,
-        item: DefId,
-        key: &str,
-        ty: Ty,
-        holds: bool,
-    ) -> StageResult<Body> {
-        // `dbg`'s printing bodies (spec/lang/10-modules.md "Debug Printing"):
-        // the generator over the type's declaration.
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let u64_ = Ty::prim(hd_types::Prim::U64);
-        let body = match key {
-            "dbg_printer" => hd_structure::dbg_printer_body(&cx, item, ty, holds),
-            "wire_put" | "wire_take" => {
-                hd_structure::wire_codec_body(&cx, item, ty, key == "wire_take")
-            }
-            "crossing_unique" => hd_structure::unique_body(&cx, item, ty),
-            "stub_as" => hd_structure::remote::stub_as_body(&cx, item, ty),
-            "interface_of" => {
-                // ruled out: std instantiates `interface_of` only at the
-                // trait value of `remote::[T]` or of a remote reference.
-                let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
-                    return Err(NotImplemented::bug(
-                        Stage::Collect,
-                        "an interface of no trait",
-                    ));
-                };
-                hd_structure::constant_body(&cx, item, u64_, self.interface(def, args))
-            }
-            "type_number" => hd_structure::constant_body(&cx, item, u64_, self.type_number(ty)),
-            "is_copy" => hd_structure::constant_body(&cx, item, Ty::BOOL, u64::from(holds)),
-            "crossing_sent" | "step_sent" => {
-                // The parameter's code (`fn.crossing.lift`); a step's row
-                // stays open.
-                let sig = self.sig(item).ok_or_else(|| {
-                    NotImplemented::bug(Stage::Collect, "crossing code without a signature")
-                })?;
-                let crossing = self.crossing_param(sig, 0, sig.params[0].1);
-                // `T` is `ty`; a step's `R`, its second parameter, is the
-                // open row, so the code takes the caller's context.
-                let open = hd_mono::open_row(&self.run.pool);
-                let crossing = self.run.pool.subst(crossing, &|p: hd_types::ParamRef| {
-                    (p.owner == item).then_some(if p.index == 0 { ty } else { open })
-                });
-                hd_structure::remote::crossing_sent_body(&cx, item, crossing)
-            }
-            "serve" => hd_structure::remote::serve_body(&cx, item, ty, &self.served(ty)),
-            "build_id" => hd_structure::constant_body(&cx, item, u64_, self.build_id()),
-            _ => hd_structure::debug_texts_body(&cx, item, ty),
-        }?;
-        // Written at the exact argument, it is its instance's body;
-        // `build_id` has none.
-        let marking = if key == "build_id" {
-            own::Marking::Template
-        } else {
-            own::Marking::Instance
-        };
-        self.owned_generated(body, marking)
-    }
-
-    /// `body`, which collection built (a function reference's call body,
-    /// [`adapter_call_body`]), after the ownership passes, as the driver
-    /// runs them over every body it supplies.
-    pub(crate) fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body, own::Marking::Template)
     }
 
     /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
@@ -13760,20 +13664,6 @@ impl Env<'_> {
         (items.0 != DefId::NONE).then_some(items)
     }
 
-    /// `crossing_run`'s body over the lifted literals that do not suspend:
-    /// `arms[n]` is the function type of the one numbered `n`, or `None`
-    /// for one no worker runs (`hd_structure::remote`).
-    pub(crate) fn crossing_run_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
-    }
-
     /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
     /// dispatcher and root (`std-remote.steps.serve`); `None` without them.
     pub(crate) fn step_items(&self) -> Option<(DefId, DefId)> {
@@ -13781,19 +13671,6 @@ impl Env<'_> {
         let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
         let items = (item("step_pick"), item("step_serve"));
         (items.0 != DefId::NONE).then_some(items)
-    }
-
-    /// `step_pick`'s body over the lifted literals that suspend, as
-    /// [`ProgramEnv::crossing_run_body`]'s over those that do not.
-    pub(crate) fn step_pick_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
     }
 
     /// The private `by Structure` templates (`DbgStructural`,
@@ -14292,12 +14169,6 @@ impl ProgramEnv for Env<'_> {
     }
     fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8> {
         self.return_loan_layout(item, args)
-    }
-}
-
-impl hd_structure::Items for ProgramTables {
-    fn item(&self, def: DefId) -> Option<&Item> {
-        self.items.get(def)
     }
 }
 

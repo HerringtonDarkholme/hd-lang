@@ -204,7 +204,7 @@ them), and there is no document outline and there are no code actions.
   serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
 - The documentation's stage gives hover its entries. `hd lsp` and the REPL
   run the `doc` stage of `hd doc`; the page asks its
-  front stage (`page_front_stage.hd`), which answers a hover only, so the
+  front stage (`page_stage.hd`), which answers a hover only, so the
   playground's compiler stays small.
 - `tower-lsp-server =0.23.0`, only in `hd_command`, on unix and windows.
   It runs on `hd_command`'s tokio 1.53.2, the process helper's, with the

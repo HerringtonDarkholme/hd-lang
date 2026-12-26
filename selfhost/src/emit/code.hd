@@ -2,7 +2,39 @@
 ## being written.
 ##
 ## Cost: O(1) an instruction, plus one hash of a symbol per call.
-use pkg.emit.op
+use pkg.emit.op.{
+    BR_TABLE,
+    END,
+    F32_CONST,
+    F32_LOAD,
+    F32_STORE,
+    F64_CONST,
+    F64_LOAD,
+    F64_STORE,
+    I32_ADD,
+    I32_CONST,
+    I32_LOAD,
+    I32_LOAD16_S,
+    I32_LOAD16_U,
+    I32_LOAD8_S,
+    I32_LOAD8_U,
+    I32_STORE,
+    I32_STORE16,
+    I32_STORE8,
+    I64_ADD,
+    I64_CONST,
+    I64_EXTEND_I32_U,
+    I64_LOAD,
+    I64_NE,
+    I64_STORE,
+    IF,
+    LOCAL_GET,
+    LOCAL_SET,
+    SIMD,
+    SIMD_MEM,
+    UNREACHABLE,
+    V128_CONST,
+}
 use pkg.emit.layout.Leaf
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
@@ -63,19 +95,19 @@ pub fn vector_store(bytes: u8, offset: u32, align: u32) -> Op:
     vector_memory(simd, offset, align)
 
 fn vector_memory(simd: u32, offset: u32, align: u32) -> Op:
-    Op { code: op.SIMD_MEM, a: u64(offset), b: u64(align) | u64(HEAP) << 32, simd }
+    Op { code: SIMD_MEM, a: u64(offset), b: u64(align) | u64(HEAP) << 32, simd }
 
 ## `i64x2.extract_lane` of `lane`.
 pub fn vector_word(lane: u32) -> Op:
-    Op { code: op.SIMD, a: 0x1D, b: u64(lane), simd: 0 }
+    Op { code: SIMD, a: 0x1D, b: u64(lane), simd: 0 }
 
 ## The `i64` on the stack as 8 bytes of a vector: its first half, splatted,
 ## or the second of the vector under it.
 pub fn vector_half(half: u32) -> Op:
     if half == 0:
-        Op { code: op.SIMD, a: 0x12, b: 0, simd: 0 }
+        Op { code: SIMD, a: 0x12, b: 0, simd: 0 }
     else:
-        Op { code: op.SIMD, a: 0x1E, b: 1, simd: 0 }
+        Op { code: SIMD, a: 0x1E, b: 1, simd: 0 }
 
 ## The binary logarithm of an access of `bytes`: 1, 2, 4, 8 or 16.
 fn align_of(bytes: u8) -> u32:
@@ -176,14 +208,17 @@ impl Code:
             .Helper(h) =>
                 match h:
                     .RetainKnown => .Some(.Retain)
-                    .RetainFields(_, _) => .Some(.Retain)
                     .RetainAny => .Some(.Retain)
                     .ReleaseRef => .Some(.Release)
                     .ReleaseKnown => .Some(.Release)
-                    .DropParts(_, _) => .Some(.Release)
-                    .ReleaseSpilled(_, _, _) => .Some(.Release)
                     .CycleRelease => .Some(.Release)
                     .CycleFree => .Some(.Free)
+                    .Shaped(of) =>
+                        match &*of:
+                            .RetainFields(_, _) => .Some(.Retain)
+                            .DropParts(_, _) => .Some(.Release)
+                            .ReleaseSpilled(_, _, _) => .Some(.Release)
+                            _ => .None
                     _ => .None
             .Shim(_, retain, _, _) =>
                 .Some(if retain: .Retain else: .Release)
@@ -223,18 +258,18 @@ impl Code:
         self.push(.Op(with(code, u64(a))))
 
     pub fn get(&mut self, l: u32) -> void:
-        self.op1(op.LOCAL_GET, l)
+        self.op1(LOCAL_GET, l)
 
     pub fn set(&mut self, l: u32) -> void:
-        self.op1(op.LOCAL_SET, l)
+        self.op1(LOCAL_SET, l)
 
     ## An `i32` constant, by its bits.
     pub fn i32(&mut self, bits: u32) -> void:
-        self.op1(op.I32_CONST, bits)
+        self.op1(I32_CONST, bits)
 
     ## An `i64` constant, by its bits.
     pub fn i64(&mut self, bits: u64) -> void:
-        self.push(.Op(with(op.I64_CONST, bits)))
+        self.push(.Op(with(I64_CONST, bits)))
 
     ## An integer constant of the word `wide` names, by its low bits.
     pub fn int(&mut self, wide: bool, bits: u64) -> void:
@@ -251,15 +286,15 @@ impl Code:
         else if v == I64:
             self.i64(bits)
         else if v == F32:
-            self.op1(op.F32_CONST, f32(f64::from_bits(bits)).to_bits())
+            self.op1(F32_CONST, f32(f64::from_bits(bits)).to_bits())
         else:
-            self.push(.Op(with(op.F64_CONST, bits)))
+            self.push(.Op(with(F64_CONST, bits)))
 
     ## A branch by the table `labels`, else out `other` levels.
     pub fn br_table(&mut self, labels: List[u32], other: u32) -> void:
         at := u64(self.f.labels.len())
         self.f.labels.push(labels)
-        self.put(Op { code: op.BR_TABLE, a: at, b: u64(other), simd: 0 })
+        self.put(Op { code: BR_TABLE, a: at, b: u64(other), simd: 0 })
 
     ## `code`, a block, loop or `if`, of no result.
     pub fn block(&mut self, code: u8) -> void:
@@ -267,7 +302,7 @@ impl Code:
 
     ## An `if` of one result of class `v`.
     pub fn if_giving(&mut self, v: u8) -> void:
-        self.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
+        self.push(.Op(Op { code: IF, a: RESULT, b: u64(v), simd: 0 }))
 
     pub fn helper(&mut self, h: Helper) -> void:
         self.call(.Helper(h))
@@ -331,7 +366,7 @@ impl Code:
     ## stack into its message, and never returns.
     pub fn panic_with(&mut self, h: Helper, words: usize) -> void:
         self.cold_helper(h, List::filled(words, self.ptr()), [])
-        self.op(op.UNREACHABLE)
+        self.op(UNREACHABLE)
 
     ## A count by `to` of `width` values of form `of`.
     pub fn count(&mut self, retain: bool, of: Of, width: u32, to: Sym) -> void:
@@ -347,7 +382,7 @@ impl Code:
     ## Pushes a zero of class `v`.
     pub fn push_zero(&mut self, v: u8) -> void:
         if v == V128:
-            self.put(Op { code: op.V128_CONST, a: 0, b: 0, simd: 0 })
+            self.put(Op { code: V128_CONST, a: 0, b: 0, simd: 0 })
         else:
             self.scalar(v, 0)
 
@@ -361,7 +396,7 @@ impl Code:
     pub fn addr_nonzero(&mut self) -> void:
         if self.f.memory64:
             self.i64(0)
-            self.op(op.I64_NE)
+            self.op(I64_NE)
 
     ## Pushes the address, or the size, `at` of the target's class.
     pub fn addr(&mut self, at: u32) -> void:
@@ -374,24 +409,24 @@ impl Code:
     ## Loads the address `off` bytes past the address on the stack.
     pub fn addr_load(&mut self, off: u32) -> void:
         wide := self.f.memory64
-        code := if wide: op.I64_LOAD else: op.I32_LOAD
+        code := if wide: I64_LOAD else: I32_LOAD
         self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
 
     ## Stores the address on the stack `off` bytes past the address under it.
     pub fn addr_store(&mut self, off: u32) -> void:
         wide := self.f.memory64
-        code := if wide: op.I64_STORE else: op.I32_STORE
+        code := if wide: I64_STORE else: I32_STORE
         self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
 
     ## The `i32` on the stack as an address.
     pub fn widen(&mut self) -> void:
         if self.f.memory64:
-            self.op(op.I64_EXTEND_I32_U)
+            self.op(I64_EXTEND_I32_U)
 
     ## The parent vtable that the vtable on the stack names `off` bytes in: a
     ## word of 4 bytes on both targets.
     pub fn vtable_step(&mut self, off: u32) -> void:
-        self.put(mem(op.I32_LOAD, u64(off), 2, HEAP))
+        self.put(mem(I32_LOAD, u64(off), 2, HEAP))
         self.widen()
 
     ## Pushes the address of a top-level binding.
@@ -405,7 +440,7 @@ impl Code:
     ## Adds `k` to the address on the stack.
     pub fn addr_add(&mut self, k: u32) -> void:
         self.addr(k)
-        self.op(if self.f.memory64: op.I64_ADD else: op.I32_ADD)
+        self.op(if self.f.memory64: I64_ADD else: I32_ADD)
 
     ## A local holding the address in local `at` plus `off`.
     pub fn offset(&mut self, at: u32, off: u32) -> u32:
@@ -424,17 +459,17 @@ impl Code:
             self.put(vector_load(l.bytes, base + l.offset, align_of(l.bytes)))
             return
         code := if l.val == I64:
-            op.I64_LOAD
+            I64_LOAD
         else if l.val == F32:
-            op.F32_LOAD
+            F32_LOAD
         else if l.val == F64:
-            op.F64_LOAD
+            F64_LOAD
         else if l.bytes == 1:
-            if l.signed: op.I32_LOAD8_S else: op.I32_LOAD8_U
+            if l.signed: I32_LOAD8_S else: I32_LOAD8_U
         else if l.bytes == 2:
-            if l.signed: op.I32_LOAD16_S else: op.I32_LOAD16_U
+            if l.signed: I32_LOAD16_S else: I32_LOAD16_U
         else:
-            op.I32_LOAD
+            I32_LOAD
         self.put(mem(code, u64(base + l.offset), align_of(l.bytes), HEAP))
 
     ## Stores the value on the stack as leaf `l` of the value `base` bytes
@@ -444,17 +479,17 @@ impl Code:
             self.put(vector_store(l.bytes, base + l.offset, align_of(l.bytes)))
             return
         code := if l.val == I64:
-            op.I64_STORE
+            I64_STORE
         else if l.val == F32:
-            op.F32_STORE
+            F32_STORE
         else if l.val == F64:
-            op.F64_STORE
+            F64_STORE
         else if l.bytes == 1:
-            op.I32_STORE8
+            I32_STORE8
         else if l.bytes == 2:
-            op.I32_STORE16
+            I32_STORE16
         else:
-            op.I32_STORE
+            I32_STORE
         self.put(mem(code, u64(base + l.offset), align_of(l.bytes), HEAP))
 
     ## Pushes each of `leaves` of the value `base` bytes past local `at`.
@@ -559,10 +594,10 @@ impl Code:
     ## Panics with `message`: the helper never returns.
     pub fn panic(&mut self, message: string) -> void:
         self.call(.Helper(Helper.Panic(message)))
-        self.op(op.UNREACHABLE)
+        self.op(UNREACHABLE)
 
     ## Panics with `message` when the condition on the stack holds.
     pub fn trap_if(&mut self, message: string) -> void:
-        self.block(op.IF)
+        self.block(IF)
         self.panic(message)
-        self.op(op.END)
+        self.op(END)

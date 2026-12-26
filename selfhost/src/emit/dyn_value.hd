@@ -27,7 +27,7 @@ use pkg.emit.own.{
 use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.DynCall
-use pkg.emit.sym.{Helper, TypeIdParts}
+use pkg.emit.sym.{Helper, TypeIdParts, with_parts}
 use pkg.emit.value.{From, new_variant, variant_from}
 use pkg.tir.body.is_const
 use pkg.tir.tag
@@ -207,7 +207,7 @@ pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     store_src(em, object, 0, &m.leaves, &.Ref(a))?
     if !held.is_empty():
         em.code.get(object)
-        em.code.helper(.RetainFields(m.leaves.clone(), held))
+        em.code.helper(with_parts(.RetainFields(m.leaves.clone(), held)))
     em.code.get(object)
     em.code.trait_table(i, from)
     em.store(i)
@@ -282,7 +282,7 @@ pub fn runtime_type(em: &mut Em, i: u32, t: u32, r: u32) -> Result[void, string]
     em.store(i)
 
 pub fn type_id_of(em: &mut Em, i: u32, t: u32) -> Result[void, string]:
-    em.code.helper(.TypeIdOf(parts(em, t)?))
+    em.code.helper(with_parts(.TypeIdOf(parts(em, t)?)))
     em.store(i)
 
 ## Call `i` of `downcast_ref` or `downcast_mut` to `t`: the reference trait
@@ -313,7 +313,7 @@ pub fn downcast(em: &mut Em, i: u32, t: u32, r: u32, proven: bool) -> Result[voi
         em.code.get(data)
         em.code.get(table)
         recorded(em, i)?
-        em.code.helper(.TypeInfo(want))
+        em.code.helper(with_parts(.TypeInfo(want)))
         em.code.addr_op(op.I32_EQ, op.I64_EQ)
     em.code.set(same)
     # The payload as the coercion kept it: the data itself, or a box of the

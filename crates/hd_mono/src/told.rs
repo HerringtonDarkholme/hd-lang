@@ -14,10 +14,7 @@ use hd_types::{InternPool, Ty, TyList};
 
 use crate::layout::Sub;
 use crate::marks::Value;
-use crate::{
-    BoundaryCodecs, CallTarget, Collected, DefIdOrd, SeqCodec, SlotRecv, TableCodec, Target,
-    TargetKind, VTable, VTableId,
-};
+use crate::{CallTarget, Collected, DefIdOrd, Target, TargetKind, VTable, VTableId};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -72,10 +69,6 @@ impl Words<'_, '_> {
     fn all<T>(&mut self, mut one: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
         let n = self.r.count();
         (0..n).map(|_| one(self)).collect()
-    }
-
-    fn key(&mut self) -> Option<Hash128> {
-        self.flag().then(|| self.r.hash())
     }
 
     fn target_row(&mut self) -> Option<CallTarget> {
@@ -143,47 +136,6 @@ impl Words<'_, '_> {
         Some(())
     }
 
-    fn group<const N: usize>(&mut self) -> Option<[CallTarget; N]> {
-        let all: Vec<_> = (0..N).map(|_| self.call()).collect::<Option<_>>()?;
-        all.try_into().ok()
-    }
-
-    fn codecs(&mut self) -> Option<BoundaryCodecs> {
-        let mut out = BoundaryCodecs {
-            package_encode: self.key(),
-            package_decode: self.key(),
-            encode: self.key(),
-            decode: self.key(),
-            handle_ref: self.key(),
-            ..BoundaryCodecs::default()
-        };
-        self.maybe(&mut out.seq, |w| {
-            let mut codec = SeqCodec {
-                elem: w.ty()?,
-                span: None,
-                build: None,
-            };
-            w.maybe(&mut codec.span, Self::group)?;
-            w.maybe(&mut codec.build, Self::group)?;
-            Some(codec)
-        })?;
-        self.maybe(&mut out.table, |w| {
-            let mut codec = TableCodec {
-                key: w.ty()?,
-                value: w.ty()?,
-                walk: None,
-                build: None,
-            };
-            w.maybe(&mut codec.walk, |w| {
-                let calls = w.group()?;
-                Some((w.ty()?, w.ty()?, calls))
-            })?;
-            w.maybe(&mut codec.build, Self::group)?;
-            Some(codec)
-        })?;
-        Some(out)
-    }
-
     fn body(&mut self) -> Option<At> {
         Some(match self.r.u32() {
             NONE => {
@@ -244,17 +196,9 @@ impl Words<'_, '_> {
             NONE => Some(None),
             row => Some(Some(w.targets.get(row as usize)?.clone())),
         })?;
-        let recv = self.all(|w| {
-            Some(if w.flag() {
-                SlotRecv::ReadThrough
-            } else {
-                SlotRecv::Payload
-            })
-        })?;
         Some(VTable {
             trait_,
             slots,
-            recv,
             parents,
             digest,
         })
@@ -298,20 +242,16 @@ pub fn read_collected(
     let order = |d: DefId| DefIdOrd(paths.hash(PathId::from_raw(d.raw())), d.raw());
     out.data = w.all(Words::def)?.into_iter().map(order).collect();
     out.dyn_methods = w.all(Words::def)?.into_iter().collect();
-    out.host_defaults = (w
-        .all(|w| Some(((w.def()?, w.ty()?), w.call()?)))?
-        .into_iter())
-    .collect();
     out.inits = w.all(|w| Some(w.r.hash()))?;
     out.extra = w.all(|w| Some(w.r.hash()))?;
     out.slot_facts = w.all(|w| Some(w.r.hash()))?;
     let supplied = w.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
     let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
-    out.boundary = (w.all(|w| Some((w.ty()?, w.codecs()?)))?.into_iter()).collect();
     out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
     w.maybe(&mut out.worker, Words::root)?;
     w.maybe(&mut out.step, Words::root)?;
     out.threads = w.flag();
+    out.for_tables = w.r.blob().to_vec();
     let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
         .collect::<Option<_>>()?;

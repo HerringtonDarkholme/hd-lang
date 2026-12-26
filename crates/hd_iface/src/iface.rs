@@ -1663,7 +1663,11 @@ fn get_tys(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Ty>> {
     (0..r.count()).map(|_| t.ty(r.u32())).collect()
 }
 
-fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<()> {
+/// One item's record, over the tables `t`.
+///
+/// # Errors
+/// A type with no wire form.
+pub fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<()> {
     w.u32(t.def(it.def));
     w.u32(t.sym(it.name));
     w.u8(u8::from(it.public));

@@ -12,7 +12,7 @@ use pkg.emit.layout.Leaf
 use pkg.emit.op
 use pkg.emit.rt.program.{LIST_ELEMS, LIST_LEN, Program}
 use pkg.emit.rt.write.Asm
-use pkg.emit.sym.{DataAddr, Elem, Global, Helper, RootProvider, RowAdapter}
+use pkg.emit.sym.{DataAddr, Elem, Global, Helper, RootProvider, RowAdapter, with_parts}
 use pkg.emit.unit.{LOCAL, Unit}
 
 ## The key id's offset in the first entry of a context, then its data's; an
@@ -97,7 +97,7 @@ fn copy_entries(f: &mut Asm, p: &Program, at: u32, from: u32, len: u32) -> void:
     f.copy(HEAP, HEAP)
     f.get(at)
     f.get(len)
-    f.run(.CopyElems(entry_elem(p)))
+    f.run(with_parts(.CopyElems(entry_elem(p))))
 
 ## `rt:ctx_new(n, context) -> context`: a new one with room for `n` entries
 ## before a copy of those of `context`, which may be 0.
@@ -117,7 +117,7 @@ pub fn ctx_new(p: &Program) -> Unit:
     f.get(0)
     f.get(len)
     f.op(op.I32_ADD)
-    f.run(.ListBuf(entry_elem(p)))
+    f.run(with_parts(.ListBuf(entry_elem(p))))
     f.set(made)
     f.get(made)
     f.get(0)
@@ -190,7 +190,7 @@ pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
     f.i32(wanted + (suppliers + size - 1) / size)
     f.get(tail)
     f.op(op.I32_ADD)
-    f.run(.ListBuf(entry_elem(p)))
+    f.run(with_parts(.ListBuf(entry_elem(p))))
     f.set(out)
     f.get(out)
     f.i32(wanted)

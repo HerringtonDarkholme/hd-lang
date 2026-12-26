@@ -309,9 +309,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $original.0
     global.get $heap_floor
     i32.ge_u
@@ -319,6 +316,9 @@
       local.get $original.0
       call $retain
     end
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $original.0
     local.get $original.1
     call $"impl[T] List[T].push[string]"

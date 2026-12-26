@@ -893,6 +893,9 @@ pub fn crew_answers(
 /// ([`hd_wasm::ported`]). It holds the
 /// run's tables, which write a request and read an answer.
 pub(crate) struct Emit<'a> {
+    pub(super) env: &'a super::Env<'a>,
+    /// The table of each host trait whose provider is a C library's.
+    pub(crate) c_tables: &'a hd_base::HashMap<hd_base::DefId, hd_host_abi::c::Table>,
     pub(crate) pool: &'a hd_types::InternPool,
     pub(crate) paths: &'a hd_intern::PathTable,
     pub(crate) syms: &'a hd_intern::ShardedInterner,
@@ -920,6 +923,13 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
+    }
+
+    fn tables(
+        &self,
+        asks: &hd_wasm::ported::TableAsks<'_>,
+    ) -> hd_base::StageResult<hd_wasm::ported::Program> {
+        self.env.program_tables(asks, self.c_tables)
     }
 
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {

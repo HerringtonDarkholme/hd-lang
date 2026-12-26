@@ -14,7 +14,7 @@ use pkg.emit.op
 use pkg.emit.rt.object.{count_known, exhausted, free_loaded, new_helper, push_kind}
 use pkg.emit.rt.program.{HEADER, LIST_ELEMS, LIST_LEN, Program}
 use pkg.emit.rt.write.Asm
-use pkg.emit.sym.{Counted, Elem, Global, Helper, RefLayout, Sym}
+use pkg.emit.sym.{Counted, Elem, Global, Helper, RefLayout, Sym, with_parts}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
 
@@ -114,7 +114,7 @@ pub fn list_buf(p: &Program, elem: &Elem) -> Unit:
     f.with_i32(op.I32_ADD, LIST_ELEMS)
     f.widen()
     counted := counts(&elem.counted)
-    let glue: Sym? = if counted: .Some(.Helper(Helper.DropElems(elem.clone()))) else: .None
+    let glue: Sym? = if counted: .Some(.Helper(with_parts(.DropElems(elem.clone())))) else: .None
     push_kind(&mut f, p, glue, elem.cyclic, LIST_KIND)
     f.run(new_helper(p, .None, elem.cyclic && counted))
     f.set(buffer)

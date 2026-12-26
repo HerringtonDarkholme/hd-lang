@@ -19,7 +19,7 @@ use pkg.emit.own
 use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason, retain_copy}
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
-use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym}
+use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.emit.value.HEADER
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
@@ -193,7 +193,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
             if !taken.is_empty():
                 was := because(em, why)
                 em.code.get(at)
-                em.code.helper(.RetainFields(m.leaves.clone(), taken))
+                em.code.helper(with_parts(.RetainFields(m.leaves.clone(), taken)))
                 again(em, was)
         .None => pass
     for c in &caps:
@@ -315,7 +315,11 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     cyclic := cell.cyclic_holding(em, from)
     counted := counted_parts(em, &fields, &parts)?
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    store_slot(em, at, .Helper(.RowAdapter(RowAdapter { params, results, entries, open, code })))
+    store_slot(
+        em,
+        at,
+        .Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code }))),
+    )
     p := parts[0]
     store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
     em.code.get(at)
