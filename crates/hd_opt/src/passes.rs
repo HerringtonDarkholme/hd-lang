@@ -13,12 +13,6 @@ pub enum ColdSpill {
     LowPressure,
 }
 
-impl hd_tir::replay::Put for ColdSpill {
-    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
-        s.word(*self as u32);
-    }
-}
-
 /// What a pipeline runs besides suspension lowering, which every
 /// pipeline runs ([`Pipeline::flags`]).
 pub mod flags {
