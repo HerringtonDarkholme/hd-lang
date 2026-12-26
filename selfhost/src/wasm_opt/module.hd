@@ -19,10 +19,10 @@ use std.mem.replace
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.opt.builds.verifies
-use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
+use pkg.wasm_opt.ends.{Calls, Ended, Ends}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.inits
 use pkg.wasm_opt.inits.Inits
@@ -30,7 +30,7 @@ use pkg.wasm_opt.ins.{NONE, symbol}
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.parts
-use pkg.wasm_opt.parts.{Crew, Edges, Item, Shared}
+use pkg.wasm_opt.parts.{Crew, Edges, Given, Item, Parts, Shared}
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
 use pkg.wasm_opt.stored.{Bodies, bodies}
@@ -57,6 +57,9 @@ pub struct Settings:
     pub double: bool = true
     ## What the link lowers after [`rules`].
     pub limits: Limits = Limits {}
+    ## Whether the caller reads no more of most functions, once they are final,
+    ## than what they name, and takes their code from [`ends`].
+    pub stays: bool = false
 
 ## A linked module as the optimizer reads it. A function, a global and a
 ## signature go by number, as instructions name them.
@@ -68,6 +71,10 @@ pub struct Module:
     ## Which functions have had the passes of `pkg.wasm_opt.last`, by symbol: the
     ## link lowers nothing in them.
     pub final: List[bool] = []
+    ## Which of them the workers keep until [`ends`]: only the instructions
+    ## that name something are here (`Func.thin`).
+    pub away: List[bool] = []
+    pub parts: Parts? = .None
     ## The code of the functions of `funcs` that hold only what [`fold`] and the
     ## steps before it read (`Func.thin`). [`passes`] reads the rest.
     pub bodies: Bodies = bodies([])
@@ -105,19 +112,23 @@ pub fn verify(m: &mut Module, step: &string) -> void:
         env := environment(m)
         check_all(m, step, &env)
 
-# A stored body is checked when it is read.
+# A stored body is checked when it is read, and one that a worker keeps there.
 fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
     if !m.check.on:
         return
     for k in 0..m.funcs.len():
         match &m.funcs[k]:
-            .Some(f) if !m.bodies.holds(u32(k)) => m.check.after(step, f, env)
+            .Some(f) if !m.bodies.holds(u32(k)) && !m.is_away(k) => m.check.after(step, f, env)
             _ => pass
 
 impl Module:
     ## Whether function `k` is in `final`.
     pub fn is_final(&self, k: usize) -> bool:
-        k < self.final.len() && self.final[k]
+        k < self.final.len() && self.final[k] || self.is_away(k)
+
+    ## Whether function `k` is in `away`.
+    pub fn is_away(&self, k: usize) -> bool:
+        k < self.away.len() && self.away[k]
 
     ## Reads the code of function `id`, when it is stored.
     pub fn open(&mut self, id: u32) -> void:
@@ -157,6 +168,38 @@ pub fn fold(m: &mut Module, settings: &Settings) -> void:
 ## The passes of [`rules`] after [`fold`]. The caller drops what nothing reaches
 ## then, as a link does once it has lowered the counts.
 pub fn passes(m: &mut Module, settings: &Settings) -> void:
+    let mut parts = parted(m, settings, parts.LEAST)
+    let mut facts = parts.constants()
+    m.fixed = fixed(m, settings, &mut facts)
+    m.quiet = counts.quiet(&parts.static_counts(&m.fixed))
+    # Without the calls of what does nothing, more may go.
+    reached := reached(m, settings, &parts.counts(&m.quiet))
+    given := parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check)
+    for k in 0..reached.len():
+        if !reached[k]:
+            m.funcs[k] = .None
+    take(m, given, parts, settings)
+
+## What a build that is not optimized does in place of [`passes`]: reads the
+## functions whose code is stored, and shares the locals of each one whose
+## emitter has not.
+pub fn read(m: &mut Module, settings: &Settings) -> void:
+    let mut parts = parted(m, settings, parts.LEAST_READ)
+    given := parts.read(&mut m.check)
+    take(m, given, parts, settings)
+
+# Takes the functions back that `parts` gave.
+fn take(m: &mut Module, given: Given, parts: Parts, settings: &Settings) -> void:
+    for (k, f) in given.funcs.into_iter().enumerate():
+        if f.is_some():
+            m.funcs[k] = f
+    m.final = given.final
+    m.away = given.away
+    if settings.stays:
+        m.parts = .Some(parts)
+
+# The functions of `m` in parts, taken out of it.
+fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
     inline := settings.inline_counts && settings.skipped == NONE
     shared := Shared {
         env: environment(m),
@@ -168,6 +211,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
             known_inlined: inline,
             skipped: settings.skipped,
         },
+        stays: settings.stays,
     }
     is_init := if settings.open:
         List::filled(m.names.len(), false)
@@ -189,7 +233,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
         gone := m.funcs[k].as_ref().is_some_and(fn(f): f.raw.is_none())
         rest.push(if gone: replace(&mut m.funcs[k], .None) else: .None)
     items := items(m, &mut rest, &whole, &is_init)
-    let mut parts = parts.split(
+    parts.split(
         rest,
         items,
         stored,
@@ -199,21 +243,8 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
         &m.check,
         m.crew,
         m.workers,
+        least,
     )
-    let mut facts = parts.constants()
-    m.fixed = fixed(m, settings, &mut facts)
-    m.quiet = counts.quiet(&parts.static_counts(&m.fixed))
-    # Without the calls of what does nothing, more may go.
-    reached := reached(m, settings, &parts.counts(&m.quiet))
-    for (k, f) in (
-        parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check, &mut m.final)
-            .into_iter()
-            .enumerate()
-    ):
-        if f.is_some():
-            m.funcs[k] = f
-        else if !reached[k]:
-            m.funcs[k] = .None
 
 # The code of the functions `rest`, by symbol, that `whole` marks, taken out of
 # them.
@@ -241,14 +272,6 @@ fn items(
             _ => pass
     items
 
-## Shares the locals of each function whose emitter has not.
-pub fn share_locals(m: &mut Module) -> void:
-    for f in &mut m.funcs:
-        match f:
-            .Some(f) if f.raw.is_none() && !f.coalesced => coalesce.run(f)
-            _ => pass
-    verify(m, &"shared locals")
-
 ## The passes on the module's final signatures: those of `pkg.wasm_opt.last` for
 ## the functions that no worker ran them on, then the jumps.
 pub fn finish(m: &mut Module) -> void:
@@ -261,11 +284,8 @@ pub fn finish(m: &mut Module) -> void:
             _ => pass
     jumps(m)
 
-## Makes each call that the program marks as a jump, and that nothing follows,
-## one. A build without the other passes does this too: a program may rest on
-## it to run in bounded stack.
-pub fn jumps(m: &mut Module) -> void:
-    env := environment(m)
+# What each symbol and each signature gives.
+fn results(m: &Module) -> Results:
     let mut results = Results { signatures: m.signatures.clone() }
     for k in 0..m.names.len():
         results.calls.push(
@@ -274,7 +294,25 @@ pub fn jumps(m: &mut Module) -> void:
                 .None =>
                     m.types[k].as_ref().map(fn(t): t._1.clone())
         )
+    results
+
+## The last steps of the functions that the workers keep, where `calls` stand for
+## their calls; gives each one's code. The caller does the same steps on the
+## others.
+pub fn ends(m: &mut Module, calls: Calls) -> List[Ended]:
+    let .Some(parts) = replace(&mut m.parts, .None) else:
+        return []
+    parts.ends(&Ends { calls, results: results(m), env: environment(m) }, &mut m.check)
+
+## Makes each call that the program marks as a jump, and that nothing follows,
+## one. A build without the other passes does this too: a program may rest on
+## it to run in bounded stack.
+pub fn jumps(m: &mut Module) -> void:
+    env := environment(m)
+    results := results(m)
     for k in 0..m.funcs.len():
+        if m.is_away(k):
+            continue
         match &mut m.funcs[k]:
             .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
