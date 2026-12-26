@@ -437,8 +437,7 @@ fn index(t: Ty) -> usize {
 pub struct TypeFacts {
     /// Whether it holds a counted leaf, and its reference ownership.
     pub layout: Option<(bool, Option<bool>)>,
-    pub mode: Option<hd_tir::own::ParameterMode>,
-    pub function_input: Option<hd_tir::own::FunctionInput>,
+    pub pass: Option<Pass>,
 }
 
 impl Env<'_> {
@@ -463,68 +462,21 @@ impl Env<'_> {
     /// are owned values too. Instance substitution preserves borrowing for
     /// local `&` references and counting nothing for uncounted values.
     pub(super) fn value_parameter(&self, t: Ty) -> Pass {
-        self.parameter_mode(t, false).pass()
-    }
-
-    /// One ownership policy for passes and emission; layout supplies facts,
-    /// not another decision. A local reference still lends its reads even
-    /// when its physical representation has no counted leaf.
-    pub(super) fn parameter_mode(&self, t: Ty, function: bool) -> hd_tir::own::ParameterMode {
-        if function {
-            return self.function_input(t).mode;
-        }
-        if let Some(hit) = lock(&self.run.own_types).get(t).and_then(|f| f.mode) {
+        if let Some(hit) = lock(&self.run.own_types).get(t).and_then(|f| f.pass) {
             return hit;
         }
-        let answer = self.classify_parameter(t, false);
-        lock(&self.run.own_types).entry(t).mode = Some(answer);
-        answer
-    }
-
-    /// Freeze the function-value ABI once per type. Only concrete types ask
-    /// layout for the thin-reference fact; open generic bodies do not lay out
-    /// their unused values. Native transfer uses the erased representation,
-    /// as the physical ABI did before this record was shared.
-    pub(super) fn function_input(&self, t: Ty) -> hd_tir::own::FunctionInput {
-        use hd_tir::own::FunctionInput;
-        if let Some(hit) = lock(&self.run.own_types)
-            .get(t)
-            .and_then(|f| f.function_input)
-        {
-            return hit;
-        }
-        let answer = self.owning(|| {
-            let physical = hd_layout::strip_newtype(&self.run.pool, self, t);
-            FunctionInput {
-                mode: self.classify_parameter(t, true),
-                transfer: !matches!(self.run.pool.get(physical), TyData::Ref { .. })
-                    && self.copies(physical) != Tri::Yes,
-                thin: hd_layout::holds_thin_ref(&self.run.pool, self, physical),
-            }
-        });
-        lock(&self.run.own_types).entry(t).function_input = Some(answer);
-        answer
-    }
-
-    fn classify_parameter(&self, t: Ty, function: bool) -> hd_tir::own::ParameterMode {
-        use hd_tir::own::ParameterMode as Mode;
         let (counted, reference) = match self.run.pool.get(t) {
             TyData::Ref { counted, .. } => (counted, Some(counted)),
             _ if self.is_open(t) => (true, None),
             _ => self.layout_facts(t),
         };
-        if reference == Some(false) || function && reference.is_some() {
-            Mode::Lent
-        } else if !counted {
-            Mode::Uncounted
-        } else if function
-            && (self.copies(t) == Tri::Yes
-                || !self.is_open(t) && hd_layout::holds_thin_ref(&self.run.pool, self, t))
-        {
-            Mode::Lent
+        let answer = if counted && reference != Some(false) {
+            Pass::Owned
         } else {
-            Mode::Owned
-        }
+            Pass::Lent
+        };
+        lock(&self.run.own_types).entry(t).pass = Some(answer);
+        answer
     }
 
     /// The selected parameter representation decides the cold entry mode.

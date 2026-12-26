@@ -497,6 +497,11 @@ impl Types:
             .Ref(_, _, _) => false
             _ => self.copies(u) != .Yes
 
+    ## Whether what a function value's input strips to holds a thin reference.
+    pub fn input_thin(&mut self, t: u32) -> bool:
+        u := self.strip(t)
+        self.lay(u).holds(u, THIN)
+
     ## Whether a cold call moves its argument in: it holds a `Drop` value by
     ## value, or may in an instance. A parameter bound by `Copy` holds none.
     pub fn cold_moves(&mut self, t: u32) -> bool:

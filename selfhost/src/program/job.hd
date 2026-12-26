@@ -8,6 +8,7 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
+use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
@@ -18,8 +19,7 @@ use pkg.mono.whole.whole
 use pkg.mono.loans.{Linking, find_missing, link_loans}
 use pkg.program.loans.Shaping
 use pkg.opt.cleanup.Cleaner
-use pkg.opt.pipeline.{Knobs, Pipeline}
-use pkg.opt.sroa.ColdSpill
+use pkg.opt.pipeline.Pipeline
 use pkg.opt.steps.{FACT_PROOFS, Gates, VERIFY_OWNED, gates}
 use pkg.opt.lowering.{finding, lowering}
 use pkg.opt.simd_legalize.{Refused, Vectors}
@@ -47,6 +47,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts, source}
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
+use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
 use pkg.hash.xxh3.{Hash128}
@@ -113,6 +114,7 @@ let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
+let CYCLES: u8 = 12
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -137,32 +139,14 @@ pub struct Stage:
     # Whether the first job, whose settings could ask nothing, was prepared.
     prepared: *mut bool
 
-fn spill(w: u32) -> ColdSpill:
-    if w == 0:
-        return .Off
-    if w == 1: .On else: .LowPressure
-
-## The stage for the build `settings` describes: its target, whether it
-## walks the whole program with summaries, its profile, overflow mode and
-## pipeline, then what it knows by name
-## (`pkg.program.facts.read_known`).
+## The stage for the build `settings` describes (`pkg.program.settings`).
 pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     let mut r = reader(settings)
-    wasm64 := r.u8() != 0
-    whole := r.u8() != 0
-    release := r.u8() != 0
-    checked := r.u8() != 0
-    verify := r.u8() != 0
-    flags := r.u32()
-    max_insts := r.u32()
-    max_depth := r.u32()
-    cold_spill := spill(r.u32())
-    pipeline := box(
-        Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } },
-    )
+    given := read_settings(&mut r)
+    let (whole, verify, pipeline) = (given.whole, given.verify, given.pipeline)
     holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
-    steps := box(gates(&*pipeline, release, checked, verify))
-    build := new_build(asker, whole, wasm64, steps.runs(FACT_PROOFS))
+    steps := box(gates(&*pipeline, given.release, given.checked, verify))
+    build := new_build(asker, whole, given.wasm64, steps.runs(FACT_PROOFS))
     ready := build.learn(&mut r)
     effects := effects(build.clone())
     env := Env { build: build.clone(), effects: effects.clone(), gates: steps }
@@ -236,6 +220,8 @@ impl Stage:
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)
+        else if kind == CYCLES:
+            self.cycles(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -668,6 +654,25 @@ impl Stage:
                 out.u8(if site.derived: 1 else: 0)
                 out.u32(site.node)
             .None => pass
+
+    # Whether an object of each of some types can be on a cycle, a byte each,
+    # where any type may be written: tables, then their rows.
+    fn cycles(&self, r: &mut Reader) -> List[u8]:
+        let .Some(t) = self.build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
+        if !r.ok() || tys.contains(&NONE):
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        env := box(self.build.clone())
+        let mut found = cycles(.None)
+        let mut out = writer()
+        out.u8(MADE)
+        for t in &tys:
+            on := found.of(self.build.pool, env, *t) & OBJECT != 0
+            out.u8(if on: 1 else: 0)
+        unknown := self.build.take_declined()
+        if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.

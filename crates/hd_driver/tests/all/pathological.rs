@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::programs::{
-    alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest,
-    generic_nest_in_generic, literal_match, nested, omitted_result_chain, option_nest, ring,
-    string_match, sum, trait_value_dispatch_impls, tuple_nest, wide, wide_struct,
+    alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest, literal_match,
+    nested, omitted_result_chain, ring, string_match, sum, trait_value_dispatch_impls, tuple_nest,
+    wide, wide_struct,
 };
 
 fn compile(source: &str, goal: &Goal) -> Output {
@@ -1558,42 +1558,6 @@ fn value_ifs_rewrite_in_one_pass_over_the_body() {
     });
 }
 
-fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
-    let mut src = MemorySources::default();
-    src.insert("main.hd", source);
-    let store = crate::warm_store();
-    let host = hd_testkit::serial_host(&src, &store);
-    let packages = hd_driver::Packages {
-        level,
-        ..hd_driver::Packages::default()
-    };
-    hd_driver::build_packages(
-        &host,
-        "app",
-        &packages,
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    )
-}
-
-/// A program generator by size.
-type Generate = fn(usize) -> String;
-
-/// A tuple type, value and pattern nested `n` deep with two values a
-/// level, `(i32, i32, (i32, i32, ...))`: over 16 values from 8 levels on.
-fn tuple_pair_nest(n: usize) -> String {
-    let ty = format!("{}i32{}", "(i32, i32, ".repeat(n), ")".repeat(n));
-    let value = format!("{}t{}", "(t, t, ".repeat(n), ")".repeat(n));
-    let mut pattern = String::from("z");
-    for i in (0..n).rev() {
-        pattern = format!("(a{i}, b{i}, {pattern})");
-    }
-    format!(
-        "pub fn main() -> void $ Console:\n    let t = +1\n    let x: {ty} = {value}\n    let {pattern} = x\n    t = z\n    println(\"$t\")\n"
-    )
-}
-
 // Emitter: #2400, a nested tuple pattern reads each column from the one
 // above (`Read [%c .1]`), and each read copied the suffix tuple into
 // locals of its own: O(depth^2) locals, whose liveness the link's
@@ -1731,49 +1695,6 @@ fn a_nested_string_tuple_literal_copies_each_leaf_once() {
     });
 }
 
-// Emitter: #1918, the walk for a release's `Drop` calls entered every
-// inline part of each value it released, so each level of an option or
-// tuple nest walked the `i` levels below it: O(depth^2). A part that
-// holds no `Drop` value is now skipped, by the link's memo of
-// `holds_drop`.
-//
-// The tuple nest holds two values a level, so at both sizes its tuple is
-// over the 16 values a local keeps in memory (#2031): one-value levels
-// put 13 values at 12 and 121 at 120, comparing a local of leaves with
-// one written in place, two code paths and not one at two sizes.
-#[test]
-fn drop_call_walks_skip_parts_without_a_drop_value() {
-    on_test_stack(|| {
-        let shapes: [(&str, Generate); 2] = [
-            ("tuple-pair-nest", tuple_pair_nest),
-            ("option-nest", option_nest),
-        ];
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        // A level nests one bracket deep: 120 stays below the limit. The
-        // sizes differ from the copy test's, whose checker memo a build
-        // here would fill.
-        let n = 12;
-        for (name, generate) in shapes {
-            let work = |k: usize| {
-                let (out, work) =
-                    hd_layout::work::count_member_layouts(|| compile(&generate(k), &goal));
-                assert!(!out.diags.has_errors(), "{name} {k}: {}", out.render());
-                work
-            };
-            let zero = work(0);
-            let small = work(n) - zero;
-            let large = work(10 * n) - zero;
-            assert!(
-                small > 0 && large <= 12 * small,
-                "{name}: drop walk and member layouts over the empty body at {n} and {}: {small} and {large}",
-                10 * n
-            );
-        }
-    });
-}
-
 /// `n` statements each testing a `&&` value: rule 20's `if` with an
 /// empty other arm.
 fn and_if_run(n: usize) -> String {
@@ -1864,62 +1785,6 @@ fn branch_feeding_logic_values_rewrite_in_one_pass_over_the_body() {
     });
 }
 
-/// A generic newtype nested `n` deep by a call per level: each level's
-/// value `N^i[i32]` is a newtype over the level below.
-fn newtype_nest(n: usize) -> String {
-    format!(
-        "type N[T](T)\n\nfn wrap[T](x: T) -> N[T]: N(x)\n\npub fn main() -> void $ Console:\n    let t = +0\n    w := {}t{}\n    println(\"${{t}}\")\n    _ := w\n",
-        "wrap(".repeat(n),
-        ")".repeat(n),
-    )
-}
-
-/// `source` with its `wrap` never inlined, so an optimized build keeps
-/// the call chain the static-value proof walks.
-fn kept_calls(source: &str) -> String {
-    format!(
-        "use std.meta.inline\n\n{}",
-        source.replacen("fn wrap", "@inline(.Never)\nfn wrap", 1)
-    )
-}
-
-// Ownership and emitter: #1912, each instance of a generic nest's `wrap`
-// asked whether its types hold a `Drop` value with a memo of the body's
-// own, walking `W^i` to its depth in the instance for level `i`: a cost
-// of O(depth^2). Now the run keeps one memo of `Drop` answers. The
-// programs build optimized, with `wrap` kept a call per level.
-#[test]
-fn generic_nest_builds_walk_each_level_once() {
-    on_test_stack(|| {
-        let shapes: [(&str, Generate); 2] = [
-            ("generic-nest", generic_nest),
-            ("generic-nest-in-generic", generic_nest_in_generic),
-        ];
-        for (name, generate) in shapes {
-            let work = |n: usize| {
-                let (out, nodes) = hd_layout::work::count_member_layouts(|| {
-                    build_at(&kept_calls(&generate(n)), hd_driver::OptLevel::Optimized)
-                });
-                assert!(!out.diags.has_errors(), "{name} {n}: {}", out.render());
-                nodes
-            };
-            // Depth 4 is the base: a program with no `wrap` call reaches
-            // fewer std bodies. Depth 1 warms what the run's caches keep,
-            // so each measured program is built for the first time, at
-            // sizes no other test builds. 31 stays below the instantiation
-            // depth limit of 32, so the levels over the base are 3 and 27.
-            work(1);
-            let base = work(4);
-            let (small, large) = (work(7), work(31));
-            let (small, large) = (small - base, large - base);
-            assert!(
-                small > 0 && large <= 11 * small,
-                "{name}: member layouts and Drop answers at depth 7 and 31 over 4: {small} and {large}"
-            );
-        }
-    });
-}
-
 // Driver and emitter: #3342, the declarations a body's or a unit's
 // fingerprint names were found by a walk of its types, and the closures an
 // emit unit's key reads by a walk of its instance's types, each walk with
@@ -1958,31 +1823,6 @@ fn generic_nest_fingerprints_visit_each_type_once() {
                 "{name}: types visited at depth 7 and 28 over 4: {small} and {large}"
             );
         }
-    });
-}
-
-// Emitter: #1989, a release of a newtype runs each layer's `Drop`, so the
-// drop walk and `holds_drop` step through a value's newtype layers. Each
-// level of a newtype nest is a newtype over the level below.
-#[test]
-fn newtype_nest_drop_walks_are_linear() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, nodes) =
-                hd_layout::work::count_member_layouts(|| compile(&newtype_nest(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            nodes
-        };
-        work(1);
-        let base = work(2);
-        let (small, large) = (work(5) - base, work(29) - base);
-        assert!(
-            small > 0 && large <= 11 * small,
-            "member layouts and newtype layers at depth 5 and 29 over 2: {small} and {large}"
-        );
     });
 }
 

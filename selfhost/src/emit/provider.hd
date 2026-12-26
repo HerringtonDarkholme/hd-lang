@@ -67,7 +67,7 @@ pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
     view := match em.link.cx.pool.get(t):
         .Closure(_, _, _, sig, _, _) => sig
         _ => t
-    match em.link.cx.pool.get(em.link.cx.strip(view)):
+    match em.link.cx.stripped(view):
         .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
         _ => .Err("a call of no function type")
 
@@ -307,7 +307,7 @@ fn viewed(em: &Em, i: u32) -> bool:
 
 ## The keys of context type `t` in order, `.None` for another type.
 fn spread(em: &Em, t: u32) -> List[u32]?:
-    match em.link.cx.pool.get(em.link.cx.strip(t)):
+    match em.link.cx.stripped(t):
         .Context(_) =>
             em.link.fn_rows.get(&t).map(fn(r): r.keys.clone())
         _ => .None

@@ -70,10 +70,7 @@ fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         let .Some(asked) = job.pop() else:
             return
         if asked == UNITS:
-            match emitter.answer(job):
-                .Some(units) => compiler.bytes(1, &units)
-                # No answer: the compiler reports the stage's failure.
-                .None => pass
+            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
         else if asked == MODULE:
             # How many instances may take parts.
             _ := job.pop()

@@ -48,45 +48,6 @@ pub enum Pass {
     Lent,
 }
 
-/// A concrete parameter's count convention, recorded by the TIR context.
-/// An uncounted value differs from a lent reference: the latter also lends
-/// its reads, even though neither convention emits a count operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParameterMode {
-    Uncounted,
-    Owned,
-    Lent,
-}
-
-/// One function-value input convention, shared by ownership and emission.
-/// Native value transfer is independent of count ownership: a non-Copy
-/// input can transfer its owner while lending its thin reference counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FunctionInput {
-    pub mode: ParameterMode,
-    /// The native owner and other counts transfer. Thin reference
-    /// counts stay with the caller for representation-preserving variance.
-    pub transfer: bool,
-    /// The input holds a thin reference, as the ownership passes lay it
-    /// out (`hd_layout::holds_thin_ref` while they run, when a closure is
-    /// still its function value). Emission splits the input's counts by
-    /// this record, not by the layout it sees later, where a closure is
-    /// its captures, so a caller and an adapter agree on what each holds
-    /// (#3116).
-    pub thin: bool,
-}
-
-impl ParameterMode {
-    #[must_use]
-    pub fn pass(self) -> Pass {
-        if self == Self::Owned {
-            Pass::Owned
-        } else {
-            Pass::Lent
-        }
-    }
-}
-
 pub mod return_loan;
 
 /// Memory a call may change: anything outside it, or what the argument at a

@@ -282,7 +282,7 @@ fn leaf_object(em: &mut Em, t: u32) -> bool:
                     return false
                 t = counting[0]
             .None =>
-                return match em.link.cx.pool.get(em.link.cx.strip(t)):
+                return match em.link.cx.stripped(t):
                     .Prim(p) => p == u8(pool.STRING)
                     .Ref(target, _, _) =>
                         plain := em.counts.of(&mut em.link.cx, target, ALL) == .None

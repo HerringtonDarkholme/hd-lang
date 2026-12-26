@@ -30,7 +30,8 @@ impl Shapes for Shaping:
         types.payload(ty, variant, k)
 
     fn trait_of(&self, ty: u32) -> u32?:
-        self.build.pool.trait_value(self.strip(ty)).map(fn(t): t._0)
+        t := self.strip(ty)
+        self.build.pool.trait_value(t).map(fn(of): of._0)
 
     fn large(&self, ty: u32) -> bool:
         let mut types = self.build.types()

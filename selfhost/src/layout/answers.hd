@@ -1,21 +1,54 @@
-## What the program answers about each type a layout reads, asked of the
-## program and kept in the layout's tables ([`Env`]): a port of
-## `hd_layout::rows`. The layout then reads one table, whether a recording
-## or the running compiler filled it.
+## What the program answers about each type a layout reads, from its
+## declarations: a type's [`Row`].
 ##
-## Cost: each type's answers once, shallow once at most before that, on a
-## work list, so no native depth follows a type's.
+## Cost: each type's answers once, on a work list, so no native depth follows
+## a type's.
 use std.collections.Set
 use std.ops.FnMut
-use pkg.emit.layout.{CLASS_REF, Cx, DROP, ENUM, MASK, NEWTYPE, SHALLOW, SIMD, SUSPEND}
+use pkg.emit.layout.{CLASS_REF, Cx, DROP, ENUM, MASK, NEWTYPE, Row, SHALLOW, SIMD, SUSPEND}
 use pkg.opt.simd_legalize.Vectors
 use pkg.mono.keys.is_class_ref
 use pkg.mono.declarations.Declarations
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype}
+use pkg.types.pool.Pool
 
 ## A declared struct, whose fields are known: [`pkg.layout.facts`] asks. A
 ## recorded layout table has no such bit.
 pub let STRUCT: u32 = 1 << 14
+
+## The answers about `t` itself, but its `CYCLE_*`, `RECURSIVE` and `INPUT_*`
+## bits.
+pub fn row(pool: *mut Pool, env: *dyn Declarations, vectors: &Vectors, t: u32) -> Row:
+    let mut out = Row {
+        strip: strip_newtype(pool, env, t),
+        flags: if is_class_ref(pool, t): CLASS_REF else: 0
+    }
+    let .Adt(id, args) = pool.get(t) else:
+        return out
+    # A std kind's or a vector's parts are not laid out.
+    let mut plain = true
+    match id:
+        .Declared(def) =>
+            if env.std_kind(def) == .Suspend:
+                out.flags = out.flags | SUSPEND
+                plain = false
+            if env.is_vector(def):
+                out.flags = out.flags | (if def == vectors.mask: MASK else: SIMD)
+                plain = false
+            if env.newtype_base(def).is_some():
+                out.flags = out.flags | NEWTYPE
+            else if env.data_fields(def).is_some():
+                out.flags = out.flags | STRUCT
+            if env.has_drop(def):
+                out.flags = out.flags | DROP
+        _ => pass
+    if plain:
+        match enum_variants(pool, env, id, args):
+            .Some(variants) =>
+                out.flags = out.flags | ENUM
+                out.variants = variants
+            .None => out.fields = product_fields(pool, env, id, args)
+    out
 
 ## The types answered so far, of one program at one layout context.
 pub struct Answered:
@@ -53,46 +86,16 @@ impl Answered:
         if !self.deep.insert(t):
             return []
         self.work += 1
-        strip := strip_newtype(cx.pool, env, t)
-        let mut flags = input
-        if is_class_ref(cx.pool, t):
-            flags = flags | CLASS_REF
-        let mut variants: List[List[u32]] = []
-        let mut fields: List[u32] = []
         match cx.pool.get(t):
             .Ref(inner, _, _) => self.referent(cx, env, inner)
-            .Adt(id, args) =>
-                # A std kind's or a vector's parts are not laid out.
-                let mut plain = true
-                match id:
-                    .Declared(def) =>
-                        if env.std_kind(def) == .Suspend:
-                            flags = flags | SUSPEND
-                            plain = false
-                        if env.is_vector(def):
-                            flags = flags | (if def == self.vectors.mask: MASK else: SIMD)
-                            plain = false
-                        if env.newtype_base(def).is_some():
-                            flags = flags | NEWTYPE
-                        else if env.data_fields(def).is_some():
-                            flags = flags | STRUCT
-                        if env.has_drop(def):
-                            flags = flags | DROP
-                    _ => pass
-                if plain:
-                    match enum_variants(cx.pool, env, id, args):
-                        .Some(vs) =>
-                            flags = flags | ENUM
-                            variants = vs
-                        .None => fields = product_fields(cx.pool, env, id, args)
             _ => pass
-        let mut next: List[u32] = if strip == t: [] else: [strip]
-        for v in &variants:
-            for f in v:
-                next.push(*f)
-        for f in &fields:
-            next.push(*f)
-        cx.env.add(t, strip, flags, variants, fields)
+        let mut row = row(cx.pool, env, &self.vectors, t)
+        let mut next: List[u32] = if row.strip == t: [] else: [row.strip]
+        for v in &row.variants:
+            next.extend(v.clone())
+        next.extend(row.fields.clone())
+        row.flags = row.flags | input
+        cx.env.put(t, row)
         next
 
     # What a reference's target strips to, which is all a layout reads of it.
