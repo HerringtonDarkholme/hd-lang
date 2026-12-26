@@ -1926,6 +1926,7 @@ mod tests {
         let mut want = body.clone();
         want.item = back.item;
         want.inlined.frames = back.inlined.frames.clone();
+        want.pointers.defs = vec![paths2.item("app", "main", "g")];
         want.local_name = back.local_name.clone();
         assert_eq!(back, want);
         let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");
