@@ -1,0 +1,683 @@
+## Native release delivery for the CLI conformance cases with a
+## `native-release.json` (`spec/conformance/README.md`, "Native Release
+## Cases"): a native library built on this machine, and a server on the
+## loopback address that serves it as a repository's release.
+##
+## No case reaches another host, and no binary is committed.
+use pkg.metrics_temp.Directories
+use std.collections.Map
+use std.crypto.sha256.sha256
+use std.encoding.{Deserialize, rename}
+use std.encoding.base64.Base64
+use std.encoding.json.decode
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    read_text,
+    write_bytes,
+    write_text,
+}
+use std.host.{Env, Sys}
+use std.net.{TcpListener, TcpStream}
+use std.path.{Component, Path}
+use std.process.{Command, Process}
+use std.sync.AsyncMutex
+use std.time.s
+
+# The marks a fixture writes for what is known only when it runs.
+TRIPLE := "@TARGET_TRIPLE@"
+LIBRARY_FILE := "@C_LIBRARY@"
+CHECKSUM := "@NATIVE_SHA256@"
+LIBRARY_BYTES := "@NATIVE_LIBRARY@"
+
+## What the server answers.
+@derive(Deserialize, Eq, Debug)
+pub enum Answers:
+    ## The library and its hash.
+    @rename("ok")
+    Correct
+    ## The hash, with a library of other bytes.
+    @rename("mismatch")
+    Mismatch
+    ## The hash, with no library.
+    @rename("missing")
+    Missing
+    ## The library, with checksums that leave it out.
+    @rename("hash-missing")
+    HashMissing
+    ## The library, with no checksums.
+    @rename("no-checksums")
+    NoChecksums
+    ## Another library, with its hash, from the third request on.
+    @rename("changed")
+    Changed
+
+## `native-release.json`: the library's one trait with one method, the
+## repository it is released in, and what each step must have done.
+@derive(Deserialize)
+pub struct Config:
+    repository: string
+    tag: string
+    library: string
+    @rename("trait")
+    trait_name: string
+    method: string
+    value: i32
+    response: Answers
+    ## Requests served when each step has ended.
+    requests: List[usize]
+    ## Whether `hd.sum` pins the library when each step has ended.
+    pins: List[bool] = []
+    ## What the messages of a step that fails must name.
+    error_url: bool = false
+    error_asset: bool = false
+    error_hashes: bool = false
+    ## A package of the case that holds the library itself.
+    committed_path: string? = .None
+    ## Whether `hd.sum` pins the package's source before the first step.
+    pin_source: bool = false
+    ## Whether the case is for an `hd` without Wasmtime.
+    pub without_wasmtime: bool = false
+
+pub fn config!(source: Path) -> Result[Config?, string] $ FsRead:
+    match read_text!(source.join("native-release.json")):
+        .Ok(text) =>
+            decode::[Config](text).map(fn(found): Option.Some(found)).map_err(fn(e): "$e")
+        .Err(FsError.NotFound(_)) => .Ok(.None)
+        .Err(error) => .Err("$error")
+
+# A library as it is released, and the other bytes that some answers hold.
+struct Library:
+    # The triple that rustc builds for, which names a release's files.
+    triple: string
+    bytes: List[u8]
+    checksum: string
+    changed: List[u8]
+    changed_checksum: string
+
+impl Library:
+    fn of(triple: string, bytes: List[u8]) -> Library:
+        let mut changed = bytes.clone()
+        if !changed.is_empty():
+            changed[0] = changed[0] ^ 1
+        Library {
+            triple,
+            checksum: sha256(&bytes).to_hex(),
+            changed_checksum: sha256(&changed).to_hex(),
+            bytes,
+            changed,
+        }
+
+# What the C ABI of the tested `hd` says of a trait.
+struct Contract:
+    abi: string
+    hash: string
+
+# The value of a `#define` in a generated header.
+fn defined(header: string, name: string) -> Result[string, string]:
+    let of_name = "#define $name "
+    for line in header.lines():
+        if (value := line.strip_prefix(of_name)).is_some():
+            return .Ok(value.expect("a value").trim())
+    .Err("the header of the probe package defines no $name")
+
+fn identifier(name: string) -> bool:
+    (
+        name.chars().next().is_some_and(fn(first): !first.is_ascii_digit())
+        && name.chars().all(fn(c): c.is_ascii_alphanumeric() || c == '_')
+    )
+
+fn library_file(os: string, name: string) -> string:
+    match os:
+        "windows" => "$name.dll"
+        "macos" => "lib$name.dylib"
+        _ => "lib$name.so"
+
+# The library's source: a table of a host object that holds one number.
+fn probe_source(config: &Config, contract: &Contract) -> string:
+    """
+    use std::ffi::c_void;
+    #[repr(C)]
+    pub struct Probe {
+        abi_version: u32, contract_hash: [u8; 16],
+        create: unsafe extern "C" fn() -> *mut c_void,
+        destroy: unsafe extern "C" fn(*mut c_void),
+        read: unsafe extern "C" fn(*mut c_void) -> i32,
+    }
+    unsafe extern "C" fn create() -> *mut c_void { Box::into_raw(Box::new(${config.value}i32)).cast() }
+    unsafe extern "C" fn destroy(p: *mut c_void) { drop(unsafe { Box::from_raw(p.cast::<i32>()) }); }
+    unsafe extern "C" fn read(p: *mut c_void) -> i32 { unsafe { *p.cast::<i32>() } }
+    static TABLE: Probe = Probe { abi_version: ${contract.abi}, contract_hash: [${contract.hash}], create, destroy, read };
+    #[unsafe(export_name = "${config.library}_${config.trait_name}")]
+    pub extern "C" fn entry() -> *const Probe { &TABLE }
+
+    """
+
+## Builds the libraries of a run, each distinct one once.
+pub struct Libraries:
+    hd: Path
+    cache: Path
+    built: *mut AsyncMutex[Map[string, Result[*Library, string]]]
+
+# Runs a tool of the runner, and returns its standard output.
+fn output!(command: *mut Command) -> Result[string, string] $ Process:
+    done := command.run!().map_err(fn(error): "$error")?
+    if done.status != 0:
+        return .Err("${command.program} failed: ${done.stderr.trim()}")
+    .Ok(done.stdout)
+
+# `rustc` of PATH, outside the repository, whose toolchain file may name one
+# that is not installed; nothing is installed for a test.
+fn rustc(directory: Path) -> *mut Command:
+    Command::new("rustc")
+        .current_dir(directory)
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env("RUSTUP_AUTO_INSTALL", "0")
+
+impl Libraries:
+    ## The builder for the tested `hd`, which keeps its own files in `cache`.
+    pub fn new(hd: Path, cache: Path) -> *Libraries:
+        box(Libraries { hd, cache, built: box(AsyncMutex::new({})) })
+
+    # cost: one `hd build` and one Rust build of a few lines for each distinct
+    # library, shared by the cases that release it.
+    fn library!(
+        *self,
+        config: *Config,
+    ) -> Result[*Library, string] $ Process + FsRead + FsWrite + Sys:
+        key := "${config.library} ${config.trait_name} ${config.method} ${config.value}"
+        self.built.lock!(fn!(built: &mut Map[string, Result[*Library, string]]):
+            if (found := built.get(&key)).is_some():
+                return found.expect("a library").clone()
+            let made: Result[*Library, string] = match self.build!(&*config):
+                .Ok(library) => .Ok(box(library))
+                .Err(error) => .Err(error)
+            built[key] = made.clone()
+            made
+        )
+
+    fn build!(&self, config: &Config) -> Result[Library, string] $ Process + FsRead + FsWrite + Sys:
+        for name in [config.library, config.trait_name, config.method]:
+            if !identifier(name):
+                return .Err("native probe names must be C identifiers: $name")
+        using! scratch = Directories::new(false)
+        directory := scratch.create!("native-release").map_err(fn(error): "$error")?
+        said := output!(rustc(directory).arg("-vV"))?
+        let .Some(triple) = (
+            said.lines()
+                .filter_map(fn(line): line.strip_prefix("host: "))
+                .next()
+        ) else:
+            return .Err("rustc names no host")
+        contract := self.contract!(config, directory)?
+        source := directory.join("probe.rs")
+        os := $.use(Sys).os().map_err(fn(error): "$error")?
+        library := directory.join(library_file(os, config.library))
+        write_text!(source, probe_source(config, &contract)).map_err(fn(error): "$error")?
+        output!(
+            rustc(directory)
+                .args(
+                    [
+                        "--crate-type",
+                        "cdylib",
+                        "--edition",
+                        "2024",
+                        "-O",
+                        "-o",
+                        "$library",
+                        "$source",
+                    ],
+                ),
+        )?
+        .Ok(Library::of(triple, read_bytes!(library).map_err(fn(error): "$error")?))
+
+    # The trait's contract as the tested `hd` writes it in the C header of a
+    # package that declares the trait.
+    fn contract!(
+        &self,
+        config: &Config,
+        directory: Path,
+    ) -> Result[Contract, string] $ Process + FsRead + FsWrite:
+        name := config.trait_name
+        package := directory.join("probe")
+        create_dir_all!(package.join("src")).map_err(fn(error): "$error")?
+        write_text!(
+            package.join("hd.toml"),
+            "[package]\nname = \"probe\"\n\n[host]\n\"$name\" = { c = \"${config.library}\" }\n",
+        )
+            .map_err(fn(error): "$error")?
+        write_text!(
+            package.join("src/lib.hd"),
+            "@host\npub trait $name:\n    fn ${config.method}(&self) -> i32\n",
+        )
+            .map_err(fn(error): "$error")?
+        output!(
+            Command::new("${self.hd}")
+                .arg("build")
+                .current_dir(package)
+                .env("HD_CACHE", "${self.cache}"),
+        )?
+        header := read_text!(package.join("native/include/probe.h")).map_err(fn(error): "$error")?
+        hash := defined(header, "HD_CONTRACT_HASH_${config.library}_$name")?
+        abi := defined(header, "HD_HOST_ABI_VERSION")?
+        .Ok(
+            Contract {
+                abi: abi.strip_suffix("u").unwrap_or(abi),
+                hash: hash.trim_start_matches("{").trim_end_matches("}").trim(),
+            },
+        )
+
+## One case's release, and what the case's files say of it.
+pub struct Release:
+    config: *Config
+    library: *Library
+    # The library's file name, and its name in the release.
+    file: string
+    asset: string
+    url: string
+    # The paths of the library and of its checksums on the server.
+    route: string
+    sums_route: string
+    requests: *mut usize
+
+impl Release:
+    ## The release that `config` describes, of a library built for it.
+    pub fn new!(
+        config: *Config,
+        libraries: *Libraries,
+    ) -> Result[Release, string] $ Process + FsRead + FsWrite + Sys:
+        library := libraries.library!(config)?
+        os := $.use(Sys).os().map_err(fn(error): "$error")?
+        .Ok(Release::of(config, library, os))
+
+    fn of(config: *Config, library: *Library, os: string) -> Release:
+        file := library_file(os, config.library)
+        asset := "${library.triple}-$file"
+        repository := config.repository
+        folder := "releases/download/${config.tag.replace("/", "%2F")}"
+        served := repository.strip_prefix("github.com/").unwrap_or(repository)
+        Release {
+            library,
+            file,
+            url: "https://$repository/$folder/$asset",
+            route: "/$served/$folder/$asset",
+            sums_route: "/$served/$folder/SHA256SUMS",
+            asset,
+            config,
+            requests: box(0),
+        }
+
+    ## Serves the release to one client after another, until it is cancelled.
+    pub fn serve!(&self, listener: *mut dyn TcpListener) -> void:
+        while true:
+            let .Ok(client) = listener.accept!() else:
+                return
+            using! stream = client
+            _ := self.answer!(stream)
+
+    # cost: one request's head, then one response; each wait has a deadline.
+    fn answer!(&self, stream: *mut dyn TcpStream) -> Result[void, string]:
+        stream.set_timeout(.Some(2s)).map_err(fn(error): "$error")?
+        let mut head: List[u8] = []
+        # A request for a file has no body, so its head ends what was sent.
+        while !head.ends_with(&"\r\n\r\n".to_utf8()):
+            chunk := stream.read!(8192).map_err(fn(error): "$error")?
+            if chunk.is_empty():
+                break
+            head.extend(chunk)
+        path := string::from_utf8_lossy(head).split_whitespace().nth(1).unwrap_or("")
+        earlier := *self.requests
+        *self.requests = earlier + 1
+        found := self.body(path, earlier)
+        body := found.clone().unwrap_or([])
+        status := if found.is_some(): "200 OK" else: "404 Not Found"
+        let mut response = "HTTP/1.1 $status\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n".to_utf8(
+        )
+        response.extend(body)
+        stream.write!(response).map_err(fn(error): "$error")
+
+    # What the server holds at `path` after `earlier` requests.
+    fn body(&self, path: string, earlier: usize) -> List[u8]?:
+        answers := &self.config.response
+        library := &self.library
+        changed := *answers == .Changed && earlier >= 2
+        if path == self.sums_route && *answers != .NoChecksums:
+            if changed:
+                return .Some("${library.changed_checksum}  ${self.asset}\n".to_utf8())
+            own := if *answers == .HashMissing: "" else: "${library.checksum}  ${self.asset}\n"
+            return .Some("$own${"0".repeat(64)}  other-vendor-target-libprobe.so\n".to_utf8())
+        if path == self.route && *answers != .Missing:
+            return .Some(
+                if changed || *answers == .Mismatch:
+                    library.changed.clone()
+                else:
+                    library.bytes.clone()
+            )
+        .None
+
+    fn expand(&self, text: string) -> string:
+        text.replace(TRIPLE, self.library.triple)
+            .replace(LIBRARY_FILE, self.file)
+            .replace(CHECKSUM, self.library.checksum)
+
+    # cost: one pass over the case's copied files.
+    ## Writes the release's own values in the case copied to `directory`, and
+    ## the library in the package of the case that holds it.
+    pub fn prepare!(&self, directory: Path) -> Result[void, string] $ FsRead + FsWrite:
+        let mut pending = [directory]
+        while (next := pending.pop()).is_some():
+            for entry in list_dir!(next.expect("a directory")).map_err(fn(error): "$error")?:
+                if entry.kind == .Directory:
+                    pending.push(entry.path)
+                    continue
+                text := read_text!(entry.path).map_err(fn(error): "$error")?
+                expanded := self.expand(text)
+                if expanded != text:
+                    write_text!(entry.path, expanded).map_err(fn(error): "$error")?
+        let .Some(package) = self.config.committed_path else:
+            return .Ok(())
+        if !inside(Path(package)):
+            return .Err("committed_path must stay inside the case")
+        folder := directory.join(package).join("native").join(self.library.triple)
+        create_dir_all!(folder).map_err(fn(error): "$error")?
+        write_bytes!(folder.join(self.file), self.library.bytes.clone())
+            .map_err(fn(error): "$error")
+
+    # cost: one pass over the stream, plus the library's bytes where it is.
+    ## A `git fast-import` stream of the case, with the release's own values.
+    ## Their lengths differ from their marks', so each `data <<END` becomes a
+    ## block with a byte count.
+    pub fn stream(&self, text: string) -> Result[List[u8], string]:
+        let mut out: List[u8] = []
+        let mut lines = text.split_inclusive("\n")
+        while (next := lines.next()).is_some():
+            line := next.expect("a line")
+            let .Some(end) = line.trim_end().strip_prefix("data <<") else:
+                out.extend(self.expand(line).to_utf8())
+                continue
+            let mut data: List[string] = []
+            let closed = false
+            while !closed:
+                let .Some(part) = lines.next() else:
+                    return .Err("unclosed fast-import data")
+                closed = part.trim_end() == end
+                if !closed:
+                    data.push(part)
+            block := self.expand(data.join(""))
+            body := if block.trim() == LIBRARY_BYTES:
+                self.library.bytes.clone()
+            else:
+                block.to_utf8()
+            out.extend("data ${body.len()}\n".to_utf8())
+            out.extend(body)
+            out.push(10)
+        .Ok(out)
+
+    # The package as `hd.sum` names it, `REPOSITORY[/DIRECTORY]@VERSION`: its
+    # directory comes before the version in the tag.
+    fn source(&self) -> Result[(string, string), string]:
+        tag := self.config.tag
+        cut := tag.rsplit_once("/").unwrap_or(("", tag))
+        let .Some(version) = cut._1.strip_prefix("v") else:
+            return .Err("release fixture tag needs vVERSION")
+        .Ok((cut._0, version))
+
+    fn named(&self) -> Result[string, string]:
+        let (directory, version) = self.source()?
+        folder := if directory.is_empty(): "" else: "/$directory"
+        .Ok("${self.config.repository}$folder@$version")
+
+    # cost: two git commands, plus one for each file of the package.
+    ## Pins the package's source in the case's `hd.sum`, when the case asks:
+    ## the hashes come from the repository under `remotes`, by `hd.sum`'s own
+    ## rules, and not from the tested `hd`.
+    pub fn pin_source!(
+        &self,
+        remotes: Path,
+        directory: Path,
+    ) -> Result[void, string] $ Process + FsWrite:
+        if !self.config.pin_source:
+            return .Ok(())
+        repository := remotes.join(self.config.repository)
+        folder := self.source()?._0
+        tree := "${self.config.tag}:$folder"
+        listed := output!(
+            Command::new("git")
+                .args(["-C", "$repository", "ls-tree", "-r", "--name-only", "-z", tree]),
+        )?
+        let mut files: List[(string, List[u8])] = []
+        for path in listed.split("\0").filter(fn(path): !path.is_empty()):
+            at := if folder.is_empty(): "$tree$path" else: "$tree/$path"
+            shown := Command::new("git")
+                .args(["-C", "$repository", "show", at])
+                .output_bytes!()
+                .map_err(fn(error): "$error")?
+            if shown.status != 0:
+                return .Err("git show $at failed")
+            files.push((path, shown.stdout))
+        manifest := files.iter().filter(fn(file): file._0 == "hd.toml").collect::[List[_]]()
+        if manifest.is_empty():
+            return .Err("fixture source tree is absent")
+        named := self.named()?
+        only := [manifest[0].clone()]
+        write_text!(
+            directory.join("hd.sum"),
+            "$named ${summary_hash(files)}\n$named/hd.toml ${summary_hash(only)}\n",
+        )
+            .map_err(fn(error): "$error")
+
+    ## Judges the release after the step at `index`, whose output is `said`
+    ## and which left its files in `directory`.
+    pub fn judge!(
+        &self,
+        index: usize,
+        directory: Path,
+        failed: bool,
+        said: string,
+    ) -> Result[void, string] $ FsRead:
+        let .Some(want) = self.config.requests.get(index) else:
+            return .Err("missing request-count expectation")
+        served := *self.requests
+        if served != want:
+            return .Err("release HTTP requests: expected $want, got $served")
+        if (pinned := self.config.pins.get(index)).is_some():
+            text := match read_text!(directory.join("hd.sum")):
+                .Ok(text) => text
+                .Err(FsError.NotFound(_)) => ""
+                .Err(error) => return .Err("$error")
+            self.judge_pin(text, pinned.expect("a pin"))?
+        if !failed:
+            return .Ok(())
+        library := &self.library
+        for (needed, name) in [
+            (self.config.error_url, self.url),
+            (self.config.error_asset, self.asset),
+            (self.config.error_hashes, "sha256:${library.checksum}"),
+            (self.config.error_hashes, "sha256:${library.changed_checksum}"),
+        ]:
+            if needed && !said.contains(name):
+                return .Err("diagnostic omitted $name")
+        .Ok(())
+
+    fn judge_pin(&self, text: string, pinned: bool) -> Result[void, string]:
+        key := "${self.named()?}/native/${self.asset}"
+        want := "sha256:${self.library.checksum}"
+        let found: string? = .None
+        for line in text.lines():
+            if (pin := line.strip_prefix("$key ")).is_some():
+                found = pin
+        if pinned && found != .Some(want):
+            return .Err("consumer hd.sum omitted original asset pin $key $want")
+        if !pinned && found.is_some():
+            return .Err("consumer hd.sum unexpectedly pinned $key")
+        .Ok(())
+
+## Whether `path` leads down from where it starts, by names alone.
+pub fn inside(path: Path) -> bool:
+    for part in path.components():
+        match part:
+            .Normal(_) => pass
+            _ => return false
+    true
+
+# The hash of files by path (`cli.sum.summary`, `cli.sum.hash`).
+fn summary_hash(files: List[(string, List[u8])]) -> string:
+    let mut sorted = files
+    sorted.sort_by(fn(a, b): a._0.cmp(&b._0))
+    lines := [for (path, bytes) in sorted => "${sha256(&bytes).to_hex()}  $path\n"]
+    "h1:${Base64.Standard.encode(&sha256(&lines.join("").to_utf8()).bytes)}"
+
+tests:
+    use std.fs.{MemoryFs, stat}
+    use std.net.{NetError, ScriptedListener, ScriptedStream}
+    use std.process.{ProcessOutput, ScriptedProcess}
+
+    fn example(response: string, tag: string = "v1.0.0") -> Config:
+        text := """
+            {"repository": "github.com/acme/probe", "tag": "$tag", "library": "hd_probe",
+             "trait": "Probe", "method": "read", "value": 37, "response": "$response",
+             "requests": [0, 1], "pins": [false, true], "error_url": true}
+            """
+        decode::[Config](text).expect("a configuration")
+
+    fn release(config: Config) -> Release:
+        library := box(Library::of("x86_64-unknown-linux-gnu", [1, 2, 3]))
+        Release::of(box(config), library, "linux")
+
+    fn hex(bytes: List[u8]) -> string:
+        sha256(&bytes).to_hex()
+
+    fn asset() -> string:
+        "x86_64-unknown-linux-gnu-libhd_probe.so"
+
+    fn folder() -> string:
+        "/acme/probe/releases/download/v1.0.0"
+
+    fn other() -> string:
+        "${"0".repeat(64)}  other-vendor-target-libprobe.so\n"
+
+    it("each answer serves its own library and checksums"):
+        own := "${hex([1, 2, 3])}  ${asset()}\n${other()}"
+        let cases: List[(string, usize, string?, List[u8]?)] = [
+            ("ok", 5, .Some(own), .Some([1, 2, 3])),
+            ("mismatch", 0, .Some(own), .Some([0, 2, 3])),
+            ("missing", 0, .Some(own), .None),
+            ("hash-missing", 0, .Some(other()), .Some([1, 2, 3])),
+            ("no-checksums", 0, .None, .Some([1, 2, 3])),
+            ("changed", 1, .Some(own), .Some([1, 2, 3])),
+            ("changed", 2, .Some("${hex([0, 2, 3])}  ${asset()}\n"), .Some([0, 2, 3])),
+        ]
+        for (response, earlier, sums, library) in cases:
+            server := release(example(response))
+            assert_equal(
+                server.body("${folder()}/SHA256SUMS", earlier),
+                sums.map(fn(text): text.to_utf8())
+            )
+            assert_equal(server.body("${folder()}/${asset()}", earlier), library)
+            assert_equal(server.body("${folder()}/other", earlier), .None)
+
+    it("the server answers clients in turn and counts them"):
+        server := release(example("ok"))
+        ask := fn(path: string):
+            ScriptedStream::new(["GET $path HTTP/1.1\r\nHo".to_utf8(), "st: a\r\n\r\n".to_utf8()])
+        found := ask("${folder()}/${asset()}")
+        absent := ask("/elsewhere")
+        server.serve!(ScriptedListener::failing([found, absent], .Closed))
+        assert_equal(
+            found.written(),
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n\u{1}\u{2}\u{3}".to_utf8(
+            ),
+        )
+        assert_equal(
+            absent.written(),
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_utf8(),
+        )
+        assert_equal(*server.requests, 2)
+
+    it("a stream's marks become the release's values, with their lengths"):
+        server := release(example("ok"))
+        text := "M 644 inline @C_LIBRARY@\ndata <<END\n@NATIVE_LIBRARY@\nEND\ndata <<E\n@NATIVE_SHA256@ é\nE\nreset x\n"
+        sum := hex([1, 2, 3])
+        assert_equal(
+            server.stream(text).map(fn(bytes): string::from_utf8(bytes).unwrap()),
+            .Ok(
+                "M 644 inline libhd_probe.so\ndata 3\n\u{1}\u{2}\u{3}\ndata 68\n$sum é\n\nreset x\n",
+            ),
+        )
+        assert_equal(server.stream("data <<END\nEN\n"), .Err("unclosed fast-import data"))
+
+    it("a case's files take the release's values and the committed library"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(Path("case/a/b")).unwrap()
+            write_text!(Path("case/a/b/text"), "@TARGET_TRIPLE@ @C_LIBRARY@").unwrap()
+            let mut config = example("ok")
+            config.committed_path = .Some("provider")
+            release(config).prepare!(Path("case")).unwrap()
+            assert_equal(
+                read_text!(Path("case/a/b/text")),
+                .Ok("x86_64-unknown-linux-gnu libhd_probe.so"),
+            )
+            kept := "case/provider/native/x86_64-unknown-linux-gnu/libhd_probe.so"
+            assert_equal(read_bytes!(Path(kept)), .Ok([1, 2, 3]))
+            let mut outside = example("ok")
+            outside.committed_path = .Some("../provider")
+            assert(release(outside).prepare!(Path("case")).is_err())
+
+    it("a step is judged by its requests, its pins and what it names"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            server := release(example("ok"))
+            here := Path(".")
+            url := "https://github.com${folder()}/${asset()}"
+            assert_equal(server.judge!(0, here, true, "see $url"), .Ok(()))
+            assert_equal(server.judge!(0, here, true, "see"), .Err("diagnostic omitted $url"))
+            assert_equal(
+                server.judge!(1, here, false, ""),
+                .Err("release HTTP requests: expected 1, got 0"),
+            )
+            *server.requests = 1
+            assert(
+                server.judge!(1, here, false, "")
+                    .err()
+                    .expect("no pin")
+                    .contains("omitted original"),
+            )
+            pin := "github.com/acme/probe@1.0.0/native/${asset()} sha256:${hex([1, 2, 3])}\n"
+            write_text!(Path("hd.sum"), pin).unwrap()
+            assert_equal(server.judge!(1, here, false, ""), .Ok(()))
+            *server.requests = 0
+            assert(server.judge!(0, here, false, "").err().expect("a pin").contains("unexpectedly"))
+            assert_equal(
+                server.judge!(2, here, false, ""),
+                .Err("missing request-count expectation"),
+            )
+
+    it("a tag's directory is the package's"):
+        server := release(example("ok", tag="tools/probe/v1.0.0"))
+        assert_equal(server.named(), .Ok("github.com/acme/probe/tools/probe@1.0.0"))
+        assert_equal(
+            server.route,
+            "/acme/probe/releases/download/tools%2Fprobe%2Fv1.0.0/${asset()}",
+        )
+        assert_equal(server.source(), .Ok(("tools/probe", "1.0.0")))
+
+    it("the contract of a header reaches the library's source"):
+        header := "#define HD_HOST_ABI_VERSION 1u\n#define HD_CONTRACT_HASH_hd_probe_Probe { 0x01, 0x02 }\n"
+        assert_equal(defined(header, "HD_HOST_ABI_VERSION"), .Ok("1u"))
+        assert_equal(defined(header, "HD_CONTRACT_HASH_hd_probe_Probe"), .Ok("{ 0x01, 0x02 }"))
+        assert(defined(header, "HD_HOST").is_err())
+        source := probe_source(&example("ok"), &Contract { abi: "1", hash: "0x01, 0x02" })
+        assert(source.contains("abi_version: 1, contract_hash: [0x01, 0x02], create"))
+        assert(source.contains("export_name = \"hd_probe_Probe\""))
+        assert(identifier("a_1") && !identifier("1a") && !identifier("") && !identifier("a-b"))
+
+    it("the files of a tree hash in the order of their paths"):
+        a := ("a", "x".to_utf8())
+        b := ("b", "y".to_utf8())
+        assert_equal(summary_hash([a.clone(), b.clone()]), summary_hash([b, a]))
+        assert(inside(Path("a/b")) && !inside(Path("../a")) && !inside(Path("/a")))

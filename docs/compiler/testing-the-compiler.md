@@ -48,8 +48,8 @@ gets, entry by entry.
   `engine`, `reason`); a listed case that passes fails too, so the list
   is the exact spec sync.
 - **CLI tier against the binary.** The CLI cases
-  (`spec/conformance/cli-cases.tsv`) run in
-  `crates/hd_command/tests/cli_conformance.rs` against the built `hd` binary,
+  (`spec/conformance/cli-cases.tsv`) run by
+  `bash scripts/hd-tools.sh cli-conformance` against the built `hd` binary,
   under the same rule; their rows are `cli/NAME`. Each tier prints its
   pass, known, fail and unsupported counts.
 - **Skim against full parse.** `selfhost/tests/skim.hd` compares the

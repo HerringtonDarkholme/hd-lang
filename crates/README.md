@@ -106,8 +106,8 @@ conformance test (`HD_CONFORMANCE_ENGINE=wasmtime` and `wasmtime-only`) and
 the float text comparison. In those modes each engine runs a build for its
 own target, so the compare mode builds each program for `V8` and for
 `Wasmtime`; CI runs it, and a local run without the variable tests the `V8`
-target on Node only. The wasmtime modes of `cli_conformance` need an
-`hd` built with the feature. Without it those modes are refused and the
+target on Node only. The wasmtime modes of the CLI cases' runner
+(`hd-tools.sh cli-conformance`) need an `hd` built with the feature. Without it those modes are refused and the
 other tests run unchanged.
 
 ```sh
@@ -231,8 +231,8 @@ check keys, so it cannot reuse an unchecked result.
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
   `engine`, `reason`), and a listed case that passes fails too. Both
-  tiers (`hd_driver/tests/conformance.rs`, `hd_command/tests/cli_conformance.rs`)
-  print their counts.
+  tiers (`hd_driver/tests/conformance.rs`,
+  `../tools/src/conformance/cli_suite.hd`) print their counts.
   Both build with the linear backend, the default.
   `HD_CONFORMANCE_CHECKED=1 cargo test -p hd_driver --test
   conformance` builds every case in checked mode instead, so a leak or a

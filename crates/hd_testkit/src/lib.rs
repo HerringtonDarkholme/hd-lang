@@ -21,7 +21,6 @@ use hd_features as _;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
-pub mod cli;
 pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;

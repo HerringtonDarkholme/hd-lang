@@ -12,6 +12,7 @@ Process = true
 FsRead = true
 FsWrite = true
 Clock = true
+Net = ["127.0.0.1"]
 
 [dev-capabilities]
 Sys = true

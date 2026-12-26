@@ -1,0 +1,187 @@
+## The command-line cases of the specification conformance suite
+## (`spec/conformance/README.md`, "CLI Cases"), against an `hd`.
+##
+## Every case must pass, except a case that `KNOWN_FAILURES.tsv` lists as
+## `cli/NAME` for the engine; a listed case that passes fails the run too. A
+## case that this machine cannot run counts as not passing. A case for an
+## engine that the tested `hd` was built without is reported, and left out of
+## that rule.
+##
+## The environment chooses what runs:
+##
+## - `HD_CONFORMANCE_ONLY=a,b` runs the cases whose name contains one of the
+##   parts, and prints each verdict.
+## - `HD_CONFORMANCE_ENGINE=wasmtime-only` runs programs and tests on
+##   Wasmtime, except the steps that name an engine. `wasmtime` runs each case
+##   on Node and then on Wasmtime, at the same paths and with no compiled
+##   program from before, compares what the programs and tests returned, and judges
+##   the case by Wasmtime.
+## - `HD_TEST_JOBS` sets how many cases run at once: by default the number of
+##   processors, and at most 8.
+## - `HD_TEST_TIMINGS=1` writes the seconds of each step to standard error.
+use pkg.conformance.cli_engine.Mode
+use pkg.conformance.cli_judge.Judge
+use pkg.conformance.cli_release.Libraries
+use pkg.conformance.cli_report.{Comparison, counts, seconds, verdict}
+use pkg.conformance.cli_run.{Report, Runner, probe, run_case}
+use pkg.conformance.known_failures.{Build, KnownFailure, Outcome, judge, judge_selection, load}
+use pkg.conformance.pinned_node.{path_with, pinned_node}
+use pkg.doc_files.ToolError
+use pkg.metrics_temp.Directories
+use std.cmp.min
+use std.collections.Set
+use std.console.{Console, eprint, print, println}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.{Env, Sys, env}
+use std.net.Net
+use std.path.Path
+use std.process.{Command, Process}
+use std.task.map_join
+use std.time.{Clock, elapsed, monotonic}
+
+# The names in the first column of the index.
+fn names(index: string) -> List[string]:
+    let mut found: List[string] = []
+    for line in index.lines().skip(1):
+        found.push(line.split("\t").next().unwrap_or(line))
+    found
+
+# The names that contain a part of `only`, or all without it.
+fn chosen(all: List[string], only: string?) -> Result[List[string], ToolError]:
+    let .Some(text) = only else:
+        return .Ok(all)
+    parts := text.split(",").filter(fn(part): !part.is_empty()).collect::[List[string]]()
+    let mut found: List[string] = []
+    for name in all:
+        if parts.any(fn(part): name.contains(*part)):
+            found.push(name)
+    if found.is_empty():
+        return .Err(.Host("HD_CONFORMANCE_ONLY=$text selects no case"))
+    .Ok(found)
+
+fn jobs() -> usize $ Env + Sys:
+    match env("HD_TEST_JOBS").and_then(fn(text): text.trim().parse::[usize]().ok()):
+        .Some(count) if count > 0 => count
+        _ => min(8, usize($.use(Sys).cpu_count().unwrap_or(8)))
+
+## Runs the chosen cases of the repository at `root` with the program `hd`,
+## and returns whether they keep the rule of the known failures.
+pub fn run!(
+    root: Path,
+    hd: Path,
+) -> Result[bool, ToolError] $ Console + Env + Sys + FsRead + FsWrite + Process + Clock + Net:
+    suite := root.join("spec/conformance")
+    index := read_text!(suite.join("cli-cases.tsv")).map_err(fn(error): ToolError.Host("$error"))?
+    only := env("HD_CONFORMANCE_ONLY")
+    selected := chosen(names(index), only)?
+    known := load!(root)?
+    start := monotonic()
+    using! directories = Directories::new(false)
+    work := directories.create!("cli-conformance")?
+    shared := work.join("shared")
+    jobs_of_hd := env("HD_TOOLS_JOBS").filter(fn(count): !count.is_empty())
+    tested := probe!(hd, shared, jobs_of_hd).map_err(fn(why): ToolError.Host(why))?
+    mode := Mode::named(env("HD_CONFORMANCE_ENGINE").unwrap_or(""), tested.wasmtime)?
+    fallback := env("HD_ENGINE").filter(fn(name): !name.is_empty()).unwrap_or(tested.engine)
+    # An older Node fails here, once, and not in the cases that need a newer
+    # one. `wasmtime-only` runs few cases on Node, so it takes PATH's when the
+    # pinned one is absent.
+    path := match pinned_node!(root):
+        .Ok(node) => Option.Some(path_with(node)?)
+        .Err(_) if mode == .WasmtimeOnly => .None
+        .Err(error) => return .Err(error)
+    runner := box(
+        Runner {
+            suite: suite.join("cli"),
+            root: work,
+            tested,
+            fallback,
+            path,
+            jobs: jobs_of_hd,
+            git: Command::new("git").arg("--version").run!().is_ok(),
+            windows: $.use(Sys).os().is_ok_and(fn(os): os == "windows"),
+            libraries: Libraries::new(hd, shared),
+            judge: box(Judge::new()),
+        }
+    )
+    let mut comparison = Comparison::new()
+    timed := env("HD_TEST_TIMINGS").is_some()
+    compared := mode == .Compare
+    pairs := map_join!(selected, jobs(), fn!(name) -> (Report?, Report):
+        # The two runs of a comparison use the same paths one after the
+        # other, and never each other's files.
+        first := if compared: Option.Some(run_case!(runner, name, .NodeBaseline, true)) else: .None
+        own := if compared: Mode.WasmtimeOnly else: mode
+        report := run_case!(runner, name, own, compared)
+        if timed:
+            for step in &report.steps:
+                eprint("cli-step\t$name\t${step.index}\t${seconds(step.took)}\n")
+        (first, report)
+    )
+    let mut reports: List[Report] = []
+    let mut on_node: List[Report] = []
+    for (first, report) in pairs:
+        if first.is_some():
+            node := first.expect("a report")
+            for line in comparison.add(&node, &report):
+                println(line)
+            on_node.push(node)
+        reports.push(report)
+    print(counts(&mode, &reports, elapsed(start)))
+    if compared:
+        print(comparison.counts(&on_node, &reports))
+    if only.is_some():
+        for report in &reports:
+            println("cli/${report.name}: ${verdict(&report.verdict)}")
+    passed(&reports, mode.forced().unwrap_or(fallback), &known, only.is_some())
+
+# Applies the rule of the known failures, prints the outcome, and returns
+# whether nothing breaks the rule.
+fn passed(
+    reports: &List[Report],
+    engine: string,
+    known: &List[KnownFailure],
+    selection: bool,
+) -> Result[bool, ToolError] $ Console:
+    let mut outcomes: List[Outcome] = []
+    let mut left_out: Set[string] = Set::new()
+    for report in reports:
+        path := "cli/${report.name}"
+        match report.verdict:
+            .Pass => outcomes.push(Outcome { path })
+            .Fail(why) => outcomes.push(Outcome { path, bucket: .Some("fail: $why") })
+            .Unsupported(why) => outcomes.push(Outcome { path, bucket: .Some("unsupported: $why") })
+            .UnsupportedOptionalEngine(_) => _ := left_out.insert(path)
+    build := Build {}
+    found := if selection:
+        judge_selection("CLI", engine, &build, known, &outcomes)
+    else:
+        in_tier := fn(path: string): path.starts_with("cli/") && !left_out.contains(&path)
+        judge("CLI", engine, &build, known, in_tier, &outcomes)
+    print(found.summary)
+    if found.errors.is_empty():
+        return .Ok(true)
+    eprint("CLI conformance cases break the KNOWN_FAILURES.tsv rule:\n${found.errors.join("\n")}\n")
+    .Ok(false)
+
+tests:
+    use std.console.MemoryConsole
+
+    it("the index's first column names the cases"):
+        assert_equal(names("case\trules\na\tx\nb-c\ty\tz\n"), ["a", "b-c"])
+
+    it("a selection is by parts of names, and is not empty"):
+        all := ["add-git", "add-path", "check"]
+        assert_equal(chosen(all.clone(), .None).expect("all"), all.clone())
+        assert_equal(chosen(all.clone(), .Some("git,,che")).expect("two"), ["add-git", "check"])
+        for nothing in ["", ",", "gone"]:
+            assert(chosen(all.clone(), .Some(nothing)).is_err())
+
+    it("a case for another build is left out of the rule, also when it is listed"):
+        listed := KnownFailure { path: "cli/a", issue: "#1", engine: "", reason: "why" }
+        absent := Report { name: "a", verdict: .UnsupportedOptionalEngine("why") }
+        failed := Report { name: "b", verdict: .Unsupported("needs git on PATH") }
+        console := MemoryConsole::new()
+        $.with(Console=console):
+            assert_equal(passed(&[absent], "node", &[listed], false).expect("judged"), true)
+            assert_equal(passed(&[failed], "node", &[], false).expect("judged"), false)
