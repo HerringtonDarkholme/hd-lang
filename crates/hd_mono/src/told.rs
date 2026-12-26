@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{BuiltinOp, DefId, Hash128, HashMap, InstId, NodeIdx, PathId};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_tir::ir::{Body, NONE, SourceAt};
+use hd_tir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
@@ -176,7 +176,7 @@ impl Words<'_, '_> {
         })?;
         let t = &mut out.table;
         if known.is_empty() && defaults.is_empty() {
-            let id = InstId::from_raw(hd_tir::ir::u32_of(t.len()));
+            let id = InstId::from_raw(hd_tir::u32_of(t.len()));
             t.plain.insert((item, sub, args), id);
         }
         t.key.push(key);
@@ -410,7 +410,7 @@ pub fn read_collected(
     out.loans = w.loans(&out.table)?;
     out.for_tables = w.r.blob().to_vec();
     let made: Vec<Arc<Body>> = (0..w.made)
-        .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
+        .map(|_| Body::read_told(w.r, (pool, paths, syms), told).map(Arc::new))
         .collect::<Option<_>>()?;
     let mut bound = HashMap::default();
     for (at, body) in supplied {

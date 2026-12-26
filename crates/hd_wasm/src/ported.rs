@@ -4,7 +4,7 @@
 //!
 //! A link asks once, for each instance whose unit the store does not
 //! hold ([`Link`]): their settled TIR
-//! bodies (`hd_tir::wire`), each call's target, and the link's facts. The
+//! bodies (`hd_tir::body`), each call's target, and the link's facts. The
 //! answer is one unit per instance, in the form the unit store keeps, or a
 //! refusal, which ends the build. Both cross as one blob
 //! ([`Link::encode`], [`read_units`]), so no call crosses per function.
@@ -39,7 +39,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::{Sub, Target, TargetKind, VTableId};
-use hd_tir::ir::{Body, BodyKind};
+use hd_tir::{Body, BodyKind, NONE, u32_of};
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
@@ -136,7 +136,8 @@ struct Inst {
     /// The parameters it receives lent.
     lends: u64,
     args: Vec<Ty>,
-    /// Its calls by instruction, in order.
+    /// Its calls by instruction, in order; the one call of an adapter's body
+    /// is at `NONE`, for the emitter to find.
     calls: Vec<(u32, Target)>,
     /// The loans it keeps ([`hd_mono::Loans::kept`]).
     kept: Vec<(u32, u32)>,
@@ -236,28 +237,28 @@ struct Making<'i, 'a> {
 }
 
 impl Making<'_, '_> {
-    /// The host leaves that `inst`'s calls, instructions of `b`, make.
-    fn leaves(&self, b: &Body, inst: &mut Inst) {
+    /// The host leaves that `inst`'s calls make.
+    fn leaves(&self, inst: &mut Inst) {
         for (i, target) in &inst.calls {
             if let Target::Call(ct) = target
                 && matches!(&ct.kind, TargetKind::Intrinsic(key) if key == "task_step_frame")
             {
-                inst.leaves.push((*i, self.step_leaf(b, *i)));
+                inst.leaves.push((*i, self.step_leaf(ct.ret)));
             }
         }
     }
 
-    /// The host leaf `task_step_frame` call `i` of `b` makes, which holds
-    /// boundary codecs (`pkg.tables.host.step_leaf`).
-    fn step_leaf(&self, b: &Body, i: u32) -> Option<Stored> {
+    /// The host leaf that a call of `std.remote.step_send` makes, which holds
+    /// boundary codecs (`pkg.tables.host.step_leaf`). `ret` is its cold
+    /// frame's type, and it answers with bytes of the type that it sends.
+    fn step_leaf(&self, ret: Ty) -> Option<Stored> {
         let input = self.input;
-        let bytes = b.value_ty(*b.call_args(i as usize).first()?)?;
-        let TyData::Adt(_, args) = input.pool.get(b.ty[i as usize]) else {
+        let TyData::Adt(_, args) = input.pool.get(ret) else {
             return None;
         };
-        let answer = *input.pool.list_items(args).first()?;
+        let bytes = *input.pool.list_items(args).first()?;
         let asks = TableAsks {
-            step: Some((bytes, answer)),
+            step: Some((bytes, bytes)),
             ..TableAsks::new(input, self.m)
         };
         // It names no type: the stage refuses one that does.
@@ -582,7 +583,7 @@ impl<'a> Link<'a> {
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
-        making.leaves(groups.distinct[at], &mut inst);
+        making.leaves(&mut inst);
         inst
     }
 
@@ -593,11 +594,9 @@ impl<'a> Link<'a> {
         let (input, groups) = (making.input, making.groups);
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
-        let b = groups.distinct[at];
-        let (key, call) = crate::emit::call_body(input, id, b);
         let item = input.collected.table.item[id.idx()];
         let mut inst = Inst {
-            key,
+            key: crate::emit::call_key(input, id),
             item,
             name: format!("{}#0", (input.path)(item)),
             body: Some(making.bodies[&at]),
@@ -605,14 +604,14 @@ impl<'a> Link<'a> {
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
             args: of.args.clone(),
-            calls: vec![(call, target.clone())],
+            calls: vec![(NONE, target.clone())],
             kept: Vec::new(),
             consts: Vec::new(),
             aggregates: Vec::new(),
             leaves: Vec::new(),
             adapts: None,
         };
-        making.leaves(b, &mut inst);
+        making.leaves(&mut inst);
         inst
     }
 
@@ -631,7 +630,7 @@ impl<'a> Link<'a> {
                 continue;
             }
             if let Entry::Vacant(new) = making.bodies.entry(at) {
-                new.insert(hd_tir::ir::u32_of(self.bodies.len()));
+                new.insert(u32_of(self.bodies.len()));
                 let b = making.groups.distinct[at];
                 self.bodies.push(b);
             }
@@ -672,7 +671,7 @@ impl<'a> Link<'a> {
     /// (`req.poly.one-body`), and what a call passes it depends on the row.
     /// The part being made reads what the entry was made from.
     fn callee(&mut self, input: &Input<'_>, m: &Module, ct: &hd_mono::CallTarget) {
-        let next = hd_tir::ir::u32_of(self.callees.len());
+        let next = u32_of(self.callees.len());
         let at = *self.callee_at.entry((ct.key, ct.args)).or_insert(next);
         if at == next {
             let t = &input.collected.table;
@@ -689,7 +688,7 @@ impl<'a> Link<'a> {
                     taken: id
                         .filter(|&id| works(input, id))
                         .and_then(|id| (input.body)(id))
-                        .map_or_default(|b| b.taken.clone()),
+                        .map_or_default(Body::taken),
                 }
             }));
         }
@@ -718,8 +717,7 @@ impl<'a> Link<'a> {
     /// The request's bytes: the version, the build's `settings`, the type
     /// tables, the types and declarations it names by row, then the options,
     /// bodies, boundaries, callees, addressed bindings and instances, each
-    /// type and declaration by its position in those lists. A body with no
-    /// wire form costs only the instances made from it ([`Request`]).
+    /// type and declaration by its position in those lists.
     ///
     /// # Errors
     /// A type that no cache entry can hold.
@@ -729,7 +727,7 @@ impl<'a> Link<'a> {
         pool: &InternPool,
         paths: &PathTable,
         syms: &ShardedInterner,
-    ) -> StageResult<Request> {
+    ) -> StageResult<Vec<u8>> {
         let mut o = Out::default();
         // The tables of the whole request, its bodies' included.
         let mut tw = TableWriter::new(pool, paths, syms);
@@ -738,7 +736,7 @@ impl<'a> Link<'a> {
         let mut def = |o: &mut Out, d: DefId| {
             let at = *def_at.entry(d).or_insert_with(|| {
                 defs.push(d);
-                hd_tir::ir::u32_of(defs.len() - 1)
+                u32_of(defs.len() - 1)
             });
             o.w.u32(at);
         };
@@ -754,7 +752,13 @@ impl<'a> Link<'a> {
         o.w.len_of(&self.bodies);
         // The top-level bindings a body can refer to: every path its form
         // names.
-        let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
+        for b in &self.bodies {
+            let from = o.w.bytes.len();
+            o.w.u32(0);
+            b.put(&mut tw, &mut o.w)?;
+            let size = u32_of(o.w.bytes.len() - from - 4);
+            o.w.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
+        }
         let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
         o.w.len_of(&self.callees);
         for (c, _) in &self.callees {
@@ -831,13 +835,7 @@ impl<'a> Link<'a> {
             }
         }
         w.bytes.extend_from_slice(&o.w.bytes);
-        let refused = (self.insts.iter().enumerate())
-            .filter_map(|(k, i)| Some((k, refused.get(&i.body?)?.clone())))
-            .collect();
-        Ok(Request {
-            bytes: w.bytes,
-            refused,
-        })
+        Ok(w.bytes)
     }
 
     /// One instance, but what an adapter gives.
@@ -1008,17 +1006,12 @@ fn lent(input: &Input<'_>, ids: &[InstId], types: &[Ty]) -> Vec<Lent> {
 }
 
 /// The types of the instructions and locals of `bodies`, once each, in the
-/// order they come. Cost: one pass over them.
+/// order they come. Cost: one look at each type of each body.
 fn distinct(bodies: &[&Body]) -> Vec<Ty> {
     let mut seen = hd_base::HashSet::default();
     let mut out = Vec::new();
     for b in bodies {
-        let mut last = None;
-        for &t in b.ty.iter().chain(&b.local_ty) {
-            if last.replace(t) != Some(t) && seen.insert(t) {
-                out.push(t);
-            }
-        }
+        out.extend(b.values().iter().filter(|&&t| seen.insert(t)));
     }
     out
 }
@@ -1053,49 +1046,6 @@ fn item_flags(input: &Input<'_>, m: &Module, id: InstId, key: Hash128, item: Def
     .into_iter()
     .filter(|f| f.0)
     .fold(0, |all, f| all | f.1)
-}
-
-/// A link's request, and the instances it could not ask for: their bodies
-/// have no wire form.
-pub struct Request {
-    pub bytes: Vec<u8>,
-    /// Each such instance by its place in the link, and the writer's reason.
-    refused: Vec<(usize, String)>,
-}
-
-impl Request {
-    /// Gives each instance this request could not ask for its own reason, in
-    /// place of what the stage says of the empty body it was sent.
-    pub fn settle(&self, units: &mut [Answer]) {
-        for (k, why) in &self.refused {
-            units[*k] = Err(Refused {
-                why: why.clone(),
-                limit: None,
-            });
-        }
-    }
-}
-
-/// Writes each body as a blob whose rows are in `t`, the request's tables. A
-/// body with no wire form is an empty blob, which the stage refuses alone, so one
-/// such body costs the link its instances and no other. Returns those bodies'
-/// places, each with the writer's reason.
-///
-/// cost: one encoding of each distinct body's columns, and one row for each
-/// type, path and name of them all.
-fn put_bodies(bodies: &[&Body], w: &mut Writer, t: &mut TableWriter<'_>) -> HashMap<u32, String> {
-    let mut refused = HashMap::default();
-    for (at, b) in bodies.iter().enumerate() {
-        let from = w.bytes.len();
-        w.u32(0);
-        if let Err(why) = hd_tir::wire::write_body_in(b, t, w) {
-            w.bytes.truncate(from + 4);
-            refused.insert(hd_tir::ir::u32_of(at), why.what);
-        }
-        let size = hd_tir::ir::u32_of(w.bytes.len() - from - 4);
-        w.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
-    }
-    refused
 }
 
 /// What the stage's answer says of a unit (`pkg.emit.emitter`).
@@ -1162,65 +1112,4 @@ pub fn read_units(
         (r.ok() && r.at_end()).then_some(out)
     };
     read().ok_or_else(|| bug("the answer is of another form"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Answer, Refused, Request, put_bodies};
-    use hd_base::NodeIdx;
-    use hd_base::wire::{Reader, Writer};
-    use hd_intern::{PathTable, ShardedInterner};
-    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, Tag, TirBuilder};
-    use hd_types::wire::TableWriter;
-    use hd_types::{InternPool, Ty};
-
-    /// A body with no wire form costs a link the units made from it, with
-    /// the writer's reason, and no other unit.
-    #[test]
-    fn a_body_with_no_wire_form_declines_its_own_units() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let body = |name: &str, evidence: u32| -> Body {
-            let mut b = TirBuilder::new(paths.item("app", "main", name), BodyKind::Fn);
-            let node = NodeIdx::from_raw(0);
-            let block = b.open_block();
-            let value = b.const_value(Ty::I32, 3);
-            let record = u32::try_from(b.body_mut().extra.len()).expect("a small body");
-            let coercion = [2, Coercion::WrapSome as u32, evidence];
-            b.body_mut().extra.extend(coercion);
-            let made = b.emit(Tag::Coerce, value.0, record, Ty::I32, node);
-            let root = b.close_block(block, Some(made), Ty::I32, node);
-            b.finish(root)
-        };
-        let (first, none, last) = (body("first", NONE), body("none", 1), body("last", NONE));
-        let mut w = Writer::default();
-        let mut t = TableWriter::new(&pool, &paths, &syms);
-        let refused = put_bodies(&[&first, &none, &last], &mut w, &mut t);
-        let mut r = Reader::new(&w.bytes);
-        let sizes = [(); 3].map(|()| r.blob().len());
-        assert!(r.ok() && r.at_end());
-        assert!(sizes[0] > 0 && sizes[1] == 0 && sizes[2] > 0, "{sizes:?}");
-        let why = "wire form of coercion evidence";
-        assert_eq!(refused.len(), 1);
-        assert_eq!(refused[&1], why);
-
-        // The stage refuses the empty body in its own words.
-        let made = |n: u8| -> Answer { Ok(((vec![n], Vec::new()), None)) };
-        let refusal = |why: &str| -> Answer {
-            Err(Refused {
-                why: why.to_owned(),
-                limit: None,
-            })
-        };
-        let mut units = vec![made(0), refusal("a malformed body"), made(2)];
-        let request = Request {
-            bytes: w.bytes,
-            refused: vec![(1, refused[&1].clone())],
-        };
-        request.settle(&mut units);
-        assert_eq!(units, [made(0), refusal(why), made(2)]);
-    }
 }

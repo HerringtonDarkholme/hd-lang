@@ -432,7 +432,7 @@ pub struct InstanceTable {
     /// The first requesting user instruction on the instantiation path.
     /// Std and generated edges inherit it. A declaration is the fallback
     /// for a root without an instruction; never part of an instance key.
-    pub origin: Vec<hd_tir::ir::SourceAt>,
+    pub origin: Vec<hd_tir::SourceAt>,
     pub key: Vec<Hash128>,
     /// Per instance, bit k: it receives its value parameter k lent, decided
     /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
@@ -443,7 +443,7 @@ pub struct InstanceTable {
 }
 
 // Provenance is one 12-byte value per instance, not part of its key.
-const _: () = assert!(core::mem::size_of::<hd_tir::ir::SourceAt>() == 12);
+const _: () = assert!(core::mem::size_of::<hd_tir::SourceAt>() == 12);
 
 /// How far an instance's type arguments may grow along its chain (§13.4).
 pub const MAX_DEPTH: u8 = 32;

@@ -44,7 +44,7 @@ use hd_project::{
 };
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_syntax::Parse;
-use hd_tir::Body;
+use hd_tir::{Body, Capture};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
@@ -62,7 +62,6 @@ mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
 mod contexts;
-mod dbg;
 mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
@@ -984,7 +983,8 @@ struct SuppliedFamily {
     bodies: Vec<Body>,
     index: HashMap<DefId, usize>,
     hash: Hash128,
-    inlineable: bool,
+    /// How many of `bodies`, from the first, a caller may copy.
+    copied: usize,
 }
 type SuppliedFamilyCell = Arc<OnceLock<StageResult<Option<Arc<SuppliedFamily>>>>>;
 
@@ -1141,11 +1141,6 @@ impl StdModules {
             .read
             .get_or_init(|| StdEntry::read(cx, module.m, &module.entry))
             .as_ref()
-    }
-
-    /// The entries read so far.
-    fn read_entries(&self) -> impl Iterator<Item = &StdEntry> {
-        self.modules.iter().filter_map(|m| m.read.get()?.as_ref())
     }
 }
 
@@ -1347,14 +1342,14 @@ impl std::ops::Deref for LazyBody {
 }
 
 impl LazyBody {
-    /// The TIR hash of the body's stored bytes (`hd_tir::wire::tir_hash`),
+    /// The TIR hash of the body's stored bytes (`hd_tir::body::tir_hash`),
     /// once per run: every store key and recorded read that names the body
     /// hashes its bytes once, not once per reader. `None` for a body built
     /// in this run, which has no bytes.
     fn tir_hash(&self) -> Option<Hash128> {
         *self.tir.get_or_init(|| {
             let (_, entry, at) = self.wire.as_ref()?;
-            entry.get(at.clone()).map(hd_tir::wire::tir_hash)
+            entry.get(at.clone()).map(hd_tir::body::tir_hash)
         })
     }
 
@@ -1380,6 +1375,16 @@ impl LazyBody {
             forms: OnceLock::from(Box::new(forms)),
         }
     }
+}
+
+/// The key of a fetched package's code, whose key is `original` in the user's
+/// own: a `@track_caller` callee's record says that the call is not in the
+/// root package (`fn.caller.root-package`), so `dbg` prints nothing there
+/// (`module.dbg.dependency`).
+fn foreign_key(original: Hash128) -> Hash128 {
+    let mut key = hd_base::StableHasher::new("dbg-dependency");
+    key.hash(original);
+    key.finish()
 }
 
 /// One run of a module cycle's initialization (`InitOrder`, spec 10
@@ -4026,35 +4031,6 @@ fn run_output(
                 }
                 position_inputs[m].insert_written(hash, run.paths.display(path).to_string(), body);
             }
-        }
-    }
-    if let Some(program) = run.program.get() {
-        let std = program.items.std.read_entries().flat_map(|e| &e.bodies);
-        for (&hash, lazy) in program.bodies.all.iter().chain(std) {
-            let decoded = lazy.forms.get().and_then(|forms| forms.body.get());
-            let (Some((m, entry, _)), Some(Some((body, _)))) = (&lazy.wire, decoded) else {
-                continue;
-            };
-            // BodyOut already supplied cold modules. Fetched bodies may
-            // have had dbg suppressed during decoding; use their wire form.
-            if run.body[*m].get().is_some()
-                || run.fetched[usize::from(run.table.modules[*m].package)]
-                || !run.check[*m]
-                    .get()
-                    .and_then(Option::as_ref)
-                    .and_then(|c| c.entry.as_ref())
-                    .is_some_and(|e| Arc::ptr_eq(e, entry))
-            {
-                continue;
-            }
-            position_inputs[*m].insert(
-                hash,
-                run.paths
-                    .display(PathId::from_raw(body.item.raw()))
-                    .to_string(),
-                body,
-                &run.syms,
-            );
         }
     }
     let mut output = Output {
@@ -8794,7 +8770,7 @@ impl Run<'_> {
                 .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
             if let Some(content) = content.as_deref_mut() {
                 content.hash(item);
-                content.hash(hd_tir::wire::tir_hash(&b.bytes));
+                content.hash(hd_tir::body::tir_hash(&b.bytes));
             }
             tw.hash(item);
             tw.blob(&b.bytes);
@@ -9196,7 +9172,8 @@ impl Run<'_> {
                     else {
                         continue;
                     };
-                    let body = hd_check::init::init_segment(whole, def, r.insts.clone());
+                    let step = (def, r.insts.clone());
+                    let body = whole.clone().edited(|e| e.step = Some(step));
                     let mut k = hd_base::StableHasher::new("init-run");
                     k.hash(*tir);
                     k.u32(r.start);
@@ -9395,9 +9372,14 @@ impl Run<'_> {
         }
         let own = OwnText {
             text,
-            syn: body.syn.clone(),
+            syn: body.nodes(),
         };
         lock(&self.own_text).insert(path, own);
+    }
+
+    /// The run's tables, which name the ids of a body.
+    pub(crate) fn tables(&self) -> hd_tir::body::Names<'_> {
+        (&self.pool, &self.paths, &self.syms)
     }
 
     /// Body `body` after the ownership passes, as the `own` view reads it:
@@ -9421,48 +9403,11 @@ impl Run<'_> {
             });
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
-        let bytes = hd_tir::wire::write_body(body, &self.pool, &self.paths, &self.syms);
-        let text = tir_view::text(&names, bytes.unwrap_or_default(), &fields);
         // The function values each call may keep (`Env::kept_args`).
-        let mut kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
+        let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
-        // The shared locals that may live in frame slots (`CaptureMode::Frame`).
-        let cells: Vec<u32> = (body.cap_local.iter().zip(&body.cap_mode))
-            .filter(|(_, m)| **m == hd_tir::ir::CaptureMode::Frame)
-            .map(|(l, _)| l.raw())
-            .collect();
-        kept.retain(|&(_, v)| {
-            matches!(
-                names.pool.get(body.ty[v as usize]),
-                TyData::Fn { .. } | TyData::Closure { .. }
-            )
-        });
-        let mut out = String::with_capacity(text.len());
-        for line in text.split_inclusive('\n') {
-            let call = line
-                .trim_start()
-                .strip_prefix('%')
-                .and_then(|r| r.split_once(" = "))
-                .and_then(|(k, _)| k.parse::<u32>().ok());
-            if let Some(c) = call
-                && kept.iter().any(|&(i, _)| i == c)
-            {
-                out.push_str(line);
-                for &(_, v) in kept.iter().filter(|&&(i, _)| i == c) {
-                    let _ = writeln!(out, "  %{c} keeps %{v}");
-                }
-                continue;
-            }
-            out.push_str(line);
-            let local = line
-                .strip_prefix("  local $")
-                .and_then(|r| r.split(' ').next())
-                .and_then(|k| k.parse::<u32>().ok());
-            if let Some(k) = local.filter(|k| cells.contains(k)) {
-                let _ = writeln!(out, "  frame cell [${k}]");
-            }
-        }
-        out
+        let bytes = body.write(self.tables());
+        tir_view::text(&names, &bytes.unwrap_or_default(), &kept, &fields)
     }
 
     /// A body, decoding its wire bytes on first use.
@@ -9481,20 +9426,24 @@ impl Run<'_> {
             .get_or_init(|| {
                 let (m, entry, at) = b.wire.as_ref()?;
                 let bytes = entry.get(at.clone())?;
-                let mut body = hd_tir::wire::read_body(bytes, &self.pool, &self.paths, &self.syms)?;
-                let mut hash = hd_tir::wire::tir_hash(bytes);
-                hash = self.checked_room_calls(&mut body, hash);
-                if self.fetched[usize::from(self.table.modules[*m].package)] {
-                    let sites = items.is_some_and(|items| {
-                        dbg::foreign_sites(&mut body, |def| {
-                            items
-                                .get(def)
-                                .and_then(Item::fn_attrs)
-                                .is_some_and(hd_iface::FnAttrs::takes_site)
-                        })
-                    });
-                    if sites {
-                        hash = dbg::key(hash);
+                let (mut body, _) = Body::read(bytes, self.tables(), &[])?;
+                let mut hash = hd_tir::body::tir_hash(bytes);
+                if let Some(instead) = self.checked_room_call(&body) {
+                    hash = checked_rooms::key(hash, self.names().path_hash(instead.1));
+                    body = body.edited(|e| e.instead = Some(instead));
+                }
+                if self.fetched[usize::from(self.table.modules[*m].package)]
+                    && let Some(items) = items
+                {
+                    let takes_site = |def: &DefId| {
+                        let attrs = items.get(*def).and_then(Item::fn_attrs);
+                        attrs.is_some_and(hd_iface::FnAttrs::takes_site)
+                    };
+                    let foreign: hd_base::HashSet<_> =
+                        (body.defs().iter().copied()).filter(takes_site).collect();
+                    if !foreign.is_empty() {
+                        hash = foreign_key(hash);
+                        body = body.edited(|e| e.foreign = foreign);
                     }
                 }
                 let mut c = lock(&self.counters);
@@ -9626,7 +9575,7 @@ impl Run<'_> {
                     // root package (`fn.caller.root-package`), so its `dbg`
                     // calls print nothing (`module.dbg.dependency`).
                     let hash = if self.fetched[usize::from(module.package)] {
-                        dbg::key(c.content)
+                        foreign_key(c.content)
                     } else {
                         c.content
                     };
@@ -10265,7 +10214,7 @@ impl Run<'_> {
                         && p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
-                            .is_some_and(|b| b.0.kind == hd_tir::ir::BodyKind::Fn)
+                            .is_some_and(|b| b.0.kind == hd_tir::BodyKind::Fn)
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
@@ -10369,23 +10318,12 @@ impl Run<'_> {
                 }
                 // A generic local function nothing instantiates has no
                 // instance (`pkg.tir.lift`): its checker's body names it.
-                // Cost: one pass over each definition's checker's body.
                 if let Some((body, _)) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
-                    let mut instantiated = vec![false; body.sub_root.len()];
-                    for i in 0..body.len() {
-                        if body.is_instantiation(i)
-                            && let Some(x) = instantiated.get_mut(body.data[i][0] as usize)
-                        {
-                            *x = true;
-                        }
-                    }
-                    for (sub, made) in instantiated.into_iter().enumerate() {
-                        if body.sub_is_generic(sub) && !made {
-                            notes.push(format!(
-                                "skipped {}#{sub}: no concrete instantiation named by the case",
-                                names.path(d)
-                            ));
-                        }
+                    for sub in body.unmade() {
+                        notes.push(format!(
+                            "skipped {}#{sub}: no concrete instantiation named by the case",
+                            names.path(d)
+                        ));
                     }
                 }
             }
@@ -11475,7 +11413,7 @@ impl Run<'_> {
         p: &'a ProgramTables,
         c: &'a hd_mono::Collected,
         id: hd_base::InstId,
-    ) -> Option<&'a hd_tir::ir::Body> {
+    ) -> Option<&'a hd_tir::Body> {
         let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
         let of_item = || match c.table.sub[id.idx()] {
             hd_mono::Sub::Body(_) => self.body_of(p, item).map(|b| &b.0),
@@ -11924,7 +11862,7 @@ struct LinkUnits<'r, 'a, 'b> {
     run: &'r Run<'a>,
     p: &'r ProgramTables,
     env: &'r Env<'r>,
-    body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::ir::Body> + Sync),
+    body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::Body> + Sync),
     fingerprint: Hash128,
 }
 
@@ -11954,7 +11892,7 @@ impl<'a> Run<'a> {
         &'r self,
         p: &'r ProgramTables,
         env: &'r Env<'r>,
-        body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::ir::Body> + Sync),
+        body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::Body> + Sync),
     ) -> Option<LinkUnits<'r, 'a, 'b>> {
         if self.session.is_some()
             || self.package == "std"
@@ -12027,16 +11965,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let r = self.run;
         let body = (self.body)(id)?;
         let encoded = |args| {
-            let (bytes, paths) = hd_tir::wire::write_body_knowing(
-                body,
-                &r.pool,
-                &r.paths,
-                &r.syms,
-                r.pool.list_items(args),
-            )
-            .ok()?;
+            let (bytes, paths) = body.stored(r.tables(), r.pool.list_items(args)).ok()?;
             let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-            Some((hd_tir::wire::content_hash(&bytes), defs))
+            Some((hd_tir::body::tir_hash(&bytes), defs))
         };
         let at = std::ptr::from_ref(body).addr();
         let wired = (self.p.wires.read(at as u64))
@@ -13077,22 +13008,13 @@ impl Env<'_> {
         }
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
         let (b, _) = owned.as_ref()?;
-        let ci = (0..b.len()).find(|&i| {
-            b.tags[i] == hd_tir::Tag::Closure && b.data[i][0] == sub && !b.is_instantiation(i)
-        })?;
-        let rec = b.record(b.data[ci][1]);
-        let (start, n) = (rec[0] as usize, rec[1] as usize);
         let mut fields = vec![Ty::I32];
-        for c in start..start + n {
-            let ty = b.local_ty[b.cap_local[c].idx()];
-            let mode = b.cap_mode.get(c).copied();
-            fields.push(match mode {
+        for (ty, how) in b.captures(sub)? {
+            fields.push(match how {
+                Capture::Value => ty,
                 // A frame cell (#1449) is a slot of the creator's frame,
                 // which outlives the value: its address counts nothing.
-                Some(m) if m.shares() => {
-                    pool.reference(ty, true, m != hd_tir::ir::CaptureMode::Frame)
-                }
-                _ => ty,
+                Capture::Cell | Capture::Frame => pool.reference(ty, true, how == Capture::Cell),
             });
         }
         Some(pool.intern_ty(&TyData::Adt(
@@ -13241,7 +13163,7 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
+    fn source_span(&self, at: hd_tir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
             return Some(self.run.item_span(at.item, 0));
@@ -13320,7 +13242,7 @@ impl ProgramEnv for Env<'_> {
             return Some(ty);
         }
         if let Some(b) = self.default_body(def) {
-            return b.sub_root.first().map(|&r| b.ty[r as usize]);
+            return b.ret();
         }
         if let Some(sig) = self.sig(def) {
             return Some(self.low(sig.ret));
@@ -13330,7 +13252,7 @@ impl ProgramEnv for Env<'_> {
         if let Some((b, _)) = self.run.body_of(self.p, def)
             && b.kind == hd_tir::BodyKind::Init
         {
-            return b.sub_root.first().map(|&r| b.ty[r as usize]);
+            return b.ret();
         }
         None
     }
@@ -13352,12 +13274,7 @@ impl ProgramEnv for Env<'_> {
 
     fn params(&self, def: DefId) -> Option<Vec<Ty>> {
         if let Some(b) = self.default_body(def) {
-            return Some(
-                (0..b.local_ty.len())
-                    .filter(|&l| b.local_flags[l] & hd_tir::ir::local_flags::PARAM != 0)
-                    .map(|l| b.local_ty[l])
-                    .collect(),
-            );
+            return Some(b.params().map(|(_, ty)| ty).collect());
         }
         self.sig(def).map(|s| {
             (0..s.params.len())

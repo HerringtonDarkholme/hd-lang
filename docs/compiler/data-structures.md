@@ -23,7 +23,7 @@ contract. §3.11 to §3.23 describe each structure.
 | name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::impls::ImplTable` |
-| TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `hd_tir::ir::Body` |
+| TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
@@ -305,7 +305,7 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 
 Interface tables and item indexes decode when an entry is read; item
 records decode on first use (`decode_lazy_in`, `Items`). Entries are
-copied out of the store, and `Collect` decodes TIR.
+copied out of the store, and `Collect` reads a body's ids and keeps the rest as bytes.
 
 #### 3.9.2 The InternPool
 
@@ -885,6 +885,6 @@ State is per instance; buffers are not reused per worker.
 ### 3.25 The Schema Language
 
 TIR's tags and
-operand kinds come from one `macro_rules!` table in
-`crates/hd_tir/src/ir.rs`, and the diagnostic codes from
+operand kinds come from the tables of
+`selfhost/src/tir/tag.hd`, and the diagnostic codes from
 `tools/tasks/diagnostic-codes.hd`.

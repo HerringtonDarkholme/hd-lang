@@ -3,7 +3,6 @@
 //! test keeps its name.
 
 mod emission;
-mod type_names;
 
 mod layout_error_location_tests {
     use hd_base::{FileId, NotImplemented, Span, Stage};

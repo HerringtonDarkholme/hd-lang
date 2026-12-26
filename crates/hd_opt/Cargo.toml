@@ -10,8 +10,6 @@ description = "The pass manager: pass declarations, body-unit passes, pipelines 
 
 [dependencies]
 hd_base = { workspace = true }
-hd_tir = { workspace = true }
-hd_types = { workspace = true }
 
 [lints]
 workspace = true

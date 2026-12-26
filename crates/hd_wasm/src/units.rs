@@ -211,7 +211,7 @@ impl<'i, 'a> Bases<'i, 'a> {
                 // An instantiated body belongs to one argument list,
                 // shared by its closure sub-bodies. A template can serve
                 // unrelated lists, so its encoding stays standalone.
-                let args = if self.groups.distinct[at].instance {
+                let args = if self.groups.distinct[at].instance() {
                     self.input.collected.table.args[id.idx()]
                 } else {
                     hd_types::TyList::EMPTY
@@ -346,7 +346,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         // them.
         let loans = (loans.reached.iter().enumerate())
             .map(|(at, reached)| {
-                let kept = loans.kept.get(&InstId::from_raw(hd_tir::ir::u32_of(at)));
+                let kept = loans.kept.get(&InstId::from_raw(hd_tir::u32_of(at)));
                 if kept.is_none() && reached.is_empty() {
                     return None;
                 }

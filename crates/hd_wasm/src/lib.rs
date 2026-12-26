@@ -26,7 +26,7 @@ pub mod work;
 use hd_base::{DefId, Hash128, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
 use hd_opt::steps::Gates;
-use hd_tir::ir::Body;
+use hd_tir::{Body, SourceAt};
 use hd_types::{InternPool, Prim, Ty, TyData};
 
 #[cfg(feature = "checked-report")]
@@ -349,7 +349,7 @@ pub trait UnitStore: Sync {
     /// ([`UnitStore::decls`]).
     fn fingerprint(&self) -> Hash128;
     /// The hash of everything instance `id`'s body holds but its node
-    /// indices (`hd_tir::wire::content_hash`), as emission reads it, and
+    /// indices (`hd_tir::body::tir_hash`), as emission reads it, and
     /// every declaration the body names, with its ancestors. The key
     /// supplies the concrete instance's arguments and their declarations.
     fn body_hash(&self, id: InstId, args: hd_types::TyList) -> Option<(Hash128, Vec<DefId>)>;
@@ -852,56 +852,6 @@ pub fn build_session_extension(
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link.
-fn link(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    #[cfg(not(feature = "testing"))]
-    return link_prepared(input, track_origins, session, previous);
-    #[cfg(feature = "testing")]
-    link_hooked(input, track_origins, session, previous)
-}
-
-/// [`link`], with the testing hook's final TIR in place of the input's.
-#[cfg(feature = "testing")]
-fn link_hooked(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    let Some(transformed) = testing::emit::transformed_bodies(input) else {
-        return link_prepared(input, track_origins, session, previous);
-    };
-    // Replace final TIR before the facts that its instances share.
-    // The hook's local input keeps both consistent throughout emission.
-    let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
-    let test_input = Input {
-        pool: input.pool,
-        env: input.env,
-        shim_items: input.shim_items,
-        path: input.path,
-        data_rank: input.data_rank,
-        collected: input.collected,
-        order: input.order,
-        body: &body,
-        float_ops: input.float_ops,
-        result: input.result,
-        entry: input.entry.clone(),
-        gates: input.gates,
-        runtime: input.runtime,
-        features: input.features,
-        host_refs: input.host_refs,
-        // The store's body hashes are of the bodies before the hook.
-        units: None,
-        ported: input.ported,
-    };
-    link_prepared(&test_input, track_origins, session, previous)
-}
-
 /// Says which of a link's units its store held: `HD_WORK`, the trace and the
 /// store's report.
 fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[emission::Made]) {
@@ -934,7 +884,7 @@ fn session_runtime(input: &Input<'_>) -> Vec<Hash128> {
         .collect()
 }
 
-fn link_prepared(
+fn link(
     input: &Input<'_>,
     track_origins: bool,
     session: Option<&mut Session>,
@@ -1065,7 +1015,7 @@ pub(crate) fn locate_unit_error(
         || input.env.source_span(table.origin[id.idx()]),
         || {
             let item = table.item[id.idx()];
-            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
+            (input.env).source_span(SourceAt::decl(item))
         },
     )
 }
@@ -1091,34 +1041,18 @@ fn locate_instance_layout_error(
     error
 }
 
+/// Where module binding `global` is declared: its store in an init body, or
+/// its declaration, which the interface holds for a public one alone.
+/// cost: one look at each init body, for a failed layout only.
 fn global_source_span(input: &Input<'_>, global: DefId) -> Option<hd_base::Span> {
-    // cost: only a failed global layout asks this. Scan existing initializer
-    // roots and each unique body's rows once to find the binding's store,
-    // without adding successful-build
-    // metadata or decoding places. Sibling init roots may share one body;
-    // initializer stores retain their declaration syns.
-    let mut seen = hd_base::HashSet::default();
-    for id in input.order {
-        let Some(body) = (input.body)(*id).filter(|body| body.kind == hd_tir::ir::BodyKind::Init)
-        else {
-            continue;
-        };
-        if !seen.insert(std::ptr::from_ref(body)) {
-            continue;
-        }
-        for i in 0..body.len() {
-            if body.tags[i] == hd_tir::ir::Tag::Store
-                && matches!(body.view(body.data[i][0]).root, hd_tir::ir::Root::Global(def, _) if def == global)
-                && body.syn[i] != hd_base::NodeIdx::NONE
-                && let Some(span) = input
-                    .env
-                    .source_span(hd_tir::ir::SourceAt::of(body.item, body, i))
-            {
-                return Some(span);
-            }
-        }
-    }
-    input.env.source_span(hd_tir::ir::SourceAt::decl(global))
+    let bodies = input.order.iter().filter_map(|&id| (input.body)(id));
+    let mut stores = bodies.filter_map(|body| {
+        let at = SourceAt::of(body.item, body, body.store_of(global)?);
+        input.env.source_span(at)
+    });
+    stores
+        .next()
+        .or_else(|| input.env.source_span(SourceAt::decl(global)))
 }
 
 /// Gives each top-level binding that some reference refers to a static
@@ -1272,12 +1206,11 @@ fn const_globals(
         let Some(b) = (input.body)(*id) else {
             continue;
         };
-        for &(def, ty, [lo, hi]) in &b.const_inits {
+        for (def, ty, bits) in b.scalars() {
             let h = input.env.path_hash(def);
             if previous.is_some_and(|p| p.has_binding(h)) {
                 continue;
             }
-            let bits = u64::from(lo) | u64::from(hi) << 32;
             let reset = !runtime_item(&(input.path)(def));
             if m.addressed.contains_key(&h) {
                 slots
@@ -1293,7 +1226,7 @@ fn const_globals(
             };
             m.const_inits.insert(h, (v, bits, reset));
         }
-        for &(def, ty, words) in &b.const_values {
+        for (def, ty, words) in b.constants() {
             let h = input.env.path_hash(def);
             // A binding an earlier input holds as this input does, in a
             // slot or in Wasm globals, keeps the values it stored then: a
@@ -1309,10 +1242,6 @@ fn const_globals(
                 continue;
             }
             let reset = !runtime_item(&(input.path)(def));
-            let words = (b.const_words)
-                .get(words.start as usize..(words.start + words.len) as usize)
-                .unwrap_or_default()
-                .to_vec();
             values
                 .entry(start(key, reset))
                 .or_default()

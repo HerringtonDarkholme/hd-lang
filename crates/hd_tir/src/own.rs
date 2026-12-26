@@ -6,8 +6,6 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, u32_of};
-
 mod reason;
 
 pub use reason::Reason;
@@ -30,7 +28,7 @@ pub struct Uncopied {
     /// The `Read`, for a capture the `Closure` that makes it, or the
     /// `Retain`.
     pub inst: u32,
-    /// For a capture, its row in `Body::cap_local`.
+    /// For a capture, its row in the body's captures.
     pub capture: Option<u32>,
     /// Whether `inst` is a `Retain`.
     pub retain: bool,
@@ -39,21 +37,4 @@ pub struct Uncopied {
     /// `Maybe`: the type holds a type parameter without a `Copy` bound, so only some
     /// instances copy a non-copyable value; `No`: every instance does.
     pub copies: Tri,
-}
-
-/// The locals of `b`'s own parameters, the receiver first; a closure's are
-/// its sub-body's.
-#[must_use]
-pub fn params(b: &Body) -> Vec<u32> {
-    let mut inner = vec![false; b.local_ty.len()];
-    for sub in 1..b.sub_params.len() {
-        for &local in b.sub_param_locals(sub) {
-            inner[local as usize] = true;
-        }
-    }
-    (0..u32_of(b.local_ty.len()))
-        .filter(|&l| {
-            b.local_flags[l as usize] & crate::ir::local_flags::PARAM != 0 && !inner[l as usize]
-        })
-        .collect()
 }

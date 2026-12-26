@@ -27,7 +27,7 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_opt::steps::{Input::Release, Step};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_tir::own::{Tri, Uncopied};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
@@ -161,14 +161,14 @@ pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
 /// is recursive; `summary none` for a function with none (one that
 /// suspends), nothing for any other body.
 pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
-    use hd_tir::ir::BodyKind;
+    use hd_tir::BodyKind;
     let node = (body.item, TyList::EMPTY);
     let (summary, writes) = all.recorded.after_collection(node);
     if summary.view.is_empty() {
         let function = matches!(body.kind, BodyKind::Fn | BodyKind::DeriveInstance);
         return if function { "summary none\n" } else { "" }.to_owned();
     }
-    let params = hd_tir::own::params(body);
+    let params: Vec<u32> = body.params().map(|(local, _)| local).collect();
     let locals = |mask: u64| {
         let of = (params.iter().enumerate()).filter(|&(k, _)| k < 64 && mask >> k & 1 != 0);
         let of: Vec<String> = of.map(|(_, l)| format!("${l}")).collect();
@@ -219,8 +219,8 @@ impl Env<'_> {
     }
 
     /// The run's tables, which name the ids of a stage's request.
-    pub(super) fn tables(&self) -> hd_tir::wire::Names<'_> {
-        (&self.run.pool, &self.run.paths, &self.run.syms)
+    pub(super) fn tables(&self) -> hd_tir::body::Names<'_> {
+        self.run.tables()
     }
 }
 
@@ -266,12 +266,8 @@ impl Env<'_> {
                 "Retain".to_owned()
             } else {
                 s.capture.map_or_else(
-                    || {
-                        let place = body.decode_place(body.data[s.inst as usize][0]);
-                        let place = place.map_or_default(|p| p.to_string());
-                        format!("Read copy {place}")
-                    },
-                    |k| format!("capture copy ${}", body.cap_local[k as usize].raw()),
+                    || "Read copy".to_owned(),
+                    |k| format!("copy of capture {k}"),
                 )
             };
             let open = if s.copies == Tri::Maybe {
@@ -320,16 +316,7 @@ impl Env<'_> {
         node: Node,
     ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
         let (family, index) = self.supplied_member(node)?;
-        let path = hd_base::PathId::from_raw(node.0.raw());
-        // A counted build can drop the directory and next call. Cap
-        // speculative work by rows and operands before copying; the inliner
-        // requires the full metadata budget on the actual replacement.
-        let template = &family.bodies[index];
-        (family.inlineable
-            || self.run.names().paths.segment(path) == "build"
-                && template.len().saturating_add(template.extra.len())
-                    <= hd_opt::inline::COPY_METADATA_BUDGET)
-            .then_some((family, index))
+        (index < family.copied).then_some((family, index))
     }
 
     pub(super) fn index_method(&self) -> DefId {
@@ -581,7 +568,7 @@ impl Env<'_> {
     }
 
     /// How `body`, about to be owned as instance `(body.item, args)`,
-    /// becomes an instance body (`hd_tir::ir::Body::instance`), which holds
+    /// becomes an instance body (`hd_tir::Body::instance`), which holds
     /// no generic form (invariant 24, checked with the passes' output by
     /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a
     /// non-generic item's own body with no copy. A generic item's own body
@@ -1287,13 +1274,7 @@ impl Run<'_> {
         let made = [&**hash, &**reads, &**decls, &**bodies];
         self.reads_unchanged(p, [reads, decls, bodies])?;
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
-        let (body, names) = hd_tir::wire::read_body_knowing(
-            wire,
-            &self.pool,
-            &self.paths,
-            &self.syms,
-            self.pool.list_items(args),
-        )?;
+        let (body, names) = Body::read(wire, self.tables(), self.pool.list_items(args))?;
         #[cfg(feature = "testing")]
         test_hooks::verify_wire(self, &body, args, wire);
         Some(Stored {
@@ -1363,14 +1344,7 @@ impl Run<'_> {
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
-        let (wire, names) = hd_tir::wire::write_body_knowing(
-            body,
-            &self.pool,
-            &self.paths,
-            &self.syms,
-            self.pool.list_items(n.1),
-        )
-        .ok()?;
+        let (wire, names) = body.stored(self.tables(), self.pool.list_items(n.1)).ok()?;
         let [decls, bodies] = self
             .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
             .sections();
@@ -1391,16 +1365,15 @@ impl Run<'_> {
     /// has no wire form.
     fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
         match form {
-            walk::Form::Stored(wire) => hd_tir::wire::body_path_hashes(wire),
+            walk::Form::Stored(wire) => hd_tir::body::path_hashes(wire),
             walk::Form::Body(body) => self.body_named_paths(body),
         }
     }
 
     /// The stable hashes of the paths `body`'s encoding names.
     fn body_named_paths(&self, body: &Body) -> Option<Vec<Hash128>> {
-        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
-            .ok()
-            .map(|(_, paths)| self.path_hashes(&paths))
+        let paths = body.paths(self.tables()).ok()?;
+        Some(self.path_hashes(&paths))
     }
 
     /// Each path's stable hash.
@@ -1474,7 +1447,7 @@ impl Run<'_> {
     pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
-            let paths = hd_tir::wire::body_path_hashes(entry.get(at.clone())?)?;
+            let paths = hd_tir::body::path_hashes(entry.get(at.clone())?)?;
             let rows = self.decls(p).rows(&self.names(), paths, &[])?;
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
@@ -1759,7 +1732,7 @@ pub(super) struct Store {
     pub(super) callees: Vec<Node>,
 }
 
-/// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
+/// An owned form's wire content hash (`hd_tir::body::tir_hash`) and
 /// the declarations its tables name, from the bytes the store holds or
 /// was just given: a dev link's unit key reads them ([`Wire`]) instead of
 /// encoding the body again.
@@ -1804,7 +1777,7 @@ fn hash_rows(section: &[u8]) -> Option<impl Iterator<Item = (Hash128, Hash128)> 
 
 fn named(wire: &[u8], paths: &[hd_base::PathId], args: TyList) -> Named {
     let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-    (hd_tir::wire::content_hash(wire), defs, args)
+    (hd_tir::body::tir_hash(wire), defs, args)
 }
 
 /// The [`Named`] of a body the run keeps, by its address

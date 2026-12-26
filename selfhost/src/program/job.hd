@@ -597,6 +597,7 @@ impl Stage:
         out.u8(1)
         pool := &*self.build.pool
         paths := &*self.build.paths
+        out.len(made.copied(paths, method))
         out.len(made.bodies.len())
         for body in &made.bodies:
             if !tell_body(body, pool, paths, self.build.told, &mut out):
@@ -820,6 +821,7 @@ impl Stage:
         out.u8(MADE)
         let mut told = self.build.told
         tables.tell(paths, &mut *told, &mut out)
+        out.len(named.len())
         for row in &named:
             out.u32(*row)
         out.bytes.append(&mut rows.bytes)

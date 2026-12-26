@@ -262,7 +262,7 @@ pub(crate) struct InitValue {
     pub binding: Hash128,
     /// Its type.
     pub ty: hd_types::Ty,
-    /// Its value ([`Body::const_words`]).
+    /// Its value ([`hd_tir::Body::constants`]).
     pub words: Vec<u32>,
     /// Whether some code writes the binding or a place in it: a list's
     /// values then get static data of their own, which no other constant
@@ -301,7 +301,7 @@ pub(crate) struct Facts {
     /// The constant-initialized bindings of a type made of several
     /// values (`module.init.constant`), by the init instance whose start
     /// stores them, as [`Facts::slot_consts`] are: each binding's value
-    /// words ([`Body::const_words`]).
+    /// words ([`hd_tir::Body::constants`]).
     pub init_values: BTreeMap<Hash128, Vec<InitValue>>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,

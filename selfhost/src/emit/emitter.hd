@@ -645,12 +645,23 @@ impl Em:
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
         let mut calls = inst.calls
+        let mut leaves = inst.leaves
+        # The one call of a function reference's body has no number in the
+        # request ([`Inst.calls`]).
+        match calls.remove(&NONE):
+            .Some(target) =>
+                at := self.b.tags.iter().position(fn(t): *t == tag.CALL).unwrap_or(0)
+                calls[u32(at)] = target
+                match leaves.remove(&NONE):
+                    .Some(leaf) => leaves[u32(at)] = leaf
+                    .None => pass
+            .None => pass
         for (i, target) in &mut calls:
             match target:
                 .Dyn(_) => *target = .Dyn(self.dyn_call(*i))
                 _ => pass
         self.calls = box(calls)
-        self.leaves = inst.leaves
+        self.leaves = leaves
         root := self.b.sub_root[usize(self.sub)]
         let mut state = susp.plan(self, root)
         points := !state.states.is_empty()

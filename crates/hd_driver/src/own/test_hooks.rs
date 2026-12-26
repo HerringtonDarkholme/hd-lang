@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hd_mono::ProgramEnv;
-use hd_tir::ir::Body;
+use hd_tir::Body;
 
 use super::{ProgramTables, Run, lock};
 
@@ -44,15 +44,10 @@ pub(crate) fn armed() -> Arc<Armed> {
 /// actual type arguments for each instance from its key.
 pub(super) fn verify_wire(run: &Run<'_>, body: &Body, args: hd_types::TyList, wire: &[u8]) {
     if run.armed.verify_stored.load(Ordering::Relaxed) {
-        let (again, _) = hd_tir::wire::write_body_knowing(
-            body,
-            &run.pool,
-            &run.paths,
-            &run.syms,
-            run.pool.list_items(args),
-        )
-        // ruled out: this exact body just decoded from a successfully stored wire.
-        .expect("encodes");
+        let (again, _) = body
+            .stored(run.tables(), run.pool.list_items(args))
+            // ruled out: this exact body just decoded from a successfully stored wire.
+            .expect("encodes");
         assert_eq!(wire, again.as_slice(), "{}", run.names().path(body.item));
     }
 }
@@ -68,17 +63,17 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     // Both concrete instances and generic templates have an elaborated
     // cache form. Only a generic owner may keep an unmarked template;
     // verify_owned still checks invariant 24 for each marked instance.
-    let template = !body.instance
+    let template = !body.instance()
         && run.with_env(p, |env| {
             let owner = ProgramEnv::generics_owner(env, body.item);
             !ProgramEnv::generic_rows(env, owner).is_empty()
         });
     assert!(
-        body.phase == hd_tir::ir::Phase::Elaborated && (body.instance || template),
-        "stored `{}`: {:?}, instance {}",
+        body.elaborated() && (body.instance() || template),
+        "stored `{}`: elaborated {}, instance {}",
         run.names().path(body.item),
-        body.phase,
-        body.instance
+        body.elaborated(),
+        body.instance()
     );
     true
 }

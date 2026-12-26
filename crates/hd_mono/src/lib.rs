@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::ir::{Body, SourceAt};
+use hd_tir::{Body, SourceAt};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 mod type_depth;

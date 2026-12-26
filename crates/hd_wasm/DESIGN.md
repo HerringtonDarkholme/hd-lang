@@ -2797,7 +2797,7 @@ object files.
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
   loan types, coinductive flags), the instance's key and its content: its
-  body without node indices (`hd_tir::wire::content_hash`), sub-body,
+  body without node indices (`hd_tir::body::tir_hash`), sub-body,
   masks, entry root, call targets by stable names, loan rows, and its
   slot facts (`Collected::slot_facts`): the kept slots of each trait whose
   table layout its code reads and the final digest of each table it
@@ -2997,8 +2997,8 @@ stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
-  bodies: the build's settings, the bodies as columns of whole words
-  (`hd_tir::wire::write_body_in`), since each is read once and never stored, their
+  bodies: the build's settings, the bodies with their IDs as rows of the
+  request's tables (`hd_tir::body::Body::put`), their
   ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
