@@ -39,13 +39,11 @@ struct State {
     wasm: Vec<u8>,
 }
 
-// The input is borrowed only for each import call; Rust owns the result
-// buffer and validates UTF-8 before making its String. No raw pointer is
-// dereferenced in Rust. JS obtains fresh memory views after allocation.
+// What a call is given is borrowed only while it runs, and Rust owns the
+// buffer an answer goes to. No raw pointer is dereferenced in Rust. JS obtains
+// fresh memory views after allocation.
 #[link(wasm_import_module = "hd_web")]
 unsafe extern "C" {
-    safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
-    -> usize;
     safe fn start_stage(frame: *const u8, frame_len: usize, at: usize, len: usize) -> u32;
     safe fn run_job(instance: u32, job: *const u8, len: usize) -> usize;
     safe fn end_stage(instance: u32);
@@ -129,20 +127,8 @@ pub extern "C" fn hd_ask_output() -> *const u8 {
     ASKED.with(|asked| asked.answer.borrow().as_ptr())
 }
 
-fn normalize_nfc(text: &str) -> String {
-    let len = nfc_utf8(text.as_ptr(), text.len(), std::ptr::null_mut(), 0);
-    let mut output = vec![0; len];
-    let written = nfc_utf8(text.as_ptr(), text.len(), output.as_mut_ptr(), output.len());
-    assert_eq!(
-        written, len,
-        "the NFC host changed the required buffer length"
-    );
-    String::from_utf8(output).expect("the NFC host returned invalid UTF-8")
-}
-
 impl Default for State {
     fn default() -> Self {
-        hd_syntax::set_nfc_normalizer(normalize_nfc);
         // The state is made once, so no stage is installed before.
         let page = Page {
             start: |module| start_stage(FRAME.as_ptr(), FRAME.len(), module.start, module.len()),

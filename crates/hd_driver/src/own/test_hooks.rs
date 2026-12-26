@@ -43,11 +43,12 @@ pub(crate) fn armed() -> Arc<Armed> {
 /// actual type arguments for each instance from its key.
 pub(super) fn verify_wire(run: &Run<'_>, body: &Body, args: hd_types::TyList, wire: &[u8]) {
     if run.armed.verify_stored.load(Ordering::Relaxed) {
-        let (again, _) = body
-            .stored(run.tables(), run.pool.list_items(args))
-            // ruled out: this exact body just decoded from a successfully stored wire.
-            .expect("encodes");
-        assert_eq!(wire, again.as_slice(), "{}", run.names().path(body.item));
+        let again = body.stored(run.tables(), run.pool.list_items(args));
+        assert!(
+            again.is_ok_and(|(again, _)| wire == again.as_slice()),
+            "{}",
+            run.names().path(body.item)
+        );
     }
 }
 
@@ -77,7 +78,7 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     true
 }
 
-pub use super::reuse::Kind as ReadKind;
+pub use super::reads::Kind as ReadKind;
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
 /// this thread store: as if each read of them went
@@ -88,9 +89,10 @@ pub fn forget_reads(kinds: &[ReadKind]) {
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
 }
 
-/// Whether a run's records leave out read kind `kind` ([`forget_reads`]).
-pub(crate) fn forgets(run: &Run<'_>, kind: ReadKind) -> bool {
-    run.armed.forget.load(Ordering::Relaxed) & (1 << (kind as u8)) != 0
+/// Whether a run's records leave out the read kind that wire byte `kind` is
+/// ([`forget_reads`]).
+pub(super) fn forgets(run: &Run<'_>, kind: u8) -> bool {
+    run.armed.forget.load(Ordering::Relaxed) >> kind & 1 != 0
 }
 
 /// Verifies each body that the next builds on this thread take from the
@@ -126,6 +128,16 @@ pub fn take_call_effects() -> Vec<CallEffect> {
         a.call_effects.store(false, Ordering::Relaxed);
         std::mem::take(&mut *lock(&a.calls))
     })
+}
+
+/// [`observe_call_effects`] of node `n`, whose inlined body no job of a dev
+/// build gives.
+pub(crate) fn observe_instance(env: &super::Env<'_>, n: super::Node) -> hd_base::StageResult<()> {
+    if !env.run.armed.call_effects.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let inlined = env.fold_and_inline(n)?;
+    inlined.map_or(Ok(()), |made| observe_call_effects(env, &made.body))
 }
 
 pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {

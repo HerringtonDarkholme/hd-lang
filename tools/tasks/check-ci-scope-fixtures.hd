@@ -26,7 +26,7 @@ fn manifest(name: string, rest: string = "") -> string:
 
 # hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
 # hd_node (a [dependencies.NAME] table); hd_base -> hd_sched (a target
-# table) and hd_lsp (dev, so not followed past the root); hd_web depends
+# table) and hd_wat (dev, so not followed past the root); hd_web depends
 # on hd_driver and is outside the closure.
 GRAPH := [
     (
@@ -40,7 +40,7 @@ GRAPH := [
         "crates/hd_base/Cargo.toml",
         manifest(
             "hd_base",
-            "[target.'cfg(unix)'.dependencies]\nhd_sched.workspace = true\n\n[dev-dependencies]\nhd_lsp = { path = \"../hd_lsp\" }\n",
+            "[target.'cfg(unix)'.dependencies]\nhd_sched.workspace = true\n\n[dev-dependencies]\nhd_wat = { path = \"../hd_wat\" }\n",
         ),
     ),
     (
@@ -49,7 +49,7 @@ GRAPH := [
     ),
     ("crates/hd_node/Cargo.toml", manifest("hd_node")),
     ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
-    ("crates/hd_lsp/Cargo.toml", manifest("hd_lsp")),
+    ("crates/hd_wat/Cargo.toml", manifest("hd_wat")),
     (
         "crates/hd_web/Cargo.toml",
         manifest("hd_web", "[dependencies]\nhd_driver = { workspace = true }\n"),
@@ -152,7 +152,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_testkit/src/lib.rs",
             "crates/hd_node/src/lib.rs",
             "crates/hd_sched/src/lib.rs",
-            "crates/hd_lsp/src/lib.rs",
+            "crates/hd_wat/src/lib.rs",
             "crates/hd_web/src/lib.rs",
             "spec/lang/01-lexical.md",
             "spec/conformance/lang/a.hd",
@@ -175,7 +175,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("crates/hd_testkit/src/lib.rs", ("true", "true")),
         ("crates/hd_node/src/lib.rs", ("true", "true")),
         ("crates/hd_sched/src/lib.rs", ("true", "true")),
-        ("crates/hd_lsp/src/lib.rs", ("false", "false")),
+        ("crates/hd_wat/src/lib.rs", ("false", "false")),
         ("crates/hd_web/src/lib.rs", ("false", "false")),
         # Spec chapters and CLI cases feed only the driver tests: the
         # examples inventory, and the CLI files driver tests include.

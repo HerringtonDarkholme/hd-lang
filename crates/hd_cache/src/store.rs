@@ -29,10 +29,13 @@ pub enum EntryKind {
     /// What collection's scans of an instance asked for, beside its owned
     /// form (#3384).
     Scans,
+    /// The deep hash of each declaration of a program, under the items of its
+    /// modules.
+    Decls,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 12] = [
+    pub const ALL: [EntryKind; 13] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -45,6 +48,7 @@ impl EntryKind {
         EntryKind::Unit,
         EntryKind::Uses,
         EntryKind::Scans,
+        EntryKind::Decls,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -61,6 +65,7 @@ impl EntryKind {
             EntryKind::Unit => "unit",
             EntryKind::Uses => "uses",
             EntryKind::Scans => "scans",
+            EntryKind::Decls => "decls",
         }
     }
 }

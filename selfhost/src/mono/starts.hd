@@ -19,12 +19,13 @@ use pkg.mono.origins.Item
 use pkg.mono.program.Collected
 use pkg.mono.stable.ZERO
 use pkg.resolve.scc.components
-use pkg.tir.body.word
+use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.types.intern.{ITEM, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, NEVER, Pool, VOID}
 use pkg.types.wire.{Reader, Tables}
 
-## What a build runs.
+## What a build runs. A program or a scenario with no `main` runs its script
+## ([`Plan.choose`]).
 @derive(Eq, Debug, Clone)
 pub enum Goal:
     ## Nothing: the definitions of its modules are kept.
@@ -61,6 +62,9 @@ pub struct Status:
 
 pub struct Plan:
     pub goal: Goal
+    ## Whether a `main` of the entry module is the entry point: only a `pub`
+    ## one is (`module.entry.private-main`).
+    pub public: bool = true
     pub modules: List[Module] = []
     ## The runs of each module cycle that splits an initializer
     ## (`module.init.cycle.step`): each one's module and body.
@@ -71,8 +75,8 @@ pub struct Plan:
     pub functions: List[u32] = []
     ## The runtime's module, below which all its others are.
     pub rt: u32 = NONE
-    ## Each function that the host runs, with its module, or a fixture's
-    ## definitions.
+    ## Each function that the host runs, with its module, `NONE` for one that
+    ## the build does not have, or a fixture's definitions.
     pub cases: List[(u32, u32)] = []
     ## A session's inputs, each one's number and module, or the modules that a
     ## fixture shows.
@@ -89,22 +93,24 @@ pub struct Plan:
     pub session: bool = false
     ## What splitting the tests costs (`pkg.mono.chunks`), where they may be.
     pub price: (u64, u64)? = .None
+    ## The function whose polls a scenario holds, and whether a held poll
+    ## flags the frame active.
+    pub held: (u32, bool)? = .None
 
 fn column(r: &mut Reader) -> List[u32]:
     [for _ in 0..r.count() => r.u32()]
 
 ## The plan `r` holds, whose rows are `t`'s; `.None` when it does not read.
 pub fn read_plan(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Plan?:
-    let mut out = Plan {
-        goal: match r.u8():
-            0 => .Fixture
-            1 => .Main
-            2 => .Script
-            3 => .Scenario
-            4 => .Tests
-            5 => .Inputs
-            _ => return .None
-    }
+    let goal: Goal = match r.u8():
+        0 => .Fixture
+        1 => .Main
+        2 => .Script
+        3 => .Scenario
+        4 => .Tests
+        5 => .Inputs
+        _ => return .None
+    let mut out = Plan { goal, public: r.u8() != 0 }
     for _ in 0..r.count():
         out.modules.push(
             Module {
@@ -134,6 +140,8 @@ pub fn read_plan(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Plan?:
     out.session = r.u8() != 0
     if r.u8() != 0:
         out.price = .Some((r.u64(), r.u64()))
+    if r.u8() != 0:
+        out.held = .Some((t.def(r.u32())?, r.u8() != 0))
     if r.ok() && out.numbered(): .Some(out) else: .None
 
 # Modules, each with a declaration of it.
@@ -156,20 +164,55 @@ impl Plan:
                 .all(fn(runs):
                     !runs.is_empty() && runs.iter().all(fn(r): r._0 < n)
                 )
-            && self.cases.iter().all(fn(c): c._1 < n)
+            && self.cases.iter().all(fn(c): c._1 < n || c._1 == NONE)
             && self.inputs.iter().all(fn(i): i._1 < n)
         )
 
 impl Plan:
-    ## Adds what every program of the build holds of std's runtime, whose
-    ## functions are `calls`, each by its module and name: those that the
-    ## program has, and the modules whose initializers then run first, `first`
-    ## before the others; and what a scenario calls at its end. The runtime's
-    ## initializers are of every module whose functions emitted code calls,
-    ## as `std.rt.loan`, which no hd code uses.
-    ##
-    ## Cost: one question for all of them.
-    pub fn link_runtime(
+    ## The program's start: its entry, what it holds of the runtime, and its
+    ## initializers in order. `runtime` is the module that emitted code starts
+    ## in, and the functions that it calls.
+    pub fn begin(
+        self,
+        pool: *mut Pool,
+        paths: *mut Paths,
+        env: *dyn ProgramEnv,
+        runtime: (string, List[(string, string)]),
+    ) -> Outcome[Started]:
+        let mut plan = self
+        plan.choose(env)?
+        let (first, calls) = runtime
+        plan.link_runtime(paths, env, first, &calls)
+        plan.start(pool, env)
+
+    # Decides what runs: a program or a scenario with no `main` is a script,
+    # whose top-level statements are the whole of it, so it starts at its
+    # module's initializer. Refuses one whose host has nothing to run.
+    fn choose(&mut self, env: *dyn ProgramEnv) -> Outcome[void]:
+        if self.goal == .Fixture:
+            return .Ok(())
+        let (main, module) = self.cases[0]
+        if module == NONE:
+            return .Err(.NoEntry)
+        let root = if env.has_body(main): main else: NONE
+        if self.goal != .Tests && (!self.public || root == NONE):
+            if self.goal != .Inputs:
+                self.goal = .Script
+            root = self.modules[usize(module)].init
+        if root == NONE:
+            return .Err(.NoEntry)
+        self.cases[0] = (root, module)
+        .Ok(())
+
+    # Adds what every program of the build holds of std's runtime, whose
+    # functions are `calls`, each by its module and name: those that the
+    # program has, and the modules whose initializers then run first, `first`
+    # before the others; and what a scenario calls at its end. The runtime's
+    # initializers are of every module whose functions emitted code calls,
+    # as `std.rt.loan`, which no hd code uses.
+    #
+    # Cost: one question for all of them.
+    fn link_runtime(
         &mut self,
         paths: *mut Paths,
         env: *dyn ProgramEnv,
@@ -329,6 +372,11 @@ pub struct Starts:
     ## The traits of the values that the host gives the functions it runs, those
     ## of a session's earlier inputs too.
     pub traits: Set[u32] = Set::new()
+    ## The functions that only the host calls. An initializer is none: the
+    ## program runs it too.
+    pub hosted: List[u32] = []
+    ## [`Plan.held`].
+    pub held: (u32, bool)? = .None
     pub entry: Entry = .Fixture([])
 
 # The function that turns a result of type `ret` into an exit status
@@ -372,8 +420,8 @@ impl Plan:
             .None => return .Err(.Unwritten("a module cycle without its init order"))
         .Ok(())
 
-    ## What the program's collection starts from.
-    pub fn start(self, pool: *mut Pool, env: *dyn ProgramEnv) -> Outcome[Started]:
+    # What the program's collection starts from.
+    fn start(self, pool: *mut Pool, env: *dyn ProgramEnv) -> Outcome[Started]:
         let mut order = order(&self.modules)
         let mut runs: Map[u32, usize] = {}
         for k in 0..self.runs.len():
@@ -421,8 +469,9 @@ impl Plan:
         if out.plan.goal == .Tests:
             out.unite(&order, &cycles, &spans, &first, &groups)
         if out.plan.goal == .Inputs:
+            let starting: Set[u32] = out.of.iter().copied().collect()
             for (_, module) in &out.plan.inputs:
-                if !out.of.contains(&module):
+                if !starting.contains(&module):
                     return .Err(.Unwritten("a joined REPL input without its own init"))
         out.root(pool, env)
         .Ok(out)
@@ -558,6 +607,9 @@ impl Started:
         let (body, report) = self.cases[0]
         root := at(program, body).unwrap_or(ZERO)
         out.polled = [self.roots.entry.unwrap_or(NONE)]
+        out.held = plan.held
+        if plan.goal == .Main || plan.goal == .Scenario || plan.goal == .Tests:
+            out.hosted = [for (def, _) in &plan.cases => def]
         match plan.goal:
             .Main =>
                 for one in [program.worker, program.step]:
@@ -587,7 +639,7 @@ impl Started:
                 before := [for k in 0..from => (program.inits[k], true)]
                 out.entry = .Script(root, before, after, at(program, report))
             .Tests =>
-                out.polled = [for (def, _) in &plan.cases => def]
+                out.polled = out.hosted.clone()
                 match program.step:
                     .Some((def, _)) => out.polled.push(def)
                     .None => pass
@@ -827,6 +879,28 @@ tests:
         assert_equal((root, after.len()), (key(102), 0))
         assert_equal(names(before), [(80, true), (100, true), (81, true)])
         assert(run(cycle([]), Known {}).is_err())
+
+    it("runs the script of a program with no public main, and refuses one with neither"):
+        known := fn(bodies: List[u32]) -> Known:
+            Known { bodies: {for def in bodies => def: box(Body { item: def, kind: KIND_FN })} }
+        choose := fn(goal: Goal, public: bool, bodies: List[u32]) -> (Goal, u32)?:
+            let mut main = plan(goal, [[], []])
+            main.public = public
+            # Module 1 has a script where 101 has a body.
+            if !bodies.contains(&101):
+                main.modules[1].init = NONE
+            main.cases = [(50, 1)]
+            let env: *dyn ProgramEnv = table_env(box(Paths::new()), &[], known(bodies))
+            match main.choose(env):
+                .Ok(_) => .Some((main.goal, main.cases[0]._0))
+                .Err(.NoEntry) => .None
+                .Err(_) => panic("another stop")
+        assert_equal(choose(.Main, true, [50, 101]), .Some((.Main, 50)))
+        assert_equal(choose(.Main, false, [50, 101]), .Some((.Script, 101)))
+        assert_equal(choose(.Scenario, true, [101]), .Some((.Script, 101)))
+        assert_equal(choose(.Script, true, [50]), .Some((.Script, 50)))
+        assert_equal(choose(.Tests, true, []), .None)
+        assert_equal(choose(.Main, true, []), .None)
 
     it("reports a result by its type"):
         status := Status { result: 90, error: 91, plain: 71, of_result: 72, of_dyn: 73 }

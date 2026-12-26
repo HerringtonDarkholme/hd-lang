@@ -1,0 +1,185 @@
+//! The summary entries a component's passes read of the components below
+//! it, behind accessors that state each read with its answer in one call
+//! (#3303). The maps are private to this module: code in `own` reads an
+//! entry only through an accessor here, so a read that is not stated
+//! does not compile. Only [`super::reuse`], which stores and replays a
+//! component's own entries, reads them unstated ([`Recorded::wrote`]),
+//! and the program's last pass reads `lent` once no component is left
+//! ([`Recorded::lent_after_collection`]).
+//!
+//! An accessor hashes the answer from the value it returns, so a stated
+//! answer is the one the passes used, never a second lookup's.
+
+use std::sync::{Arc, Mutex};
+
+use hd_base::wire::{Reader, Writer};
+use hd_base::{Hash128, HashMap, StableHasher};
+use hd_tir::Body;
+
+use super::reads::{Kind, Reads};
+use super::{Exclusive, Node};
+use crate::{Env, lock};
+
+/// A fact as the stage wrote it (`pkg.program.memory`): bytes that the
+/// driver stores, compares and gives a later job, and does not read. None
+/// where the fact is the one a body that does nothing has.
+pub(crate) type Section = Arc<[u8]>;
+
+/// What the passes over an instance tell of it.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Summary {
+    /// The fields of each reference parameter's referent that it may touch;
+    /// none of a member of a recursive component.
+    pub(crate) fields: Section,
+    /// What the `own` view alone says of it ([`crate::own::summary_line`]).
+    pub(crate) view: Section,
+    /// The value parameters its callers pass with no count, a bit each; a
+    /// recursive component's member's are its fixed point.
+    pub(crate) lends: u64,
+    /// The reference parameters its exclusive copy relies on: 0 where it
+    /// has none.
+    pub(crate) relies: u64,
+}
+
+impl Summary {
+    pub(crate) fn write(&self, w: &mut Writer) {
+        w.blob(&self.fields);
+        w.blob(&self.view);
+        w.u64(self.lends);
+        w.u64(self.relies);
+    }
+
+    pub(crate) fn read(r: &mut Reader<'_>) -> Self {
+        Self {
+            fields: r.blob().into(),
+            view: r.blob().into(),
+            lends: r.u64(),
+            relies: r.u64(),
+        }
+    }
+}
+
+/// What the build knows of one instance.
+#[derive(Clone, Default)]
+struct Entry {
+    /// What a call of it writes, once a walk solved that, before the passes
+    /// run over its component.
+    memory: Option<Section>,
+    /// Fixed once its component is owned.
+    summary: Summary,
+    /// The body after the passes in exclusive mode (`sub_flags::EXCLUSIVE`),
+    /// where they would borrow through a `&T` or `&mut T` parameter across a
+    /// call that may write (#1118). Collection gives it to the calls whose
+    /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_call`).
+    copy: Option<Arc<Body>>,
+}
+
+impl Entry {
+    /// The answer of query `kind`: a function of what its accessor gives.
+    fn answer(&self, kind: Kind) -> Hash128 {
+        let section = |s: &Section| {
+            let mut h = StableHasher::new("summary-section");
+            h.bytes(s);
+            h.finish()
+        };
+        match kind {
+            Kind::Memory => self.memory.as_ref().map_or_default(section),
+            Kind::Fields => section(&self.summary.fields),
+            Kind::Exclusive => Hash128(self.summary.relies.into()),
+            Kind::Lent => Hash128(self.summary.lends.into()),
+            // Asked of the environment and the program (`unchanged`).
+            Kind::ReturnLoan
+            | Kind::Body
+            | Kind::Constants
+            | Kind::Caller
+            | Kind::Decl
+            | Kind::LoanGuard
+            | Kind::BodyDecls => Hash128::default(),
+        }
+    }
+}
+
+/// The recorded summaries ([`crate::own::Summaries`]). One with no entry
+/// answers as an empty one.
+#[derive(Default)]
+pub(super) struct Recorded {
+    entries: Mutex<HashMap<Node, Entry>>,
+}
+
+impl Recorded {
+    fn entry(&self, node: Node) -> Entry {
+        lock(&self.entries).get(&node).cloned().unwrap_or_default()
+    }
+
+    /// `node`'s entry, for the one fact `kind` is of, which `reads` states.
+    fn read(&self, kind: Kind, env: &Env<'_>, node: Node, reads: &mut Reads) -> Entry {
+        let e = self.entry(node);
+        reads.note(kind, env.name(node).id, e.answer(kind));
+        e
+    }
+
+    /// What a call of `node` writes, where a walk found it
+    /// ([`Kind::Memory`]).
+    pub(super) fn memory(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> Option<Section> {
+        self.read(Kind::Memory, env, node, reads).memory
+    }
+
+    /// The fields of each reference parameter's referent that `node` may
+    /// touch ([`Kind::Fields`]).
+    pub(super) fn fields(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> Section {
+        self.read(Kind::Fields, env, node, reads).summary.fields
+    }
+
+    /// The parameters `node`'s exclusive copy relies on
+    /// ([`Kind::Exclusive`]).
+    pub(super) fn relies(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Exclusive, env, node, reads).summary.relies
+    }
+
+    /// `node`'s exclusive copy and the parameters it relies on, for
+    /// collection, whose result no store keeps.
+    pub(super) fn exclusive(&self, node: Node) -> Option<Exclusive> {
+        let e = self.entry(node);
+        Some((e.summary.relies, e.copy?))
+    }
+
+    /// The value parameters `node`'s summary lends ([`Kind::Lent`]).
+    pub(super) fn lent(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Lent, env, node, reads).summary.lends
+    }
+
+    /// Records what a call of `node` writes.
+    pub(super) fn set_memory(&self, node: Node, w: Section) {
+        lock(&self.entries).entry(node).or_default().memory = Some(w);
+    }
+
+    /// Records what the passes made of `node`: its summary and its
+    /// exclusive copy.
+    pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<Body>) {
+        let mut entries = lock(&self.entries);
+        let e = entries.entry(node).or_default();
+        e.summary = summary;
+        e.copy = copy.map(Arc::new);
+    }
+
+    /// `node`'s summary, as its component left it, and whether a call of it
+    /// may write, unstated: for the `own` view and a checked build's
+    /// comparison, which no store keeps.
+    pub(super) fn after_collection(&self, node: Node) -> (Summary, bool) {
+        let e = self.entry(node);
+        (e.summary, e.memory.is_none_or(|w| !w.is_empty()))
+    }
+
+    /// What member `m`'s passes wrote, which the component's entry stores.
+    /// Unstated: the component's own work.
+    pub(super) fn wrote(&self, m: Node) -> (Summary, Option<Arc<Body>>) {
+        let e = self.entry(m);
+        (e.summary, e.copy)
+    }
+
+    /// The answer of query `kind` of `node`, as the entries hold it now:
+    /// what a stored ask is compared with.
+    pub(super) fn answer(&self, kind: Kind, node: Option<Node>) -> Hash128 {
+        node.map_or_default(|n| self.entry(n)).answer(kind)
+    }
+}

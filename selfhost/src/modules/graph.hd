@@ -1,0 +1,284 @@
+## The module graph (`crates/hd_iface/DESIGN.md` §4.8): two sets of edges over
+## the modules, and the units that the first set groups them into.
+## - The dependency edges go to the module each use names, `pub use`, the
+##   prelude's rows, the test runtime and a REPL session included. They order
+##   initialization and group the units, so nothing is read before it is set.
+##   A facade's own `pub use` edge reaches the module that declares a name it
+##   re-exports, and naming a module makes the implementations it holds
+##   visible, std's implementations for primitives among them
+##   (`trait.own.module.inherent.home`). A written single use of a module also
+##   has one to the module's parent, whose exports its binding reads
+##   (`module.use.ambiguous`), unless the parent exports no item at all: it
+##   declares nothing, and its only `pub use` lines publish its own children.
+##   Such a facade, std's root among them, holds no name the use could also
+##   mean, and an edge to it would join the user to whatever the facade's own
+##   unit depends on. A written use of a hidden module also depends on the
+##   facade above its first private prefix, whose exports its exact repair
+##   reads (`module.vis.parent.fix`).
+## - The policy edges (`module.cycle.edge`) are the written library uses of
+##   one package, a `pub use` making none: the sibling rule
+##   (`pkg.modules.loops`) judges their loops.
+##
+## Cost: linear in the modules, their uses and the segments of the paths they
+## write, and one walk of Tarjan's algorithm over the units.
+use std.cmp.max
+use pkg.modules.refs.{Ref, Refs}
+use pkg.modules.table.{Module, Table}
+use pkg.resolve.scc.components
+use pkg.resolve.visible.hidden_prefix
+
+## A policy edge.
+pub struct Edge:
+    ## The module a use names.
+    pub to: usize
+    ## The first use line that names it, a place in `Facts.uses`, and the
+    ## declarations that line names in it.
+    pub line: usize
+    pub names: List[string]
+
+## One compile unit: a strongly connected group of the module graph.
+pub struct Unit:
+    ## The path and package of its first module's own unit.
+    pub path: string
+    pub package: usize
+    ## Its modules in path order.
+    pub modules: List[usize] = []
+    ## The units it uses, in order.
+    pub uses: List[usize] = []
+    ## The longest path to a unit that uses none
+    ## (`crates/hd_sched/DESIGN.md` §6.3).
+    pub height: usize = 0
+    ## Whether it holds a package root that a written use names as a
+    ## namespace. Its `uses` then hold every library module of the package,
+    ## which a qualified path through the namespace reaches without a `use`
+    ## of its own.
+    pub namespace: bool = false
+
+pub struct Graph:
+    ## Per module: whether its parent re-exports it with
+    ## `pub use PARENT.{name}` (`module.use.facade.module`), so it is visible
+    ## wherever its parent is.
+    pub published: List[bool]
+    ## Per module: the modules it depends on, in order, itself left out.
+    pub deps: List[List[usize]]
+    ## Per module: its policy edges, by module.
+    pub policy: List[List[Edge]]
+    ## The units, in path order.
+    pub units: List[Unit] = []
+    ## Per module: its unit.
+    pub unit_of: List[usize] = []
+    ## The units, each after the units it uses.
+    pub order: List[usize] = []
+    ## Edges made and followed, for cost tests.
+    pub work: usize = 0
+
+## The graph of `t`'s modules, whose uses are `refs`. `declares` tells, per
+## module, whether its text may declare an item.
+pub fn build(t: &Table, refs: &List[Refs], declares: &List[bool]) -> Graph:
+    let mut g = Graph {
+        published: List.filled(t.modules.len(), false),
+        deps: [for _ in &t.modules => []],
+        policy: [for _ in &t.modules => []],
+    }
+    # Publication comes before the dependency edges: the repair of a private
+    # use reads the facade above its first hidden prefix.
+    items := g.publish(t, refs, declares)
+    let mut roots: List[usize?] = [for _ in &t.packages => .None]
+    for m in 0..t.modules.len():
+        for r in &refs[m].refs:
+            g.edges_of(t, m, r, &items)
+            if r.line.is_some() && !r.grouped:
+                match t.module(r.path):
+                    .Some(to) =>
+                        package := t.modules[to].package
+                        if r.path == t.roots[package]:
+                            roots[package] = .Some(to)
+                    .None => pass
+        ordered(&mut g.deps[m])
+        # The first line that names a module makes its edge.
+        g.policy[m].sort_by_key(fn(e): (e.to, e.line))
+        let last: usize? = .None
+        g.policy[m].retain(fn(e):
+            first := last != .Some(e.to)
+            last = .Some(e.to)
+            first
+        )
+    initial := g.namespace_edges(t, &roots)
+    g.group(t)
+    # A namespace's children are what its interface needs, and no
+    # initializers: execution keeps the edges that the uses make.
+    for (root, deps) in initial:
+        g.units[g.unit_of[root]].namespace = true
+        g.deps[root] = deps
+    g
+
+fn ordered(modules: &mut List[usize]) -> void:
+    modules.sort()
+    modules.dedup()
+
+impl Graph:
+    # Finds the modules their parents re-export, and gives per module whether
+    # it may export an item: one it declares, or one it re-exports.
+    fn publish(&mut self, t: &Table, refs: &List[Refs], declares: &List[bool]) -> List[bool]:
+        let mut items = declares.clone()
+        for m in 0..t.modules.len():
+            path := t.modules[m].path
+            for r in &refs[m].refs:
+                if !r.public:
+                    continue
+                if !r.grouped || r.path != path:
+                    items[m] = true
+                    continue
+                for name in &r.names:
+                    match t.module("$path.$name"):
+                        .Some(child) => self.published[child] = true
+                        .None => items[m] = true
+        items
+
+    # Adds the edges that use `r` of module `m` makes.
+    fn edges_of(&mut self, t: &Table, m: usize, r: &Ref, items: &List[bool]) -> void:
+        module := &t.modules[m]
+        test := module.role == .Test
+        named := t.module(r.path)
+        if r.line.is_some():
+            # A namespace can clash with an item of its parent, and a hidden
+            # path can be repaired by the facade above its hidden prefix.
+            # Neither is a policy edge.
+            parent := if r.grouped || named.is_none():
+                self.repair(t, module, r)
+            else:
+                t.parent(r.path)
+            match parent:
+                .Some(p) =>
+                    if items[p] && p != m && (test || t.modules[p].role != .Test):
+                        self.work += 1
+                        self.deps[m].push(p)
+                .None => pass
+        # The module the use names: for a grouped use, its path's; else the
+        # module it names, or the one that holds the declaration it names.
+        let to = named
+        let mut names: List[string] = []
+        if r.grouped:
+            # A module's own `pub use M.{child}` publishes the child
+            # (`module.use.facade.module`); it reads nothing of it. Every
+            # other grouped name is a declaration of the group's module
+            # (`module.use.grouped`).
+            own := r.public && r.path == module.path
+            for name in &r.names:
+                if !own || t.module("${r.path}.$name").is_none():
+                    names.push(*name)
+        else if named.is_none():
+            let .Some(i) = r.path.rfind(".") else:
+                return
+            to = t.module(r.path.slice(0, i))
+            names.push(r.path.slice(i + 1, r.path.len()))
+        let .Some(to) = to else:
+            return
+        self.work += 1
+        target := &t.modules[to]
+        # Only test code may use a test module; another use is an error of its
+        # own and makes no edge.
+        if to == m || (!test && target.role == .Test):
+            return
+        self.deps[m].push(to)
+        match r.line:
+            .Some(line) =>
+                if !r.public && !test && target.package == module.package:
+                    self.policy[m].push(Edge { to, line, names })
+            .None => pass
+
+    # The facade above the first prefix of `r`'s path that `module` may not
+    # name.
+    fn repair(&self, t: &Table, module: &Module, r: &Ref) -> usize?:
+        path := [for s in r.path.split(".") => s]
+        hidden := hidden_prefix(module.path, &path, fn(p):
+            t.module(p).map(fn(m): self.published[m])
+        )?
+        t.module(path.slice(0, hidden - 1).join("."))
+
+    # A package root that a use imports as a namespace qualifies the package's
+    # library modules, so its interface needs theirs. They are shared at the
+    # root, not at every importer, and are no policy edges. Gives each such
+    # root with the edges its own uses make. Cost: one pass over the modules
+    # and an edge per library module, whatever imports the namespace.
+    fn namespace_edges(&mut self, t: &Table, roots: &List[usize?]) -> List[(usize, List[usize])]:
+        let mut out: List[(usize, List[usize])] = []
+        for found in roots:
+            match *found:
+                .Some(root) => out.push((root, self.deps[root].clone()))
+                .None => pass
+        if out.is_empty():
+            return out
+        for m in 0..t.modules.len():
+            module := &t.modules[m]
+            self.work += 1
+            match roots[module.package]:
+                .Some(root) =>
+                    if root != m && module.role == .Lib && !module.entry:
+                        self.deps[root].push(m)
+                .None => pass
+        for (root, _) in &out:
+            ordered(&mut self.deps[root])
+        out
+
+    # Groups the modules into units: every test module of a package, wherever
+    # its file lies, starts as one, after the units its uses reach, so no
+    # library unit holds test code (`module.cycle.test-code`); any other
+    # module starts as its own. Each strongly connected group of these is a
+    # unit, in path order.
+    fn group(&mut self, t: &Table) -> void:
+        let mut first: Map[string, usize] = {}
+        let mut starts: List[(string, List[usize])] = []
+        for m in 0..t.modules.len():
+            module := &t.modules[m]
+            path := if module.role == .Test: "${t.roots[module.package]}.\$tests" else: module.path
+            at := *first.get_or_insert(path, starts.len())
+            if at == starts.len():
+                starts.push((path, []))
+            starts[at]._1.push(m)
+        starts.sort_by(fn(a, b): a._0.cmp(&b._0))
+        let mut start_of: List[usize] = List.filled(t.modules.len(), 0)
+        for s in 0..starts.len():
+            for m in &starts[s]._1:
+                start_of[*m] = s
+        let mut edges: List[List[usize]] = [for _ in &starts => []]
+        for s in 0..starts.len():
+            for m in &starts[s]._1:
+                self.work += self.deps[*m].len()
+                for d in &self.deps[*m]:
+                    edges[s].push(start_of[*d])
+        groups := components(&edges)
+        # A unit takes the path and the package of its first start, and units
+        # stay in path order.
+        let mut group_of: List[usize] = List.filled(starts.len(), 0)
+        for c in 0..groups.len():
+            for s in &groups[c]:
+                group_of[*s] = c
+        let mut unit_at: List[usize?] = [for _ in &groups => .None]
+        self.unit_of = List.filled(t.modules.len(), 0)
+        for s in 0..starts.len():
+            c := group_of[s]
+            if unit_at[c].is_none():
+                unit_at[c] = .Some(self.units.len())
+                package := t.modules[starts[s]._1[0]].package
+                self.units.push(Unit { path: starts[s]._0, package })
+            u := unit_at[c].unwrap()
+            for m in &starts[s]._1:
+                self.unit_of[*m] = u
+                self.units[u].modules.push(*m)
+        for u in 0..self.units.len():
+            self.units[u].modules.sort()
+            let mut uses: List[usize] = []
+            for m in &self.units[u].modules:
+                for d in &self.deps[*m]:
+                    if self.unit_of[*d] != u:
+                        uses.push(self.unit_of[*d])
+            ordered(&mut uses)
+            self.units[u].uses = uses
+        # A group comes after every one it reaches.
+        self.order = [for u in &unit_at => u.unwrap()]
+        for u in &self.order:
+            let height: usize = 0
+            for d in &self.units[*u].uses:
+                height = max(height, self.units[*d].height + 1)
+            self.units[*u].height = height

@@ -87,6 +87,7 @@ function supervise({
       },
       transferList: [port2, outputConnection.port, workerSignals],
       resourceLimits: PROGRAM_STACK,
+      trackUnmanagedFds: false,
     });
     let result: RunResult | null = null;
     let ended = false;

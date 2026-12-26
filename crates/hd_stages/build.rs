@@ -41,6 +41,10 @@ fn main() {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
         };
+        // Only the website's compiler runs it.
+        if PAGE.contains(&name) && std::env::var_os("CARGO_FEATURE_PAGE").is_none() {
+            continue;
+        }
         // The files after `of`, which make no stage.
         let (inputs, texts) = inputs.split_once(" of ").unwrap_or((inputs, ""));
         let made = if texts.is_empty() {
@@ -71,7 +75,7 @@ fn main() {
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
-            "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
+            "/// The module of `{name}` in `selfhost/STAGES`.\npub const {item}: &[u8] = {value};"
         );
         let _ = write!(all, "({name:?}, {item}), ");
     }

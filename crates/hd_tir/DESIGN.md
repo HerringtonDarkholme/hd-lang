@@ -13,14 +13,15 @@ file keeps the summary of body checking and the TIR definition.
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
 checks a module at once, on the module's own thread; the modules of a unit
 are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
-`hd_driver::check::ported` reads what it gives.
+the driver stores what it gives as it is and reads it as a stored entry
+(`Run::module_finish`).
 
 | Phase | Work |
 | --- | --- |
 | Declarations | the header checks that need a goal (`header.hd`, `conform.hd`, `derive.hd`, `coherence.hd`), errors that belong to no body |
 | Top level | the module's statements, because an unannotated top-level binding gets its type there |
 | Bodies | each body once, in the order of the names it holds; then the rows that wait (`rows/solve.hd`) |
-| Finish | the initialization order (`late.hd`), the module's summary (`summary.hd`), what the linter reads (`noted.hd`), the answer (`give.hd`) |
+| Finish | the initialization order (`late.hd`), the module's summary (`summary.hd`), what the linter reads (`noted.hd`), the module's `check` entry (`kept.hd`) |
 
 **Each body is checked to its end once** (docs/compiler/type-checking.md (type
 checking) rule TC-4). A body that reads an omitted result not known yet
@@ -84,51 +85,29 @@ stage, and those whose text holds `Always`, because a cycle of
 program is its own, with an instance for each call that runs, and an instance
 that built the module's unit checks it from what it holds.
 
-- **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each module of the job the
-  length and bytes of its errors that belong to no body (the errors of its
-  declarations; with one, the module is refused, whatever its bodies are),
-  what its derivations add, a method and its finished TIR each
-  (`hd_driver::check::ported::Derivations`), and
-  for a module whose job line is `facts 0` what the linter reads of it
-  (`SourceFacts::read`), then for each body its
-  module's index in the job, the row of its definition, a byte that says
-  what it is of that, its node or `NONE`, and a byte that says how it ended:
-  - *Checked* (0): the lengths and bytes of its finished TIR
-    (`pkg.tir.wire`), of what it has beside it (`hd_types::wire::Beside`:
-    the row it solved where the declaration omits it, and the
-    implementations its calls take for the bounds of what they call), and
-    of its warnings, of which there are none yet.
-  - *Refused* (1): its errors, each with its code, span, message and
-    fix-its; the reason why the rest of the body was not checked, or an
-    empty string; and the definition whose error the body is refused for,
-    or `NONE`.
-  - *Declined* (2): the reason. It is a bug of the checker: `unsupported`
-    is reported with it, and each reason in the code names what rules it out.
-
-  An error's spans are bytes of the body's file. They are right only in the
-  run that made them: the driver places them at once, and nothing writes
-  the frame to the cache. A frame that is ever kept, so that an edit above a
-  function reuses its errors, needs the resolver's anchors
-  (`hd_iface::anchor`) in their place.
-- **Keys.** A definition, a part and a node name a body
-  (`hd_driver::check::ported::Key`). The part tells apart what no node does: a
-  function's own body or a forwarding method's, a default's value, each
-  method that `@error` generates, the facts of one place that a derivation
-  sees, the module's initialization, a function's facts, and the facts and
-  the `annotate` lines of a declaration, which are checked only for their
-  errors. The byte's values only grow
-  (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
-  make the frame unreadable, which is a bug of the stage.
-- **Refused bodies.** `hd_driver::check::ported` reports the errors and gives one poison
-  value, as for a body that ran out of fuel. One mistake gives one error
-  (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
+- **Output.** Column 1 of `Compiler.bytes`: for each module of the job its
+  `check` entry, whose sections `selfhost/src/check/kept.hd` lists, and what
+  the driver does with it (`hd_driver::unit_stage::CheckedModule`): whether it
+  has an error, the questions that the checker left open, which are bugs of
+  it, the invariant that a body breaks, a body that stands for an error which
+  the module does not have, and how many bodies it finished. A module whose
+  job line is `whole` gives its bodies with an error too, for a query that
+  reads them, and one whose line is `facts 0` or `facts 1` gives what the
+  linter or a query reads of it (`SourceFacts::read`).
+- **Places.** An entry outlives the run that made it, and an edit of comments
+  and blank lines keeps it. So a place in the module's file is a code line and
+  a distance from its start (`selfhost/src/check/code_lines.hd`), and one at
+  another module's declaration is that declaration and its slot, whose place
+  the reader takes from the interface that has it (`Run::check_rows`).
+- **Refused bodies.** A body with an error has no TIR. One mistake gives one
+  error (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
   the type expected, and a type nobody could find is poison, of which
   nothing is reported. A body that reads such a type from a refused one has
-  no error of its own and names that one. The driver refuses a frame in
-  which no error stands behind such a body, so none fails in silence.
-- **Cost.** The unit's resolution, one check a body, and one decode and one
-  pass for each body given. An instance that resolved the unit checks it from
+  no error of its own and names that one. The checker says that it breaks when
+  no error stands behind such a body, so none fails in silence.
+- **Cost.** The unit's resolution, and one check and one write of each body,
+  whose bytes the driver copies into the store and decodes only when the
+  program reaches it. An instance that resolved the unit checks it from
   what it holds.
 
 #### 4.13.2 The Inference Engine

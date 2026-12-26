@@ -16,7 +16,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, TooDeep};
+use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -25,18 +25,21 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
-use super::opt_stage::{COLLECT, Made, Message, Notes};
+use super::opt_stage::{COLLECT, Made, Message};
+use super::own::made::Place;
+use super::own::reads::Reads;
 use super::own::scans::Scans;
-use super::own::{Marking, Node, Settling};
+use super::own::{Node, Settling};
 use super::starts::Starts;
 use super::{Env, lock};
 
 /// What one collection's answers gave: the bodies and the errors its result
-/// names by number.
+/// names by number, and the places of the owned forms it makes.
 #[derive(Default)]
 pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
+    places: Vec<Place>,
 }
 
 impl Given {
@@ -54,6 +57,18 @@ const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
 const VALUE_SIZE: u8 = 6;
+const NO_ENTRY: u8 = 7;
+
+/// Why there is no program to collect, for the user.
+pub(super) enum Stop {
+    /// `instantiation-too-deep` (`crates/hd_mono/DESIGN.md` §13.4), at the
+    /// call that would exceed the limit: its syntax node, in the source of the
+    /// body that holds it; `None` when the request has no instruction (a root,
+    /// an adapter).
+    TooDeep(Option<SourceAt>, String),
+    /// The host has nothing to run.
+    NoEntry,
+}
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -73,6 +88,12 @@ impl Rows<'_> {
 
     pub(super) fn ty(&mut self, ty: Ty) -> Option<()> {
         let row = self.tables.ty(ty).ok()?;
+        self.words.u32(row);
+        Some(())
+    }
+
+    pub(super) fn list(&mut self, types: TyList) -> Option<()> {
+        let row = self.tables.list(types).ok()?;
         self.words.u32(row);
         Some(())
     }
@@ -123,19 +144,16 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
 }
 
 impl Env<'_> {
-    /// Every instance that `starts` reaches, or the stop at an instantiation
-    /// limit.
+    /// Every instance that `starts` reaches, or why there is no program.
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Stop>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
             let words = self.rows(w, |rows| {
                 self.run.write_starts(self.p, starts, rows);
-                let held = self.run.scenario_hold(self.p);
-                rows.def(held.map_or(DefId::NONE, |(item, _)| item));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
@@ -150,17 +168,13 @@ impl Env<'_> {
         };
         let made = self.talk(
             write,
-            &mut |request, notes, told| {
+            &mut |request, told| {
                 if !request.starts_with("c_") {
-                    return self.noted_answer(request, Notes::Kept, notes, told);
+                    return self.stated_answer(request, told);
                 }
                 crate::work::stage_ask();
-                let mut w = Writer::default();
-                // What it read is its own body's to record.
-                w.u32(NONE);
                 let answer = self.collect_answer(request, told, &mut given.borrow_mut());
-                w.bytes.extend(answer.unwrap_or_default());
-                w.bytes
+                answer.unwrap_or_default()
             },
             |r, told, _| {
                 let mut made = self.read_program(r, told, &given.borrow())?;
@@ -185,7 +199,7 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-    ) -> Option<StageResult<Result<Collected, TooDeep>>> {
+    ) -> Option<StageResult<Result<Collected, Stop>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
         if status == COLLECTED {
@@ -204,6 +218,11 @@ impl Env<'_> {
             }
             drop(counters);
             return Some(Ok(Ok(program)));
+        }
+        if status == NO_ENTRY {
+            self.read_told(r, told)?;
+            r.u32();
+            return Some(Ok(Err(Stop::NoEntry)));
         }
         let message = match status {
             BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
@@ -229,7 +248,7 @@ impl Env<'_> {
             node: hd_base::NodeIdx::from_raw(r.u32()),
         });
         if status == TOO_DEEP {
-            return Some(Ok(Err(TooDeep { at, message })));
+            return Some(Ok(Err(Stop::TooDeep(at, message))));
         }
         let span = at
             .filter(|_| error.span.is_none())
@@ -269,16 +288,6 @@ impl Env<'_> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
-        if kind == "c_owned" {
-            // A body the stage wrote (`pkg.mono.asked.Written`).
-            let t = self.read_told(r, told)?;
-            let (reader, ty) = (r.u32(), t.ty(r.u32()));
-            let (pool, paths, syms) = self.tables();
-            let body = Body::read_told(r, (pool, paths, syms), told)?;
-            let mut w = Message::new(told);
-            self.give_owned(body, reader, ty, given, &mut w)?;
-            return Some(w.finish());
-        }
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
@@ -286,7 +295,7 @@ impl Env<'_> {
             told.forget(had);
             return None;
         }
-        Some(w.finish())
+        Some(w.stated())
     }
 
     fn answer_collection(
@@ -304,13 +313,14 @@ impl Env<'_> {
             }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
+                let near = r.u32() as usize;
                 let mut left = Vec::new();
                 for _ in 0..r.count() {
                     left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
+                self.own_together(left.get(..near)?);
                 if scanned {
-                    self.own_together(&left);
                     let kept = self.kept_scans(&left);
                     self.give_begun(&left, &items, &kept, given, w)?;
                     left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
@@ -338,17 +348,10 @@ impl Env<'_> {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
             }
-            "c_supplied" => {
-                match self.supplied_family(t.def(r.u32())?, t.ty(r.u32())?) {
-                    Ok(family) => {
-                        if let Some(family) = opt(family, w) {
-                            return self.rows(w, |rows| {
-                                rows.defs(&family);
-                                Some(())
-                            });
-                        }
-                    }
-                    Err(error) => Self::give_error(error, given, w),
+            "c_lent" => {
+                while !r.at_end() {
+                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    w.u64(self.lent(node));
                 }
                 Some(())
             }
@@ -389,14 +392,26 @@ impl Env<'_> {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
                 let (&(item, args), callees) = nodes.split_first()?;
-                let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                let (shared, declared) = (r.u32() != 0, r.u32() != 0);
                 self.own_callees(callees);
                 let settling = Settling {
-                    marking: self.marking(item, fact, args),
+                    instance: !shared && self.is_instance((item, args)),
                     declared,
                     silent: false,
                 };
                 self.own_words(item, settling, w);
+                Some(())
+            }
+            "c_written" => {
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let (reader, wire) = (r.u8(), r.blob());
+                self.give_written(node, reader, wire, given, w)
+            }
+            "c_store" => {
+                let place = given.places.get(r.u32() as usize)?;
+                let (reads, wire) = (Reads::of(r.blob()), r.blob());
+                let body = self.store_written(place, reads, wire)?;
+                w.u32(given.hold(Arc::new(body)));
                 Some(())
             }
             "c_closure" => {
@@ -429,39 +444,36 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The body that the stage wrote, after the ownership passes. A call's
-    /// body (0) is its number alone: its one call is known, so only the link
-    /// reads the owned form. So is that of an instance at `ty` (1) whose
-    /// scan by an earlier build stands. A dispatcher (2) goes whole.
-    fn give_owned(
+    /// The number of the owned form that an earlier build kept of a body the
+    /// stage wrote, after 1 where `reader` (`pkg.mono.env.Reads`) needs no
+    /// more: a call's body (0) is for the link, and so is that of an instance
+    /// (1) whose scan by an earlier build stands. After 2, its form follows.
+    /// After 0, the number is of the place to keep one at.
+    fn give_written(
         &self,
-        body: Body,
-        reader: u32,
-        ty: Option<Ty>,
+        node: Node,
+        reader: u8,
+        wire: &[u8],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let (about, marking) = match ty {
-            Some(ty) => (self.run.pool.list(&[ty]), Marking::Instance),
-            None => (TyList::EMPTY, Marking::Template),
-        };
-        let item = body.item;
-        let body = match self.owned_generated(body, about, marking) {
+        let body = match self.kept_written(node, wire)? {
             Ok(body) => Arc::new(body),
-            Err(error) => {
-                Self::give_error(error, given, w);
+            Err(place) => {
+                given.places.push(place);
+                w.u8(0);
+                w.u32(u32_of(given.places.len() - 1));
                 return Some(());
             }
         };
-        let scanned = || !self.kept_scans(&[self.node(item, about)]).is_empty();
-        if reader == 0 || reader == 1 && scanned() {
-            w.u8(3);
-            w.u32(given.hold(body));
+        let scanned = || !self.kept_scans(&[self.node(node.0, node.1)]).is_empty();
+        let known = reader == 0 || reader == 1 && scanned();
+        w.u8(if known { 1 } else { 2 });
+        w.u32(given.hold(Arc::clone(&body)));
+        if known {
             return Some(());
         }
-        w.u8(1);
-        w.u32(1);
-        self.give_body(Some(&body), &body, given, w)
+        self.tell_body(&body, w).ok()
     }
 
     /// A byte that is 2, then the error's number.
@@ -598,7 +610,6 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {

@@ -32,7 +32,16 @@ use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_memb
 use pkg.program.loans.Shaping
 use pkg.program.passes.Copies
 use pkg.program.sound.{left_open, open_type}
-use pkg.tir.body.{Body, Callee, KIND_DERIVE_INSTANCE, KIND_FN, S_EXCLUSIVE, is_const, word}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_DERIVE_INSTANCE,
+    KIND_FACT,
+    KIND_FN,
+    S_EXCLUSIVE,
+    is_const,
+    word,
+}
 use pkg.tir.facts.params
 use pkg.tir.owned.verify.verify_owned
 use pkg.tir.root.root_across
@@ -41,23 +50,17 @@ use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 use pkg.types.wire.Reader
 
-# Whether a body becomes an instance body before it is owned: never, as a
-# generic item's own; always; or if it is a facts body whose types name no
-# parameter, which collection reaches as its one instance.
-let MARKED: u8 = 1
-let MARKED_CLOSED: u8 = 2
-
 # A summary has a bit for each of this many parameters; it keeps every later
 # one.
 let MASKED: usize = 64
 let ALL: u64 = 0xffff_ffff_ffff_ffff
 
 ## What the driver decided of a body before its ownership passes: whether it
-## is an instance body (`MARKED` and the one after it), and whether its
+## is an instance's rather than a generic item's own, and whether its
 ## parameters and result are still those its item declares, so its result may
 ## be borrowed.
 pub struct Settling:
-    instance: u8
+    instance: bool
     declared: bool
     # Whether the walk before found that it writes nothing a caller reaches,
     # which the passes must keep so.
@@ -68,7 +71,7 @@ pub fn owned_job(r: &mut Reader) -> (Job, Settling):
     summarizes := r.u8() != 0
     checked := r.u8() != 0
     entry := r.u8() != 0
-    instance := r.u8()
+    instance := r.u8() != 0
     declared := r.u8() != 0
     settling := Settling { instance, declared, silent: r.u8() != 0 }
     (Job { summarizes, checked, entry }, settling)
@@ -246,7 +249,11 @@ impl Passing:
         cx: *dyn OwnCx,
     ) -> Result[u32, string]:
         pool := self.build.pool
-        if how.instance == MARKED || how.instance == MARKED_CLOSED && !names_param(pool, b):
+        # A facts body that names none of its owner's parameters is one too: a
+        # generic function's builds its decorators' values, and collection
+        # reaches it with no type arguments. A generic data type's member
+        # facts name its parameters and are reached at its arguments.
+        if how.instance || b.kind == KIND_FACT && !names_param(pool, b):
             self.copies.mark_instance(pool, b)
         if how.declared && self.build.loan(node._0, node._1).is_some():
             prepare(b)
@@ -423,7 +430,7 @@ tests:
         end := b.close_block(root, value, ty, 0)
         Input {
             job: Job { summarizes: true },
-            how: Settling { instance: 0, declared: true, silent: false },
+            how: Settling { instance: false, declared: true, silent: false },
             told: true,
             glue: false,
             node: (def, EMPTY_LIST),

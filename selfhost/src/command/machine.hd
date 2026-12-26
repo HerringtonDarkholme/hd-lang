@@ -1,0 +1,264 @@
+## The `pkg.deps.machine.Machine` of the package commands: std's files,
+## programs and clock, and the lock files of `pkg.host.Launcher`.
+##
+## Cost: each call is one of the host's.
+use pkg.deps.machine.{Machine, RunError}
+use pkg.host.{Launcher, LockFile}
+use std.collections.Set
+use std.console.eprintln
+use std.fs.{FsError, FsRead, FsWrite, lstat, remove}
+use std.host.Env
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutputBytes}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, Duration}
+
+pub struct HostMachine:
+    console: *mut dyn Console
+    clock: *mut dyn Clock
+    env: *dyn Env
+    launcher: *mut dyn Launcher
+    process: *mut dyn Process
+    read: *dyn FsRead
+    write: *mut dyn FsWrite
+    # The scratch directories that are still there.
+    scratches: Set[string] = Set::new()
+    made: usize = 0
+    # The lock files that it holds, by path.
+    locks: Map[string, *mut dyn LockFile] = {}
+
+## The machine that a command runs on. The command calls `finish!` once it
+## needs it no more.
+pub fn host_machine(
+) -> *mut HostMachine $ Console + Clock + Env + FsRead + FsWrite + Launcher + Process:
+    box(
+        HostMachine {
+            console: $.use(Console),
+            clock: $.use(Clock),
+            env: $.use(Env),
+            launcher: $.use(Launcher),
+            process: $.use(Process),
+            read: $.use(FsRead),
+            write: $.use(FsWrite),
+        },
+    )
+
+impl HostMachine:
+    ## Removes what the command left in scratch directories.
+    pub fn finish!(&mut self) -> void:
+        for path in self.scratches.iter().map(fn(p): *p).collect::[List[string]]():
+            _ := self.remove_tree!(path)
+
+@error
+enum Stopped:
+    Late(@from error: TimedOut)
+    Failed(error: ProcessError)
+
+fn bounded!(
+    command: Command,
+    seconds: u64,
+) -> Result[ProcessOutputBytes, Stopped] $ Clock + Process:
+    apply!(timeout(Duration::seconds(i64(seconds)))):
+        $.use(Process).output_bytes!(command.clone()).map_err(fn(e): Stopped.Failed(e))
+
+fn told[T](result: Result[T, FsError]) -> Result[T, string]:
+    result.map_err(fn(e): "$e")
+
+impl Machine for HostMachine:
+    fn run!(&mut self, command: Command, seconds: u64) -> Result[ProcessOutputBytes, RunError]:
+        ran := $.with(Clock=self.clock, Process=self.process):
+            bounded!(command, seconds)
+        match ran:
+            .Ok(output) => .Ok(output)
+            .Err(.Late(_)) => .Err(.TimedOut)
+            .Err(.Failed(.NotFound(_))) => .Err(.NotFound)
+            .Err(.Failed(e)) => .Err(.Other("$e"))
+
+    fn variable(&mut self, name: string) -> string?:
+        self.env.get(name)
+
+    fn fetching(&mut self, key: string) -> void:
+        $.with(Console=self.console):
+            eprintln("hd: fetching $key")
+
+    fn scratch!(&mut self, parent: string) -> Result[string, string]:
+        self.make_directories!(parent)?
+        while true:
+            self.made += 1
+            # No other process that runs has this one's number, and one that
+            # has ended may have left a directory.
+            path := Path(parent).join("${self.process.id()}-${self.made}")
+            match self.write.create_dir!(path):
+                .Err(.AlreadyExists(_)) => continue
+                made => told(made)?
+            _ := self.scratches.insert("$path")
+            return .Ok("$path")
+
+    fn make_directories!(&mut self, path: string) -> Result[void, string]:
+        told(self.write.create_dir_all!(Path(path)))
+
+    fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
+        told(self.write.write_bytes!(Path(path), bytes))
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        told(self.write.rename!(Path(from), Path(to)))
+
+    fn make_read_only!(&mut self, path: string) -> Result[void, string]:
+        told(self.write.set_readonly!(Path(path), true))
+
+    fn remove_tree!(&mut self, path: string) -> Result[void, string]:
+        $.with(FsRead=self.read, FsWrite=self.write):
+            remove_tree!(Path(path))?
+        _ := self.scratches.remove(&path)
+        .Ok(())
+
+    fn lock!(&mut self, path: string) -> Result[void, string]:
+        file := self.launcher.lock_file!(path)?
+        file.lock!(false)?
+        self.locks[path] = file
+        .Ok(())
+
+    fn unlock!(&mut self, path: string) -> Result[void, string]:
+        match self.locks.remove(&path):
+            .Some(file) =>
+                file.unlock!()?
+                file.dispose!()
+                .Ok(())
+            .None => .Ok(())
+
+## Removes the file, link or directory at `path`, if there is one. A
+## directory below it that is read-only, as a cached version is, is made
+## writable first (`cli.clean.cache.writable`), and a link is not followed.
+pub fn remove_tree!(path: Path) -> Result[void, string] $ FsRead + FsWrite:
+    let .Some(entry) = told(lstat!(path))? else:
+        return .Ok(())
+    if entry.kind == .Directory:
+        told($.use(FsWrite).remove_temp_dir!(path))
+    else:
+        told(remove!(path))
+
+## A launcher for tests, of the version 9.8.7, which writes down each lock.
+pub struct FakeLauncher:
+    pub locks: *mut List[string] = box([])
+
+impl Launcher for FakeLauncher:
+    fn version(&self) -> string:
+        "9.8.7"
+
+    fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]:
+        .Ok(box(FakeLock { path, said: self.locks }))
+
+    fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]:
+        .Ok(.None)
+
+struct FakeLock:
+    path: string
+    said: *mut List[string]
+
+impl LockFile for FakeLock:
+    fn lock!(&mut self, shared: bool) -> Result[void, string]:
+        self.said.push("lock ${self.path}")
+        .Ok(())
+
+    fn try_lock!(&mut self, shared: bool) -> Result[bool, string]:
+        self.lock!(shared)?
+        .Ok(true)
+
+    fn unlock!(&mut self) -> Result[void, string]:
+        self.said.push("unlock ${self.path}")
+        .Ok(())
+
+    fn read!(&mut self) -> Result[List[u8], string]:
+        .Ok([])
+
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, string]:
+        .Ok(())
+
+    fn dispose!(&mut self) -> void:
+        pass
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, write_text}
+    use std.host.ScriptedEnv
+    use std.process.{ChildProcess, ProcessOutput, ScriptedProcess}
+    use std.time.{ManualClock, Timestamp, sleep}
+
+    fn command(program: string) -> Command:
+        Command { program }
+
+    struct Slow:
+        clock: *mut ManualClock
+
+    impl Process for Slow:
+        fn id(&self) -> u32:
+            7
+
+        fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
+            $.with(Clock=self.clock):
+                sleep!(Duration::seconds(5))
+            .Ok(ProcessOutput { stdout: command.program })
+
+        fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
+            .Err(.NotFound(command.program))
+
+        fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+            .Err(.NotFound(command.program))
+
+    fn machine(
+        files: *mut MemoryFs,
+        process: *mut dyn Process,
+        clock: *mut ManualClock,
+        launcher: *mut FakeLauncher = box(FakeLauncher {}),
+    ) -> *mut HostMachine:
+        console := MemoryConsole::new()
+        $.with(
+            Console=console,
+            Clock=clock,
+            Env=ScriptedEnv::new({ "A": "b" }),
+            FsRead=files,
+            FsWrite=files,
+            Launcher=launcher,
+            Process=process,
+        ):
+            host_machine()
+
+    it("a program is ended at its limit"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        machine := machine(MemoryFs::new(), box(Slow { clock }), clock)
+        assert_equal(machine.run!(command("git"), 4).err(), .Some(.TimedOut))
+        output := machine.run!(command("git"), 6).unwrap()
+        assert_equal(string::from_utf8(output.stdout), .Ok("git"))
+        assert_equal(machine.variable("A"), .Some("b"))
+
+    it("a program that is not there is told from one that fails"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        process := ScriptedProcess::new()
+        process.reply("git", .Err(.NotFound("git")))
+        process.reply("ssh", .Err(.Other("no")))
+        machine := machine(MemoryFs::new(), process, clock)
+        assert_equal(machine.run!(command("git"), 4).err(), .Some(.NotFound))
+        assert_equal(machine.run!(command("ssh"), 4).err(), .Some(.Other("no")))
+
+    it("scratch directories are new and go with the command"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        files := MemoryFs::new()
+        machine := machine(files, box(Slow { clock }), clock)
+        files.create_dir_all!(Path("/tmp/7-1")).unwrap()
+        first := machine.scratch!("/tmp").unwrap()
+        second := machine.scratch!("/tmp").unwrap()
+        assert_equal((first, second), ("/tmp/7-2", "/tmp/7-3"))
+        machine.write!("$first/a", [1]).unwrap()
+        machine.remove_tree!(second).unwrap()
+        machine.remove_tree!("/tmp/none").unwrap()
+        machine.finish!()
+        assert_equal(files.list_dir!(Path("/tmp")).unwrap().map(fn(e): e.name), ["7-1"])
+
+    it("a lock is held until it is given back, once"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        launcher := box(FakeLauncher {})
+        machine := machine(MemoryFs::new(), box(Slow { clock }), clock, launcher)
+        machine.lock!("/a").unwrap()
+        machine.unlock!("/a").unwrap()
+        machine.unlock!("/a").unwrap()
+        assert_equal(&*launcher.locks, &["lock /a", "unlock /a"])

@@ -1,0 +1,169 @@
+## Module paths and roles, which a file's path alone decides
+## (`module.path.*`). `crates/hd_project/src/lib.rs` keeps the same few rules
+## for the commands that name one file without a table of modules.
+
+## The root a file's module path and its relative uses start from.
+@derive(Eq, Debug)
+pub enum Root:
+    ## `src`, the source root: the package root module that `pkg` names
+    ## (`module.manifest.source-root`).
+    Source
+    ## `tests` (`module.test.integration`).
+    Test
+    ## `tasks` (`cli.task.file`).
+    Task
+    ## A REPL input, the synthetic file `repl#N` of a session's `N`th input.
+    ## It is its own module and its own unit, and its relative lookup starts
+    ## at the package root module, as `src/lib.hd`'s does
+    ## (`cli.repl.package.lib`).
+    Repl
+    ## A package without that layout, as std or a single-file program: its
+    ## files sit directly under the package directory.
+    Flat
+
+## What a file is part of.
+@derive(Eq, Debug)
+pub enum Role:
+    Lib
+    Exe
+    Test
+    Task
+
+impl Role:
+    ## As `hd_project::Role` numbers them.
+    pub fn number(self) -> u8:
+        match self:
+            .Lib => 0
+            .Exe => 1
+            .Test => 2
+            .Task => 3
+
+impl Root:
+    ## This root's namespace below the package root module. The test and task
+    ## roots get a segment no source path spells, so `pkg` never reaches them
+    ## (`module.test.no-tests-root`) and a module under `src/tests/` stays a
+    ## different module.
+    pub fn segment(self) -> string?:
+        match self:
+            .Test => .Some("\$tests")
+            .Task => .Some("\$tasks")
+            _ => .None
+
+## The number of a REPL input's file `repl#N`, counted from 1. No file on
+## disk has this name: a source file's name ends in `.hd`.
+pub fn repl_input(file: string) -> u32?:
+    digits := file.strip_prefix("repl#")?
+    if digits.starts_with("0") || !digits.to_utf8().all(fn(b): b >= 0x30 && b <= 0x39):
+        return .None
+    match digits.parse::[u32]():
+        .Ok(n) => .Some(n)
+        .Err(_) => .None
+
+## The root of a package-relative file, and the file's path below it.
+pub fn root_of(file: string) -> (Root, string):
+    if repl_input(file).is_some():
+        return (.Repl, file)
+    for (prefix, root) in [("src/", Root.Source), ("tests/", Root.Test), ("tasks/", Root.Task)]:
+        if file.starts_with(prefix):
+            return (root, file.slice(prefix.len(), file.len()))
+    (.Flat, file)
+
+## The identifier form of a package name, which module paths start with: each
+## `-` written `_` (`trait.typeid.name.package`).
+pub fn package_ident(name: string) -> string:
+    name.replace("-", "_")
+
+# The segments of a file's module path below its root, which starts with the
+# root's own; none for the package root module.
+fn below_root(root: Root, below: string) -> List[string]:
+    stem := below.strip_suffix(".hd").unwrap_or(below)
+    if root == .Source && stem == "lib":
+        return []
+    let mut segs: List[string] = [for s in stem.split("/") => s]
+    if segs[segs.len() - 1] == "mod":
+        _ := segs.pop()
+    segs
+
+## A package-relative file's module path below its package root module:
+## `src/user/types.hd` is `user.types`, `src/user/mod.hd` is `user`,
+## `src/lib.hd` is the root itself (empty), `tests/checkout.hd` is
+## `$tests.checkout`, and a flat `main.hd` is `main`.
+pub fn module_below(file: string) -> string:
+    match repl_input(file):
+        .Some(n) => return "\$repl$n"
+        .None => pass
+    let (root, below) = root_of(file)
+    segs := below_root(root, below).join(".")
+    match root.segment():
+        .Some(first) =>
+            if segs.is_empty(): first else: "$first.$segs"
+        .None => segs
+
+## A file's module path below the module root `root`.
+pub fn module_path(root: string, file: string) -> string:
+    below := module_below(file)
+    if below.is_empty(): root else: "$root.$below"
+
+## Whether a file is a root file (`module.relative.root-file`,
+## `cli.task.root-file`), whose relative lookup starts at its root:
+## `src/lib.hd`, `src/main.hd`, or a file directly under the test root or
+## `tasks`.
+pub fn is_root_file(file: string) -> bool:
+    let (root, below) = root_of(file)
+    match root:
+        .Source => below == "lib.hd" || below == "main.hd"
+        .Test => !below.contains("/")
+        .Task => !below.contains("/")
+        .Repl => true
+        .Flat => false
+
+## Whether a file is its own program, which no other module may use
+## (`module.path.main-no-use`, `module.test.integration.program-use`).
+pub fn is_entry(file: string) -> bool:
+    is_root_file(file) && file != "src/lib.hd"
+
+## The role of a file: an entry, test code (a test module or an integration
+## test file), a task, or library code.
+pub fn role_of(file: string) -> Role:
+    match root_of(file)._0:
+        .Test => .Test
+        .Task => .Task
+        _ =>
+            if file == "src/main.hd": .Exe else if file.ends_with("_test.hd"): .Test else: .Lib
+
+## The segments of a library file's module path that a source spells; none
+## for a file that has no module path of its own.
+pub fn written_segments(file: string) -> List[string]:
+    let (root, below) = root_of(file)
+    if root == .Flat || root == .Repl: [] else: below_root(root, below)
+
+tests:
+    use std.testing.it_each
+
+    it_each("a file's module path, role and whether it is a program", [
+        ("src/lib.hd", "", Role.Lib, false),
+        ("src/main.hd", "main", Role.Exe, true),
+        ("src/user/types.hd", "user.types", Role.Lib, false),
+        ("src/user/mod.hd", "user", Role.Lib, false),
+        ("src/user/main.hd", "user.main", Role.Lib, false),
+        ("src/cart_test.hd", "cart_test", Role.Test, false),
+        ("tests/checkout.hd", "\$tests.checkout", Role.Test, true),
+        ("tests/common/mod.hd", "\$tests.common", Role.Test, false),
+        ("tasks/seed.hd", "\$tasks.seed", Role.Task, true),
+        ("tasks/shared/db.hd", "\$tasks.shared.db", Role.Task, false),
+        ("main.hd", "main", Role.Lib, false),
+        ("text/string.hd", "text.string", Role.Lib, false),
+        ("repl#3", "\$repl3", Role.Lib, true),
+        ("repl#03", "repl#03", Role.Lib, false),
+    ], body=fn!(row: (string, string, Role, bool)):
+        assert_equal(module_below(row._0), row._1)
+        assert_equal(role_of(row._0), row._2)
+        assert_equal(is_entry(row._0), row._3)
+    )
+
+    it("a module path starts with its root"):
+        assert_equal(module_path("my_app", "src/lib.hd"), "my_app")
+        assert_equal(module_path("my_app", "src/a/b.hd"), "my_app.a.b")
+        assert_equal(package_ident("my-app"), "my_app")
+        assert_equal(written_segments("src/a/mod.hd"), ["a"])
+        assert(written_segments("a/b.hd").is_empty())

@@ -53,11 +53,6 @@ module = "bin.emit_steps"
 name = "front-stage"
 module = "bin.front_stage"
 
-# The formatter, which `hd fmt` and the language server run.
-[[executable]]
-name = "fmt-stage"
-module = "bin.fmt_stage"
-
 # `hd.toml`, `hd.sum`, the version cache and git, which `hd` runs for its
 # commands (`crates/hd_deps`).
 [[executable]]
@@ -144,17 +139,27 @@ module = "bin.wasm_opt"
 name = "format"
 module = "bin.format"
 
+# The program `hd`: its commands (#3384), which `crates/hd_command` runs.
+[[executable]]
+name = "hd"
+module = "bin.hd"
+
 [host]
 "host.Compiler" = "provider.ts"
+"host.Launcher" = "provider.ts"
 "host.Page" = "provider.ts"
 
 [capabilities]
 Args = true
 Clock = true
 Console = true
+Env = true
 FsRead = true
 FsWrite = true
+Process = true
+Sys = true
 "pkg.host.Compiler" = true
+"pkg.host.Launcher" = true
 "pkg.host.Page" = true
 
 [dev-capabilities]

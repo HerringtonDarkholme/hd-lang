@@ -80,7 +80,7 @@ pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> v
                 continue
             due &= ~rule
             changed := match k:
-                0 => frame.run(f, env)
+                0 => frame.run(f, env, &mut uses)
                 1 =>
                     forward.pairs(f, uses.get_or_insert_with(fn(): counts(f)))
                 2 =>

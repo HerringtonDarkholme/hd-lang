@@ -1,7 +1,8 @@
-## The nesting depth of a type, which the instantiation limits read: a
-## port of `hd_mono::type_depth`. Each new type and edge is visited a
-## constant number of times, on an explicit stack.
+## The nesting depth of a type, which the instantiation limits read. Each
+## new type and edge is visited a constant number of times, on an explicit
+## stack.
 use std.collections.Set
+use pkg.mono.instances.MAX_DEPTH
 use pkg.tir.body.Body
 use pkg.types.pool.Pool
 
@@ -40,6 +41,16 @@ impl Depths:
                     depth = d
             self.done[ty] = depth.saturating_add(1)
         self.done[&root]
+
+    ## Whether each of the type arguments `args` is within the depth that
+    ## collection stops at. The walk of the program enters no instance past it,
+    ## as polymorphic recursion would grow without end, and nothing keeps
+    ## one: its key alone is as long as its types are deep.
+    pub fn near(&mut self, pool: &Pool, args: u32) -> bool:
+        for k in 0..pool.list_len(args):
+            if self.of(pool, pool.list_at(args, k)) > MAX_DEPTH:
+                return false
+        true
 
 ## The distinct types without a parameter that `b` writes.
 pub fn closed_types(pool: &Pool, b: &Body) -> List[u32]:

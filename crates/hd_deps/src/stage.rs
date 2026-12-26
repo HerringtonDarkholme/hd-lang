@@ -391,11 +391,6 @@ pub fn capability_insertion(
     })
 }
 
-/// Whether `text` is a version (`module.version.tag`).
-pub fn is_version(text: &str) -> Result<bool, String> {
-    shared(|stage| stage.run(&Job::IsVersion { text }))
-}
-
 /// The release that the assets of the version `key`, `HOST_PATH@VERSION`,
 /// come from, or `None` when it has none (`cli.host.c.asset.*`).
 pub fn release_of(key: &str) -> Result<Option<Release>, String> {
@@ -407,13 +402,6 @@ pub fn release_of(key: &str) -> Result<Option<Release>, String> {
 pub fn package_version(directory: &Path) -> Result<Option<String>, String> {
     let directory = utf8(directory)?;
     shared(|stage| stage.run::<Result<Option<String>, String>>(&Job::PackageVersion { directory }))?
-}
-
-/// Tags the package in a directory of a worktree with `version`, and gives
-/// the tag (`cli.release.*`).
-pub fn tag_package(directory: &Path, version: &str) -> Result<String, String> {
-    let directory = utf8(directory)?;
-    shared(|stage| stage.run::<Result<String, String>>(&Job::TagPackage { directory, version }))?
 }
 
 impl Sum {

@@ -42,6 +42,8 @@ export function workersProvider(
     new Worker(new URL(import.meta.url), {
       workerData: { hdWorker: { module, port: port2, down, up: reactor } },
       transferList: [port2],
+      // Files it opens may be given away (node-fs.ts).
+      trackUnmanagedFds: false,
     }).unref();
     port1.on("message", deliver);
     port1.unref();
@@ -140,6 +142,7 @@ export function startThread(
   new Worker(new URL(import.meta.url), {
     workerData: { hdThread: { module, heap, block, endFile: threadEndFile } },
     resourceLimits: PROGRAM_STACK,
+    trackUnmanagedFds: false,
   });
   return true;
 }

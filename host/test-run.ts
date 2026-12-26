@@ -70,6 +70,7 @@ function startWorker(): { worker: WorkerType; exited: boolean } {
   const worker = new Worker(new URL(import.meta.url), {
     workerData: { hdTestRun: true },
     resourceLimits: PROGRAM_STACK,
+    trackUnmanagedFds: false,
   });
   const started = { worker, exited: false };
   worker.once("exit", () => {

@@ -289,12 +289,6 @@ impl Owning:
         node := self.kept.calls.of(c).node?
         if self.build.item(node._0).intrinsic.is_some(): .None else: .Some(node)
 
-    ## Whether a call of `c` names no code: its receiver's type stays open.
-    pub fn leaves_open(&self, c: &Callee) -> bool:
-        match &self.kept.calls.of(c).chosen:
-            .TraitMethod(_, _, _, _, choice, _) => choice == CHOICE_BOUND
-            _ => false
-
     fn summed(&self, c: &Callee) -> *Summed:
         match self.node(c):
             .Some(node) => self.summary(node)
@@ -321,8 +315,8 @@ impl Owning:
         if self.job.summarizes:
             self.ask(nodes)
 
-    # Asks for what is not told of each of `nodes`. Each answer has a note of
-    # its own: a later job that reads one of them depends on no other.
+    # Asks for what is not told of each of `nodes`. Each answer says what it
+    # read: a later job that reads one of them depends on no other.
     fn ask(&self, nodes: List[Node]) -> void:
         build := &self.build
         settled := self.kept.settled
@@ -340,7 +334,7 @@ impl Owning:
             words.push(row)
         let (mut r, _) = build.ask("own_summaries", &tables, &words)
         for node in wanted:
-            note := r.u32()
+            note := build.note_of(&mut r)
             settled := r.u8() != 0
             let mut out = Summed {}
             out.writes = read_known(&mut r)
