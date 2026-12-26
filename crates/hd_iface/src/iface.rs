@@ -112,7 +112,7 @@ impl Names<'_> {
     /// A declared parameter as its user writes it (`T`), or by position
     /// where no declaration was recorded.
     #[must_use]
-    pub(crate) fn param_name(&self, owner: DefId, index: u16) -> String {
+    pub fn param_name(&self, owner: DefId, index: u16) -> String {
         let shown = SHOWN_ALIAS.with(std::cell::Cell::get);
         let owner = if owner == self.known.alias_params && shown != DefId::NONE {
             shown

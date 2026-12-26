@@ -2,11 +2,13 @@
 # which only `hd_stages::testing::tir_view` runs.
 #
 # A job is one body's wire form (`pkg.tir.wire`), and column 1 has its text
-# (`pkg.tir.render`). A field prints by its name, which its declaration has, so
-# the program asks for the fields that the text wants: tables, a count, then a
-# type and a field's number each. The answer is tables, then for each field in
-# that order whether its type names it, its name and its type. An empty job ends
-# the program.
+# (`pkg.tir.render`). A field and a type parameter print by their names, which
+# their declarations have, so the program asks for the fields that the text wants
+# and the parameters that its types name: tables, a count, then a type and a
+# field's number each, a count, then an owner and a parameter's number each. The
+# answer is tables, then for each field in that order whether its type names it,
+# its name and its type, then each parameter's name. An empty job ends the
+# program.
 #
 # Cost: one text of the body for each step of its deepest place, since a field's
 # type says what the next step names.
@@ -46,7 +48,10 @@ fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
     core := paths.intern(std_root, MODULE, "core")
     option := paths.intern(core, ITEM, "Option")
     let known: *mut Map[Key, Named?] = box({})
+    let from: u32 = 0
     while true:
+        params := pool.params_from(from)
+        from = pool.item_count()
         let wanted: *mut List[Key] = box([])
         let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
         text := render(&body, &mut types, fn(t: u32, k: u32) -> Named?:
@@ -56,20 +61,21 @@ fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
                     wanted.push((t, k))
                     .None
         )
-        if wanted.is_empty():
+        if wanted.is_empty() && params.is_empty():
             return text
         let mut new: List[Key] = []
         for key in &*wanted:
             if !known.contains_key(key):
                 known[*key] = .None
                 new.push(*key)
-        fields := named(&new, &mut pool, &mut paths, ask)
+        fields := named(&new, &params, &mut pool, &mut paths, ask)
         for (i, key) in new.iter().enumerate():
             known[*key] = fields[i]
 
-# What `ask` says of each field of `keys`.
+# What `ask` says of each field of `keys`. `paths` takes the names of `params`.
 fn named(
     keys: &List[Key],
+    params: &List[(u32, u16)],
     pool: &mut Pool,
     paths: &mut Paths,
     ask: fn(&List[u8]) -> List[u8],
@@ -80,17 +86,24 @@ fn named(
     for (t, k) in keys:
         rows.u32(tables.ty(pool, paths, t).expect("a body's type is written"))
         rows.u32(k)
+    rows.len(params.len())
+    for (owner, index) in params:
+        rows.u32(tables.def(paths, owner))
+        rows.u32(u32(index))
     let mut asked = writer()
     tables.write(paths, &mut asked)
     asked.append(rows.bytes)
     let mut r = reader(ask(&asked.bytes))
     told := read_tables(&mut r, pool, paths, &[]).expect("the answer's tables read")
-    [for _ in keys => (if r.u8() == 0:
+    let fields: List[Named?] = [for _ in keys => (if r.u8() == 0:
         .None
     else:
         name := r.str()
         .Some((name, told.ty(r.u32()).expect("a field's type is a row")))
     )]
+    for (owner, index) in params:
+        paths.set_param_name(owner, index, r.str())
+    fields
 
 tests:
     use std.testing.assert_equal
@@ -111,8 +124,11 @@ tests:
         outer := pool.intern_ty(
             &.Adt(.Declared(paths.intern(module, ITEM, "Outer")), pool.list(&[])),
         )
-        let mut t = builder(paths.intern(module, ITEM, "f"), KIND_FN)
+        f := paths.intern(module, ITEM, "f")
+        let mut t = builder(f, KIND_FN)
         block := t.open_block()
+        param := pool.generic_param(f, 0, false)
+        _ := t.local(param, paths.symbols.intern("y"), L_PARAM, 0)
         x := t.local(outer, paths.symbols.intern("x"), L_PARAM, 0)
         # A record that nothing reaches: the wire form drops it.
         _ := t.record(&[7, 7, 7])
@@ -154,19 +170,23 @@ tests:
                     rows.str("size")
                     rows.u32(told.ty(&pool, &paths, u32(I32)).expect("a row"))
                 _ => rows.u8(0)
+        for _ in 0..r.count():
+            of := paths.display(tables.def(r.u32()).expect("an owner's row"))
+            rows.str("$of's ${r.u32()}")
         let mut out = writer()
         told.write(&paths, &mut out)
         out.append(rows.bytes)
         out.bytes
 
-    it("names fields by their declarations and records by what they hold"):
+    it("names fields and type parameters by their declarations, and records by what they hold"):
         assert_equal(
             shown(sample(), declared),
             """app/main/f (Fn)
-  local \$0 x: Outer [param]
-  %0 = Read copy [\$0 .inner .size] : i32
-  %1 = Read copy [\$0 .inner .1] : i32
-  %2 = Intrinsic CellFlag [*\$0 .1] : bool
+  local \$0 y: app/main/f's 0 [param]
+  local \$1 x: Outer [param]
+  %0 = Read copy [\$1 .inner .size] : i32
+  %1 = Read copy [\$1 .inner .1] : i32
+  %2 = Intrinsic CellFlag [*\$1 .1] : bool
   %3 = ProviderGet string : string
   %4 = ItemRef app/main/g [i32] : i32
   %5 = Block - : ()

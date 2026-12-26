@@ -1060,6 +1060,18 @@ impl Pool:
     pub fn adt_parts(&self, t: u32) -> (u32, u32):
         (self.rec(t, 0), self.rec(t, 1))
 
+    ## The type and row parameters that the items from `from` on are or list,
+    ## each by its owner and number. Cost: one pass over those items.
+    pub fn params_from(&self, from: u32) -> List[(u32, u16)]:
+        let mut out: List[(u32, u16)] = []
+        for t in from..self.item_count():
+            tag := self.tag_of(t)
+            if tag == T_PARAM:
+                out.push((self.rec(t, 0), u16(self.rec(t, 1) & 0xFFFF)))
+            else if tag == T_ROW:
+                out.extend([for p in self.row_data(t).params => (p.owner, p.index)])
+        out
+
     ## Whether `t` is a declared type or a sum, or a parameter.
     pub fn is_adt_or_param(&self, t: u32) -> bool:
         tag := self.tag_of(t)

@@ -9437,9 +9437,8 @@ impl Run<'_> {
             });
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
-        let bytes = hd_tir::wire::write_body(body, &self.pool, &self.paths, &self.syms)
-            .expect("an owned body has a wire form");
-        let text = tir_view::text(&names, bytes, &fields);
+        let bytes = hd_tir::wire::write_body(body, &self.pool, &self.paths, &self.syms);
+        let text = tir_view::text(&names, bytes.unwrap_or_default(), &fields);
         // The function values each call may keep (`Env::kept_args`).
         let mut kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();

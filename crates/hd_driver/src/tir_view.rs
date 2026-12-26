@@ -13,13 +13,13 @@ pub(crate) const PRINTS: bool = cfg!(all(feature = "fixtures", feature = "testin
 /// fields.
 pub(crate) type FieldNames<'a> = dyn Fn(Ty, u32) -> Option<(String, Ty)> + 'a;
 
-/// The text of the body whose wire form is `body`.
+/// The text of the body whose wire form is `body`, or why there is none.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
 pub(crate) fn text(names: &Names<'_>, body: Vec<u8>, fields: &FieldNames<'_>) -> String {
     hd_stages::testing::tir_view(body, &mut |asked| {
-        answered(names, asked, fields).expect("the program's fields read")
+        answered(names, asked, fields).unwrap_or_default()
     })
-    .unwrap_or_else(|why| panic!("a body's view: {why}"))
+    .unwrap_or_else(|why| format!("no view of this body: {why}\n"))
 }
 
 /// The text of a body in a build that prints none ([`PRINTS`]).
@@ -28,7 +28,8 @@ pub(crate) fn text(_: &Names<'_>, _: Vec<u8>, _: &FieldNames<'_>) -> String {
     String::new()
 }
 
-/// The names and types of the fields that `asked` lists.
+/// The names and types of the fields that `asked` lists, and the names of its
+/// type parameters.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
 fn answered(names: &Names<'_>, asked: &[u8], fields: &FieldNames<'_>) -> Option<Vec<u8>> {
     use hd_base::wire::{Reader, Writer};
@@ -48,6 +49,10 @@ fn answered(names: &Names<'_>, asked: &[u8], fields: &FieldNames<'_>) -> Option<
             }
             None => rows.u8(0),
         }
+    }
+    for _ in 0..r.count() {
+        let owner = tables.def(r.u32())?;
+        rows.str(&names.param_name(owner, u16::try_from(r.u32()).ok()?));
     }
     let mut out = Writer::default();
     told.write(&mut out);

@@ -23,7 +23,7 @@ use hd_syntax::TokenKind;
 use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables};
 
-use crate::{Reads, Run, Stage, body_index};
+use crate::{Reads, Run, Stage, body_index, selfhost};
 
 /// A position to resolve: byte `offset` of the package-relative `file`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1198,8 +1198,8 @@ impl Run<'_> {
         let given = self.front(unit, &module.path, job, &mut |_, _| {});
         let [answer, ..] = self.stage(Stage::ModulePrep, given)?;
         let read = answer.and_then(|bytes| self.read_identified(m, &bytes));
-        // ruled out: the stage and this reader are of one build.
-        Some(read.unwrap_or_else(|| unreachable!("the front stage's names read")))
+        let bug = || selfhost::resolve_bug(&module.path, "the names it gave do not read");
+        self.stage(Stage::ModulePrep, read.ok_or_else(bug))
     }
 
     fn read_identified(&self, m: usize, bytes: &[u8]) -> Option<Identified> {
