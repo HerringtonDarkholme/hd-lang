@@ -55,8 +55,10 @@ Front half:
   the front stage's program that `hd_stages` holds.
 - `hd_iface`: a unit's interface and a module's scope as the Rust stages
   read them, and the overlap check. [DESIGN.md](../../crates/hd_iface/DESIGN.md)
-- `hd_structure`: the compiler-supplied `Structure` generator that writes
-  TIR bodies for derivations and tuples.
+- `selfhost/src/structure`: the bodies the compiler writes itself, as TIR:
+  the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
+  codecs, the `Unique` walk, and the methods of remote traits. The front
+  stage makes a derivation's, the opt stage the others.
 - `hd_check`: reads the errors, typed bodies and facts that the hd checker
   (`selfhost/src/check`) gives.
   [DESIGN.md](../../crates/hd_check/DESIGN.md)

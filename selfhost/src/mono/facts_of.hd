@@ -1,8 +1,10 @@
 ## The annotation facts proven in one body at one parameter context.
+use pkg.inline.calls.plain_call
 use pkg.mono.cx.Cx
 use pkg.mono.env.{BodyRef, ProgramEnv}
 use pkg.mono.origins.{Item, Origin, UNKNOWN, factory_calls, source_walk, starts_fact_list}
 use pkg.tir.body.Body
+use pkg.tir.tag.CALL
 use pkg.types.pool.Pool
 
 ## The facts of each value of `b` when its parameters carry `context`;
@@ -48,8 +50,10 @@ pub fn fact_proof(
                 break
     let mut values: List[Origin] = []
     if starts:
-        env := cx.env
-        let ops: (fn(u32) -> string?)? = .Some(fn(d): env.intrinsic(d))
+        known := called_intrinsics(cx, body)
+        let ops: (fn(u32) -> string?)? = .Some(fn(d):
+            known.get(&d).map(fn(k): k.clone())
+        )
         values = cx.fact_origins.analyze(
             cx.pool,
             cx.paths,
@@ -66,3 +70,20 @@ pub fn fact_proof(
     found := box(values)
     cx.fact_proofs[key] = found
     found
+
+# The intrinsics `b` calls, by declaration. The environment is asked before
+# the proof starts: its answer may write the pool, which the proof borrows.
+fn called_intrinsics(cx: &Cx, b: &Body) -> Map[u32, string]:
+    let mut known: Map[u32, string] = {}
+    if cx.shape.items.is_none():
+        return known
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        match plain_call(b, i):
+            .Some(.Item(def, _)) if !known.contains_key(&def) =>
+                match cx.env.intrinsic(def):
+                    .Some(key) => known[def] = key
+                    .None => pass
+            _ => pass
+    known

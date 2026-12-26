@@ -780,7 +780,7 @@ impl Objects:
         reply
 
 # The Wire codec (spec/lang/10-modules.md#r-module.remote.codec): the tree
-# encoding of the host boundary (crates/hd_wasm/src/boundary.rs `enc_body`),
+# encoding of the host boundary (selfhost/src/emit/rt/boundary.hd),
 # so a frame and a host exchange share one format. An integer is LEB128,
 # zigzag when signed, `bool` one bit of it; a `char` its scalar; a float
 # its IEEE 754 bytes, little-endian; a string or `List[u8]` its length,

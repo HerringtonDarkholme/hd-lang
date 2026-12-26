@@ -644,7 +644,7 @@ growing type) has no finite instance set.
   trait itself that keeps one (below), in declaration order, then the
   address of each direct supertrait's own vtable at the same type, in
   declared order
-  (`hd_wasm/src/emit/dyn_value.rs`; crates/hd_wasm/DESIGN.md §23.8).
+  (`selfhost/src/tables/slots.hd`; crates/hd_wasm/DESIGN.md §23.8).
   Supertrait slots are never copied, so a diamond such as
   `Error < Display & Inspectable` shares one `Display` vtable. A
   coercion to a trait value never allocates a vtable.
@@ -769,13 +769,13 @@ There are no variadic generics. Tuples are ordinary types:
   asks. Checking never asks it at a concrete tuple, since `Structure` is
   named only inside a template (`annot.structure.named-positions`), where
   a tuple template's `T` is a parameter that the environment answers. The
-  generator is the crate `hd_structure`: a `Target` (type, `name()`,
+  generator is `selfhost/src/structure`: a `Target` (type, `name()`,
   variants with their members and how each is read and built: fields,
   payloads or tuple elements) and a `Cx` (the run's names and an `Items`
   view of declarations). The checker builds a derivation's target and
   gets hidden methods of the derived implementation, handles included
-  (§12.3). Collection asks `ProgramEnv::supplied_body(method, tuple)`,
-  which the driver answers with `tuple_target` and `supplied`: the body
+  (§12.3). Collection asks for the supplied body of a method at a tuple,
+  which an opt-stage job (`selfhost/src/program/written.hd`) writes: it
   belongs to the trait method itself, its signature the trait's with
   `Self` replaced, so the instance is `(Structure.m, [tuple, own
   arguments])`, keyed like any instance. A tuple has no implementation to

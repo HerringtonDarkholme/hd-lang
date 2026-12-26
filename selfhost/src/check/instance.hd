@@ -126,7 +126,7 @@ fn every_derivation(
     for (owner, target) in &structures:
         let .Some(methods) = called.get(&owner) else:
             continue
-        cx := context(names, fn(d: u32) -> (*Item)?: m.u.item(d), target)
+        cx := context(names, fn(d: u32) -> (*Item)?: m.u.item(d), target.ty)
         made := derivation(&cx, target, owner, methods)
         for body in &made.bodies:
             m.u.work += body.len()

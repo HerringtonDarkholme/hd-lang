@@ -1455,6 +1455,11 @@ pub enum Sym:
     Helper(Helper)
     Import(Import)
 
+## Stores the symbol of helper `h`.
+pub fn put_helper(h: &Helper, o: &mut Out) -> void:
+    o.w.u8(4)
+    h.put(o)
+
 impl Coded for Sym:
     fn put(&self, o: &mut Out) -> void:
         match self:
@@ -1474,9 +1479,7 @@ impl Coded for Sym:
                 o.w.u8(3)
                 x.put(o)
                 y.put(o)
-            .Helper(x) =>
-                o.w.u8(4)
-                x.put(o)
+            .Helper(x) => put_helper(x, o)
             .Import(x) =>
                 o.w.u8(5)
                 x.put(o)

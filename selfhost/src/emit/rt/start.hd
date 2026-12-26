@@ -1,8 +1,9 @@
 ## How a program starts: the program's section of a link's request, and what
 ## the host finds in the module because of it, its exports.
 ##
-## The request (`crates/hd_wasm/src/rt/asked.rs`) lists each root and each key
-## of their rows once; a key names its provider's vtable among the program's.
+## The request (`crates/hd_wasm/src/rt/asked.rs`) says what the host runs, and
+## the program's tables (`pkg.emit.tables`) list each root and each key of
+## their rows once; a key names its provider's vtable among them.
 ##
 ## Cost: linear in the section, and for a root in its own row.
 use std.collections.Set
@@ -11,6 +12,7 @@ use pkg.emit.code.{I32, I64}
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.program.{Checked, Program, Runtime}
 use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph}
+use pkg.emit.tables.ProgramTables
 use pkg.emit.unit.{LOCAL, ShimRequest, Static}
 use pkg.hash.xxh3.Hash128
 
@@ -52,22 +54,6 @@ pub enum Entry:
     Tests(*Tests)
     Inputs(List[Input])
 
-## A function that an entry polls: its row's keys, by number, and its
-## result's values.
-@derive(Eq, Debug)
-pub struct Root:
-    pub row: List[u32]
-    pub results: List[u8]
-
-## A key of a row and the host's provider of it, whose vtable is `table`.
-@derive(Eq, Debug)
-pub struct Key:
-    pub id: u64
-    pub supers: List[(u64, List[u32])]
-    pub table: u32
-    pub wrap: Hash128?
-    pub owned: bool
-
 ## The functions only a checked build exports: its totals, and its report.
 @derive(Eq, Debug)
 pub struct Audits:
@@ -90,12 +76,6 @@ pub struct Asked:
     ## Allocations report their kinds.
     pub kinds: bool
     pub entry: Entry
-    ## The roots, as the entry lists them: `main`, the worker's and the
-    ## step's; or each case and the step's; or each input.
-    pub roots: List[Root]
-    pub keys: List[Key]
-    ## In a program that runs steps, each key a context can hold.
-    pub names: List[(u64, string)]?
 
 ## What the link adds for the entry.
 pub struct Start:
@@ -189,32 +169,6 @@ impl Coded for Entry:
             5 => .Some(.Inputs(read(i)?))
             _ => .None
 
-impl Coded for Root:
-    fn put(&self, o: &mut Out) -> void:
-        self.row.put(o)
-        self.results.put(o)
-
-    fn get(i: &mut In) -> Root?:
-        let row: List[u32] = read(i)?
-        let results: List[u8] = read(i)?
-        .Some(Root { row, results })
-
-impl Coded for Key:
-    fn put(&self, o: &mut Out) -> void:
-        self.id.put(o)
-        self.supers.put(o)
-        self.table.put(o)
-        self.wrap.put(o)
-        self.owned.put(o)
-
-    fn get(i: &mut In) -> Key?:
-        let id: u64 = read(i)?
-        let supers: List[(u64, List[u32])] = read(i)?
-        let table: u32 = read(i)?
-        let wrap: Hash128? = read(i)?
-        let owned: bool = read(i)?
-        .Some(Key { id, supers, table, wrap, owned })
-
 fn put_keys(keys: &List[Hash128], o: &mut Out) -> void:
     for key in keys:
         key.put(o)
@@ -303,9 +257,6 @@ impl Coded for Asked:
         put_runtime(self, o)
         self.kinds.put(o)
         self.entry.put(o)
-        self.roots.put(o)
-        self.keys.put(o)
-        self.names.put(o)
 
     fn get(i: &mut In) -> Asked?:
         let shims: List[ShimRequest] = read(i)?
@@ -339,29 +290,14 @@ impl Coded for Asked:
         }
         let kinds: bool = read(i)?
         let entry: Entry = read(i)?
-        let roots: List[Root] = read(i)?
-        let keys: List[Key] = read(i)?
-        let names: List[(u64, string)]? = read(i)?
         if !i.r.ok():
             return .None
-        asked := Asked {
-            shims,
-            runtime,
-            acyclic: (k[15], k[16]),
-            audits,
-            kinds,
-            entry,
-            roots,
-            keys,
-            names,
-        }
-        if asked.holds(): .Some(asked) else: .None
+        .Some(Asked { shims, runtime, acyclic: (k[15], k[16]), audits, kinds, entry })
 
 impl Asked:
-    ## Whether each row names keys, and the roots are the
-    ## entry's.
-    fn holds(&self) -> bool:
-        roots := match &self.entry:
+    ## How many functions the entry polls (`ProgramTables.roots`).
+    pub fn roots(&self) -> usize:
+        match &self.entry:
             .Fixture(_) => 0
             .Main(_, _, _, worker, step) =>
                 1 + (if worker.is_some(): 1 else: 0) + (if step.is_some(): 1 else: 0)
@@ -369,16 +305,10 @@ impl Asked:
                 t.cases.len() + (if t.step.is_some(): 1 else: 0)
             .Inputs(inputs) => inputs.len()
             _ => 1
-        if self.roots.len() != roots:
-            return false
-        for r in &self.roots:
-            for k in &r.row:
-                if usize(*k) >= self.keys.len():
-                    return false
-        true
 
 struct Making['a]:
     asked: &'a Asked
+    made: &'a ProgramTables
     p: &'a Program
     start: Start
 
@@ -393,8 +323,8 @@ impl['a] Making['a]:
     ## provider before does.
     fn providers(&self, r: usize) -> List[RootProvider]:
         let mut out: List[RootProvider] = []
-        for k in &self.asked.roots[r].row:
-            key := &self.asked.keys[usize(*k)]
+        for k in &self.made.roots[r].row:
+            key := &self.made.keys[usize(*k)]
             out.push(
                 RootProvider {
                     key: key.id,
@@ -429,7 +359,7 @@ impl['a] Making['a]:
             p.supers.retain(fn(s): supplied.insert(s._0))
         for p in &mut entries:
             p.supers.retain(fn(s): supplied.insert(s._0))
-        results := &self.asked.roots[r].results
+        results := &self.made.roots[r].results
         let bang: List[u8]? = if self.suspends(&main): .Some(results.clone()) else: .None
         let context: List[RootProvider]? = if context.is_some(): .Some(entries) else: .None
         .EntryPoll(main, providers, u32(results.len()), report, then, bang, context)
@@ -570,8 +500,8 @@ fn collecting(poll: Helper) -> Helper:
 
 ## What the link adds for `asked`'s entry. `p` knows which instances have a
 ## frame, so every unit is made before.
-pub fn start(p: &Program, asked: &Asked) -> Start:
-    let mut m = Making { asked, p, start: Start {} }
+pub fn start(p: &Program, asked: &Asked, made: &ProgramTables) -> Start:
+    let mut m = Making { asked, made, p, start: Start {} }
     if p.threads:
         m.run("hd.thread", .ThreadStart)
     match &asked.entry:
@@ -595,10 +525,10 @@ tests:
     use pkg.emit.codec.{new_in, new_out}
     use pkg.emit.rt.probe.{key, runtime}
     use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes}
+    use pkg.emit.tables.{Key, Root}
     use std.testing.{assert, assert_equal}
 
-    # One root a key, over a trait with a parent; key `k` supplies 100 too.
-    fn asked(entry: Entry, roots: usize) -> Asked:
+    fn asked(entry: Entry) -> Asked:
         Asked {
             shims: [],
             runtime: runtime(true),
@@ -615,6 +545,12 @@ tests:
             ),
             kinds: true,
             entry,
+        }
+
+    # `roots` roots with a key each, over a trait with a parent; key `k`
+    # supplies 100 too.
+    fn made(roots: usize) -> ProgramTables:
+        ProgramTables {
             roots: [for _ in 0..roots => Root { row: [0, 1], results: [I32, I64] }],
             keys: [for k in 0u64..2 => Key {
                 id: 7 + k,
@@ -623,7 +559,6 @@ tests:
                 wrap: .None,
                 owned: false,
             }],
-            names: .Some([(7, "`A`")]),
         }
 
     fn program(waits: bool) -> Program:
@@ -673,27 +608,24 @@ tests:
             (.Inputs([Input { number: 4, key: key(50), before: [], after: [] }]), 1),
         ]
         for (entry, roots) in &entries:
-            bytes := bytes_of(&asked(entry.clone(), roots))
+            assert_equal(asked(entry.clone()).roots(), roots)
+            bytes := bytes_of(&asked(entry.clone()))
             let read_back: Asked? = Asked::get(&mut new_in(bytes.clone(), []))
             assert_equal(bytes_of(&read_back.unwrap()), bytes.clone())
-            # A root more or less is not this entry's.
-            more := bytes_of(&asked(entry.clone(), roots + 1))
-            let refused: Asked? = Asked::get(&mut new_in(more, []))
-            assert(refused.is_none())
             for n in 0..bytes.len():
                 let part: Asked? = Asked::get(&mut new_in([for k in 0..n => bytes[k]], []))
                 assert(part.is_none())
 
     it("exports what the host of a program calls"):
-        a := asked(main_entry(), 3)
-        still := start(&program(false), &a)
+        a := asked(main_entry())
+        still := start(&program(false), &a, &made(3))
         assert_equal(
             names(&still),
             "hd.worker, hd.step, hd.init, hd.poll, hd.retained, hd.released, hd.uniques, "
             + "hd.no_ops, hd.skipped, hd.cycles.pointer, hd.cycles.length, "
             + "hd.count.pairs.pointer, hd.count.pairs.length",
         )
-        waits := start(&program(true), &a)
+        waits := start(&program(true), &a, &made(3))
         assert_equal(names(&waits), "${names(&still)}, hd.wake, hd.cancel, hd.abandon")
         match &waits.exports[3]._1:
             .Helper(.CheckedPoll(poll, audit)) =>
@@ -708,8 +640,8 @@ tests:
             _ => assert(false)
 
     it("gives each key of a root one provider"):
-        a := asked(main_entry(), 3)
-        s := start(&program(false), &a)
+        a := asked(main_entry())
+        s := start(&program(false), &a, &made(3))
         match &s.exports[1]._1:
             .Helper(.CollectPoll(poll)) =>
                 match &*poll:
@@ -724,7 +656,7 @@ tests:
             _ => assert(false)
 
     it("runs a test program's units by its graph"):
-        s := start(&program(true), &asked(suite(), 3))
+        s := start(&program(true), &asked(suite()), &made(3))
         assert_equal(
             names(&s),
             "hd.test.init, hd.test.step, hd.test, hd.wake, hd.cycles.pointer, "

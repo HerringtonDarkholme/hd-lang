@@ -1,9 +1,11 @@
-## The compiler-supplied `Structure` generator (`crates/hd_structure`;
-## annotations, "The Structure Trait", "Walk, Describe, And Build", "Members
-## And Variants", "Tuple Structure", "Handles"). It writes the bodies of
+## The compiler-supplied `Structure` generator (annotations, "The Structure
+## Trait", "Walk, Describe, And Build", "Members And Variants", "Tuple
+## Structure", "Handles"). It writes the bodies of
 ## `facts`, `name`, `walk`, `describe` and `build` over a `Target`, a type
 ## and its member list, from declarations alone, so the checker uses it for a
-## derivation and collection for a tuple.
+## derivation and collection for a tuple. The same generator writes the other
+## bodies that name a type's members or methods: what `dbg` prints with and
+## `std.remote` encodes with, the walk of a crossing, and remote traits.
 ##
 ## The bodies of a derivation are hidden methods of the owner of its
 ## `Structure` (`annot.structure.per-derivation`): the struct or enum itself,
@@ -17,4 +19,4 @@
 ## the last one's `else`; here the tests open in one loop and close in
 ## another. It also scans a type's documentation for each member, which here
 ## is a map. Cost: linear in the variants and members, a method.
-pub use self.{cases, gen, methods, selfref, target}
+pub use self.{cases, dbg, gen, methods, remote, selfref, target, unique, written_cases}

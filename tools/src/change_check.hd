@@ -16,7 +16,6 @@ CORE := [
     "hd_layout",
     "hd_wasm",
     "hd_driver",
-    "hd_structure",
 ]
 
 @derive(Debug, Eq)
