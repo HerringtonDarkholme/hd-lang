@@ -63,9 +63,19 @@ use pkg.tir.topo.view
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Told,
+    Writer,
+    read_told,
+    reader,
+    table_telling,
+    writer,
+}
 
-## An answer, and the driver's note of what it read, or `NONE`; or what the
+## An answer, and the note of what it read, or `NONE`; or what the
 ## stage worked out, and the frame of the notes that read (`pkg.program.reads`).
 @derive(Clone)
 pub struct Kept[T]:
@@ -254,6 +264,16 @@ impl Build:
         let mut reads = self.reads
         reads.take()
 
+    ## The note of what an answer read, which it starts with
+    ## ([`Reads.learn`]).
+    pub fn note_of(&self, r: &mut Reader) -> u32:
+        let mut reads = self.reads
+        reads.learn(r)
+
+    ## Writes what the answers of `notes` read.
+    pub fn write_reads(&self, notes: &List[u32], out: &mut Writer) -> void:
+        self.reads.write(notes, out)
+
     pub fn used(&self, note: u32) -> void:
         if note == NONE:
             return
@@ -324,9 +344,7 @@ impl Build:
             out.u32(*w)
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, &out.bytes))
-        let note = r.u32()
-        if !r.ok():
-            note = NONE
+        note := self.note_of(&mut r)
         self.used(note)
         (r, note)
 
@@ -334,7 +352,7 @@ impl Build:
     pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, told))
-        self.used(r.u32())
+        self.used(self.note_of(&mut r))
         r
     ## What `make` works out of `t`, once: kept with the frame of what that
     ## read, which every use of it reads again.
@@ -535,12 +553,20 @@ impl Build:
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
-        # Each item has a note of its own, so the answer has none.
+        # Each item says what it read, so the answer does not.
         let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *told, defs) else:
+        let mut reads = self.reads
+        let .Some(found) = read_raws(
+            &mut r,
+            &mut *pool,
+            &mut *paths,
+            &mut *told,
+            &mut *reads,
+            defs,
+        ) else:
             return false
         let mut raws = self.raws
         let k = 0
@@ -1306,7 +1332,7 @@ tests:
             let mut tables = table_telling(told)
             let mut words = writer()
             for _ in 0..r.count():
-                words.u32(NONE)
+                words.len(0)
                 words.u8(0)
                 own := t.def(r.u32()).unwrap()
                 words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))
@@ -1316,7 +1342,7 @@ tests:
                         .None => NONE
                 )
             let mut w = writer()
-            w.u32(NONE)
+            w.len(0)
             tables.tell(&*paths, &mut *told, &mut w)
             w.bytes.append(&mut words.bytes)
             w.bytes

@@ -25,7 +25,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
-use super::opt_stage::{COLLECT, Made, Message, Notes};
+use super::opt_stage::{COLLECT, Made, Message};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
 use super::starts::Starts;
@@ -150,17 +150,13 @@ impl Env<'_> {
         };
         let made = self.talk(
             write,
-            &mut |request, notes, told| {
+            &mut |request, told| {
                 if !request.starts_with("c_") {
-                    return self.noted_answer(request, Notes::Kept, notes, told);
+                    return self.stated_answer(request, told);
                 }
                 crate::work::stage_ask();
-                let mut w = Writer::default();
-                // What it read is its own body's to record.
-                w.u32(NONE);
                 let answer = self.collect_answer(request, told, &mut given.borrow_mut());
-                w.bytes.extend(answer.unwrap_or_default());
-                w.bytes
+                answer.unwrap_or_default()
             },
             |r, told, _| {
                 let mut made = self.read_program(r, told, &given.borrow())?;
@@ -277,7 +273,7 @@ impl Env<'_> {
             let body = Body::read_told(r, (pool, paths, syms), told)?;
             let mut w = Message::new(told);
             self.give_owned(body, reader, ty, given, &mut w)?;
-            return Some(w.finish());
+            return Some(w.stated());
         }
         let t = self.read_told(r, told)?;
         let had = told.types().len();
@@ -286,7 +282,7 @@ impl Env<'_> {
             told.forget(had);
             return None;
         }
-        Some(w.finish())
+        Some(w.stated())
     }
 
     fn answer_collection(

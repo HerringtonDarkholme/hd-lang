@@ -77,7 +77,7 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     true
 }
 
-pub use super::reuse::Kind as ReadKind;
+pub use super::reads::Kind as ReadKind;
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
 /// this thread store: as if each read of them went
@@ -88,9 +88,10 @@ pub fn forget_reads(kinds: &[ReadKind]) {
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
 }
 
-/// Whether a run's records leave out read kind `kind` ([`forget_reads`]).
-pub(crate) fn forgets(run: &Run<'_>, kind: ReadKind) -> bool {
-    run.armed.forget.load(Ordering::Relaxed) & (1 << (kind as u8)) != 0
+/// Whether a run's records leave out the read kind that wire byte `kind` is
+/// ([`forget_reads`]).
+pub(super) fn forgets(run: &Run<'_>, kind: u8) -> bool {
+    run.armed.forget.load(Ordering::Relaxed) >> kind & 1 != 0
 }
 
 /// Verifies each body that the next builds on this thread take from the

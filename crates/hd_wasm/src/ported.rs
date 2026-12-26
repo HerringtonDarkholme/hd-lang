@@ -43,7 +43,7 @@ use hd_types::{InternPool, Ty};
 
 use crate::module::wire::{Out, Wire};
 use crate::module::{Facts, Module, ShimRequest};
-use crate::{Input, Reads as _, SummaryReads};
+use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
 pub(crate) const VERSION: u32 = 19;
@@ -101,8 +101,8 @@ struct Inst {
 pub(crate) struct Reads {
     /// Each instance the part holds a fact of, by key.
     pub(crate) insts: Vec<Hash128>,
-    /// What making it read of other bodies ([`crate::UnitStore::record`]).
-    pub(crate) summaries: SummaryReads,
+    /// What making it read of other bodies ([`crate::UnitStore::reads`]).
+    pub(crate) summaries: Option<Vec<u8>>,
 }
 
 /// What one link asks of a ported emitter.
@@ -114,9 +114,9 @@ pub struct Link<'i, 'a> {
     insts: Vec<Inst>,
     /// The count shims it asks for.
     shims: AskShims,
-    /// What reading each callee's body read, by its key, once the stage asked
-    /// about it.
-    callees: Mutex<HashMap<Hash128, SummaryReads>>,
+    /// The item of each callee whose body is its item's, by the callee's key,
+    /// once the stage asked about it.
+    callees: Mutex<HashMap<Hash128, DefId>>,
 }
 
 /// What a callee's own body says, for the stage: whether it is a function's,
@@ -136,9 +136,8 @@ pub type Unit = (Vec<u8>, Vec<Ty>);
 pub struct Read {
     /// The instances that it read a fact of.
     pub insts: Vec<Hash128>,
-    /// What the answers of its bodies' calls read, `None` where no store
-    /// keeps the unit.
-    pub calls: SummaryReads,
+    /// What the answers of its bodies' calls read, as the driver stated it.
+    pub calls: Vec<u8>,
 }
 
 /// What the emitter gives for one unit.
@@ -259,7 +258,7 @@ impl<'i, 'a> Link<'i, 'a> {
         n == least || self.shims.had.is_some() && n > least
     }
 
-    fn asked(&self) -> std::sync::MutexGuard<'_, HashMap<Hash128, SummaryReads>> {
+    fn asked(&self) -> std::sync::MutexGuard<'_, HashMap<Hash128, DefId>> {
         self.callees.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -267,10 +266,15 @@ impl<'i, 'a> Link<'i, 'a> {
     /// with no body of its own, whose signature says it.
     pub fn callee_body(&self, row: u32) -> Option<CalleeBody> {
         let id = InstId::from_raw(row);
-        let key = *self.input.collected.table.key.get(id.idx())?;
-        let (body, reads) = crate::recorded(self.input, || (self.input.body)(id));
-        self.asked().insert(key, reads);
-        let b = body?;
+        let collected = self.input.collected;
+        let key = *collected.table.key.get(id.idx())?;
+        // An instance body's own key says what it was made from.
+        let of_item = matches!(collected.table.sub[id.idx()], Sub::Body(_))
+            && !collected.instance_bodies.contains_key(&id);
+        if of_item {
+            self.asked().insert(key, collected.table.item[id.idx()]);
+        }
+        let b = (self.input.body)(id)?;
         Some(CalleeBody {
             function: b.kind == BodyKind::Fn,
             params: b.params().map(|(_, ty)| ty).collect(),
@@ -330,12 +334,10 @@ impl<'i, 'a> Link<'i, 'a> {
         let Read { insts, calls } = read;
         let input = self.input;
         let callees = self.asked();
-        let ((), summaries) = crate::recorded(input, || {
-            crate::absorb(input, &calls);
-            for reads in insts.iter().filter_map(|key| callees.get(key)) {
-                crate::absorb(input, reads);
-            }
-        });
+        let bodies: Vec<_> = (insts.iter())
+            .filter_map(|key| callees.get(key).copied())
+            .collect();
+        let summaries = (input.units).and_then(|store| store.reads(&calls, &bodies));
         Reads { insts, summaries }
     }
 
@@ -412,8 +414,7 @@ const TOO_LARGE: u8 = 2;
 const LANES: u8 = 3;
 
 /// Reads the stage's answer: the steps it took, then the units `link` asks
-/// for, with why it refused each other. `reads` makes the reads of the notes
-/// that a unit names, or `None` when one is no note of the link's.
+/// for, with why it refused each other.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -423,7 +424,6 @@ pub fn read_units(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-    reads: &dyn Fn(&[u32]) -> Option<SummaryReads>,
 ) -> StageResult<Vec<Answer>> {
     let bug = |why: &str| {
         NotImplemented::bug(
@@ -450,9 +450,7 @@ pub fn read_units(
                     .map(|_| tables.ty(r.u32()))
                     .collect::<Option<Vec<_>>>()?;
                 let insts = (0..r.count()).map(|_| r.hash()).collect();
-                let notes: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                let stored = link.input.units.is_some();
-                let calls = if stored { reads(&notes)? } else { None };
+                let calls = r.blob().to_vec();
                 out.push(Ok(((r.blob().to_vec(), tys), Read { insts, calls })));
                 continue;
             }

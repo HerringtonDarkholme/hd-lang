@@ -1,6 +1,6 @@
 //! A rebuild's ownership work grows with the edit, not the program
 //! (#3342): a stored owned form records the declarations its passes could
-//! read, each by deep hash (`Run::decl_rows`), instead of keying on one
+//! read, each by deep hash (`Run::reads_with_decls`), instead of keying on one
 //! hash of every declaration. So adding a function no body names makes no
 //! body again, in dev or release, and a literal edit makes its body and
 //! the bodies that copied it. Each warm module is a cold build's, at two

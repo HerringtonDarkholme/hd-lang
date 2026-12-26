@@ -1,13 +1,13 @@
 //! The summary entries a component's passes read of the components below
-//! it, behind accessors that record each read with its answer in one call
+//! it, behind accessors that state each read with its answer in one call
 //! (#3303). The maps are private to this module: code in `own` reads an
-//! entry only through an accessor here, so a read that is not recorded
-//! does not compile. Only [`super`], which stores and replays a
-//! component's own entries, reads them unrecorded ([`Recorded::wrote`]),
-//! and the program's last pass reads `lent` outside every recording
+//! entry only through an accessor here, so a read that is not stated
+//! does not compile. Only [`super::reuse`], which stores and replays a
+//! component's own entries, reads them unstated ([`Recorded::wrote`]),
+//! and the program's last pass reads `lent` once no component is left
 //! ([`Recorded::lent_after_collection`]).
 //!
-//! An accessor hashes the answer from the value it returns, so a recorded
+//! An accessor hashes the answer from the value it returns, so a stated
 //! answer is the one the passes used, never a second lookup's.
 
 use std::sync::{Arc, Mutex};
@@ -16,8 +16,8 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_tir::Body;
 
-use super::{Kind, record};
-use crate::own::{Exclusive, Node};
+use super::reads::{Kind, Reads};
+use super::{Exclusive, Node};
 use crate::{Run, lock};
 
 /// A fact as the stage wrote it (`pkg.program.memory`): bytes that the
@@ -102,7 +102,7 @@ impl Entry {
 /// The recorded summaries ([`crate::own::Summaries`]). One with no entry
 /// answers as an empty one.
 #[derive(Default)]
-pub(in crate::own) struct Recorded {
+pub(super) struct Recorded {
     entries: Mutex<HashMap<Node, Entry>>,
     /// After collection, what each instance that lends receives lent as
     /// the whole-program pass leaves it (`Env::own_program`).
@@ -114,51 +114,51 @@ impl Recorded {
         lock(&self.entries).get(&node).cloned().unwrap_or_default()
     }
 
-    /// `node`'s entry, for the one fact `kind` is of, which this records.
-    fn read(&self, kind: Kind, run: &Run<'_>, node: Node) -> Entry {
+    /// `node`'s entry, for the one fact `kind` is of, which `reads` states.
+    fn read(&self, kind: Kind, run: &Run<'_>, node: Node, reads: &mut Reads) -> Entry {
         let e = self.entry(node);
-        record(kind, node, run.stable_id(node), || e.answer(kind));
+        reads.note(kind, run.stable_id(node), e.answer(kind));
         e
     }
 
     /// What a call of `node` writes, where a walk found it
     /// ([`Kind::Memory`]).
-    pub(in crate::own) fn memory(&self, run: &Run<'_>, node: Node) -> Option<Section> {
-        self.read(Kind::Memory, run, node).memory
+    pub(super) fn memory(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> Option<Section> {
+        self.read(Kind::Memory, run, node, reads).memory
     }
 
     /// The fields of each reference parameter's referent that `node` may
     /// touch ([`Kind::Fields`]).
-    pub(in crate::own) fn fields(&self, run: &Run<'_>, node: Node) -> Section {
-        self.read(Kind::Fields, run, node).summary.fields
+    pub(super) fn fields(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> Section {
+        self.read(Kind::Fields, run, node, reads).summary.fields
     }
 
     /// The parameters `node`'s exclusive copy relies on
     /// ([`Kind::Exclusive`]).
-    pub(in crate::own) fn relies(&self, run: &Run<'_>, node: Node) -> u64 {
-        self.read(Kind::Exclusive, run, node).summary.relies
+    pub(super) fn relies(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Exclusive, run, node, reads).summary.relies
     }
 
-    /// `node`'s exclusive copy and the parameters it relies on
-    /// ([`Kind::Exclusive`]).
-    pub(in crate::own) fn exclusive(&self, run: &Run<'_>, node: Node) -> Option<Exclusive> {
-        let e = self.read(Kind::Exclusive, run, node);
+    /// `node`'s exclusive copy and the parameters it relies on, for
+    /// collection, whose result no store keeps.
+    pub(super) fn exclusive(&self, node: Node) -> Option<Exclusive> {
+        let e = self.entry(node);
         Some((e.summary.relies, e.copy?))
     }
 
     /// The value parameters `node`'s summary lends ([`Kind::Lent`]).
-    pub(in crate::own) fn lent(&self, run: &Run<'_>, node: Node) -> u64 {
-        self.read(Kind::Lent, run, node).summary.lends
+    pub(super) fn lent(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Lent, run, node, reads).summary.lends
     }
 
     /// Records what a call of `node` writes.
-    pub(in crate::own) fn set_memory(&self, node: Node, w: Section) {
+    pub(super) fn set_memory(&self, node: Node, w: Section) {
         lock(&self.entries).entry(node).or_default().memory = Some(w);
     }
 
     /// Records what the passes made of `node`: its summary and its
     /// exclusive copy.
-    pub(in crate::own) fn keep(&self, node: Node, summary: Summary, copy: Option<Body>) {
+    pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<Body>) {
         let mut entries = lock(&self.entries);
         let e = entries.entry(node).or_default();
         e.summary = summary;
@@ -168,10 +168,8 @@ impl Recorded {
     /// Runs `f` on a copy of what each instance lends, once collection is
     /// done, and keeps the result as what it receives lent in the program
     /// ([`Recorded::program_lent`]); its summary stays as its component left
-    /// it. No component is recording then, so nothing reads the masks for a
-    /// stored answer.
-    pub(in crate::own) fn lent_after_collection(&self, mut f: impl FnMut(&Node, &mut u64)) {
-        debug_assert!(!super::recording_now(), "a recording reads lent masks");
+    /// it.
+    pub(super) fn lent_after_collection(&self, mut f: impl FnMut(&Node, &mut u64)) {
         let program = lock(&self.entries)
             .iter()
             .filter(|(_, e)| e.summary.lends != 0)
@@ -185,24 +183,22 @@ impl Recorded {
     }
 
     /// What `node` receives lent once the whole-program pass ran, else
-    /// what its summary lends. Read after collection, outside every
-    /// recording.
-    pub(in crate::own) fn program_lent(&self, node: Node) -> u64 {
+    /// what its summary lends. Read after collection, by no stored result.
+    pub(super) fn program_lent(&self, node: Node) -> u64 {
         let known = lock(&self.program).get(&node).copied();
         known.unwrap_or_else(|| self.after_collection(node).0.lends)
     }
 
     /// `node`'s summary, as its component left it, and whether a call of it
-    /// may write, read with no record: by the `own` view and by a checked
-    /// build's comparison, which no recording reads.
-    pub(in crate::own) fn after_collection(&self, node: Node) -> (Summary, bool) {
-        debug_assert!(!super::recording_now(), "a recording reads a summary");
+    /// may write, unstated: for the `own` view and a checked build's
+    /// comparison, which no store keeps.
+    pub(super) fn after_collection(&self, node: Node) -> (Summary, bool) {
         let e = self.entry(node);
         (e.summary, e.memory.is_none_or(|w| !w.is_empty()))
     }
 
     /// What member `m`'s passes wrote, which the component's entry stores.
-    /// Unrecorded: the component's own work.
+    /// Unstated: the component's own work.
     pub(super) fn wrote(&self, m: Node) -> (Summary, Option<Arc<Body>>) {
         let e = self.entry(m);
         (e.summary, e.copy)

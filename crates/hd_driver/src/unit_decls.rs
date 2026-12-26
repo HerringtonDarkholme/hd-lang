@@ -141,13 +141,6 @@ impl Decls {
             .collect()
     }
 
-    /// Whether each row [`Decls::rows`] gave still holds: the declaration
-    /// at its path has the same deep hash. Cost: one probe per row.
-    pub(crate) fn unchanged(&self, rows: impl IntoIterator<Item = (Hash128, Hash128)>) -> bool {
-        rows.into_iter()
-            .all(|(path, then)| self.deep_at(path) == Some(then))
-    }
-
     /// The deep hash of the declaration at path hash `path`, when the
     /// program declares one.
     pub(crate) fn deep_at(&self, path: Hash128) -> Option<Hash128> {

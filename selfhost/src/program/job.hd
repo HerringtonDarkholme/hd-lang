@@ -274,8 +274,8 @@ fn flagged(status: u8, why: string) -> List[u8]:
     out.bytes
 
 impl Stage:
-    ## Runs `job` and gives its result: the notes of the answers it used
-    ## (`pkg.program.build`), then the new body with its hash; or why the
+    ## Runs `job` and gives its result: what the answers it used read
+    ## (`pkg.program.reads`), then the new body with its hash; or why the
     ## job is declined, or why a pass refused the body.
     pub fn run(&self, job: List[u8]) -> List[u8]:
         let mut r = reader(job)
@@ -322,9 +322,7 @@ impl Stage:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
         let mut out = writer()
-        out.u32(u32(notes.len()))
-        for n in &notes:
-            out.u32(*n)
+        self.build.write_reads(&notes, &mut out)
         out.bytes.append(&mut made)
         out.bytes
 
@@ -1120,9 +1118,12 @@ impl Asker for Table:
         assert(read_told(&mut r, &mut *pool, &mut *paths, &mut *told).is_some())
         match self.answers.get(&kind):
             .Some(answer) =>
-                # Answer 5 is noted, and any other read nothing.
+                # One kind reads query 5, and any other nothing.
                 let mut w = writer()
-                w.u32(if kind == self.noted: 5 else: NONE)
+                if kind == self.noted:
+                    w.blob(&[5])
+                else:
+                    w.len(0)
                 w.bytes.append(&mut answer(&self.talk))
                 w.bytes
             .None => []
@@ -1154,13 +1155,13 @@ impl Asker for Family:
         let mut r = reader(request.clone())
         tables := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
         let mut w = writer()
-        w.u32(NONE)
+        w.len(0)
         match kind:
             "item" =>
                 defs := [for _ in 0..r.u32() => tables.def(r.u32()).unwrap()]
                 reading := CallAttrs { builtin: .Some(0) }
                 items := [for d in defs => (
-                    NONE,
+                    [],
                     HAS_ITEM,
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
@@ -1178,12 +1179,11 @@ impl Asker for Family:
             _ => return []
         w.bytes
 
-# A result past its notes, and the notes.
-fn result(bytes: List[u8]) -> (Reader, List[u32]):
+# A result past what it read, and that.
+fn result(bytes: List[u8]) -> (Reader, List[u8]):
     let mut r = reader(bytes)
-    n := r.u32()
-    notes := [for _ in 0..n => r.u32()]
-    (r, notes)
+    read := r.blob()
+    (r, read)
 
 # A release build on wasm32 with no pipeline flag.
 fn plain_settings(talk: &Talk) -> List[u8]:
@@ -1215,7 +1215,7 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
     let mut w = writer()
     item := function(paths.item("app", "main", "g"), result, call)
     declaring(talk.pool, talk.paths)
-        .write(talk.pool, talk.paths, talk.told, &[(NONE, HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
 # An item that is an ordinary function, which gives no guard back.
@@ -1297,13 +1297,13 @@ fn instance_job(talk: &Talk, caller: &Body) -> List[u8]:
     w.u32(args)
     w.bytes
 
-# The words after the notes of a job that made something, and its notes.
-fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u32]):
-    let (mut r, notes) = result(stage.run(job))
+# What a job that made something gives after what it read, and that.
+fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
+    let (mut r, read) = result(stage.run(job))
     status := r.u8()
     if status != MADE:
         assert_equal(r.str(), "")
-    (r, notes)
+    (r, read)
 
 # A code answer: a body.
 fn coded(talk: &Talk, body: &Body) -> List[u8]:
@@ -1351,11 +1351,11 @@ tests:
         )
         stage := new_stage(table, plain_settings(&talk))
         for _ in 0..2:
-            let (mut r, notes) = made_by(&stage, instance_job(&talk, &caller))
+            let (mut r, read) = made_by(&stage, instance_job(&talk, &caller))
             assert(r.hash() != ZERO)
             assert(!talk.read_body(&mut r).tags.contains(&CALL))
             # A kept copy is still read by the body that takes it.
-            assert_equal(notes, [5])
+            assert_equal(read, [5])
         assert_equal(table.asked.get(&"body").copied(), .Some(1))
 
     it("takes a constant's body into the tables of the pass that asks for it"):
@@ -1519,14 +1519,14 @@ tests:
         let (mut late, _) = result(stage.run(guarded(&table.talk, 1)))
         assert_equal(late.u8(), FAILED)
 
-    it("names the note of an answer in each job that used it, kept or new"):
+    it("gives what an answer read with each job that used it, kept or new"):
         table := box(Table { answers: ordinary(), noted: "guards" })
         stage := new_stage(table, plain_settings(&table.talk))
         for n in [3usize, 1, 0, 2]:
-            let (mut r, notes) = made_by(&stage, guarded(&table.talk, n))
+            let (mut r, read) = made_by(&stage, guarded(&table.talk, n))
             _ := r.hash()
             _ := table.talk.read_body(&mut r)
-            assert_equal(notes, if n > 0: [5] else: [])
+            assert_equal(read, if n > 0: [5] else: [])
 
     # The handle factory `name`, as the generator names one.
     fn factory(paths: &mut Paths, name: string) -> u32:

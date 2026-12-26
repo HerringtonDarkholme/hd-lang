@@ -2542,3 +2542,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | declaration hashes (#3384) | reference | `names.paths.hash(names.item(..))`, and `function(names, "f", names.pool.reference(..))`: the argument writes what the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
 | 2026-12-26 | declaration hashes (#3384) | name | A closure's parameter named `it` in a `tests:` block. | `prelude-name-shadow` | Yes | Another name. | Opus 5.6 |
 | 2026-12-26 | declaration hashes (#3384) | ownership | One list of names passed to three calls that take it by value. | `use-of-moved-value` | Yes | A closure that makes it. | Opus 5.6 |
+| 2026-12-26 | reads in hd (#3384) | name | A second `learn` on `Build`, in another inherent `impl` of the same type. | `duplicate-method` | Yes | Another name. | Opus 5.6 |
+| 2026-12-26 | reads in hd (#3384) | ownership | `f(if c: &[] else: &[1])`: each arm lends a list that ends with it. | `local-reference-outlives-local` | Partly: it does not name a way out. | The call in each arm. | Opus 5.6 |
+| 2026-12-26 | reads in hd (#3384) | reference | `r.write(&r.take(), &mut out)`: the argument writes the receiver that the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
+| 2026-12-26 | reads in hd (#3384) | ownership | `assert_equal(notes, [..])`, then `notes` in a loop. | `use-of-moved-value` | Yes | `assert_equal(&notes, &[..])`. | Opus 5.6 |

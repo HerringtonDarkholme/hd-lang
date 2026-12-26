@@ -1,5 +1,5 @@
 //! Release reuse of owned bodies across builds (#2826): rustc's red-green
-//! marking with recorded reads, over the release summaries.
+//! marking with recorded reads (`own/reads.rs`), over the release summaries.
 //!
 //! The unit is a strongly connected component of [`Run::owned_bottom_up`]
 //! (almost always one body). Its passes read its members' inlined bodies,
@@ -7,14 +7,12 @@
 //! (`Run::package_owned_key`), and besides those, the summaries of the
 //! bodies it calls (`Summaries`). A stored component is keyed by the first
 //! group, each member's inlined hash among them, which covers every body
-//! the folds and the inliner copied in. It records the checked bodies the
-//! passes read, by TIR hash, and each summary query they made, with its
-//! answer ([`Ask`]); and what the passes wrote of each member. A later
-//! build takes it while every recorded answer is the same, and replays the
-//! writes. An entry the passes write of a member is the component's own
-//! work, a function of the key, so a query of it is not recorded; its
-//! `memory` entry, which the walk solves before the passes run and its own
-//! passes read, is.
+//! the folds and the inliner copied in. Its entry holds what the passes
+//! read, each query with its answer, and what they wrote of each member. A
+//! later build takes it while every answer is the same, and replays the
+//! writes. A query of a member's own summary is not stated: the passes
+//! write it, a function of the key. Its `memory` entry, which the walk
+//! solves before the passes run and they read, is.
 //!
 //! Where rustc differs: its queries record reads of other queries' results
 //! and mark them green bottom-up before reading. Here the walk still runs
@@ -27,17 +25,6 @@
 //! induction over the walk's order, which no hit changes. So a warm build
 //! writes what a cold build of the same program writes.
 //!
-//! A read is recorded by construction (#3303): the summary maps are
-//! private to [`Recorded`], whose accessors record a read and give its
-//! answer in one call, so code that reads one without recording does not
-//! compile. The open records are a stack on the thread, as rustc keeps
-//! the running task's reads in its implicit context: the link runs its
-//! steps on any thread through one shared `Env`. A build that rechecks
-//! its cache hits, a debug or checked one, makes each reused component
-//! and inlined body again and compares (rustc's
-//! `-Z incremental-verify-ich`), so a read missing from a record fails
-//! it rather than leaving a stale form.
-//!
 //! The walk's inlined bodies are stored the same way ([`Run::inline_recorded`]):
 //! a node's entry holds its inlined body and what inlining it read, the
 //! checked bodies and summaries. The inliner's memo answers a copy, a
@@ -48,431 +35,21 @@
 //! concurrent walks of a cold build already need, so a hit, which leaves
 //! the memo without its copies, changes no later body's inlining.
 
-use std::cell::RefCell;
-
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
+use hd_base::{Hash128, HashMap, StableHasher, StageResult};
 use hd_tir::Body;
-use hd_types::TyList;
 
-use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
-use super::{Env, Expanded, Inlined, Node, Summaries, keep_wire, named, walk};
-
-mod recorded;
-pub(super) use recorded::Recorded;
-pub(crate) use recorded::{Section, Summary};
-
-/// What a recorded summary query asked: one map's entry of a node, by
-/// [`Run::stable_id`].
-/// Public for the test that leaves each kind out of the records
-/// (`testing::forget_reads`); the crate does not export it otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Kind {
-    /// `call_writes`'s `memory` entry.
-    Memory,
-    /// The parameter fields of a summary, every row.
-    Fields,
-    /// The parameters an exclusive copy relies on.
-    Exclusive,
-    /// The value parameters a summary lends.
-    Lent,
-    /// The parameter that every result of a non-std checked body is
-    /// ([`Env::returned_param`]), by path hash. A body that calls it asks, and
-    /// any other edit to the callee leaves the answer.
-    ReturnLoan,
-    /// A non-std checked body a link step read, by path hash, answered by
-    /// its TIR hash ([`Run::record_link`]).
-    Body,
-    /// Which top-level bindings of a non-std module only their statement
-    /// stores, by its init body's path hash, answered by the set's digest
-    /// ([`Run::body_facts`]): a fold through a binding reads it, and
-    /// an edit to any body of the module may change it.
-    Constants,
-    /// Sole direct caller of a private function, keyed by callee path.
-    Caller,
-    /// A non-std declaration the passes could read, by path hash,
-    /// answered by its deep hash (`unit_decls::Decls::rows`, #3342): a
-    /// declaration the output names or a type argument reaches.
-    Decl,
-    /// The declarations a non-std checked body the passes started from
-    /// or read names, by the body's path hash, answered by their digest
-    /// ([`Run::body_decls`], #3342).
-    BodyDecls,
-    /// Whether a non-std checked body passes a loan it holds to its caller
-    /// ([`Env::returns_guard`]), by path hash. A body that calls it asks,
-    /// and any other edit to the callee leaves the answer.
-    LoanGuard,
-}
-
-impl Kind {
-    /// Every kind, in its wire order.
-    pub const ALL: [Kind; 11] = [
-        Kind::Memory,
-        Kind::Fields,
-        Kind::Exclusive,
-        Kind::Lent,
-        Kind::ReturnLoan,
-        Kind::Body,
-        Kind::Constants,
-        Kind::Caller,
-        Kind::Decl,
-        Kind::BodyDecls,
-        Kind::LoanGuard,
-    ];
-
-    /// Whether the passes over a component write this entry of a member:
-    /// then a query of a member is the component's own work.
-    fn written_by_members(self) -> bool {
-        matches!(self, Kind::Fields | Kind::Exclusive | Kind::Lent)
-    }
-}
-
-/// One recorded query.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct Ask {
-    kind: Kind,
-    id: Hash128,
-}
-
-/// The queries one component's passes made, each with its first answer.
-struct Log {
-    members: HashSet<Node>,
-    asks: HashMap<Ask, Hash128>,
-    /// A query answered two ways: the component is not stored.
-    unstable: bool,
-}
-
-impl Log {
-    /// Keeps the reads of a step within this one; how many there were.
-    fn keep(&mut self, n: usize, asks: impl Iterator<Item = (Ask, Hash128)>) -> usize {
-        // The first step within is often the only one, and later ones read
-        // much of what it did.
-        if self.asks.is_empty() {
-            self.asks.reserve(n);
-        }
-        let mut kept = 0;
-        for (ask, answer) in asks {
-            let first = *self.asks.entry(ask).or_insert(answer);
-            self.unstable |= first != answer;
-            kept += 1;
-        }
-        kept
-    }
-}
-
-thread_local! {
-    /// The logs of the components this thread is owning, innermost last.
-    static LOGS: RefCell<Vec<Log>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Records query `kind` of the program, not of a node's summary
-/// ([`Kind::Constants`]), with its `answer`.
-fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
-    record_in(kind, None, id, || answer);
-}
-
-/// Records query `kind` of `node` (`id`) for the innermost component being
-/// recorded, with `answer`, computed only when one is ([`Recorded`]'s
-/// accessors).
-fn record(kind: Kind, node: Node, id: Hash128, answer: impl FnOnce() -> Hash128) {
-    record_in(kind, Some(node), id, answer);
-}
-
-/// Records the declarations `rows` ([`Run::decl_rows`]) for the
-/// innermost recording, each with its deep hash or digest; `None`, a
-/// declaration with no wire form, keeps it from being stored.
-fn note_decls(rows: Option<super::DeclRows>) {
-    let Some(rows) = rows else {
-        LOGS.with_borrow_mut(|logs| {
-            if let Some(log) = logs.last_mut() {
-                log.unstable = true;
-            }
-        });
-        return;
-    };
-    for (path, deep) in rows.decls {
-        note_program(Kind::Decl, path, deep);
-    }
-    for (path, digest) in rows.bodies {
-        note_program(Kind::BodyDecls, path, digest);
-    }
-}
-
-/// Whether a recording is open on this thread.
-fn recording_now() -> bool {
-    LOGS.with_borrow(|logs| !logs.is_empty())
-}
-
-fn record_in(kind: Kind, node: Option<Node>, id: Hash128, answer: impl FnOnce() -> Hash128) {
-    LOGS.with_borrow_mut(|logs| {
-        let Some(log) = logs.last_mut() else {
-            return;
-        };
-        if kind.written_by_members() && node.is_some_and(|n| log.members.contains(&n)) {
-            return;
-        }
-        let answer = answer();
-        let first = *log.asks.entry(Ask { kind, id }).or_insert(answer);
-        log.unstable |= first != answer;
-    });
-}
-
-/// Adds `reads`, which [`Run::record_link`] gave, to the innermost
-/// recording running on this thread, as if its own work had asked them;
-/// `None`, reads that could not be recorded, keeps it from being stored.
-pub(crate) fn absorb(reads: Option<&[u8]>) {
-    LOGS.with_borrow_mut(|logs| {
-        let Some(log) = logs.last_mut() else {
-            return;
-        };
-        // As a stored record, read one by one: a unit's holds thousands.
-        let whole = reads.is_some_and(|reads| {
-            let r = &mut Reader::new(reads);
-            let n = r.count();
-            log.keep(n, (0..n).map_while(|_| read_ask(r))) == n && r.ok()
-        });
-        log.unstable |= !whole;
-    });
-}
-
-/// Runs `f` in a frame of its own, whose reads are dropped: a recheck's,
-/// which the hit it rechecks recorded already.
-fn unrecorded<T>(f: impl FnOnce() -> T) -> T {
-    open_frame();
-    let out = f();
-    LOGS.with_borrow_mut(Vec::pop);
-    super::close_reading();
-    out
-}
-
-/// Opens a frame of what a step reads ([`Run::close_frame`]), within the
-/// frame open on this thread, whose members it keeps.
-pub(crate) fn open_frame() {
-    LOGS.with_borrow_mut(|logs| {
-        let members = logs
-            .last()
-            .map_or_else(HashSet::default, |l| l.members.clone());
-        logs.push(Log {
-            members,
-            asks: HashMap::default(),
-            unstable: false,
-        });
-    });
-    super::open_reading();
-}
-
-fn write_asks(run: &Run<'_>, w: &mut Writer, asks: &[(Ask, Hash128)]) {
-    #[cfg(feature = "testing")]
-    let asks: &[_] = &(asks.iter())
-        .filter(|(ask, _)| !super::test_hooks::forgets(run, ask.kind))
-        .copied()
-        .collect::<Vec<_>>();
-    #[cfg(not(feature = "testing"))]
-    let _ = run;
-    w.len_of(asks);
-    for (ask, answer) in asks {
-        w.u8(ask.kind as u8);
-        w.hash(ask.id);
-        w.hash(*answer);
-    }
-}
-
-fn read_ask(r: &mut Reader<'_>) -> Option<(Ask, Hash128)> {
-    let kind = *Kind::ALL.get(usize::from(r.u8()))?;
-    let ask = Ask { kind, id: r.hash() };
-    Some((ask, r.hash()))
-}
-
-fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
-    let n = r.count();
-    let asks = (0..n).map(|_| read_ask(r)).collect::<Option<Vec<_>>>()?;
-    r.ok().then_some(asks)
-}
-
-/// The program-wide answers the passes and the walk read besides the
-/// summaries, each recorded with its answer in the call that gives it.
-impl Env<'_> {
-    /// [`Env::sole_caller`], noted in the run's reads.
-    pub(super) fn noted_sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
-        let id = self.run.names().path_hash(def);
-        let (caller, answer) = self.caller_answer(id);
-        note_program(Kind::Caller, id, answer);
-        caller
-    }
-
-    /// The top-level bindings of module `m`, whose init body is `init`,
-    /// that only their statement stores ([`Run::body_facts`]).
-    /// Whether a binding is constant depends on every body of its module,
-    /// which may reassign it, so each asker records the set's digest,
-    /// whatever its answer, and a release build reuses a fold through one
-    /// only while it holds ([`Kind::Constants`]). A std module changes
-    /// only with the toolchain, which keys the store.
-    pub(super) fn module_constants(
-        &self,
-        m: usize,
-        init: hd_base::DefId,
-    ) -> Option<&HashSet<hd_base::DefId>> {
-        let run = self.run;
-        let (constants, digest) = &run.body_facts(m)?.constants;
-        if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
-            note_program(Kind::Constants, run.names().path_hash(init), *digest);
-        }
-        Some(constants)
-    }
-
-    /// The parameter that every result of `item`'s checked body is
-    /// ([`Env::return_loan_shape`]), noted by its answer, as a caller asks of
-    /// each callee.
-    pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u32> {
-        let (body, _) = super::reading(|| self.run.lazy_body(self.p, item));
-        let id = self.run.names().path_hash(item);
-        let answer = self.return_loan_shape(body?, id);
-        // Std changes only with the toolchain, which keys the store.
-        if !self.run.is_std_def(item) {
-            note_program(Kind::ReturnLoan, id, loan_answer(answer));
-        }
-        answer
-    }
-}
-
-impl Env<'_> {
-    /// Whether item `def`'s body passes a loan it holds to its caller, whose
-    /// call must keep it; true for one with no body here. Noted by its
-    /// answer, not by the body it reads: a caller asks of each callee, and
-    /// an edit there that leaves the answer leaves the caller's form.
-    pub(crate) fn returns_guard(&self, def: hd_base::DefId) -> bool {
-        let (body, _) = super::reading(|| self.run.lazy_body(self.p, def));
-        let Some(body) = body else {
-            super::note_reads(&[def]);
-            return true;
-        };
-        let id = self.run.names().path_hash(def);
-        let passes = self.run.passes_loan(body, id);
-        if !self.run.is_std_def(def) {
-            note_program(Kind::LoanGuard, id, guard_answer(passes));
-        }
-        passes
-    }
-
-    fn caller_answer(&self, id: Hash128) -> (Option<hd_base::DefId>, Hash128) {
-        let caller = self.unique_caller(id);
-        (
-            caller,
-            caller.map_or_default(|c| self.run.names().path_hash(c)),
-        )
-    }
-
-    fn unique_caller(&self, id: Hash128) -> Option<hd_base::DefId> {
-        let m = self.p.bodies.all.get(&id)?.wire.as_ref()?.0;
-        // Std's private entry points may also be used by runtime glue.
-        if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
-            return None;
-        }
-        self.run.body_facts(m)?.callers.get(&id).copied()
-    }
-}
-
-impl Run<'_> {
-    /// Whether checked body `b`, that of item `id`, passes a loan it holds
-    /// to its caller; true for one built in this run.
-    fn passes_loan(&self, b: &LazyBody, id: Hash128) -> bool {
-        (b.wire.as_ref())
-            .and_then(|(m, ..)| self.body_facts(*m))
-            .is_none_or(|facts| facts.guards.contains(&id))
-    }
-}
-
-/// Whether query `ask` still has answer `then`: a summary's, a
-/// return-loan layout's, a checked body's TIR hash, or a module's
-/// constant bindings' digest.
-fn unchanged(
-    p: &ProgramTables,
-    env: &Env<'_>,
-    all: Option<&Summaries>,
-    ask: Ask,
-    then: Hash128,
-) -> bool {
-    let now = match ask.kind {
-        Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
-        Kind::Caller => Some(env.caller_answer(ask.id).1),
-        Kind::Decl => env.run.decls(p).deep_at(ask.id),
-        Kind::LoanGuard => {
-            (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run.passes_loan(b, ask.id)))
-        }
-        Kind::BodyDecls => (p.bodies.all.get(&ask.id)).and_then(|b| env.run.body_decls(p, b)),
-        Kind::Constants => (p.bodies.all.get(&ask.id))
-            .and_then(|b| b.wire.as_ref())
-            .and_then(|(m, ..)| env.run.body_facts(*m))
-            .map(|facts| facts.constants.1),
-        Kind::ReturnLoan => {
-            (p.bodies.all.get(&ask.id)).map(|b| loan_answer(env.return_loan_shape(b, ask.id)))
-        }
-        kind => all.map(|all| all.answer(kind, ask.id)),
-    };
-    now == Some(then)
-}
-
-fn guard_answer(passes: bool) -> Hash128 {
-    optional(Some(u64::from(passes)))
-}
-
-/// A [`Env::returned_param`] answer.
-fn loan_answer(p: Option<u32>) -> Hash128 {
-    optional(p.map(u64::from))
-}
-
-/// Runs `f`, recording the summary queries it makes when `members` is
-/// given; the log, sorted, unless a query was answered two ways.
-fn recording<T>(
-    members: Option<&[Node]>,
-    f: impl FnOnce() -> T,
-) -> (T, Option<Vec<(Ask, Hash128)>>) {
-    let Some(members) = members else {
-        return (f(), None);
-    };
-    LOGS.with_borrow_mut(|logs| {
-        logs.push(Log {
-            members: members.iter().copied().collect(),
-            asks: HashMap::default(),
-            unstable: false,
-        });
-    });
-    let out = f();
-    let log = LOGS.with_borrow_mut(Vec::pop);
-    let asks = log.filter(|l| !l.unstable).map(|l| {
-        let mut asks: Vec<_> = l.asks.into_iter().collect();
-        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0));
-        asks
-    });
-    (out, asks)
-}
-
-/// `Some(v)` and `None` as distinct answers.
-fn optional(v: Option<u64>) -> Hash128 {
-    Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
-}
-
-impl Summaries {
-    /// The answer of query `kind` of the node `id` names, as the maps hold
-    /// it now, inserting nothing.
-    fn answer(&self, kind: Kind, id: Hash128) -> Hash128 {
-        // A node no map holds an entry of answers as absent.
-        let node = lock(&self.nodes).get(&id).copied();
-        self.recorded.answer(kind, node)
-    }
-}
+use super::super::{CacheSection, ProgramTables, Run, lock};
+use super::recorded::Summary;
+use super::{Env, Expanded, Inlined, Node, Owned, Reads, named, no_body, walk};
 
 /// A stored component whose recorded reads are unchanged
-/// ([`Run::fresh_component`]): each member's writes, its owned form and its
-/// exclusive copy.
-struct Fresh {
+/// ([`Env::fresh_component`]): what the passes wrote of each member, its
+/// owned form and its exclusive copy.
+struct Hit {
     wrote: Vec<Wrote>,
-    bodies: Vec<((Body, Named), Option<Body>)>,
+    bodies: Vec<((Body, super::Named), Option<Body>)>,
 }
-
-/// A release component's stored entry whose recorded reads all answer
-/// the same ([`Run::stored_component`]).
-pub(super) struct Hit(Fresh);
 
 /// What the passes over a component wrote of one member, besides its
 /// owned body: the entries a hit replays.
@@ -522,7 +99,7 @@ impl Run<'_> {
         recursive: bool,
         bodies: &Inlined,
     ) -> Option<Hash128> {
-        let mut k = StableHasher::new("owned-release-component-v2");
+        let mut k = StableHasher::new("owned-release-component-v3");
         k.u8(u8::from(recursive));
         k.len(members.len());
         for &m in members {
@@ -534,66 +111,41 @@ impl Run<'_> {
         Some(k.finish())
     }
 
-    /// Release component `members`' stored entry under `key`, while its
-    /// recorded reads and answers are unchanged.
-    pub(super) fn stored_component(
-        &self,
-        p: &ProgramTables,
-        env: &Env<'_>,
-        key: Hash128,
-        members: &[Node],
-    ) -> Option<Hit> {
-        let all = self.summaries.as_ref()?;
-        let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
-        self.fresh_component(p, env, all, &sections, members)
-            .map(Hit)
-    }
-
-    /// Release component `members` from its stored entry `hit`: each
-    /// member's summary entries are replayed, and each member's owned form and hash given back for the
-    /// caller to keep.
-    pub(super) fn reuse_component(
-        &self,
-        members: &[Node],
-        Hit(fresh): Hit,
-    ) -> Vec<(Node, Body, Hash128, Named)> {
-        let Some(all) = self.summaries.as_ref() else {
-            return Vec::new();
-        };
-        let Fresh { wrote, bodies } = fresh;
+    /// Takes a component's stored entry `hit`: each member's summary is
+    /// replayed, and its owned form given back for the caller to keep.
+    fn reuse_component(&self, members: &[Node], hit: Hit) -> Vec<Owned> {
         let mut out = Vec::with_capacity(members.len());
-        for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
-            self.register(m);
-            all.recorded.keep(m, wrote.summary, exclusive);
+        for ((&node, wrote), (body, exclusive)) in members.iter().zip(hit.wrote).zip(hit.bodies) {
+            self.register(node);
+            if let Some(all) = self.summaries.as_ref() {
+                all.recorded.keep(node, wrote.summary, exclusive);
+            }
             let (body, named) = body;
-            out.push((m, body, wrote.hash, named));
+            out.push(Owned {
+                node,
+                made: Ok((body, wrote.hash)),
+                named: Some(named),
+            });
         }
         out
     }
 
     /// In a build that rechecks its cache hits, compares what the passes
-    /// just wrote of each member of a component whose stored entry `hit`
-    /// was unchanged, its owned hash in `owned`, with what the entry holds.
-    /// A difference means the passes read something their record does
-    /// not hold, so a later build would reuse a stale form: `Collect`
-    /// fails, as it does on a stored body the verifier refuses.
-    pub(super) fn recheck_component(
-        &self,
-        p: &ProgramTables,
-        members: &[Node],
-        Hit(fresh): &Hit,
-        owned: &HashMap<Node, Hash128>,
-    ) {
+    /// just wrote of each member of a component, `made`, with what its stored
+    /// entry `hit` holds. A difference means the passes read something their
+    /// record does not hold, so a later build would reuse a stale form:
+    /// `Collect` fails, as it does on a stored body the verifier refuses.
+    fn recheck_component(&self, p: &ProgramTables, hit: &Hit, made: &[Owned]) {
         let Some(all) = self.summaries.as_ref() else {
             return;
         };
-        for (m, stored) in members.iter().zip(&fresh.wrote) {
+        for (owned, stored) in made.iter().zip(&hit.wrote) {
             let again = Wrote {
-                hash: owned.get(m).copied().unwrap_or_default(),
-                summary: all.recorded.wrote(*m).0,
+                hash: owned.made.as_ref().map_or_default(|(_, hash)| *hash),
+                summary: all.recorded.wrote(owned.node).0,
             };
             if again != *stored {
-                self.stale(p, "owned form", *m);
+                self.stale(p, "owned form", owned.node);
             }
         }
     }
@@ -608,40 +160,86 @@ impl Run<'_> {
         lock(&p.bodies.own_error).get_or_insert(text);
     }
 
-    /// Component `members`' entry `sections`, while every read it
-    /// recorded is unchanged: each checked body's TIR hash and each
-    /// summary query's answer.
-    fn fresh_component(
+    /// The store key of release node `n`'s inlined body: its identity,
+    /// its key apart from the build's sharing ([`Run::unit_key`]: the
+    /// settings, the declarations and its own body), and the digest of
+    /// the effects of what it calls, which the inliner reads
+    /// ([`Env::effects_digest`]). `None` in dev, or when `n` has no key.
+    pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> StageResult<Option<Hash128>> {
+        if self.summaries.is_none() {
+            return Ok(None);
+        }
+        let Some(unit) = self.unit_key(env, n) else {
+            return Ok(None);
+        };
+        let mut k = StableHasher::new("inlined-release-v6");
+        k.hash(self.stable_id(n));
+        k.hash(unit);
+        // What the inliner reads of every call below `n`.
+        k.hash(env.effects_digest(n)?);
+        Ok(Some(k.finish()))
+    }
+
+    /// Stores the component whose members the passes made `made` of, under
+    /// `key`, with what they read: the checked bodies and summaries of
+    /// `reads`, and the declarations that the members' inlined bodies, whose
+    /// paths are `named`, and the owned ones name. `None` when it is not
+    /// stored.
+    fn store_component(
         &self,
         p: &ProgramTables,
-        env: &Env<'_>,
-        all: &Summaries,
-        sections: &[CacheSection],
-        members: &[Node],
-    ) -> Option<Fresh> {
-        let (meta, wires) = sections.split_first()?;
+        key: Hash128,
+        made: &[Owned],
+        reads: Reads,
+        mut named: Vec<Hash128>,
+    ) -> Option<()> {
+        let all = self.summaries.as_ref()?;
+        let mut meta = Writer::default();
+        meta.len_of(made);
+        let mut wires = Vec::new();
+        for owned in made {
+            // A member the passes refused is owned again by its readers.
+            let (body, hash) = owned.made.as_ref().ok()?;
+            // A body the wire form refuses (an instance whose types hold
+            // a variable) is not stored: its component runs the passes in
+            // every build.
+            let (wire, out) = body.stored(self.tables(), &[]).ok()?;
+            named.extend(self.path_hashes(&out));
+            wires.push(wire);
+            let (summary, copy) = all.recorded.wrote(owned.node);
+            meta.hash(*hash);
+            summary.write(&mut meta);
+            if let Some(copy) = copy {
+                wires.push(copy.stored(self.tables(), &[]).ok()?.0);
+            }
+        }
+        let members: Vec<Node> = made.iter().map(|owned| owned.node).collect();
+        let reads = self.reads_with_decls(p, &members, reads, &named)?;
+        let mut sections: Vec<&[u8]> = vec![&meta.bytes, &reads];
+        sections.extend(wires.iter().map(Vec::as_slice));
+        self.put(hd_cache::EntryKind::Owned, key, &sections);
+        Some(())
+    }
+}
+
+impl Env<'_> {
+    /// Component `members`' entry `sections`, while every query it
+    /// recorded has its answer.
+    fn fresh_component(&self, sections: &[CacheSection], members: &[Node]) -> Option<Hit> {
+        let [meta, reads, wires @ ..] = sections else {
+            return None;
+        };
         let mut r = Reader::new(meta);
         if r.count() != members.len() {
             return None;
         }
-        let wrote: Vec<Wrote> = members
-            .iter()
+        let wrote: Vec<Wrote> = (members.iter())
             .map(|_| Wrote {
                 hash: r.hash(),
                 summary: Summary::read(&mut r),
             })
             .collect();
-        for _ in 0..r.count() {
-            let (path, then) = (r.hash(), r.hash());
-            if p.bodies.all.get(&path)?.tir_hash()? != then {
-                return None;
-            }
-        }
-        let asks = read_asks(&mut r)?;
-        if !r.ok()
-            || !r.at_end()
-            || !(asks.iter()).all(|&(ask, then)| unchanged(p, env, Some(all), ask, then))
-        {
+        if !r.ok() || !r.at_end() || !self.unchanged_reads(reads) {
             return None;
         }
         let mut wires = wires.iter();
@@ -659,285 +257,122 @@ impl Run<'_> {
             };
             bodies.push((owned, exclusive));
         }
-        Some(Fresh { wrote, bodies })
+        Some(Hit { wrote, bodies })
     }
 
-    /// Runs `f`, a step of the link, recording what it read of other
-    /// bodies (#2826): [`Run::close_frame`]'s reads of a frame around it.
-    pub(crate) fn record_link(&self, p: &ProgramTables, f: &mut dyn FnMut()) -> Option<Vec<u8>> {
-        open_frame();
-        f();
-        self.close_frame(p)
-    }
-
-    /// Closes the innermost frame [`open_frame`] opened: what was read in
-    /// it, each summary query with its answer, as a component's passes
-    /// record theirs, and each non-std checked body by its TIR hash,
-    /// encoded for [`Run::unchanged_link`]; `None` when a query was
-    /// answered two ways. The enclosing frame, if any, reads all of it.
-    pub(crate) fn close_frame(&self, p: &ProgramTables) -> Option<Vec<u8>> {
-        let defs = super::close_reading();
-        let log = LOGS.with_borrow_mut(Vec::pop).filter(|l| !l.unstable);
-        super::note_reads(&defs);
-        let encoded = log.map(|log| {
-            let mut asks: Vec<_> = log.asks.into_iter().collect();
-            let bodies = self.recorded_reads(p, &[], defs).into_iter();
-            asks.extend(bodies.map(|(id, then)| {
-                let ask = Ask {
-                    kind: Kind::Body,
-                    id,
-                };
-                (ask, then)
-            }));
-            asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0));
-            asks.dedup_by_key(|&mut (ask, _)| ask);
-            // The step around this one read all that it did.
-            LOGS.with_borrow_mut(|logs| {
-                if let Some(around) = logs.last_mut() {
-                    around.keep(asks.len(), asks.iter().copied());
-                }
-            });
-            let mut w = Writer::default();
-            write_asks(self, &mut w, &asks);
-            w.bytes
-        });
-        if encoded.is_none() {
-            absorb(None);
-        }
-        encoded
-    }
-
-    /// The store key of release node `n`'s inlined body: its identity,
-    /// its key apart from the build's sharing ([`Run::unit_key`]: the
-    /// settings, the declarations and its own body), and the digest of
-    /// the effects of what it calls, which the inliner reads
-    /// ([`Env::effects_digest`]). `None` in dev, or when `n` has no key.
-    pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> StageResult<Option<Hash128>> {
-        if self.summaries.is_none() {
-            return Ok(None);
-        }
-        let Some(unit) = self.unit_key(env, n) else {
-            return Ok(None);
-        };
-        let mut k = StableHasher::new("inlined-release-v5");
-        k.hash(self.stable_id(n));
-        k.hash(unit);
-        // What the inliner reads of every call below `n`.
-        k.hash(env.effects_digest(n)?);
-        Ok(Some(k.finish()))
-    }
-
-    /// Node `n`'s inlined body and hash in a release build: the stored
-    /// one under `key` while everything its inlining read is unchanged
-    /// (the checked bodies and summaries it and the memo's copies it took
-    /// read, `selfhost/src/inline/memo.hd`), else `inline`'s, stored with those
-    /// reads. A hit runs no inliner, so the memo holds none of `n`'s
-    /// copies: a later caller makes its own, as a concurrent walk's would.
-    pub(super) fn inline_recorded(
+    /// Owns release component `members`, whose inlined bodies are `bodies`:
+    /// from the store while every query its passes made has its answer, else
+    /// with the passes, all members in one job.
+    pub(super) fn own_whole(
         &self,
-        p: &ProgramTables,
-        env: &Env<'_>,
-        n: Node,
-        inline: impl FnOnce() -> StageResult<Option<Expanded>>,
-    ) -> super::Walked {
-        let Some(key) = self.inline_key(env, n)? else {
-            return inline().map(|made| made.map(Expanded::walked));
+        members: &[Node],
+        recursive: bool,
+        mut bodies: Inlined,
+    ) -> Vec<Owned> {
+        let (run, p) = (self.run, self.p);
+        let key = run.component_key(self, members, recursive, &bodies);
+        let stored = key.and_then(|key| run.lookup(hd_cache::EntryKind::Owned, key));
+        let hit = stored.and_then(|sections| self.fresh_component(&sections, members));
+        // A build that rechecks its cache hits runs the passes on a hit
+        // too, uncounted, and compares what they write with the entry
+        // (rustc's `-Z incremental-verify-ich`): a read the passes made
+        // that the record misses fails it (#3303).
+        let hit = match hit {
+            Some(hit) if !run.verifies_cache_hits() => return run.reuse_component(members, hit),
+            hit => hit,
         };
-        // The body stays in its stored bytes: the walk reads its facts.
-        if let Some(stored) = self.lookup(hd_cache::EntryKind::Owned, key)
-            && let [hash, reads, wire, facts] = &stored[..]
-            && self.unchanged_link(p, env, reads)
-            && let Ok(hash) = <[u8; 16]>::try_from(&hash[..])
-            && let Some(facts) = self.read_facts(facts)
-        {
-            let hash = Hash128(u128::from_le_bytes(hash));
-            // A build that rechecks its cache hits inlines again and
-            // compares, as it owns a component again on a hit.
-            if self.verifies_cache_hits()
-                && let Ok(Some(again)) = unrecorded(inline)
-                && again.hash != hash
+        // What the inlined bodies name, for the record.
+        let paths = (bodies.values()).map(|(form, ..)| run.inlined_paths(form));
+        let named: Option<Vec<_>> = paths.collect();
+        let mut made: HashMap<Node, _> = HashMap::default();
+        let mut taken = Vec::new();
+        let mut inputs = Vec::new();
+        for &m in members {
+            // The passes run: each stored inlined body is decoded now.
+            if let Some((form, hash, _)) = bodies.remove(&m)
+                && let Some(body) = self.inlined_body(m, form, hit.is_none())
             {
-                self.stale(p, "inlined form", n);
+                taken.push(m);
+                inputs.push((body, hash, m.1));
             }
-            return Ok(Some((walk::Form::Stored(wire.clone()), hash, facts)));
         }
-        open_frame();
-        let made = inline();
-        // The declarations the inliner could read: those the body, its
-        // copies and its output name (`Kind::Decl`).
-        let wire =
-            match &made {
-                Ok(Some(Expanded { body, .. })) => {
-                    let wire = body.stored(self.tables(), &[]);
-                    let read = super::peek_reads();
-                    note_decls((wire.as_ref().ok()).and_then(|(_, out)| {
-                        self.decl_rows(p, &[n], &read, &self.path_hashes(out))
-                    }));
-                    wire.ok().map(|(wire, _)| wire)
-                }
-                _ => None,
-            };
-        let reads = self.close_frame(p);
-        // A body with none to inline (an intrinsic's) costs nothing.
-        if let Ok(Some(_)) = &made {
-            lock(&self.counters)
-                .bodies_inlined
-                .push(self.names().path(n.0));
+        let mut reads = Reads::default();
+        match self.own_members(inputs, recursive, hit.is_none(), &mut reads) {
+            Ok(owned) => made.extend(taken.into_iter().zip(owned)),
+            Err(e) => made.extend(taken.into_iter().map(|m| (m, Err(e.clone())))),
         }
-        let made = made.map(|made| made.map(Expanded::walked));
-        if let (Some(reads), Some(wire), Ok(Some((walk::Form::Body(_), hash, facts)))) =
-            (reads, wire, &made)
-            && let Some(facts) = self.write_facts(facts)
-        {
-            let hash = hash.0.to_le_bytes();
-            self.put(
-                hd_cache::EntryKind::Owned,
-                key,
-                &[&hash, &reads, &wire, &facts],
-            );
+        let made: Vec<Owned> = (members.iter())
+            .map(|&node| Owned {
+                node,
+                made: made.remove(&node).unwrap_or_else(|| Err(no_body())),
+                named: None,
+            })
+            .collect();
+        if let Some(hit) = &hit {
+            run.recheck_component(p, hit, &made);
+        } else if let (Some(key), Some(named)) = (key, named) {
+            run.store_component(p, key, &made, reads, named.concat());
         }
         made
     }
 
-    /// Whether every read [`Run::record_link`] encoded in `reads` still
-    /// has its answer.
-    pub(crate) fn unchanged_link(&self, p: &ProgramTables, env: &Env<'_>, reads: &[u8]) -> bool {
-        let mut r = Reader::new(reads);
-        let all = self.summaries.as_deref();
-        read_asks(&mut r).is_some_and(|asks| {
-            r.at_end() && (asks.into_iter()).all(|(ask, then)| unchanged(p, env, all, ask, then))
-        })
+    /// Node `n`'s inlined body: one the store has the bytes of is decoded,
+    /// and counted unless a recheck decodes it, or made again.
+    fn inlined_body(&self, n: Node, form: walk::Form, count: bool) -> Option<Body> {
+        match form {
+            walk::Form::Body(body) => Some(*body),
+            walk::Form::Stored(wire) => (self.run.decoded(n, &wire, count)).or_else(|| {
+                self.inlined_instance(n)
+                    .ok()
+                    .flatten()
+                    .map(|made| made.body)
+            }),
+        }
     }
 
-    /// Keeps member `n`'s owned form: an instance's for collection, an
-    /// item's own in its lazy body ([`Run::take_stored`]).
-    pub(super) fn keep_owned(
-        &self,
-        p: &ProgramTables,
-        n: Node,
-        body: Body,
-        hash: Hash128,
-        named: Named,
-    ) {
-        if n.1 != TyList::EMPTY {
-            let body = std::sync::Arc::new(body);
-            keep_wire(p, &body, Some(&body), named);
-            lock(&self.instances).insert(n, Some(body));
-        } else if let Some(lazy) = self.lazy_body(p, n.0)
-            && lazy.owned.set(Some((body, hash))).is_ok()
-            && let Some(Some((body, _))) = lazy.owned.get()
+    /// Node `n`'s inlined body and hash in a release build: the stored
+    /// one under its key while everything its inlining read is unchanged
+    /// (the checked bodies and summaries it and the memo's copies it took
+    /// read, `selfhost/src/inline/memo.hd`), else the inliner's, stored with
+    /// those reads. A hit runs no inliner, so the memo holds none of `n`'s
+    /// copies: a later caller makes its own, as a concurrent walk's would.
+    pub(super) fn inline_recorded(&self, n: Node) -> super::Walked {
+        let (run, p) = (self.run, self.p);
+        let Some(key) = run.inline_key(self, n)? else {
+            return Ok(self.inlined_instance(n)?.map(Expanded::walked));
+        };
+        // The body stays in its stored bytes: the walk reads its facts.
+        if let Some(stored) = run.lookup(hd_cache::EntryKind::Owned, key)
+            && let [hash, reads, wire, facts] = &stored[..]
+            && self.unchanged_reads(reads)
+            && let Ok(hash) = <[u8; 16]>::try_from(&hash[..])
+            && let Some(facts) = run.read_facts(facts)
         {
-            keep_wire(p, body, None, named);
-        }
-    }
-
-    /// Owns release component `members` with the passes, `own` running
-    /// them and giving each member's owned body and hash; stores the
-    /// component under `key`, with the checked bodies and summaries the
-    /// passes read, when it has one.
-    /// `inputs` gives the paths the members' inlined bodies name, asked
-    /// only when the component is recorded: with the paths the passes'
-    /// reads and outputs name, the declarations recorded (`Kind::Decl`).
-    pub(super) fn own_recorded(
-        &self,
-        p: &ProgramTables,
-        key: Option<Hash128>,
-        members: &[Node],
-        inputs: impl FnOnce() -> Option<Vec<Hash128>>,
-        own: impl FnOnce(&mut dyn FnMut(Node, &Body, Hash128)),
-    ) {
-        let Some(all) = self.summaries.as_ref().filter(|_| key.is_some()) else {
-            own(&mut |_, _, _| {});
-            return;
-        };
-        let mut wires: HashMap<Node, (Hash128, Vec<u8>)> = HashMap::default();
-        let named = RefCell::new(inputs());
-        let mut keep = |m: Node, body: &Body, hash: Hash128| {
-            // A body the wire form refuses (an instance whose types hold
-            // a variable) is not stored: its component runs the passes in
-            // every build.
-            if let Ok((wire, out)) = body.stored(self.tables(), &[]) {
-                if let Some(named) = named.borrow_mut().as_mut() {
-                    named.extend(self.path_hashes(&out));
-                }
-                wires.insert(m, (hash, wire));
-            }
-        };
-        let (((), reads), asks) = recording(Some(members), || {
-            let ((), reads) = super::reading(|| own(&mut keep));
-            let named = named.take();
-            note_decls(named.and_then(|named| self.decl_rows(p, members, &reads, &named)));
-            ((), reads)
-        });
-        let (Some(key), Some(asks)) = (key, asks) else {
-            return;
-        };
-        let mut meta = Writer::default();
-        meta.len_of(members);
-        let mut sections: Vec<Vec<u8>> = Vec::new();
-        for m in members {
-            // A member the passes refused is owned again by its readers.
-            let Some((hash, wire)) = wires.remove(m) else {
-                return;
-            };
-            let (summary, copy) = all.recorded.wrote(*m);
-            meta.hash(hash);
-            summary.write(&mut meta);
-            sections.push(wire);
-            if let Some(copy) = copy {
-                let Ok((wire, _)) = copy.stored(self.tables(), &[]) else {
-                    return;
-                };
-                sections.push(wire);
-            }
-        }
-        let reads = self.recorded_reads(p, members, reads);
-        meta.len_of(&reads);
-        for (path, then) in reads {
-            meta.hash(path);
-            meta.hash(then);
-        }
-        write_asks(self, &mut meta, &asks);
-        let mut all_sections: Vec<&[u8]> = vec![&meta.bytes];
-        all_sections.extend(sections.iter().map(Vec::as_slice));
-        self.put(hd_cache::EntryKind::Owned, key, &all_sections);
-    }
-
-    /// The checked bodies `reads` names, by path and TIR hash, in path
-    /// order, other than std's, which the toolchain hash covers, and the
-    /// members' own, which the key holds ([`Run::store_owned`]).
-    fn recorded_reads(
-        &self,
-        p: &ProgramTables,
-        members: &[Node],
-        mut reads: Vec<hd_base::DefId>,
-    ) -> Vec<(Hash128, Hash128)> {
-        #[cfg(feature = "testing")]
-        if super::test_hooks::forgets(self, Kind::Body) {
-            reads.clear();
-        }
-        let std = self.table.packages.len() - 1;
-        reads.sort_stable_by_key(|d| d.raw());
-        reads.dedup();
-        let mut out = Vec::with_capacity(reads.len());
-        for read in reads {
-            let Some(lazy) =
-                p.body_entry(self.paths.hash(hd_base::PathId::from_raw(read.raw())), read)
-            else {
-                continue;
-            };
-            let wire = lazy.wire.as_ref();
-            if members.iter().any(|m| m.0 == read && m.1 == TyList::EMPTY)
-                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
+            let hash = Hash128(u128::from_le_bytes(hash));
+            // A build that rechecks its cache hits inlines again and
+            // compares, as it owns a component again on a hit.
+            if run.verifies_cache_hits()
+                && let Ok(Some(again)) = self.inlined_instance(n)
+                && again.hash != hash
             {
-                continue;
+                run.stale(p, "inlined form", n);
             }
-            let then = lazy.tir_hash().unwrap_or_default();
-            out.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
+            return Ok(Some((walk::Form::Stored(wire.clone()), hash, facts)));
         }
-        out.sort_stable_by_key(|&(path, _)| path.0);
-        out
+        // A body with none to inline (an intrinsic's) costs nothing.
+        let Some(mut made) = self.inlined_instance(n)? else {
+            return Ok(None);
+        };
+        (lock(&run.counters).bodies_inlined).push(run.names().path(n.0));
+        let reads = std::mem::take(&mut made.reads);
+        if let Ok((wire, out)) = made.body.stored(run.tables(), &[])
+            && let Some(reads) = run.reads_with_decls(p, &[n], reads, &run.path_hashes(&out))
+            && let Some(facts) = run.write_facts(&made.facts)
+        {
+            let hash = made.hash.0.to_le_bytes();
+            let sections: [&[u8]; 4] = [&hash, &reads, &wire, &facts];
+            run.put(hd_cache::EntryKind::Owned, key, &sections);
+        }
+        Ok(Some(made.walked()))
     }
 }
-
-use super::Named;

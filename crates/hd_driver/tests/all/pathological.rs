@@ -1217,11 +1217,10 @@ fn a_body_past_the_depth_limit_starts_no_walk() {
             entry: "main".into(),
         };
         let questions = |n: usize| {
-            let (open, close) = ("List[".repeat(n), "]".repeat(n));
-            let (first, last) = ("[".repeat(n), "]".repeat(n));
-            let source = format!(
-                "pub fn main() -> void $ Console:\n    let xs: {open}i32{close} = {first}1{last}\n    println(\"${{xs.len()}}\")\n"
-            );
+            let end = "]".repeat(n);
+            let source = include_str!("programs/pathological/nested_list.hd")
+                .replace("List[i32]", &format!("{}i32{end}", "List[".repeat(n)))
+                .replace("[1]", &format!("{}1{end}", "[".repeat(n)));
             let (out, asked) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             asked

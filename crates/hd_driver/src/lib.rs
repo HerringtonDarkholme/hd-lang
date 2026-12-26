@@ -4054,7 +4054,7 @@ impl Run<'_> {
 
     /// A fresh fingerprint must use the same dictionary as a cache hit.
     /// Release stores whole ownership components with standalone bodies
-    /// (`own::reuse`). Only independent dev entries name argument slots.
+    /// (`own::reads`). Only independent dev entries name argument slots.
     fn fingerprint_args(&self, args: TyList) -> TyList {
         if self.summarizes() {
             TyList::EMPTY
@@ -4657,16 +4657,8 @@ impl Run<'_> {
         let owned = b
             .owned
             .get_or_init(|| {
-                let (owned, reads) = own::reading(|| self.own_body(p, raw, *hash));
-                let (owned, callees) = owned?;
-                if let Some(key) = key {
-                    let store = own::Store {
-                        key,
-                        reads,
-                        callees,
-                    };
-                    named = self.store_owned(p, (def, TyList::EMPTY), &owned, store);
-                }
+                let (owned, of_bytes) = self.own_body(p, raw, *hash, key)?;
+                named = of_bytes;
                 Some(owned)
             })
             .as_ref();
@@ -5983,7 +5975,7 @@ impl Run<'_> {
 /// The store of emitted units (#2423, `crates/hd_wasm/DESIGN.md` §23.41),
 /// over this run's store: entry kind `unit`, sections the reads, the
 /// types (`hd_types::wire` tables, as a TIR body's), the unit and what it
-/// read of other bodies (`own::reuse`).
+/// read of other bodies (`own::reads`).
 struct LinkUnits<'r, 'a, 'b> {
     run: &'r Run<'a>,
     p: &'r ProgramTables,
@@ -6153,14 +6145,15 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
-        self.run.record_link(self.p, f).map(Into::into)
-    }
-    fn absorb(&self, reads: Option<&[u8]>) {
-        own::reuse::absorb(reads);
+    fn reads(&self, stated: &[u8], bodies: &[DefId]) -> Option<Vec<u8>> {
+        let mut reads = own::reads::Reads::of(stated);
+        for &def in bodies {
+            self.env.read_body(def, &mut reads);
+        }
+        self.run.kept_reads(&reads)
     }
     fn unchanged(&self, reads: &[u8]) -> bool {
-        self.run.unchanged_link(self.p, self.env, reads)
+        self.env.unchanged_reads(reads)
     }
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()

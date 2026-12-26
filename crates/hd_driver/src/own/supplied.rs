@@ -10,7 +10,7 @@ use hd_intern::PathKind;
 use hd_tir::Body;
 use hd_types::Ty;
 
-use super::super::opt_stage::{Made, Notes, WRITE};
+use super::super::opt_stage::{Made, WRITE};
 use super::super::{Env, SuppliedFamily, lock};
 
 /// What a hidden method that the generator wrote holds, which its name alone
@@ -133,11 +133,11 @@ impl Env<'_> {
                 Ok(())
             },
             // It asks of declarations alone, so an answer starts no job.
-            &mut |request, notes, told| {
+            &mut |request, told| {
                 if !request.starts_with("item ") && !request.starts_with("docs ") {
                     asked = Err(failed("it asked of more than declarations"));
                 }
-                self.noted_answer(request, Notes::Kept, notes, told)
+                self.stated_answer(request, told)
             },
             |r, told, _| {
                 if r.u8() == 0 {

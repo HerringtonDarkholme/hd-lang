@@ -1,7 +1,7 @@
 ## What the calls of a link's bodies do with counts and memory, which their
 ## callees' declarations and summaries say (`pkg.program.sites`), and the
-## notes of what the driver answered for each body, which a stored unit is
-## checked by.
+## notes of what the driver's answers for each body read, which a stored unit
+## is checked by.
 ##
 ## Cost: for a body, one pass for its counts, and one for its quiet calls where
 ## something reads them; a callee's answers are asked once a link.

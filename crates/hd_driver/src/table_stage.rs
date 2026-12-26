@@ -7,7 +7,6 @@
 //! Cost: one answer per distinct question of the job.
 
 use std::cell::RefCell;
-use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
@@ -20,7 +19,7 @@ use hd_wasm::ported::{CalleeBody, Program, TableAsks};
 use super::Env;
 use super::collect_stage::Given;
 use super::opt_answers::unhex;
-use super::opt_stage::{Made, Message, Note, Notes, TABLES};
+use super::opt_stage::{Made, Message, TABLES};
 
 /// What a job's result says after its status (`pkg.tables.program`).
 const MADE: u8 = 0;
@@ -66,7 +65,7 @@ impl Env<'_> {
                 self.ask_tables(asks, w)
                     .ok_or("a type has no wire form".to_owned())
             },
-            &mut |request, notes, told| self.link_answer(request, notes, told, &link),
+            &mut |request, told| self.link_answer(request, told, &link),
             |r, told, _| self.read_tables(r, told),
         );
         match made {
@@ -77,34 +76,19 @@ impl Env<'_> {
 
     /// The answer to `request`, a question of a job about `link`: its
     /// tables, or its units (`pkg.emit.asking`).
-    pub(super) fn link_answer(
-        &self,
-        request: &str,
-        notes: &mut Vec<Arc<Note>>,
-        told: &mut Told,
-        link: &OfLink<'_>,
-    ) -> Vec<u8> {
+    pub(super) fn link_answer(&self, request: &str, told: &mut Told, link: &OfLink<'_>) -> Vec<u8> {
         let of_link = request.starts_with("t_") || request.starts_with("e_");
         if !of_link && !request.starts_with("c_") {
-            // A unit names what it read, and a program's tables do not.
-            let which = if link.callee.is_some() {
-                Notes::All
-            } else {
-                Notes::Kept
-            };
-            return self.noted_answer(request, which, notes, told);
+            return self.stated_answer(request, told);
         }
         crate::work::stage_ask();
-        let mut w = Writer::default();
-        // No kept answer is the link's.
-        w.u32(hd_tir::NONE);
+        // What it says of the link is no read: no kept result holds it.
         let answer = if of_link {
             self.table_answer(request, told, link)
         } else {
             self.collect_answer(request, told, &mut link.given.borrow_mut())
         };
-        w.bytes.extend(answer.unwrap_or_default());
-        w.bytes
+        answer.unwrap_or_default()
     }
 
     /// Writes the job (`pkg.tables.program.read_asks`); `None` for a type
@@ -191,7 +175,7 @@ impl Env<'_> {
             }
             _ => return None,
         }
-        r.ok().then(|| w.finish())
+        r.ok().then(|| w.stated())
     }
 
     /// What the program's packages say of trait `def`: its identity when it

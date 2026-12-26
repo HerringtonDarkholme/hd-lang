@@ -100,7 +100,7 @@ impl Env<'_> {
                 });
                 named.ok_or_else(|| "a type has no wire form".to_owned())
             },
-            &mut |request, notes, told| self.link_answer(request, notes, told, &link),
+            &mut |request, told| self.link_answer(request, told, &link),
             |r, _, _| {
                 Some(
                     types
