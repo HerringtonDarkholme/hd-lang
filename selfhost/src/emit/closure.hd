@@ -294,7 +294,10 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
             continue
         seen[pairs[2 * k]] = true
         let (key, supplier) = (pairs[2 * k], pairs[2 * k + 1])
-        let .Some(projection) = em.link.signed.as_mut().and_then(fn(s): s.key_walk(supplier, key)) else:
+        let .Some(projection) = (
+            em.link.signed.as_mut()
+                .and_then(fn(s): s.key_walk(supplier, key))
+        ) else:
             return .Err("a row adapter's supplier of another trait")
         entries.push(
             RowEntry {

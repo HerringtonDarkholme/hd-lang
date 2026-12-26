@@ -15922,16 +15922,6 @@ impl LayoutEnv for Env<'_> {
             _ => None,
         }
     }
-    fn is_enum(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| matches!(i.data, ItemData::Enum { .. }))
-    }
     fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Enum { variants, .. } => Some(

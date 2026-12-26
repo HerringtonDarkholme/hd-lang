@@ -132,7 +132,12 @@ impl Signed:
         if !self.walks.contains_key(&from):
             pool := self.build.pool
             env := self.env
-            found := dyn_paths(pool, env, from, fn(def: u32) -> usize: self.slots(def).methods.len())
+            found := dyn_paths(
+                pool,
+                env,
+                from,
+                fn(def: u32) -> usize: self.slots(def).methods.len()
+            )
             self.walks[from] = found
         # ruled out: it was put there above.
         self.walks.get_mut(&from).expect("a walk just made")
@@ -186,9 +191,10 @@ impl Signed:
         args := pool.list(&all)
         let owned = false
         match env.ret(method):
-            .Some(t) => match lay.counted_ref(t):
-                .Some((_, fat)) => owned = fat
-                .None => pass
+            .Some(t) =>
+                match lay.counted_ref(t):
+                    .Some((_, fat)) => owned = fat
+                    .None => pass
             .None => pass
         let row: Row? = if slot_context(pool, env, method):
             keys := env.row_keys(pool, method, at_trait_value(pool, targs))
@@ -208,7 +214,7 @@ impl Signed:
                 transfers: self.transfers(lay, method, args),
                 row,
                 steps: self.walk(value, trait_, of)?,
-            },
+            }
         )
 
     ## Whether a cold call of `def` at `args` takes each declared parameter with
@@ -225,13 +231,7 @@ impl Signed:
 
 ## Whether the frame of a cold call of `def` takes over the argument of a
 ## parameter of type `t`.
-pub fn cold_transfers(
-    build: &Build,
-    env: *dyn ProgramEnv,
-    lay: &mut Cx,
-    def: u32,
-    t: u32,
-) -> bool:
+pub fn cold_transfers(build: &Build, env: *dyn ProgramEnv, lay: &mut Cx, def: u32, t: u32) -> bool:
     if !env.suspends(def) || env.intrinsic(def).is_some():
         return false
     let mut types = build.types()
