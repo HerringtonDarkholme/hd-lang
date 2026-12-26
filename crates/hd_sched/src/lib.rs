@@ -155,6 +155,10 @@ struct TaskNode {
     successors: Vec<TaskId>,
     state: State,
     priority: u32,
+    /// The task whose worker this one is at home on ([`TaskGraph::near`]).
+    near: Option<TaskId>,
+    /// The pool's worker that took it ([`TaskGraph::pop_at`]).
+    ran_on: Option<usize>,
     /// The readiness number of the task's live ready entry, while it is
     /// `Ready` ([`Entry`]).
     ready_seq: u64,
@@ -171,6 +175,10 @@ struct Entry {
     id: TaskId,
 }
 
+/// A ready task as the `Priority` order compares it: its priority, then its
+/// creation, then its readiness number.
+type Ranked = (u32, Reverse<usize>, u64);
+
 /// The ready queue, in the shape of the last pop's order. Every
 /// readiness pushes one entry, and every entry is popped at most once, so
 /// a run's queue work is its readinesses times the shape's step.
@@ -180,7 +188,7 @@ enum ReadyQueue {
     /// `Priority`: a binary heap on (priority, earliest creation), the
     /// readiness number breaking no ties since a task has one live entry;
     /// O(log n) per push and pop.
-    Priority(BinaryHeap<(u32, Reverse<usize>, u64)>),
+    Priority(BinaryHeap<Ranked>),
     /// `Shuffled` with its seed: a bag picked from by a seeded index and
     /// emptied by `swap_remove`, O(1) per push and pop.
     Shuffled(u64, Vec<Entry>),
@@ -198,6 +206,9 @@ impl Default for ReadyQueue {
 pub struct TaskGraph {
     nodes: Vec<TaskNode>,
     ready: ReadyQueue,
+    /// Each worker's ready tasks at home there, which `ready` holds too: a
+    /// task taken from one is dead in the other.
+    homes: Vec<BinaryHeap<Ranked>>,
     /// The readinesses so far: the next entry's number.
     seq: u64,
     /// The tasks done, so `unfinished` is one subtraction.
@@ -240,6 +251,8 @@ impl TaskGraph {
             successors: Vec::new(),
             state: State::Waiting,
             priority,
+            near: None,
+            ran_on: None,
             ready_seq: 0,
         });
         for &d in deps {
@@ -294,6 +307,18 @@ impl TaskGraph {
         }
     }
 
+    /// Puts `task`, not ready yet, at home on the worker that runs `first`,
+    /// which it waits for: what `first` made is in that worker's hands
+    /// ([`Self::pop_at`]).
+    pub fn near(&mut self, task: TaskId, first: TaskId) {
+        self.nodes[task.0].near = Some(first);
+    }
+
+    /// The worker `id` is at home on, once the task it is near has run.
+    fn home(&self, id: TaskId) -> Option<usize> {
+        self.nodes[id.0].near.and_then(|t| self.nodes[t.0].ran_on)
+    }
+
     /// Drops a task's creation guard.
     pub fn release(&mut self, id: TaskId) {
         let n = &mut self.nodes[id.0];
@@ -312,10 +337,15 @@ impl TaskGraph {
         n.state = State::Ready;
         n.ready_seq = self.seq;
         let e = Entry { seq: self.seq, id };
+        let ranked = (n.priority, Reverse(id.0), e.seq);
         match &mut self.ready {
             ReadyQueue::Fifo(q) => q.push_back(e),
-            ReadyQueue::Priority(h) => h.push((n.priority, Reverse(id.0), e.seq)),
+            ReadyQueue::Priority(h) => h.push(ranked),
             ReadyQueue::Shuffled(_, b) => b.push(e),
+        }
+        if let Some(worker) = self.home(id) {
+            self.work += 1;
+            self.homes[worker].push(ranked);
         }
     }
 
@@ -455,6 +485,47 @@ impl TaskGraph {
         }
     }
 
+    /// [`Self::pop`] by priority for the pool's worker `worker`. When the
+    /// first task is at home on another worker, the first that is at home
+    /// here is taken instead. The other worker finds the first task still
+    /// first when it is done with its own, so the critical path waits for
+    /// one task at most. A worker with none at home takes another's, so none
+    /// is idle while a task is ready. Cost: a pop of each entry of the two queues, and one task put
+    /// back per call at most.
+    pub fn pop_at(&mut self, worker: usize) -> Option<TaskId> {
+        let mut id = self.pop(SerialOrder::Priority)?;
+        if self.home(id).is_some_and(|home| home != worker)
+            && let Some(own) = self.pop_home(worker)
+        {
+            let n = &mut self.nodes[id.0];
+            n.state = State::Ready;
+            let ranked = (n.priority, Reverse(id.0), n.ready_seq);
+            self.work += 1;
+            if let ReadyQueue::Priority(h) = &mut self.ready {
+                h.push(ranked);
+            }
+            self.nodes[own.0].state = State::Running;
+            id = own;
+        }
+        if self.homes.len() <= worker {
+            self.homes.resize_with(worker + 1, BinaryHeap::new);
+        }
+        self.nodes[id.0].ran_on = Some(worker);
+        Some(id)
+    }
+
+    /// The first ready task at home on `worker`, off its queue.
+    fn pop_home(&mut self, worker: usize) -> Option<TaskId> {
+        loop {
+            let (_, Reverse(id), seq) = self.homes.get_mut(worker)?.pop()?;
+            self.work += 1;
+            let id = TaskId(id);
+            if self.live(Entry { seq, id }) {
+                return Some(id);
+            }
+        }
+    }
+
     /// Marks a task done and readies successors whose last dependency it was.
     pub fn complete(&mut self, id: TaskId) {
         if self.nodes[id.0].state != State::Done {
@@ -496,6 +567,9 @@ pub trait Spawn {
     /// [`TaskGraph::rank`]: orders tasks not yet released by their
     /// critical path.
     fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32);
+    /// [`TaskGraph::near`]: `task`, not released yet, best runs where
+    /// `first` ran.
+    fn near(&self, task: TaskId, first: TaskId);
     fn release(&self, id: TaskId);
 }
 
@@ -517,6 +591,9 @@ impl Spawn for SerialSpawn<'_> {
     }
     fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
         self.0.borrow_mut().rank(held, cost);
+    }
+    fn near(&self, task: TaskId, first: TaskId) {
+        self.0.borrow_mut().near(task, first);
     }
     fn release(&self, id: TaskId) {
         self.0.borrow_mut().release(id);
@@ -683,6 +760,65 @@ mod tests {
                 .filter(|&id| g.state(id) == State::Ready)
                 .collect();
         }
+    }
+
+    /// `n` units, whose interfaces two workers build in turn, and a module
+    /// near each: worker 0 takes the modules of the units it built, first
+    /// the highest ranked.
+    #[test]
+    fn a_worker_takes_the_tasks_near_what_it_ran() {
+        let work = |n: u32| {
+            let mut g = TaskGraph::default();
+            for f in 0..n {
+                let unit = g.add(TaskKind::UnitIface(f), &[]);
+                let module = g.add_held(TaskKind::ModulePrep(f), &[unit], f);
+                g.near(module, unit);
+                g.release(module);
+            }
+            // Each takes its unit before one is done, so no module is ready.
+            let built: Vec<_> = (0..n as usize).filter_map(|k| g.pop_at(k % 2)).collect();
+            for &id in &built {
+                g.complete(id);
+            }
+            let mut ran = [vec![], vec![]];
+            for k in 0..n as usize {
+                let id = g.pop_at(k % 2).expect("a module per unit");
+                ran[k % 2].push(g.kind(id));
+                g.complete(id);
+            }
+            for (w, ran) in ran.iter().enumerate() {
+                let own = (0..n).rev().filter(|f| *f as usize % 2 == w);
+                assert_eq!(*ran, own.map(TaskKind::ModulePrep).collect::<Vec<_>>());
+            }
+            assert_eq!((g.pop_at(0), g.unfinished()), (None, 0));
+            g.work()
+        };
+        let (small, large) = (work(1_000), work(10_000));
+        assert!(large <= 10 * small + 100, "{small} and {large}");
+    }
+
+    /// A worker with nothing at home takes another's task, the first first.
+    #[test]
+    fn a_worker_with_nothing_at_home_takes_anothers() {
+        let mut g = TaskGraph::default();
+        let units = [0, 1].map(|f| g.add(TaskKind::UnitIface(f), &[]));
+        let near = |g: &mut TaskGraph, kind, unit, priority| {
+            let id = g.add_held(kind, &[unit], priority);
+            g.near(id, unit);
+            g.release(id);
+            id
+        };
+        let own = near(&mut g, TaskKind::HeaderCheck(0), units[0], 1);
+        let first = near(&mut g, TaskKind::ModulePrep(1), units[1], 9);
+        let second = near(&mut g, TaskKind::ModulePrep(2), units[1], 5);
+        assert_eq!([g.pop_at(0), g.pop_at(1)], units.map(Some));
+        for &id in &units {
+            g.complete(id);
+        }
+        assert_eq!(g.pop_at(0), Some(own));
+        assert_eq!(g.pop_at(0), Some(first), "nothing is left at home");
+        assert_eq!(g.pop_at(2), Some(second), "worker 2 ran nothing");
+        assert_eq!(g.pop_at(1), None);
     }
 
     #[test]
