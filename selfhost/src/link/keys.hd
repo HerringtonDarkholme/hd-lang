@@ -24,9 +24,8 @@ use pkg.types.pool.Pool
 pub struct BodyFacts:
     ## How many instructions it has.
     pub weight: usize
-    ## 1 for a function's own, 2 for a root of the program, 4 for the function
-    ## that a scenario holds, and 8 more for one held while it runs.
-    pub function: u8
+    ## Whether it is a function's own.
+    pub function: bool
     ## The hash of all it holds but its node indices; `.None` for one with no
     ## stored form, or in a link that stores no unit.
     pub hash: Hash128? = .None
@@ -333,7 +332,7 @@ tests:
         named := [names.hash(helper)]
         facts := [for k in 0..bodies.len() => BodyFacts {
             weight: 1,
-            function: 1,
+            function: true,
             hash: bodies[k],
             names: if k == 1: [0] else: []
         }]

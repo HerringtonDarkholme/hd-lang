@@ -194,7 +194,7 @@ mod flags {
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 21;
+const REQUEST_VERSION: u32 = 22;
 
 /// What a question of the job is, in its last byte (`pkg.link.host`).
 const PARTS: u8 = 1;
@@ -400,16 +400,9 @@ impl<'r, 'a> Link<'r, 'a> {
         let mut paths: Vec<Hash128> = Vec::new();
         let mut at = HashMap::default();
         w.len_of(&self.bodies);
-        let roots = self.c.starts.roots();
-        let held = self.run.scenario_hold(self.p);
-        for ((body, id), hash) in self.bodies.iter().zip(hashes) {
+        for ((body, _), hash) in self.bodies.iter().zip(hashes) {
             w.u32(u32_of(body.len()));
-            let item = self.c.collected.table.item[id.idx()];
-            let held = held.filter(|&(held, _)| held == item);
-            w.u8(u8::from(body.kind == BodyKind::Fn)
-                | u8::from(roots.contains(&item)) << 1
-                | u8::from(held.is_some()) << 2
-                | u8::from(held.is_some_and(|(_, active)| active)) << 3);
+            w.u8(u8::from(body.kind == BodyKind::Fn));
             if !stores {
                 continue;
             }
@@ -636,7 +629,8 @@ impl<'r, 'a> Link<'r, 'a> {
             _ => return another_form(),
         };
         let table = &self.c.collected.table;
-        let at = InstId::from_raw(row).idx();
+        // An error of the whole link has no row.
+        let at = row as usize;
         let Some(&item) = table.item.get(at) else {
             return error;
         };

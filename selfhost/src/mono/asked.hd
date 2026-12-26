@@ -42,6 +42,7 @@ use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
 use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
 use pkg.mono.trace.Trace
+use pkg.mono.type_depth.{Depths, depths}
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_ARG_PROMOTE, F_FACT_PROOFS, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
@@ -95,6 +96,7 @@ pub struct Asked:
     pipeline: *Pipeline
     folds: *dyn FactFolds
     nodes: *mut Map[Item, Found]
+    depths: *mut Depths
     # What the scans of an instance's sub-bodies ask for.
     traces: *mut Map[(u32, u32, u32), *Trace]
     # The body of an instance whose scans are here in place of it.
@@ -220,6 +222,7 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             pipeline,
             folds,
             nodes: box({}),
+            depths: box(depths()),
             traces: box({}),
             absent: box(unsent()),
             checked: box({}),
@@ -317,9 +320,17 @@ impl Asked:
     fn fetch(&self, next: &List[Item], made: &List[Item], scanned: bool) -> void:
         let mut seen: Set[Item] = Set::new()
         let mut wanted: List[Item] = []
+        # Those that the walk enters come first.
+        let mut far: List[Item] = []
+        let mut depths = self.depths
         for at in next:
             if !self.took(at, scanned) && seen.insert(*at):
-                wanted.push(*at)
+                if depths.near(&*self.build.pool, at._1):
+                    wanted.push(*at)
+                else:
+                    far.push(*at)
+        near := wanted.len()
+        wanted.append(&mut far)
         let mut items: List[u32] = []
         if scanned:
             for list in [next, made]:
@@ -330,6 +341,7 @@ impl Asked:
             return
         let mut q = self.question()
         q.flag(scanned)
+        q.word(u32(near))
         q.word(u32(wanted.len()))
         for (def, args) in &wanted:
             q.def(def)

@@ -25,7 +25,7 @@ use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_opt::steps::Step;
 use hd_tir::Body;
 use hd_tir::own::{Tri, Uncopied};
-use hd_types::{InternPool, Ty, TyData, TyList};
+use hd_types::{Ty, TyData, TyList};
 
 use self::reads::Reads;
 use super::own_answers::{Decided, Member};
@@ -33,7 +33,6 @@ use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod made;
 pub(super) mod names;
-mod program;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod reuse;
@@ -314,15 +313,13 @@ impl Env<'_> {
     }
 
     /// Generic instance `node`'s body after the passes
-    /// (`Env::instance_body`), owned once by the bottom-up walk
-    /// ([`Run::owned_bottom_up`]), or taken from the store there in dev;
-    /// `None` when it has no body. One the walk left unowned is built
-    /// here again, to report the passes' refusal.
+    /// (`Env::instance_body`), as the bottom-up walk that went before
+    /// ([`Run::owned_bottom_up`]) owned it, or took it from the store in dev;
+    /// `None` when it has no body. One the walk left unowned is built here:
+    /// one that the passes refuse, to report it, and one past the depth
+    /// limit, which nothing keeps.
     pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<std::sync::Arc<Body>>> {
         let instances = &self.run.instances;
-        if !lock(instances).contains_key(&node) {
-            self.run.owned_bottom_up(self.p, &[node]);
-        }
         if let Some(owned) = lock(instances).get(&node).cloned().flatten() {
             self.render_lifted(node, &owned);
             return Ok(Some(owned));
@@ -466,35 +463,12 @@ impl Env<'_> {
         )
     }
 
-    /// What the whole-program pass (`Env::own_program`) decided that `node`
-    /// receives lent beside what its declaration lends
-    /// (`pkg.program.build.Build.lends`), which collection puts on each call
-    /// (`Collected.decide_lending` of `pkg.mono.program`). The decision only turns a
-    /// lend into an owned pass, never the reverse: every answer read
-    /// before it lends at least what it lends. Those answers are the
-    /// summary's mask ([`Env::summary_masks`]), which is
-    /// final when its component is owned, before any caller's passes, and
-    /// `own_program` only clears bits. A call compiled to lend
-    /// an argument the decision passes owned gives it a count of its own
-    /// at emission. The inliner's answers end the same way:
-    /// a copy it admitted replaces the call, and a call it keeps is such a
-    /// call. The reverse would move a value the callee only borrows. A
-    /// checked build asserts the rule.
-    pub(super) fn program_lent(&self, node: Node) -> u64 {
-        let Some(all) = &self.run.summaries else {
-            return 0;
-        };
-        let program = all.recorded.program_lent(node);
-        if self.run.checked() {
-            let summary = all.recorded.after_collection(node).0.lends;
-            assert!(
-                program & !summary == 0,
-                "{}: lending decided after collection lends {program:#x}, more than \
-                 its summary, read before it: {summary:#x}",
-                self.run.names().path(node.0)
-            );
-        }
-        program
+    /// The parameters that settled instance `node` receives with no count, as
+    /// its summary lends them, beside what its declaration does
+    /// (`pkg.program.job.Stage.decide_lending`): what every caller's passes
+    /// read of it, for collection, whose result no store keeps.
+    pub(super) fn lent(&self, node: Node) -> u64 {
+        (self.run.summaries.as_ref()).map_or(0, |all| all.recorded.after_collection(node).0.lends)
     }
 }
 
@@ -689,14 +663,14 @@ impl Run<'_> {
     }
 
     /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
-    /// the walk will not look it up: it is owned, or past the depth limit.
+    /// the walk will not look it up: it is owned.
     /// It reads and decodes the stored owned form and counts nothing; the
     /// walk counts the lookup when it takes the probe. Each probe is
     /// independent of the walk's order: the key and the entry are
     /// functions of the node and the unchanged bodies.
     fn probe_owned(&self, env: &Env<'_>, n: Node) -> Option<OwnedProbe> {
         lock(&self.counters).owned_probes += 1;
-        if self.is_owned(env.p, n) || deep(&self.pool, &mut lock(&env.p.probes).depths, n) {
+        if self.is_owned(env.p, n) {
             return None;
         }
         let Some(key) = self.owned_key(env, n) else {
@@ -758,11 +732,11 @@ impl Run<'_> {
     /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
-        // A walk has nothing to do for a body that is owned, or that is past
-        // the depth limit, and each walk is a job of its own.
-        let reached =
-            |n: &Node| !self.is_owned(p, *n) && !deep(&self.pool, &mut lock(&p.probes).depths, *n);
-        let roots: Vec<Node> = roots.iter().copied().filter(reached).collect();
+        // A walk has nothing to do for a body that is owned, and each walk is
+        // a job of its own.
+        let roots: Vec<Node> = (roots.iter().copied())
+            .filter(|&n| !self.is_owned(p, n))
+            .collect();
         if roots.is_empty() {
             return;
         }
@@ -927,10 +901,6 @@ impl Env<'_> {
 pub(super) struct Probes {
     seen: hd_base::HashSet<Node>,
     made: HashMap<Node, OwnedProbe>,
-    /// Each type's argument depth ([`deep`]), for every walk and probe of
-    /// the program: a memo per walk or probe walked each nested type
-    /// again, so a program nesting generic instances k deep did O(k^2).
-    depths: HashMap<Ty, u32>,
 }
 
 /// A node's store probe ([`Run::probe_owned`]): its owned key, whether
@@ -1012,15 +982,6 @@ pub(super) fn keep_wire(
     };
     let at = std::ptr::from_ref(body).addr();
     p.wires.write(at as u64).insert(at, wire);
-}
-
-/// Whether instance `n` is past collection's type-argument depth limit:
-/// collection stops there before it asks for the body, so the walk does
-/// not enter one, as polymorphic recursion would grow without end.
-fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
-    pool.list_items(n.1).iter().any(|&t| {
-        hd_mono::type_argument_depth(pool, depths, t) > u32::from(hd_mono::layout::MAX_DEPTH)
-    })
 }
 
 #[cfg(feature = "testing")]

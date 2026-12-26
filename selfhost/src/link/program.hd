@@ -115,7 +115,7 @@ fn read_bodies(r: &mut Reader, stores: bool) -> List[BodyFacts]:
     let mut out: List[BodyFacts] = []
     for _ in 0..r.count():
         weight := usize(r.u32())
-        let mut body = BodyFacts { weight, function: r.u8() }
+        let mut body = BodyFacts { weight, function: r.u8() != 0 }
         if stores && r.u8() != 0:
             body.hash = .Some(r.hash())
             n := r.count()

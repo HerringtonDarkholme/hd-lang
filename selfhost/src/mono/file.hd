@@ -44,7 +44,7 @@ pub struct Instance:
     pub item: u32
     pub sub: Sub
     pub args: u32
-    ## The parameters it receives lent by its declaration.
+    ## The parameters it receives lent.
     pub lent: u64
     ## The parameters that its promoted copy takes by value.
     pub promoted: u64
@@ -529,6 +529,9 @@ impl ProgramFile:
         self.s.r.seek(self.parts[5])
         let mut out = Starts {}
         out.polled = [for _ in 0..self.s.r.count() => self.def()?]
+        out.hosted = [for _ in 0..self.s.r.count() => self.def()?]
+        if self.flag():
+            out.held = .Some((self.def()?, self.flag()))
         out.steps = self.flag()
         for _ in 0..self.s.r.count():
             key := self.ty()?
@@ -667,6 +670,8 @@ tests:
         }
         starts := Starts {
             polled: [items[1]],
+            hosted: [items[2]],
+            held: .Some((items[3], true)),
             steps: true,
             refs: [(text, key(8))],
             entry: .Fixture([key(1)]),
@@ -743,6 +748,11 @@ tests:
 
         runs := file.starts().unwrap()
         assert_equal([for d in &runs.polled => names.display(*d)], ["app/main/f1"])
+        assert_equal([for d in &runs.hosted => names.display(*d)], ["app/main/f2"])
+        assert_equal(
+            runs.held.map(fn(h): (names.display(h._0), h._1)),
+            .Some(("app/main/f3", true)),
+        )
         assert_equal((runs.steps, runs.refs), (true, [(text_there, key(8))]))
         assert_equal(runs.entry, .Fixture([key(1)]))
 

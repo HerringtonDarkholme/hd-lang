@@ -315,7 +315,7 @@ impl Units:
     # but the ones it `had`, when it says.
     fn request(
         &self,
-        insts: &List[(u32, u32?, u8)],
+        insts: &List[(u32, u32?, bool)],
         shims: &List[ShimRequest],
         had: List[Hash128]?,
     ) -> List[u8]?:
@@ -326,7 +326,7 @@ impl Units:
         for (row, body, function) in insts:
             row.put(&mut o)
             body.put(&mut o)
-            o.w.u8(function)
+            function.put(&mut o)
         shims.put(&mut o)
         had.put(&mut o)
         let mut tables = table_writer()
@@ -480,11 +480,11 @@ impl Units:
     # The request for the instances `rows`, with each of their bodies once.
     fn part(&self, rows: List[u32]) -> Request?:
         let mut bodies: Map[u32, u32] = {}
-        let mut insts: List[(u32, u32?, u8)] = []
+        let mut insts: List[(u32, u32?, bool)] = []
         for row in rows:
             body := self.body_of[usize(row)]
             if body == NONE:
-                insts.push((row, .None, 0))
+                insts.push((row, .None, false))
                 continue
             if !bodies.contains_key(&body):
                 bodies[body] = u32(bodies.len())
@@ -788,7 +788,7 @@ tests:
         facts := box(
             [for of in bodies => BodyFacts {
                 weight: 1 << 14,
-                function: 1,
+                function: true,
                 hash: .Some(hash(*of)),
             }],
         )

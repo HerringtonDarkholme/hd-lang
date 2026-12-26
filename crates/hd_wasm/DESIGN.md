@@ -854,13 +854,11 @@ shims of the parts that have their own. A heap object's release glue
     lends the argument in TIR (`passes` reads the instance's type), so
     its own `Drop` releases it. A trait call at a closed receiver is read
     the same way: its impl's instance, the base's for a derived newtype
-    impl, or a trait value's slot. A derive's generated body serves every
-    instance of the method's own parameters, so a call there at an open
-    receiver keeps its count, and no instance of that method lends that
-    parameter (`Env::own_program`). Collection then decides once
+    impl, or a trait value's slot. An instance's body names every callee's instance
+    (invariant 24), so the summaries decide alone. Collection puts once
     how each call passes each argument and what each instance receives
-    lent, and puts it on the call (`CallTarget::lends`) and the instance
-    (`InstanceTable::lent`), as Swift SIL fixes `@owned` and `@guaranteed`
+    lent on the call (`CallTarget.lends` of `selfhost/src/mono/program.hd`)
+    and the instance, as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
     The boundary rows take back what that costs where they can
     (`selfhost/src/emit/boundary.hd`): a

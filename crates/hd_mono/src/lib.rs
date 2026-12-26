@@ -14,12 +14,8 @@ use hd_base::HashMap;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::{Body, SourceAt};
+use hd_tir::Body;
 use hd_types::{InternPool, Ty, TyList};
-
-mod type_depth;
-
-pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
 
@@ -57,13 +53,3 @@ impl Collected {
 }
 
 pub use layout::InstanceTable;
-
-/// Collection stopped at an instantiation limit (`crates/hd_mono/DESIGN.md` §13.4):
-/// `instantiation-too-deep`, at the call that would exceed it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TooDeep {
-    /// The call's syntax node, in the source of the body that holds it;
-    /// `None` when the request has no instruction (a root, an adapter).
-    pub at: Option<SourceAt>,
-    pub message: String,
-}

@@ -98,10 +98,7 @@ pub fn tabled(
         return .Err(.Bug("the program's tables do not read"))
     let (.Some(bound), marks, .Some(starts)) = (file.bindings(), file.marks(), file.starts()) else:
         return .Err(.Bug("the program's bindings do not read"))
-    let mut collected = from.collected
-    if build.whole:
-        decide_lending(build, &mut collected)
-    let mut cx = new_cx(build, env, collected)
+    let mut cx = new_cx(build, env, from.collected)
     cx.driven = from.driven
     cx.written = from.written
     cx.result = asks.result
@@ -124,27 +121,6 @@ pub fn tabled(
             threads: from.threads,
         },
     )
-
-# Asks what each target receives lent beside what its declaration says, all
-# at once.
-fn decide_lending(build: &Build, out: &mut Collected) -> void:
-    let mut at: Map[(u32, u32), usize] = {}
-    let mut tables = build.tables()
-    let mut words: List[u32] = []
-    out.decide_lending(fn(item: u32, args: u32) -> u64:
-        if !at.contains_key(&(item, args)):
-            at[(item, args)] = at.len()
-            words.push(tables.def(&*build.paths, item))
-            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        0
-    )
-    if at.is_empty():
-        return
-    let (mut r, _) = build.ask("t_lent", &tables, &words)
-    masks := [for _ in 0..at.len() => r.u64()]
-    if !r.ok():
-        build.decline("a target the driver does not know")
-    out.decide_lending(fn(item: u32, args: u32) -> u64: masks[at[&(item, args)]])
 
 fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]:
     coercions(cx, asked)?
