@@ -28,6 +28,7 @@ use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
+use super::own::reads::Kind;
 use super::own::scans::Scans;
 use super::starts::Starts;
 use super::{Env, lock};
@@ -365,14 +366,24 @@ impl Env<'_> {
                 let types = self.closed_types(t.def(r.u32())?);
                 self.rows(w, |rows| rows.types(&types))
             }
-            "c_exclusive" | "c_relies" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                self.answer_instance(kind, node, given, w)
+            "c_exclusive" => {
+                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                let copy = (self.run.summaries.as_ref()).and_then(|all| all.copy(node));
+                if let Some(copy) = opt(copy, w) {
+                    w.u32(1);
+                    self.give_body(Some(&copy), &copy, given, w)?;
+                }
+                Some(())
+            }
+            "c_relies" => {
+                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                w.blob(&self.fact(node, Kind::Exclusive));
+                Some(())
             }
             "c_lent" => {
                 while !r.at_end() {
                     let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                    w.u64(self.lent(node));
+                    w.blob(&self.fact(node, Kind::Lent));
                 }
                 Some(())
             }
@@ -434,26 +445,6 @@ impl Env<'_> {
             }
             _ => None,
         }
-    }
-
-    /// Answers of an instance's exclusive copy.
-    fn answer_instance(
-        &self,
-        kind: &str,
-        (def, args): (DefId, TyList),
-        given: &mut Given,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let made = self.exclusive_body(def, args);
-        if kind == "c_relies" {
-            if let Some((relies, _)) = opt(made, w) {
-                w.u64(relies);
-            }
-        } else if let Some((_, body)) = opt(made, w) {
-            w.u32(1);
-            self.give_body(Some(&body), &body, given, w)?;
-        }
-        Some(())
     }
 
     /// The number of the owned form that an earlier build kept of a body the

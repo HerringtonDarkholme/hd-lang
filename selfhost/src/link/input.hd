@@ -17,6 +17,10 @@ pub struct Inst:
     pub row: u32
     pub unit: Unit
     pub tables: List[u64] = []
+    ## Where the store keeps what an earlier link of the program made of the
+    ## unit (`pkg.wasm_opt.kept`), and where that is in `Input.source`: no
+    ## bytes when it has none.
+    pub kept: (Hash128, (usize, usize))? = .None
 
 ## A count shim or a cell's release glue, and what its emission made.
 pub struct Shim:
@@ -44,6 +48,9 @@ pub struct Input:
     ## Whether each step of the link checks the bodies it leaves
     ## (`pkg.wasm_opt.verify`).
     pub verify: bool = false
+    ## Whether what the store keeps of the units is compared with what the
+    ## passes make of them again.
+    pub compares: bool = false
     ## The instances of the compiler that may take part of the work, at most
     ## `workers` of them. The module does not depend on them.
     pub crew: (*mut dyn Crew)? = .None

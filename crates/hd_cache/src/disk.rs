@@ -804,9 +804,10 @@ mod packed {
     /// | `scans` | its reader checks what the owned form it stands beside was made from, and the bodies it recorded |
     /// | `decls` | its key holds all that it was made from |
     /// | `effects` | its reader checks each query of the program that it holds, and what each callee does |
+    /// | `linked` | each of its parts holds a hash of all that it was made from, which its reader checks |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 12] = [
+    const RECORDED: [EntryKind; 13] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -819,6 +820,7 @@ mod packed {
         EntryKind::Scans,
         EntryKind::Decls,
         EntryKind::Effects,
+        EntryKind::Linked,
     ];
 
     fn recorded(kind: u16) -> bool {
@@ -4252,9 +4254,12 @@ mod packed {
         }
 
         /// Sets `key`'s row to `loc`, noting the pack of the large entry it
-        /// replaces. Only a `depfiles` key names other bytes over time, and
-        /// a large entry may be written twice by runs beside each other.
-        /// Cost: for those the key's page, else nothing.
+        /// replaces. Only `depfiles` and `linked` keys name other bytes over
+        /// time, and a large entry may be written twice by runs beside each
+        /// other. A `linked` entry is one unit's, so a large one is rare: when
+        /// a small one replaces it, its pack is left to the collection.
+        /// Cost: for a `depfiles` or a large entry the key's page, else
+        /// nothing.
         fn set_row(&self, shard: &mut Shard, key: Key, loc: Location) -> io::Result<()> {
             if (key.0 == EntryKind::Depfiles as u16 || is_alone(loc.pack))
                 && let Some(old) = shard.get(key)?

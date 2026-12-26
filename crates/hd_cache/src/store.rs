@@ -34,10 +34,13 @@ pub enum EntryKind {
     /// What a call of an instance does in a release build, by what its callees
     /// do (#3384).
     Effects,
+    /// What the link of one program made of an instance's unit, for the next
+    /// link of that program (`selfhost/src/wasm_opt/kept.hd`).
+    Linked,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 14] = [
+    pub const ALL: [EntryKind; 15] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -52,6 +55,7 @@ impl EntryKind {
         EntryKind::Scans,
         EntryKind::Decls,
         EntryKind::Effects,
+        EntryKind::Linked,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -70,6 +74,7 @@ impl EntryKind {
             EntryKind::Scans => "scans",
             EntryKind::Decls => "decls",
             EntryKind::Effects => "effects",
+            EntryKind::Linked => "linked",
         }
     }
 }

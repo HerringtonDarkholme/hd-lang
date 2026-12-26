@@ -99,7 +99,7 @@ pub fn effects_key(own: Hash128) -> Hash128:
 ## walk's order, its own key and the hash of its inlined body, which covers all
 ## that the folds and the inliner copied into it.
 pub fn component_key(recursive: bool, members: &List[(Hash128, Hash128)]) -> Hash128:
-    let mut h = stable("stored-component-v1")
+    let mut h = stable("stored-component-v2")
     h.u8(if recursive: 1 else: 0)
     h.len(members.len())
     for (own, inlined) in members:
