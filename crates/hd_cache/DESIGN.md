@@ -688,8 +688,8 @@ the cap, and removed by `hd clean --cache`.
   allocation; every row's kind, ordering, arithmetic and checksum are
   checked. A frame read is limited to 64 MiB and to the opened pack's
   bounds; compaction streams payload ranges instead of collecting a whole
-  pack in memory. Oversized persistence fails with the normal cache warning
-  while compilation continues.
+  pack in memory. An entry over the limit is left out of its
+  batch, a miss for its next reader; the rest of the batch is kept.
 - **Crash recovery and GC races.** The collection walks with no lock,
   then deletes a pending file only when it can take its lock. A lease is
   locked before it is named `.pending`; a `.new` file an hour old is a
