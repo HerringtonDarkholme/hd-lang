@@ -129,13 +129,14 @@ fn stage(program: Program) -> Option<&'static Stage> {
         Program::HostAbi => Some(&host_abi::STAGE),
         // Each runs for a command of its own, and is small.
         Program::Syntax
-        | Program::Format
         | Program::Lex
         | Program::Lint
         | Program::Diag
         | Program::Doc
         | Program::AbiModel
-        | Program::TirView => None,
+        | Program::TirView
+        | Program::Lsp
+        | Program::Hd => None,
     }
 }
 
