@@ -3,6 +3,17 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (func $read_copy (param $r i32) (result i32) (local $copy.name.1 i32)
+    ;; 12 |     copy := *r
+    local.get $r
+    i32.load $heap offset=4
+    local.set $copy.name.1
+    ;; 13 |     r.name.len() + copy.name.len()
+    local.get $r
+    i32.load $heap offset=4
+    local.get $copy.name.1
+    i32.add
+  )
   (func $reset (param $r i32) (param $s.0 i32) (param $s.1 i32)
     ;; 16 |     *r = User { name: s, n: 0 }
     local.get $r
@@ -30,16 +41,5 @@
     i32.const 1
     i32.add
     i32.store $heap offset=8
-  )
-  (func $read_copy (param $r i32) (result i32) (local $copy.name.1 i32)
-    ;; 12 |     copy := *r
-    local.get $r
-    i32.load $heap offset=4
-    local.set $copy.name.1
-    ;; 13 |     r.name.len() + copy.name.len()
-    local.get $r
-    i32.load $heap offset=4
-    local.get $copy.name.1
-    i32.add
   )
 )

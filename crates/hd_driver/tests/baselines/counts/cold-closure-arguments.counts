@@ -7,12 +7,12 @@
 fn fetch!(key: string) -> string:
     pause!()
 > app/main/fetch
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
-> app/main/fetch
 >   release string (cancelled)
+> app/main/fetch
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -21,24 +21,24 @@ fn fetch!(key: string) -> string:
 fn stored!(key: string, keys: List[string]) -> usize:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
 > app/main/stored
+>   retain string (stored)
+>   retain counted reference (stored)
+> app/main/stored
+>   retain string (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release List[string] (last use)
+>   release string (last use)
+>   release List[string] (last use)
+> app/main/stored
+>   retain counted reference (stored)
+> app/main/stored
 >   release Suspend[usize] (last use)
 >   release string (last use)
 > app/main/stored
 >   release string (cancelled)
 >   release List[string] (cancelled)
 >   release counted reference (last use)
-> app/main/stored
->   retain string (stored)
->   release counted reference (last use)
->   release counted reference (last use)
->   release List[string] (last use)
->   release string (last use)
->   release List[string] (last use)
-> app/main/stored
->   retain string (stored)
->   retain counted reference (stored)
-> app/main/stored
->   retain counted reference (stored)
     loader!(key, keys)
 >   retain counted reference (stored)
 >   release counted reference (last use)
@@ -49,6 +49,11 @@ fn stored!(key: string, keys: List[string]) -> usize:
 fn cancel(key: string, keys: List[string]) -> void:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
 > app/main/cancel
+>   release Suspend[usize] (last use)
+> app/main/cancel
+>   retain string (stored)
+>   retain counted reference (stored)
+> app/main/cancel
 >   retain string (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -56,31 +61,26 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   release string (last use)
 >   release List[string] (last use)
 > app/main/cancel
+>   retain counted reference (stored)
+> app/main/cancel
 >   release string (cancelled)
 >   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/cancel
->   retain string (stored)
->   retain counted reference (stored)
-> app/main/cancel
->   release Suspend[usize] (last use)
-> app/main/cancel
->   retain counted reference (stored)
     _ := loader(key, keys)
 
 fn live!(key: string, keys: List[string]) -> usize:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
 > app/main/live
 >   retain string (stored)
+>   retain counted reference (stored)
+> app/main/live
+>   retain string (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release List[string] (last use)
 >   release string (last use)
 >   release List[string] (last use)
-> app/main/live
->   retain string (stored)
->   retain counted reference (stored)
 > app/main/live
 >   retain counted reference (stored)
     count := keys.len()
@@ -100,13 +100,13 @@ fn live!(key: string, keys: List[string]) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   release counted reference (last use)
-> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
->   release Suspend[()] (last use)
+>   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
+> app/main/pause
+>   release Suspend[()] (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

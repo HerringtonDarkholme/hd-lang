@@ -452,31 +452,6 @@
     local.get $t2
     i32.store $heap offset=4
   )
-  (func $swap_fields (param $pair i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
-    ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
-    local.get $pair
-    local.get $pair
-    i32.load $heap offset=8
-    local.get $pair
-    i32.load $heap offset=12
-    local.set $t0
-    local.get $pair
-    i32.load $heap
-    local.get $pair
-    i32.load $heap offset=4
-    local.set $t1
-    local.set $t2
-    i32.store $heap
-    local.get $pair
-    local.get $t0
-    i32.store $heap offset=4
-    local.get $pair
-    local.get $t2
-    i32.store $heap offset=8
-    local.get $pair
-    local.get $t1
-    i32.store $heap offset=12
-  )
   (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     x + y
     local.get $b.1
@@ -520,5 +495,30 @@
     ;; 15 |     x + y
     local.get $t1
     local.get $t0
+  )
+  (func $swap_fields (param $pair i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+    ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
+    local.get $pair
+    local.get $pair
+    i32.load $heap offset=8
+    local.get $pair
+    i32.load $heap offset=12
+    local.set $t0
+    local.get $pair
+    i32.load $heap
+    local.get $pair
+    i32.load $heap offset=4
+    local.set $t1
+    local.set $t2
+    i32.store $heap
+    local.get $pair
+    local.get $t0
+    i32.store $heap offset=4
+    local.get $pair
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $pair
+    local.get $t1
+    i32.store $heap offset=12
   )
 )

@@ -2,6 +2,19 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 1 funcref))
+  (func $spelled (result i32)
+    ;; 35 |     width
+    i32.const 120 ;; &vtable[width#adapter]
+  )
+  (func $named_value (param $s.0 i32) (param $s.1 i32) (result i32)
+    ;; 20 |     apply(width, s)
+    local.get $s.1
+  )
+  (func $generic_value (param $s.0 i32) (param $s.1 i32) (result i32 i32)
+    ;; 29 |     map_one(s, ident)
+    local.get $s.0
+    local.get $s.1
+  )
   (func $apply (param $f i32) (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 17 |     f(s)
     local.get $f
@@ -11,18 +24,5 @@
     local.get $f
     i32.load $heap
     return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-  )
-  (func $generic_value (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 29 |     map_one(s, ident)
-    local.get $s.0
-    local.get $s.1
-  )
-  (func $named_value (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 20 |     apply(width, s)
-    local.get $s.1
-  )
-  (func $spelled (result i32)
-    ;; 35 |     width
-    i32.const 120 ;; &vtable[width#adapter]
   )
 )

@@ -70,9 +70,9 @@ use std.testing.{assert_equal, it_each}
 fn total!(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
     let mut sum = extra
 > app/main/total
->   release string? (last use)
-> app/main/total
 >   release counted reference (by design)
+> app/main/total
+>   release string? (last use)
 > app/main/total
 >   release counted reference (cancelled)
 >   release string? (cancelled)
@@ -99,9 +99,9 @@ use std.testing.{assert_equal, it_each}
 fn total!(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
     let mut sum = extra
 > app/main/total
->   release string? (last use)
-> app/main/total
 >   release counted reference (by design)
+> app/main/total
+>   release string? (last use)
 > app/main/total
 >   release counted reference (cancelled)
 >   release string? (cancelled)

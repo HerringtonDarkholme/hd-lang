@@ -7,6 +7,57 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
+  (func $sum_index (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+    ;; 14 |     for i in 0..xs.len():
+    local.get $xs
+    i32.load $heap offset=8
+    local.set $t0
+    block
+      loop
+        local.get $t1
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 15 |         s += xs[i]
+        local.get $value
+        local.get $xs
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 345 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 364 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $s
+        local.get $xs
+        i32.load $heap
+        local.get $value
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.tee $s
+    ;; 16 |         observe(s)
+        local.get $provider0
+        local.get $provider0.vtable
+        call $observe
+    ;; 14 |     for i in 0..xs.len():
+        br 0
+      end
+    end
+    ;; 17 |     s
+    local.get $s
+  )
   (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 10 |     println("${k}")
     local.get $k
@@ -105,56 +156,5 @@
       local.get $t1
       call $rt:release_known
     end
-  )
-  (func $sum_index (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
-    ;; 14 |     for i in 0..xs.len():
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 15 |         s += xs[i]
-        local.get $value
-        local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 345 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 364 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $xs
-        i32.load $heap
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.tee $s
-    ;; 16 |         observe(s)
-        local.get $provider0
-        local.get $provider0.vtable
-        call $observe
-    ;; 14 |     for i in 0..xs.len():
-        br 0
-      end
-    end
-    ;; 17 |     s
-    local.get $s
   )
 )

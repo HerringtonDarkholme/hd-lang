@@ -2,16 +2,6 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $apply (param $by i32) (param $left i32) (param $right i32) (result i32)
-    ;; 9 |     by(left, right)
-    local.get $by
-    local.get $left
-    local.get $right
-    i32.const 0
-    local.get $by
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-  )
   (func $difference (param $reverse i32) (param $left i32) (param $right i32) (result i32)
     ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
     local.get $reverse
@@ -24,6 +14,16 @@
     local.get $left
     local.get $right
     call $apply
+  )
+  (func $apply (param $by i32) (param $left i32) (param $right i32) (result i32)
+    ;; 9 |     by(left, right)
+    local.get $by
+    local.get $left
+    local.get $right
+    i32.const 0
+    local.get $by
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $difference#2 (param $env i32) (param $a i32) (param $b i32) (param $ctx i32) (result i32)
     ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b

@@ -4,6 +4,24 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $fresh (param $left i64) (param $right i64) (result i32 i32 i64 i64)
+    ;; 17 |     State { mode: 0, count: 0, pair: Payload { left, right } }
+    i32.const 0
+    i32.const 0
+    local.get $left
+    local.get $right
+  )
+  (func $constant (param $value i64) (result i64)
+    ;; 41 |     let mut state = fresh(3, 4)
+    i64.const 93
+    ;; 42 |     state.update(value)
+    local.get $value
+    i64.add
+    ;; 41 |     let mut state = fresh(3, 4)
+    i64.const 7
+    ;; 43 |     state.pair.left + state.pair.right
+    i64.add
+  )
   (func $partial (param $seed i64) (param $value i64) (result i64)
     ;; 46 |     let mut state = fresh(seed, value)
     local.get $seed
@@ -19,6 +37,59 @@
     i64.add
     ;; 48 |     state.pair.left + state.pair.right
     i64.add
+  )
+  (func $changed (param $mode i32) (param $value i64) (result i64) (local $t0 i32)
+    ;; 51 |     let mut state = fresh(3, 4)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 32
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 32
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=28
+    local.get $t0
+    i64.const 3
+    i64.store $heap offset=8
+    local.get $t0
+    i64.const 4
+    i64.store $heap offset=16
+    ;; 52 |     state.mode = mode
+    local.get $t0
+    local.get $mode
+    i32.store $heap offset=24
+    ;; 53 |     state.update(value)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $value
+    call $"impl State.update"
+    ;; 54 |     state.pair.left + state.pair.right
+    local.get $t0
+    i64.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=16
+    i64.add
+    ;; 51 |     let mut state = fresh(3, 4)
+    local.get $t0
+    i32.const 32
+    i32.add
+    global.set $stack
   )
   (func $"impl State.update" (param $self i32) (param $value i64) (local $old.mode i32) (local $old.count i32) (local $old.pair.left i64) (local $old.pair.right i64)
     ;; 21 |         let old = *self
@@ -169,76 +240,5 @@
     local.get $old.pair.right
     i64.add
     i64.store $heap offset=8
-  )
-  (func $fresh (param $left i64) (param $right i64) (result i32 i32 i64 i64)
-    ;; 17 |     State { mode: 0, count: 0, pair: Payload { left, right } }
-    i32.const 0
-    i32.const 0
-    local.get $left
-    local.get $right
-  )
-  (func $constant (param $value i64) (result i64)
-    ;; 41 |     let mut state = fresh(3, 4)
-    i64.const 93
-    ;; 42 |     state.update(value)
-    local.get $value
-    i64.add
-    ;; 41 |     let mut state = fresh(3, 4)
-    i64.const 7
-    ;; 43 |     state.pair.left + state.pair.right
-    i64.add
-  )
-  (func $changed (param $mode i32) (param $value i64) (result i64) (local $t0 i32)
-    ;; 51 |     let mut state = fresh(3, 4)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=28
-    local.get $t0
-    i64.const 3
-    i64.store $heap offset=8
-    local.get $t0
-    i64.const 4
-    i64.store $heap offset=16
-    ;; 52 |     state.mode = mode
-    local.get $t0
-    local.get $mode
-    i32.store $heap offset=24
-    ;; 53 |     state.update(value)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $value
-    call $"impl State.update"
-    ;; 54 |     state.pair.left + state.pair.right
-    local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i64.load $heap offset=16
-    i64.add
-    ;; 51 |     let mut state = fresh(3, 4)
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
   )
 )

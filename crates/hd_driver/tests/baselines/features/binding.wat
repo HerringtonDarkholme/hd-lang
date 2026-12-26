@@ -4,6 +4,10 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
+  (func $bind (param $s.0 i32) (param $s.1 i32) (result i32)
+    ;; 10 |     u.len()
+    local.get $s.1
+  )
   (func $bind_kept (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $all i32) (local $size i32) (local $t0 i32)
     ;; 18 |     all.push(ys)
     local.get $all
@@ -54,10 +58,6 @@
     i32.const 1
     i32.add
     i32.store $heap offset=8
-  )
-  (func $bind (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 10 |     u.len()
-    local.get $s.1
   )
   (func $bind_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)
     ;; 14 |     ys.len() + xs.len()

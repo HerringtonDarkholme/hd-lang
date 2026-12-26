@@ -95,6 +95,61 @@
       end
     end
   )
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 24 |     using r = Res { name: s + "?", log: log }
+    local.get $s.1
+    i32.const 1
+    i32.add
+    local.tee $r.name.1
+    i32.const 0
+    call $rt:new
+    local.tee $t0
+    local.tee $t1
+    local.get $s.0
+    local.get $s.1
+    call $rt:memory_copy/0/0
+    local.get $t1
+    local.get $s.1
+    i32.add
+    i32.const 63
+    i32.store8 $heap
+    ;; 25 |     if n < 0:
+    local.get $n
+    i32.const 0
+    i32.lt_s
+    if
+    ;; 26 |         panic("negative")
+      i32.const 390 ;; &"negative"
+      i32.const 8
+      i32.const 1
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    ;; 25 |     if n < 0:
+    end
+    ;; 24 |     using r = Res { name: s + "?", log: log }
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    local.get $log
+    local.get $t0
+    local.get $r.name.1
+    call $"impl[T] List[T].push[string]"
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    i32.const 0
+    i32.const 0
+    local.get $log
+    local.set $t2
+    drop
+    drop
+    local.get $t2
+    call $rt:release_known
+    ;; 27 |     r.name.len()
+    local.get $r.name.1
+  )
   (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32) (local $t.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     t := s + "!"
     local.get $s.1
@@ -161,60 +216,5 @@
       local.get $t.0
       call $rt:release_known
     end
-  )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 24 |     using r = Res { name: s + "?", log: log }
-    local.get $s.1
-    i32.const 1
-    i32.add
-    local.tee $r.name.1
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    local.tee $t1
-    local.get $s.0
-    local.get $s.1
-    call $rt:memory_copy/0/0
-    local.get $t1
-    local.get $s.1
-    i32.add
-    i32.const 63
-    i32.store8 $heap
-    ;; 25 |     if n < 0:
-    local.get $n
-    i32.const 0
-    i32.lt_s
-    if
-    ;; 26 |         panic("negative")
-      i32.const 390 ;; &"negative"
-      i32.const 8
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 25 |     if n < 0:
-    end
-    ;; 24 |     using r = Res { name: s + "?", log: log }
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    local.get $log
-    local.get $t0
-    local.get $r.name.1
-    call $"impl[T] List[T].push[string]"
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    i32.const 0
-    i32.const 0
-    local.get $log
-    local.set $t2
-    drop
-    drop
-    local.get $t2
-    call $rt:release_known
-    ;; 27 |     r.name.len()
-    local.get $r.name.1
   )
 )

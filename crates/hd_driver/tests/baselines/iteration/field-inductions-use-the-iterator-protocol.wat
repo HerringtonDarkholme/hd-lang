@@ -79,34 +79,6 @@
     local.get $provider0.vtable
     return_call $"println[usize]"
   )
-  (func $"impl Iterator[usize] for Position.next" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 24 |         if self.current >= self.limit:
-    local.get $self
-    i32.load $heap offset=4
-    local.tee $t0
-    local.get $self
-    i32.load $heap
-    i32.ge_u
-    if
-    ;; 25 |             return .None
-      i32.const 0
-      i32.const 0
-      return
-    ;; 24 |         if self.current >= self.limit:
-    end
-    ;; 27 |         self.current = old + 1
-    local.get $self
-    ;; 26 |         old := self.current
-    local.get $t0
-    ;; 27 |         self.current = old + 1
-    i32.const 1
-    i32.add
-    i32.store $heap offset=4
-    ;; 24 |         if self.current >= self.limit:
-    i32.const 1
-    ;; 26 |         old := self.current
-    local.get $t0
-  )
   (func $user_total (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:
     i32.const 1
@@ -138,5 +110,33 @@
     end
     ;; 36 |     result
     local.get $result
+  )
+  (func $"impl Iterator[usize] for Position.next" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 24 |         if self.current >= self.limit:
+    local.get $self
+    i32.load $heap offset=4
+    local.tee $t0
+    local.get $self
+    i32.load $heap
+    i32.ge_u
+    if
+    ;; 25 |             return .None
+      i32.const 0
+      i32.const 0
+      return
+    ;; 24 |         if self.current >= self.limit:
+    end
+    ;; 27 |         self.current = old + 1
+    local.get $self
+    ;; 26 |         old := self.current
+    local.get $t0
+    ;; 27 |         self.current = old + 1
+    i32.const 1
+    i32.add
+    i32.store $heap offset=4
+    ;; 24 |         if self.current >= self.limit:
+    i32.const 1
+    ;; 26 |         old := self.current
+    local.get $t0
   )
 )

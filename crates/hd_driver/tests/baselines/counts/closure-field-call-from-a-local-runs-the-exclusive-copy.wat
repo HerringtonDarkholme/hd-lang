@@ -3,20 +3,17 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
+  (func $run_counted (param $m i32) (param $x i32) (result i32)
+    ;; 25 |     m.apply(x)
+    local.get $m
+    local.get $x
+    return_call $"impl Mapper.apply'1"
+  )
   (func $"impl Mapper.apply'1" (param $self i32) (param $x i32) (result i32)
     ;; 19 |         (self.transform)(x)
     local.get $self
     i32.load $heap
     local.tee $self
-    local.get $x
-    i32.const 0
-    local.get $self
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32) (result i32)
-  )
-  (func $"impl Mapper.apply'2" (param $self i32) (param $x i32) (result i32)
-    ;; 19 |         (self.transform)(x)
-    local.get $self
     local.get $x
     i32.const 0
     local.get $self
@@ -40,10 +37,13 @@
       end
     end
   )
-  (func $run_counted (param $m i32) (param $x i32) (result i32)
-    ;; 25 |     m.apply(x)
-    local.get $m
+  (func $"impl Mapper.apply'2" (param $self i32) (param $x i32) (result i32)
+    ;; 19 |         (self.transform)(x)
+    local.get $self
     local.get $x
-    return_call $"impl Mapper.apply'1"
+    i32.const 0
+    local.get $self
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
 )

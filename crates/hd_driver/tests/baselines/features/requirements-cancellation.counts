@@ -10,12 +10,12 @@ use std.task.CleanupEnd
 fn fetch!(key: string) -> string:
     pause!()
 > app/main/fetch
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
-> app/main/fetch
 >   release string (cancelled)
+> app/main/fetch
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -41,11 +41,11 @@ fn drop_now(key: string) -> void:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   release counted reference (last use)
-> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
+> app/main/pause
+>   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

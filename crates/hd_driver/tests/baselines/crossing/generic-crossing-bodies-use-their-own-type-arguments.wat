@@ -137,31 +137,31 @@
 )
 == @build: release
 (module
-  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 23 |             n + T::offset()
-    local.get $t0
-    i32.const 20
-    i32.add
-  )
   (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 23 |             n + T::offset()
     local.get $t0
     i32.const 10
+    i32.add
+  )
+  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
+    ;; 23 |             n + T::offset()
+    local.get $t0
+    i32.const 20
     i32.add
   )
 )
 == @build: release checked
 (module
-  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 23 |             n + T::offset()
-    local.get $t0
-    i32.const 20
-    i32.add
-  )
   (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 23 |             n + T::offset()
     local.get $t0
     i32.const 10
+    i32.add
+  )
+  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
+    ;; 23 |             n + T::offset()
+    local.get $t0
+    i32.const 20
     i32.add
   )
 )

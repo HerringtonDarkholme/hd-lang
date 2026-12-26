@@ -72,11 +72,11 @@ fn fetch!(n: i64) -> Result[i64, E]:
 fn retryable!(error: &E) -> bool:
     match error:
 > std/rt_tests.stage_case/retryable
+>   retain counted reference (by design)
+> std/rt_tests.stage_case/retryable
 >   release counted reference (by design)
 > std/rt_tests.stage_case/retryable
 >   release counted reference (last use)
-> std/rt_tests.stage_case/retryable
->   retain counted reference (by design)
         .Bad(codes) => codes[2] == 0
 
 fn get!(n: i64) -> i64:
@@ -93,9 +93,9 @@ fn get!(n: i64) -> i64:
 pub fn main!() -> void $ Console:
     println("${get!(0)} ${get!(-1)} ${get!(4)}")
 > std/rt_tests.stage_case/main
+>   retain counted reference (stored)
+> std/rt_tests.stage_case/main
 >   release string (last use)
 > std/rt_tests.stage_case/main
 >   release counted reference (last use)
 >   release counted reference (last use)
-> std/rt_tests.stage_case/main
->   retain counted reference (stored)

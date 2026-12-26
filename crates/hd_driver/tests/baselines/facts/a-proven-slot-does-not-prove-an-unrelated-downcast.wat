@@ -4,7 +4,28 @@
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
-  (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
+  (func $read'1 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+    ;; 10 |     value := facts.find::[i64]().unwrap()
+    local.get $facts
+    call $"impl Facts.find[i64]"
+    local.set $value
+    local.set $facts
+    block
+      block
+        local.get $facts
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      i32.const 663 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 43
+      i32.const 7
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
+    ;; ...
+  )
+  (func $read'2 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
     ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
     local.get $t0
@@ -19,7 +40,7 @@
       i32.const 19
       i32.const 639 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 7
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -39,13 +60,19 @@
       end
       i32.const 663 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
     ;; ...
   )
-  (func $read'2 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
+)
+== @build: v8 release checked
+(module
+  (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 12 funcref))
+  (func $read'1 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
     ;; 10 |     value := facts.find::[i64]().unwrap()
     local.get $facts
     call $"impl Facts.find[i64]"
@@ -58,21 +85,15 @@
         br_if 0
         br 1
       end
-      i32.const 663 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 1095 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
     ;; ...
   )
-)
-== @build: v8 release checked
-(module
-  (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
-  (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
+  (func $read'2 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
     ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
     local.get $t0
@@ -87,7 +108,7 @@
       i32.const 19
       i32.const 1071 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 7
+      i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -107,28 +128,7 @@
       end
       i32.const 1095 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 8
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    ;; ...
-  )
-  (func $read'2 (param $facts i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
-    ;; 10 |     value := facts.find::[i64]().unwrap()
-    local.get $facts
-    call $"impl Facts.find[i64]"
-    local.set $value
-    local.set $facts
-    block
-      block
-        local.get $facts
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      i32.const 1095 ;; &"called `Option::unwrap()` on a `None` value"
-      i32.const 43
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end

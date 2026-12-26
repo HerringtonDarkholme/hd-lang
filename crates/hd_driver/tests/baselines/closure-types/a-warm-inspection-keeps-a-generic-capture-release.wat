@@ -431,16 +431,148 @@
 )
 == @build: release checked
 (module
-  (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
+  (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"invoke[read#closure1]'1" (param $callback i32) (result i32)
-    ;; 28 |     callback()
-    local.get $callback
+  (func $"read[i32]" (param $seed i32) (result i32) (local $t0 i32)
+    ;; 32 |     invoke(fn() -> i32: token.number())
+    i32.const 8
     i32.const 0
-    return_call $"read#1[i32]"
+    call $rt:new
+    local.tee $t0
+    i32.const 1
+    i32.store $heap
+    local.get $t0
+    ;; 31 |     token := seed
+    local.get $seed
+    ;; 32 |     invoke(fn() -> i32: token.number())
+    i32.store $heap offset=4
+    local.get $t0
+    call $"invoke[read#closure1]'1"
+    local.get $t0
+    ;; 31 |     token := seed
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
+  )
+  (func $"read[string]" (param $seed.0 i32) (param $seed.1 i32) (result i32) (local $t0 i32)
+    ;; 32 |     invoke(fn() -> i32: token.number())
+    i32.const 12
+    i32.const 1
+    call $rt:new
+    local.tee $t0
+    i32.const 3
+    i32.store $heap
+    local.get $t0
+    ;; 31 |     token := seed
+    local.get $seed.0
+    ;; 32 |     invoke(fn() -> i32: token.number())
+    i32.store $heap offset=4
+    local.get $t0
+    ;; 31 |     token := seed
+    local.get $seed.1
+    ;; 32 |     invoke(fn() -> i32: token.number())
+    i32.store $heap offset=8
+    local.get $t0
+    call $"invoke[read#closure1]'2"
+    local.get $t0
+    ;; 31 |     token := seed
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
+  )
+  (func $"impl[T < Number & 'static] Wrap[T].read[string]" (param $self.value.0 i32) (param $self.value.1 i32) (result i32) (local $t0 i32)
+    ;; 24 |         invoke(fn() -> i32: token.number())
+    i32.const 12
+    i32.const 1
+    call $rt:new
+    local.tee $t0
+    i32.const 4
+    i32.store $heap
+    local.get $t0
+    ;; 23 |         token := self.value
+    local.get $self.value.0
+    ;; 24 |         invoke(fn() -> i32: token.number())
+    i32.store $heap offset=4
+    local.get $t0
+    ;; 23 |         token := self.value
+    local.get $self.value.1
+    ;; 24 |         invoke(fn() -> i32: token.number())
+    i32.store $heap offset=8
+    local.get $t0
+    call $"invoke[read#closure1]'2"
+    local.get $t0
+    ;; 23 |         token := self.value
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
+  )
+  (func $"impl[T < Number & 'static] Wrap[T].read[i32]" (param $self i32) (result i32) (local $t0 i32)
+    ;; 24 |         invoke(fn() -> i32: token.number())
+    i32.const 8
+    i32.const 0
+    call $rt:new
+    local.tee $t0
+    i32.const 5
+    i32.store $heap
+    local.get $t0
+    ;; 23 |         token := self.value
+    local.get $self
+    ;; 24 |         invoke(fn() -> i32: token.number())
+    i32.store $heap offset=4
+    local.get $t0
+    call $"invoke[read#closure1]'1"
+    local.get $t0
+    ;; 23 |         token := self.value
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 39 |     println(read(+7))
@@ -476,115 +608,11 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $"impl[T < Number & 'static] Wrap[T].read[i32]" (param $self i32) (result i32) (local $t0 i32)
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    i32.const 8
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    i32.const 2
-    i32.store $heap
-    local.get $t0
-    ;; 23 |         token := self.value
-    local.get $self
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    i32.store $heap offset=4
-    local.get $t0
-    call $"invoke[read#closure1]'1"
-    local.get $t0
-    ;; 23 |         token := self.value
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-  )
-  (func $"impl[T < Number & 'static] Wrap[T].read[string]" (param $self.value.0 i32) (param $self.value.1 i32) (result i32) (local $t0 i32)
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    i32.const 12
-    i32.const 1
-    call $rt:new
-    local.tee $t0
-    i32.const 3
-    i32.store $heap
-    local.get $t0
-    ;; 23 |         token := self.value
-    local.get $self.value.0
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    i32.store $heap offset=4
-    local.get $t0
-    ;; 23 |         token := self.value
-    local.get $self.value.1
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    i32.store $heap offset=8
-    local.get $t0
-    call $"invoke[read#closure1]'2"
-    local.get $t0
-    ;; 23 |         token := self.value
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-  )
-  (func $"read[string]" (param $seed.0 i32) (param $seed.1 i32) (result i32) (local $t0 i32)
-    ;; 32 |     invoke(fn() -> i32: token.number())
-    i32.const 12
-    i32.const 1
-    call $rt:new
-    local.tee $t0
-    i32.const 4
-    i32.store $heap
-    local.get $t0
-    ;; 31 |     token := seed
-    local.get $seed.0
-    ;; 32 |     invoke(fn() -> i32: token.number())
-    i32.store $heap offset=4
-    local.get $t0
-    ;; 31 |     token := seed
-    local.get $seed.1
-    ;; 32 |     invoke(fn() -> i32: token.number())
-    i32.store $heap offset=8
-    local.get $t0
-    call $"invoke[read#closure1]'2"
-    local.get $t0
-    ;; 31 |     token := seed
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-  )
-  (func $"invoke[fixed#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
+  (func $"invoke[read#closure1]'1" (param $callback i32) (result i32)
     ;; 28 |     callback()
-    local.get $callback.1
+    local.get $callback
+    i32.const 0
+    return_call $"read#1[i32]"
   )
   (func $"read#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 32 |     invoke(fn() -> i32: token.number())
@@ -596,11 +624,6 @@
     local.get $callback
     i32.const 0
     return_call $"impl[T < Number & 'static] Wrap[T].read#1[string]"
-  )
-  (func $"impl Number for i32.number" (param $self i32) (result i32)
-    ;; 12 |         *self
-    local.get $self
-    i32.load $heap
   )
   (func $"impl[T < Number & 'static] Wrap[T].read#1[string]" (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |         invoke(fn() -> i32: token.number())
@@ -614,45 +637,22 @@
     i32.add
     ;; 36 |     invoke(fn() -> i32: token.number())
     local.set $seed
-    i32.const 5
+    i32.const 7
     local.get $seed
     call $"invoke[fixed#closure1]"
+  )
+  (func $"invoke[fixed#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
+    ;; 28 |     callback()
+    local.get $callback.1
+  )
+  (func $"impl Number for i32.number" (param $self i32) (result i32)
+    ;; 12 |         *self
+    local.get $self
+    i32.load $heap
   )
   (func $"impl Number for string.number" (param $self i32) (result i32)
     ;; 16 |         i32(self.len())
     local.get $self
     i32.load $heap offset=4
-  )
-  (func $"read[i32]" (param $seed i32) (result i32) (local $t0 i32)
-    ;; 32 |     invoke(fn() -> i32: token.number())
-    i32.const 8
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    i32.const 7
-    i32.store $heap
-    local.get $t0
-    ;; 31 |     token := seed
-    local.get $seed
-    ;; 32 |     invoke(fn() -> i32: token.number())
-    i32.store $heap offset=4
-    local.get $t0
-    call $"invoke[read#closure1]'1"
-    local.get $t0
-    ;; 31 |     token := seed
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
   )
 )

@@ -17,93 +17,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
-    block
-      block
-    ;; (no span)
-        br 1
-      end
-    end
-    local.get $self
-    i64.load $heap
-    local.set $t0
-    local.get $state
-    local.get $state
-    i64.load $heap
-    i64.const 31
-    i64.mul
-    local.get $t0
-    i64.add
-    i64.store $heap
-    local.get $self
-    i32.const 8
-    i32.add
-    local.set $self
-    block
-      local.get $self
-      i64.load $heap
-      local.set $t0
-      local.get $state
-      local.get $state
-      i64.load $heap
-      i64.const 31
-      i64.mul
-      local.get $t0
-      i64.add
-      i64.store $heap
-      return
-    end
-  )
-  (func $derived_hash (param $value i32) (result i64) (local $t0 i32)
-    ;; 31 |     let mut state = Sink { total: 0 }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=8
-    ;; 32 |     value.hash(&mut state)
-    local.get $value
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"derive Hash for Pair.hash[Sink]"
-    ;; 33 |     state.total
-    local.get $t0
-    i64.load $heap offset=8
-    ;; 31 |     let mut state = Sink { total: 0 }
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $direct_hash'1 (param $value'1 i32) (result i64) (local $value'2 i64)
-    ;; 38 |     value.first.hash(&mut state)
-    local.get $value'1
-    i64.load $heap
-    ;; 39 |     value.second.hash(&mut state)
-    local.get $value'1
-    i64.load $heap offset=8
-    local.set $value'2
-    i64.const 31
-    i64.mul
-    local.get $value'2
-    i64.add
-  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $expected'1 i32) (local $actual'1 i32) (local $expected'2 i64) (local $actual'2 i64) (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32)
     ;; 57 |     value := Pair { first: 3, second: 5 }
     global.get $stack
@@ -181,7 +94,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -212,7 +125,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -225,7 +138,7 @@
     i64.load $heap offset=8
     local.get $t0
     i64.load $heap offset=16
-    call $direct_hash'2
+    call $direct_hash'1
     local.set $expected'2
     local.tee $actual'2
     local.get $expected'2
@@ -236,7 +149,7 @@
       local.get $expected'2
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -254,7 +167,7 @@
       i64.const 98
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -421,7 +334,7 @@
       local.get $alignment'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 6
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
       unreachable
     end
@@ -449,28 +362,6 @@
     i32.add
     global.set $stack
     return_call $"println[string]"
-  )
-  (func $direct_hash'2 (param $value.first i64) (param $value.second i64) (result i64)
-    ;; 38 |     value.first.hash(&mut state)
-    local.get $value.first
-    ;; 39 |     value.second.hash(&mut state)
-    i64.const 31
-    i64.mul
-    local.get $value.second
-    i64.add
-  )
-  (func $direct_equal'1 (param $left.first i64) (param $left.second i64) (param $right.first i64) (param $right.second i64) (result i32)
-    ;; 44 |     left.first == right.first && left.second == right.second
-    local.get $left.first
-    local.get $right.first
-    i64.eq
-    if (result i32)
-      local.get $left.second
-      local.get $right.second
-      i64.eq
-    else
-      i32.const 0
-    end
   )
   (func $"derive Eq for Pair.eq" (param $self i32) (param $other i32) (result i32)
     block
@@ -524,6 +415,159 @@
       return
     end
     i32.const 0
+  )
+  (func $derived_hash (param $value i32) (result i64) (local $t0 i32)
+    ;; 31 |     let mut state = Sink { total: 0 }
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=8
+    ;; 32 |     value.hash(&mut state)
+    local.get $value
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"derive Hash for Pair.hash[Sink]"
+    ;; 33 |     state.total
+    local.get $t0
+    i64.load $heap offset=8
+    ;; 31 |     let mut state = Sink { total: 0 }
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
+    block
+      block
+    ;; (no span)
+        br 1
+      end
+    end
+    local.get $self
+    i64.load $heap
+    local.set $t0
+    local.get $state
+    local.get $state
+    i64.load $heap
+    i64.const 31
+    i64.mul
+    local.get $t0
+    i64.add
+    i64.store $heap
+    local.get $self
+    i32.const 8
+    i32.add
+    local.set $self
+    block
+      local.get $self
+      i64.load $heap
+      local.set $t0
+      local.get $state
+      local.get $state
+      i64.load $heap
+      i64.const 31
+      i64.mul
+      local.get $t0
+      i64.add
+      i64.store $heap
+      return
+    end
+  )
+  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t1 i32) (local $t0 i32)
+    ;; 51 |         let mut fields = out.debug_struct("Pair")
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    local.get $out
+    i32.const 819 ;; &"Pair"
+    i32.const 4
+    call $"impl DebugWriter.debug_struct"
+    local.set $out
+    local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $out
+    i32.store8 $heap offset=16
+    ;; 52 |         _ := fields.field("first", &self.pair.first)
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 823 ;; &"first"
+    i32.const 5
+    local.get $self
+    call $"impl DebugStruct.field[&u64]"
+    drop
+    ;; 53 |         _ := fields.field("second", &self.pair.second)
+    local.get $self
+    i32.const 8
+    i32.add
+    local.set $self
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 828 ;; &"second"
+    i32.const 6
+    local.get $self
+    call $"impl DebugStruct.field[&u64]"
+    drop
+    ;; 54 |         fields.finish()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl DebugStruct.finish"
+    ;; 51 |         let mut fields = out.debug_struct("Pair")
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $self
+    if
+      local.get $self
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $self
+        call $rt:release_known
+      end
+    end
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
   )
   (func $"derive Debug for Pair.debug" (param $self i32) (param $out i32) (local $shape.name.0 i32) (local $shape.name.1 i32) (local $t0 i32)
     ;; (no span)
@@ -621,84 +665,51 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t1 i32) (local $t0 i32)
-    ;; 51 |         let mut fields = out.debug_struct("Pair")
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
+  (func $direct_hash'1 (param $value.first i64) (param $value.second i64) (result i64)
+    ;; 38 |     value.first.hash(&mut state)
+    local.get $value.first
+    ;; 39 |     value.second.hash(&mut state)
+    i64.const 31
+    i64.mul
+    local.get $value.second
+    i64.add
+  )
+  (func $direct_equal'1 (param $left.first i64) (param $left.second i64) (param $right.first i64) (param $right.second i64) (result i32)
+    ;; 44 |     left.first == right.first && left.second == right.second
+    local.get $left.first
+    local.get $right.first
+    i64.eq
+    if (result i32)
+      local.get $left.second
+      local.get $right.second
+      i64.eq
+    else
+      i32.const 0
     end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    local.get $out
-    i32.const 819 ;; &"Pair"
-    i32.const 4
-    call $"impl DebugWriter.debug_struct"
-    local.set $out
-    local.set $t1
-    local.get $t0
-    i64.const 0
+  )
+  (func $"impl Hasher for Sink.write_u64" (param $self i32) (param $value i64)
+    ;; 27 |         self.total = self.total.wrapping_mul(31).wrapping_add(value)
+    local.get $self
+    local.get $self
+    i64.load $heap
+    i64.const 31
+    i64.mul
+    local.get $value
+    i64.add
     i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $out
-    i32.store8 $heap offset=16
-    ;; 52 |         _ := fields.field("first", &self.pair.first)
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 823 ;; &"first"
-    i32.const 5
-    local.get $self
-    call $"impl DebugStruct.field[&u64]"
-    drop
-    ;; 53 |         _ := fields.field("second", &self.pair.second)
-    local.get $self
-    i32.const 8
-    i32.add
-    local.set $self
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 828 ;; &"second"
-    i32.const 6
-    local.get $self
-    call $"impl DebugStruct.field[&u64]"
-    drop
-    ;; 54 |         fields.finish()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl DebugStruct.finish"
-    ;; 51 |         let mut fields = out.debug_struct("Pair")
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $self
-    if
-      local.get $self
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $self
-        call $rt:release_known
-      end
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
+  )
+  (func $direct_hash'2 (param $value'1 i32) (result i64) (local $value'2 i64)
+    ;; 38 |     value.first.hash(&mut state)
+    local.get $value'1
+    i64.load $heap
+    ;; 39 |     value.second.hash(&mut state)
+    local.get $value'1
+    i64.load $heap offset=8
+    local.set $value'2
+    i64.const 31
+    i64.mul
+    local.get $value'2
+    i64.add
   )
   (func $direct_equal'2 (param $left i32) (param $right i32) (result i32)
     ;; 44 |     left.first == right.first && left.second == right.second
@@ -716,17 +727,6 @@
     else
       i32.const 0
     end
-  )
-  (func $"impl Hasher for Sink.write_u64" (param $self i32) (param $value i64)
-    ;; 27 |         self.total = self.total.wrapping_mul(31).wrapping_add(value)
-    local.get $self
-    local.get $self
-    i64.load $heap
-    i64.const 31
-    i64.mul
-    local.get $value
-    i64.add
-    i64.store $heap
   )
   (func $"impl Hasher for Sink.write" (param $self i32) (param $bytes i32) (local $t0 i32) (local $front i32)
     ;; 23 |         for byte in bytes:

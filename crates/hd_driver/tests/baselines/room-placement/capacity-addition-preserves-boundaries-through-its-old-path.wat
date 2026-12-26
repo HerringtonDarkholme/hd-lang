@@ -180,6 +180,10 @@
     local.get $provider0.vtable
     return_call $"println[usize]"
   )
+  (func $addition (result i32)
+    ;; 17 |     collection_capacity_sum
+    i32.const 216 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+  )
   (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
@@ -199,9 +203,5 @@
     local.get $t1
     local.get $t0
     i32.add
-  )
-  (func $addition (result i32)
-    ;; 17 |     collection_capacity_sum
-    i32.const 216 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
   )
 )

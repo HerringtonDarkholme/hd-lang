@@ -9,20 +9,22 @@ enum Input[T]:
 fn optional!(value: (&i32)?) -> i32:
     pause!()
 > app/main/optional
+>   retain counted reference (by design)
+> app/main/optional
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/optional
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/optional
->   retain counted reference (by design)
     match value:
         .Some(item) => *item
         .None => -1
 
 fn tagged!(value: Input[(&i32, i32)]) -> i32:
     pause!()
+> app/main/tagged
+>   retain counted reference (by design)
 > app/main/tagged
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -33,8 +35,6 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 >   release app.main.Input[(&i32, i32)] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/tagged
->   retain counted reference (by design)
     match value:
         .Present(pair) => *pair._0 + pair._1
         .Missing(text) => i32(text.len())
@@ -43,11 +43,11 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   release counted reference (last use)
-> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
+> app/main/pause
+>   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

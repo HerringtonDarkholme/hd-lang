@@ -6,62 +6,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $area (param $t1 i32) (param $t2 i64) (param $t3 i64) (result i64) (local $t0 i32)
-    ;; 30 |     if x.is_circle():
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i64.store $heap offset=16
-    local.get $t0
-    local.get $t3
-    i64.store $heap offset=24
-    local.get $t0
-    i32.load $heap offset=8
-    i32.const 1
-    i32.eq
-    if (result i64)
-    ;; 31 |         x.radius() * x.radius() * 3
-      local.get $t0
-      i64.load $heap offset=16
-      local.set $t2
-      local.get $t0
-      i64.load $heap offset=16
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      i64.mul
-      i64.const 3
-      i64.mul
-    ;; 30 |     if x.is_circle():
-    else
-    ;; 33 |         if x.is_circle(): 1 else: 0
-      i64.const 0
-    ;; 30 |     if x.is_circle():
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
-  )
   (func $"impl Shape.is_circle" (param $self i32) (result i32)
     ;; 19 |         match self:
     local.get $self
@@ -148,5 +92,61 @@
     ;; 25 |         match self:
     end
     unreachable
+  )
+  (func $area (param $t1 i32) (param $t2 i64) (param $t3 i64) (result i64) (local $t0 i32)
+    ;; 30 |     if x.is_circle():
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 32
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 32
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $t3
+    i64.store $heap offset=24
+    local.get $t0
+    i32.load $heap offset=8
+    i32.const 1
+    i32.eq
+    if (result i64)
+    ;; 31 |         x.radius() * x.radius() * 3
+      local.get $t0
+      i64.load $heap offset=16
+      local.set $t2
+      local.get $t0
+      i64.load $heap offset=16
+      local.set $t3
+      local.get $t2
+      local.get $t3
+      i64.mul
+      i64.const 3
+      i64.mul
+    ;; 30 |     if x.is_circle():
+    else
+    ;; 33 |         if x.is_circle(): 1 else: 0
+      i64.const 0
+    ;; 30 |     if x.is_circle():
+    end
+    local.get $t0
+    i32.const 32
+    i32.add
+    global.set $stack
   )
 )

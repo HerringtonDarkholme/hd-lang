@@ -2,13 +2,6 @@
 (module
   (import "fixture" "impl[T] List[T].sort_by[Entry, reorder#closure1]" (func $"impl[T] List[T].sort_by[Entry, reorder#closure1]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reorder (param $values i32)
-    ;; 12 |     values.sort_by(fn(left: &Entry, right: &Entry) -> Ordering: left.key.cmp(&right.key))
-    local.get $values
-    ;; (no span)
-    i32.const 1
-    return_call $"impl[T] List[T].sort_by[Entry, reorder#closure1]"
-  )
   (func $reorder#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32)
     ;; 12 |     values.sort_by(fn(left: &Entry, right: &Entry) -> Ordering: left.key.cmp(&right.key))
     local.get $left
@@ -26,5 +19,12 @@
     local.get $left
     i32.lt_u
     i32.sub
+  )
+  (func $reorder (param $values i32)
+    ;; 12 |     values.sort_by(fn(left: &Entry, right: &Entry) -> Ordering: left.key.cmp(&right.key))
+    local.get $values
+    ;; (no span)
+    i32.const 0
+    return_call $"impl[T] List[T].sort_by[Entry, reorder#closure1]"
   )
 )

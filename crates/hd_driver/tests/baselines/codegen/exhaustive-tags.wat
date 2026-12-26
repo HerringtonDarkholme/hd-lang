@@ -9,6 +9,15 @@
     ;; 23 |         .Right => 10
     select
   )
+  (func $ordinal (param $value i32) (result i32)
+    ;; 12 |     match value:
+    local.get $value
+    ;; 13 |         .First => 10
+    i32.const 10
+    i32.mul
+    i32.const 10
+    i32.add
+  )
   (func $partial (param $value i32) (result i32)
     ;; 28 |         .Second => 20
     i32.const 20
@@ -19,15 +28,6 @@
     i32.const 1
     i32.eq
     select
-  )
-  (func $ordinal (param $value i32) (result i32)
-    ;; 12 |     match value:
-    local.get $value
-    ;; 13 |         .First => 10
-    i32.const 10
-    i32.mul
-    i32.const 10
-    i32.add
   )
   (func $optional (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 32 |     match value:

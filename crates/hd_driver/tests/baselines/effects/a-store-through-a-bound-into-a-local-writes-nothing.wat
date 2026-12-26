@@ -4,6 +4,12 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $"impl['a] Store['a] for Keep['a].put" (param $self i32) (param $value i32)
+    ;; 15 |         self.last = value
+    local.get $self
+    local.get $value
+    i32.store $heap
+  )
   (func $local_store (result i32) (local $t0 i32)
     ;; 21 |     p := Point { x: 3 }
     global.get $stack
@@ -42,11 +48,5 @@
     i32.const 32
     i32.add
     global.set $stack
-  )
-  (func $"impl['a] Store['a] for Keep['a].put" (param $self i32) (param $value i32)
-    ;; 15 |         self.last = value
-    local.get $self
-    local.get $value
-    i32.store $heap
   )
 )

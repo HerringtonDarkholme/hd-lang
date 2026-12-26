@@ -10,6 +10,39 @@
     ;; 25 |     c().len()
     local.get $c.value.1
   )
+  (func $"impl Apply for Cell.apply" (param $self.value.0 i32) (param $self.value.1 i32) (result i32 i32)
+    ;; 15 |         self.value
+    local.get $self.value.0
+    local.get $self.value.1
+  )
+  (func $stored_fn (param $h i32) (param $s.0 i32) (param $s.1 i32) (result i32)
+    ;; 34 |     (h.callback)(s)
+    local.get $h
+    local.get $s.0
+    local.get $s.1
+    i32.const 0
+    local.get $h
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+  )
+  (func $store_cell (param $c i32) (param $s.0 i32) (param $s.1 i32)
+    ;; 28 |     c() = s
+    local.get $c
+    i32.load $heap
+    local.get $c
+    local.get $s.0
+    i32.store $heap
+    local.get $c
+    local.get $s.1
+    i32.store $heap offset=4
+    local.tee $c
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $c
+      call $rt:release_ref
+    end
+  )
   (func $"impl Update[string] for Cell.update" (param $self i32) (param $value.0 i32) (param $value.1 i32)
     ;; 19 |         self.value = value
     local.get $self
@@ -67,38 +100,5 @@
       local.get $c
       call $rt:release_ref
     end
-  )
-  (func $"impl Apply for Cell.apply" (param $self.value.0 i32) (param $self.value.1 i32) (result i32 i32)
-    ;; 15 |         self.value
-    local.get $self.value.0
-    local.get $self.value.1
-  )
-  (func $store_cell (param $c i32) (param $s.0 i32) (param $s.1 i32)
-    ;; 28 |     c() = s
-    local.get $c
-    i32.load $heap
-    local.get $c
-    local.get $s.0
-    i32.store $heap
-    local.get $c
-    local.get $s.1
-    i32.store $heap offset=4
-    local.tee $c
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $c
-      call $rt:release_ref
-    end
-  )
-  (func $stored_fn (param $h i32) (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 34 |     (h.callback)(s)
-    local.get $h
-    local.get $s.0
-    local.get $s.1
-    i32.const 0
-    local.get $h
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
 )

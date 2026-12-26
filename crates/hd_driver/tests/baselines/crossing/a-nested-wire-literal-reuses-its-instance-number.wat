@@ -249,14 +249,42 @@
 )
 == @build: release
 (module
-  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
+  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 14 funcref))
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
+    ;; ...
+    ;; 15 |         run(fn() -> i32: n + 1)
+    local.set $env
+    i64.const 0
+    i32.const 568 ;; &vtable[make#2]
+    call $"crossing_number[fn((i32)) -> i32]"
+    local.set $t0
+    i32.const 24
+    i32.const -2147450878
+    call $rt:new/class-2
+    local.tee $ctx
+    i32.const 6
+    i32.store $heap
+    local.get $ctx
+    i32.const 568 ;; &vtable[make#2]
+    i32.store $heap offset=4
+    local.get $ctx
+    local.get $env
+    i32.store $heap offset=8
+    local.get $ctx
+    local.get $t0
+    i64.store $heap offset=16
+    local.get $ctx
+    call $"run[i32]"
+    local.get $ctx
+    ;; ...
+  )
   (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
     ;; 15 |         run(fn() -> i32: n + 1)
     local.get $env
@@ -319,22 +347,34 @@
     i32.const 1
     i32.add
   )
+)
+== @build: release checked
+(module
+  (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
+  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "skipped_test" (func $skipped_test))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
     local.set $env
     i64.const 0
-    i32.const 568 ;; &vtable[make#2]
+    i32.const 1000 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
     i32.const -2147450878
-    call $rt:new/class-2
+    call $rt:new
     local.tee $ctx
-    i32.const 10
+    i32.const 6
     i32.store $heap
     local.get $ctx
-    i32.const 568 ;; &vtable[make#2]
+    i32.const 1000 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env
@@ -347,18 +387,6 @@
     local.get $ctx
     ;; ...
   )
-)
-== @build: release checked
-(module
-  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
   (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
     ;; 15 |         run(fn() -> i32: n + 1)
     local.get $env
@@ -424,33 +452,5 @@
     local.get $t0
     i32.const 1
     i32.add
-  )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
-    ;; ...
-    ;; 15 |         run(fn() -> i32: n + 1)
-    local.set $env
-    i64.const 0
-    i32.const 1000 ;; &vtable[make#2]
-    call $"crossing_number[fn((i32)) -> i32]"
-    local.set $t0
-    i32.const 24
-    i32.const -2147450878
-    call $rt:new
-    local.tee $ctx
-    i32.const 9
-    i32.store $heap
-    local.get $ctx
-    i32.const 1000 ;; &vtable[make#2]
-    i32.store $heap offset=4
-    local.get $ctx
-    local.get $env
-    i32.store $heap offset=8
-    local.get $ctx
-    local.get $t0
-    i64.store $heap offset=16
-    local.get $ctx
-    call $"run[i32]"
-    local.get $ctx
-    ;; ...
   )
 )

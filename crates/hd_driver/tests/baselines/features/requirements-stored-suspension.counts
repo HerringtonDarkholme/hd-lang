@@ -25,27 +25,27 @@ impl Tag for Named:
 fn fetch!(key: string) -> string:
     pause!()
 > app/main/fetch
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
-> app/main/fetch
 >   release string (cancelled)
+> app/main/fetch
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
     key + "?"
 
 fn tagged!() -> usize $ Tag:
     pause!()
 > app/main/tagged
+>   retain counted reference (stored)
+> app/main/tagged
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
 > app/main/tagged
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/tagged
 >   retain counted reference (stored)
 > app/main/tagged
->   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
     $.use(Tag).name().len()
 
 fn later!(key: string) -> usize:
@@ -92,11 +92,11 @@ fn bound!(s: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   release counted reference (last use)
-> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
+> app/main/pause
+>   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

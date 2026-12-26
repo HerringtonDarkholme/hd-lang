@@ -7,44 +7,16 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $found.0 i32) (local $found.1 i32)
-    ;; 18 |     values.into_iter().last()
-    loop
-      block
-        block
-          local.get $cursor.at
-          local.get $values.len
-          i32.ge_u
-          br_if 0
-          local.get $values.buffer.ptr
-          local.get $cursor.at
-          local.get $cursor.at
-          i32.const 1
-          i32.add
-          local.set $cursor.at
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.set $found.1
-          i32.const 1
-          local.set $found.0
-          br 1
-        end
-        block
-          local.get $values.buffer.ptr
-          local.get $values.buffer.capacity
-          local.get $cursor.at
-          local.get $values.len
-          call $rt:release_spilled
-          local.get $found.0
-          local.get $found.1
-          return
-        end
-      end
-      br 0
-    end
-    unreachable
+  (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    local.get $value
+    i32.add
+    i32.store $heap
   )
   (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 12 |             if value > 0: .Some(value) else: .None
@@ -60,64 +32,6 @@
     end
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     local.get $t0
-  )
-  (func $sum_positive (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32) (local $t0 i32)
-    ;; 9 |     let total = +0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    ;; 10 |     values.into_iter()
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    i32.const 0
-    local.get $values.len
-    ;; 11 |         .filter_map(fn(value: i32) -> i32?:
-    i32.const 0
-    ;; 10 |     values.into_iter()
-    i32.const 1
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
-    local.get $t0
-    i32.const 8
-    i32.add
-    ;; 10 |     values.into_iter()
-    i32.const 0
-    call $"Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
-    ;; 15 |     total
-    local.get $t0
-    i32.load $heap offset=8
-    ;; 9 |     let total = +0
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    local.get $value
-    i32.add
-    i32.store $heap
   )
   (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $item i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
@@ -163,69 +77,6 @@
     call $rt:release_spilled
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
     local.get $t1
-    local.get $t0
-  )
-)
-== @build: release checked
-(module
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (func $"Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $found.0 i32) (local $found.1 i32)
-    ;; 18 |     values.into_iter().last()
-    loop
-      block
-        block
-          local.get $cursor.at
-          local.get $values.len
-          i32.ge_u
-          br_if 0
-          local.get $values.buffer.ptr
-          local.get $cursor.at
-          local.get $cursor.at
-          i32.const 1
-          i32.add
-          local.set $cursor.at
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.set $found.1
-          i32.const 1
-          local.set $found.0
-          br 1
-        end
-        block
-          local.get $values.buffer.ptr
-          local.get $values.buffer.capacity
-          local.get $cursor.at
-          local.get $values.len
-          call $rt:release_spilled
-          local.get $found.0
-          local.get $found.1
-          return
-        end
-      end
-      br 0
-    end
-    unreachable
-  )
-  (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
-    ;; 12 |             if value > 0: .Some(value) else: .None
-    local.get $value
-    i32.const 0
-    i32.gt_s
-    if (result i32)
-      local.get $value
-      local.set $t0
-      i32.const 1
-    else
-      i32.const 0
-    end
-    ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     local.get $t0
   )
   (func $sum_positive (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32) (local $t0 i32)
@@ -275,17 +126,54 @@
     i32.add
     global.set $stack
   )
-  (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    local.get $value
-    i32.add
-    i32.store $heap
+  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $found.0 i32) (local $found.1 i32)
+    ;; 18 |     values.into_iter().last()
+    loop
+      block
+        block
+          local.get $cursor.at
+          local.get $values.len
+          i32.ge_u
+          br_if 0
+          local.get $values.buffer.ptr
+          local.get $cursor.at
+          local.get $cursor.at
+          i32.const 1
+          i32.add
+          local.set $cursor.at
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $found.1
+          i32.const 1
+          local.set $found.0
+          br 1
+        end
+        block
+          local.get $values.buffer.ptr
+          local.get $values.buffer.capacity
+          local.get $cursor.at
+          local.get $values.len
+          call $rt:release_spilled
+          local.get $found.0
+          local.get $found.1
+          return
+        end
+      end
+      br 0
+    end
+    unreachable
   )
+)
+== @build: release checked
+(module
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (func $"Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $item i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
     block
@@ -330,6 +218,118 @@
     call $rt:release_spilled
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
     local.get $t1
+    local.get $t0
+  )
+  (func $sum_positive (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32) (local $t0 i32)
+    ;; 9 |     let total = +0
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    ;; 10 |     values.into_iter()
+    local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    i32.const 0
+    local.get $values.len
+    ;; 11 |         .filter_map(fn(value: i32) -> i32?:
+    i32.const 0
+    ;; 10 |     values.into_iter()
+    i32.const 1
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    local.get $t0
+    i32.const 8
+    i32.add
+    ;; 10 |     values.into_iter()
+    i32.const 0
+    call $"Iterator.for_each[std.iter.FilterMap[std.collections.list.ListIntoIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
+    ;; 15 |     total
+    local.get $t0
+    i32.load $heap offset=8
+    ;; 9 |     let total = +0
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $found.0 i32) (local $found.1 i32)
+    ;; 18 |     values.into_iter().last()
+    loop
+      block
+        block
+          local.get $cursor.at
+          local.get $values.len
+          i32.ge_u
+          br_if 0
+          local.get $values.buffer.ptr
+          local.get $cursor.at
+          local.get $cursor.at
+          i32.const 1
+          i32.add
+          local.set $cursor.at
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $found.1
+          i32.const 1
+          local.set $found.0
+          br 1
+        end
+        block
+          local.get $values.buffer.ptr
+          local.get $values.buffer.capacity
+          local.get $cursor.at
+          local.get $values.len
+          call $rt:release_spilled
+          local.get $found.0
+          local.get $found.1
+          return
+        end
+      end
+      br 0
+    end
+    unreachable
+  )
+  (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    local.get $value
+    i32.add
+    i32.store $heap
+  )
+  (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
+    ;; 12 |             if value > 0: .Some(value) else: .None
+    local.get $value
+    i32.const 0
+    i32.gt_s
+    if (result i32)
+      local.get $value
+      local.set $t0
+      i32.const 1
+    else
+      i32.const 0
+    end
+    ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     local.get $t0
   )
 )

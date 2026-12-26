@@ -25,6 +25,6 @@ rt:panic#1
 rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: std release program
-std/rt.entry/host_provider#0 [Console]
 rt:entry_init
 rt:collect_poll
+std/rt.entry/host_provider#0 [Console]

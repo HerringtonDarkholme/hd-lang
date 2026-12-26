@@ -28,10 +28,10 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $square (param $x i64) (param $d i32) (result i32)
-    ;; 13 |     i32(x * x) % d
+  (func $product (param $x i64) (param $y i64) (param $d i32) (result i32)
+    ;; 9 |     i32(x * y) % d
     local.get $x
-    local.get $x
+    local.get $y
     i64.mul
     i32.wrap_i64
     local.get $d
@@ -43,10 +43,10 @@
     local.get $d
     i32.rem_s
   )
-  (func $product (param $x i64) (param $y i64) (param $d i32) (result i32)
-    ;; 9 |     i32(x * y) % d
+  (func $square (param $x i64) (param $d i32) (result i32)
+    ;; 13 |     i32(x * x) % d
     local.get $x
-    local.get $y
+    local.get $x
     i64.mul
     i32.wrap_i64
     local.get $d
@@ -88,10 +88,10 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $square (param $x i64) (param $d i32) (result i32)
-    ;; 13 |     i32(x * x) % d
+  (func $product (param $x i64) (param $y i64) (param $d i32) (result i32)
+    ;; 9 |     i32(x * y) % d
     local.get $x
-    local.get $x
+    local.get $y
     i64.mul
     i32.wrap_i64
     local.get $d
@@ -103,10 +103,10 @@
     local.get $d
     i32.rem_s
   )
-  (func $product (param $x i64) (param $y i64) (param $d i32) (result i32)
-    ;; 9 |     i32(x * y) % d
+  (func $square (param $x i64) (param $d i32) (result i32)
+    ;; 13 |     i32(x * x) % d
     local.get $x
-    local.get $y
+    local.get $x
     i64.mul
     i32.wrap_i64
     local.get $d

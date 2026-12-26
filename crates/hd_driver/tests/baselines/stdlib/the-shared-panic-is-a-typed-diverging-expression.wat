@@ -1343,18 +1343,120 @@
 )
 == @build: std release
 (module
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Choice.eq" (func $"derive Eq for Choice.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (func $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
+  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t0 i32)
+    ;; 29 |     stopped(value)
+    block
+      block
+        local.get $value.0
+        i32.const 2
+        i32.ne
+        i32.eqz
+        br_if 0
+        local.get $value.0
+        i32.const 1
+        i32.lt_u
+        if
+          local.get $value.0
+          local.get $value.1
+          local.get $value.2
+          local.get $value.3
+          drop
+          drop
+          local.set $t0
+          i32.eqz
+          if
+            local.get $t0
+            call $retain
+          end
+        end
+        local.get $value.0
+        local.get $value.1
+        local.get $value.2
+        local.get $value.3
+        return
+      end
+      i32.const 516 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 532 ;; &"typed range failure"
+      i32.const 19
+      i32.const 4
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    unreachable
+  )
+  (func $callback (param $value i32) (result i32)
+    ;; 35 |     stopped(value)
+    block
+      block
+        local.get $value
+        i32.eqz
+        br_if 0
+        local.get $value
+        if
+          local.get $value
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $value
+            call $retain_known
+          end
+        end
+        local.get $value
+        return
+      end
+      i32.const 516 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 532 ;; &"typed range failure"
+      i32.const 19
+      i32.const 4
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    unreachable
+  )
+  (func $pair (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32)
+    ;; 32 |     stopped(value)
+    block
+      block
+        local.get $value.0
+        i32.eqz
+        br_if 0
+        local.get $value.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $value.0
+          call $retain
+        end
+        local.get $value.2
+        local.get $value.0
+        local.get $value.1
+        return
+      end
+      i32.const 516 ;; &"integer-overflow"
+      i32.const 16
+      i32.const 532 ;; &"typed range failure"
+      i32.const 19
+      i32.const 4
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    unreachable
+  )
   (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -1716,6 +1818,10 @@
       unreachable
     end
   )
+  (func $main#1 (param $env i32) (param $ctx i32) (result i64)
+    ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
+    i64.const 11
+  )
   (func $reference (param $value i32) (result i32)
     ;; 38 |     stopped(value)
     block
@@ -1724,70 +1830,6 @@
         i32.eqz
         br_if 0
         local.get $value
-        return
-      end
-      i32.const 516 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 532 ;; &"typed range failure"
-      i32.const 19
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    unreachable
-  )
-  (func $main#1 (param $env i32) (param $ctx i32) (result i64)
-    ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-    i64.const 11
-  )
-  (func $callback (param $value i32) (result i32)
-    ;; 35 |     stopped(value)
-    block
-      block
-        local.get $value
-        i32.eqz
-        br_if 0
-        local.get $value
-        if
-          local.get $value
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $value
-            call $retain_known
-          end
-        end
-        local.get $value
-        return
-      end
-      i32.const 516 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 532 ;; &"typed range failure"
-      i32.const 19
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    unreachable
-  )
-  (func $pair (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32)
-    ;; 32 |     stopped(value)
-    block
-      block
-        local.get $value.0
-        i32.eqz
-        br_if 0
-        local.get $value.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $value.0
-          call $retain
-        end
-        local.get $value.2
-        local.get $value.0
-        local.get $value.1
         return
       end
       i32.const 516 ;; &"integer-overflow"
@@ -1829,48 +1871,6 @@
         br_if 0
         local.get $value.0
         local.get $value.1
-        return
-      end
-      i32.const 516 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 532 ;; &"typed range failure"
-      i32.const 19
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    unreachable
-  )
-  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t0 i32)
-    ;; 29 |     stopped(value)
-    block
-      block
-        local.get $value.0
-        i32.const 2
-        i32.ne
-        i32.eqz
-        br_if 0
-        local.get $value.0
-        i32.const 1
-        i32.lt_u
-        if
-          local.get $value.0
-          local.get $value.1
-          local.get $value.2
-          local.get $value.3
-          drop
-          drop
-          local.set $t0
-          i32.eqz
-          if
-            local.get $t0
-            call $retain
-          end
-        end
-        local.get $value.0
-        local.get $value.1
-        local.get $value.2
-        local.get $value.3
         return
       end
       i32.const 516 ;; &"integer-overflow"

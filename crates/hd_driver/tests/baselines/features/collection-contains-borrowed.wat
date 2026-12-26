@@ -9,6 +9,12 @@
     local.get $needle
     return_call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]"
   )
+  (func $list_has (param $items i32) (param $needle i32) (result i32)
+    ;; 9 |     items.contains(needle)
+    local.get $items
+    local.get $needle
+    return_call $"impl[T < Eq] List[T].contains[string]"
+  )
   (func $"impl[T < Eq] List[T].contains[string]" (param $t0 i32) (param $t2 i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
     block
     ;; (no span)
@@ -68,11 +74,5 @@
     local.get $t6
     i32.const 0
     i32.ne
-  )
-  (func $list_has (param $items i32) (param $needle i32) (result i32)
-    ;; 9 |     items.contains(needle)
-    local.get $items
-    local.get $needle
-    return_call $"impl[T < Eq] List[T].contains[string]"
   )
 )

@@ -2,6 +2,16 @@
 (module
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (func $use_check (param $x.0 i32) (param $x.1 i32) (param $y.0 i32) (param $y.1 i32) (result i32)
+    ;; 34 |     check(Res.Good(x), Res.Good(y))
+    i32.const 0
+    local.get $x.0
+    local.get $x.1
+    i32.const 0
+    local.get $y.0
+    local.get $y.1
+    return_call $"check[Res[string]]"
+  )
   (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'1" (param $self i32) (param $other i32) (result i32) (local $right.0'1 i32) (local $left.0 i32) (local $t0 i32) (local $right.0'2 i32)
     ;; 19 |         match *self:
     local.get $self
@@ -107,16 +117,6 @@
     local.get $b.1
     local.get $b.2
     call $"impl[T < Eq & Copy] Same for Res[T].same[string]'2"
-  )
-  (func $use_check (param $x.0 i32) (param $x.1 i32) (param $y.0 i32) (param $y.1 i32) (result i32)
-    ;; 34 |     check(Res.Good(x), Res.Good(y))
-    i32.const 0
-    local.get $x.0
-    local.get $x.1
-    i32.const 0
-    local.get $y.0
-    local.get $y.1
-    return_call $"check[Res[string]]"
   )
   (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'2" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32) (local $t0 i32)
     ;; 19 |         match *self:

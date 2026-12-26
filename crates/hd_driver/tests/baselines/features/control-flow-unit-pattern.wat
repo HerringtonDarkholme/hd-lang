@@ -3,36 +3,6 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $save (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 7 |     if s.len() > 0:
-    local.get $s.1
-    if
-    ;; 8 |         return .Ok(())
-      i32.const 0
-      i32.const 0
-      return
-    ;; 7 |     if s.len() > 0:
-    end
-    ;; 9 |     .Err(s + "?")
-    local.get $s.1
-    i32.const 1
-    i32.add
-    local.tee $t0
-    i32.const 0
-    call $rt:new
-    local.tee $t1
-    local.tee $t2
-    local.get $s.0
-    local.get $s.1
-    call $rt:memory_copy/0/0
-    local.get $t2
-    local.get $s.1
-    i32.add
-    i32.const 63
-    i32.store8 $heap
-    local.get $t1
-    local.get $t0
-  )
   (func $report (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     match save(s):
     block
@@ -66,5 +36,35 @@
       return
     end
     unreachable
+  )
+  (func $save (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 7 |     if s.len() > 0:
+    local.get $s.1
+    if
+    ;; 8 |         return .Ok(())
+      i32.const 0
+      i32.const 0
+      return
+    ;; 7 |     if s.len() > 0:
+    end
+    ;; 9 |     .Err(s + "?")
+    local.get $s.1
+    i32.const 1
+    i32.add
+    local.tee $t0
+    i32.const 0
+    call $rt:new
+    local.tee $t1
+    local.tee $t2
+    local.get $s.0
+    local.get $s.1
+    call $rt:memory_copy/0/0
+    local.get $t2
+    local.get $s.1
+    i32.add
+    i32.const 63
+    i32.store8 $heap
+    local.get $t1
+    local.get $t0
   )
 )

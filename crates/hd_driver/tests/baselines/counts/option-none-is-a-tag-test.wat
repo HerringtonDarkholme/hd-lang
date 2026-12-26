@@ -4,6 +4,23 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $none_first (param $value.0 i32) (param $value.1 i32) (result i32)
+    ;; 12 |     .None == value
+    local.get $value.0
+    i32.eqz
+  )
+  (func $none_first_ne (param $value.0 i32) (param $value.1 i32) (result i32)
+    ;; 15 |     .None != value
+    local.get $value.0
+    i32.eqz
+    i32.eqz
+  )
+  (func $borrowed (param $value i32) (result i32)
+    ;; 21 |     generic(value)
+    local.get $value
+    i32.load $heap
+    i32.eqz
+  )
   (func $absent (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 6 |     value == .None
     global.get $stack
@@ -70,22 +87,5 @@
     i32.const 16
     i32.add
     global.set $stack
-  )
-  (func $borrowed (param $value i32) (result i32)
-    ;; 21 |     generic(value)
-    local.get $value
-    i32.load $heap
-    i32.eqz
-  )
-  (func $none_first (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 12 |     .None == value
-    local.get $value.0
-    i32.eqz
-  )
-  (func $none_first_ne (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 15 |     .None != value
-    local.get $value.0
-    i32.eqz
-    i32.eqz
   )
 )

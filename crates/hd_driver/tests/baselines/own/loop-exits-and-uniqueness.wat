@@ -4,26 +4,14 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
-    ;; 19 |     for i in source:
-    block
-      loop
-        local.get $t0
-        local.get $source.len
-        i32.ge_u
-        br_if 1
-        local.get $source.buffer.ptr
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $i
-    ;; 20 |         xs.push(i)
+  (func $while_else (param $xs i32) (param $n i32) (result i32) (local $i i32) (local $size i32)
+    ;; 7 |     while i < n:
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
+    ;; 8 |         xs.push(i)
         local.get $xs
         i32.load $heap offset=8
         local.set $size
@@ -65,15 +53,23 @@
         i32.const 1
         i32.add
         i32.store $heap offset=8
-    ;; 19 |     for i in source:
-        br 0
+    ;; 9 |         i += 1
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+    ;; 7 |     while i < n:
+      else
+    ;; 11 |         i += 1
+        local.get $i
+        i32.const 1
+        i32.add
+    ;; 7 |     while i < n:
+        return
       end
+      br 0
     end
-    local.get $source.buffer.ptr
-    local.get $source.buffer.capacity
-    local.get $t0
-    local.get $source.len
-    call $rt:release_spilled
+    unreachable
   )
   (func $continues_from_exit_arm (param $xs i32) (param $n i32) (local $i i32) (local $again i32) (local $size i32)
     ;; 25 |     let i = n
@@ -224,14 +220,26 @@
       br 0
     end
   )
-  (func $while_else (param $xs i32) (param $n i32) (result i32) (local $i i32) (local $size i32)
-    ;; 7 |     while i < n:
-    loop
-      local.get $i
-      local.get $n
-      i32.lt_u
-      if
-    ;; 8 |         xs.push(i)
+  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
+    ;; 19 |     for i in source:
+    block
+      loop
+        local.get $t0
+        local.get $source.len
+        i32.ge_u
+        br_if 1
+        local.get $source.buffer.ptr
+        local.get $t0
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.set $i
+    ;; 20 |         xs.push(i)
         local.get $xs
         i32.load $heap offset=8
         local.set $size
@@ -273,22 +281,14 @@
         i32.const 1
         i32.add
         i32.store $heap offset=8
-    ;; 9 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
-    ;; 7 |     while i < n:
-      else
-    ;; 11 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-    ;; 7 |     while i < n:
-        return
+    ;; 19 |     for i in source:
+        br 0
       end
-      br 0
     end
-    unreachable
+    local.get $source.buffer.ptr
+    local.get $source.buffer.capacity
+    local.get $t0
+    local.get $source.len
+    call $rt:release_spilled
   )
 )

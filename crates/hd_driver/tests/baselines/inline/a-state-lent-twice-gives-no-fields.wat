@@ -4,6 +4,57 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $run (param $seed i64) (result i64) (local $t0 i32)
+    ;; 34 |     let mut meter = Meter { total: seed, mode: 0, count: 0 }
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $seed
+    i64.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
+    ;; 35 |     meter.feed(seed)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $seed
+    call $"impl Meter.feed"
+    ;; 36 |     meter.feed(seed + 1)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $seed
+    i64.const 1
+    i64.add
+    call $"impl Meter.feed"
+    ;; 37 |     meter.total
+    local.get $t0
+    i64.load $heap offset=8
+    ;; 34 |     let mut meter = Meter { total: seed, mode: 0, count: 0 }
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
   (func $"impl Meter.feed" (param $self i32) (param $value i64) (local $t0 i32)
     ;; 15 |         if self.mode == 0:
     local.get $self
@@ -151,56 +202,5 @@
     i32.const 1
     i32.add
     i32.store $heap offset=12
-  )
-  (func $run (param $seed i64) (result i64) (local $t0 i32)
-    ;; 34 |     let mut meter = Meter { total: seed, mode: 0, count: 0 }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $seed
-    i64.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=20
-    ;; 35 |     meter.feed(seed)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $seed
-    call $"impl Meter.feed"
-    ;; 36 |     meter.feed(seed + 1)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $seed
-    i64.const 1
-    i64.add
-    call $"impl Meter.feed"
-    ;; 37 |     meter.total
-    local.get $t0
-    i64.load $heap offset=8
-    ;; 34 |     let mut meter = Meter { total: seed, mode: 0, count: 0 }
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
 )

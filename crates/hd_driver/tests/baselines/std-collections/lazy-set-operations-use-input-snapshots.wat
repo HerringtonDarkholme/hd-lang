@@ -2,88 +2,42 @@
 (module
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Difference[T, 'a].next: inlined or removed by this build
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Intersection[T, 'a].next: inlined or removed by this build
-  (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (param i32 i32) (result i32)))
-  (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].is_subset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_subset[i32]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (func $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].union[i32]" (func $"impl[T < Eq & Hash] Set[T].union[i32]" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].intersection[i32]" (func $"impl[T < Eq & Hash] Set[T].intersection[i32]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "Iterator.count[std.collections.set.Intersection[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Intersection[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (func $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[T < Eq & Hash] Set[T].is_subset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_subset[i32]" (param i32 i32) (result i32)))
+  (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T < Eq & Hash] Set[T].union[i32]" (func $"impl[T < Eq & Hash] Set[T].union[i32]" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load8_u $heap offset=32
-    if
-      block
-        loop
-          local.get $t0
-          call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-          local.set $t1
-          block
-            block
-              local.get $t1
-              i32.eqz
-              br_if 3
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $t1
-              call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-              i32.eqz
-              if
-                local.get $t1
-                local.set $t2
-                br 4
-              end
-              br 1
-            end
-          end
-          br 0
-        end
-      end
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
-        local.get $t2
-        return
-      end
-      local.get $t0
-      i32.const 0
-      i32.store8 $heap offset=32
-    end
-    block
-      loop
-        local.get $t0
-        i32.const 16
-        i32.add
-        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-        local.set $t2
-        block
-          block
-            local.get $t2
-            i32.eqz
-            br_if 3
-            local.get $t0
-            i32.load $heap offset=28
-            local.get $t2
-            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-            i32.eqz
-            if
-              local.get $t2
-              return
-            end
-            br 1
-          end
-        end
-        br 0
-      end
-    end
-    i32.const 0
+  (func $shared_count (param $left i32) (param $right i32) (result i32)
+    ;; 16 |     left.intersection(right).count()
+    local.get $left
+    local.get $right
+    call $"impl[T < Eq & Hash] Set[T].intersection[i32]"
+    call $"Iterator.count[std.collections.set.Intersection[i32, &()], &i32]"
+  )
+  (func $disjoint (param $left i32) (param $right i32) (result i32)
+    ;; 31 |     left.is_disjoint(right)
+    local.get $left
+    local.get $right
+    return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
+  )
+  (func $superset (param $left i32) (param $right i32) (result i32)
+    ;; 28 |     left.is_superset(right)
+    local.get $right
+    local.get $left
+    return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
+  )
+  (func $subset (param $left i32) (param $right i32) (result i32)
+    ;; 25 |     left.is_subset(right)
+    local.get $left
+    local.get $right
+    return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
   )
   (func $difference_count (param $left i32) (param $right i32) (result i32)
     ;; 19 |     left.difference(right).count()
@@ -92,95 +46,88 @@
     call $"impl[T < Eq & Hash] Set[T].difference[i32]"
     call $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]"
   )
-  (func $subset (param $left i32) (param $right i32) (result i32)
-    ;; 25 |     left.is_subset(right)
-    local.get $left
-    local.get $right
-    return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
-  )
-  (func $superset (param $left i32) (param $right i32) (result i32)
-    ;; 28 |     left.is_superset(right)
-    local.get $right
-    local.get $left
-    return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
-  )
-  (func $"impl[T < Eq & Hash] Set[T].difference[i32]" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=20
-    local.set $t1
-    local.get $t0
-    i32.const 0
-    local.get $t1
-    local.get $t2
-  )
-  (func $disjoint (param $left i32) (param $right i32) (result i32)
-    ;; 31 |     left.is_disjoint(right)
-    local.get $left
-    local.get $right
-    return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
-  )
-  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
-    local.get $t1
-    local.get $t0
-    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
-    local.set $t0
-    local.set $t1
-    local.get $t1
-    local.get $t0
-    i32.const 1
-  )
-  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load8_u $heap offset=28
+  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
+    ;; 13 |     left.union(right).count()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
     if
-      local.get $t0
-      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-      local.set $t1
-      block
-        local.get $t1
-        i32.eqz
-        br_if 0
-        local.get $t1
-        return
-      end
-      local.get $t0
-      i32.const 0
-      i32.store8 $heap offset=28
+      call $rt:panic
+      unreachable
     end
-    loop
-      local.get $t0
-      i32.const 12
-      i32.add
-      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-      local.set $t1
-      block
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    local.get $left
+    local.get $right
+    call $"impl[T < Eq & Hash] Set[T].union[i32]"
+    local.set $left
+    local.set $right
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $right
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $left
+    i32.store8 $heap offset=36
+    block
+      loop
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]"
+        local.set $left
         block
-          local.get $t1
-          i32.eqz
-          br_if 0
-          local.get $t0
-          i32.load $heap offset=24
-          local.get $t1
-          call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
-          i32.eqz
-          if
-            local.get $t1
-            return
+          block
+            block
+              local.get $left
+              br_if 0
+              br 1
+            end
+            local.get $found
+            i32.const 1
+            i32.add
+            local.set $found
+            br 1
           end
-          br 1
+          br 2
         end
-        i32.const 0
-        return
+        br 0
       end
-      br 0
     end
-    unreachable
+    local.get $found
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
   )
   (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
     ;; 22 |     left.symmetric_difference(right).count()
@@ -269,94 +216,147 @@
     i32.add
     global.set $stack
   )
-  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
-    ;; 13 |     left.union(right).count()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load8_u $heap offset=28
     if
-      call $rt:panic
-      unreachable
+      local.get $t0
+      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+      local.set $t1
+      block
+        local.get $t1
+        i32.eqz
+        br_if 0
+        local.get $t1
+        return
+      end
+      local.get $t0
+      i32.const 0
+      i32.store8 $heap offset=28
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
+    loop
+      local.get $t0
+      i32.const 12
+      i32.add
+      call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+      local.set $t1
+      block
+        block
+          local.get $t1
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.load $heap offset=24
+          local.get $t1
+          call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+          i32.eqz
+          if
+            local.get $t1
+            return
+          end
+          br 1
+        end
+        i32.const 0
+        return
+      end
+      br 0
+    end
+    unreachable
+  )
+  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
+    ;; (no span)
     local.get $t0
-    local.get $left
-    local.get $right
-    call $"impl[T < Eq & Hash] Set[T].union[i32]"
-    local.set $left
-    local.set $right
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t5
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=28
-    local.get $t0
-    local.get $right
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $left
-    i32.store8 $heap offset=36
+    i32.load8_u $heap offset=32
+    if
+      block
+        loop
+          local.get $t0
+          call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+          local.set $t1
+          block
+            block
+              local.get $t1
+              i32.eqz
+              br_if 3
+              local.get $t0
+              i32.load $heap offset=12
+              local.get $t1
+              call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+              i32.eqz
+              if
+                local.get $t1
+                local.set $t2
+                br 4
+              end
+              br 1
+            end
+          end
+          br 0
+        end
+      end
+      block
+        local.get $t2
+        i32.eqz
+        br_if 0
+        local.get $t2
+        return
+      end
+      local.get $t0
+      i32.const 0
+      i32.store8 $heap offset=32
+    end
     block
       loop
         local.get $t0
-        i32.const 8
+        i32.const 16
         i32.add
-        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]"
-        local.set $left
+        call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
+        local.set $t2
         block
           block
-            block
-              local.get $left
-              br_if 0
-              br 1
+            local.get $t2
+            i32.eqz
+            br_if 3
+            local.get $t0
+            i32.load $heap offset=28
+            local.get $t2
+            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
+            i32.eqz
+            if
+              local.get $t2
+              return
             end
-            local.get $found
-            i32.const 1
-            i32.add
-            local.set $found
             br 1
           end
-          br 2
         end
         br 0
       end
     end
-    local.get $found
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    i32.const 0
   )
-  (func $shared_count (param $left i32) (param $right i32) (result i32)
-    ;; 16 |     left.intersection(right).count()
-    local.get $left
-    local.get $right
-    call $"impl[T < Eq & Hash] Set[T].intersection[i32]"
-    call $"Iterator.count[std.collections.set.Intersection[i32, &()], &i32]"
+  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
+    ;; (no span)
+    local.get $t0
+    local.get $t1
+    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.get $t1
+    local.get $t0
+    call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    local.get $t0
+    i32.const 1
+  )
+  (func $"impl[T < Eq & Hash] Set[T].difference[i32]" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=20
+    local.set $t1
+    local.get $t0
+    i32.const 0
+    local.get $t1
+    local.get $t2
   )
 )

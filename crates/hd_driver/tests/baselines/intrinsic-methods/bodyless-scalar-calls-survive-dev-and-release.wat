@@ -609,41 +609,27 @@
 )
 == @build: release
 (module
+  (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $integer_min (param $left i64) (param $right i64) (result i64)
-    ;; 24 |     min(left, right)
+  (func $float_min (param $left f64) (param $right f64) (result i32 f64)
+    ;; 27 |     min_partial(left, right)
     local.get $left
     local.get $right
-    return_call $"min[i64]"
+    return_call $"min_partial[f64]"
   )
-  (func $"min[i64]" (param $left i64) (param $right i64) (result i64) (local $t0 i32)
-    ;; 12 |     match left.cmp(&right):
-    local.get $left
-    ;; 13 |         .Greater => right
-    local.get $right
-    i64.gt_s
-    local.set $t0
-    block
-      block
-    ;; 12 |     match left.cmp(&right):
-        local.get $t0
-        br_if 0
-        br 1
-      end
-    ;; 14 |         _ => left
-      local.get $right
+  (func $scalar_sort (param $values i32)
+    ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
+    local.get $values
     ;; (no span)
-      return
-    end
-    local.get $left
+    i32.const 2
+    return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $main (local $actual i64) (local $nan f64) (local $block i32) (local $t0 i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
@@ -766,7 +752,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 4
+    i32.const 2
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
     ;; 42 |     assert_equal(values[0], -4i64)
     i32.const 0
@@ -778,7 +764,7 @@
       i32.const 19
       i32.const 184 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -808,7 +794,7 @@
       i32.const 19
       i32.const 184 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -838,7 +824,7 @@
       i32.const 19
       i32.const 184 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 2
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -912,18 +898,32 @@
     i32.const 0
     f64.const 0x0p+0
   )
-  (func $scalar_sort (param $values i32)
-    ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
-    local.get $values
-    ;; (no span)
-    i32.const 4
-    return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
-  )
-  (func $float_min (param $left f64) (param $right f64) (result i32 f64)
-    ;; 27 |     min_partial(left, right)
+  (func $integer_min (param $left i64) (param $right i64) (result i64)
+    ;; 24 |     min(left, right)
     local.get $left
     local.get $right
-    return_call $"min_partial[f64]"
+    return_call $"min[i64]"
+  )
+  (func $"min[i64]" (param $left i64) (param $right i64) (result i64) (local $t0 i32)
+    ;; 12 |     match left.cmp(&right):
+    local.get $left
+    ;; 13 |         .Greater => right
+    local.get $right
+    i64.gt_s
+    local.set $t0
+    block
+      block
+    ;; 12 |     match left.cmp(&right):
+        local.get $t0
+        br_if 0
+        br 1
+      end
+    ;; 14 |         _ => left
+      local.get $right
+    ;; (no span)
+      return
+    end
+    local.get $left
   )
   (func $scalar_sort#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))

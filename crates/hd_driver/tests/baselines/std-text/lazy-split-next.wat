@@ -10,6 +10,11 @@
   (import "fixture" "search_from" (func $search_from (param i32 i32 i32 i32 i32 i64 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (func $next_piece (param $cursor i32) (result i32 i32)
+    ;; 17 |     cursor.next()
+    local.get $cursor
+    return_call $"impl Iterator[string] for Split.next"
+  )
   (func $next_line (param $cursor i32) (result i32 i32)
     ;; 20 |     cursor.next()
     local.get $cursor
@@ -129,26 +134,6 @@
     end
     local.get $t4
     local.get $t3
-  )
-  (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
-    ;; 11 |     text.split(",")
-    local.get $text.0
-    local.get $text.1
-    i32.const 811 ;; &","
-    i32.load8_u $heap
-    local.tee $text.0
-    local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    i32.const 0
-    i64.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 3
-    i32.const 0
-    i32.const 0
   )
   (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t12 i32)
     ;; (no span)
@@ -512,6 +497,26 @@
     local.get $t4
     local.get $t0
   )
+  (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
+    ;; 11 |     text.split(",")
+    local.get $text.0
+    local.get $text.1
+    i32.const 811 ;; &","
+    i32.load8_u $heap
+    local.tee $text.0
+    local.get $text.0
+    i64.extend_i32_u
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    i32.const 0
+    i64.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 3
+    i32.const 0
+    i32.const 0
+  )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
     ;; 14 |     text.lines()
     local.get $text.0
@@ -531,10 +536,5 @@
     i32.const 3
     i32.const 0
     i32.const 0
-  )
-  (func $next_piece (param $cursor i32) (result i32 i32)
-    ;; 17 |     cursor.next()
-    local.get $cursor
-    return_call $"impl Iterator[string] for Split.next"
   )
 )

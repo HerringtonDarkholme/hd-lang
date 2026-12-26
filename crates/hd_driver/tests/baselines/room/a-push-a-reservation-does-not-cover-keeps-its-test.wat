@@ -3,18 +3,18 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
-  (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $smaller (param $n i32) (param $m i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32)
-    ;; 12 |     let mut out: List[usize] = []
+  (func $some_rounds (param $n i32) (param $c i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $i i32)
+    ;; 63 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -48,420 +48,13 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    ;; 13 |     out.reserve(m)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $m
-    call $"impl[T] List[T].reserve[usize]"
-    ;; 14 |     for i in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $m
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 15 |         out.push(i)
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $alignment
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $alignment
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $alignment
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $alignment
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $alignment
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $m
-        i32.store $heap
-        local.get $t0
-        local.get $alignment
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 14 |     for i in 0..n:
-        br 0
-      end
-    end
-    ;; 16 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    ;; 12 |     let mut out: List[usize] = []
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $pushed_before (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
-    ;; 19 |     let mut out: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 20 |     out.reserve(n)
+    ;; 64 |     out.reserve(n)
     local.get $t0
     i32.const 8
     i32.add
     local.get $n
     call $"impl[T] List[T].reserve[usize]"
-    ;; 21 |     out.push(0)
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $alignment
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $alignment
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $alignment
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $alignment
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $alignment
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.const 0
-    i32.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    ;; 22 |     for i in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $alignment
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 23 |         out.push(i)
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $alignment
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 22 |     for i in 0..n:
-        br 0
-      end
-    end
-    ;; 24 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    ;; 19 |     let mut out: List[usize] = []
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $copied (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $snap.buffer.ptr i32) (local $snap.buffer.capacity i32) (local $t1 i32) (local $value i32) (local $size i32)
-    ;; 27 |     let mut out: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 28 |     out.reserve(n)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $n
-    call $"impl[T] List[T].reserve[usize]"
-    ;; 29 |     snap := out.clone()
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $alignment
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    local.get $alignment
-    call $"impl[T < Clone] List[T] #2.cloned[usize]"
-    local.set $alignment
-    local.set $snap.buffer.capacity
-    local.set $snap.buffer.ptr
-    ;; 30 |     for i in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 31 |         out.push(i + snap.len())
-        local.get $value
-        local.get $alignment
-        i32.add
-        local.set $value
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $value
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 30 |     for i in 0..n:
-        br 0
-      end
-    end
-    local.get $snap.buffer.ptr
-    local.get $snap.buffer.capacity
-    local.get $alignment
-    call $rt:release_spilled
-    ;; 32 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    ;; 27 |     let mut out: List[usize] = []
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $skipped (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $i i32)
-    ;; 73 |     let mut out: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 74 |     out.reserve(n)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $n
-    call $"impl[T] List[T].reserve[usize]"
-    ;; 76 |     while i < n:
+    ;; 66 |     while i < n:
     block
       loop
         local.get $i
@@ -469,21 +62,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 77 |         if i == 3:
-        local.get $i
-        i32.const 3
-        i32.eq
-        if
-    ;; 78 |             i += 2
-          local.get $i
-          i32.const 2
-          i32.add
-          local.set $i
-    ;; 79 |             continue
-          br 1
-    ;; 77 |         if i == 3:
-        end
-    ;; 80 |         out.push(i)
+    ;; 67 |         out.push(i)
         local.get $t0
         i32.load $heap offset=16
         local.set $alignment
@@ -527,309 +106,25 @@
         i32.const 1
         i32.add
         i32.store $heap offset=16
-    ;; 81 |         i += 1
+    ;; 69 |             i += 1
         local.get $i
-        i32.const 1
+    ;; 68 |         if c:
+        local.get $c
+    ;; 69 |             i += 1
         i32.add
         local.set $i
-    ;; 76 |     while i < n:
+    ;; 66 |     while i < n:
         br 0
       end
     end
-    ;; 82 |     out
+    ;; 70 |     out
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    ;; 73 |     let mut out: List[usize] = []
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $captured (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
-    ;; 51 |     let mut out: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 52 |     out.reserve(n)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $n
-    call $"impl[T] List[T].reserve[usize]"
-    ;; 54 |     for i in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $alignment
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 55 |         f(i)
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $alignment
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 56 |         out.push(i)
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $alignment
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 54 |     for i in 0..n:
-        br 0
-      end
-    end
-    ;; 57 |     out.clone()
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $n
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    local.get $n
-    call $"impl[T < Clone] List[T] #2.cloned[usize]"
-    ;; 51 |     let mut out: List[usize] = []
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] Drop for Buffer[T].drop[usize]"
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $inserted (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
-    ;; 43 |     let mut out: List[usize] = []
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 44 |     out.reserve(n)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $n
-    call $"impl[T] List[T].reserve[usize]"
-    ;; 45 |     for i in 0..n:
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $alignment
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 46 |         out.push(i)
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $size
-        local.get $t0
-        i32.load $heap offset=12
-        local.get $size
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $alignment
-        i32.store $heap
-        local.get $t0
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=16
-    ;; 47 |         out.insert(0, i)
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 0
-        local.get $alignment
-        call $"impl[T] List[T].insert[usize]"
-    ;; 45 |     for i in 0..n:
-        br 0
-      end
-    end
-    ;; 48 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    ;; 43 |     let mut out: List[usize] = []
+    ;; 63 |     let mut out: List[usize] = []
     local.get $t0
     i32.const 24
     i32.add
@@ -995,6 +290,663 @@
     i32.add
     global.set $stack
   )
+  (func $skipped (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $i i32)
+    ;; 73 |     let mut out: List[usize] = []
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 74 |     out.reserve(n)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] List[T].reserve[usize]"
+    ;; 76 |     while i < n:
+    block
+      loop
+        local.get $i
+        local.get $n
+        i32.lt_u
+        i32.eqz
+        br_if 1
+    ;; 77 |         if i == 3:
+        local.get $i
+        i32.const 3
+        i32.eq
+        if
+    ;; 78 |             i += 2
+          local.get $i
+          i32.const 2
+          i32.add
+          local.set $i
+    ;; 79 |             continue
+          br 1
+    ;; 77 |         if i == 3:
+        end
+    ;; 80 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $alignment
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $alignment
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $alignment
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $alignment
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $alignment
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $i
+        i32.store $heap
+        local.get $t0
+        local.get $alignment
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 81 |         i += 1
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+    ;; 76 |     while i < n:
+        br 0
+      end
+    end
+    ;; 82 |     out
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    ;; 73 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $copied (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $snap.buffer.ptr i32) (local $snap.buffer.capacity i32) (local $t1 i32) (local $value i32) (local $size i32)
+    ;; 27 |     let mut out: List[usize] = []
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 28 |     out.reserve(n)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] List[T].reserve[usize]"
+    ;; 29 |     snap := out.clone()
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    local.get $alignment
+    call $"impl[T < Clone] List[T] #2.cloned[usize]"
+    local.set $alignment
+    local.set $snap.buffer.capacity
+    local.set $snap.buffer.ptr
+    ;; 30 |     for i in 0..n:
+    block
+      loop
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 31 |         out.push(i + snap.len())
+        local.get $value
+        local.get $alignment
+        i32.add
+        local.set $value
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 30 |     for i in 0..n:
+        br 0
+      end
+    end
+    local.get $snap.buffer.ptr
+    local.get $snap.buffer.capacity
+    local.get $alignment
+    call $rt:release_spilled
+    ;; 32 |     out
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    ;; 27 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $smaller (param $n i32) (param $m i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32)
+    ;; 12 |     let mut out: List[usize] = []
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 13 |     out.reserve(m)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $m
+    call $"impl[T] List[T].reserve[usize]"
+    ;; 14 |     for i in 0..n:
+    block
+      loop
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $m
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 15 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $alignment
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $alignment
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $alignment
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $alignment
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $alignment
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $m
+        i32.store $heap
+        local.get $t0
+        local.get $alignment
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 14 |     for i in 0..n:
+        br 0
+      end
+    end
+    ;; 16 |     out
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    ;; 12 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $inserted (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
+    ;; 43 |     let mut out: List[usize] = []
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 44 |     out.reserve(n)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] List[T].reserve[usize]"
+    ;; 45 |     for i in 0..n:
+    block
+      loop
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $alignment
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 46 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $alignment
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 47 |         out.insert(0, i)
+        local.get $t0
+        i32.const 8
+        i32.add
+        i32.const 0
+        local.get $alignment
+        call $"impl[T] List[T].insert[usize]"
+    ;; 45 |     for i in 0..n:
+        br 0
+      end
+    end
+    ;; 48 |     out
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    ;; 43 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $pushed_before (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
+    ;; 19 |     let mut out: List[usize] = []
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 20 |     out.reserve(n)
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] List[T].reserve[usize]"
+    ;; 21 |     out.push(0)
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $alignment
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $alignment
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $alignment
+      i32.const 1
+      i32.add
+      call $"impl[T] List[T].reserve_for[usize]"
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $alignment
+    i32.const 4
+    i32.mul
+    i32.add
+    i32.const 0
+    i32.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.const 1
+    i32.add
+    i32.store $heap offset=16
+    ;; 22 |     for i in 0..n:
+    block
+      loop
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $alignment
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 23 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $alignment
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 22 |     for i in 0..n:
+        br 0
+      end
+    end
+    ;; 24 |     out
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    ;; 19 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
   (func $twice (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
     ;; 35 |     let mut out: List[usize] = []
     global.get $stack
@@ -1153,8 +1105,8 @@
     i32.add
     global.set $stack
   )
-  (func $some_rounds (param $n i32) (param $c i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $i i32)
-    ;; 63 |     let mut out: List[usize] = []
+  (func $captured (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
+    ;; 51 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1188,32 +1140,36 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    ;; 64 |     out.reserve(n)
+    ;; 52 |     out.reserve(n)
     local.get $t0
     i32.const 8
     i32.add
     local.get $n
     call $"impl[T] List[T].reserve[usize]"
-    ;; 66 |     while i < n:
+    ;; 54 |     for i in 0..n:
     block
       loop
-        local.get $i
+        local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-    ;; 67 |         out.push(i)
+        local.get $t1
+        local.tee $alignment
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 55 |         f(i)
         local.get $t0
         i32.load $heap offset=16
-        local.set $alignment
+        local.set $size
         local.get $t0
         i32.load $heap offset=12
-        local.get $alignment
+        local.get $size
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $alignment
+          local.get $size
           i32.sub
           i32.gt_u
           if
@@ -1228,43 +1184,87 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $alignment
+          local.get $size
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[usize]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $alignment
+        local.get $size
         i32.const 4
         i32.mul
         i32.add
-        local.get $i
+        local.get $alignment
         i32.store $heap
         local.get $t0
-        local.get $alignment
+        local.get $size
         i32.const 1
         i32.add
         i32.store $heap offset=16
-    ;; 69 |             i += 1
-        local.get $i
-    ;; 68 |         if c:
-        local.get $c
-    ;; 69 |             i += 1
+    ;; 56 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
         i32.add
-        local.set $i
-    ;; 66 |     while i < n:
+        local.get $alignment
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 54 |     for i in 0..n:
         br 0
       end
     end
-    ;; 70 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
+    ;; 57 |     out.clone()
     local.get $t0
     i32.load $heap offset=16
-    ;; 63 |     let mut out: List[usize] = []
+    local.set $n
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 0
+    local.get $n
+    call $"impl[T < Clone] List[T] #2.cloned[usize]"
+    ;; 51 |     let mut out: List[usize] = []
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t0
     i32.const 24
     i32.add

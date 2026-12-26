@@ -5,6 +5,10 @@
     ;; 26 |     let mut origin = Point { name: s, n: 0 }
     local.get $s.1
   )
+  (func $weaken (param $h i32) (result i32)
+    ;; 33 |     h
+    local.get $h
+  )
   (func $view (param $p i32) (result i32)
     ;; 14 |     p.name.len()
     local.get $p
@@ -37,9 +41,5 @@
     ;; 23 |     view(h)
     local.get $h
     i32.load $heap offset=4
-  )
-  (func $weaken (param $h i32) (result i32)
-    ;; 33 |     h
-    local.get $h
   )
 )

@@ -9,12 +9,6 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $guard (param $log i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32)
-    ;; 21 |     Guard { log: log, label: label }
-    local.get $log
-    local.get $label.0
-    local.get $label.1
-  )
   (func $"impl Disposable for Guard.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
     ;; 14 |         self.log.push(self.label)
     local.get $self'1
@@ -195,5 +189,11 @@
         call $rt:release_known
       end
     end
+  )
+  (func $guard (param $log i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32)
+    ;; 21 |     Guard { log: log, label: label }
+    local.get $log
+    local.get $label.0
+    local.get $label.1
   )
 )

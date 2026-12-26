@@ -24,19 +24,19 @@ fn cold(work: &dyn Work) -> Suspend[i32] $ Tag:
 fn awaited!(work: &dyn Work) -> i32 $ Tag:
     work.later!()
 > app/main/awaited
+>   retain counted reference (by design)
+>   retain counted reference (stored)
+> app/main/awaited
+>   retain counted reference (stored)
+> app/main/awaited
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/awaited
+>   retain counted reference (stored)
+> app/main/awaited
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/awaited
->   retain counted reference (stored)
-> app/main/awaited
->   retain counted reference (by design)
->   retain counted reference (stored)
-> app/main/awaited
->   retain counted reference (stored)

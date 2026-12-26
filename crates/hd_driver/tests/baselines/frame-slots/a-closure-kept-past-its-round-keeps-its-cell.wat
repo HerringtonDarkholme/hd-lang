@@ -4,6 +4,10 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
+  (func $kept#1 (param $env i32) (param $ctx i32) (result i32)
+    ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
+    i32.const 0
+  )
   (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $value i32) (local $total i32) (local $t1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
     i32.const 244 ;; &vtable[kept#1]
@@ -42,7 +46,7 @@
               i32.const 32770
               call $rt:new/class-1
               local.tee $t1
-              i32.const 2
+              i32.const 1
               i32.store $heap
               local.get $t1
               local.get $value
@@ -142,9 +146,5 @@
     end
     ;; 26 |     out
     local.get $out
-  )
-  (func $kept#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
-    i32.const 0
   )
 )

@@ -4,18 +4,50 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"shown[string]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
-    ;; 31 |     value.show()
-    local.get $value.0
-    local.get $value.1
-  )
   (func $use_shown (result i32 i32)
     ;; 34 |     shown("abc")
     i32.const 201 ;; &"abc"
     i32.const 3
     return_call $"shown[string]"
   )
-  (func $label'1 (param $w i32) (result i32)
+  (func $"shown[string]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
+    ;; 31 |     value.show()
+    local.get $value.0
+    local.get $value.1
+  )
+  (func $use_label (param $name.0 i32) (param $name.1 i32) (result i32)
+    ;; 26 |     let w = Wrap { name: name }
+    local.get $name.0
+    local.get $name.1
+    ;; 27 |     label(&w)
+    call $label'1
+  )
+  (func $label'1 (param $w.name.0 i32) (param $w.name.1 i32) (result i32)
+    ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)
+    local.get $w.name.1
+    i32.const 1
+    i32.add
+    local.get $w.name.1
+    i32.const 2
+    i32.add
+    i32.mul
+    local.get $w.name.1
+    i32.const 3
+    i32.add
+    i32.mul
+    local.get $w.name.1
+    i32.const 4
+    i32.add
+    local.tee $w.name.0
+    i32.eqz
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $w.name.0
+    i32.div_u
+  )
+  (func $label'2 (param $w i32) (result i32)
     ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)
     local.get $w
     i32.load $heap offset=4
@@ -60,37 +92,5 @@
     end
     local.get $t0
     local.get $self
-  )
-  (func $label'2 (param $w.name.0 i32) (param $w.name.1 i32) (result i32)
-    ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)
-    local.get $w.name.1
-    i32.const 1
-    i32.add
-    local.get $w.name.1
-    i32.const 2
-    i32.add
-    i32.mul
-    local.get $w.name.1
-    i32.const 3
-    i32.add
-    i32.mul
-    local.get $w.name.1
-    i32.const 4
-    i32.add
-    local.tee $w.name.0
-    i32.eqz
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $w.name.0
-    i32.div_u
-  )
-  (func $use_label (param $name.0 i32) (param $name.1 i32) (result i32)
-    ;; 26 |     let w = Wrap { name: name }
-    local.get $name.0
-    local.get $name.1
-    ;; 27 |     label(&w)
-    call $label'2
   )
 )

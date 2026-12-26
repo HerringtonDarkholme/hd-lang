@@ -2,15 +2,86 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[char]" (func $"impl[T] Drop for Buffer[T].drop[char]" (param i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[char]" (func $"impl[T] Drop for Buffer[T].drop[char]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $indexed (param $cursor.source.remaining i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t3 i32)
+    ;; 9 |     let mut cursor = values.enumerate()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $cursor.source.remaining
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $cursor.source.remaining
+    ;; 10 |     match cursor.next():
+    block
+      block
+        block
+          block
+            block
+              block
+                local.get $cursor.source.remaining
+                i32.eqz
+                br_if 2
+                br 1
+              end
+            end
+            block
+              br 2
+            end
+          end
+          block
+            br 2
+          end
+        end
+        i32.const 1
+        local.set $t3
+        br 1
+      end
+    end
+    ;; 9 |     let mut cursor = values.enumerate()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[char]"
+    ;; 10 |     match cursor.next():
+    local.get $t3
+    i32.const 0
+    ;; 9 |     let mut cursor = values.enumerate()
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
   (func $text (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32)
     ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values.buffer.ptr
@@ -156,6 +227,20 @@
     i32.add
     global.set $stack
   )
+)
+== @build: release checked
+(module
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
+  (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
+  (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $indexed (param $cursor.source.remaining i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t3 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
@@ -217,7 +302,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T] Drop for Buffer[T].drop[char]"
+    call $"release_value[std.rt.memory.Buffer[i32]]"
     ;; 10 |     match cursor.next():
     local.get $t3
     i32.const 0
@@ -227,20 +312,6 @@
     i32.add
     global.set $stack
   )
-)
-== @build: release checked
-(module
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
-  (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
-  (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
   (func $text (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32)
     ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values.buffer.ptr
@@ -377,77 +448,6 @@
     end
     local.get $t5
     local.get $t4
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $indexed (param $cursor.source.remaining i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t3 i32)
-    ;; 9 |     let mut cursor = values.enumerate()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $cursor.source.remaining
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $cursor.source.remaining
-    ;; 10 |     match cursor.next():
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $cursor.source.remaining
-                i32.eqz
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 2
-            end
-          end
-          block
-            br 2
-          end
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    ;; 9 |     let mut cursor = values.enumerate()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
-    ;; 10 |     match cursor.next():
-    local.get $t3
-    i32.const 0
-    ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
     i32.const 24
     i32.add

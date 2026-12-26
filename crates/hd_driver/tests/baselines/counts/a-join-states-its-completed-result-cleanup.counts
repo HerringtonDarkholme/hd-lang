@@ -7,16 +7,16 @@ use std.task.join
 fn ready![T < 'static](value: T) -> T:
     pause!()
 > app/main/ready
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/ready
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/ready
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
 > app/main/ready
->   release string (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/ready
+>   release counted reference (last use)
 > app/main/ready
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -25,17 +25,17 @@ fn ready![T < 'static](value: T) -> T:
 fn generic![T < 'static](a: T, b: T) -> (T, T):
     join!(ready(a), ready(b))
 > app/main/generic
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
->   release counted reference (last use)
->   release Suspend[string] (cancelled)
->   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release counted reference (last use)
-> app/main/generic
 >   release (string, string) [0.0, 1.0] (cancelled)
+> app/main/generic
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
+>   release counted reference (last use)
+>   release Suspend[string] (cancelled)
+>   release Suspend[string] (cancelled)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release counted reference (last use)
 > app/main/generic
 >   release string (cancelled)
 >   release string (cancelled)
@@ -43,10 +43,10 @@ fn generic![T < 'static](a: T, b: T) -> (T, T):
 fn text!(a: string, b: string) -> (string, string):
     generic!(a, b)
 > app/main/text
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/text
 >   release (string, string) [0.0, 1.0] (cancelled)
+> app/main/text
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/text
 >   release string (cancelled)
 >   release string (cancelled)
@@ -66,20 +66,20 @@ fn scalar!(a: i32, b: i32) -> (i32, i32):
 fn sequential!(a: string, b: string) -> (string, string):
     pair := join!(ready(a), ready(b))
 > app/main/sequential
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
->   release counted reference (last use)
->   release Suspend[string] (cancelled)
->   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/sequential
 >   release (string, string) [0.0, 1.0] (cancelled)
+> app/main/sequential
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
+>   release counted reference (last use)
+>   release Suspend[string] (cancelled)
+>   release Suspend[string] (cancelled)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
     join!(ready(pair._0), ready(pair._1))
 >   release counted reference (last use)
 >   release string (last use)
@@ -92,11 +92,11 @@ fn sequential!(a: string, b: string) -> (string, string):
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   release counted reference (last use)
-> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
+> app/main/pause
+>   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

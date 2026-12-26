@@ -5,6 +5,18 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 6 funcref))
+  (func $retaining_value (result i32)
+    ;; 29 |     retaining
+    i32.const 244 ;; &vtable[retaining#adapter]
+  )
+  (func $reader_value (result i32)
+    ;; 26 |     reader
+    i32.const 256 ;; &vtable[reader#adapter]
+  )
+  (func $reader (param $value.0 i32) (param $value.1 i32) (result i32)
+    ;; 23 |     value.len()
+    local.get $value.1
+  )
   (func $retaining#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 20 |     fn() -> string: value
     local.get $env
@@ -23,45 +35,6 @@
     local.get $ctx
     local.get $env
   )
-  (func $apply (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 11 |     callback(value)
-    local.get $callback
-    local.get $value.0
-    local.get $value.1
-    i32.const 0
-    local.get $callback
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-  )
-  (func $reader (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 23 |     value.len()
-    local.get $value.1
-  )
-  (func $retaining_value (result i32)
-    ;; 29 |     retaining
-    i32.const 244 ;; &vtable[retaining#adapter]
-  )
-  (func $moving (param $callback i32) (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (result i32 i32 i32)
-    ;; 38 |     callback(value)
-    local.get $callback
-    local.get $value.buffer.ptr
-    local.get $value.buffer.capacity
-    local.get $value.len
-    i32.const 0
-    local.get $callback
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32)
-  )
-  (func $stored (param $handler i32) (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 14 |     (handler.callback)(value)
-    local.get $handler
-    local.get $value.0
-    local.get $value.1
-    i32.const 0
-    local.get $handler
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-  )
   (func $retaining (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 20 |     fn() -> string: value
     i32.const 12
@@ -78,6 +51,26 @@
     i32.store $heap offset=8
     local.get $t0
   )
+  (func $apply (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32)
+    ;; 11 |     callback(value)
+    local.get $callback
+    local.get $value.0
+    local.get $value.1
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+  )
+  (func $stored (param $handler i32) (param $value.0 i32) (param $value.1 i32) (result i32)
+    ;; 14 |     (handler.callback)(value)
+    local.get $handler
+    local.get $value.0
+    local.get $value.1
+    i32.const 0
+    local.get $handler
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+  )
   (func $returning (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 17 |     callback(value)
     local.get $callback
@@ -88,9 +81,16 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
   )
-  (func $reader_value (result i32)
-    ;; 26 |     reader
-    i32.const 256 ;; &vtable[reader#adapter]
+  (func $moving (param $callback i32) (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (result i32 i32 i32)
+    ;; 38 |     callback(value)
+    local.get $callback
+    local.get $value.buffer.ptr
+    local.get $value.buffer.capacity
+    local.get $value.len
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32)
   )
   (func $duplicate (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 32 |     callback(value, value)

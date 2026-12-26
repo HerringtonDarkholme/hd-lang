@@ -6,19 +6,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $one (param $f i32) (param $value.0.0 i32) (param $value.0.1 i32) (param $value.1.buffer.ptr i32) (param $value.1.buffer.capacity i32) (param $value.1.len i32) (result i32)
-    ;; 19 |     f(value)
-    local.get $f
-    local.get $value.0.0
-    local.get $value.0.1
-    local.get $value.1.buffer.ptr
-    local.get $value.1.buffer.capacity
-    local.get $value.1.len
-    i32.const 0
-    local.get $f
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32) (result i32)
-  )
   (func $spread (param $f i32) (param $values.0.0 i32) (param $values.0.1 i32) (param $values.1.buffer.ptr i32) (param $values.1.buffer.capacity i32) (param $values.1.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 13 |     call(f, values)
     local.get $f
@@ -74,5 +61,18 @@
     local.get $f
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+  )
+  (func $one (param $f i32) (param $value.0.0 i32) (param $value.0.1 i32) (param $value.1.buffer.ptr i32) (param $value.1.buffer.capacity i32) (param $value.1.len i32) (result i32)
+    ;; 19 |     f(value)
+    local.get $f
+    local.get $value.0.0
+    local.get $value.0.1
+    local.get $value.1.buffer.ptr
+    local.get $value.1.buffer.capacity
+    local.get $value.1.len
+    i32.const 0
+    local.get $f
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32) (result i32)
   )
 )

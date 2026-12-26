@@ -3,6 +3,65 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (func $whole (param $o.0 i32) (param $o.1 i32) (result i32)
+    ;; 19 |     match o:
+    block
+      block
+        block
+    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
+          local.get $o.0
+          if
+            local.get $o.1
+            br_if 1
+    ;; 21 |         other =>
+            local.get $o.0
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $o.0
+              call $retain
+            end
+    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
+            br 2
+          else
+    ;; 21 |         other =>
+            local.get $o.0
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $o.0
+              call $retain
+            end
+    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
+            br 2
+          end
+    ;; 19 |     match o:
+        end
+        br 1
+      end
+    ;; 22 |             if other.is_some(): 1 else: 0
+      local.get $o.0
+      i32.const 0
+      i32.ne
+    ;; 19 |     match o:
+      local.get $o.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $o.0
+        call $rt:release_ref
+      end
+      local.set $o.1
+    end
+    local.get $o.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $o.0
+      call $rt:release_ref
+    end
+    local.get $o.1
+  )
   (func $pick (param $t.0 i32) (param $t.1 i32) (param $t.2 i32) (param $t.3 i32) (result i32 i32)
     ;; 12 |     match t:
     block
@@ -71,64 +130,5 @@
     end
     i32.const 235 ;; &"short"
     i32.const 5
-  )
-  (func $whole (param $o.0 i32) (param $o.1 i32) (result i32)
-    ;; 19 |     match o:
-    block
-      block
-        block
-    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
-          local.get $o.0
-          if
-            local.get $o.1
-            br_if 1
-    ;; 21 |         other =>
-            local.get $o.0
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $o.0
-              call $retain
-            end
-    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
-            br 2
-          else
-    ;; 21 |         other =>
-            local.get $o.0
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $o.0
-              call $retain
-            end
-    ;; 20 |         .Some(s) if s.len() > 0 => s.len()
-            br 2
-          end
-    ;; 19 |     match o:
-        end
-        br 1
-      end
-    ;; 22 |             if other.is_some(): 1 else: 0
-      local.get $o.0
-      i32.const 0
-      i32.ne
-    ;; 19 |     match o:
-      local.get $o.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $o.0
-        call $rt:release_ref
-      end
-      local.set $o.1
-    end
-    local.get $o.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $o.0
-      call $rt:release_ref
-    end
-    local.get $o.1
   )
 )

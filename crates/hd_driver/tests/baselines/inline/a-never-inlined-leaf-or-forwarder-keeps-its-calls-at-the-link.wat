@@ -13,14 +13,14 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $seven (param $x i32) (result i32)
-    ;; 11 |     7
-    i32.const 7
-  )
   (func $forward (param $x i32) (result i32)
     ;; 15 |     seven(x)
     local.get $x
     return_call $seven
+  )
+  (func $seven (param $x i32) (result i32)
+    ;; 11 |     7
+    i32.const 7
   )
 )
 == @build: std wasmtime release
@@ -37,13 +37,13 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $seven (param $x i32) (result i32)
-    ;; 11 |     7
-    i32.const 7
-  )
   (func $forward (param $x i32) (result i32)
     ;; 15 |     seven(x)
     local.get $x
     return_call $seven
+  )
+  (func $seven (param $x i32) (result i32)
+    ;; 11 |     7
+    i32.const 7
   )
 )

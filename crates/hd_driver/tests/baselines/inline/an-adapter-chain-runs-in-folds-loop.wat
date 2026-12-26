@@ -8,79 +8,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t2 i32) (param $t1 i32) (param $t0 i32) (param $t4 i32) (param $t3 i32) (param $t6 i32) (param $t5 i32) (param $t7 i32) (param $ctx i32) (result i32)
-    block
-      loop
-        block
-          loop
-            block
-              block
-                block
-                  block
-    ;; (no span)
-                    local.get $t0
-                    i32.eqz
-                    br_if 0
-                    local.get $t1
-                    local.tee $t2
-                    i32.const 4
-                    i32.add
-                    local.set $t1
-                    local.get $t0
-                    i32.const 1
-                    i32.sub
-                    local.set $t0
-                    block
-                      local.get $t2
-                      i32.load $heap
-                      i32.const 3
-                      i32.mul
-                      local.get $t3
-                      i32.add
-                      local.set $t2
-                      br 2
-                    end
-                  end
-                  block
-                    br 2
-                  end
-                end
-                br 1
-              end
-              block
-                i32.const 0
-                i32.const 0
-                local.set $t2
-                local.set $t4
-                br 3
-              end
-            end
-            local.get $t2
-            i32.const 2
-            i32.rem_s
-            i32.eqz
-            if
-              i32.const 1
-              local.set $t4
-              br 2
-            end
-            br 0
-          end
-        end
-        local.get $t4
-        i32.eqz
-        br_if 1
-        local.get $t5
-        local.get $t2
-        i32.add
-        i32.const 1000003
-        i32.rem_s
-        local.set $t5
-        br 0
-      end
-    end
-    local.get $t5
-  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 28 |     items := [1, 2, 3, 4, 5, 6]
     global.get $stack
@@ -204,75 +131,86 @@
     local.get $items
     local.get $t0
     local.get $t1
-    i32.const 1
-    local.get $r
     i32.const 2
-    i32.const 0
+    local.get $r
     i32.const 3
+    i32.const 0
+    i32.const 4
     i32.const 0
     call $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]"
   )
-  (func $"impl Iterator[i32] for Evens.next" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 17 |         while self.at < self.end:
+  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t2 i32) (param $t1 i32) (param $t0 i32) (param $t4 i32) (param $t3 i32) (param $t6 i32) (param $t5 i32) (param $t7 i32) (param $ctx i32) (result i32)
     block
       loop
-        local.get $self
-        i32.load $heap
-        local.tee $t0
-        local.get $self
-        i32.load $heap offset=4
-        i32.lt_s
+        block
+          loop
+            block
+              block
+                block
+                  block
+    ;; (no span)
+                    local.get $t0
+                    i32.eqz
+                    br_if 0
+                    local.get $t1
+                    local.tee $t2
+                    i32.const 4
+                    i32.add
+                    local.set $t1
+                    local.get $t0
+                    i32.const 1
+                    i32.sub
+                    local.set $t0
+                    block
+                      local.get $t2
+                      i32.load $heap
+                      i32.const 3
+                      i32.mul
+                      local.get $t3
+                      i32.add
+                      local.set $t2
+                      br 2
+                    end
+                  end
+                  block
+                    br 2
+                  end
+                end
+                br 1
+              end
+              block
+                i32.const 0
+                i32.const 0
+                local.set $t2
+                local.set $t4
+                br 3
+              end
+            end
+            local.get $t2
+            i32.const 2
+            i32.rem_s
+            i32.eqz
+            if
+              i32.const 1
+              local.set $t4
+              br 2
+            end
+            br 0
+          end
+        end
+        local.get $t4
         i32.eqz
         br_if 1
-    ;; 19 |             self.at = value + 1
-        local.get $self
-    ;; 18 |             value := self.at
-        local.get $t0
-    ;; 19 |             self.at = value + 1
-        i32.const 1
+        local.get $t5
+        local.get $t2
         i32.add
-        i32.store $heap
-    ;; 20 |             if value % 2 == 0:
-        local.get $t0
-        i32.const 2
+        i32.const 1000003
         i32.rem_s
-        i32.eqz
-        if
-    ;; 21 |                 return .Some(value)
-          i32.const 1
-          local.get $t0
-          return
-    ;; 20 |             if value % 2 == 0:
-        end
-    ;; 17 |         while self.at < self.end:
+        local.set $t5
         br 0
       end
     end
-    i32.const 0
-    i32.const 0
-  )
-  (func $kept#2 (param $env i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
-    local.get $y
-    i32.load $heap
-    i32.const 2
-    i32.rem_s
-    i32.eqz
-  )
-  (func $kept_through_evens#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
-    ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
-    local.get $x
-    local.get $env
-    i32.load $heap offset=4
-    i32.add
-  )
-  (func $kept#3 (param $env i32) (param $a i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
-    local.get $a
-    local.get $y
-    i32.add
-    i32.const 1000003
-    i32.rem_s
+    local.get $t5
   )
   (func $kept_through_evens (param $end i32) (param $r i32) (result i32) (local $cursor.source.at i32) (local $total i32) (local $value i32)
     ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
@@ -328,6 +266,29 @@
     end
     local.get $total
   )
+  (func $kept_through_evens#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
+    ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
+    local.get $x
+    local.get $env
+    i32.load $heap offset=4
+    i32.add
+  )
+  (func $kept#2 (param $env i32) (param $y i32) (param $ctx i32) (result i32)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    local.get $y
+    i32.load $heap
+    i32.const 2
+    i32.rem_s
+    i32.eqz
+  )
+  (func $kept#3 (param $env i32) (param $a i32) (param $y i32) (param $ctx i32) (result i32)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    local.get $a
+    local.get $y
+    i32.add
+    i32.const 1000003
+    i32.rem_s
+  )
   (func $kept#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
     ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $env
@@ -339,5 +300,44 @@
     i32.mul
     local.get $env
     i32.add
+  )
+  (func $"impl Iterator[i32] for Evens.next" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 17 |         while self.at < self.end:
+    block
+      loop
+        local.get $self
+        i32.load $heap
+        local.tee $t0
+        local.get $self
+        i32.load $heap offset=4
+        i32.lt_s
+        i32.eqz
+        br_if 1
+    ;; 19 |             self.at = value + 1
+        local.get $self
+    ;; 18 |             value := self.at
+        local.get $t0
+    ;; 19 |             self.at = value + 1
+        i32.const 1
+        i32.add
+        i32.store $heap
+    ;; 20 |             if value % 2 == 0:
+        local.get $t0
+        i32.const 2
+        i32.rem_s
+        i32.eqz
+        if
+    ;; 21 |                 return .Some(value)
+          i32.const 1
+          local.get $t0
+          return
+    ;; 20 |             if value % 2 == 0:
+        end
+    ;; 17 |         while self.at < self.end:
+        br 0
+      end
+    end
+    i32.const 0
+    i32.const 0
   )
 )

@@ -2,6 +2,18 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $width (param $r.start i32) (param $r.end i32) (param $r.inclusive i32) (result i32)
+    ;; 12 |     r.end - r.start
+    local.get $r.end
+    local.get $r.start
+    i32.sub
+  )
+  (func $make (param $n i32) (result i32 i32 i32)
+    ;; 9 |     0..n
+    i32.const 0
+    local.get $n
+    i32.const 0
+  )
   (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $t0 i32)
     ;; 16 |     for i in 0..xs.len():
     block
@@ -40,17 +52,5 @@
     call $rt:release_spilled
     ;; 18 |     n
     local.get $n
-  )
-  (func $make (param $n i32) (result i32 i32 i32)
-    ;; 9 |     0..n
-    i32.const 0
-    local.get $n
-    i32.const 0
-  )
-  (func $width (param $r.start i32) (param $r.end i32) (param $r.inclusive i32) (result i32)
-    ;; 12 |     r.end - r.start
-    local.get $r.end
-    local.get $r.start
-    i32.sub
   )
 )

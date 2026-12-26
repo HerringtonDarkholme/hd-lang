@@ -12,6 +12,53 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
+  (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+    ;; 14 |     let mut s: i64 = 7
+    i64.const 7
+    local.set $s
+    ;; 15 |     for i in 0..xs.len():
+    local.get $xs
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
+    block
+      loop
+        local.get $t1
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 16 |         s = mix(s, xs[i])
+        local.get $s
+        local.get $xs
+        local.get $value
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        call $mix
+        local.set $s
+    ;; 15 |     for i in 0..xs.len():
+        br 0
+      end
+    end
+    ;; 17 |     s
+    local.get $s
+  )
+  (func $mix (param $s i64) (param $x i64) (result i64)
+    ;; 10 |     s * 31 + x
+    local.get $s
+    i64.const 31
+    i64.mul
+    local.get $x
+    i64.add
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
     ;; 20 |     let empty: List[i64] = List.new()
     global.get $stack
@@ -195,7 +242,7 @@
         i32.const 14
         i32.const 451 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 1
+        i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -239,7 +286,7 @@
         i32.const 14
         i32.const 451 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 1
+        i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -374,52 +421,5 @@
     i32.const 48
     i32.add
     global.set $stack
-  )
-  (func $mix (param $s i64) (param $x i64) (result i64)
-    ;; 10 |     s * 31 + x
-    local.get $s
-    i64.const 31
-    i64.mul
-    local.get $x
-    i64.add
-  )
-  (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
-    ;; 14 |     let mut s: i64 = 7
-    i64.const 7
-    local.set $s
-    ;; 15 |     for i in 0..xs.len():
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $xs
-    i32.load $heap
-    local.set $xs
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 16 |         s = mix(s, xs[i])
-        local.get $s
-        local.get $xs
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        call $mix
-        local.set $s
-    ;; 15 |     for i in 0..xs.len():
-        br 0
-      end
-    end
-    ;; 17 |     s
-    local.get $s
   )
 )

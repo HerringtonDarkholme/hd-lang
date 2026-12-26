@@ -2,44 +2,6 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $owner (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32 i32)
-    ;; 21 |     match s:
-    block
-      block
-    ;; 22 |         .Dot(User { name }) => name
-        local.get $s.0
-        i32.eqz
-        if
-          br 1
-        else
-          br 2
-        end
-    ;; 21 |     match s:
-      end
-    ;; 22 |         .Dot(User { name }) => name
-      local.get $s.1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $s.1
-        call $retain
-      end
-      local.get $s.1
-      local.get $s.2
-    ;; 21 |     match s:
-      return
-    end
-    ;; 23 |         .Line(start=_, end=User { name }) => name
-    local.get $s.3
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $s.3
-      call $retain
-    end
-    local.get $s.3
-    local.get $s.4
-  )
   (func $read_nested (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32)
     ;; 15 |     match s:
     block
@@ -77,5 +39,43 @@
     local.get $s.1
     local.get $s.4
     i32.add
+  )
+  (func $owner (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32 i32)
+    ;; 21 |     match s:
+    block
+      block
+    ;; 22 |         .Dot(User { name }) => name
+        local.get $s.0
+        i32.eqz
+        if
+          br 1
+        else
+          br 2
+        end
+    ;; 21 |     match s:
+      end
+    ;; 22 |         .Dot(User { name }) => name
+      local.get $s.1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $s.1
+        call $retain
+      end
+      local.get $s.1
+      local.get $s.2
+    ;; 21 |     match s:
+      return
+    end
+    ;; 23 |         .Line(start=_, end=User { name }) => name
+    local.get $s.3
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $s.3
+      call $retain
+    end
+    local.get $s.3
+    local.get $s.4
   )
 )

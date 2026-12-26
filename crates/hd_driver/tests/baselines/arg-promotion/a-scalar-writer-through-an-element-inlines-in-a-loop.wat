@@ -3,62 +3,6 @@
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
-    ;; 21 |     for i in 0..n:
-    loop
-      block
-        block
-          local.get $t0
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 22 |         tape.at = i
-          local.get $tape
-          local.get $value
-          i32.store $heap
-    ;; 23 |         tape.add(1)
-          local.get $tape
-          i32.load $heap
-          local.tee $value
-          local.get $tape
-          i32.load $heap offset=12
-          i32.ge_u
-          if
-            i32.const 265 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 284 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $tape
-          i32.load $heap offset=4
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          local.tee $value
-          local.get $value
-          i32.load $heap
-          i32.const 1
-          i32.add
-          i32.store $heap
-    ;; 21 |     for i in 0..n:
-          br 1
-        end
-        block
-          return
-        end
-      end
-      br 0
-    end
-  )
   (func $"impl Tape.grow" (param $self i32) (local $size i32)
     ;; 18 |         self.cells.push(0)
     local.get $self
@@ -105,36 +49,6 @@
     i32.const 1
     i32.add
     i32.store $heap offset=8
-  )
-  (func $"impl Tape.add" (param $self i32) (param $n i32) (local $key i32)
-    ;; 15 |         self.cells[self.at] += n
-    local.get $self
-    i32.load $heap
-    local.tee $key
-    local.get $self
-    i32.load $heap offset=12
-    i32.ge_u
-    if
-      i32.const 265 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 284 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $self
-    i32.load $heap offset=4
-    local.get $key
-    i32.const 4
-    i32.mul
-    i32.add
-    local.tee $self
-    local.get $self
-    i32.load $heap
-    local.get $n
-    i32.add
-    i32.store $heap
   )
   (func $extend (param $tape i32) (param $n i32) (local $t0 i32) (local $self i32) (local $size i32)
     ;; 26 |     for _ in 0..n:
@@ -195,6 +109,92 @@
           i32.add
           i32.store $heap offset=8
     ;; 26 |     for _ in 0..n:
+          br 1
+        end
+        block
+          return
+        end
+      end
+      br 0
+    end
+  )
+  (func $"impl Tape.add" (param $self i32) (param $n i32) (local $key i32)
+    ;; 15 |         self.cells[self.at] += n
+    local.get $self
+    i32.load $heap
+    local.tee $key
+    local.get $self
+    i32.load $heap offset=12
+    i32.ge_u
+    if
+      i32.const 265 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 284 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $self
+    i32.load $heap offset=4
+    local.get $key
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self
+    local.get $self
+    i32.load $heap
+    local.get $n
+    i32.add
+    i32.store $heap
+  )
+  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
+    ;; 21 |     for i in 0..n:
+    loop
+      block
+        block
+          local.get $t0
+          local.get $n
+          i32.ge_u
+          br_if 0
+          local.get $t0
+          local.tee $value
+          i32.const 1
+          i32.add
+          local.set $t0
+    ;; 22 |         tape.at = i
+          local.get $tape
+          local.get $value
+          i32.store $heap
+    ;; 23 |         tape.add(1)
+          local.get $tape
+          i32.load $heap
+          local.tee $value
+          local.get $tape
+          i32.load $heap offset=12
+          i32.ge_u
+          if
+            i32.const 265 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 284 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $tape
+          i32.load $heap offset=4
+          local.get $value
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $value
+          local.get $value
+          i32.load $heap
+          i32.const 1
+          i32.add
+          i32.store $heap
+    ;; 21 |     for i in 0..n:
           br 1
         end
         block

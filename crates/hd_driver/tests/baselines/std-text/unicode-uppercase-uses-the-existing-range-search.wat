@@ -5,6 +5,11 @@
   (import "fixture" "range_field" (func $range_field (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (func $uppercase (param $value i32) (result i32)
+    ;; 8 |     value.is_uppercase()
+    local.get $value
+    return_call $"impl char.is_uppercase"
+  )
   (func $"impl char.is_uppercase" (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     local.get $t0
@@ -92,10 +97,5 @@
       call $rt:release_ref
     end
     local.get $t7
-  )
-  (func $uppercase (param $value i32) (result i32)
-    ;; 8 |     value.is_uppercase()
-    local.get $value
-    return_call $"impl char.is_uppercase"
   )
 )

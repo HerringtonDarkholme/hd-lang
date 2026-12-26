@@ -6,8 +6,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $qualified (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 31 |     Describe::headline(&l).len()
+  (func $use_generic (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 28 |     generic(l)
     i32.const 2
     local.get $l.name.1
     i32.add
@@ -60,25 +60,8 @@
     end
     local.get $t0
   )
-  (func $"impl Describe for Logger.describe" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 19 |         self.name
-    local.get $self
-    i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    end
-    local.get $t0
-    local.get $self
-  )
-  (func $use_generic (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 28 |     generic(l)
+  (func $qualified (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 31 |     Describe::headline(&l).len()
     i32.const 2
     local.get $l.name.1
     i32.add
@@ -103,5 +86,22 @@
       call $rt:release_known
     end
     local.get $t0
+  )
+  (func $"impl Describe for Logger.describe" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 19 |         self.name
+    local.get $self
+    i32.load $heap
+    local.get $self
+    i32.load $heap offset=4
+    local.set $self
+    local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $t0
+    local.get $self
   )
 )

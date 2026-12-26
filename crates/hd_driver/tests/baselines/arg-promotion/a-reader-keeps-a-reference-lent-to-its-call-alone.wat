@@ -2,6 +2,24 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
+  (func $"impl Leaf.me" (param $self i32) (result i32)
+    ;; 20 |         self
+    local.get $self
+  )
+  (func $held (param $leaf i32) (result i32)
+    ;; 29 |     r := &leaf.cached
+    local.get $leaf
+    ;; 30 |     r.is_none()
+    i32.load $heap
+    i32.eqz
+  )
+  (func $"impl Leaf.mine" (param $self i32) (result i32)
+    ;; 23 |         self.me().cached.is_some()
+    local.get $self
+    i32.load $heap
+    i32.const 0
+    i32.ne
+  )
   (func $"impl Leaf.fill" (param $self i32)
     ;; 16 |         if self.cached.is_none():
     local.get $self
@@ -18,17 +36,6 @@
       i64.store $heap offset=8
     ;; 16 |         if self.cached.is_none():
     end
-  )
-  (func $"impl Leaf.me" (param $self i32) (result i32)
-    ;; 20 |         self
-    local.get $self
-  )
-  (func $held (param $leaf i32) (result i32)
-    ;; 29 |     r := &leaf.cached
-    local.get $leaf
-    ;; 30 |     r.is_none()
-    i32.load $heap
-    i32.eqz
   )
   (func $any_set (param $xs i32) (param $i i32) (result i32)
     ;; 26 |     xs[i].is_some()
@@ -51,13 +58,6 @@
     i32.const 16
     i32.mul
     i32.add
-    i32.load $heap
-    i32.const 0
-    i32.ne
-  )
-  (func $"impl Leaf.mine" (param $self i32) (result i32)
-    ;; 23 |         self.me().cached.is_some()
-    local.get $self
     i32.load $heap
     i32.const 0
     i32.ne

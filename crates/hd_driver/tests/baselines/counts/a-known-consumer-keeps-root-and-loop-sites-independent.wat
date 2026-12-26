@@ -9,17 +9,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $mixed#2 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
-    ;; 15 |     each(&xs, fn(x: string) -> void: total += x.len())
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    local.get $x.1
-    i32.add
-    i32.store $heap
-  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32)
     ;; 19 |     println(mixed(["a", "bb"])) # prints: 12
     global.get $stack
@@ -220,5 +209,16 @@
     i32.const 40
     i32.add
     global.set $stack
+  )
+  (func $mixed#2 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
+    ;; 15 |     each(&xs, fn(x: string) -> void: total += x.len())
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    local.get $x.1
+    i32.add
+    i32.store $heap
   )
 )

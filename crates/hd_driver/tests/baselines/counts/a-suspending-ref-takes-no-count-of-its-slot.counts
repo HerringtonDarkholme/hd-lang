@@ -11,16 +11,16 @@ struct Tally:
 fn bump!(t: &mut Tally) -> void:
     step := fn!() -> i64: 1
 > app/main/bump
->   release counted reference (last use)
+>   retain counted reference (by design)
 > app/main/bump
 >   retain counted reference (stored)
 > app/main/bump
 >   release counted reference (by design)
 > app/main/bump
 >   release counted reference (last use)
->   release counted reference (last use)
 > app/main/bump
->   retain counted reference (by design)
+>   release counted reference (last use)
+>   release counted reference (last use)
     t.n += step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

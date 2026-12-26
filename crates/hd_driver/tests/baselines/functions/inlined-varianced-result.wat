@@ -3,6 +3,15 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
+  (func $view (result i32)
+    ;; 11 |     read
+    i32.const 244 ;; &vtable[read#adapter]
+  )
+  (func $read (param $value i32) (result i32)
+    ;; 8 |     *value
+    local.get $value
+    i32.load $heap
+  )
   (func $early_view (param $first i32) (result i32)
     ;; 14 |     if first:
     local.get $first
@@ -12,38 +21,6 @@
       return
     ;; 14 |     if first:
     end
-    i32.const 244 ;; &vtable[read#adapter]
-  )
-  (func $use_view (param $value i32) (result i32) (local $t0 i32)
-    ;; 23 |     view()(value) + control()(value)
-    i32.const 244 ;; &vtable[read#adapter]
-    local.get $value
-    i32.const 0
-    i32.const 0
-    call_indirect $table0 (param i32 i32 i32) (result i32)
-    i32.const 1
-    call_indirect $table0 (result i32)
-    local.tee $t0
-    local.get $value
-    i32.const 0
-    local.get $t0
-    i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      end
-    end
-    i32.add
-  )
-  (func $view (result i32)
-    ;; 11 |     read
     i32.const 244 ;; &vtable[read#adapter]
   )
   (func $use_early_view (param $first i32) (param $value i32) (result i32)
@@ -65,9 +42,32 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
-  (func $read (param $value i32) (result i32)
-    ;; 8 |     *value
+  (func $use_view (param $value i32) (result i32) (local $t0 i32)
+    ;; 23 |     view()(value) + control()(value)
+    i32.const 244 ;; &vtable[read#adapter]
     local.get $value
+    i32.const 0
+    i32.const 0
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    i32.const 2
+    call_indirect $table0 (result i32)
+    local.tee $t0
+    local.get $value
+    i32.const 0
+    local.get $t0
     i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.get $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
+    end
+    i32.add
   )
 )

@@ -6,6 +6,12 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (func $param (param $t.s.0 i32) (param $t.s.1 i32) (result i32)
+    ;; 30 |     t.size()
+    local.get $t.s.1
+    i32.const 1
+    i32.add
+  )
   (func $"impl Text.size" (param $self i32) (result i32)
     ;; 19 |         self.s.len() + 1
     local.get $self
@@ -13,22 +19,28 @@
     i32.const 1
     i32.add
   )
-  (func $temp (param $n i32) (result i32) (local $t0 i32)
-    ;; 22 |     make(n).size()
+  (func $twice (param $n i32) (result i32) (local $t.s.0 i32)
+    ;; 25 |     let t = make(n)
     local.get $n
     call $make
     local.set $n
-    local.set $t0
+    ;; 26 |     let a = t.size()
+    local.set $t.s.0
     local.get $n
     i32.const 1
     i32.add
-    local.get $t0
+    ;; 27 |     a + t.size()
+    local.get $n
+    i32.const 1
+    i32.add
+    local.get $t.s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t.s.0
       call $rt:release_ref
     end
+    i32.add
   )
   (func $named (param $n i32) (result i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 39 |     Name("n${n}").width()
@@ -138,6 +150,23 @@
       call $rt:release_known
     end
   )
+  (func $temp (param $n i32) (result i32) (local $t0 i32)
+    ;; 22 |     make(n).size()
+    local.get $n
+    call $make
+    local.set $n
+    local.set $t0
+    local.get $n
+    i32.const 1
+    i32.add
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+  )
   (func $make (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 15 |     Text { s: "x${n}" }
     local.get $n
@@ -237,34 +266,5 @@
     end
     local.get $t1
     local.get $t0
-  )
-  (func $param (param $t.s.0 i32) (param $t.s.1 i32) (result i32)
-    ;; 30 |     t.size()
-    local.get $t.s.1
-    i32.const 1
-    i32.add
-  )
-  (func $twice (param $n i32) (result i32) (local $t.s.0 i32)
-    ;; 25 |     let t = make(n)
-    local.get $n
-    call $make
-    local.set $n
-    ;; 26 |     let a = t.size()
-    local.set $t.s.0
-    local.get $n
-    i32.const 1
-    i32.add
-    ;; 27 |     a + t.size()
-    local.get $n
-    i32.const 1
-    i32.add
-    local.get $t.s.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t.s.0
-      call $rt:release_ref
-    end
-    i32.add
   )
 )

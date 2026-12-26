@@ -144,6 +144,16 @@
 == @build: release
 (module
   (import "fixture" "heap" (memory $heap 1))
+  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
+    ;; ...
+    ;; 18 |     let erased: *dyn Inspectable = box(value)
+    local.get $value
+    i32.store $heap
+    local.get $t0
+    ;; ...
+    local.get $t0
+    ;; ...
+  )
   (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
@@ -152,16 +162,6 @@
     local.get $t0
     local.get $value.1
     i32.store $heap offset=4
-    local.get $t0
-    ;; ...
-    local.get $t0
-    ;; ...
-  )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
-    ;; ...
-    ;; 18 |     let erased: *dyn Inspectable = box(value)
-    local.get $value
-    i32.store $heap
     local.get $t0
     ;; ...
     local.get $t0
@@ -171,6 +171,16 @@
 == @build: release checked
 (module
   (import "fixture" "heap" (memory $heap 1))
+  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
+    ;; ...
+    ;; 18 |     let erased: *dyn Inspectable = box(value)
+    local.get $value
+    i32.store $heap
+    local.get $t0
+    ;; ...
+    local.get $t0
+    ;; ...
+  )
   (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
@@ -179,16 +189,6 @@
     local.get $t0
     local.get $value.1
     i32.store $heap offset=4
-    local.get $t0
-    ;; ...
-    local.get $t0
-    ;; ...
-  )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
-    ;; ...
-    ;; 18 |     let erased: *dyn Inspectable = box(value)
-    local.get $value
-    i32.store $heap
     local.get $t0
     ;; ...
     local.get $t0

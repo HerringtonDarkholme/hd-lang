@@ -5,263 +5,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scalar (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
-    ;; 30 |     let mut c = xs[i]
-    local.get $i
-    local.get $xs
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 235 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 254 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $t0
-    i64.load $heap
-    local.get $t0
-    i64.load $heap offset=8
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=16
-    local.set $t2
-    local.get $t0
-    i64.load $heap offset=24
-    local.set $t3
-    ;; 31 |     c.a += 1
-    i64.const 1
-    i64.add
-    local.set $c.a
-    ;; 32 |     xs[i] = c
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $xs
-    local.get $c.a
-    i64.store $heap
-    local.get $xs
-    ;; 30 |     let mut c = xs[i]
-    local.get $t1
-    ;; 32 |     xs[i] = c
-    i64.store $heap offset=8
-    local.get $xs
-    ;; 30 |     let mut c = xs[i]
-    local.get $t2
-    ;; 32 |     xs[i] = c
-    i64.store $heap offset=16
-    local.get $xs
-    ;; 30 |     let mut c = xs[i]
-    local.get $t3
-    ;; 32 |     xs[i] = c
-    i64.store $heap offset=24
-  )
-  (func $early_exit (param $xs i32) (param $i i32) (local $t0 i32) (local $c.a i64) (local $c.b i64) (local $c.c i64) (local $c.d i64)
-    ;; 70 |     let mut c = xs[i]
-    block
-      local.get $i
-      local.get $xs
-      i32.load $heap offset=8
-      i32.ge_u
-      if
-        i32.const 235 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 254 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $xs
-      i32.load $heap
-      local.get $i
-      i32.const 32
-      i32.mul
-      i32.add
-      local.tee $t0
-      i64.load $heap
-      local.get $t0
-      i64.load $heap offset=8
-      local.get $t0
-      i64.load $heap offset=16
-      local.get $t0
-      i64.load $heap offset=24
-      local.set $c.d
-      local.set $c.c
-      local.set $c.b
-    ;; 71 |     c.a += 1
-      i64.const 1
-      i64.add
-      local.tee $c.a
-    ;; 72 |     if c.a > 10:
-      i64.const 10
-      i64.gt_u
-      br_if 0
-    ;; 74 |     xs[i] = c
-      local.get $xs
-      i32.load $heap
-      local.get $i
-      i32.const 32
-      i32.mul
-      i32.add
-      local.tee $xs
-      local.get $c.a
-      i64.store $heap
-      local.get $xs
-      local.get $c.b
-      i64.store $heap offset=8
-      local.get $xs
-      local.get $c.c
-      i64.store $heap offset=16
-      local.get $xs
-      local.get $c.d
-      i64.store $heap offset=24
-    ;; 70 |     let mut c = xs[i]
-    end
-  )
-  (func $field_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.a i64) (local $c.b i64)
-    ;; 50 |     let mut c = xs[i]
-    local.get $i
-    local.get $xs
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 235 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 254 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $t0
-    i64.load $heap
-    local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i64.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=24
-    local.set $t2
-    local.set $c.b
-    ;; 51 |     c.a += 1
-    i64.const 1
-    i64.add
-    local.set $c.a
-    ;; 53 |     xs[i] = c
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $xs
-    local.get $c.a
-    i64.store $heap
-    local.get $xs
-    local.get $c.b
-    i64.store $heap offset=8
-    local.get $xs
-    ;; 50 |     let mut c = xs[i]
-    local.get $t1
-    ;; 53 |     xs[i] = c
-    i64.store $heap offset=16
-    local.get $xs
-    ;; 50 |     let mut c = xs[i]
-    local.get $t2
-    ;; 53 |     xs[i] = c
-    i64.store $heap offset=24
-    ;; 52 |     let b = c.b
-    local.get $c.b
-  )
-  (func $place_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
-    ;; 57 |     let mut c = xs[i]
-    local.get $i
-    local.get $xs
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 235 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 254 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $t0
-    i64.load $heap
-    local.get $t0
-    i64.load $heap offset=8
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=16
-    local.set $t2
-    local.get $t0
-    i64.load $heap offset=24
-    local.set $t3
-    ;; 58 |     c.a += 1
-    i64.const 1
-    i64.add
-    local.set $c.a
-    ;; 59 |     let old = xs[i].a
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    i64.load $heap
-    ;; 60 |     xs[i] = c
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 32
-    i32.mul
-    i32.add
-    local.tee $xs
-    local.get $c.a
-    i64.store $heap
-    local.get $xs
-    ;; 57 |     let mut c = xs[i]
-    local.get $t1
-    ;; 60 |     xs[i] = c
-    i64.store $heap offset=8
-    local.get $xs
-    ;; 57 |     let mut c = xs[i]
-    local.get $t2
-    ;; 60 |     xs[i] = c
-    i64.store $heap offset=16
-    local.get $xs
-    ;; 57 |     let mut c = xs[i]
-    local.get $t3
-    ;; 60 |     xs[i] = c
-    i64.store $heap offset=24
-  )
   (func $counted (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 35 |     let mut c = xs[i]
     local.get $i
@@ -393,6 +136,317 @@
     local.get $c.y
     i64.store $heap offset=8
   )
+  (func $nested (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.inner.x i64)
+    ;; 40 |     let mut c = xs[i]
+    local.get $i
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 235 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 254 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 24
+    i32.mul
+    i32.add
+    local.tee $t0
+    i64.load $heap
+    local.get $t0
+    i64.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t2
+    ;; 41 |     c.inner.x += 1
+    i64.const 1
+    i64.add
+    local.set $c.inner.x
+    ;; 42 |     xs[i] = c
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 24
+    i32.mul
+    i32.add
+    local.tee $xs
+    local.get $c.inner.x
+    i64.store $heap
+    local.get $xs
+    ;; 40 |     let mut c = xs[i]
+    local.get $t1
+    ;; 42 |     xs[i] = c
+    i64.store $heap offset=8
+    local.get $xs
+    ;; 40 |     let mut c = xs[i]
+    local.get $t2
+    ;; 42 |     xs[i] = c
+    i64.store $heap offset=16
+  )
+  (func $scalar (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
+    ;; 30 |     let mut c = xs[i]
+    local.get $i
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 235 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 254 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $t0
+    i64.load $heap
+    local.get $t0
+    i64.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t2
+    local.get $t0
+    i64.load $heap offset=24
+    local.set $t3
+    ;; 31 |     c.a += 1
+    i64.const 1
+    i64.add
+    local.set $c.a
+    ;; 32 |     xs[i] = c
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $xs
+    local.get $c.a
+    i64.store $heap
+    local.get $xs
+    ;; 30 |     let mut c = xs[i]
+    local.get $t1
+    ;; 32 |     xs[i] = c
+    i64.store $heap offset=8
+    local.get $xs
+    ;; 30 |     let mut c = xs[i]
+    local.get $t2
+    ;; 32 |     xs[i] = c
+    i64.store $heap offset=16
+    local.get $xs
+    ;; 30 |     let mut c = xs[i]
+    local.get $t3
+    ;; 32 |     xs[i] = c
+    i64.store $heap offset=24
+  )
+  (func $field_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.a i64) (local $c.b i64)
+    ;; 50 |     let mut c = xs[i]
+    local.get $i
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 235 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 254 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $t0
+    i64.load $heap
+    local.get $t0
+    i64.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=24
+    local.set $t2
+    local.set $c.b
+    ;; 51 |     c.a += 1
+    i64.const 1
+    i64.add
+    local.set $c.a
+    ;; 53 |     xs[i] = c
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $xs
+    local.get $c.a
+    i64.store $heap
+    local.get $xs
+    local.get $c.b
+    i64.store $heap offset=8
+    local.get $xs
+    ;; 50 |     let mut c = xs[i]
+    local.get $t1
+    ;; 53 |     xs[i] = c
+    i64.store $heap offset=16
+    local.get $xs
+    ;; 50 |     let mut c = xs[i]
+    local.get $t2
+    ;; 53 |     xs[i] = c
+    i64.store $heap offset=24
+    ;; 52 |     let b = c.b
+    local.get $c.b
+  )
+  (func $early_exit (param $xs i32) (param $i i32) (local $t0 i32) (local $c.a i64) (local $c.b i64) (local $c.c i64) (local $c.d i64)
+    ;; 70 |     let mut c = xs[i]
+    block
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.ge_u
+      if
+        i32.const 235 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 254 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $xs
+      i32.load $heap
+      local.get $i
+      i32.const 32
+      i32.mul
+      i32.add
+      local.tee $t0
+      i64.load $heap
+      local.get $t0
+      i64.load $heap offset=8
+      local.get $t0
+      i64.load $heap offset=16
+      local.get $t0
+      i64.load $heap offset=24
+      local.set $c.d
+      local.set $c.c
+      local.set $c.b
+    ;; 71 |     c.a += 1
+      i64.const 1
+      i64.add
+      local.tee $c.a
+    ;; 72 |     if c.a > 10:
+      i64.const 10
+      i64.gt_u
+      br_if 0
+    ;; 74 |     xs[i] = c
+      local.get $xs
+      i32.load $heap
+      local.get $i
+      i32.const 32
+      i32.mul
+      i32.add
+      local.tee $xs
+      local.get $c.a
+      i64.store $heap
+      local.get $xs
+      local.get $c.b
+      i64.store $heap offset=8
+      local.get $xs
+      local.get $c.c
+      i64.store $heap offset=16
+      local.get $xs
+      local.get $c.d
+      i64.store $heap offset=24
+    ;; 70 |     let mut c = xs[i]
+    end
+  )
+  (func $place_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
+    ;; 57 |     let mut c = xs[i]
+    local.get $i
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 235 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 254 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $t0
+    i64.load $heap
+    local.get $t0
+    i64.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t2
+    local.get $t0
+    i64.load $heap offset=24
+    local.set $t3
+    ;; 58 |     c.a += 1
+    i64.const 1
+    i64.add
+    local.set $c.a
+    ;; 59 |     let old = xs[i].a
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    i64.load $heap
+    ;; 60 |     xs[i] = c
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 32
+    i32.mul
+    i32.add
+    local.tee $xs
+    local.get $c.a
+    i64.store $heap
+    local.get $xs
+    ;; 57 |     let mut c = xs[i]
+    local.get $t1
+    ;; 60 |     xs[i] = c
+    i64.store $heap offset=8
+    local.get $xs
+    ;; 57 |     let mut c = xs[i]
+    local.get $t2
+    ;; 60 |     xs[i] = c
+    i64.store $heap offset=16
+    local.get $xs
+    ;; 57 |     let mut c = xs[i]
+    local.get $t3
+    ;; 60 |     xs[i] = c
+    i64.store $heap offset=24
+  )
   (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.b i64) (local $c.c i64) (local $c.d i64) (local $value.a i64)
     ;; 64 |     let mut c = xs[i]
     local.get $i
@@ -483,59 +537,5 @@
     local.get $xs
     local.get $c.d
     i64.store $heap offset=24
-  )
-  (func $nested (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.inner.x i64)
-    ;; 40 |     let mut c = xs[i]
-    local.get $i
-    local.get $xs
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 235 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 254 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 24
-    i32.mul
-    i32.add
-    local.tee $t0
-    i64.load $heap
-    local.get $t0
-    i64.load $heap offset=8
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=16
-    local.set $t2
-    ;; 41 |     c.inner.x += 1
-    i64.const 1
-    i64.add
-    local.set $c.inner.x
-    ;; 42 |     xs[i] = c
-    local.get $xs
-    i32.load $heap
-    local.get $i
-    i32.const 24
-    i32.mul
-    i32.add
-    local.tee $xs
-    local.get $c.inner.x
-    i64.store $heap
-    local.get $xs
-    ;; 40 |     let mut c = xs[i]
-    local.get $t1
-    ;; 42 |     xs[i] = c
-    i64.store $heap offset=8
-    local.get $xs
-    ;; 40 |     let mut c = xs[i]
-    local.get $t2
-    ;; 42 |     xs[i] = c
-    i64.store $heap offset=16
   )
 )

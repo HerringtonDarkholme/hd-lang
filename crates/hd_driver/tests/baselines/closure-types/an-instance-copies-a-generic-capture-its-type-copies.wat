@@ -7,17 +7,6 @@
   (import "fixture" "invoke[both#closure1]" (func $"invoke[both#closure1]" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"both#2[i32]" (param $env i32) (param $ctx i32) (result i32)
-    ;; 31 |     copied := fn() -> i32: last.number()
-    local.get $env
-    i32.load $heap offset=4
-  )
-  (func $"both#1[i32]" (param $env i32) (param $ctx i32) (result i32)
-    ;; 29 |     shared := fn() -> i32: held.number()
-    local.get $env
-    i32.load $heap offset=4
-    i32.load $heap
-  )
   (func $"both[i32]" (param $seed i32) (param $other i32) (param $last i32) (result i32) (local $held i32)
     ;; 28 |     let mut held = seed
     i32.const 4
@@ -104,5 +93,16 @@
       end
     end
     i32.add
+  )
+  (func $"both#2[i32]" (param $env i32) (param $ctx i32) (result i32)
+    ;; 31 |     copied := fn() -> i32: last.number()
+    local.get $env
+    i32.load $heap offset=4
+  )
+  (func $"both#1[i32]" (param $env i32) (param $ctx i32) (result i32)
+    ;; 29 |     shared := fn() -> i32: held.number()
+    local.get $env
+    i32.load $heap offset=4
+    i32.load $heap
   )
 )

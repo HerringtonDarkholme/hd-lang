@@ -11,36 +11,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Neg for Tag.neg" (param $self.text.0 i32) (param $self.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 20 |         Tag { text: "-" + self.text }
-    i32.const 1
-    local.get $self.text.1
-    i32.add
-    local.tee $t0
-    i32.const 0
-    call $rt:new
-    local.tee $t1
-    local.tee $t2
-    i32.const 45
-    i32.store8 $heap
-    local.get $t2
-    i32.const 1
-    i32.add
-    local.get $self.text.0
-    local.get $self.text.1
-    call $rt:memory_copy/0/0
-    local.get $t1
-    local.get $t0
-  )
-  (func $sum_strings (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32)
-    ;; 35 |     sum(xs, "")
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    local.get $xs.len
-    i32.const 16 ;; &""
-    i32.const 0
-    return_call $"sum[string]"
-  )
   (func $neg_tag (param $a.text.0 i32) (param $a.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 26 |     -a
     i32.const 1
@@ -62,30 +32,32 @@
     local.get $t1
     local.get $t0
   )
-  (func $"impl Add for Tag.add" (param $self.text.0 i32) (param $self.text.1 i32) (param $rhs.text.0 i32) (param $rhs.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 15 |         Tag { text: self.text + rhs.text }
+  (func $sum_strings (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32)
+    ;; 35 |     sum(xs, "")
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    i32.const 16 ;; &""
+    i32.const 0
+    return_call $"sum[string]"
+  )
+  (func $"impl Neg for Tag.neg" (param $self.text.0 i32) (param $self.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 20 |         Tag { text: "-" + self.text }
+    i32.const 1
     local.get $self.text.1
-    local.get $rhs.text.1
     i32.add
     local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      i32.const 0
-      call $rt:new
-    end
+    i32.const 0
+    call $rt:new
     local.tee $t1
     local.tee $t2
+    i32.const 45
+    i32.store8 $heap
+    local.get $t2
+    i32.const 1
+    i32.add
     local.get $self.text.0
     local.get $self.text.1
-    call $rt:memory_copy/0/0
-    local.get $t2
-    local.get $self.text.1
-    i32.add
-    local.get $rhs.text.0
-    local.get $rhs.text.1
     call $rt:memory_copy/0/0
     local.get $t1
     local.get $t0
@@ -114,6 +86,34 @@
     i32.add
     local.get $b.text.0
     local.get $b.text.1
+    call $rt:memory_copy/0/0
+    local.get $t1
+    local.get $t0
+  )
+  (func $"impl Add for Tag.add" (param $self.text.0 i32) (param $self.text.1 i32) (param $rhs.text.0 i32) (param $rhs.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 15 |         Tag { text: self.text + rhs.text }
+    local.get $self.text.1
+    local.get $rhs.text.1
+    i32.add
+    local.tee $t0
+    i32.eqz
+    if (result i32)
+      i32.const 16
+    else
+      local.get $t0
+      i32.const 0
+      call $rt:new
+    end
+    local.tee $t1
+    local.tee $t2
+    local.get $self.text.0
+    local.get $self.text.1
+    call $rt:memory_copy/0/0
+    local.get $t2
+    local.get $self.text.1
+    i32.add
+    local.get $rhs.text.0
+    local.get $rhs.text.1
     call $rt:memory_copy/0/0
     local.get $t1
     local.get $t0
