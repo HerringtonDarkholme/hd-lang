@@ -6,7 +6,6 @@
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] T?.is_some[usize]" (func $"impl[T] T?.is_some[usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -693,7 +692,9 @@
     end
     local.get $t5
     local.get $t4
-    call $"impl[T] T?.is_some[usize]"
+    drop
+    i32.const 0
+    i32.ne
     local.get $t0
     i32.load $heap offset=8
     local.tee $names

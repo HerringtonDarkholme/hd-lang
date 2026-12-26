@@ -21,7 +21,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t7 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t7 i32) (local $t0 i32)
     ;; 13 |     _ := $.use(Vault).keep({"a": +1})
     global.get $stack
     global.get $stack_limit
@@ -37,9 +37,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $provider0
       local.get $provider0.vtable
@@ -57,6 +54,9 @@
       local.set $t4
       local.set $t5
       local.set $t6
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

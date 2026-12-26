@@ -61,6 +61,7 @@ fn owner_loaned(k: usize) -> usize:
     let mut keys: List[string] = ["a$k", "bb$k"]
 > app/main/owner_loaned
 >   release string (last use)
+>   release List[string] (last use)
     key := keys[0]
 >   retain string (stored)
     clear(&mut keys)

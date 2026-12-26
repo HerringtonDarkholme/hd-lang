@@ -8,7 +8,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
@@ -16,6 +15,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $run (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
@@ -566,7 +566,9 @@
   )
   (func $count_later.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     for i in 0..n:
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

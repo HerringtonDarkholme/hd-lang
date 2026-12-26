@@ -190,8 +190,6 @@ std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/block_of#0
 app/main/main#0
-app/main/impl Read for Other.read#0
-app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
 std/rt.alloc/claim#0
@@ -211,7 +209,6 @@ rt:panic_with
 rt:new/class-1
 rt:release_known
 rt:release_ref
-rt:str
 rt:fmt_i64
 rt:panic_str
 rt:entry_init
@@ -225,10 +222,7 @@ rt:dec#2
 rt:dec#3
 rt:panic#2
 rt:panic#3
-rt:dyn_slot#0
 rt:release_drain
-rt:dyn_slot#1
-rt:entry_poll
 rt:new
 rt:panic#4
 rt:alloc_class/1

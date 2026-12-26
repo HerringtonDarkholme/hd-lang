@@ -3,7 +3,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (func $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Rec.eq" (func $"derive Eq for Rec.eq" (param i32 i32) (result i32)))
@@ -29,9 +30,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $left
@@ -42,6 +40,9 @@
     local.get $t0
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     local.get $t0
     local.get $s.0
     i32.store $heap offset=24
@@ -90,19 +91,19 @@
     i32.add
     global.set $stack
   )
-  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32)
+  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32) (local $t13 i32)
     ;; 27 |     a == b
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 144
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 144
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
@@ -128,91 +129,49 @@
     local.get $t6
     i64.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=72
+    i64.store $heap offset=40
     local.get $t0
     local.get $t7
-    i32.store $heap offset=80
+    i32.store $heap offset=48
     local.get $t0
     local.get $t8
-    i32.store $heap offset=84
+    i32.store $heap offset=52
     local.get $t0
     local.get $t9
-    i32.store $heap offset=96
+    i32.store $heap offset=64
     local.get $t0
     local.get $t10
-    i32.store $heap offset=100
+    i32.store $heap offset=68
     local.get $t0
     local.get $t11
-    i32.store $heap offset=104
+    i32.store $heap offset=72
     local.get $t0
     local.get $t12
-    i64.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=140
+    i64.store $heap offset=56
     local.get $t0
     i32.const 8
     i32.add
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     call $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]"
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    local.tee $t13
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t13
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
+    local.get $t0
+    i32.const 48
+    i32.add
+    local.tee $t13
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t13
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 80
-    i32.add
-    call $"release_value[Map[string, string]]"
-    local.get $t0
-    i32.const 144
     i32.add
     global.set $stack
   )
@@ -296,14 +255,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -326,70 +285,28 @@
     local.get $t5
     i32.store $heap offset=24
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=56
+    i64.store $heap offset=32
     local.get $t0
     local.get $t6
-    i32.store $heap offset=64
+    i32.store $heap offset=40
     local.get $t0
     local.get $t7
-    i32.store $heap offset=68
+    i32.store $heap offset=44
     local.get $t0
     local.get $t8
-    i32.store $heap offset=72
+    i32.store $heap offset=48
     local.get $t0
     local.get $t9
-    i32.store $heap offset=76
+    i32.store $heap offset=52
     local.get $t0
     local.get $t10
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
+    i32.store $heap offset=56
     local.get $t0
     i32.const 8
     i32.add
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     call $"derive Eq for Rec.eq"
     local.get $t0
@@ -397,11 +314,11 @@
     i32.add
     call $"release_value[Rec]"
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     call $"release_value[Rec]"
     local.get $t0
-    i32.const 112
+    i32.const 64
     i32.add
     global.set $stack
   )

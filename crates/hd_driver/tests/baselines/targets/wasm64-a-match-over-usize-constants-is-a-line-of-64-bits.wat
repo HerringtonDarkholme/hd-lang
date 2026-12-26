@@ -79,7 +79,7 @@
     i64.const 7
     i64.add
   )
-  (func $total (result i64) (local $t0 i64) (local $total i64) (local $block i64) (local $t2 i64) (local $t1 i64) (local $t3 i64) (local $s i32)
+  (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64) (local $t2 i64) (local $t1 i64) (local $t3 i64) (local $s i32)
     ;; 23 |     let total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -95,9 +95,6 @@
     i64.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
     i64.const 12
     call $alloc
@@ -114,6 +111,9 @@
     i64.const 8
     i64.add
     ;; 23 |     let total: usize = 0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i64.store $heap offset=8
     ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
     local.get $t0

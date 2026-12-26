@@ -30,6 +30,7 @@ use pkg.link.data.no_data
 use pkg.link.inits
 use pkg.link.input.Input
 use pkg.link.leaves
+use pkg.link.tiny
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
 use pkg.link.session
@@ -326,6 +327,8 @@ fn lower(l: &mut Linker) -> Result[void, string]:
     bulk_operations(l)
     l.reach()
     leaves.run(l)
+    if optimizes() && l.p.optimized && !l.p.checked():
+        tiny.run(l)
     .Ok(())
 
 fn bulk_operations(l: &mut Linker) -> void:
@@ -516,11 +519,14 @@ tests:
         assert(function_names(&module).contains(&"rt:heap_init"))
 
     it("a release build keeps the names of its functions in its own section"):
-        let mut input = request(units(), 1, true)
-        input.release = true
-        module := link(input).unwrap().wasm
-        assert_equal(function_names(&module), ["a", "b"])
-        assert(!sections(&module).any(fn(s): s._0 == "name"))
+        # A small one is a copy in its callers, unless it is never inlined.
+        for (flags, names) in [(0, ["a"]), (NEVER, ["a", "b"])]:
+            let mut input = request(units(), 1, true)
+            input.release = true
+            input.insts[1].flags = flags
+            module := link(input).unwrap().wasm
+            assert_equal(function_names(&module), names)
+            assert(!sections(&module).any(fn(s): s._0 == "name"))
 
     it("a root that suspends keeps each of its parts"):
         let mut root = unit("a", [.Part(key(0), .Poll)], [], "")

@@ -64,7 +64,6 @@ rt:memory_copy/0/1
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
-app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
@@ -73,7 +72,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
-rt:str
 rt:panic_str
 rt:release_known
 rt:panic#0

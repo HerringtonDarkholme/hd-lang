@@ -43,3 +43,4 @@ pub fn main() -> void $ Console:
     p.drain_into(0)
     p.refill(2)
     println("${p.index.len()} ${p.snapshot(2)}")
+>   release app.main.Parser (last use)

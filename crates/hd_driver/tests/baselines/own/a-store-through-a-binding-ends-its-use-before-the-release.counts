@@ -82,3 +82,4 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Blob (conservative: copy read)
 >   release *mut app.main.Node (last use)
 >   release *mut app.main.Blob (last use)
+>   release app.main.Tree (last use)

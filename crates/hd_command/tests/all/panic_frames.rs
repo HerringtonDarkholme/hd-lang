@@ -321,6 +321,31 @@ panic: integer-division-by-zero: division by zero
     );
 }
 
+/// The link copies functions of a few instructions into their callers
+/// (`selfhost/src/link/tiny.hd`): here each of a pair that call each other
+/// into the other, and `main` into the export that calls it, which has no
+/// frame of its own. A trace has the frames that the calls had.
+#[test]
+fn a_copy_that_the_link_makes_reports_each_frame() {
+    let root = package(
+        "hd-frames-link-copy",
+        include_str!("programs/panic_frames/a_copy_that_the_link_makes_reports_each_frame.hd"),
+    );
+    std::fs::rename(root.join("src/lib.hd"), root.join("src/main.hd")).expect("main");
+    let frames = "\
+panic: integer-division-by-zero: division by zero
+    src/main.hd:2 shop.main.ping
+    src/main.hd:5 shop.main.pong
+    src/main.hd:2 shop.main.ping
+    src/main.hd:8 shop.main.main
+";
+    assert_eq!(text(&hd(&root, &["run"]).stderr), frames);
+    let out = hd(&root, &["build", "--release", "--format", "wasm"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = hd(&root, &["build/release/shop.wasm"]);
+    assert_eq!(text(&out.stderr), frames);
+}
+
 /// A derived instance's body is the template's, so its instructions map
 /// to no line of the deriving module: building a program that derives
 /// writes `hd.positions` without reading another source's syntax (#311).

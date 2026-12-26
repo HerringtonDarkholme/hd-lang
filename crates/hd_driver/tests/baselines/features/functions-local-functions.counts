@@ -12,6 +12,7 @@ fn local_capture(prefix: string, xs: List[string]) -> usize:
         prefix.len() + s.len()
     let total: usize = 0
     for x in xs:
+>   release std.collections.list.ListIntoIter[string] (last use)
         total += width(x)
     total
 

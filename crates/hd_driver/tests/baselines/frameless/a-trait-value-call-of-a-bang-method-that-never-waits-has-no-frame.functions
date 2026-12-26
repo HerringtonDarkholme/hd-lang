@@ -90,13 +90,10 @@ std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-app/main/impl Closer for Mem.close#0
 std/rt.alloc/take#0
-app/main/close_it#0
 rt:dyn_trap
 rt:drive
 rt:hd:Console/write_sync
-rt:str
 rt:panic_str
 rt:release_known
 rt:panic#0
@@ -115,7 +112,6 @@ rt:panic#2
 rt:panic#3
 rt:dyn_slot
 rt:release_drain
-rt:entry_poll
 rt:new
 rt:panic#4
 rt:alloc_class/1

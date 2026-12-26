@@ -1,0 +1,678 @@
+## Calls of functions of a few instructions, each made a copy of what it calls:
+## glue, the runtime's own and the program's alike, once the counts and the
+## signatures are lowered and a body has the size that it runs with. An
+## earlier inliner cannot see the release glue, which the emitter makes, nor
+## what a count or a wide signature becomes.
+##
+## The rule is Binaryen's `alwaysInlineMaxSize`: a function of at most
+## [`SMALL`] instructions and no loop is copied wherever it is called, as the
+## call with its arguments, its frame and its return costs about what the copy
+## does. A function counts at its size once its own calls are copies, so a
+## chain of small ones is copied until it is no longer small, and a cycle of
+## them keeps the call that closes it: no copy is ever copied again, and a
+## call becomes at most `SMALL` instructions and `SMALL` frames of a trace,
+## however deep the chain.
+##
+## A copy that panics gives the trace that the call gave: a call in it stands
+## for the callee's frame and then for the caller's (`Func.inlined`). A tool
+## that lists the counts finds in it each one that the call did, or that the
+## callee did (`noted`).
+##
+## Cost: one walk of the program, and for a copy a step for each argument and
+## each of its at most [`SMALL`] instructions and frames.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_EMPTY, BLOCK_RESULT, Op, with}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins, Site}
+use pkg.link.linker.Linker
+use pkg.link.origins
+use pkg.link.wide.MAX_LOCALS
+use pkg.tir.body.INLINED
+use pkg.wasm_opt.ins.{
+    CALL,
+    COUNT,
+    NONE,
+    arg,
+    call_anchor,
+    code,
+    code_at,
+    edit,
+    ins,
+    ins1,
+    is_call,
+    names_local,
+    new_local,
+    opens,
+    set,
+    tee,
+    writes_local,
+    zero,
+}
+
+## The most instructions of a function whose calls become copies.
+let SMALL: usize = 8
+
+# The anchor of a call that has no place in the source: no body has such an
+# instruction, so a trace leaves its frame out.
+let NOWHERE: u32 = INLINED - 1
+
+# How many classes a local can have, which bounds the locals of the copies in
+# one function.
+let CLASSES: usize = 8
+
+# A function whose calls become copies.
+struct Tiny:
+    # What takes the arguments off the stack, by the copy's locals.
+    enter: List[Ins] = []
+    # Its instructions: a return is a branch to the end of the block that a
+    # copy opens where it has one.
+    code: List[Ins] = []
+    block: Ins? = .None
+    # The classes of the locals that it names.
+    classes: List[u8] = []
+    # What a call of it says of a panic: its path, and the frames and the
+    # paths that its own copies name.
+    path: string = ""
+    inlined: List[(u32, u32, u32)] = []
+    paths: List[string] = []
+    refs: List[DataAddr] = []
+    # For a tool, the count that a call of it does, and the count that each
+    # instruction of `code` belongs to.
+    action: CountAction? = .None
+    counts: List[CountOrigin?] = []
+
+## Copies each such function into its callers.
+pub fn run(l: &mut Linker) -> void:
+    n := l.m.funcs.len()
+    let mut small: List[bool] = []
+    for id in 0..n:
+        small.push(
+            match &l.m.funcs[id]:
+                .Some(f) => fits(f) && !kept(l, u32(id))
+                .None => false
+        )
+    let mut tiny: List[Tiny?] = List::filled(n, .None)
+    # Callees first; a call of one that is still on the way stays.
+    let mut seen: List[bool] = List::filled(n, false)
+    let mut open: List[(u32, usize)] = []
+    for start in 0..n:
+        if !small[start] || seen[start]:
+            continue
+        seen[start] = true
+        open.push((u32(start), 0))
+        while true:
+            let .Some((id, at)) = open.pop() else:
+                break
+            next := match &l.m.funcs[id]:
+                .Some(f) => below(f, at, &small, &seen)
+                .None => .None
+            match next:
+                .Some((to, at)) =>
+                    open.push((id, at))
+                    seen[to] = true
+                    open.push((to, 0))
+                .None =>
+                    action := l.action(id)
+                    wrapper := origins.is_wrapper(l, id)
+                    match &mut l.m.funcs[id]:
+                        .Some(f) =>
+                            copies(f, &tiny, wrapper)
+                            if fits(f):
+                                tiny[id] = .Some(prepared(f, action))
+                        .None => pass
+    for id in 0..n:
+        wrapper := origins.is_wrapper(l, u32(id))
+        match &mut l.m.funcs[id]:
+            .Some(f) if !seen[id] && f.raw.is_none() => copies(f, &tiny, wrapper)
+            _ => pass
+
+# Whether the program says that the calls of function `id` stay.
+fn kept(l: &Linker, id: u32) -> bool:
+    match &l.m.names[id]:
+        .Inst(key) => l.never.contains(&key)
+        _ => false
+
+# How many instructions of `body` run: all but the returns that close it.
+fn closed(body: &List[Ins]) -> usize:
+    let n = body.len()
+    while n > 0 && code(&body[n - 1]) == op.RETURN:
+        n -= 1
+    n
+
+# Whether a call of `f` may be a copy. One that ends in a trap is where a
+# panic starts: it hardly runs, and its caller is better without it.
+fn fits(f: &Func) -> bool:
+    n := closed(&f.body)
+    if n > SMALL || f.raw.is_some() || f.results.len() > 1:
+        return false
+    if n > 0 && code(&f.body[n - 1]) == op.UNREACHABLE:
+        return false
+    let frames: usize = 0
+    for i in f.body.iter().take(n):
+        c := code(i)
+        if c == op.LOOP || c == op.BR_TABLE || c == COUNT:
+            return false
+        # A copy writes each frame that a call in it stands for.
+        let at = if is_call(c): call_anchor(i).unwrap_or(NONE) else: NONE
+        while at != NONE && at & INLINED != 0:
+            frames += 1
+            if frames > SMALL:
+                return false
+            at = f.inlined[at & ~INLINED]._2
+    true
+
+# The first call from `at` on of a small function that no walk has met, and
+# where to go on after it.
+fn below(f: &Func, at: usize, small: &List[bool], seen: &List[bool]) -> (u32, usize)?:
+    for k in at..f.body.len():
+        match f.body[k]:
+            .Call(to, _) if small[to] && !seen[to] => return .Some((to, k + 1))
+            _ => pass
+    .None
+
+# What a copy of `f` is made of.
+fn prepared(f: &Func, action: CountAction?) -> Tiny:
+    np := f.params.len()
+    let mut classes = f.params.clone()
+    classes.extend(f.locals.clone())
+    n := closed(&f.body)
+    let mut reads: List[u32] = List::filled(classes.len(), 0)
+    let mut writes: List[u32] = List::filled(classes.len(), 0)
+    # Whether a local's first use is a write that always runs.
+    let mut set_first: List[bool] = List::filled(classes.len(), false)
+    let mut body: List[Ins] = List::with_capacity(n + np)
+    let depth: u32 = 0
+    let returns = false
+    for i in f.body.iter().take(n):
+        c := code(i)
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth -= 1
+        else if names_local(c):
+            l := usize(arg(i))
+            if writes_local(c):
+                set_first[l] = set_first[l] || depth == 0 && reads[l] == 0 && writes[l] == 0
+                writes[l] += 1
+            else:
+                reads[l] += 1
+        if c == op.RETURN:
+            returns = true
+            body.push(ins1(op.BR, depth))
+            continue
+        # The function's own label is the copy's block.
+        returns = returns || (c == op.BR || c == op.BR_IF) && arg(i) == depth
+        body.push(*i)
+    let mut enter: List[Ins] = []
+    for k in 0..np:
+        p := np - 1 - k
+        used := reads[p] + writes[p] != 0
+        enter.push(if used: set(u32(p)) else: ins(op.DROP))
+    if !returns:
+        # The arguments that it reads first, once and in order, stay where
+        # they are; one that it reads first and again stays too.
+        let stay: usize = 0
+        while (
+            stay < np
+            && code_at(&body, stay) == op.LOCAL_GET
+            && usize(arg(&body[stay])) == stay
+            && reads[stay] == 1
+            && writes[stay] == 0
+        ):
+            stay += 1
+        if stay == np:
+            enter = []
+            body = [for k in np..body.len() => body[k]]
+        else if code_at(&body, 0) == op.LOCAL_GET && arg(&body[0]) == 0:
+            enter[np - 1] = tee(0)
+            if reads[0] == 1 && writes[0] == 0:
+                _ := enter.pop()
+            body = [for k in 1..body.len() => body[k]]
+    for v in np..classes.len():
+        if reads[v] != 0 && !set_first[v]:
+            enter.push(zero(classes[v]))
+            enter.push(set(u32(v)))
+    # It takes only the locals that it still names.
+    let mut kept: List[u8] = []
+    let mut to: List[u32] = List::filled(classes.len(), NONE)
+    for part in [&enter, &body]:
+        for i in part:
+            if names_local(code(i)) && to[arg(i)] == NONE:
+                to[arg(i)] = u32(kept.len())
+                kept.push(classes[arg(i)])
+    let block: Ins? = if !returns:
+        .None
+    else if f.results.is_empty():
+        .Some(.Op(with(op.BLOCK, BLOCK_EMPTY)))
+    else:
+        .Some(.Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: u64(f.results[0]), simd: 0 }))
+    path := match f.name.rsplit_once("#"):
+        .Some((path, _)) => path
+        .None => f.name.clone()
+    counts := match &f.origins:
+        .Some(all) =>
+            [for k in n - body.len()..n => origins.count_note(f, all[k]).map(fn(c): c.clone())]
+        .None => []
+    Tiny {
+        enter: [for i in &enter => moved(i, &to)],
+        code: [for i in &body => moved(i, &to)],
+        block,
+        classes: kept,
+        path,
+        inlined: f.inlined.clone(),
+        paths: f.frame_paths.clone(),
+        refs: f.data_refs.clone(),
+        action,
+        counts,
+    }
+
+# The locals of one function that its copies use, by class: a copy is done
+# with them where the next starts.
+struct Scratch:
+    of: List[(u8, List[u32])] = []
+
+impl Scratch:
+    # A local of `f` for each class of `classes`.
+    fn take(&mut self, f: &mut Func, classes: &List[u8]) -> List[u32]:
+        let mut used: List[usize] = List::filled(self.of.len(), 0)
+        let mut out: List[u32] = []
+        for v in classes:
+            k := match self.of.position(fn(x): x._0 == *v):
+                .Some(k) => k
+                .None =>
+                    self.of.push((*v, []))
+                    used.push(0)
+                    self.of.len() - 1
+            if used[k] == self.of[k]._1.len():
+                self.of[k]._1.push(new_local(f, *v))
+            out.push(self.of[k]._1[used[k]])
+            used[k] += 1
+        out
+
+# The origins of a copy of `t` for the call at `at` of `f`, when a tool reads
+# them: the call's, or the note of a count. A callee that does its caller's
+# count is that count, and any other brings the counts of its own. A call that
+# only a `wrapper` makes for its callers is listed at theirs.
+fn noted(f: &mut Func, t: &Tiny, at: usize, wrapper: bool) -> List[u32?]:
+    origin := match &f.origins:
+        .Some(all) => all[at]
+        .None => return []
+    source := origins.source_origin(f, origin)
+    let around: usize = if t.block.is_some(): 1 else: 0
+    match &t.action:
+        .Some(action) =>
+            size := t.enter.len() + t.code.len() + 2 * around
+            count := match origins.count_note(f, origin):
+                .Some(n) => (n.site, n.subject.clone(), n.reason.clone())
+                .None if wrapper && action == CountAction.Release =>
+                    return List::filled(size, origin)
+                .None =>
+                    let (subject, reason) = origins.source_call(&action)
+                    f.count_sites += 1
+                    (f.count_sites - 1, subject, reason)
+            let (site, subject, reason) = count
+            n := CountOrigin {
+                origin: source,
+                site,
+                action: action.clone(),
+                subject,
+                reason,
+                inlined: true,
+            }
+            return List::filled(size, note(f, n))
+        .None => pass
+    let mut out: List[u32?] = List::filled(t.enter.len() + around, origin)
+    let mut sites: Map[u32, u32] = {}
+    for k in 0..t.code.len():
+        match t.counts.get_ref(k):
+            .Some(.Some(n)) =>
+                site := *sites.get_or_insert(n.site, f.count_sites)
+                if site == f.count_sites:
+                    f.count_sites += 1
+                n := CountOrigin {
+                    origin: source,
+                    site,
+                    action: n.action.clone(),
+                    subject: n.subject.clone(),
+                    reason: n.reason.clone(),
+                    inlined: n.inlined,
+                }
+                out.push(note(f, n))
+            _ => out.push(origin)
+    if around != 0:
+        out.push(origin)
+    out
+
+# Adds count `n` to the notes of `f`, whose numbers are past its instructions,
+# and gives its number.
+fn note(f: &mut Func, n: CountOrigin) -> u32?:
+    base := match f.count_origin_base:
+        .Some(base) => base
+        .None =>
+            let past: u32 = 0
+            for o in f.origins.as_ref().unwrap_or(&[]):
+                match o:
+                    .Some(o) if o >= past => past = o + 1
+                    _ => pass
+            f.count_origin_base = .Some(past)
+            past
+    f.count_origins.push(n)
+    .Some(base + u32(f.count_origins.len()) - 1)
+
+# Makes each call in `f` of a function of `tiny` a copy of it. A `wrapper`
+# does the counts of its callers.
+fn copies(f: &mut Func, tiny: &List[Tiny?], wrapper: bool) -> void:
+    let any = false
+    for i in &f.body:
+        match i:
+            .Call(to, _) => any = any || tiny[to].is_some()
+            _ => pass
+    if !any || f.locals.len() + SMALL * CLASSES > MAX_LOCALS:
+        return
+    let mut scratch = Scratch {}
+    let mut frames = Frames {}
+    let mut e = edit(f, 0)
+    # The anchor that a panic in the function's own next call shows: a call
+    # without one shows the last before it, so after a copy each says its own.
+    let own = NOWHERE
+    # The one that the last call written shows.
+    let mut shown = NOWHERE
+    for k in 0..e.body.len():
+        i := e.body[k]
+        if !is_call(code(&i)):
+            continue
+        own = call_anchor(&i).unwrap_or(own)
+        let found: (&Tiny)? = match i:
+            .Call(to, _) if code_at(&e.body, k + 1) != op.UNREACHABLE => tiny[to].as_ref()
+            _ => .None
+        let .Some(t) = found else:
+            e.body[k] = anchored(&i, own, &mut shown, is_tail(&i))
+            continue
+        locals := scratch.take(f, &t.classes)
+        let mut out: List[Ins] = [for i in &t.enter => moved(i, &locals)]
+        match &t.block:
+            .Some(b) => out.push(b)
+            .None => pass
+        # The caller's frame stands alone up to the callee's first anchor.
+        let last = own
+        for j in &t.code:
+            if !is_call(code(j)):
+                out.push(moved(j, &locals))
+                continue
+            match call_anchor(j):
+                .Some(a) => last = frames.of(f, t, a, own)
+                .None => pass
+            out.push(anchored(j, last, &mut shown, is_tail(&i) && is_tail(j)))
+        if t.block.is_some():
+            out.push(ins(op.END))
+        e.upto(k)
+        rows := noted(f, t, k, wrapper)
+        if rows.is_empty():
+            e.put(&out, k, k + 1)
+        else:
+            for (i, origin) in out.iter().zip(rows):
+                e.place(&[*i], origin)
+        e.skip(k + 1)
+        f.data_refs.extend(t.refs.clone())
+        match &mut f.statics:
+            .Some(statics) => statics.extend(t.refs.clone())
+            .None => pass
+    e.finish(f)
+
+# The frames that the copies in one function made.
+struct Frames:
+    paths: Map[string, u32] = {}
+
+impl Frames:
+    # The anchor in `f` of anchor `a` of `t`, whose call has anchor `call`.
+    fn of(&mut self, f: &mut Func, t: &Tiny, a: u32, call: u32) -> u32:
+        # The copies in `t` that hold `a`, innermost first.
+        let mut around: List[(u32, u32)] = []
+        let at = a
+        while at != NONE && at & INLINED != 0:
+            let (path, inst, next) = t.inlined[at & ~INLINED]
+            around.push((self.path(f, &t.paths[path]), inst))
+            at = next
+        around.push((self.path(f, &t.path), at))
+        let parent = call
+        while true:
+            let .Some((path, inst)) = around.pop() else:
+                break
+            f.inlined.push((path, inst, parent))
+            parent = INLINED | (u32(f.inlined.len()) - 1)
+        parent
+
+    fn path(&mut self, f: &mut Func, path: &string) -> u32:
+        k := *self.paths.get_or_insert(path.clone(), u32(f.frame_paths.len()))
+        if k == u32(f.frame_paths.len()):
+            f.frame_paths.push(path.clone())
+        k
+
+fn is_tail(i: &Ins) -> bool:
+    match i:
+        .Call(_, site) => site.tail
+        .CallIndirect(_, site) => site.tail
+        _ => false
+
+# Call `i` where a panic shows anchor `at`, after a call that shows `shown`.
+fn anchored(i: &Ins, at: u32, shown: &mut u32, tail: bool) -> Ins:
+    # No row is the same row.
+    site := Site { at: if at == *shown: .None else: .Some(at), tail }
+    *shown = at
+    match i:
+        .Call(to, _) => .Call(to, site)
+        .CallIndirect(sig, _) => .CallIndirect(sig, site)
+        .CallCount(count, _) => .CallCount(count, site)
+        _ => *i
+
+# `i` with its local, if it names one, by `locals`.
+fn moved(i: &Ins, locals: &List[u32]) -> Ins:
+    c := code(i)
+    if names_local(c): ins1(c, locals[arg(i)]) else: *i
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.{body, made}
+    use pkg.wasm_opt.case.text
+    use std.testing.{assert, assert_equal}
+
+    # Function 0 of the program of `bodies`, once each small one is copied.
+    # Each other function gives a value.
+    fn main_of(bodies: &List[(usize, usize, string)]) -> string:
+        let mut l = made(bodies)
+        for k in 1..bodies.len():
+            l.m.funcs[k].as_mut().unwrap().results = [0]
+        run(&mut l)
+        body(&l, 0)
+
+    it("a call of a small function is its code, with the arguments in locals"):
+        assert_equal(
+            main_of(
+                &[
+                    (0, 0, "i32 5; i32 6; call 1; Drop"),
+                    (2, 0, "get 1; get 0; I32Sub; get 0; I32Add"),
+                ],
+            ),
+            "i32 5; i32 6; set 0; set 1; get 0; get 1; I32Sub; get 1; I32Add; Drop",
+        )
+
+    it("arguments that it reads first, once and in order, stay on the stack"):
+        assert_equal(
+            main_of(
+                &[(0, 0, "i32 5; i32 6; call 1; Drop"), (2, 0, "get 0; get 1; I32Sub; Return")],
+            ),
+            "i32 5; i32 6; I32Sub; Drop",
+        )
+        # One that it reads again stays too, and is kept.
+        assert_equal(
+            main_of(&[(0, 0, "i32 5; call 1; Drop"), (1, 0, "get 0; get 0; I32Add")]),
+            "i32 5; tee 0; get 0; I32Add; Drop",
+        )
+        # One that it never reads goes.
+        assert_equal(
+            main_of(&[(0, 0, "i32 5; i32 6; call 1; Drop"), (2, 0, "get 0; I32Eqz")]),
+            "i32 5; i32 6; Drop; I32Eqz; Drop",
+        )
+
+    it("an early return leaves the copy, not its caller"):
+        assert_equal(
+            main_of(
+                &[(0, 0, "i32 5; call 1; Drop"), (1, 0, "get 0; If; i32 1; Return; End; i32 2")],
+            ),
+            "i32 5; set 0; Block result 0; get 0; If; i32 1; Br 1; End; i32 2; End; Drop",
+        )
+
+    it("a local starts at zero in each copy that may read it first"):
+        text := "get 0; If; i32 1; set 1; End; get 1"
+        assert_equal(
+            main_of(&[(0, 0, "i32 5; call 1; Drop"), (1, 1, text)]),
+            "i32 5; i32 0; set 0; If; i32 1; set 0; End; get 0; Drop",
+        )
+        # A write that always runs is enough, and two copies share the local.
+        assert_equal(
+            main_of(
+                &[
+                    (0, 0, "i32 5; call 1; call 1; Drop"),
+                    (1, 1, "get 0; I32Eqz; tee 1; get 1; I32Add"),
+                ],
+            ),
+            "i32 5; I32Eqz; tee 0; get 0; I32Add; I32Eqz; tee 0; get 0; I32Add; Drop",
+        )
+
+    it("a function too big, with a loop, that ends in a trap or keeps its calls is called"):
+        big := [for k in 0..=SMALL => "i32 $k"].join("; ")
+        for text in [big, "Loop; Br 0; End; i32 1", "i32 1; Drop; Unreachable"]:
+            assert_equal(main_of(&[(0, 0, "call 1; Drop"), (0, 0, text)]), "call 1; Drop")
+        let mut l = made(&[(0, 0, "call 1"), (0, 0, "i32 1; Drop")])
+        l.never.insert(key(1))
+        run(&mut l)
+        assert_equal(body(&l, 0), "call 1")
+        # So is any whose call a trap follows.
+        assert_equal(
+            main_of(&[(0, 0, "call 1; Unreachable"), (0, 0, "i32 1")]),
+            "call 1; Unreachable",
+        )
+
+    it("a chain of small functions is copied until it is no longer small"):
+        n := 4000
+        let mut bodies: List[(usize, usize, string)] = [(0, 0, "i32 0; call 1; Drop")]
+        # Each adds to what the next gives.
+        for k in 1..n:
+            bodies.push((1, 0, if k + 1 == n: "get 0" else: "get 0; call ${k + 1}; I32Eqz; I32Eqz"))
+        let mut l = made(&bodies)
+        for k in 1..n:
+            l.m.funcs[k].as_mut().unwrap().results = [0]
+        run(&mut l)
+        # No function got more than one copy of a small one.
+        let total: usize = 0
+        for k in 1..n:
+            total += l.func(u32(k)).unwrap().body.len()
+        assert(total <= n * 2 * SMALL)
+        # What the calls from the first one on run is a third of the chain.
+        let ran: usize = 0
+        let at: u32? = .Some(1)
+        while true:
+            let .Some(id) = at else:
+                break
+            ran += 1
+            at = l.func(id).unwrap().body.iter().find(fn(i): code(*i) == CALL).map(fn(i): arg(i))
+        assert(ran * 3 < n)
+        # Nor do the frames of a chain that only calls grow with its depth.
+        let mut l = made(
+            &[for k in 0..n => (0, 0, if k + 1 == n: "Loop; End" else: "call ${k + 1}")]
+        )
+        for k in 0..n - 1:
+            f := l.m.funcs[k].as_mut().unwrap()
+            f.body = [.Call(u32(k) + 1, Site { at: .Some(u32(k)), tail: false })]
+        run(&mut l)
+        let rows: usize = 0
+        for k in 0..n:
+            rows += l.func(u32(k)).unwrap().inlined.len()
+        assert(rows <= n * (SMALL + 1))
+
+    it("a cycle of small functions keeps the call that closes it"):
+        let mut l = made(
+            &[
+                (0, 0, "i32 9; call 1; Drop"),
+                (1, 0, "get 0; I32Eqz; call 2"),
+                (1, 0, "get 0; I32Clz; call 1"),
+            ],
+        )
+        for k in 1..3:
+            l.m.funcs[k].as_mut().unwrap().results = [0]
+        run(&mut l)
+        assert_equal(body(&l, 0), "i32 9; I32Eqz; I32Clz; call 1; Drop")
+        assert_equal(body(&l, 1), "get 0; I32Eqz; I32Clz; call 1")
+        # One that calls itself is copied once into another.
+        assert_equal(
+            main_of(&[(0, 0, "i32 9; call 1; Drop"), (1, 0, "get 0; I32Eqz; call 1")]),
+            "i32 9; I32Eqz; call 1; Drop",
+        )
+
+    # The frames around the call at `k` of `f`, innermost first.
+    fn frames(f: &Func, k: usize) -> List[(string, u32)]:
+        let mut out: List[(string, u32)] = []
+        let at = call_anchor(&f.body[k]).unwrap()
+        while at & INLINED != 0:
+            let (path, inst, next) = f.inlined[at & ~INLINED]
+            out.push((f.frame_paths[path].clone(), inst))
+            at = next
+        out.push(("own", at))
+        out
+
+    it("a call in a copy shows the frames that the calls had"):
+        at := fn(to: u32, at: u32): Ins.Call(to, Site { at: .Some(at), tail: false })
+        let mut l = made(&[(0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, "Loop; End")])
+        # 0 calls 1 at 70, which calls 2 at 71, which calls 3 at 72.
+        for (k, name) in [(0, "p/zero"), (1, "p/one#2"), (2, "p/two")]:
+            f := l.m.funcs[k].as_mut().unwrap()
+            f.name = name
+            f.body = [at(u32(k) + 1, 70 + u32(k))]
+        # Then one without a place, which shows the last before it.
+        l.m.funcs[0].as_mut().unwrap().body.push(.Call(3, Site { at: .None, tail: false }))
+        run(&mut l)
+        f := l.func(0).unwrap()
+        assert_equal(text(f), "call 3 at ${call_anchor(&f.body[0]).unwrap()}; call 3 at 70")
+        assert_equal(frames(f, 0), [("p/two", 72), ("p/one", 71), ("own", 70)])
+        assert_equal(frames(f, 1), [("own", 70)])
+
+    it("a tool finds in a copy the counts of the call and of the callee"):
+        release := fn(origin: u32, site: u32):
+            CountOrigin {
+                origin: .Some(origin),
+                site,
+                action: .Release,
+                subject: "main.P",
+                reason: .LastUse,
+                inlined: false,
+            }
+        let mut l = made(
+            &[
+                (1, 0, "get 0; call 1; get 0; call 2; get 0; call 1"),
+                (1, 0, "get 0; I32Eqz; Drop"),
+                (1, 0, "get 0; get 0; I32Add; call 3"),
+                (1, 0, "Loop; End"),
+            ],
+        )
+        # A call of 1 or of 3 is a release. 0 notes its first and not its last.
+        for k in [1u64, 3]:
+            l.counting[key(k)] = .Release
+        for (k, at, count, all) in [(0, 50, 2, [1, 50, 3, 4, 5, 6]), (2, 9, 1, [1, 1, 1, 9])]:
+            f := l.m.funcs[k].as_mut().unwrap()
+            f.origins = .Some([for o in all => .Some(o)])
+            f.count_origin_base = .Some(at)
+            f.count_origins = [release(count, 0)]
+            f.count_sites = 1
+        run(&mut l)
+        f := l.func(0).unwrap()
+        assert_equal(
+            text(f),
+            "get 0; I32Eqz; Drop; get 0; tee 1; get 1; I32Add; call 3; get 0; I32Eqz; Drop",
+        )
+        seen := [for o in f.origins.as_ref().unwrap() => match origins.count_note(f, *o):
+            .Some(n) => "${n.site} at ${n.origin.unwrap()}"
+            .None => "at ${o.unwrap()}"]
+        assert_equal(
+            seen.join("; "),
+            "at 1; 0 at 2; 0 at 2; at 3; at 4; at 4; at 4; 1 at 4; at 5; 2 at 6; 2 at 6",
+        )

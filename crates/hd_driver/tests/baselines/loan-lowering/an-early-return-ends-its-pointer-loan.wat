@@ -141,7 +141,7 @@
       call $rt:release_known
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value.1 i32) (local $self'1 i32) (local $p i32) (local $t1 i32) (local $self'2 i32) (local $size i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $self'1 i32) (local $p i32) (local $t1 i32) (local $t0 i32) (local $self'2 i32) (local $size i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 30 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -157,15 +157,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $p
       local.set $self'1
       local.set $value.1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -781,7 +781,7 @@
     ;; 18 |     if change:
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 30 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -797,9 +797,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 16
     call $alloc
     local.tee $block
@@ -812,6 +809,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

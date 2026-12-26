@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -878,7 +878,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $remaining'1 i64) (local $at i32) (local $block i32) (local $remaining'2 i64) (local $remaining'3 i64) (local $t1 i32) (local $remaining'4 i64) (local $t2 i32) (local $remaining'5 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $block i32) (local $t0 i32) (local $remaining'2 i64) (local $remaining'3 i64) (local $t1 i32) (local $remaining'4 i64) (local $t2 i32) (local $remaining'5 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
     ;; 70 |     println("${sieve(100)} ${drained([1, 2, 3])} ${squares(5)} ${constant()} ${literal()}")
     global.get $stack
     global.get $stack_limit
@@ -894,9 +894,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 100
     call $sieve
     i64.extend_i32_u
@@ -915,6 +912,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -993,7 +993,8 @@
     local.set $t13
     if
       local.get $t12
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t13
     end
     local.get $t13
@@ -1182,7 +1183,7 @@
     i32.add
     global.set $stack
   )
-  (func $constant (result i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $size i32) (local $s i32) (local $t2 i32) (local $value i32) (local $t i32) (local $t3 i32) (local $t4 i32)
+  (func $constant (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $size i32) (local $s i32) (local $t2 i32) (local $value i32) (local $t i32) (local $t3 i32) (local $t4 i32)
     ;; 51 |     n := N
     global.get $stack
     global.get $stack_limit
@@ -1198,12 +1199,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     ;; 52 |     xs := [for k in 0..n => k]
     i32.const 208
     call $alloc
@@ -1218,6 +1213,9 @@
     i32.add
     local.set $block
     ;; 51 |     n := N
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     ;; 52 |     xs := [for k in 0..n => k]
     local.get $block
@@ -1384,6 +1382,9 @@
     local.set $t1
     ;; 51 |     n := N
     local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
     ;; 57 |     ys := [for k in 0..10 => k]
     local.get $t1
     ;; 51 |     n := N
@@ -1544,7 +1545,7 @@
     i32.add
     global.set $stack
   )
-  (func $literal (result i32) (local $t0 i32) (local $block i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $s i32) (local $t1 i32) (local $value i32)
+  (func $literal (result i32) (local $block i32) (local $t0 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $s i32) (local $t1 i32) (local $value i32)
     ;; 63 |     xs := [3, 4, 5]
     global.get $stack
     global.get $stack_limit
@@ -1560,9 +1561,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 20
     call $alloc
     local.tee $block
@@ -1575,6 +1573,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
