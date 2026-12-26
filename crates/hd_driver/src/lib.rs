@@ -18,7 +18,6 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
-use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -10235,7 +10234,8 @@ impl Run<'_> {
                         continue;
                     }
                     types.push(
-                        (self.pool).intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
+                        (self.pool)
+                            .intern_ty(&TyData::Adt(hd_types::AdtId::Declared(def), TyList::EMPTY)),
                     );
                     let file = self.table.files[data.file.idx()].clone();
                     heads.push((names.path(def), file, src.span(node)));
