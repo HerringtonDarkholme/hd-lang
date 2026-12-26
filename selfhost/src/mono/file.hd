@@ -1,0 +1,494 @@
+## The collected program's file (`pkg.mono.told`): its tables, its distinct
+## call targets and its instances, each kind behind where every row starts,
+## then what the link reads of the whole program, its tables of methods, what
+## its host may call, and what the driver alone reads.
+##
+## A job reads the instances it was asked for, the targets those name and the
+## types these name, and no other row, as rustc reads a crate's metadata.
+##
+## Cost: one step for each row of the tables, then what is read.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.Sub
+use pkg.mono.program.{
+    BoundaryCodecs,
+    CallTarget,
+    Collected,
+    SeqCodec,
+    SlotRecv,
+    TableCodec,
+    Target,
+    TargetKind,
+    VTable,
+}
+use pkg.mono.value.PROMOTED_SLOT
+use pkg.mono.whole.Driven
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.sought.{Sought, sought}
+use pkg.types.wire.{Reader, reader}
+
+# Rows of one kind: where the words that say their starts lie, how many there
+# are, and where the first one is.
+struct Rows:
+    starts: usize
+    count: usize
+    base: usize
+
+## One instance, as its unit's emission reads it.
+pub struct Instance:
+    pub key: Hash128
+    pub item: u32
+    pub sub: Sub
+    pub args: u32
+    ## The parameters it receives lent by its declaration.
+    pub lent: u64
+    ## The parameters that its promoted copy takes by value.
+    pub promoted: u64
+    ## What its instructions reach, in their order.
+    pub calls: List[(u32, Target)]
+    ## The pointer loans elision keeps: the instruction that takes one, and
+    ## the step it lies at.
+    pub kept: List[(u32, u32)]
+    ## The types whose objects its accesses reach through a loan, whether one
+    ## may be exclusive, and whether it is a trait value that a call lends.
+    pub reached: List[(u32, bool, bool)]
+
+## What the link reads of a whole program (`pkg.mono.whole.Whole`), an
+## instance by its row.
+pub struct Linking:
+    ## Whether every method with a slot keeps it.
+    pub all_slots: bool
+    pub threads: bool
+    ## Whether a kept loan can cross a return.
+    pub returned: bool
+    ## The types whose objects a loan may hold, true where one may be
+    ## exclusive.
+    pub lent: Map[u32, bool]
+    ## The types whose existing objects the program writes, where that is known.
+    pub written: Set[u32]?
+    pub ready_slots: Set[u32]
+    pub awaited: Set[u32]
+    pub blocking: Set[u32]
+    pub drive_only: Set[u32]
+    ## The trait methods that code calls through a trait value.
+    pub dyn_methods: Set[u32]
+    pub cyclic: Set[u32]
+    pub ready: Set[u32]
+    ## The adapters whose result borrows a parameter.
+    pub borrowing: Set[u32]
+    ## Each type whose release first calls its `Drop` implementation, with that
+    ## instance's key and its row.
+    pub hooks: List[(u32, Hash128, u32)]
+    pub inits: Set[Hash128]
+
+pub struct ProgramFile:
+    s: Sought
+    targets: Rows
+    instances: Rows
+    # Where the parts after them start.
+    parts: List[usize]
+    # The targets read so far, each with its instance's row.
+    calls: Map[u32, (CallTarget, u32)] = {}
+    # The row of each instance that one of them reaches.
+    rows: Map[Hash128, u32] = {}
+
+fn rows(r: &mut Reader) -> Rows:
+    count := r.count()
+    starts := r.pos()
+    r.skip(4 * count)
+    base := r.pos() + 4
+    r.skip_blob()
+    Rows { starts, count, base }
+
+## The program in `bytes`; `.None` when they are not one's.
+pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> ProgramFile?:
+    let mut s = sought(reader(bytes), pool, paths)?
+    targets := rows(&mut s.r)
+    instances := rows(&mut s.r)
+    let mut parts: List[usize] = []
+    for _ in 0..4:
+        parts.push(s.r.pos() + 4)
+        s.r.skip_blob()
+    if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
+
+impl ProgramFile:
+    ## Whether everything read so far was there.
+    pub fn ok(&self) -> bool:
+        self.s.r.ok()
+
+    fn def(&mut self) -> u32?:
+        row := self.s.r.u32()
+        self.s.def(row)
+
+    fn ty(&mut self) -> u32?:
+        row := self.s.r.u32()
+        self.s.ty(row)
+
+    fn flag(&mut self) -> bool:
+        self.s.r.u8() != 0
+
+    fn key(&mut self) -> Hash128?:
+        if self.flag(): .Some(self.s.r.hash()) else: .None
+
+    # Goes to row `row` of `of`; whether there is one.
+    fn at(&mut self, of: &Rows, row: u32) -> bool:
+        if usize(row) >= of.count:
+            return false
+        self.s.r.seek(of.starts + 4 * usize(row))
+        start := usize(self.s.r.u32())
+        self.s.r.seek(of.base + start)
+        true
+
+    # Target `row`, and the row of its instance, or `NONE` for one that has
+    # none; the reader stays where it was.
+    fn target(&mut self, row: u32) -> (CallTarget, u32)?:
+        match self.calls.get(&row):
+            .Some(known) => return .Some(known.clone())
+            .None => pass
+        back := self.s.r.pos()
+        let of = Rows {
+            starts: self.targets.starts,
+            count: self.targets.count,
+            base: self.targets.base,
+        }
+        if !self.at(&of, row):
+            return .None
+        key := self.s.r.hash()
+        callee := self.s.r.u32()
+        item := self.def()?
+        args := self.ty()?
+        ret := self.ty()?
+        lends := self.s.r.u64()
+        kind := match self.s.r.u8():
+            0 => TargetKind.Instance
+            1 => .Intrinsic(self.s.r.str())
+            2 =>
+                at := self.ty()?
+                op := self.s.r.u32()
+                TargetKind.Builtin(at, if op == NONE: .None else: .Some(op))
+            _ => return .None
+        self.s.r.seek(back)
+        got := (CallTarget { key, item, args, ret, kind, lends }, callee)
+        if callee != NONE:
+            self.rows[key] = callee
+        self.calls[row] = got.clone()
+        .Some(got)
+
+    ## The row of the instance keyed `key` that a target read so far reaches;
+    ## `NONE` for another.
+    pub fn row_of(&self, key: Hash128) -> u32:
+        self.rows.get(&key).copied().unwrap_or(NONE)
+
+    fn call(&mut self) -> CallTarget?:
+        row := self.s.r.u32()
+        .Some(self.target(row)?._0)
+
+    fn group(&mut self, n: usize) -> List[CallTarget]?:
+        if !self.flag():
+            return .Some([])
+        let mut out: List[CallTarget] = []
+        for _ in 0..n:
+            out.push(self.call()?)
+        .Some(out)
+
+    # What collection recorded for one instruction.
+    fn reach(&mut self) -> Target?:
+        match self.s.r.u8():
+            0 => .Some(.Call(self.call()?))
+            1 =>
+                call := self.call()?
+                .Some(.CrossingNumber(call, self.s.r.u64()))
+            2 =>
+                call := self.call()?
+                bracket := self.flag()
+                .Some(.Default(call, bracket, self.flag()))
+            3 => .Some(.ConstDefault(self.s.r.u64()))
+            4 => .Some(.VTable(self.s.r.u32()))
+            5 => .Some(.Dyn)
+            6 => .Some(.Closure(self.s.r.hash()))
+            7 => .Some(.KnownClosure(self.s.r.hash()))
+            8 => .Some(.Dead)
+            _ => .None
+
+    # An instance's row up to what its body holds folded in, but what a
+    # report alone reads.
+    fn head(&mut self, row: u32) -> Instance?:
+        of := Rows {
+            starts: self.instances.starts,
+            count: self.instances.count,
+            base: self.instances.base,
+        }
+        if !self.at(&of, row):
+            return .None
+        key := self.s.r.hash()
+        item := self.def()?
+        sub := match self.s.r.u32():
+            k if k != NONE => Sub.Body(u16(k))
+            _ => .Adapter
+        args := self.ty()?
+        _ := self.s.r.u32()
+        lent := self.s.r.u64()
+        # The code that asked for it.
+        self.s.r.skip(9)
+        let promoted: u64 = 0
+        for _ in 0..self.s.r.count():
+            p := self.s.r.u32()
+            if self.s.r.u8() != 0:
+                self.s.r.skip(4)
+            else:
+                bits := self.s.r.u64()
+                if p == PROMOTED_SLOT:
+                    promoted = bits
+        .Some(Instance { key, item, sub, args, lent, promoted, calls: [], kept: [], reached: [] })
+
+    ## What a call reads of instance `row`: neither its calls nor its loans.
+    pub fn callee(&mut self, row: u32) -> Instance?:
+        self.head(row)
+
+    ## Instance `row`; `.None` when there is none.
+    pub fn instance(&mut self, row: u32) -> Instance?:
+        let mut out = self.head(row)?
+        known := self.s.r.count()
+        self.s.r.skip(20 * known)
+        # What its code reads beside its own body.
+        self.s.r.skip(32)
+        for _ in 0..self.s.r.count():
+            at := self.s.r.u32()
+            out.calls.push((at, self.reach()?))
+        out.kept = [for _ in 0..self.s.r.count() => (self.s.r.u32(), self.s.r.u32())]
+        for _ in 0..self.s.r.count():
+            t := self.ty()?
+            exclusive := self.flag()
+            out.reached.push((t, exclusive, self.flag()))
+        if self.ok(): .Some(out) else: .None
+
+    fn methods(&mut self) -> Set[u32]?:
+        let mut out: Set[u32] = Set::new()
+        for _ in 0..self.s.r.count():
+            _ := out.insert(self.def()?)
+        .Some(out)
+
+    fn numbers(&mut self) -> Set[u32]:
+        let mut out: Set[u32] = Set::new()
+        for _ in 0..self.s.r.count():
+            _ := out.insert(self.s.r.u32())
+        out
+
+    ## What the link reads of the whole program. A type is found by its form
+    ## with no function type's dependency map too, which the backend reads.
+    pub fn linking(&mut self) -> Linking?:
+        self.s.r.seek(self.parts[0])
+        let mut pool = self.s.pool
+        all_slots := self.flag()
+        threads := self.flag()
+        returned := self.flag()
+        let mut lent: Map[u32, bool] = {}
+        for _ in 0..self.s.r.count():
+            t := self.ty()?
+            exclusive := self.flag()
+            lent[t] = exclusive
+            lent[pool.erase_fn_deps(t)] = exclusive
+        let mut written: Set[u32]? = .None
+        if self.flag():
+            let mut all: Set[u32] = Set::new()
+            for _ in 0..self.s.r.count():
+                t := self.ty()?
+                _ := all.insert(t)
+                _ := all.insert(pool.erase_fn_deps(t))
+            written = .Some(all)
+        let mut out = Linking {
+            all_slots,
+            threads,
+            returned,
+            lent,
+            written,
+            ready_slots: self.methods()?,
+            awaited: self.methods()?,
+            blocking: self.methods()?,
+            drive_only: self.methods()?,
+            dyn_methods: self.methods()?,
+            cyclic: self.numbers(),
+            ready: self.numbers(),
+            borrowing: self.numbers(),
+            hooks: [],
+            inits: Set::new(),
+        }
+        for _ in 0..self.s.r.count():
+            t := self.ty()?
+            key := self.s.r.hash()
+            out.hooks.push((t, key, self.s.r.u32()))
+        for _ in 0..self.s.r.count():
+            _ := out.inits.insert(self.s.r.hash())
+        if self.ok(): .Some(out) else: .None
+
+    fn vtable(&mut self) -> VTable?:
+        trait_ := self.def()?
+        digest := self.s.r.hash()
+        parents := [for _ in 0..self.s.r.count() => self.s.r.u32()]
+        let mut slots: List[CallTarget?] = []
+        for _ in 0..self.s.r.count():
+            at := self.s.r.u32()
+            slots.push(if at == NONE: .None else: .Some(self.target(at)?._0))
+        recv := [for _ in 0..self.s.r.count() => if self.flag():
+            SlotRecv.ReadThrough
+        else:
+            .Payload]
+        .Some(VTable { trait_, slots, recv, parents, digest })
+
+    fn codecs(&mut self) -> BoundaryCodecs?:
+        let mut out = BoundaryCodecs {
+            package_encode: self.key(),
+            package_decode: self.key(),
+            encode: self.key(),
+            decode: self.key(),
+            handle_ref: self.key(),
+        }
+        if self.flag():
+            elem := self.ty()?
+            span := self.group(2)?
+            out.seq = .Some(SeqCodec { elem, span, build: self.group(4)? })
+        if self.flag():
+            let mut m = TableCodec { key: self.ty()?, value: self.ty()? }
+            m.walk = self.group(3)?
+            if !m.walk.is_empty():
+                m.cursor = self.ty()?
+                m.next = self.ty()?
+            m.build = self.group(2)?
+            out.table = .Some(m)
+        .Some(out)
+
+    ## What the program's tables are made from: a collected program with no
+    ## instance, the targets its host may call, and the methods it calls
+    ## through a trait value; what is driven there; and the types whose
+    ## existing objects the program writes, where that is known.
+    pub fn for_tables(&mut self) -> (Collected, Driven, Set[u32]?)?:
+        linking := self.linking()?
+        let mut driven = Driven {
+            awaited: linking.awaited,
+            blocking: linking.blocking,
+            only: linking.drive_only,
+        }
+        for row in linking.ready.iter():
+            _ := driven.ready.insert(self.head(*row)?.key)
+        let mut out = Collected {}
+        out.dyn_methods = linking.dyn_methods
+        out.all_slots = linking.all_slots
+        self.s.r.seek(self.parts[1])
+        for _ in 0..self.s.r.count():
+            out.vtables.push(self.vtable()?)
+        self.crossings(&mut out)?
+        .Some((out, driven, linking.written))
+
+    ## Gives `out` what the program's host may call, and the values that
+    ## cross to it.
+    pub fn crossings(&mut self, out: &mut Collected) -> void?:
+        self.s.r.seek(self.parts[2])
+        for _ in 0..self.s.r.count():
+            at := (self.def()?, self.ty()?)
+            out.host_defaults[at] = self.call()?
+        for _ in 0..self.s.r.count():
+            t := self.ty()?
+            out.boundary[t] = self.codecs()?
+        for _ in 0..self.s.r.count():
+            _ := out.context_keys.insert(self.ty()?)
+        if self.ok(): .Some(()) else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.instances.FRESH
+    use pkg.mono.loans.{Lent, Linked}
+    use pkg.mono.stable.ZERO
+    use pkg.mono.told.tell
+    use pkg.mono.value.{Defaults, promoted}
+    use pkg.mono.whole.Whole
+    use pkg.own.pointer.decide.Decisions
+    use pkg.types.pool.{EMPTY_LIST, I32, STRING, VOID, new_pool}
+    use pkg.types.wire.{Told, table_writer, writer}
+
+    fn key(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 7 }
+
+    fn call(n: u64, item: u32, kind: TargetKind) -> CallTarget:
+        CallTarget { key: key(n), item, args: EMPTY_LIST, ret: u32(STRING), kind }
+
+    fn only[T < Eq & Hash](one: T) -> Set[T]:
+        let mut out: Set[T] = Set::new()
+        _ := out.insert(one)
+        out
+
+    it("reads one instance, what it calls and what the link needs of the others"):
+        pool := box(new_pool())
+        let mut paths = box(Paths::new())
+        items := [for i in 0..4 => paths.item("app", "main", "f$i")]
+        text := pool.reference(u32(STRING), true, true)
+        number := pool.reference(u32(I32), true, true)
+        let mut all = Collected {}
+        for k in 0..3:
+            let defaults: Defaults = if k == 1: [(0, .Variant(3)), promoted(5)] else: []
+            _ := all.table.push(
+                items[k],
+                if k == 2: .Adapter else: .Body(0),
+                EMPTY_LIST,
+                &[],
+                &defaults,
+                FRESH,
+                NONE,
+                key(u64(k)),
+            )
+            all.table.lent.push(u64(k))
+            all.callee_reps.push(ZERO)
+        first := call(1, items[1], .Instance)
+        size := call(9, items[3], .Intrinsic("size_of"))
+        lost := call(8, items[3], .Instance)
+        all.calls = [
+            { 4: .Call(first), 6: .Default(size, true, false), 9: .Call(lost) },
+            {},
+            { 0: .Call(first) },
+        ]
+        all.inits = [key(0)]
+        all.drop_glue[text] = key(1)
+        all.dyn_methods = only(items[3])
+        all.borrowing = [2]
+        found := Whole { cyclic: [1], ready: [0], driven: [items[3]] }
+        loans := Linked {
+            decisions: Decisions { kept: only((1, 7, 0)), lent: { text: true } },
+            rows: [1, 0, 2],
+            lent: [[Lent { ty: number, exclusive: true, dynamic: true }], [], []],
+            addressed: [[], [], []],
+        }
+        let mut told = box(Told::new())
+        let mut w = writer()
+        assert(tell(&all, &found, &loans, pool, paths, told, table_writer(), &mut w))
+
+        # The rows are read into a program of their own.
+        into := box(new_pool())
+        let mut names = box(Paths::new())
+        let mut r = reader(w.bytes)
+        let mut file = program_file(r.blob(), into, names).unwrap()
+        one := file.instance(0).unwrap()
+        assert_equal(names.display(one.item), "app/main/f0")
+        assert_equal((one.key, one.lent, one.promoted), (key(0), 0, 0))
+        assert_equal([for (at, _) in &one.calls => at], [4, 6, 9])
+        assert_equal([for (_, t) in &one.calls => t.call().unwrap().key], [key(1), key(9), key(8)])
+        assert_equal(one.kept, [(7, 0)])
+        assert_equal(one.reached, [(into.reference(u32(I32), true, true), true, true)])
+        assert_equal([for n in 0..10 => file.row_of(key(u64(n)))][1], 1)
+        assert_equal(file.row_of(key(8)), NONE)
+        callee := file.callee(1).unwrap()
+        assert_equal((callee.key, callee.promoted, callee.lent), (key(1), 5, 1))
+        assert_equal(file.callee(2).unwrap().sub, .Adapter)
+        assert(file.instance(3).is_none())
+
+        link := file.linking().unwrap()
+        text_there := into.reference(u32(STRING), true, true)
+        assert_equal(link.lent.get(&text_there).copied(), .Some(true))
+        assert_equal(link.hooks, [(text_there, key(1), 1)])
+        assert(link.cyclic.contains(&1) && link.ready.contains(&0) && link.borrowing.contains(&2))
+        assert(link.inits.contains(&key(0)) && link.written.is_none() && !link.all_slots)
+        let (tables, driven, _) = file.for_tables().unwrap()
+        assert_equal((tables.dyn_methods.len(), driven.awaited.len()), (1, 1))
+        assert(driven.ready.contains(&key(0)))
+
+    it("refuses bytes that are no program"):
+        assert(program_file([1, 2, 3], box(new_pool()), box(Paths::new())).is_none())

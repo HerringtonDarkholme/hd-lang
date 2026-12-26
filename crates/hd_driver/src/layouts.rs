@@ -96,8 +96,7 @@ impl Env<'_> {
             return Ok(Vec::new());
         }
         let link = OfLink {
-            written: None,
-            units: None,
+            callee: None,
             c: &HashMap::default(),
             given: RefCell::<Given>::default(),
         };

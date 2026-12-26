@@ -35,7 +35,7 @@ pub struct Sought:
     ## The blob, whose other parts its owner reads: a row leaves it where it
     ## was.
     pub r: Reader
-    pool: *mut Pool
+    pub pool: *mut Pool
     paths: *mut Paths
     # Where each path and each type row starts.
     path_at: List[u32]

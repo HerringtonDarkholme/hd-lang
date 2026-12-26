@@ -308,9 +308,6 @@ pub struct Collected {
     /// Shared concrete vtable DAG, in postorder. Parent IDs always precede
     /// their child, so emission, hashing and destruction need no recursion.
     pub vtables: Vec<VTable>,
-    /// Traits whose tables can come from a host provider or returned handle.
-    /// Recorded by the existing boundary walk, including supertraits.
-    pub host_traits: HashSet<DefId>,
     /// Per instance: the hash of what its code reads besides its own TIR:
     /// callees' representation summaries and signatures (walking skeleton,
     /// SK-3) and the layouts of its types; each code key holds it.
@@ -326,9 +323,6 @@ pub struct Collected {
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
-    /// The trait methods that scanned code calls through a trait value
-    /// ([`Target::Dyn`], a function reference's adapter included).
-    pub dyn_methods: HashSet<DefId>,
     /// Whether every method with a slot keeps it (`Collected.keeps`):
     /// a REPL session's, whose later inputs call the tables built earlier.
     pub all_slots: bool,
@@ -337,12 +331,6 @@ pub struct Collected {
     /// kept slots of each trait whose table layout it may read, and the
     /// final digest of each table it builds. Zero for one that reads none.
     pub slot_facts: Vec<Hash128>,
-    /// The function references' adapters whose one call gives a parameter's
-    /// loan, which the adapter counts.
-    pub borrowing: HashSet<InstId>,
-    /// Concrete data types whose release glue first calls their
-    /// `std.rt.Drop.drop` implementation, by type and instance key.
-    pub drop_glue: HashMap<Ty, Hash128>,
     /// A program that sends a crossing to a worker: `std.remote.worker_serve`
     /// and its instance, which a worker instance runs (`hd.worker`).
     pub worker: Option<(DefId, Hash128)>,
@@ -354,9 +342,10 @@ pub struct Collected {
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
-    /// What the program's tables are made from (`pkg.mono.told.read_for_tables`),
-    /// which only that stage reads.
-    pub for_tables: Vec<u8>,
+    /// The program as the stages read it (`pkg.mono.file`), which holds all of
+    /// this and what they alone read, but not what
+    /// [`Collected::decide_lending`] decides later.
+    pub file: Vec<u8>,
     pub whole: Whole,
     pub loans: Loans,
 }

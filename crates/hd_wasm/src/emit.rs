@@ -1,12 +1,8 @@
 //! What the request to the emitter written in hd holds of the program's
 //! bodies ([`crate::ported`], `selfhost/src/emit`).
 
-use hd_base::{Hash128, InstId};
-use hd_mono::Sub;
 use hd_tir::ir::{Body, Tag, local_flags};
 use hd_types::Ty;
-
-use crate::Input;
 
 mod bodies;
 pub(crate) use bodies::BodyGroups;
@@ -24,24 +20,18 @@ pub(crate) fn required<T>(value: Option<T>, producer: &str) -> T {
     }
 }
 
-/// The key of the function that makes the call of adapter `id`, which has
-/// a body of its own, and its one `Call`; `b` is its body.
-pub(crate) fn call_body(input: &Input<'_>, id: InstId, b: &Body) -> (Hash128, u32) {
+/// The one `Call` of `b`, the body that collection made for an adapter.
+pub(crate) fn one_call(b: &Body) -> u32 {
     // cost: the same first-match scan, retaining instruction ids.
     // ruled out: collection built this body with one `Call`.
     let at = required(b.tags.iter().position(|&t| t == Tag::Call), "one call");
-    let mut k = hd_base::StableHasher::new("linear-adapter-call");
-    k.hash(input.collected.table.key[id.idx()]);
-    (k.finish(), hd_tir::ir::u32_of(at))
+    hd_tir::ir::u32_of(at)
 }
 
-/// The parameter types of instance `id` as its own body's locals have them,
-/// substituted, which is what the callee itself counts by (`count.rs`);
-/// `None` for one without a body of its own.
-pub(crate) fn params_of(input: &Input<'_>, id: InstId) -> Option<Vec<Ty>> {
-    let own = input.collected.table.sub[id.idx()] == Sub::Body(0);
-    let b = own.then(|| (input.body)(id)).flatten()?;
-    Some(param_locals(b).map(|l| b.local_ty[l.idx()]).collect())
+/// The parameter types of body `b`'s own function as its locals have them,
+/// substituted, which is what the callee itself counts by.
+pub(crate) fn params_of(b: &Body) -> Vec<Ty> {
+    param_locals(b).map(|l| b.local_ty[l.idx()]).collect()
 }
 
 /// The parameter locals of the body's own function, in order: those

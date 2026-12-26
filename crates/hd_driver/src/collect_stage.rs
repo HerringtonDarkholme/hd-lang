@@ -185,7 +185,7 @@ impl Env<'_> {
                 w.bytes.extend(answer.unwrap_or_default());
                 w.bytes
             },
-            |r, told, _| self.read_program(r, told, &given.borrow(), roots.open_world),
+            |r, told, _| self.read_program(r, told, &given.borrow()),
         );
         match made {
             Ok(Made::Done(program)) => program,
@@ -202,7 +202,6 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-        open_world: bool,
     ) -> Option<StageResult<Result<Collected, TooDeep>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
@@ -212,7 +211,7 @@ impl Env<'_> {
                 program,
                 made,
                 traces,
-            } = hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            } = hd_mono::told::read_collected(r, stores, told, &given.held)?;
             self.run.keep_scans(self.p, &program.table, traces);
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);

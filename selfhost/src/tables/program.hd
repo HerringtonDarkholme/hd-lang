@@ -5,20 +5,21 @@
 ##
 ## Cost: linear in the program's tables, its host's methods and the types
 ## that cross, with one question for each package, name and cyclic type.
+use std.collections.Set
 use pkg.emit.codec.{Coded, new_out}
-use pkg.emit.sym.{LTy, put_helper}
+use pkg.emit.sym.LTy
 use pkg.emit.tables.{Key, Root}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.dyn_graph.dyn_paths
 use pkg.mono.env.ProgramEnv
 use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
-use pkg.mono.told.read_for_tables
+use pkg.mono.file.program_file
 use pkg.mono.whole.Driven
 use pkg.program.build.Build
 use pkg.tables.contract.sections
 use pkg.tables.cx.{Cx, Made, Stop, new_cx}
-use pkg.tables.host.{handle_tables, provider, step_leaf}
+use pkg.tables.host.{handle_tables, provider}
 use pkg.tables.slots.coercions
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, VOID}
@@ -37,12 +38,10 @@ pub struct Asks:
     coercions: List[(u32, u32)]
     # The entry's functions, as the entry lists them.
     roots: List[u32]
-    # The type of a step's frame bytes, and of its answer's, for that call's
-    # frame alone.
-    step: (u32, u32)?
     # The keys whose host's provider something puts behind a new object.
     refs: List[(u32, Hash128)]
     driven: Driven
+    written: Set[u32]?
     # `std.core.Result`.
     result: u32
     open: bool
@@ -63,32 +62,28 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
     for _ in 0..r.count():
         coercions.push((r.u32(), t.ty(r.u32())?))
     roots := defs(r, &t)?
-    let mut step: (u32, u32)? = .None
-    if r.u8() != 0:
-        step = .Some((t.ty(r.u32())?, t.ty(r.u32())?))
     let mut refs: List[(u32, Hash128)] = []
     for _ in 0..r.count():
         refs.push((t.ty(r.u32())?, r.hash()))
     result := t.def_or_none(r.u32())?
     open := r.u8() != 0
     steps := r.u8() != 0
-    let (collected, driven) = read_for_tables(r.blob(), build.pool, build.paths)?
+    let mut program = program_file(r.blob(), build.pool, build.paths)?
+    let (collected, driven, written) = program.for_tables()?
     if !r.ok():
         return .None
-    .Some(Asks { coercions, roots, step, refs, driven, result, open, steps, collected })
+    .Some(Asks { coercions, roots, refs, driven, written, result, open, steps, collected })
 
-## The answer to `asks`: a status, then, for a program's tables, the types
-## that its count shims name, by their rows; the tables, or a step's cold
-## frame, in their stored form; and the shims. A stop states its words.
+## The answer to `asks`: a status, then the types that the tables' count
+## shims name, by their rows; the tables in their stored form; and the shims.
+## A stop states its words.
 pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let mut collected = asks.collected
-    # A step's cold frame calls no target. Its answer is kept with the code
-    # that asked, which records what it read, and what a target receives lent
-    # is decided for one program.
-    if asks.step.is_none() && build.whole:
+    if build.whole:
         decide_lending(build, &mut collected)
     let mut cx = new_cx(build, env, collected)
     cx.driven = asks.driven
+    cx.written = asks.written
     cx.result = asks.result
     cx.open = asks.open
     cx.steps = asks.steps
@@ -96,17 +91,8 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
         cx.refs[key] = wrap
     let mut made = new_out()
     let mut out = writer()
-    let done: Made[void] = match asks.step:
-        .Some((bytes, reply)) =>
-            match step_leaf(&mut cx, bytes, reply):
-                .Ok(leaf) => .Ok(put_helper(&leaf, &mut made))
-                .Err(why) => .Err(why)
-        .None =>
-            match whole(&mut cx, &asks.coercions, &asks.roots):
-                .Ok(_) => .Ok(cx.made.put_after(&cx.tables, &mut made))
-                .Err(why) => .Err(why)
-    match done:
-        .Ok(_) => pass
+    match whole(&mut cx, &asks.coercions, &asks.roots):
+        .Ok(_) => cx.made.put_after(&cx.tables, &mut made)
         .Err(.Bug(what)) =>
             out.u8(BUG)
             out.str(what)

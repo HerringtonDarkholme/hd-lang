@@ -53,25 +53,6 @@ pub fn strip_newtype(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Ty {
     }
 }
 
-/// The newtype layers of `t`, outermost first, then the base
-/// [`strip_newtype`] returns. Each step is `strip_newtype`'s, so the walk
-/// ends where it does: O(layers).
-#[must_use]
-pub fn newtype_layers(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Vec<Ty> {
-    let base = strip_newtype(pool, env, t);
-    let mut out = Vec::new();
-    let mut layer = t;
-    while layer != base
-        && let Some((def, args)) = pool.adt(layer)
-        && let Some(inner) = env.newtype_base(def)
-    {
-        out.push(layer);
-        layer = pool.subst_owner(inner, def, pool.list_items(args));
-    }
-    out.push(base);
-    out
-}
-
 /// What layouts need to know about declared types (enum shapes).
 /// A `std.simd` vector type (`types.simd.known`): a fieldless std struct
 /// whose memory form the layout gives, and otherwise a plain value with

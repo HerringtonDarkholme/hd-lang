@@ -335,13 +335,14 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         em.push(args[1])?
         em.code.helper(thread_watch(em))
     else if key == "task_step_frame":
-        let .Some(leaf) = em.leaves.get(&i).map(fn(leaf): leaf.clone()) else:
+        reply := inner(em, em.ty_of(i))?
+        let .Some(leaf) = em.link.step_leaf(em.ty_of(args[0]), reply) else:
             return .Err("a step of no host leaf")
         em.code.addr(0)
         if em.link.cx.holds_drop(em.ty_of(args[0])):
             consume(em, args[0], i)?
         em.push(args[0])?
-        em.code.call(leaf)
+        em.code.helper(leaf)
     else if key == "task_race_frame":
         t := inner(em, em.ty_of(i))?
         results := em.classes_of(t)?

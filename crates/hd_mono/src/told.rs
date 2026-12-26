@@ -1,22 +1,21 @@
-//! Reads what collection gave: the words `pkg.mono.told` writes
-//! (`selfhost/src/mono/told.hd` has the order), and the bodies it made.
+//! Reads what collection gave: the program's file, which `pkg.mono.told`
+//! writes (`selfhost/src/mono/told.hd` has the order) and later jobs read
+//! what they need of, what its scans asked for, and the bodies it made.
 //!
 //! Cost: the output's size.
 
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{BuiltinOp, DefId, Hash128, HashMap, InstId, NodeIdx, PathId};
+use hd_base::{BuiltinOp, DefId, Hash128, InstId, NodeIdx, PathId};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::ir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::layout::{InstanceTable, Sub};
+use crate::layout::Sub;
 use crate::marks::Value;
-use crate::{
-    CallTarget, Collected, DefIdOrd, Loans, Reached, Target, TargetKind, VTable, VTableId, Whole,
-};
+use crate::{CallTarget, Collected, DefIdOrd, Reached, Target, TargetKind, VTable, VTableId};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -28,6 +27,7 @@ pub struct Stores<'a> {
 
 struct Words<'a, 'r> {
     pool: &'a InternPool,
+    paths: &'a PathTable,
     r: &'a mut Reader<'r>,
     t: Tables,
     targets: Vec<CallTarget>,
@@ -35,6 +35,13 @@ struct Words<'a, 'r> {
     /// itself, whose words come last.
     held: &'a [Arc<Body>],
     made: usize,
+}
+
+/// The bodies that the program's file names: those written for an item at a
+/// type, and an instance's own.
+struct Named {
+    supplied: Vec<((DefId, Ty), At)>,
+    bodies: Vec<(InstId, At)>,
 }
 
 /// Where a body named in the words is.
@@ -74,8 +81,24 @@ impl Words<'_, '_> {
         (0..n).map(|_| one(self)).collect()
     }
 
+    /// Every row of one kind, which stand in their order: where each starts
+    /// is for a reader of some of them.
+    fn rows(&mut self, mut one: impl FnMut(&mut Self) -> Option<()>) -> Option<()> {
+        let n = self.r.count();
+        self.r.skip(4 * (n + 1));
+        (0..n).try_for_each(|_| one(self))
+    }
+
+    /// The next of the file's parts after its rows, which `read` reads.
+    fn part<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        self.r.skip(4);
+        read(self)
+    }
+
     fn target_row(&mut self) -> Option<CallTarget> {
         let key = self.r.hash();
+        // Its instance's row, which the key gives.
+        self.r.skip(4);
         let item = self.def()?;
         let args = self.list()?;
         let ret = self.ty()?;
@@ -165,7 +188,6 @@ impl Words<'_, '_> {
             derived: self.flag(),
             node: NodeIdx::from_raw(self.r.u32()),
         };
-        let known = self.all(|w| Some((w.r.u32(), w.r.hash())))?;
         let defaults = self.all(|w| {
             let p = w.r.u32();
             let value = match w.r.u8() {
@@ -174,6 +196,7 @@ impl Words<'_, '_> {
             };
             Some((p, value))
         })?;
+        let known = self.all(|w| Some((w.r.u32(), w.r.hash())))?;
         let t = &mut out.table;
         if known.is_empty() && defaults.is_empty() {
             let id = InstId::from_raw(hd_tir::ir::u32_of(t.len()));
@@ -189,8 +212,23 @@ impl Words<'_, '_> {
         t.known.push(known.into());
         t.defaults.push(defaults.into());
         out.callee_reps.push(self.r.hash());
+        out.slot_facts.push(self.r.hash());
         let calls = self.all(|w| Some((w.r.u32(), w.target()?)))?;
         out.calls.push(calls.into_iter().collect());
+        let kept = self.all(|w| Some((w.r.u32(), w.r.u32())))?;
+        if !kept.is_empty() {
+            let id = InstId::from_raw(hd_tir::ir::u32_of(out.calls.len() - 1));
+            out.loans.kept.insert(id, kept);
+        }
+        out.loans.reached.push(self.all(|w| {
+            Some(Reached {
+                ty: w.ty()?,
+                exclusive: w.flag(),
+                dynamic: w.flag(),
+            })
+        })?);
+        let addressed = self.all(|w| Some((w.def()?, w.ty()?)))?;
+        out.loans.addressed.push(addressed);
         Some(())
     }
 
@@ -202,6 +240,8 @@ impl Words<'_, '_> {
             NONE => Some(None),
             row => Some(Some(w.targets.get(row as usize)?.clone())),
         })?;
+        // How each slot receives its value is for the tables' stage.
+        self.all(|w| Some(w.flag()))?;
         Some(VTable {
             trait_,
             slots,
@@ -210,61 +250,59 @@ impl Words<'_, '_> {
         })
     }
 
-    fn whole(&mut self, table: &InstanceTable) -> Option<Whole> {
+    /// What the link reads of the whole program.
+    fn link(&mut self, out: &mut Collected) -> Option<()> {
         let pool = self.pool;
-        // A written type is looked up as the backend reads one: with no
-        // function type's dependency map.
-        let written = if self.flag() {
+        out.all_slots = self.flag();
+        out.threads = self.flag();
+        out.loans.returned = self.flag();
+        // A type is looked up as the backend reads one: with no function
+        // type's dependency map.
+        for (ty, exclusive) in self.all(|w| Some((w.ty()?, w.flag())))? {
+            out.loans.types.insert(ty, exclusive);
+            out.loans.types.insert(pool.erase_fn_deps(ty), exclusive);
+        }
+        if self.flag() {
             let types = self.all(Self::ty)?;
             let read = types.into_iter().flat_map(|t| [t, pool.erase_fn_deps(t)]);
-            Some(Arc::new(read.collect()))
-        } else {
-            None
-        };
+            out.whole.written = Some(Arc::new(read.collect()));
+        }
+        let mut methods = || Some(self.all(Self::def)?.into_iter().collect());
+        out.whole.ready_slots = methods()?;
+        out.whole.driven = methods()?;
+        out.whole.blocking_driven = methods()?;
+        out.whole.drive_only = methods()?;
+        // The methods called through a trait value, which the stages read.
+        self.all(Self::def)?;
+        let table = &out.table;
         let mut keys = || {
             let rows = self.all(|w| table.key.get(w.r.u32() as usize).copied())?;
             Some(rows.into_iter().collect())
         };
-        let (cyclic, ready) = (keys()?, keys()?);
-        let mut methods = || Some(self.all(Self::def)?.into_iter().collect());
-        Some(Whole {
-            written,
-            cyclic,
-            ready,
-            ready_slots: methods()?,
-            driven: methods()?,
-            blocking_driven: methods()?,
-            drive_only: methods()?,
-        })
+        out.whole.cyclic = keys()?;
+        out.whole.ready = keys()?;
+        // So are the adapters that count a loan and the `Drop` hooks.
+        self.all(|w| Some(w.r.u32()))?;
+        self.all(|w| {
+            w.r.skip(4 + 16 + 4);
+            Some(())
+        })?;
+        out.inits = self.all(|w| Some(w.r.hash()))?;
+        out.extra = self.all(|w| Some(w.r.hash()))?;
+        Some(())
     }
 
-    fn loans(&mut self, table: &InstanceTable) -> Option<Loans> {
-        let pool = self.pool;
-        let mut out = Loans::default();
-        for (row, site, step) in self.all(|w| Some((w.r.u32(), w.r.u32(), w.r.u32())))? {
-            let of = out.kept.entry(InstId::from_raw(row)).or_default();
-            of.push((site, step));
-        }
-        out.returned = self.flag();
-        // Looked up as a written type is.
-        for (ty, exclusive) in self.all(|w| Some((w.ty()?, w.flag())))? {
-            out.types.insert(ty, exclusive);
-            out.types.insert(pool.erase_fn_deps(ty), exclusive);
-        }
-        for _ in &table.item {
-            out.reached.push(self.all(|w| {
-                Some(Reached {
-                    ty: w.ty()?,
-                    exclusive: w.flag(),
-                    dynamic: w.flag(),
-                })
-            })?);
-        }
-        out.written = self.all(Self::def)?.into_iter().collect();
-        for _ in &table.item {
-            out.addressed.push(self.all(|w| Some((w.def()?, w.ty()?)))?);
-        }
-        Some(out)
+    /// What the driver alone reads, but the bodies, which come later.
+    fn rest(&mut self, out: &mut Collected) -> Option<Named> {
+        let paths = self.paths;
+        let order = |d: DefId| DefIdOrd(paths.hash(PathId::from_raw(d.raw())), d.raw());
+        out.data = self.all(Self::def)?.into_iter().map(order).collect();
+        out.loans.written = self.all(Self::def)?.into_iter().collect();
+        let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
+        let bodies = self.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
+        self.maybe(&mut out.worker, Self::root)?;
+        self.maybe(&mut out.step, Self::root)?;
+        Some(Named { supplied, bodies })
     }
 
     fn root(&mut self) -> Option<(DefId, Hash128)> {
@@ -362,6 +400,40 @@ pub struct Given {
     pub traces: Vec<(InstId, Trace)>,
 }
 
+/// The program whose file `bytes` are.
+fn read_program(
+    bytes: &[u8],
+    stores: Stores<'_>,
+    held: &[Arc<Body>],
+) -> Option<(Collected, Named, usize)> {
+    let Stores { pool, paths, syms } = stores;
+    let r = &mut Reader::new(bytes);
+    let t = Tables::read(r, pool, paths, syms)?;
+    let mut w = Words {
+        pool,
+        paths,
+        r,
+        t,
+        targets: Vec::new(),
+        held,
+        made: 0,
+    };
+    w.rows(|w| {
+        let target = w.target_row()?;
+        w.targets.push(target);
+        Some(())
+    })?;
+    let mut out = Collected::default();
+    w.rows(|w| w.instance(&mut out))?;
+    w.part(|w| w.link(&mut out))?;
+    out.vtables = w.part(|w| w.all(Words::vtable))?;
+    // What the program's host may call is for the tables' stage.
+    w.r.blob();
+    let named = w.part(|w| w.rest(&mut out))?;
+    let made = w.made;
+    (r.ok() && r.at_end()).then_some((out, named, made))
+}
+
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
 /// number; `None` when the words do not read.
 #[must_use]
@@ -370,54 +442,22 @@ pub fn read_collected(
     stores: Stores<'_>,
     told: &mut Told,
     held: &[Arc<Body>],
-    all_slots: bool,
 ) -> Option<Given> {
     let Stores { pool, paths, syms } = stores;
+    let file = r.blob();
+    let (mut out, named, made) = read_program(file, stores, held)?;
+    out.file = file.to_vec();
     let t = Tables::read_told(r, pool, paths, syms, told)?;
-    let mut w = Words {
-        pool,
-        r,
-        t,
-        targets: Vec::new(),
-        held,
-        made: 0,
-    };
-    w.targets = w.all(Words::target_row)?;
-    let mut out = Collected {
-        all_slots,
-        ..Collected::default()
-    };
-    for _ in 0..w.r.count() {
-        w.instance(&mut out)?;
-    }
-    out.vtables = w.all(Words::vtable)?;
-    out.host_traits = w.all(Words::def)?.into_iter().collect();
-    let order = |d: DefId| DefIdOrd(paths.hash(PathId::from_raw(d.raw())), d.raw());
-    out.data = w.all(Words::def)?.into_iter().map(order).collect();
-    out.dyn_methods = w.all(Words::def)?.into_iter().collect();
-    out.inits = w.all(|w| Some(w.r.hash()))?;
-    out.extra = w.all(|w| Some(w.r.hash()))?;
-    out.slot_facts = w.all(|w| Some(w.r.hash()))?;
-    let supplied = w.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
-    let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
-    out.borrowing = (w.all(|w| Some(InstId::from_raw(w.r.u32())))?.into_iter()).collect();
-    out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
-    w.maybe(&mut out.worker, Words::root)?;
-    w.maybe(&mut out.step, Words::root)?;
-    out.threads = w.flag();
-    let traces = w.all(|w| Some((InstId::from_raw(w.r.u32()), Trace::read(w.r, &w.t)?)))?;
-    out.whole = w.whole(&out.table)?;
-    out.loans = w.loans(&out.table)?;
-    out.for_tables = w.r.blob().to_vec();
-    let made: Vec<Arc<Body>> = (0..w.made)
-        .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
+    let traces = (0..r.count())
+        .map(|_| Some((InstId::from_raw(r.u32()), Trace::read(r, &t)?)))
         .collect::<Option<_>>()?;
-    let mut bound = HashMap::default();
-    for (at, body) in supplied {
-        bound.insert(at, body.body(&made)?);
+    let made: Vec<Arc<Body>> = (0..made)
+        .map(|_| hd_tir::wire::read_told_body(r, pool, paths, syms, told).map(Arc::new))
+        .collect::<Option<_>>()?;
+    for (at, body) in named.supplied {
+        out.supplied.insert(at, body.body(&made)?);
     }
-    out.supplied = bound;
-    for (id, body) in bodies {
+    for (id, body) in named.bodies {
         out.instance_bodies.insert(id, body.body(&made)?);
     }
     Some(Given {

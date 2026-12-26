@@ -4,7 +4,6 @@
 ##
 ## Cost: each type is laid out once, and each question is asked once.
 use std.collections.Set
-use pkg.emit.asking.cycles_of
 use pkg.emit.code.{Code, new_code}
 use pkg.emit.count.{Counts, new_counts}
 use pkg.emit.signed.cold_transfers
@@ -27,7 +26,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host_abi.c.{Table as CTable, decode as decode_c}
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
-use pkg.layout.cycles.{Cycles as Graph, RECURSIVE, VALUE}
+use pkg.layout.cycles.{cycles as cycles_of, Cycles as Graph, RECURSIVE, VALUE}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.shown_type
@@ -103,6 +102,9 @@ pub struct Cx:
     canons: Canons
     packages: Map[u32, *Package] = {}
     names: Map[u32, *Names] = {}
+    ## The types whose existing objects the program writes; `.None` when any
+    ## may be.
+    pub written: Set[u32]? = .None
     graph: Graph? = .None
     slot_rows: Map[u32, bool] = {}
     ## What the link takes.
@@ -372,7 +374,7 @@ impl Cx:
     ## What the program's types say of cycles through `t`.
     pub fn cycles(&mut self, t: u32) -> Cycles:
         if self.graph.is_none():
-            self.graph = .Some(cycles_of(&self.build))
+            self.graph = .Some(cycles_of(self.written.clone()))
         let .Some(graph) = &mut self.graph else:
             return Cycles {}
         found := graph.of(self.pool, self.env, t)

@@ -12,6 +12,7 @@ pub use self.{
     env,
     exclusive,
     facts_of,
+    file,
     folds,
     folds_cases,
     instance,

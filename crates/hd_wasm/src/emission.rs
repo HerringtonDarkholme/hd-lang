@@ -14,7 +14,7 @@ use hd_types::Ty;
 use crate::module::wire::Emitted;
 use crate::module::wire::{Out, Wire as _};
 use crate::module::{Facts, Module, ShimRequest};
-use crate::ported::{AskShims, Broken, Link, Reads, Refused, Unit};
+use crate::ported::{AskShims, Broken, Emitted as Answer, Link, Reads, Refused, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
 
@@ -38,7 +38,7 @@ struct Part {
     checked: Option<Unit>,
     /// The emitter's answer, and its request's place among the link's and
     /// its own in it.
-    answer: Option<(usize, usize, Unit)>,
+    answer: Option<(usize, usize, Answer)>,
 }
 
 /// The units of `input`'s instances, in the link's order.
@@ -107,7 +107,7 @@ pub(crate) fn instances<'a>(
         links.push(link);
     }
     hd_sched::par_each_mut(&mut parts, |_, part| {
-        let Some((of, n, unit)) = part.answer.take() else {
+        let Some((of, n, (unit, insts))) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
@@ -119,10 +119,11 @@ pub(crate) fn instances<'a>(
             assert_same(&unit, &stored, path);
             return;
         }
-        // What the unit read of other bodies and of other instances.
-        let read = links[of].reads_of(n);
         part.unit = Some(match (keys, part.key) {
-            (Some(keys), Some(key)) => store(facts, keys, (own, key), unit, read, known(part.id)),
+            (Some(keys), Some(key)) => {
+                let read = &links[of].reads_of(n, insts);
+                store(facts, keys, (own, key), unit, read, known(part.id))
+            }
             _ => unit,
         });
     });
@@ -230,8 +231,8 @@ pub(crate) fn shim_units(
         let mut asked = Vec::new();
         for (of, answered) in parts.iter().zip(answered) {
             let (link, answers) = answered?;
-            for (&ask, answer) in missing[of.clone()].iter().zip(answers) {
-                asked.extend(shims.take(&link, ask, answer)?);
+            for (at, (&ask, answer)) in missing[of.clone()].iter().zip(answers).enumerate() {
+                asked.extend(shims.take((&link, at), ask, answer)?);
             }
         }
         missing = shims.look(asked);
@@ -257,7 +258,7 @@ pub(crate) fn shim_units(
     for (at, answer) in input.ported.emit(&link)?.into_iter().enumerate() {
         order.extend(next.drain(..).filter(|ask| asked.insert(ask.key)));
         let ask = *(order.get(at)).ok_or_else(another_form)?;
-        next.extend(shims.take(&link, ask, answer)?);
+        next.extend(shims.take((&link, at), ask, answer)?);
     }
     if next.iter().any(|ask| !asked.contains(&ask.key)) {
         return Err(another_form());
@@ -318,11 +319,11 @@ impl Shims<'_, '_, '_, '_> {
     /// asks for.
     fn take(
         &mut self,
-        link: &Link<'_>,
+        (link, at): (&Link<'_, '_>, usize),
         ask: ShimRequest,
-        answer: Result<Unit, Refused>,
+        answer: Result<Answer, Refused>,
     ) -> StageResult<Vec<ShimRequest>> {
-        let unit = answer.map_err(|why| {
+        let (unit, insts) = answer.map_err(|why| {
             why.limit
                 .and_then(|limit| broken(self.input, limit))
                 .unwrap_or_else(|| stage_bug("a count shim", &why.why))
@@ -337,7 +338,7 @@ impl Shims<'_, '_, '_, '_> {
         if let Some(keys) = self.keys
             && let Some(key) = keys.shim_key(ask.key, ask.ty)
         {
-            let read = link.shim_reads(self.input, &ask);
+            let read = link.reads_of(at, insts);
             let known = self.known(&ask);
             unit = store(&self.facts, keys, (ask.key, key), unit, &read, &known);
         }

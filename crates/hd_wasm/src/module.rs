@@ -451,11 +451,6 @@ impl Module {
             self.shim_queue.push(request);
         }
     }
-    /// Instance `key`.
-    #[must_use]
-    pub(crate) fn inst(&self, key: Hash128) -> Option<hd_base::InstId> {
-        self.facts.inst_of.get(&key).copied()
-    }
     /// The facts the units read, shared ([`Module::emit_unit`]).
     #[must_use]
     pub(crate) fn shared_facts(&self) -> Arc<Facts> {

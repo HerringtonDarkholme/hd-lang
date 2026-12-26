@@ -979,8 +979,8 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
     /// `HD_WORK`'s `stage_units` counts the units.
     fn emit(
         &self,
-        link: &hd_wasm::ported::Link<'_>,
-    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, hd_wasm::ported::Refused>>> {
+        link: &hd_wasm::ported::Link<'_, '_>,
+    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Emitted, hd_wasm::ported::Refused>>> {
         let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
@@ -994,8 +994,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         #[cfg(feature = "testing")]
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {
-            written: link.written(),
-            units: Some(link),
+            callee: Some(&|row| link.callee_body(row)),
             c: self.c_tables,
             given: std::cell::RefCell::default(),
         };
