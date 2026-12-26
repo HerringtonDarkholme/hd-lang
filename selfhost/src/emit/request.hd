@@ -45,7 +45,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 19
+pub let VERSION: u32 = 20
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -63,9 +63,7 @@ pub let RETURNED_LOANS: u32 = 1024
 ## the names of counts and locals.
 pub let ORIGINS: u32 = 2048
 
-## The bits of an instance's or a callee's flags word; the driver gives
-## [`ROOT`], [`HELD`] and [`HELD_ACTIVE`] (`hd_wasm::ported::flags`), and the
-## rest is worked out here.
+## The bits of an instance's or a callee's flags word.
 pub let ADAPTER: u32 = 1
 pub let SUSPENDS: u32 = 2
 pub let ROOT: u32 = 4
@@ -386,17 +384,17 @@ impl Link:
 struct Part:
     row: u32
     body: u32?
-    # The driver's bits of its flags.
-    flags: u32
+    # Whether that is a function's own: a fact's, a handle's or an init's
+    # keeps its result in a cell.
+    function: bool
 
 fn part(i: &mut In) -> Part?:
     row := i.r.u32()
     let body: u32? = read(i)?
-    flags := i.r.u32()
-    .Some(Part { row, body, flags })
+    .Some(Part { row, body, function: i.r.u8() != 0 })
 
 fn nothing() -> Part:
-    Part { row: NONE, body: .None, flags: 0 }
+    Part { row: NONE, body: .None, function: false }
 
 # What the driver says of a callee's body: it has none, one of some other
 # kind, or one of a function.
@@ -411,36 +409,21 @@ struct Reached:
     build: Build
     env: *dyn ProgramEnv
     linking: *Linking
+    # The functions that only the host calls, and the one whose polls a
+    # scenario holds, with whether one flags the frame active.
+    hosted: List[u32]
+    held: (u32, bool)?
     targets: List[CallTarget] = []
     # Each instance's row, `NONE` for one the program does not hold.
     rows: List[u32] = []
     at: Map[(Hash128, u32), u32] = {}
-    # What each item's instance receives lent at its arguments.
-    lent: Map[(u32, u32), u64] = {}
 
 impl Reached:
     fn note(&mut self, c: &CallTarget, row: u32) -> void:
-        self.lent[(c.item, c.args)] = 0
         if c.kind == .Instance && !self.at.contains_key(&(c.key, c.args)):
             self.at[(c.key, c.args)] = word(self.targets.len())
             self.targets.push(c.clone())
             self.rows.push(row)
-
-    # Asks what each target receives lent: the driver decides it for a whole
-    # program once its bodies are owned.
-    fn ask_lent(&mut self) -> void:
-        if !self.build.whole || self.lent.is_empty():
-            return
-        let mut tables = self.build.tables()
-        let mut words: List[u32] = List::with_capacity(2 * self.lent.len())
-        for ((item, args), _) in &self.lent:
-            words.push(tables.def(&*self.build.paths, item))
-            words.push(tables.list(&*self.build.pool, &*self.build.paths, args).unwrap_or(NONE))
-        let (mut r, _) = self.build.ask("t_lent", &tables, &words)
-        for (_, mask) in &mut self.lent:
-            *mask = r.u64()
-        if !r.ok():
-            self.build.decline("what a target receives lent")
 
     # The callees' rows: their instances' in the program's `file`, and what
     # their bodies say, which the driver holds.
@@ -525,7 +508,7 @@ impl Reached:
             .Builtin(self_ty, op) =>
                 reads := self.build.item(c.item).reads.unwrap_or(0)
                 .Builtin(self_ty, op.map(fn(op): u8(op)), reads, c.item)
-        Call { ret: c.ret, lends: c.lends | self.lent[&(c.item, c.args)], kind }
+        Call { ret: c.ret, lends: c.lends, kind }
 
     fn target(&self, t: &Collects) -> Target:
         match t:
@@ -550,8 +533,13 @@ impl Reached:
         let mut calls: Map[u32, Target] = {}
         for (at, target) in &of.calls:
             calls[at] = self.target(&target)
-        own := self.flags(&of, part.row, of.item, part.flags & GIVES != 0)
-        flags := own | part.flags & (ROOT | HELD | HELD_ACTIVE)
+        let mut flags = self.flags(&of, part.row, of.item, part.function)
+        if self.hosted.contains(&of.item):
+            flags = flags | ROOT
+        match self.held:
+            .Some((item, active)) if item == of.item =>
+                flags = flags | HELD | (if active: HELD_ACTIVE else: 0)
+            _ => pass
         args := self.build.pool.list_items(of.args)
         let mut gives: Adapts? = .None
         if adapter:
@@ -579,7 +567,7 @@ impl Reached:
             body: if adapter: .None else: part.body,
             sub,
             flags,
-            lends: of.lent | self.lent[&(of.item, of.args)] | of.promoted,
+            lends: of.lent | of.promoted,
             ret: u32(VOID),
             args,
             row: [],
@@ -811,7 +799,8 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         return .None
 
     let mut facts = program.linking()?
-    let mut starting = starting(program.bindings()?, session, &program.starts()?.entry)
+    let runs = program.starts()?
+    let mut starting = starting(program.bindings()?, session, &runs.entry)
     let mut objects: Set[Hash128] = Set::new()
     for s in &starting.bound.slots:
         if s.object(starting.session.is_some()):
@@ -835,9 +824,8 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let mut held: List[Instance] = List::with_capacity(parts.len())
     for p in &parts:
         held.push(program.instance(p.row)?)
-    let mut reached = Reached { build, env, linking }
+    let mut reached = Reached { build, env, linking, hosted: runs.hosted, held: runs.held }
     for of in &held:
-        reached.lent[(of.item, of.args)] = 0
         for (_, target) in &of.calls:
             match target.call():
                 .Some(c) => reached.note(&c, program.row_of(c.key))
@@ -858,7 +846,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             }
             reached.note(&c, row)
             hooked.push((ty, c))
-    reached.ask_lent()
     let mut names = [for c in &reached.targets => c.item]
     names.extend([for of in &held => of.item])
     env.declare(&names)
@@ -888,7 +875,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     for (ty, c) in &hooked:
         hooks[ty] = (c.item, c.args)
         at := reached.at[&(c.key, c.args)]
-        hook_at[(c.item, c.args)] = (at, c.lends | reached.lent[&(c.item, c.args)])
+        hook_at[(c.item, c.args)] = (at, c.lends)
 
     let mut cx = cx_over(pool, layout.asking(asking), options & WASM64 != 0)
     signed := signed(&asking.build, env, linking, options & OPEN_WORLD != 0)

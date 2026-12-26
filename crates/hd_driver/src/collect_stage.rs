@@ -16,7 +16,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, TooDeep};
+use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -58,7 +58,19 @@ const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
 const VALUE_SIZE: u8 = 6;
-const LANE_COUNT: u8 = 7;
+const NO_ENTRY: u8 = 7;
+const LANE_COUNT: u8 = 8;
+
+/// Why there is no program to collect, for the user.
+pub(super) enum Stop {
+    /// `instantiation-too-deep` (`crates/hd_mono/DESIGN.md` §13.4), at the
+    /// call that would exceed the limit: its syntax node, in the source of the
+    /// body that holds it; `None` when the request has no instruction (a root,
+    /// an adapter).
+    TooDeep(Option<SourceAt>, String),
+    /// The host has nothing to run.
+    NoEntry,
+}
 
 /// Why there is no program or no owned body, and the instruction at fault.
 pub(super) struct Stopped {
@@ -140,19 +152,16 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
 }
 
 impl Env<'_> {
-    /// Every instance that `starts` reaches, or the stop at an instantiation
-    /// limit.
+    /// Every instance that `starts` reaches, or why there is no program.
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Stop>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
             let words = self.rows(w, |rows| {
                 self.run.write_starts(self.p, starts, rows);
-                let held = self.run.scenario_hold(self.p);
-                rows.def(held.map_or(DefId::NONE, |(item, _)| item));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
@@ -198,7 +207,7 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-    ) -> Option<StageResult<Result<Collected, TooDeep>>> {
+    ) -> Option<StageResult<Result<Collected, Stop>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
         if status == DONE {
@@ -218,10 +227,14 @@ impl Env<'_> {
             drop(counters);
             return Some(Ok(Ok(program)));
         }
+        if status == NO_ENTRY {
+            self.read_told(r, told)?;
+            r.u32();
+            return Some(Ok(Err(Stop::NoEntry)));
+        }
         let Stopped { error, at } = self.read_stop(status, r, told, &given.errors)?;
         Some(if status == TOO_DEEP {
-            let message = error.what;
-            Ok(Err(TooDeep { at, message }))
+            Ok(Err(Stop::TooDeep(at, error.what)))
         } else {
             Err(error)
         })
@@ -320,13 +333,14 @@ impl Env<'_> {
             }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
+                let near = r.u32() as usize;
                 let mut left = Vec::new();
                 for _ in 0..r.count() {
                     left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
+                self.own_together(left.get(..near)?);
                 if scanned {
-                    self.own_together(&left);
                     let kept = self.kept_scans(&left);
                     self.give_begun(&left, &items, &kept, given, w)?;
                     left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
@@ -353,6 +367,13 @@ impl Env<'_> {
             "c_exclusive" | "c_relies" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
+            }
+            "c_lent" => {
+                while !r.at_end() {
+                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    w.u64(self.lent(node));
+                }
+                Some(())
             }
             "c_build" => {
                 w.u64(self.build_id());
@@ -600,7 +621,6 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {

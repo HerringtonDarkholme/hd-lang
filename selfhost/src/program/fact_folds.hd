@@ -41,7 +41,7 @@ pub trait Passes:
     ## The ownership passes over `b`, its item's instance at `args`, as
     ## `how` says.
     fn own(&self, b: Body, args: u32, how: Settling) -> Result[Body, string]
-    ## The instances whose bodies the calls of `b` run.
+    ## The instances that `b` runs, and the drops its values run.
     fn runs(&self, b: &Body) -> List[(u32, u32)]
     fn cx(&self) -> Cx
     ## The name of the local that holds a constructor's payload.

@@ -83,7 +83,6 @@ impl Words<'_, '_> {
     }
 
     fn target(&mut self) -> Option<CallTarget> {
-        let lends = self.r.u64();
         Some(CallTarget {
             item: self.def()?,
             args: self.list()?,
@@ -92,7 +91,6 @@ impl Words<'_, '_> {
                 NONE => None,
                 row => Some(self.t.ty(row)?),
             },
-            lends,
         })
     }
 
@@ -114,7 +112,6 @@ impl Words<'_, '_> {
             k => Sub::Body(u16::try_from(k).ok()?),
         };
         let args = self.list()?;
-        let lent = self.r.u64();
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
             derived: self.flag(),
@@ -129,7 +126,6 @@ impl Words<'_, '_> {
         t.item.push(item);
         t.sub.push(sub);
         t.args.push(args);
-        t.lent.push(lent);
         t.origin.push(origin);
         out.units.push(Unit {
             reached: self.all(Self::ty)?,

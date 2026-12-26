@@ -141,10 +141,7 @@ fn settled(cx: &mut Cx, bound: &Bindings, session: &(Held?), tools: bool) -> Mad
 ## and the shims.
 ## A stop states its words.
 pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
-    let mut collected = asks.collected
-    if build.whole:
-        decide_lending(build, &mut collected)
-    let mut cx = new_cx(build, env, collected)
+    let mut cx = new_cx(build, env, asks.collected)
     cx.driven = asks.driven
     cx.written = asks.written
     cx.result = asks.result
@@ -191,27 +188,6 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     if !made.tys.is_empty():
         build.decline("a table with a type in it")
     out.bytes
-
-# Asks what each target receives lent beside what its declaration says, all
-# at once.
-fn decide_lending(build: &Build, out: &mut Collected) -> void:
-    let mut at: Map[(u32, u32), usize] = {}
-    let mut tables = build.tables()
-    let mut words: List[u32] = []
-    out.decide_lending(fn(item: u32, args: u32) -> u64:
-        if !at.contains_key(&(item, args)):
-            at[(item, args)] = at.len()
-            words.push(tables.def(&*build.paths, item))
-            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        0
-    )
-    if at.is_empty():
-        return
-    let (mut r, _) = build.ask("t_lent", &tables, &words)
-    masks := [for _ in 0..at.len() => r.u64()]
-    if !r.ok():
-        build.decline("a target the driver does not know")
-    out.decide_lending(fn(item: u32, args: u32) -> u64: masks[at[&(item, args)]])
 
 fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]:
     coercions(cx, asked)?

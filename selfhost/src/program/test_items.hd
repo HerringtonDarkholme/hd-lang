@@ -3,10 +3,11 @@
 use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
-use pkg.program.items.{BODY, HAS_ITEM}
+use pkg.program.items.{BODY, DROPPED, HAS_ITEM}
 use pkg.program.settings.Settings
 use pkg.resolve.item.{
     CallAttrs,
+    Field,
     FnAttrs,
     FnSig,
     Generic,
@@ -15,11 +16,12 @@ use pkg.resolve.item.{
     ItemData,
     ItemWriter,
     TraitData,
+    TypeAttrs,
 }
 use pkg.resolve.names.{Known, Names}
 use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, VOID, new_pool}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, I32, Pool, VOID, new_pool}
 use pkg.types.wire.{
     Reader,
     TableWriter,
@@ -45,6 +47,9 @@ pub struct Decl:
     ## Of its own type parameters.
     pub bounded: List[bool] = []
     pub lifetimes: List[u32] = []
+    ## The fields' types, where it is a struct, and whether it has a `Drop`.
+    pub holds: List[u32]? = .None
+    pub hooked: bool = false
 
 ## Writes `items`, each after its note and its byte, as the driver answers
 ## "item", over
@@ -156,6 +161,13 @@ impl Items:
         self.traits[def] = []
         def
 
+    ## Declares `method` of the trait `trait_`, which may be std's own.
+    pub fn declare_method(&mut self, trait_: u32, method: u32) -> void:
+        self.decls[trait_] = Decl {}
+        self.decls[method] = Decl { has_body: false, method_of: .Some(trait_), params: [u32(I32)] }
+        name := self.paths.symbols.intern(self.paths.segment(method))
+        self.traits.get_or_insert(trait_, []).push((name, method))
+
     ## [`Items.declare_trait`] of one that extends `above`, which takes no
     ## argument.
     pub fn extend_trait(&mut self, name: string, above: u32) -> u32:
@@ -210,7 +222,8 @@ impl Items:
         if self.noted: [1] else: []
 
     fn byte(&self, def: u32) -> u8:
-        HAS_ITEM | (if self.decls.get(&def).unwrap().has_body: BODY else: 0)
+        decl := self.decls.get(&def).unwrap()
+        HAS_ITEM | (if decl.has_body: BODY else: 0) | (if decl.hooked: DROPPED else: 0)
 
     fn item(&self, def: u32) -> Item:
         let mut paths = self.paths
@@ -251,7 +264,12 @@ impl Items:
                     .None => []
                 ItemData.Trait(TraitData { supers, methods: methods.clone() })
             (_, _, .Some(of)) => .Method(of, sig, decl.has_body, call)
-            _ => .Fn(sig, FnAttrs { call })
+            _ =>
+                match &decl.holds:
+                    .Some(types) =>
+                        fields := [for ty in types => Field { name: unnamed, ty: *ty }]
+                        .Struct(fields, TypeAttrs {})
+                    .None => .Fn(sig, FnAttrs { call })
         Item { def, name, public: true, data }
 
     fn impl_of(&self, def: u32) -> &Impl?:
