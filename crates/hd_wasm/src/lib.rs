@@ -12,7 +12,6 @@
 mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod drive;
 mod emission;
 mod emit;
 mod module;

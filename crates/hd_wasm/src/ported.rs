@@ -37,19 +37,17 @@ use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind, VTableId};
-use hd_tir::ir::{Body, BodyKind, Callee as IrCallee, Coercion, Tag};
+use hd_tir::ir::{Body, BodyKind};
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-use crate::emit::{ctx, dyn_value};
 use crate::module::wire::{Out, Stored, Wire};
 use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -107,28 +105,18 @@ struct Callee {
     /// The parameters its promoted copy takes by value.
     promoted: u64,
     args: Vec<Ty>,
-    params: Vec<Ty>,
-    /// The keys whose providers it takes, in order.
-    row: Vec<Ty>,
-    /// Its row parameters' keys at `args`, whose context it takes last.
-    param_row: Keys,
-    /// Its result.
-    ret: Ty,
+    /// Its parameters as its own body's locals have them, which is what it
+    /// counts by; `None` for one with no such body, whose signature says them.
+    params: Option<Vec<Ty>>,
     /// What its body does with the parameters it may take by address
     /// ([`Body::taken`]).
     taken: Vec<u32>,
-    /// For a suspending one, whether its cold call takes each declared
-    /// parameter with its count (`ProgramEnv::cold_transfers`).
-    transfers: Vec<bool>,
 }
-
-/// The keys of a row in key order, but its open row, and whether it lists
-/// the open row.
-type Keys = (Vec<Ty>, bool);
 
 /// One instance to emit.
 struct Inst {
     key: Hash128,
+    item: DefId,
     /// Its function's name.
     name: String,
     /// Its body among [`Link::bodies`] and its sub-body.
@@ -137,21 +125,9 @@ struct Inst {
     flags: u32,
     /// The parameters it receives lent.
     lends: u64,
-    ret: Ty,
     args: Vec<Ty>,
-    /// With origins: each argument's printed name.
-    shown_args: Vec<String>,
-    row: Vec<Ty>,
-    /// For a suspending function, whether its cold frame takes each
-    /// declared parameter with its count, as [`Callee::transfers`].
-    transfers: Vec<bool>,
     /// Its calls by instruction, in order.
     calls: Vec<(u32, Target)>,
-    /// What each of them that no instance answers reaches: a vtable slot,
-    /// or `None` for a function value's code.
-    dyns: Vec<Option<DynCall>>,
-    /// The vtable walks its calls make beside those ([`Paths`]).
-    paths: Paths,
     /// The loans it keeps ([`hd_mono::Loans::kept`]).
     kept: Vec<(u32, u32)>,
     /// The constant bindings in memory that an initializer starts
@@ -169,8 +145,6 @@ struct Inst {
 /// What a function value's adapter forwards to: the instance of its one
 /// call, or a function of its own that makes that call.
 struct Adapts {
-    /// The parameters of the target, as the function value takes them.
-    params: Vec<Ty>,
     /// Whether the result borrows a parameter, so the adapter counts it.
     borrowed_result: bool,
     /// The function that makes the call, when the call has code of its own:
@@ -178,39 +152,12 @@ struct Adapts {
     call: Option<Inst>,
 }
 
-/// What a call of a trait method through a trait value reaches: words of
-/// the method's trait's vtable, which the program's calls lay out
-/// (`crate::drive::index`).
-struct DynCall {
-    slot: u32,
-    /// The slot an await steps through, and `block_on`'s.
-    drive: Option<u32>,
-    blocking: Option<u32>,
-    /// Whether every implementation completes at once.
-    ready: bool,
-    suspends: bool,
-    /// Whether the method gives a counted trait value.
-    owned: bool,
-    /// Whether the slot takes each declared parameter with its count.
-    transfers: Vec<bool>,
-    /// The keys of the context the slot takes, if it does.
-    row: Option<Keys>,
-    /// The parent pointers from the receiver's vtable to the trait's.
-    steps: Vec<u32>,
-}
-
-/// By instruction, the parent pointers it follows from one vtable to
-/// another; for a row adaptation, one walk for each key it supplies.
-type Paths = Vec<(u32, Vec<Vec<u32>>)>;
-
 /// A type whose objects a pointer loan may hold.
 struct Lent {
     ty: Ty,
     exclusive: bool,
     /// A trait value a call lends, not an object's own type.
     dynamic: bool,
-    /// What a `borrow-conflict` message calls it.
-    name: String,
 }
 
 /// What an instance's part of a request was made from, beside the
@@ -232,10 +179,8 @@ pub struct Link<'a> {
     /// The types whose existing objects the program writes, where it is known
     /// ([`hd_mono::Whole`]).
     written: Option<Arc<HashSet<Ty>>>,
+    collected: &'a hd_mono::Collected,
     bodies: Vec<&'a Body>,
-    /// The vtable walks of each body's coercions: a function of its types
-    /// and the slots the program keeps.
-    body_paths: Vec<Paths>,
     /// What each body's calls do with counts and memory, with what answering
     /// it read, which every instance of the body reads.
     body_calls: Vec<(crate::BodyCalls, crate::SummaryReads)>,
@@ -250,14 +195,6 @@ pub struct Link<'a> {
     /// The instances of `std.rt.loan`.
     loan: crate::Loan,
     lent: Vec<Lent>,
-    /// The row of each function type an asked body makes, adapts or calls a
-    /// value of, and of each context type it makes or opens; and the id a
-    /// context gives each key named here.
-    fn_rows: Vec<(Ty, Keys)>,
-    key_ids: Vec<(Ty, u64)>,
-    /// The name of each type a type test or `TypeId` names, and the name
-    /// it shows.
-    type_ids: Vec<(Ty, String, String)>,
     /// The runtime's test for a collection that traces a frame.
     marking: Hash128,
     insts: Vec<Inst>,
@@ -287,117 +224,18 @@ struct Making<'i, 'a> {
     groups: &'i crate::emit::BodyGroups<'a>,
     /// Each body's number, by its group.
     bodies: HashMap<usize, u32>,
-    /// The vtable walks from each trait value type.
-    walks: HashMap<Ty, DynPaths>,
 }
 
 impl Making<'_, '_> {
-    /// The walk from the vtable of trait value type `from` that `find`
-    /// names.
-    fn walk(
-        &mut self,
-        from: Ty,
-        find: impl FnOnce(&DynPaths) -> Option<Vec<u32>>,
-    ) -> Option<Vec<u32>> {
-        let (pool, env, program) = (self.input.pool, self.input.env, self.input.collected);
-        find((self.walks.entry(from)).or_insert_with(|| DynPaths::new(pool, env, program, from)))
-    }
-
-    /// The walk to `Inspectable`'s vtable from the one that a value of type
-    /// `t` holds; `None` when it holds none.
-    fn inspectable(&mut self, t: Ty) -> Option<Vec<u32>> {
-        let input = self.input;
-        dyn_value::is_dyn(input.pool, t).then_some(())?;
-        let to = (input.env.decls().sealed().inspectable, TyList::EMPTY);
-        self.walk(t, |w| w.path(to))
-    }
-
-    /// What `inst`'s calls, instructions of `b`, reach through vtables, and
-    /// the host leaves they make.
-    fn reaches(&mut self, b: &Body, inst: &mut Inst) {
-        let pool = self.input.pool;
+    /// The host leaves that `inst`'s calls, instructions of `b`, make.
+    fn leaves(&self, b: &Body, inst: &mut Inst) {
         for (i, target) in &inst.calls {
-            let receiver = || b.value_ty(*b.call_args(*i as usize).first()?);
-            if matches!(target, Target::Dyn) {
-                inst.dyns.push(self.dyn_call(b, *i));
-            }
-            // The other targets name all they reach themselves.
-            let Target::Call(ct) = target else { continue };
-            let of = match &ct.kind {
-                TargetKind::Builtin {
-                    self_ty,
-                    op: Some(hd_base::BuiltinOp::RuntimeType),
-                } => Some(*self_ty),
-                TargetKind::Intrinsic(key) if downcasts(key) => {
-                    receiver().map(|t| match pool.get(t) {
-                        TyData::Ref { inner, .. } => inner,
-                        _ => t,
-                    })
-                }
-                TargetKind::Intrinsic(key) if key == "task_step_frame" => {
-                    let leaf = self.step_leaf(b, *i);
-                    inst.leaves.push((*i, leaf));
-                    None
-                }
-                _ => None,
-            };
-            if let Some(walk) = of.and_then(|t| self.inspectable(t)) {
-                inst.paths.push((*i, vec![walk]));
+            if let Target::Call(ct) = target
+                && matches!(&ct.kind, TargetKind::Intrinsic(key) if key == "task_step_frame")
+            {
+                inst.leaves.push((*i, self.step_leaf(b, *i)));
             }
         }
-    }
-
-    /// What dynamic call or await `i` of `b` reaches.
-    fn dyn_call(&mut self, b: &Body, i: u32) -> Option<DynCall> {
-        let (input, m) = (self.input, self.m);
-        let (pool, env) = (input.pool, input.env);
-        let at = i as usize;
-        let Some(IrCallee::TraitMethod {
-            trait_,
-            method,
-            targs,
-            ..
-        }) = IrCallee::from_words(b.record(b.data[at][0]))
-        else {
-            return None;
-        };
-        let receiver = b.value_ty(*b.call_args(at).first()?)?;
-        let value = dyn_value::referent(pool, receiver);
-        let suspends = env.suspends(method);
-        let drivable = crate::drive::drivable(env, trait_, method);
-        let index = |blocking| crate::drive::index(input, m, trait_, method, blocking);
-        let slot = (input.collected.slots(env, trait_).iter()).position(|m| *m == method)?;
-        let mut slot_args = vec![value];
-        slot_args.extend_from_slice(pool.list_items(targs));
-        let slot_args = pool.list(&slot_args);
-        let declared = |t| hd_mono::subst(pool, env, method, slot_args, t);
-        let transfers = (env.params(method).unwrap_or_default().into_iter())
-            .map(|t| suspends && env.cold_transfers(method, declared(t)))
-            .collect();
-        let owned = env.ret(method).is_some_and(|t| {
-            matches!(
-                hd_mono::held::kind(pool, env, t),
-                hd_mono::held::Kind::Ref {
-                    fat: true,
-                    whole: true,
-                    ..
-                }
-            )
-        });
-        let to = dyn_value::called_trait(input, trait_, targs);
-        Some(DynCall {
-            slot: hd_tir::ir::u32_of(slot),
-            drive: (drivable && input.collected.whole.driven.contains(&method))
-                .then(|| index(false)),
-            blocking: (drivable && input.collected.whole.blocking_driven.contains(&method))
-                .then(|| index(true)),
-            ready: input.collected.whole.ready_slots.contains(&method),
-            suspends,
-            owned,
-            transfers,
-            row: ctx::slot_ctx(pool, env, method).then(|| ctx::dyn_row(input, method, targs)),
-            steps: self.walk(value, |w| w.path(to))?,
-        })
     }
 
     /// The host leaf `task_step_frame` call `i` of `b` makes, which holds
@@ -415,49 +253,6 @@ impl Making<'_, '_> {
         };
         // It names no type: the stage refuses one that does.
         Some((input.ported.tables(&asks).ok()?.bytes, Vec::new()))
-    }
-
-    /// The vtable walks of `b`'s coercions between trait values. Cost: one
-    /// pass over its tags, and each walk's length.
-    fn coercions(&mut self, b: &Body) -> Paths {
-        let pool = self.input.pool;
-        let mut out = Vec::new();
-        for (i, tag) in (0..=u32::MAX).zip(&b.tags) {
-            if *tag != Tag::Coerce {
-                continue;
-            }
-            let at = i as usize;
-            let kind = b.record(b.data[at][1]).first().copied();
-            if let Some(evidence) = b.row_adaptation(at) {
-                let mut seen = HashSet::default();
-                let mut walks = Vec::new();
-                for &[required, supplier] in pool.list_items(evidence).as_chunks::<2>().0 {
-                    if !seen.insert(required) {
-                        continue;
-                    }
-                    walks.push(if supplier == required {
-                        Vec::new()
-                    } else {
-                        // ruled out: checking gives each key a supplier
-                        // whose trait extends it.
-                        let walk = self.walk(supplier, |w| w.key_path(pool, required));
-                        crate::emit::required(walk, "a whole key's supplier")
-                    });
-                }
-                out.push((i, walks));
-            } else if [Coercion::Supertrait, Coercion::RefToTraitValue]
-                .iter()
-                .any(|c| kind == Some(*c as u32))
-                && let Some(from) = b.value_ty(b.data[at][0])
-                && let Some(to) = dyn_value::table_trait(self.input, b.ty[at])
-                && let from = dyn_value::referent(pool, from)
-                && dyn_value::is_dyn(pool, from)
-                && let Some(walk) = self.walk(from, |w| w.path(to))
-            {
-                out.push((i, vec![walk]));
-            }
-        }
-        out
     }
 }
 
@@ -576,7 +371,6 @@ impl<'a> Link<'a> {
             m,
             groups,
             bodies: HashMap::default(),
-            walks: HashMap::default(),
         };
         for &id in ids {
             let mut insts = Vec::new();
@@ -588,9 +382,6 @@ impl<'a> Link<'a> {
             link.reads_of.push(Reads { insts, summaries });
         }
         link.lent = lent(input, ids, &link.bodies);
-        link.fn_rows = fn_rows(input, &link.bodies);
-        link.key_ids = link.key_ids(input);
-        link.type_ids = link.type_ids(input);
         Ok(link)
     }
 
@@ -621,6 +412,17 @@ impl<'a> Link<'a> {
     #[must_use]
     pub fn written(&self) -> Option<&HashSet<Ty>> {
         self.written.as_deref()
+    }
+
+    /// What the program's calls through trait values say of `method`'s slot
+    /// (`pkg.emit.signed`).
+    #[must_use]
+    pub fn slot(&self, method: DefId) -> u8 {
+        let (c, whole) = (self.collected, &self.collected.whole);
+        u8::from(c.all_slots || c.dyn_methods.contains(&method))
+            | u8::from(whole.driven.contains(&method)) << 1
+            | u8::from(whole.blocking_driven.contains(&method)) << 2
+            | u8::from(whole.ready_slots.contains(&method)) << 3
     }
 
     /// Whether an answer of `n` units holds what this link asks for.
@@ -695,8 +497,8 @@ impl<'a> Link<'a> {
             float_ops: input.float_ops,
             retain: input.runtime.retain,
             written: input.collected.whole.written.clone(),
+            collected: input.collected,
             bodies: Vec::new(),
-            body_paths: Vec::new(),
             body_calls: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
@@ -704,9 +506,6 @@ impl<'a> Link<'a> {
             addressed,
             loan: input.runtime.loan,
             lent: Vec::new(),
-            fn_rows: Vec::new(),
-            key_ids: Vec::new(),
-            type_ids: Vec::new(),
             marking: input.runtime.cycle.marking,
             insts: Vec::new(),
             reads_of: Vec::new(),
@@ -737,22 +536,14 @@ impl<'a> Link<'a> {
         let at = groups.index(id);
         let mut inst = Inst {
             key,
+            item,
             name: format!("{}#{}", (input.path)(item), sub.unwrap_or(0)),
             body: None,
             sub: sub.map_or(0, u32::from),
             flags: item_flags(input, m, id, key, item),
             lends: t.lent(id) | hd_mono::marks::promoted_mask(&t.defaults[id.idx()]),
-            ret: result(input, item, args),
             args: input.pool.list_items(args).to_vec(),
-            shown_args: self.shown_args(input, args),
-            row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
-            transfers: match sub {
-                Some(0) => cold_transfers(input, item, args),
-                _ => Vec::new(),
-            },
             calls: Vec::new(),
-            dyns: Vec::new(),
-            paths: Vec::new(),
             kept: input
                 .collected
                 .loans
@@ -773,19 +564,13 @@ impl<'a> Link<'a> {
             let target = &calls[&0];
             inst.calls = vec![(0, target.clone())];
             self.callees(input, m, &inst.calls, reads);
-            let (of, of_args, borrowed_result, call) =
-                if let Some(ct) = crate::emit::forwards(input, target) {
-                    let borrows = input.env.return_loan_parameter(ct.item, ct.args).is_some();
-                    (ct.item, ct.args, borrows, None)
-                } else {
-                    let call = self.call_body(making, id, &inst, target)?;
-                    (item, args, false, Some(call))
-                };
-            let params = (input.env.params(of).unwrap_or_default().into_iter())
-                .map(|p| hd_mono::subst(input.pool, input.env, of, of_args, p))
-                .collect();
+            let (borrowed_result, call) = if let Some(ct) = crate::emit::forwards(input, target) {
+                let borrows = input.env.return_loan_parameter(ct.item, ct.args).is_some();
+                (borrows, None)
+            } else {
+                (false, Some(self.call_body(making, id, &inst, target)?))
+            };
             inst.adapts = Some(Box::new(Adapts {
-                params,
                 borrowed_result,
                 call,
             }));
@@ -798,7 +583,7 @@ impl<'a> Link<'a> {
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
-        making.reaches(groups.distinct[at], &mut inst);
+        making.leaves(groups.distinct[at], &mut inst);
         Ok(inst)
     }
 
@@ -816,30 +601,25 @@ impl<'a> Link<'a> {
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
         let b = groups.distinct[at];
-        let call = crate::emit::CallBody::of(input, id, b);
+        let (key, call) = crate::emit::call_body(input, id, b);
         let item = input.collected.table.item[id.idx()];
         let mut inst = Inst {
-            key: call.key,
+            key,
+            item,
             name: format!("{}#0", (input.path)(item)),
             body: Some(self.body(making, at)?),
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
-            ret: call.cold.unwrap_or(call.ret),
             args: of.args.clone(),
-            shown_args: of.shown_args.clone(),
-            row: of.row.clone(),
-            transfers: Vec::new(),
-            calls: vec![(call.at, target.clone())],
-            dyns: Vec::new(),
-            paths: Vec::new(),
+            calls: vec![(call, target.clone())],
             kept: Vec::new(),
             consts: Vec::new(),
             aggregates: Vec::new(),
             leaves: Vec::new(),
             adapts: None,
         };
-        making.reaches(b, &mut inst);
+        making.leaves(b, &mut inst);
         Ok(inst)
     }
 
@@ -852,7 +632,6 @@ impl<'a> Link<'a> {
             let b = making.groups.distinct[at];
             let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
             self.bodies.push(b);
-            self.body_paths.push(making.coercions(b));
             let (calls, reads) = crate::recorded(making.input, || {
                 crate::work::body_calls();
                 (making.input.body_calls)(b, named)
@@ -894,13 +673,6 @@ impl<'a> Link<'a> {
         }
     }
 
-    /// The instances it asks for and the call bodies of the adapters among
-    /// them.
-    fn asks(&self) -> impl Iterator<Item = &Inst> {
-        (self.insts.iter())
-            .flat_map(|i| std::iter::once(i).chain(i.adapts.iter().flat_map(|a| &a.call)))
-    }
-
     /// Adds `ct`'s callee to the link's table, once for each of its type
     /// arguments: a row-polymorphic function is one instance for every row
     /// (`req.poly.one-body`), and what a call passes it depends on the row.
@@ -919,97 +691,15 @@ impl<'a> Link<'a> {
                     promoted: id
                         .map_or(0, |id| hd_mono::marks::promoted_mask(&t.defaults[id.idx()])),
                     args: input.pool.list_items(ct.args).to_vec(),
-                    params: crate::emit::params_of(input, id, ct.item, ct.args),
-                    row: hd_mono::declared_row_keys(input.pool, input.env, ct.item, ct.args),
-                    param_row: (
-                        hd_mono::row_param_keys(input.pool, input.env, ct.item, ct.args),
-                        hd_mono::row_args_open(input.pool, input.env, ct.item, ct.args),
-                    ),
-                    ret: result(input, ct.item, ct.args),
+                    params: id.and_then(|id| crate::emit::params_of(input, id)),
                     taken: id
                         .filter(|&id| works(input, id))
                         .and_then(|id| (input.body)(id))
                         .map_or_default(|b| b.taken.clone()),
-                    transfers: cold_transfers(input, ct.item, ct.args),
                 }
             }));
         }
         crate::absorb(input, &self.callees[at as usize].1);
-    }
-
-    /// The id of each key that a row of the link names, once each.
-    fn key_ids(&self, input: &Input<'_>) -> Vec<(Ty, u64)> {
-        let rows = (self.fn_rows.iter().map(|r| &r.1.0))
-            .chain(
-                self.callees
-                    .iter()
-                    .flat_map(|(c, _)| [&c.row, &c.param_row.0]),
-            )
-            .chain(self.insts.iter().map(|i| &i.row))
-            .chain(self.asks().flat_map(|i| {
-                i.dyns
-                    .iter()
-                    .flatten()
-                    .flat_map(|d| d.row.iter().map(|r| &r.0))
-            }));
-        let mut seen = HashSet::default();
-        (rows.flatten().copied())
-            .chain(self.bodies.iter().flat_map(|b| named_keys(input.pool, b)))
-            .filter(|k| seen.insert(*k))
-            .map(|k| (k, ctx::key_id(input, k).cast_unsigned()))
-            .collect()
-    }
-
-    /// The names of each type that a type test or a `TypeId` of the link
-    /// names, once each.
-    fn type_ids(&self, input: &Input<'_>) -> Vec<(Ty, String, String)> {
-        let (pool, env) = (input.pool, input.env);
-        let mut seen = HashSet::default();
-        let mut out = Vec::new();
-        for inst in self.asks() {
-            for (i, target) in &inst.calls {
-                let Target::Call(ct) = target else { continue };
-                let b = inst.body.map(|b| self.bodies[b as usize]);
-                let named: Vec<Ty> = match &ct.kind {
-                    TargetKind::Builtin {
-                        self_ty,
-                        op: Some(hd_base::BuiltinOp::RuntimeType),
-                    } => vec![*self_ty],
-                    TargetKind::Intrinsic(key) if key == "type_id_of" => {
-                        pool.list_items(ct.args).to_vec()
-                    }
-                    // The type it asks for, the receiver's, and the
-                    // reference it gives.
-                    TargetKind::Intrinsic(key) if downcasts(key) => {
-                        let b = crate::emit::required(b, "a call's body");
-                        let at = *i as usize;
-                        let receiver = b.call_args(at).first().and_then(|&r| b.value_ty(r));
-                        (pool.list_items(ct.args).iter().copied())
-                            .chain(receiver)
-                            .chain(pool.sole_arg(b.ty[at], env.option()))
-                            .collect()
-                    }
-                    _ => continue,
-                };
-                for t in named {
-                    if seen.insert(t) {
-                        let name = hd_mono::type_name(pool, env, t);
-                        out.push((t, name, hd_mono::printed_type_name(pool, env, t)));
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// The printed names of `args`, which only origins hold.
-    fn shown_args(&self, input: &Input<'_>, args: TyList) -> Vec<String> {
-        if self.options & options::ORIGINS == 0 {
-            return Vec::new();
-        }
-        (input.pool.list_items(args).iter())
-            .map(|t| hd_mono::printed_type_name(input.pool, input.env, *t))
-            .collect()
     }
 
     /// What instance `k`'s part was made from.
@@ -1069,9 +759,6 @@ impl<'a> Link<'a> {
         // names.
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
         let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
-        for paths in &self.body_paths {
-            paths.put(&mut o);
-        }
         for (calls, _) in &self.body_calls {
             calls.owned.put(&mut o);
             calls.kept.put(&mut o);
@@ -1085,11 +772,7 @@ impl<'a> Link<'a> {
             c.promoted.put(&mut o);
             c.args.put(&mut o);
             c.params.put(&mut o);
-            c.ret.put(&mut o);
-            c.row.put(&mut o);
-            put_row(&c.param_row, &mut o);
             c.taken.put(&mut o);
-            c.transfers.put(&mut o);
         }
         let started: HashSet<Hash128> = (self.insts.iter())
             .flat_map(|i| {
@@ -1113,23 +796,6 @@ impl<'a> Link<'a> {
             t.ty.put(&mut o);
             t.exclusive.put(&mut o);
             t.dynamic.put(&mut o);
-            o.w.str(&t.name);
-        }
-        o.w.len_of(&self.fn_rows);
-        for (t, row) in &self.fn_rows {
-            t.put(&mut o);
-            put_row(row, &mut o);
-        }
-        o.w.len_of(&self.key_ids);
-        for (key, id) in &self.key_ids {
-            key.put(&mut o);
-            o.w.u64(*id);
-        }
-        o.w.len_of(&self.type_ids);
-        for (t, name, shown) in &self.type_ids {
-            t.put(&mut o);
-            o.w.str(name);
-            o.w.str(shown);
         }
         self.marking.put(&mut o);
         o.w.len_of(&self.insts);
@@ -1137,7 +803,6 @@ impl<'a> Link<'a> {
             self.put_inst(i, &mut o, pool, &mut def);
             i.adapts.is_some().put(&mut o);
             if let Some(a) = &i.adapts {
-                a.params.put(&mut o);
                 a.borrowed_result.put(&mut o);
                 a.call.is_some().put(&mut o);
                 if let Some(call) = &a.call {
@@ -1191,31 +856,18 @@ impl<'a> Link<'a> {
         def: &mut dyn FnMut(&mut Out, DefId),
     ) {
         i.key.put(o);
+        def(o, i.item);
         i.name.put(o);
         i.body.put(o);
         i.sub.put(o);
         i.flags.put(o);
         i.lends.put(o);
-        i.ret.put(o);
         i.args.put(o);
-        i.shown_args.put(o);
-        i.row.put(o);
-        i.transfers.put(o);
         o.w.len_of(&i.calls);
-        let mut dyns = i.dyns.iter();
         for (at, target) in &i.calls {
             o.w.u32(*at);
             self.put_target(target, o, pool, def);
-            if matches!(target, Target::Dyn) {
-                // An adapter's own call is its call body's to make.
-                let reached = dyns.next().and_then(Option::as_ref);
-                reached.is_some().put(o);
-                if let Some(d) = reached {
-                    put_dyn(d, o);
-                }
-            }
         }
-        i.paths.put(o);
         i.kept.put(o);
         o.w.len_of(&i.consts);
         for (binding, t, bits) in &i.consts {
@@ -1340,7 +992,6 @@ fn lent(input: &Input<'_>, ids: &[InstId], bodies: &[&Body]) -> Vec<Lent> {
                 ty,
                 exclusive,
                 dynamic,
-                name: hd_mono::printed_type_name(pool, env, ty),
             });
         }
     };
@@ -1363,111 +1014,10 @@ fn lent(input: &Input<'_>, ids: &[InstId], bodies: &[&Body]) -> Vec<Lent> {
     out
 }
 
-/// The row of each function type whose values `bodies` make, adapt or call,
-/// and of each context type they make or open, once each. Cost: one pass
-/// over the bodies' tags.
-fn fn_rows(input: &Input<'_>, bodies: &[&Body]) -> Vec<(Ty, Keys)> {
-    let mut seen = HashSet::default();
-    let mut out = Vec::new();
-    for b in bodies {
-        for (i, tag) in b.tags.iter().enumerate() {
-            let t = match tag {
-                Tag::Closure => Some(b.ty[i]),
-                Tag::CallValue => b.value_ty(b.data[i][0]),
-                Tag::Coerce if b.row_adaptation(i).is_some() => b.value_ty(b.data[i][0]),
-                _ => None,
-            };
-            if let Some(t) = t
-                && seen.insert(t)
-            {
-                out.push((t, ctx::fn_row(input, t)));
-            }
-            let made = (*tag == Tag::ContextNew).then_some(b.ty[i]);
-            for t in made.into_iter().chain(provided(b, i)) {
-                if let Some(keys) = ctx::context_keys(input, t)
-                    && seen.insert(t)
-                {
-                    out.push((t, (keys, false)));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The keys whose providers `With` or `ContextNew` `i` of `b` names, each a
-/// trait value or a context to spread; none for another instruction.
-fn provided(b: &Body, i: usize) -> impl Iterator<Item = Ty> {
-    let pairs = if matches!(b.tags[i], Tag::With | Tag::ContextNew) {
-        b.record(b.data[i][0])
-    } else {
-        &[]
-    };
-    pairs.as_chunks::<2>().0.iter().map(|pair| Ty(pair[0]))
-}
-
-/// The keys `b` names itself: those it gives providers, reads the provider
-/// of, and adapts a function's row from and to.
-fn named_keys(pool: &InternPool, b: &Body) -> Vec<Ty> {
-    let mut keys = Vec::new();
-    for (i, tag) in b.tags.iter().enumerate() {
-        keys.extend(provided(b, i).filter(|k| !matches!(pool.get(*k), TyData::Context(_))));
-        if *tag == Tag::ProviderGet {
-            keys.extend(b.record(b.data[i][0]).first().map(|&k| Ty(k)));
-        } else if let Some(evidence) = b.row_adaptation(i) {
-            keys.extend(pool.list_items(evidence));
-        }
-    }
-    keys
-}
-
-/// Whether intrinsic `key` tests a trait value's payload type.
-fn downcasts(key: &str) -> bool {
-    matches!(key, "downcast_ref" | "downcast_mut" | "downcast_ref_proven")
-}
-
-/// Whether the cold call of `item` at `args` takes each declared parameter
-/// with its count; empty for one that does not suspend.
-fn cold_transfers(input: &Input<'_>, item: DefId, args: TyList) -> Vec<bool> {
-    let (pool, env) = (input.pool, input.env);
-    if !env.suspends(item) {
-        return Vec::new();
-    }
-    (env.params(item).unwrap_or_default().into_iter())
-        .map(|t| env.cold_transfers(item, hd_mono::subst(pool, env, item, args, t)))
-        .collect()
-}
-
-fn put_dyn(d: &DynCall, o: &mut Out) {
-    d.slot.put(o);
-    d.drive.put(o);
-    d.blocking.put(o);
-    for bit in [d.ready, d.suspends, d.owned] {
-        bit.put(o);
-    }
-    d.transfers.put(o);
-    d.row.is_some().put(o);
-    if let Some(row) = &d.row {
-        put_row(row, o);
-    }
-    d.steps.put(o);
-}
-
-fn put_row((keys, open): &Keys, o: &mut Out) {
-    keys.put(o);
-    open.put(o);
-}
-
 /// Whether instance `id` is a function of its own that never waits.
 fn works(input: &Input<'_>, id: InstId) -> bool {
     let t = &input.collected.table;
     t.sub[id.idx()] == Sub::Body(0) && !input.env.suspends(t.item[id.idx()])
-}
-
-/// The result of `item` at `args`.
-fn result(input: &Input<'_>, item: DefId, args: TyList) -> Ty {
-    let ret = input.env.ret(item).unwrap_or(Ty::VOID);
-    hd_mono::subst(input.pool, input.env, item, args, ret)
 }
 
 /// The flags of instance `id` of `item`.

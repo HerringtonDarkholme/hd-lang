@@ -26,7 +26,7 @@ use pkg.emit.own.{
 }
 use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
-use pkg.emit.request.DynCall
+use pkg.emit.signed.{DynCall, referent}
 use pkg.emit.sym.{Helper, TypeIdParts}
 use pkg.emit.value.{From, new_variant, variant_from}
 use pkg.tir.body.is_const
@@ -216,9 +216,9 @@ pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 ## supertrait's: the data as it is, and the supertrait's vtable read off the
 ## value's.
 pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
-    let .Some(path) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w[0].clone()) else:
-        return .Err("a widening of no recorded walk")
     from := em.ty_of(a)
+    let .Some(path) = widening(em, from, em.ty_of(i)) else:
+        return .Err("a widening to another trait")
     let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
     retained := result_retained(em, i)
     let borrowed = !retained
@@ -242,6 +242,14 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         em.loans[i] = true
     em.store(i)
 
+# The walk from the table of a trait value found through `from` to that of
+# trait value type `to`.
+fn widening(em: &mut Em, from: u32, to: u32) -> List[u32]?:
+    value := referent(em.link.cx.pool, from)
+    let signed = em.link.signed.as_mut()?
+    let (trait_, args) = signed.table_trait(to)?
+    signed.walk(value, trait_, args)
+
 ## Notes that `i`, a `&dyn` made from value `made` that it or `user` consumes,
 ## owns the trait value it is.
 pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
@@ -256,14 +264,13 @@ pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
 # Types at run time.
 
 fn parts(em: &Em, t: u32) -> Result[TypeIdParts, string]:
-    match em.link.type_ids.get(&t):
-        .Some((name, shown)) => .Ok(TypeIdParts { name, shown })
-        .None => .Err("a type of no name")
+    let .Some((name, shown)) = em.link.type_id(t) else:
+        return .Err("a type of no name")
+    .Ok(TypeIdParts { name, shown })
 
-## Calls the `runtime_type` slot of the trait value on the stack, whose
-## type `i` reads.
-fn recorded(em: &mut Em, i: u32) -> Result[void, string]:
-    let .Some(steps) = em.paths.get(&i).map(fn(w): w[0].clone()) else:
+## Calls the `runtime_type` slot of the trait value on the stack, a `t`.
+fn recorded(em: &mut Em, t: u32) -> Result[void, string]:
+    let .Some(steps) = em.link.signed.as_mut().and_then(fn(s): s.inspectable(t)) else:
         return .Err("a trait value of no recorded type")
     walk(&mut em.code, &steps)
     em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
@@ -278,7 +285,7 @@ pub fn runtime_type(em: &mut Em, i: u32, t: u32, r: u32) -> Result[void, string]
         return type_id_of(em, i, t)
     em.comp(r, 0)?
     em.comp(r, 1)?
-    recorded(em, i)?
+    recorded(em, t)?
     em.store(i)
 
 pub fn type_id_of(em: &mut Em, i: u32, t: u32) -> Result[void, string]:
@@ -312,7 +319,7 @@ pub fn downcast(em: &mut Em, i: u32, t: u32, r: u32, proven: bool) -> Result[voi
         want := parts(em, t)?
         em.code.get(data)
         em.code.get(table)
-        recorded(em, i)?
+        recorded(em, held)?
         em.code.helper(.TypeInfo(want))
         em.code.addr_op(op.I32_EQ, op.I64_EQ)
     em.code.set(same)

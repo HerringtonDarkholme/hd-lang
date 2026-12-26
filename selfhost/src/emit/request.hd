@@ -13,19 +13,26 @@ use pkg.emit.codec.{In, new_in, read}
 use pkg.emit.asking.{Asking, asking}
 use pkg.emit.layout
 use pkg.emit.layout.{Cx, cx_over}
+use pkg.emit.signed.{DynCall, Row, Signed, signed}
 use pkg.emit.taken.{Signature, by_address}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shown.{Shown, shown}
+use pkg.mono.env.ProgramEnv
+use pkg.mono.keys.{Canons, canons}
+use pkg.mono.naming.{printed_type_name, type_name}
+use pkg.mono.rows.{declared_row_keys, row_args_open, row_is_open, row_param_keys}
+use pkg.mono.subst.subst
 use pkg.tir.body.Body
 use pkg.tir.wire.read_body_in
 use pkg.program.asker.Asker
-use pkg.types.intern.Paths
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 13
+pub let VERSION: u32 = 14
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -74,19 +81,6 @@ pub struct BodyCalls:
     ## refers to a pointer's target or of a build that names its counts.
     pub quiet: List[u32]
 
-## The keys of a function type's row in key order, but its open row, and
-## whether it lists the open row, whose keys only the context names.
-pub struct Row:
-    pub keys: List[u32]
-    pub open: bool
-
-impl Row:
-    pub fn copy(&self) -> Row:
-        Row { keys: self.keys.clone(), open: self.open }
-
-    pub fn empty() -> Row:
-        Row { keys: [], open: false }
-
 ## An instance some call names, once per link.
 pub struct Callee:
     pub key: Hash128
@@ -94,7 +88,9 @@ pub struct Callee:
     pub flags: u32
     pub promoted: u64
     pub args: List[u32]
+    ## As its own body's locals have them, when it has one (`bodied`).
     pub params: List[u32]
+    bodied: bool
     pub ret: u32
     pub row: List[u32]
     ## The keys of its row parameters at `args`, whose context it takes.
@@ -107,30 +103,6 @@ pub struct Callee:
     ## For a suspending one, whether its cold call takes each declared
     ## parameter with its count.
     pub transfers: List[bool]
-
-## What a call of a trait method through a trait value reaches: words of
-## the method's trait's vtable, which the program's calls lay out
-## (`crate::drive::index`).
-pub struct DynCall:
-    pub slot: u32
-    ## The slot an await steps through, and `block_on`'s.
-    pub drive: u32?
-    pub blocking: u32?
-    ## Whether every implementation completes at once.
-    pub ready: bool
-    pub suspends: bool
-    ## Whether the method gives a counted trait value.
-    pub owned: bool
-    ## Whether the slot takes each declared parameter with its count.
-    pub transfers: List[bool]
-    ## The keys of the context the slot takes, if it does.
-    pub row: Row?
-    ## The parent pointers from the receiver's vtable to the trait's.
-    pub steps: List[u32]
-
-## By instruction, the parent pointers it follows from one vtable to
-## another; for a row adaptation, one walk for each key it supplies.
-pub type Walks = Map[u32, List[List[u32]]]
 
 ## A constant-initialized binding of several values
 ## (`crate::module::InitValue`).
@@ -176,7 +148,8 @@ pub enum Target:
     Default(call: Call, bracket: bool, owned: bool)
     ConstDefault(bits: u64)
     VTable(id: u64)
-    ## A slot of a vtable, or a function value's code.
+    ## A slot of a vtable, which its body's emission finds, or a function
+    ## value's code.
     Dyn(call: (*DynCall)?)
     Closure(key: Hash128)
     KnownClosure(key: Hash128)
@@ -185,6 +158,8 @@ pub enum Target:
 ## One instance to emit.
 pub struct Inst:
     pub key: Hash128
+    ## Its declaration; `NONE` for one the stage makes.
+    pub item: u32
     pub name: string
     pub body: u32?
     pub sub: u32
@@ -192,13 +167,10 @@ pub struct Inst:
     pub lends: u64
     pub ret: u32
     pub args: List[u32]
-    ## With [`ORIGINS`], each argument's printed name.
-    pub shown_args: List[string]
     pub row: List[u32]
     ## As [`Callee.transfers`].
     pub transfers: List[bool]
     pub calls: Map[u32, Target]
-    pub paths: Walks
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
     pub kept: List[(u32, u32)]
@@ -226,8 +198,6 @@ pub struct Link:
     request: Reader
     bodies: List[(usize, usize)]
     tables: Tables
-    ## The vtable walks of each body's coercions.
-    pub body_paths: List[Walks]
     ## What each body's calls do.
     pub body_calls: List[BodyCalls]
     pub callees: List[Callee]
@@ -241,19 +211,15 @@ pub struct Link:
     pub loan_unshare: Hash128
     pub loan_shared: Hash128
     ## The types whose objects a pointer loan may hold, and whether one may
-    ## be exclusive; the same of the trait values a call lends; and the
-    ## name a message gives each.
+    ## be exclusive; and the same of the trait values a call lends.
     pub lent: Map[u32, bool]
     pub dyn_lent: Map[u32, bool]
-    pub lent_names: Map[u32, string]
-    ## The row of each function type a body makes, adapts or calls a value
-    ## of, and of each context type it makes or opens; and the id a context
-    ## gives each key.
-    pub fn_rows: Map[u32, Row]
-    pub key_ids: Map[u32, u64]
-    ## The name of each type a type test or a `TypeId` names, and the name
-    ## it shows.
-    pub type_ids: Map[u32, (string, string)]
+    ## What the program's signatures say; `.None` in a link that a test makes.
+    pub signed: Signed?
+    # The content hash of each key a context holds, and the keys of each row in
+    # their order.
+    canons: Canons
+    rows: Map[u32, *List[u32]]
     ## With [`ORIGINS`], by type, how tools show it.
     shown: Map[u32, *Shown]
     ## The runtime's test for a collection that traces a frame.
@@ -275,6 +241,7 @@ impl Inst:
     pub fn of_body(name: string, body: u32, ret: u32) -> Inst:
         Inst {
             key: Hash128 { lo: 0, hi: 0 },
+            item: NONE,
             name,
             body: .Some(body),
             sub: 0,
@@ -282,11 +249,9 @@ impl Inst:
             lends: 0,
             ret,
             args: [],
-            shown_args: [],
             row: [],
             transfers: [],
             calls: {},
-            paths: {},
             kept: [],
             consts: [],
             aggregates: [],
@@ -306,7 +271,6 @@ impl Link:
             request: reader([]),
             bodies: [],
             tables: Tables { paths: [], syms: [], rows: [], tags: [] },
-            body_paths: [],
             body_calls: [],
             callees: [],
             addressed: {},
@@ -315,10 +279,9 @@ impl Link:
             loan_shared: Hash128 { lo: 0, hi: 0 },
             lent: {},
             dyn_lent: {},
-            lent_names: {},
-            fn_rows: {},
-            key_ids: {},
-            type_ids: {},
+            signed: .None,
+            canons: canons(),
+            rows: {},
             shown: {},
             marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
@@ -348,6 +311,49 @@ impl Link:
         self.shown[t] = kept
         kept
 
+    ## The keys of row `row` in key order, but its open row.
+    fn key_order(&mut self, row: u32) -> List[u32]:
+        match self.rows.get(&row):
+            .Some(known) => return (*known).clone()
+            .None => pass
+        let (pool, paths) = (self.cx.pool, self.paths)
+        keys := self.canons.key_order(&*pool, &*paths, &pool.row_data(row).keys)
+        self.rows[row] = box(keys.clone())
+        keys
+
+    ## The row of function type `t`; `.None` for another type.
+    pub fn fn_row(&mut self, t: u32) -> Row?:
+        match self.cx.stripped(self.cx.pool.fn_view(t)):
+            .Fn(_, _, row, _, _, _) =>
+                open := row_is_open(&*self.cx.pool, row)
+                .Some(Row { keys: self.key_order(row), open })
+            _ => .None
+
+    ## The keys of context type `t`, in the order of its values' entries;
+    ## `.None` for another type.
+    pub fn context_keys(&mut self, t: u32) -> List[u32]?:
+        match self.cx.stripped(t):
+            .Context(row) => .Some(self.key_order(row))
+            _ => .None
+
+    ## The id a context gives key `k`: the low bits of its content hash, so
+    ## `Repo[User]` and `Repo[Post]` have two.
+    pub fn key_id(&mut self, k: u32) -> u64:
+        let (pool, paths) = (self.cx.pool, self.paths)
+        self.canons.of(&*pool, &*paths, k).lo
+
+    ## The name by which types are told apart at run time, and the one that a
+    ## type shows.
+    pub fn type_id(&self, t: u32) -> (string, string)?:
+        env := self.asking?.env
+        .Some((type_name(self.cx.pool, env, t), printed_type_name(self.cx.pool, env, t)))
+
+    ## The name a message gives `t`.
+    pub fn printed(&self, t: u32) -> string:
+        match self.asking:
+            .Some(asking) => printed_type_name(self.cx.pool, asking.env, t)
+            .None => ""
+
     ## The body of position `at`; `.None` when its bytes are not one, or it
     ## was taken.
     pub fn take_body(&mut self, at: u32) -> Body?:
@@ -374,9 +380,6 @@ impl Asked:
             out.push(self.i.ty()?)
         .Some(out)
 
-    fn flags(&mut self) -> List[bool]:
-        [for _ in 0..self.i.r.count() => self.i.r.u8() != 0]
-
     fn def(&mut self) -> u32?:
         self.defs.get(usize(self.i.r.u32()))
 
@@ -386,12 +389,9 @@ impl Asked:
         flags := self.i.r.u32()
         promoted := self.i.r.u64()
         args := self.tys()?
-        params := self.tys()?
-        ret := self.i.ty()?
-        row := self.tys()?
-        param_row := self.row()?
+        bodied := self.i.r.u8() != 0
+        params := if bodied: self.tys()? else: []
         let taken: List[u32] = read(&mut self.i)?
-        transfers := self.flags()
         .Some(
             Callee {
                 key,
@@ -400,33 +400,15 @@ impl Asked:
                 promoted,
                 args,
                 params,
-                ret,
-                row,
-                param_row,
+                bodied,
+                ret: u32(VOID),
+                row: [],
+                param_row: Row.empty(),
                 taken,
                 by_address: [],
-                transfers,
+                transfers: [],
             },
         )
-
-    fn slot(&mut self) -> DynCall?:
-        slot := self.i.r.u32()
-        let drive: u32? = read(&mut self.i)?
-        let blocking: u32? = read(&mut self.i)?
-        ready := self.i.r.u8() != 0
-        suspends := self.i.r.u8() != 0
-        owned := self.i.r.u8() != 0
-        transfers := self.flags()
-        let row: Row? = if self.i.r.u8() != 0: .Some(self.row()?) else: .None
-        let steps: List[u32] = read(&mut self.i)?
-        .Some(DynCall { slot, drive, blocking, ready, suspends, owned, transfers, row, steps })
-
-    fn paths(&mut self) -> Walks?:
-        let mut out: Walks = {}
-        for _ in 0..self.i.r.count():
-            at := self.i.r.u32()
-            out[at] = read(&mut self.i)?
-        .Some(out)
 
     fn call(&mut self) -> Call?:
         ret := self.i.ty()?
@@ -456,38 +438,25 @@ impl Asked:
                 .Some(.Default(call, bracket, self.i.r.u8() != 0))
             3 => .Some(.ConstDefault(self.i.r.u64()))
             4 => .Some(.VTable(self.i.r.u64()))
-            5 =>
-                if self.i.r.u8() == 0:
-                    return .Some(.Dyn(.None))
-                .Some(.Dyn(.Some(box(self.slot()?))))
+            5 => .Some(.Dyn(.None))
             6 => .Some(.Closure(self.i.r.hash()))
             7 => .Some(.KnownClosure(self.i.r.hash()))
             8 => .Some(.Dead)
             _ => .None
 
-    fn row(&mut self) -> Row?:
-        let mut keys: List[u32] = []
-        for _ in 0..self.i.r.count():
-            keys.push(self.i.ty()?)
-        .Some(Row { keys, open: self.i.r.u8() != 0 })
-
     fn inst(&mut self) -> Inst?:
         let key: Hash128 = read(&mut self.i)?
+        item := self.def()?
         name := self.i.r.str()
         let body: u32? = read(&mut self.i)?
         sub := self.i.r.u32()
         flags := self.i.r.u32()
         lends := self.i.r.u64()
-        ret := self.i.ty()?
         args := self.tys()?
-        let shown_args: List[string] = read(&mut self.i)?
-        row := self.tys()?
-        transfers := self.flags()
         let mut calls: Map[u32, Target] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             calls[at] = self.target()?
-        paths := self.paths()?
         let kept: List[(u32, u32)] = read(&mut self.i)?
         let mut consts: List[(Hash128, u32, u64)] = []
         for _ in 0..self.i.r.count():
@@ -510,18 +479,17 @@ impl Asked:
         .Some(
             Inst {
                 key,
+                item,
                 name,
                 body,
                 sub,
                 flags,
                 lends,
-                ret,
+                ret: u32(VOID),
                 args,
-                shown_args,
-                row,
-                transfers,
+                row: [],
+                transfers: [],
                 calls,
-                paths,
                 kept,
                 consts,
                 aggregates,
@@ -531,10 +499,66 @@ impl Asked:
 
     ## What the instance just read gives, when it is an adapter.
     fn adapts(&mut self) -> Adapts?:
-        params := self.tys()?
         borrowed_result := self.i.r.u8() != 0
         let call: Inst? = if self.i.r.u8() != 0: .Some(self.inst()?) else: .None
-        .Some(Adapts { params, borrowed_result, call })
+        .Some(Adapts { params: [], borrowed_result, call })
+
+# The parameter types of `def` at `args`.
+fn params_at(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+    [for p in &env.params(def).unwrap_or([]) => subst(pool, env, def, args, *p)]
+
+# Its result.
+fn ret_at(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
+    subst(pool, env, def, args, env.ret(def).unwrap_or(u32(VOID)))
+
+# Gives `c` what its signature says at its arguments.
+fn sign_callee(cx: &mut Cx, signed: &Signed, c: &mut Callee) -> void:
+    let (pool, env) = (cx.pool, signed.env)
+    args := pool.list(&c.args)
+    if !c.bodied:
+        c.params = params_at(pool, env, c.item, args)
+    c.ret = ret_at(pool, env, c.item, args)
+    c.row = declared_row_keys(pool, env, c.item, args)
+    if c.flags & ROW_PARAMS != 0:
+        keys := row_param_keys(pool, env, c.item, args)
+        c.param_row = Row { keys, open: row_args_open(pool, env, c.item, args) }
+    c.transfers = signed.transfers(cx, c.item, args)
+
+# Gives `inst` what its signature says at its arguments.
+fn sign(cx: &mut Cx, signed: &Signed, inst: &mut Inst) -> void:
+    let (pool, env) = (cx.pool, signed.env)
+    args := pool.list(&inst.args)
+    inst.ret = ret_at(pool, env, inst.item, args)
+    inst.row = declared_row_keys(pool, env, inst.item, args)
+    if inst.sub == 0 && inst.flags & ADAPTER == 0:
+        inst.transfers = signed.transfers(cx, inst.item, args)
+
+# Gives what adapter `inst` gives its target's parameters, and the function
+# that makes its call what it returns: a suspending item's cold frame, whose
+# call is the item's cold constructor (`fn.ref.suspending`).
+fn sign_adapts(
+    cx: &mut Cx,
+    signed: &Signed,
+    inst: &Inst,
+    callees: &List[Callee],
+    gives: &mut Adapts,
+) -> void:
+    let (pool, env) = (cx.pool, signed.env)
+    match &mut gives.call:
+        .Some(call) =>
+            call.row = inst.row.clone()
+            call.ret = if inst.flags & SUSPENDS == 0:
+                inst.ret
+            else:
+                pool.intern_ty(&.Adt(.Declared(env.suspend_def()), pool.list(&[inst.ret])))
+            gives.params = params_at(pool, env, inst.item, pool.list(&inst.args))
+        .None =>
+            let .Some(.Call(call)) = inst.calls.get(&0) else:
+                return
+            let .Instance(at) = call.kind else:
+                return
+            of := &callees[usize(at)]
+            gives.params = params_at(pool, env, of.item, pool.list(&of.args))
 
 ## The rows of `t` that a list names, a type each.
 fn named(i: &mut In, t: &Tables) -> List[u32]?:
@@ -573,9 +597,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         start := a.i.r.pos() + 4
         a.i.r.skip_blob()
         bodies.push((start, a.i.r.pos()))
-    let mut body_paths: List[Walks] = []
-    for _ in 0..bodies.len():
-        body_paths.push(a.paths()?)
     let mut body_calls: List[BodyCalls] = []
     for _ in 0..bodies.len():
         let owned: List[(u32, u32)] = read(&mut a.i)?
@@ -596,7 +617,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     loan_shared := a.i.r.hash()
     let mut lent: Map[u32, bool] = {}
     let mut dyn_lent: Map[u32, bool] = {}
-    let mut lent_names: Map[u32, string] = {}
     for _ in 0..a.i.r.count():
         t := a.i.ty()?
         exclusive := a.i.r.u8() != 0
@@ -604,20 +624,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             dyn_lent[t] = exclusive
         else:
             lent[t] = exclusive
-        lent_names[t] = a.i.r.str()
-    let mut fn_rows: Map[u32, Row] = {}
-    for _ in 0..a.i.r.count():
-        t := a.i.ty()?
-        fn_rows[t] = a.row()?
-    let mut key_ids: Map[u32, u64] = {}
-    for _ in 0..a.i.r.count():
-        k := a.i.ty()?
-        key_ids[k] = a.i.r.u64()
-    let mut type_ids: Map[u32, (string, string)] = {}
-    for _ in 0..a.i.r.count():
-        t := a.i.ty()?
-        name := a.i.r.str()
-        type_ids[t] = (name, a.i.r.str())
     marking := a.i.r.hash()
     let mut insts: List[Inst] = []
     let mut adapts: Map[usize, Adapts] = {}
@@ -642,6 +648,19 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     let mut cx = cx_over(pool, layout.asking(asking), options & WASM64 != 0)
+    env := asking.env
+    signed := signed(&asking.build, env, options & OPEN_WORLD != 0)
+    let mut named = [for c in &callees => c.item]
+    named.extend([for i in &insts => i.item])
+    env.declare(&named)
+    for c in &mut callees:
+        sign_callee(&mut cx, &signed, c)
+    for k in 0..insts.len():
+        inst := &mut insts[k]
+        sign(&mut cx, &signed, inst)
+        match adapts.get_mut(&k):
+            .Some(gives) => sign_adapts(&mut cx, &signed, inst, &callees, gives)
+            .None => pass
     for k in 0..callees.len():
         c := &callees[k]
         if c.flags & WORKER != 0:
@@ -662,7 +681,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             request: a.i.r,
             bodies,
             tables: t,
-            body_paths,
             body_calls,
             callees,
             addressed,
@@ -672,10 +690,9 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             loan_shared,
             lent,
             dyn_lent,
-            lent_names,
-            fn_rows,
-            key_ids,
-            type_ids,
+            signed: .Some(signed),
+            canons: canons(),
+            rows: {},
             shown: {},
             marking,
             insts,

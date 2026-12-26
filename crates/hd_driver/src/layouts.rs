@@ -97,6 +97,7 @@ impl Env<'_> {
         }
         let link = OfLink {
             written: None,
+            units: None,
             c: &HashMap::default(),
             given: RefCell::<Given>::default(),
         };

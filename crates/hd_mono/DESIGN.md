@@ -652,9 +652,9 @@ growing type) has no finite instance set.
   reference's adapter included), so a method that no such call in the
   program names gets no slot in any table of its trait, and no
   implementation or default body of it is collected for one.
-  `Collected::slots` is the one list every table and every call numbers
+  `Collected.slots` (`selfhost/src/mono/program.hd`) is the one list every table and every call numbers
   slots by; parent pointers and drive slots follow it
-  (`dyn_graph::DynPaths`, `hd_wasm/src/drive.rs`). Collection is rapid
+  (`DynPaths` of `dyn_graph.hd`, `selfhost/src/emit/signed.hd`). Collection is rapid
   type analysis (Bacon and Sweeney, OOPSLA 1996), as Go's linker
   `deadcode` pass keeps a converted type's method only once an
   interface call names it: a table built before the first call of `m`
@@ -1147,7 +1147,7 @@ per child trait.
 
 Widening `dyn Sub` to `dyn Super` allocates nothing: it keeps the
 payload and reads the parent's vtable address from the child's vtable,
-one load per level (`Supertrait` coercion; `dyn_value.rs`, `widen`).
+one load per level (`Supertrait` coercion; `selfhost/src/emit/dyn_value.hd`, `widen`).
 Reusing the child vtable as-is would need its method slots to match
 the parent's layout, and this design does not flatten. Child-only
 methods become unreachable (`trait.dyn.widen` drops them,

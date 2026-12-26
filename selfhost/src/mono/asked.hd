@@ -361,7 +361,7 @@ impl Asked:
         self.build.decline("$what the driver does not know")
 
     # Takes the records of `wanted` that no earlier question took.
-    fn declare(&self, wanted: &List[u32]) -> void:
+    fn learn(&self, wanted: &List[u32]) -> void:
         let mut declared = self.declared
         let mut q = self.question()
         let mut asked: List[u32] = []
@@ -414,13 +414,13 @@ impl Asked:
             match self.methods.get(at):
                 .Some(.Some(own)) => defs.push(own)
                 _ => pass
-        self.declare(&defs)
+        self.learn(&defs)
 
     fn of(&self, def: u32) -> *Declared:
         match self.declared.get(&def):
             .Some(known) => return *known
             .None => pass
-        self.declare(&[def])
+        self.learn(&[def])
         match self.declared.get(&def):
             .Some(known) => *known
             .None => box(Declared { generics_owner: def })
@@ -684,6 +684,9 @@ impl ProgramEnv for Asked:
     fn path_hash(&self, def: u32) -> Hash128:
         self.build.paths.hash(def)
 
+    fn declare(&self, defs: &List[u32]) -> void:
+        self.learn(defs)
+
     fn option(&self) -> u32:
         self.start.option
 
@@ -701,7 +704,7 @@ impl ProgramEnv for Asked:
 
     fn trait_methods(&self, trait_: u32) -> List[u32]:
         all := self.of(trait_).trait_methods.clone()
-        self.declare(&all)
+        self.learn(&all)
         all
 
     fn supertraits(&self, trait_: u32) -> List[u32]:

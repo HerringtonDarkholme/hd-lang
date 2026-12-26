@@ -888,6 +888,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {
             written: link.written(),
+            units: Some(link),
             c: self.c_tables,
             given: std::cell::RefCell::default(),
         };

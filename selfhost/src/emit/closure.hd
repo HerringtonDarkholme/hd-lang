@@ -276,8 +276,6 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
         return .Err("a row adapter of no evidence")
-    let .Some(walks) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w.clone()) else:
-        return .Err("a row adapter of no walks")
     from := em.ty_of(a)
     let (list, result, suspends) = provider.function(em, from)?
     ptr := em.code.ptr()
@@ -295,11 +293,14 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         if seen.contains_key(&pairs[2 * k]):
             continue
         seen[pairs[2 * k]] = true
+        let (key, supplier) = (pairs[2 * k], pairs[2 * k + 1])
+        let .Some(projection) = em.link.signed.as_mut().and_then(fn(s): s.key_walk(supplier, key)) else:
+            return .Err("a row adapter's supplier of another trait")
         entries.push(
             RowEntry {
-                required: em.link.key_ids[&pairs[2 * k]],
-                supplier: em.link.key_ids[&pairs[2 * k + 1]],
-                projection: walks[entries.len()].clone(),
+                required: em.link.key_id(key),
+                supplier: em.link.key_id(supplier),
+                projection,
             },
         )
     # A key that inlining made concrete is still one of the open row's.

@@ -16280,7 +16280,7 @@ impl Env<'_> {
         self.suspends(def)
             && self
                 .params(def)
-                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers(def, t)))
+                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers_declared(def, t)))
     }
 
     /// Whether `impl_` is a `@derive` implementation on a nominal
@@ -16703,9 +16703,6 @@ impl ProgramEnv for Env<'_> {
                 .collect()
         })
     }
-    fn cold_transfers(&self, def: DefId, ty: Ty) -> bool {
-        self.cold_transfers_declared(def, ty)
-    }
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs
@@ -16801,9 +16798,6 @@ impl ProgramEnv for Env<'_> {
             )),
             _ => None,
         }
-    }
-    fn suspend_def(&self) -> DefId {
-        self.run.known.suspend
     }
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
@@ -16910,16 +16904,6 @@ impl ProgramEnv for Env<'_> {
             }
             _ => None,
         }
-    }
-    fn is_struct(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| self.run.names().known.is_struct(i))
     }
     fn has_private_field(&self, def: DefId) -> bool {
         // ruled out: an anonymous sum has no nominal declaration.

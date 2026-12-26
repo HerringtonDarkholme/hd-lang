@@ -1,0 +1,247 @@
+## What a program's signatures say of its calls: which slots a trait's tables
+## have and where each lies, what a call through a trait value passes its
+## slot, and the walks from one table to another
+## (`crates/hd_wasm/DESIGN.md` §23.8, §23.19, §23.39). The declarations are
+## answered as `pkg.mono.asked` asks for them; which methods the program's
+## calls name, the compiler tells here.
+##
+## Cost: one question for each trait that a call goes through, one walk of the
+## traits above it, and a lookup a call.
+use pkg.emit.layout.Cx
+use pkg.mono.dyn_graph.{DynPaths, dyn_paths}
+use pkg.mono.env.ProgramEnv
+use pkg.mono.rows.{arg_is_open, at_trait_value, drivable, slot_context, slot_methods}
+use pkg.mono.subst.subst
+use pkg.program.build.Build
+use pkg.tir.body.{Body, word}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool}
+
+# What the compiler says of a method (`Env::slots_of`): some call names it,
+# some await and some `block_on` drive one, and every implementation that one
+# reaches completes at once.
+let CALLED: u8 = 1
+let AWAITED: u8 = 2
+let BLOCKING: u8 = 4
+let COMPLETES: u8 = 8
+
+## The keys of a function type's row in key order, but its open row, and
+## whether it lists the open row, whose keys only the context names.
+pub struct Row:
+    pub keys: List[u32]
+    pub open: bool
+
+impl Row:
+    pub fn copy(&self) -> Row:
+        Row { keys: self.keys.clone(), open: self.open }
+
+    pub fn empty() -> Row:
+        Row { keys: [], open: false }
+
+## What a call of a trait method through a trait value reaches: words of
+## the method's trait's vtable, which the program's calls lay out.
+pub struct DynCall:
+    pub slot: u32
+    ## The slot an await steps through, and `block_on`'s.
+    pub drive: u32?
+    pub blocking: u32?
+    ## Whether every implementation completes at once.
+    pub ready: bool
+    pub suspends: bool
+    ## Whether the method gives a counted trait value.
+    pub owned: bool
+    ## Of a suspending method, whether the slot takes each declared parameter
+    ## with its count.
+    pub transfers: List[bool]
+    ## The keys of the context the slot takes, if it does.
+    pub row: Row?
+    ## The parent pointers from the receiver's vtable to the trait's.
+    pub steps: List[u32]
+
+# A trait's table as calls number its slots: a word for each method that
+# keeps one, in slot order, one for each supertrait's table, then the slots
+# that await a call at once, then those that block on one.
+struct Slots:
+    methods: List[u32] = []
+    says: List[u8] = []
+    # Whether each method has an awaiting and a blocking slot.
+    drives: List[(bool, bool)] = []
+    supers: usize = 0
+
+impl Slots:
+    fn drive(&self, k: usize, blocking: bool) -> u32:
+        let at = self.methods.len() + self.supers
+        if blocking:
+            at += [for (awaits, _) in &self.drives if awaits => awaits].len()
+        for j in 0..k:
+            let (awaits, blocks) = self.drives[j]
+            has := if blocking: blocks else: awaits
+            if has:
+                at += 1
+        word(at)
+
+pub struct Signed:
+    build: Build
+    pub env: *dyn ProgramEnv
+    # Later inputs can call the program's tables.
+    open: bool
+    slots: Map[u32, *Slots] = {}
+    # The walks from the table of each trait value type.
+    walks: Map[u32, DynPaths] = {}
+
+pub fn signed(build: &Build, env: *dyn ProgramEnv, open: bool) -> Signed:
+    Signed { build: build.clone(), env, open }
+
+impl Signed:
+    fn slots(&mut self, trait_: u32) -> *Slots:
+        match self.slots.get(&trait_):
+            .Some(known) => return *known
+            .None => pass
+        env := self.env
+        all := slot_methods(env, trait_)
+        let mut tables = self.build.tables()
+        rows := [for m in &all => tables.def(&*self.build.paths, *m)]
+        let (mut r, _) = self.build.ask("e_slots", &tables, &rows)
+        supplied := env.sealed().supplies(trait_)
+        let mut out = Slots { supers: env.supertraits(trait_).len() }
+        for m in &all:
+            says := r.u8()
+            # Every table of the program numbers its slots by these alone
+            # (`Collected.keeps`).
+            if says & CALLED == 0 && !supplied:
+                continue
+            out.methods.push(*m)
+            out.says.push(says)
+            # A value that later inputs can call has both of every method that
+            # can have them.
+            out.drives.push(
+                if self.open:
+                    can := drivable(env, trait_, *m)
+                    (can, can)
+                else:
+                    (says & AWAITED != 0, says & BLOCKING != 0)
+            )
+        if !r.ok():
+            self.build.decline("the slots of a trait")
+        kept := box(out)
+        self.slots[trait_] = kept
+        kept
+
+    # The walks from trait value type `from`.
+    fn walks(&mut self, from: u32) -> &mut DynPaths:
+        if !self.walks.contains_key(&from):
+            pool := self.build.pool
+            env := self.env
+            found := dyn_paths(pool, env, from, fn(def: u32) -> usize: self.slots(def).methods.len())
+            self.walks[from] = found
+        # ruled out: it was put there above.
+        self.walks.get_mut(&from).expect("a walk just made")
+
+    ## The parent pointers from the table of a value of trait value type `from`
+    ## to that of trait `trait_` at `args`; `.None` when none leads there.
+    pub fn walk(&mut self, from: u32, trait_: u32, args: u32) -> List[u32]?:
+        self.walks(from).path(trait_, args)
+
+    ## Those to the table that serves key `key`.
+    pub fn key_walk(&mut self, from: u32, key: u32) -> List[u32]?:
+        if from == key:
+            return .Some([])
+        pool := self.build.pool
+        self.walks(from).key_path(&*pool, key)
+
+    ## The trait, at its arguments, whose table a value of trait value type `t`
+    ## holds: a `dyn Any` has a `dyn Inspectable`'s, as collection records it.
+    pub fn table_trait(&self, t: u32) -> (u32, u32)?:
+        match self.build.pool.get(t):
+            .TraitValue(def, args, _) =>
+                sealed := self.env.sealed()
+                if def == sealed.any && sealed.inspectable != NONE:
+                    .Some((sealed.inspectable, EMPTY_LIST))
+                else:
+                    .Some((def, args))
+            _ => .None
+
+    ## The walk to `Inspectable`'s table from the one a value of type `t` holds;
+    ## `.None` when it holds none.
+    pub fn inspectable(&mut self, t: u32) -> List[u32]?:
+        match self.build.pool.get(t):
+            .TraitValue(_, _, _) => self.walk(t, self.env.sealed().inspectable, EMPTY_LIST)
+            _ => .None
+
+    ## What call or await `i` of `b` reaches; `.None` when it goes through no
+    ## trait value, as a function value's.
+    pub fn call(&mut self, lay: &mut Cx, b: &Body, i: usize) -> DynCall?:
+        let .Some(.TraitMethod(trait_, method, _, targs, _, _)) = b.callee(i) else:
+            return .None
+        let (pool, env) = (self.build.pool, self.env)
+        value := referent(&*pool, b.value_ty(b.call_args(i).first()?)?)
+        slots := self.slots(trait_)
+        k := slots.methods.position(fn(m): *m == method)?
+        says := slots.says[k]
+        suspends := env.suspends(method)
+        can := drivable(env, trait_, method)
+        given := pool.list_items(targs)
+        let mut all = [value]
+        all.extend(given.clone())
+        args := pool.list(&all)
+        let owned = false
+        match env.ret(method):
+            .Some(t) => match lay.counted_ref(t):
+                .Some((_, fat)) => owned = fat
+                .None => pass
+            .None => pass
+        let row: Row? = if slot_context(pool, env, method):
+            keys := env.row_keys(pool, method, at_trait_value(pool, targs))
+            .Some(Row { keys, open: given.any(fn(t): arg_is_open(&*pool, *t)) })
+        else:
+            .None
+        n := env.trait_arity(trait_)
+        of := pool.list(&given.slice(0, if n < given.len(): n else: given.len()))
+        .Some(
+            DynCall {
+                slot: word(k),
+                drive: if can && says & AWAITED != 0: .Some(slots.drive(k, false)) else: .None,
+                blocking: if can && says & BLOCKING != 0: .Some(slots.drive(k, true)) else: .None,
+                ready: says & COMPLETES != 0,
+                suspends,
+                owned,
+                transfers: self.transfers(lay, method, args),
+                row,
+                steps: self.walk(value, trait_, of)?,
+            },
+        )
+
+    ## Whether a cold call of `def` at `args` takes each declared parameter with
+    ## its count; empty for one that does not suspend.
+    pub fn transfers(&self, lay: &mut Cx, def: u32, args: u32) -> List[bool]:
+        let (pool, env) = (self.build.pool, self.env)
+        if !env.suspends(def):
+            return []
+        let mut out: List[bool] = []
+        for p in &env.params(def).unwrap_or([]):
+            t := subst(pool, env, def, args, *p)
+            out.push(cold_transfers(&self.build, env, lay, def, t))
+        out
+
+## Whether the frame of a cold call of `def` takes over the argument of a
+## parameter of type `t`.
+pub fn cold_transfers(
+    build: &Build,
+    env: *dyn ProgramEnv,
+    lay: &mut Cx,
+    def: u32,
+    t: u32,
+) -> bool:
+    if !env.suspends(def) || env.intrinsic(def).is_some():
+        return false
+    let mut types = build.types()
+    types.mode(t) == .Owned && !lay.holds_drop(t)
+
+## The type `t` names through any number of references.
+pub fn referent(pool: &Pool, t: u32) -> u32:
+    let t = t
+    while true:
+        match pool.get(t):
+            .Ref(inner, _, _) => t = inner
+            _ => break
+    t

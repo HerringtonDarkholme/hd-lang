@@ -15,6 +15,7 @@ fn dispatch_tables_take_linear_work() {
         &[
             nested(shape("diamond-depth", |n| diamond(0, n), 6)),
             shape("diamond-width", |n| diamond(n, 20), 40),
+            shape("diamond-coercions", |n| repeated(&diamond(10, 20), n), 40),
             shape("late-slots", |n| late_slots(n, 20), 60),
         ],
     );
@@ -123,6 +124,12 @@ fn diamond(width: usize, depth: usize) -> String {
          pub fn main() -> void $ Console:\n    println(go(&S {}))\n",
     );
     s
+}
+
+/// `program` with its one line of `main` stated `n` times.
+fn repeated(program: &str, n: usize) -> String {
+    let line = "    println(go(&S {}))\n";
+    program.replace(line, &line.repeat(n))
 }
 
 /// #2415: `width` types coerced to `dyn Wide` before any call names
