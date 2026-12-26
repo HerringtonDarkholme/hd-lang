@@ -36,7 +36,7 @@ type Outcome = (Option<i32>, String, String);
 /// output.
 fn check_with(dir: &Path, cache: &Path, args: &[&str]) -> Outcome {
     let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", cache)
+        .env("HD_CACHE", crate::shared_images(cache))
         .env_remove("HD_JOBS")
         .current_dir(dir)
         .arg("check")

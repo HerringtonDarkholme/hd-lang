@@ -24,11 +24,13 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 }
 
 /// Gives a test's cache the images of the compiler's own programs that all
-/// these tests share. With Wasmtime each is a native compile.
-fn shared_images(cache: &std::path::Path) {
+/// these tests share, and returns it. With Wasmtime each is a native compile,
+/// 5 s of processor time in a cache that has none.
+fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     static IMAGES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     let images = IMAGES.get_or_init(|| shared_folder("hd-shared-images"));
-    link(cache, "native/stages", images);
+    link(cache.as_ref(), "native/stages", images);
+    cache
 }
 
 /// An empty folder `name` for this run of the tests.
