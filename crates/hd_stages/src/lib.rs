@@ -10,6 +10,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod examples;
 pub mod fields;
 pub mod host_abi;
 #[cfg(feature = "node")]

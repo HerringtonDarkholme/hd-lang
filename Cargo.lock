@@ -1004,7 +1004,6 @@ version = "0.0.14"
 dependencies = [
  "hd_base",
  "hd_diag",
- "hd_stages",
  "hd_syntax",
  "serde",
  "unicode-ident",

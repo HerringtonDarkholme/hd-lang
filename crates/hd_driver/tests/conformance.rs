@@ -87,6 +87,7 @@ use hd_driver::{
 };
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
+use hd_stages::examples::{DocTest, Source};
 use hd_testkit::known_failures::{self, Outcome};
 use hd_testkit::parse;
 
@@ -953,6 +954,15 @@ fn diagnostic_verdict(case: &Case, fixture: &Fixture, output: &Output) -> Option
         .map(|index| Verdict::Fail(output.diags.code[*index].as_str().to_owned()))
 }
 
+/// The doc tests of a fixture's primary file. One outside the source root
+/// has none (`module.test.doc.block`).
+fn primary_doc_tests(fixture: &Fixture) -> Vec<DocTest> {
+    if !fixture.primary.starts_with("src/") {
+        return Vec::new();
+    }
+    hd_testkit::doc_tests(&hd_project::module_below(&fixture.primary), &fixture.text)
+}
+
 /// `check FILE`, which the runner always gives `--tests`, so it checks
 /// the fixture's test code too (README "Command Contract").
 ///
@@ -964,10 +974,7 @@ fn check_fixture(fixture: &Fixture, store: &Store) -> Output {
         return build_fixture(fixture, store, &Goal::CheckTests);
     }
     let mut sources = fixture.sources.clone();
-    for (index, doc) in hd_project::doc_tests(&fixture.primary, &fixture.text)
-        .into_iter()
-        .enumerate()
-    {
+    for (index, doc) in primary_doc_tests(fixture).into_iter().enumerate() {
         if doc.compile_fail.is_none() {
             sources.insert(&format!("tests/$doc{index}.hd"), &doc.program);
         }
@@ -2023,7 +2030,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
             return verdict;
         }
     }
-    let docs = hd_project::doc_tests(&fixture.primary, &fixture.text);
+    let docs = primary_doc_tests(fixture);
     if let Err(verdict) = run_doc_tests(case, fixture, docs, store, serial, &mut run) {
         return verdict;
     }
@@ -2036,7 +2043,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
 fn run_doc_tests(
     case: &Case,
     fixture: &Fixture,
-    docs: Vec<hd_project::DocTest>,
+    docs: Vec<DocTest>,
     store: &Store,
     serial: usize,
     run: &mut TestRun,
@@ -2597,24 +2604,20 @@ fn std_documentation_examples_pass_as_doc_tests() {
             continue;
         }
         let text = std.text(path).expect("std source");
-        let expanded = hd_project::expand_doc_includes(path, &text, |include| {
-            let relative = hd_project::doc_include_relative(include, "std")?
-                .to_string_lossy()
-                .replace('\\', "/");
+        let source = Source {
+            file: path,
+            module: &hd_project::module_below(&format!("src/{path}")),
+            text: &text,
+        };
+        let read = hd_testkit::documentation_of("std", &[source], &mut |include| {
             let read = std
-                .text(&relative)
-                .ok_or_else(|| format!("{relative} is no file of the std manifest"))?;
-            Ok::<_, String>((Arc::from(relative.as_str()), read))
-        })
-        .unwrap_or_else(|(at, error)| {
-            panic!(
-                "{path}:{}: cannot include `{}`: {error}",
-                at.line + 1,
-                at.path
-            )
+                .text(include)
+                .ok_or_else(|| format!("{include} is no file of the std manifest"))?;
+            Ok((Arc::from(include), read))
         });
-        // Doc tests are named by the module below `src/` (`cli.test.doc.name`).
-        let docs = hd_project::doc_tests(&format!("src/{path}"), &expanded.text);
+        let docs: Vec<DocTest> = (read.into_iter())
+            .flat_map(|read| read.unwrap_or_else(|e| panic!("{path}: {e:?}")).tests)
+            .collect();
         if docs.is_empty() {
             continue;
         }
@@ -2622,7 +2625,7 @@ fn std_documentation_examples_pass_as_doc_tests() {
         let fixture = Fixture {
             sources: MemorySources::default(),
             primary: format!("src/{path}"),
-            text: expanded.text,
+            text: text.to_string(),
             tree: true,
             deps: Vec::new(),
             checked: checked_runtime(),

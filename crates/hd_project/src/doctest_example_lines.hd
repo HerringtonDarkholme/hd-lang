@@ -1,6 +1,0 @@
-use a.b
-
-\ x := 1
-\ if x > 0:
-    go(x)
-end()

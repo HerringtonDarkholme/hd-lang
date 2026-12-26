@@ -28,7 +28,9 @@ pub mod pipe_race;
 pub mod programs;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
+pub use hd_stages::testing::{
+    doc_tests, documentation, documentation_of, install_parser, lex, parse, syntax,
+};
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]

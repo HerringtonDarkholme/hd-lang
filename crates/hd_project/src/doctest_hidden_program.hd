@@ -1,6 +1,0 @@
-use std.fs.MemoryFs
-
-it("doc pkg.go[0]"):
-    fs := MemoryFs::new()
-    $.with(FsRead=fs):
-        go()

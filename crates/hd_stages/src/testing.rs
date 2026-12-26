@@ -18,6 +18,7 @@ use hd_base::Hash128;
 use hd_syntax::columns::Syntax;
 use hd_syntax::{Lexed, Lexer, Parse};
 
+use crate::examples::{self, DocTest, Documentation, IncludeError, Source, Wants};
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Front, Given, Program, StageRunner as _, Texts};
@@ -206,6 +207,41 @@ pub fn install_parser() {
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
         Ok(syntax.into_parse())
     });
+}
+
+/// The documentation of each of `files` ([`Texts::documentation`]).
+///
+/// # Panics
+/// The stage fails.
+pub fn documentation_of(
+    root: &str,
+    files: &[Source<'_>],
+    read: examples::Read<'_>,
+) -> Vec<Result<Documentation, IncludeError>> {
+    (TEXTS.documentation(root, Wants::Inputs, files, read)).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// The doc tests of the module `module` with the source `text`, which
+/// includes no file.
+///
+/// # Panics
+/// The stage fails, or the text has an include line.
+#[must_use]
+pub fn doc_tests(module: &str, text: &str) -> Vec<DocTest> {
+    // Most texts have none, and asking the stage costs a job.
+    if !text.contains("```") {
+        return Vec::new();
+    }
+    let source = Source {
+        file: module,
+        module,
+        text,
+    };
+    let read = &mut |_: &str| Err("no file to include".to_owned());
+    match documentation_of("package", &[source], read).pop() {
+        Some(Ok(found)) => found.tests,
+        other => panic!("{module}: {other:?}"),
+    }
 }
 
 /// What the embedded syntax stage gives of `text`.

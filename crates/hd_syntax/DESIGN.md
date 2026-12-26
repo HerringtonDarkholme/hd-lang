@@ -336,4 +336,6 @@ A text that no file's parse covers, as a signature or a line of the REPL,
 is lexed or highlighted by the `lex` stage
 (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
-(`Columns::finish_tokens`).
+(`Columns::finish_tokens`). The same stage reads the include lines and
+the doc tests of source files (`hd_stages::examples`), one job for all of
+a command's files.

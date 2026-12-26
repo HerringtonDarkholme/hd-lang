@@ -1,6 +1,0 @@
-use std.testing.assert_equal
-
-fn double(x: i32) -> i32:
-    x * 2
-it("doc pkg.go[0]"):
-    assert_equal(double(2), 4)

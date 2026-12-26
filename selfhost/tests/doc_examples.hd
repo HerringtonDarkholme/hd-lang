@@ -1,0 +1,429 @@
+# Doc tests of whole files: what each block becomes as a program and as a
+# REPL input, and the items that blocks document.
+use pkg.doc.examples.{DocTest, Documentation, documentation, example_lines}
+use std.text.r
+
+let DECLARATIONS: string = r"""## M.
+
+## ```hd
+## use std.encoding.json
+##
+## @derive(Serialize, Deserialize)
+## struct User:
+##     name: string
+##
+## impl User:
+##     fn hello(self) -> string:
+##         "hi ${'$'}{self.name}"
+## # a statement
+## user := User { name: "a" }
+## fn twice(
+##     x: i32,
+## ) -> i32: x * 2
+## tests:
+##     use std.testing.assert
+##     it("twice"):
+##         assert(twice(1) == 2)
+## snapshot(user.hello(), expect="hi a")
+## ```
+pub fn f() -> i32: 1
+
+## ```hd
+## # note
+## x := 1
+## ```
+pub fn g() -> i32: 1
+
+## ```hd
+## fn h() -> i32: 2
+## ```
+pub fn k() -> i32: 1
+"""
+
+let DECLARATIONS_PROGRAMS: string = r"""use std.encoding.json
+
+@derive(Serialize, Deserialize)
+struct User:
+    name: string
+impl User:
+    fn hello(self) -> string:
+        "hi ${'$'}{self.name}"
+fn twice(
+    x: i32,
+) -> i32: x * 2
+use std.testing.assert
+it("twice"):
+    assert(twice(1) == 2)
+it("doc pkg.f[0]"):
+
+    # a statement
+    user := User { name: "a" }
+    snapshot(user.hello(), expect="hi a")
+it("doc pkg.g[0]"):
+    # note
+    x := 1
+fn h() -> i32: 2
+it("doc pkg.k[0]"):
+    pass
+"""
+
+let HIDDEN: string = r"""## ```hd
+## use std.fs.MemoryFs
+##
+## \ fs := MemoryFs::new()
+## \ $.with(FsRead=fs):
+##     go()
+## \
+## ```
+pub fn go(): pass
+"""
+
+let HIDDEN_PROGRAM: string = r"""use std.fs.MemoryFs
+
+it("doc pkg.go[0]"):
+    fs := MemoryFs::new()
+    $.with(FsRead=fs):
+        go()
+"""
+
+let HIDDEN_REPL: string = r"""use std.fs.MemoryFs
+
+fn example!():
+    fs := MemoryFs::new()
+    $.with(FsRead=fs):
+        go()
+example!()
+"""
+
+let HIDDEN_DECLARATION: string = r"""## ```hd
+## use std.testing.assert_equal
+##
+## \ fn double(x: i32) -> i32:
+## \     x * 2
+## assert_equal(double(2), 4)
+## ```
+pub fn go(): pass
+"""
+
+let HIDDEN_DECLARATION_PROGRAM: string = r"""use std.testing.assert_equal
+
+fn double(x: i32) -> i32:
+    x * 2
+it("doc pkg.go[0]"):
+    assert_equal(double(2), 4)
+"""
+
+let HIDDEN_DECLARATION_REPL: string = r"""use std.testing.assert_equal
+
+fn double(x: i32) -> i32:
+    x * 2
+assert_equal(double(2), 4)
+"""
+
+let REPL_LOCAL: string = r"""## ```hd
+## fn read(n: *mut i32) -> i32: *n
+## n := box(0)
+## read(n)
+## ```
+pub fn f(): pass
+"""
+
+let REPL_LOCAL_INPUT: string = r"""fn read(n: *mut i32) -> i32: *n
+fn example!():
+    n := box(0)
+    read(n)
+example!()
+"""
+
+let REPL_TOP: string = r"""## ```hd
+## fn twice(x: i32) -> i32: x * 2
+## ```
+pub fn twice(): pass
+
+## ```hd
+## fn one() -> i32: 1
+## one()
+## ```
+pub fn one(): pass
+
+## ```hd
+## fn example() -> i32: 1
+## x := example()
+## x + 1
+## ```
+pub fn named(): pass
+"""
+
+let REPL_TOP_INPUTS: string = r"""fn twice(x: i32) -> i32: x * 2
+fn one() -> i32: 1
+one()
+fn example() -> i32: 1
+fn example_1!():
+    x := example()
+    x + 1
+example_1!()
+"""
+
+let ATTRIBUTED_ITEMS: string = r"""## A point.
+##
+## ```hd
+## assert(true)
+## ```
+@derive(Debug, Eq)
+@annotate::[F](.Field) # (
+pub struct Point:
+    x: i32
+
+## Why a save fails.
+##
+## ```hd
+## assert(true)
+## ```
+@error
+pub enum SaveError:
+    ## The disk is full.
+    ##
+    ## ```hd
+    ## assert(true)
+    ## ```
+    @error(
+        "disk (full)"
+    )
+    Full
+"""
+
+let GENERIC_IMPL: string = r"""impl[T < Ord, U] Pair[T, List[U]]:
+    ## Swaps.
+    ##
+    ## ```hd
+    ## swap()
+    ## ```
+    pub fn swap(&mut self) -> void:
+        pass
+
+impl[T] Show for Pair[T]:
+    ## Shows.
+    ##
+    ## ```hd
+    ## show()
+    ## ```
+    fn show(&self) -> string:
+        ""
+"""
+
+let MODULE_MARK: string = r"""@experimental("may change")
+
+## Text helpers.
+##
+## ```hd
+## use pkg.text.{slugify}
+## ```
+
+## Turns a title into a slug.
+##
+## ```hd
+## use pkg.text.{slugify}
+## ```
+pub fn slugify(title: string) -> string:
+    title
+"""
+
+let EXAMPLE_LINES: string = r"""use a.b
+
+\ x := 1
+\ if x > 0:
+    go(x)
+end()
+"""
+
+let DOC_INCLUDE_LINES: string = r"""## @include("a.md")
+
+fn f(): # @include("b.md")
+    x := 1 ## @include("c.md")
+    ## @include("d.md")
+"""
+
+# What the documentation of `text`, the module `module`, holds. A file it
+# includes holds an include line of its own.
+fn read(text: string, module: string = "") -> Documentation:
+    found := documentation(
+        text,
+        module,
+        "package",
+        true,
+        fn(_path): .Ok("One.\n@include(\"deeper.md\")\n```hd\nf()\n```")
+    )
+    match found:
+        .Ok(found) => found
+        .Err(error) => panic("${error.path}: ${error.message}")
+
+fn names(text: string, module: string) -> List[string]:
+    [for t in &read(text, module).examples => t.name]
+
+fn program(t: &DocTest) -> string:
+    t.head + t.registration + t.body
+
+fn programs(text: string) -> string:
+    [for t in &read(text).examples => program(t)].join("")
+
+fn inputs(text: string) -> string:
+    [for t in &read(text).examples => t.repl_input()].join("")
+
+fn lines(t: &DocTest) -> List[usize]:
+    [for source in &t.lines => source.line]
+
+fn shifts(t: &DocTest) -> List[i32]:
+    [for source in &t.lines => source.shift]
+
+let TEXT: string = r"""## Text helpers.
+##
+## ```hd
+## use pkg.text.{slugify}
+##
+## slugify("a")
+## ```
+
+## Turns a title into a slug.
+##
+## ```hd
+## use pkg.text.{slugify}
+## use std.testing.assert_equal
+##
+## assert_equal(slugify("A B"), "A-B", reason="r")
+## ```
+##
+## ```text
+## not a test
+## ```
+## ```hd
+## use pkg.text.{slugify}
+##
+## x := slugify(1)  # error: type-mismatch
+## ```
+pub fn slugify(title: string) -> string:
+    title
+
+pub struct Slug:
+    ## The text.
+    ##
+    ## ```hd
+    ## use pkg.text.{Slug}
+    ## ```
+    text: string
+"""
+
+it("names each doc test and maps its program's lines"):
+    found := read(TEXT, "text").examples
+    assert_equal(
+        [for t in &found => t.name],
+        ["doc text[0]", "doc text.slugify[0]", "doc text.slugify[1]", "doc text.Slug.text[0]"],
+    )
+    assert_equal(
+        program(&found[1]),
+        r"""use pkg.text.{slugify}
+use std.testing.assert_equal
+
+it("doc text.slugify[0]"):
+    assert_equal(slugify("A B"), "A-B", reason="r")
+""",
+    )
+    assert_equal(lines(&found[1]), [12, 13, 14, 15, 15])
+    assert_equal(shifts(&found[1]), [0, 0, 0, 0, 4])
+    assert_equal(found[1].compile_fail, .None)
+    assert_equal(found[2].compile_fail, .Some("type-mismatch"))
+    assert_equal(found[3].registration, "it(\"doc text.Slug.text[0]\"):\n    pass\n")
+    assert_equal(
+        names("## M.\n\n## ```hd\n## x := 1\n## ```\npub fn f() -> i32: 1\n", ""),
+        ["doc pkg.f[0]"],
+    )
+
+it("names the items that blocks document"):
+    assert_equal(names(GENERIC_IMPL, "pair"), ["doc pair.Pair.swap[0]", "doc pair.Pair.show[0]"])
+    # `lex.doc.module.v2`: the module's lifecycle line may precede its
+    # documentation, whose blocks stay the module's.
+    assert_equal(names(MODULE_MARK, "text"), ["doc text[0]", "doc text.slugify[0]"])
+    # `module.test.doc.block`, `lex.doc.attach`: an item's attributes, one
+    # line or several, are part of it.
+    assert_equal(
+        names(ATTRIBUTED_ITEMS, "store"),
+        ["doc store.Point[0]", "doc store.SaveError[0]", "doc store.SaveError.Full[0]"],
+    )
+
+it("finds no doc test in a string or above no item"):
+    fence := "## ```hd\n## f()\n## ```\n"
+    for text in [
+        "let text = \"\"\"\n${fence}\"\"\"\nfn f(): pass\n",
+        "x := 1\n$fence\nfn f(): pass\n",
+    ]:
+        assert_equal(names(text, ""), [], reason=text)
+
+it("moves declarations and tests blocks to the top level"):
+    assert_equal(programs(DECLARATIONS), DECLARATIONS_PROGRAMS)
+    found := read(DECLARATIONS).examples
+    input := found[0].repl_input()
+    assert(input.find("fn twice") < input.find("# a statement"))
+    assert(!found[2].repl_input().contains("pass"))
+    # Each program line keeps its source line; the `tests:` header goes.
+    assert_equal(
+        lines(&found[0]),
+        [4, 5, 6, 7, 8, 10, 11, 12, 15, 16, 17, 19, 20, 21, 13, 9, 13, 14, 22],
+    )
+    assert_equal(shifts(&found[0]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -4, -4, 0, 4, 4, 4, 4])
+
+it("checks an example's body as one function of a REPL input"):
+    assert_equal(inputs(REPL_LOCAL), REPL_LOCAL_INPUT)
+    # Declarations stay declarations, one statement stays at the top level
+    # so an expression shows its value, and a wrapper never takes a name
+    # that the example declares.
+    assert_equal(inputs(REPL_TOP), REPL_TOP_INPUTS)
+
+it("compiles hidden lines without their marker"):
+    # The empty marked line ends the program with a blank line.
+    assert_equal(programs(HIDDEN), HIDDEN_PROGRAM + "\n")
+    assert_equal(inputs(HIDDEN), HIDDEN_REPL)
+    # A hidden declaration goes to the top level like a shown one.
+    assert_equal(programs(HIDDEN_DECLARATION), HIDDEN_DECLARATION_PROGRAM)
+    assert_equal(inputs(HIDDEN_DECLARATION), HIDDEN_DECLARATION_REPL)
+    found := read(HIDDEN_DECLARATION).examples
+    assert_equal(lines(&found[0]), [2, 3, 4, 5, 6, 6])
+    # The marked lines sit left of their block text by the marker, two
+    # columns.
+    assert_equal(shifts(&found[0]), [0, 0, -2, -2, 0, 4])
+
+it("shows an example without its uses and hidden lines"):
+    assert_equal(
+        example_lines(EXAMPLE_LINES.trim_end()),
+        [
+            (true, "use a.b"),
+            (true, ""),
+            (true, "x := 1"),
+            (true, "if x > 0:"),
+            (false, "    go(x)"),
+            (false, "end()"),
+        ],
+    )
+
+it("includes a file at a whole documentation line, and once"):
+    assert_equal(read(DOC_INCLUDE_LINES).includes, ["a.md", "d.md"])
+    found := read("## Top.\n## @include(\"./a/../g.md\")\nfn f(): pass\n")
+    assert_equal(found.includes, ["g.md"])
+    assert_equal(found.examples[0].name, "doc pkg.f[0]")
+    assert_equal(
+        [for source in &found.examples[0].lines => (source.file, source.line, source.at)],
+        [(1, 4, 0), (1, 4, 0)],
+    )
+
+it("says which include line cannot be read"):
+    failed := fn(text: string) -> (string, string, usize, usize, usize):
+        match documentation(text, "", "std", false, fn(_path): .Err("gone")):
+            .Ok(_) => panic("it was read")
+            .Err(e) => (e.path, e.message, e.line, e.column, e.end_column)
+    assert_equal(
+        failed("fn f():\n    ## @include(\"g.md\")\n    pass\n"),
+        ("g.md", "gone", 2, 5, 24),
+    )
+    assert_equal(failed("## @include(\"../g.md\")\n")._1, "the include path leaves the std root")
+    assert_equal(
+        failed("## @include(\"/g.md\")\n")._1,
+        "the include path must be relative to the std root",
+    )
