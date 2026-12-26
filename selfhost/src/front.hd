@@ -30,12 +30,14 @@
 ## over the unit's interface, never the unit again. So are the bodies of
 ## modules checked: in their unit's build where it is, and elsewhere over its
 ## interface, so that the modules of a large unit are checked side by side.
+## A module lowered so is kept until the next, since the driver asks for its
+## bodies right after it.
 ##
 ## Cost: one parse per file, one resolution per unit, one lowering per
-## module asked for of a reused interface, one question per module or unit
-## asked about, and one read of the tables of each cached interface it
-## opens; an item of one is decoded when it is asked for. Memory: the trees
-## and texts of the run's files and the items of its units.
+## module asked for of a reused interface with its bodies, one question per
+## module or unit asked about, and one read of the tables of each cached
+## interface it opens; an item of one is decoded when it is asked for.
+## Memory: the trees and texts of the run's files and the items of its units.
 use std.collections.Set
 use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
@@ -77,6 +79,7 @@ impl Held:
     fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
         self.share()
         let mut asked = asked
+        asked.over = self.unit.over
         whole := &self.built
         let mut built = UnitOut {
             modules: [],
@@ -112,6 +115,14 @@ impl Held:
     fn place(&self, path: string) -> usize:
         self.at.get(&path).copied().expect("the driver asks for a module of another unit")
 
+    # Whether it is the build of the one module that `asked` names.
+    fn is_of(&self, asked: &UnitIn) -> bool:
+        if self.unit.mods.len() != 1 || asked.mods.len() != 1:
+            return false
+        m := &self.unit.mods[0]
+        a := &asked.mods[0]
+        m.path == a.path && m.with_tests == a.with_tests && self.unit.path == asked.path
+
 type Built = Map[string, *mut Held]
 
 ## One run of the driver, whose jobs come one at a time.
@@ -121,6 +132,8 @@ pub struct Front:
     pub driver: *mut Driver
     store: *mut Store
     built: Built = {}
+    # The last module lowered over its unit's interface.
+    over: (*mut Held)? = .None
     # What the templates of the run's units ask, of every job.
     asks: *mut Asks
     # What the declarations that a body names say, of every job.
@@ -188,7 +201,7 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
         driver.keep_index(box(index_of(&mut unit, new_store())))
         return
     if goal == .Module:
-        give_module(compiler, store, units, unit)
+        give_module(front, unit)
         return
     if goal == .Plans:
         unit.over = true
@@ -196,16 +209,20 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
         compiler.bytes(1, &encode_plans(&unit, &built, store))
         return
     if goal == .Bodies:
-        match units.get(&unit.path):
+        home := match units.get(&unit.path):
             # Two files of one module have one place in the build.
-            .Some(held) if alone(&unit) =>
+            .Some(held) if alone(&unit) => Option.Some(*held)
+            _ =>
+                front.over.filter(fn(held): held.is_of(&unit))
+        match home:
+            .Some(held) =>
                 let (asked, built) = held.part(unit)
                 parts := held.parts.as_ref().expect("the build was shared out")
                 compiler.bytes(
                     1,
                     &checked_bodies(&asked, &built, parts, store, front.asks, front.told),
                 )
-            _ =>
+            .None =>
                 unit.over = true
                 built := build_unit(&mut unit, store)
                 compiler.bytes(
@@ -247,19 +264,21 @@ fn alone(asked: &UnitIn) -> bool:
 
 # Gives the only module of `asked`: from its unit's build, or lowered over
 # the unit's interface.
-fn give_module(
-    compiler: *mut dyn Compiler,
-    store: *mut Store,
-    units: &Built,
-    asked: UnitIn,
-) -> void:
+fn give_module(front: &mut Front, asked: UnitIn) -> void:
     let mut asked = asked
-    m := match units.get(&asked.path):
-        .Some(held) if !asked.mods[0].with_tests => held.module(asked.mods[0].path)
+    path := asked.mods[0].path
+    held := match front.built.get(&asked.path):
+        .Some(held) if !asked.mods[0].with_tests => *held
         _ =>
             asked.over = true
-            built := build_unit(&mut asked, store)
-            module_out(&asked, &built, &parts_of(&built), 0)
+            # The one before is freed first.
+            front.over = .None
+            built := build_unit(&mut asked, front.store)
+            over := box(Held { unit: asked, built })
+            front.over = .Some(over)
+            over
+    m := held.module(path)
+    compiler := front.compiler
     compiler.bytes(1, &m.items)
     compiler.bytes(2, &m.docs)
     compiler.bytes(3, &m.facts)
