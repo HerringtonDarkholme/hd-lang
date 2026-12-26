@@ -447,7 +447,8 @@ fn instance_vars(
         says := "${vars.len()} type arguments are written, but the function takes $takes"
         report(ck, "argument-count", n, says)
         vars.truncate(takes)
-    settle_constants(ck, &made.gs, NONE, ck.b.body.local_name[usize(l)], &vars)?
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    settle_constants(ck, &made.gs, NONE, .Some(name), &vars)?
     while vars.len() < made.gs.len():
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
