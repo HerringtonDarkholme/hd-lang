@@ -1,0 +1,249 @@
+## Collection's work on whole programs, in the stage that collects: instances,
+## dispatch tables, type hashes and fact contexts. It is linear in each shape
+## (`src/linear.hd`).
+use pkg.linear.{MAIN, each, linear, shape}
+use std.time.minutes
+
+# A walk of every path to a shared supertrait doubles at each diamond, and one
+# that waits on every open slot at each call multiplies the tables by the calls
+# (#1987, #2415).
+it("does linear work on dispatch tables", timeout=15minutes):
+    line := "    println(go(&S {}))\n"
+    linear!(
+        [
+            shape("diamond-depth", fn(n): diamond(0, n), 6).nested(),
+            shape("diamond-width", fn(n): diamond(n, 20), 40),
+            # The one line of `main`, stated `n` times.
+            shape("diamond-coercions", fn(n): diamond(10, 20).replace(line, line.repeat(n)), 40),
+            shape("late-slots", fn(n): late_slots(n, 20), 60)
+        ]
+    )
+
+# A type is hashed and measured once, by its parts' results: the chain's last
+# type is a tree of 2^29 leaves (#1915).
+it("does linear work on nested types", timeout=10minutes):
+    linear!(
+        [
+            shape("list-type-nest", list_type_nest, 30).nested(),
+            shape("doubling-chain", doubling_chain, 7).nested(),
+        ],
+    )
+
+# Each instance and each release lays out a nest's type and asks whether it
+# holds a `Drop` value. A level's answer comes from the level below it, which
+# is asked once (#1912, #1918, #1989). The instances of `wrap` stay calls, so a
+# release build has one a level.
+it("does linear work on nested values", timeout=15minutes):
+    linear!(
+        [
+            shape("tuple-pair-nest", tuple_pair_nest, 29).nested(),
+            shape("option-nest", option_nest, 29).nested(),
+            shape("generic-nest", generic_nest, 7).nested(),
+            shape("newtype-nest", newtype_nest, 7).nested(),
+        ],
+    )
+
+# A field read, a match arm and a call each take a place in a value from the
+# value's one layout (#1909, #1926, #2030).
+it("does linear work on the parts of values", timeout=10minutes):
+    linear!(
+        [
+            shape("wide-struct", wide_struct, 60),
+            shape("enum-arms", enum_payload_arms, 60),
+            shape("struct-chain", by_value_struct_chain, 30).nested(),
+        ],
+    )
+
+# Each box counts its own object, so a later use of the list that holds them is
+# no use of the local each value was stored in.
+it("does linear work on boxes in a list", timeout=10minutes):
+    linear!([shape("boxes-in-a-list", boxes_in_a_list, 200)])
+
+# A fact context is one more body to scan, and only for a call whose callee
+# looks a fact up.
+it("does linear work on fact contexts", timeout=10minutes):
+    find := "if f.find::[Missing]().is_some(): x + 1 else: x"
+    linear!(
+        [
+            shape("facts-unread", fn(n): facts(n, "x + f.items.len()", ""), 16),
+            shape("facts-absent", fn(n): facts(n, find, ""), 16),
+            shape("facts-present", fn(n): facts(n, find, "box(Missing { key: 1 }), "), 16)
+        ]
+    )
+
+# A chain of `depth` diamonds plus `width` siblings sharing its top. `Target`
+# is deliberately last, after every route through the diamonds. All nodes are
+# methodless except D0 and Target, so empty vtables must keep their parent
+# pointers. Both first-path and last-path calls are reachable.
+fn diamond(width: usize, depth: usize) -> string:
+    traits := fn(i: usize) -> string:
+        "trait L$i < D$i\n\ntrait R$i < D$i\n\ntrait D${i + 1} < L$i & R$i\n\n"
+    impls := fn(i: usize) -> string: "impl L$i for S\n\nimpl R$i for S\n\nimpl D${i + 1} for S\n\n"
+    (
+        "trait D0:\n    fn d(&self) -> i32\n\n"
+        + each(depth, traits)
+        + each(width, fn(i): "trait B$i < D$depth\n\n")
+        + "trait Target:\n    fn t(&self) -> i32\n\n"
+        + "trait Top < ${each(width, fn(i): "B$i & ")}D$depth & Target\n\nstruct S: pass\n\n"
+        + "impl D0 for S:\n    fn d(&self) -> i32: 1\n\n"
+        + each(depth, impls)
+        + each(width, fn(i): "impl B$i for S\n\n")
+        + "impl Target for S:\n    fn t(&self) -> i32: 2\n\nimpl Top for S\n\n"
+        + "fn base(x: &dyn D0) -> i32: x.d()\n\nfn tail(x: &dyn Target) -> i32: x.t()\n\n"
+        + "fn go(x: &dyn Top) -> i32:\n    x.d() + x.t() + base(x) + tail(x)\n\n"
+        + "$MAIN    println(go(&S {}))\n"
+    )
+
+# #2415: `width` types coerced to `dyn Wide` before any call names
+# `Wide.called`, and a chain of `depth` traits whose `next` slot each body fills
+# only after it coerces the next type. Every `never_called` slot stays pending;
+# `called` and `next` resolve once per table. A function of its own makes each
+# `Wide` value, so that no body grows.
+fn late_slots(width: usize, depth: usize) -> string:
+    wide := fn(i: usize) -> string:
+        (
+            "struct W$i: pass\n\nimpl Wide for W$i:\n    fn called(&self) -> i32: $i\n"
+            + "    fn never_called_wide(&self) -> i32: 0\n\n"
+        )
+    link := fn(i: usize) -> string:
+        next := if i + 1 < depth:
+            "\n        let x: &dyn T${i + 1} = &S${i + 1} {}\n        x.next()"
+        else:
+            " 1"
+        (
+            "trait T$i:\n    fn next(&self) -> i32\n    fn never_called_$i(&self) -> i32\n\n"
+            + "struct S$i: pass\n\n"
+            + "impl T$i for S$i:\n    fn next(&self) -> i32:$next\n"
+            + "    fn never_called_$i(&self) -> i32: 0\n\n"
+        )
+    add := fn(i: usize) -> string:
+        "\nfn add$i(all: &mut List[*dyn Wide]) -> void:\n    all.push(box(W$i {}))\n"
+    (
+        "trait Wide:\n    fn called(&self) -> i32\n    fn never_called_wide(&self) -> i32\n\n"
+        + each(width, wide)
+        + each(depth, link)
+        + "fn sum(all: List[*dyn Wide]) -> i32:\n    let total = +0\n"
+        + "    for w in all:\n        total = total + w.called()\n    total\n\n"
+        + "$MAIN    let mut all: List[*dyn Wide] = []\n"
+        + each(width, fn(i): "    add$i(&mut all)\n")
+        + "    println(sum(all))\n    let x: &dyn T0 = &S0 {}\n    println(x.next())\n"
+        + each(width, add)
+    )
+
+# A list type and literal nested `n` deep in one binding: the scale check's
+# `list-type-nest`.
+fn list_type_nest(n: usize) -> string:
+    close := "]".repeat(n)
+    (
+        "$MAIN    let t = +0\n    let xs: ${"List[".repeat(n)}i32$close = ${"[".repeat(n)}t$close\n"
+        + "    t = i32(xs.len())\n    println(\"\$t\")\n"
+    )
+
+# A chain of `levels` generic calls, each at a pair of its own type argument:
+# the last instance's argument has 2^levels leaves, but the chain has only
+# `levels + 1` distinct types. No value has such a type, whose fields the
+# program would have to hold.
+fn doubling_chain(levels: usize) -> string:
+    (
+        "struct Pair[A, B]:\n    a: A\n    b: B\n\n"
+        + each(levels, fn(i): "fn d$i[T](x: i32) -> i32:\n    d${i + 1}::[Pair[T, T]](x)\n\n")
+        + "fn d$levels[T](x: i32) -> i32:\n    x\n\n"
+        + "pub fn main() -> void:\n    _ := d0::[i32](1)\n"
+    )
+
+# `n` calls of one function that `reads` its facts, each call's a list of
+# `beside` and a value of a type of its own.
+fn facts(n: usize, reads: string, beside: string) -> string:
+    call := fn(i: usize) -> string:
+        "    total += look(Facts { items: box::[List[*dyn Inspectable]]([${beside}box(T$i {})]) }, x)\n"
+    (
+        "use std.meta.{Facts, inline, Inspectable}\nuse std.cli.{Args, args}\n\n"
+        + "struct Missing:\n    key: usize\n"
+        + each(n, fn(i): "struct T$i: pass\n")
+        + "\n@inline(.Never)\nfn look(f: Facts, x: usize) -> usize:\n    $reads\n\n"
+        + "pub fn main() -> void \$ Console + Args:\n    x := args().len()\n    let total: usize = 0\n"
+        + each(n, call)
+        + "    println(total)\n"
+    )
+
+# A tuple type, value and pattern nested `n` deep with two values a level,
+# `(i32, i32, (i32, i32, ...))`: over 16 values from 8 levels on.
+fn tuple_pair_nest(n: usize) -> string:
+    close := ")".repeat(n)
+    (
+        "$MAIN    let t = +1\n"
+        + "    let x: ${"(i32, i32, ".repeat(n)}i32$close = ${"(t, t, ".repeat(n)}t$close\n"
+        + "    let ${each(n, fn(i): "(a$i, b$i, ")}z$close = x\n    t = z\n    println(\"\$t\")\n"
+    )
+
+# An option type, value and pattern nested `n` deep.
+fn option_nest(n: usize) -> string:
+    let (open, close) = (".Some(".repeat(n), ")".repeat(n))
+    (
+        "$MAIN    let t = +0\n    let o: i32${"?".repeat(n)} = ${open}t$close\n"
+        + "    t = match o:\n        ${open}v$close => v\n        _ => +0\n    println(\"\$t\")\n"
+    )
+
+# A generic struct instantiated `n` deep through a generic function.
+fn generic_nest(n: usize) -> string:
+    (
+        "use std.meta.inline\n\nstruct W[T]:\n    v: T\n\n@inline(.Never)\nfn wrap[T](x: T) -> W[T]: W { v: x }\n\n"
+        + "$MAIN    let t = +0\n    w := ${"wrap(".repeat(n)}t${")".repeat(n)}\n"
+        + "    t = w${".v".repeat(n)}\n    println(\"\$t\")\n"
+    )
+
+# A generic newtype nested `n` deep by a call per level: each level's value
+# `N^i[i32]` is a newtype over the level below.
+fn newtype_nest(n: usize) -> string:
+    (
+        "use std.meta.inline\n\ntype N[T](T)\n\n@inline(.Never)\nfn wrap[T](x: T) -> N[T]: N(x)\n\n"
+        + "$MAIN    let t = +0\n    w := ${"wrap(".repeat(n)}t${")".repeat(n)}\n"
+        + "    println(\"\${t}\")\n    _ := w\n"
+    )
+
+# A struct of `n` fields, each read once (#1926).
+fn wide_struct(n: usize) -> string:
+    (
+        "struct Wide:\n"
+        + each(n, fn(i): "    f$i: i32\n")
+        + "\nfn total(w: Wide) -> i32:\n    w.f0\n\n"
+        + "$MAIN    let t = +0\n    w := Wide {\n"
+        + each(n, fn(i): "        f$i: +1,\n")
+        + "    }\n"
+        + each(n, fn(i): "    t = t + w.f$i\n")
+        + "    println(\"\${t + total(w)}\")\n"
+    )
+
+# One enum with `n` payload variants, each read by a match arm (#1909).
+fn enum_payload_arms(n: usize) -> string:
+    (
+        "enum Big:\n    Zero\n"
+        + each(n, fn(i): "    V$i(x: i32)\n")
+        + "\nfn weigh(b: Big) -> i32:\n    match b:\n        .Zero => +0\n"
+        + each(n, fn(i): "        .V$i(x) => x + 1\n")
+        + "\n$MAIN    println(weigh(Big.Zero))\n"
+    )
+
+# One list that `n` lines each push a box to.
+fn boxes_in_a_list(n: usize) -> string:
+    (
+        "$MAIN    let mut all: List[*u32] = []\n"
+        + each(n, fn(i): "    all.push(box(u32($i)))\n")
+        + "    println(all.len())\n"
+    )
+
+# `n` structs, each holding the one before by value, each with a constructor
+# and a getter that reads the part before: #2030's shape.
+fn by_value_struct_chain(n: usize) -> string:
+    level := fn(p: usize) -> string:
+        i := p + 1
+        (
+            "\nstruct T$i:\n    inner: T$p\n    v: i32\n\n"
+            + "fn mk$i() -> T$i: T$i { inner: mk$p(), v: +$i }\n"
+            + "fn get$i(t: T$i) -> i32: get$p(t.inner) + 1\n"
+        )
+    (
+        "struct T0:\n    v: i32\n\nfn mk0() -> T0: T0 { v: +1 }\nfn get0(t: T0) -> i32: t.v\n"
+        + each(n - 1, level)
+        + "\n$MAIN    println(\"\${get${n - 1}(mk${n - 1}())}\")\n"
+    )

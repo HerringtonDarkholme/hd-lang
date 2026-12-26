@@ -234,7 +234,7 @@
     i32.ne
     if
     ;; 26 |         panic("bad")
-      i32.const 407 ;; &"bad"
+      i32.const 373 ;; &"bad"
       i32.const 3
       i32.const 1
       call_indirect $table0 (param i32 i32)

@@ -1,9 +1,8 @@
 //! The files that documentation includes, and what each source's
 //! documentation holds, kept for a command.
 //! Like rustc's `include_str!`, load UTF-8 at the directive's source span;
-//! unlike it, paths are root-relative and cannot escape the root: a
-//! package's directory, or std's, whose included files are manifest
-//! entries (`cli.doc.include.std`). The `lex` stage finds the include lines
+//! unlike it, paths are relative to the package's directory and cannot
+//! escape it. std's are read in hd (`selfhost/src/disk/includes.hd`). The `lex` stage finds the include lines
 //! and the doc tests (`hd_stages::examples`); this cache reads each file
 //! once.
 
@@ -28,9 +27,6 @@ struct Included {
 #[derive(Default)]
 pub(crate) struct Cache {
     root: Option<Result<PathBuf, String>>,
-    /// The installed std when this cache reads std's includes: each is a
-    /// manifest entry, read and verified by it, never from the disk tree.
-    std: Option<hd_deps::stdlib::StdSources>,
     files: HashMap<PathBuf, Result<Included, String>>,
     paths: HashMap<PathBuf, Result<PathBuf, String>>,
     /// By source file, with what was wanted of it.
@@ -40,43 +36,6 @@ pub(crate) struct Cache {
 }
 
 impl Cache {
-    /// The cache of std's includes, below `root`, read through `sources`.
-    pub(crate) fn std(root: &Path, sources: hd_deps::stdlib::StdSources) -> Self {
-        Self {
-            root: Some(Ok(root.to_owned())),
-            std: Some(sources),
-            ..Self::default()
-        }
-    }
-
-    /// The file that an include line names, by its path below the root,
-    /// after [`Self::documentation`] read it.
-    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
-        let root = self.root.as_ref()?.as_ref().ok()?;
-        let real = self.paths.get(&root.join(path))?.as_ref().ok()?;
-        Some(Arc::clone(&self.files.get(real)?.as_ref().ok()?.text))
-    }
-
-    /// [`Self::included`] that reads the file on its first use, for std,
-    /// whose pages are rendered from texts no command expanded. A file that
-    /// does not read stays a written include line; std's reader keeps its
-    /// error for the command's report.
-    pub(crate) fn read_included(&mut self, path: &str) -> Option<Arc<str>> {
-        let root = self.root.clone()?.ok()?;
-        Some(self.read(&root, path).ok()?.text)
-    }
-
-    /// [`Self::documentation`] below the cache's own root: std's sources.
-    /// `None` when the cache has no root.
-    pub(crate) fn documentation_at_root(
-        &mut self,
-        wants: Wants,
-        files: &[(String, Arc<str>)],
-    ) -> Option<Vec<Read>> {
-        let root = self.root.clone()?.ok()?;
-        Some(self.documentation(&root, wants, files))
-    }
-
     pub(crate) fn original(&self, file: &str) -> Option<Arc<str>> {
         self.files
             .get(Path::new(file))?
@@ -121,10 +80,10 @@ impl Cache {
         let sources: Vec<Source<'_>> = (missing.iter().zip(&modules))
             .map(|((file, text), module)| Source { file, module, text })
             .collect();
-        let name = if self.std.is_some() { "std" } else { "package" };
-        let found = crate::selfhost::texts().documentation(name, wants, &sources, &mut |path| {
-            self.read(root, path).map(|f| (f.file, f.text))
-        });
+        let found =
+            crate::selfhost::texts().documentation("package", wants, &sources, &mut |path| {
+                self.read(root, path).map(|f| (f.file, f.text))
+            });
         match found {
             Ok(found) => {
                 for ((file, _), found) in missing.into_iter().zip(found) {
@@ -156,13 +115,6 @@ impl Cache {
             .as_ref()
             .map_err(Clone::clone)?;
         let joined = root.join(path);
-        if self.std.is_some() {
-            // The manifest holds only files inside the std root, which the
-            // std build checked through symbolic links. `documentation`
-            // finds a file by its spelling, as written.
-            self.paths.insert(joined.clone(), Ok(joined.clone()));
-            return Ok(joined);
-        }
         self.paths
             .entry(joined.clone())
             .or_insert_with(|| {
@@ -188,31 +140,13 @@ impl Cache {
         {
             self.reads += 1;
         }
-        let found = match &self.std {
-            Some(std) => {
-                let relative = real
-                    .strip_prefix(root)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/");
-                std.text(&relative)
-                    .ok_or_else(|| {
-                        "no file of the installed std manifest, or one that does not match it"
-                            .to_owned()
-                    })
-                    .map(|text| Included {
-                        text,
-                        file: Arc::from(real.to_string_lossy().as_ref()),
-                    })
-            }
-            None => crate::disk::read_regular(&real)
-                .ok_or_else(|| "cannot read a regular file".to_owned())
-                .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
-                .map(|text| Included {
-                    text: Arc::from(text),
-                    file: Arc::from(real.to_string_lossy().as_ref()),
-                }),
-        };
+        let found = crate::disk::read_regular(&real)
+            .ok_or_else(|| "cannot read a regular file".to_owned())
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
+            .map(|text| Included {
+                text: Arc::from(text),
+                file: Arc::from(real.to_string_lossy().as_ref()),
+            });
         self.files.insert(real, found.clone());
         found
     }
@@ -352,79 +286,6 @@ mod tests {
         let files = [(file.to_owned(), Arc::from(source))];
         let mut read = cache.documentation(root, Wants::DocTests, &files);
         read.remove(0).map_err(|e| e.message.clone())
-    }
-
-    /// An installed std, a tree with its manifest and no checkout, serves
-    /// an include from its manifest: read once and verified, expanded for
-    /// pages and doc tests alike, and never outside the std root.
-    #[test]
-    fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
-        use hd_project::SourceSet as _;
-        use hd_project::std_bundle::decode_manifest;
-
-        hd_testkit::install_parser();
-        let root = hd_testkit::Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "doc-includes-std",
-        );
-        let source = include_str!("doc_include_std_time.hd");
-        let guide = include_str!("doc_include_std_time.md");
-        let files = [("guides/time.md", guide), ("time.hd", source)];
-        let manifest = hd_testkit::std_archive(&files, Some("0.0.0"));
-        let hash = decode_manifest(&manifest)?.hash;
-        std::fs::create_dir_all(root.join("guides"))?;
-        std::fs::write(root.join("guides/time.md"), guide)?;
-        std::fs::write(root.join("time.hd"), source)?;
-        std::fs::write(root.join("outside.md"), "Not shipped.")?;
-        std::fs::write(root.join(hd_deps::stdlib::MANIFEST), &manifest)?;
-        let open = || {
-            hd_deps::stdlib::StdSources::open(
-                &root,
-                &root.join(hd_deps::stdlib::MANIFEST),
-                hash,
-                "0.0.0",
-                "reinstall",
-            )
-        };
-        let sources = open()?;
-        assert_eq!(
-            sources
-                .list()
-                .iter()
-                .map(|e| e.path.as_str())
-                .collect::<Vec<_>>(),
-            ["time.hd"],
-            "an included document is no module"
-        );
-        let mut cache = Cache::std(&root, sources.clone());
-        assert_eq!(
-            cache.read_included("guides/time.md").as_deref(),
-            Some(guide)
-        );
-        assert_eq!(cache.reads, 1, "one read per included file");
-        let found = read(&mut cache, &root, "time.hd", source)?;
-        assert_eq!(
-            (found.tests.iter())
-                .map(|t| t.name.as_str())
-                .collect::<Vec<_>>(),
-            ["doc time[0]"]
-        );
-        assert_eq!(cache.reads, 1);
-        // Files outside the manifest, or outside the root, are no includes.
-        assert_eq!(cache.read_included("outside.md"), None);
-        assert!(
-            sources.errors().is_empty(),
-            "an unlisted file reads nothing"
-        );
-        // A changed document does not match its manifest: an installation error.
-        std::fs::write(root.join("guides/time.md"), "Edited guide.")?;
-        let changed = open()?;
-        let mut cache = Cache::std(&root, changed.clone());
-        assert!(
-            read(&mut cache, &root, "time.hd", source).is_err_and(|e| e.contains("guides/time.md"))
-        );
-        assert!(changed.has_read_errors());
-        Ok(())
     }
 
     #[test]

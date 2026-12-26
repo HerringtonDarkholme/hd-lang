@@ -1,0 +1,210 @@
+## What the tests of the `hd` command share: a package in a directory of its
+## own, a cache for its commands, and the command under test.
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{
+    FsRead,
+    FsWrite,
+    OpenOptions,
+    canonicalize,
+    create_dir_all,
+    lstat,
+    read_bytes,
+    read_text,
+    symlink,
+    write_text,
+}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{Command, Process, ProcessOutput}
+use std.regex.{Captures, Regex}
+use std.testing.{TestRunner, assert, assert_equal, skip, temp_dir}
+use std.text.r
+use std.time.Timestamp
+
+## A manifest with no capability.
+pub fn manifest(name: string) -> string:
+    "[package]\nname = \"$name\"\n"
+
+## A manifest whose package prints.
+pub fn prints(name: string) -> string:
+    manifest(name) + "\n[capabilities]\nConsole = true\n"
+
+## A program of `programs/`, which the tests write into their packages.
+pub fn program!(name: string) -> string $ FsRead:
+    read_text!(Path("programs").join(name)).expect("programs/$name")
+
+## A directory of one test, and the cache of the commands that run in it.
+pub struct Place:
+    pub root: Path
+    pub cache: Path
+
+## A directory `name` with `files`, each a path below it and a text, for this
+## test alone.
+pub fn place!(name: string, files: List[(string, string)]) -> Place $ TestRunner + FsWrite:
+    under := temp_dir()
+    made := Place { root: under.join(name), cache: under.join(name + ".cache") }
+    create_dir_all!(made.root).expect("a directory")
+    made.write!(files)
+    made
+
+impl Place:
+    ## Writes `files`, each a path below the root and a text.
+    pub fn write!(&self, files: List[(string, string)]) -> void $ FsWrite:
+        # cost: one write per file that the test names.
+        for (path, text) in files:
+            file := self.root.join(path)
+            create_dir_all!(file.parent().expect("a folder")).expect("a folder")
+            write_text!(file, text).expect(path)
+
+    ## The text of the file `path` below the root.
+    pub fn read!(&self, path: string) -> string $ FsRead:
+        read_text!(self.root.join(path)).expect(path)
+
+    ## The bytes of the file `path` below the root.
+    pub fn bytes!(&self, path: string) -> List[u8] $ FsRead:
+        read_bytes!(self.root.join(path)).expect(path)
+
+    ## Whether something is at `path` below the root.
+    pub fn has!(&self, path: string) -> bool $ FsRead:
+        lstat!(self.root.join(path)).expect(path).is_some()
+
+    ## The directory `path` below the root, with the same cache.
+    pub fn at(&self, path: string) -> Place:
+        Place { root: self.root.join(path), cache: self.cache }
+
+    ## `hd ARGS` in the root, over the cache, with nothing of the caller's
+    ## that would change what it does.
+    pub fn command!(&self, args: List[string]) -> *mut Command $ Env + FsRead + FsWrite:
+        self.through!(tested!(), args)
+
+    ## The script `sh -c TEXT` with that command as its `"$0" "$@"`.
+    pub fn shell!(&self, text: string, args: List[string]) -> *mut Command $ Env + FsRead + FsWrite:
+        self.through!("sh", ["-c", text, tested!(), args...])
+
+    ## `program ARGS` in the root as a command of `hd` runs.
+    pub fn through!(
+        &self,
+        program: string,
+        args: List[string],
+    ) -> *mut Command $ Env + FsRead + FsWrite:
+        share!(self.cache, "obj", "HD_TESTED_OBJECTS")
+        share!(self.cache, "native/stages", "HD_TESTED_IMAGES")
+        command := start(program, args)
+        # cost: a fixed list of variables.
+        for name in ["HD_ENGINE", "HD_JOBS", "HD_PROFILE", "HD_TRACE", "HD_WAT", "HD_WORK"]:
+            _ := command.env_remove(name)
+        command.current_dir(self.root).env("HD_CACHE", self.cache.to_string())
+
+    ## Runs `hd ARGS` in the root to its end.
+    pub fn hd!(&self, args: List[string]) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        self.command!(args).run!().expect("hd")
+
+    ## Builds the package `shop` in the root; its debug module.
+    pub fn build!(&self) -> List[u8] $ Env + FsRead + FsWrite + Process:
+        exits(&self.hd!(["build"]), 0)
+        self.bytes!("build/debug/shop.wasm")
+
+    ## Gives the cache an object store of its own, for a test that counts what
+    ## a build checks or stores. The images stay shared.
+    pub fn own_objects!(&self) -> void $ FsWrite:
+        create_dir_all!(self.cache.join("obj")).expect("a cache")
+
+## The command `program ARGS`, which a test runs through this package's own
+## program `start`.
+pub fn start(program: string, args: List[string]) -> *mut Command:
+    Command::new("start").arg(program).args(args)
+
+## The path of the command under test.
+pub fn tested!() -> string $ Env + FsRead:
+    named!("HD_TESTED", "target/debug/hd")
+
+## The checkout that holds this package.
+pub fn checkout!() -> Path $ FsRead:
+    canonicalize!(Path("../../../..")).expect("the checkout")
+
+# What the variable `name` says, or `path` of the checkout that holds this
+# package.
+fn named!(name: string, path: string) -> string $ Env + FsRead:
+    match env(name):
+        .Some(value) => value
+        .None => checkout!().join(path).to_string()
+
+# Links `name` in `cache` to the folder that the variable `shared` names, so
+# std and the compiler's own programs are compiled once and not for each test.
+fn share!(cache: Path, name: string, shared: string) -> void $ Env + FsRead + FsWrite:
+    link := cache.join(name)
+    if lstat!(link).expect("a cache").is_none():
+        folder := Path(named!(shared, "target/tested/" + name))
+        create_dir_all!(folder).expect("a shared folder")
+        create_dir_all!(link.parent().expect("a folder")).expect("a cache")
+        # A Windows account without the right to make links keeps its own.
+        _ := symlink!(folder, link)
+
+## `text` without the line numbers of std's files, which move as std changes.
+pub fn std_lines(text: string) -> string:
+    numbers := Regex::new(r"(?P<file><std>/[^\s:'>]*\.hd:)\d+").unwrap()
+    numbers.replace_all(
+        text,
+        fn(found: &Captures) -> string: found.name("file").unwrap().text + "LINE"
+    )
+
+## Asserts that `ran` ended with `status`, and shows what it printed if not.
+pub fn exits(ran: &ProcessOutput, status: i32) -> void:
+    assert_equal(ran.status, status, ran.stdout + ran.stderr)
+
+## Gives the file at `path` the modification time `time`.
+pub fn set_modified!(path: Path, time: Timestamp) -> void $ FsWrite:
+    using! file = OpenOptions::new().write(true).open!(path).unwrap()
+    file.set_modified!(time).unwrap()
+
+## Skips a test on Windows, which has no such file or signal.
+pub fn unix() -> void $ Sys + TestRunner:
+    if $.use(Sys).os() == .Ok("windows"):
+        skip("not on Windows")
+
+## Whether the command under test has Wasmtime.
+pub fn has_wasmtime() -> bool $ Env:
+    env("HD_TESTED_ENGINE") != .Some("node")
+
+## Skips a test of Wasmtime when the command under test has none.
+pub fn wasmtime() -> void $ Env + TestRunner:
+    if !has_wasmtime():
+        skip("this hd runs programs on Node")
+
+## Skips a test that reads `HD_TRACE` or `HD_WORK`. Without Wasmtime the
+## compiler works in a process that `hd` starts through Node, and `hd` writes
+## its own file over that one's.
+pub fn reported() -> void $ Env + TestRunner:
+    if !has_wasmtime():
+        skip("this hd's report is that of the process around it")
+
+## `path` as `hd` prints it, with `/` on every system.
+pub fn printed(path: Path) -> string:
+    path.to_string().replace("\\", "/")
+
+## Asserts that a page of `hd doc` for a terminal holds no HTML and no link.
+pub fn plain_page(page: string) -> void:
+    # cost: seven searches of a page's lines.
+    for part in ["<a ", "<h3", "<pre", "&gt;", "`](", "](http", "Reference: ["]:
+        for line in page.lines():
+            assert(!line.contains(part), line)
+
+## How a program ended that `src/signalled.hd` ran.
+@derive(Debug, Serialize, Deserialize)
+pub struct Ended:
+    pub status: i32
+    pub signal: i32?
+    ## Its standard output, after the line `ready` when that was waited for.
+    pub stdout: string
+    pub stderr: string
+    ## How long it ran on once the signal was sent.
+    pub milliseconds: i64
+    ## Whether the child that it started was there a second after its end.
+    pub outlived: bool
+
+## The version that the command under test prints.
+pub fn version!() -> string $ FsRead:
+    text := read_text!(checkout!().join("Cargo.toml")).expect("Cargo.toml")
+    let (_, after) = text.split_once("\nversion = \"").expect("a version")
+    let (version, _) = after.split_once("\"").expect("a version")
+    version

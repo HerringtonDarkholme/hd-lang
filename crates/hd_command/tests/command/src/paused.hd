@@ -1,0 +1,23 @@
+## Reads the first of what a program prints, looks at a cache while the
+## program waits for a reader of the rest, and then reads that.
+##
+## `paused CACHE PROGRAM ARGS...` prints one [`pkg.cached.Paused`] as JSON.
+use pkg.cached.{Paused, packs}
+use std.cli.{Args, args}
+use std.encoding.json.encode
+use std.fs.FsRead
+use std.io.read_to_end
+use std.path.Path
+use std.process.{Command, Process, Stdio}
+
+pub fn main!() -> void $ Args + Console + FsRead + Process:
+    named := args()
+    let (cache, program) = (Path(named[0]), named[1])
+    command := Command::new(program).args([for arg in named.iter().skip(2) => *arg])
+    let mut run = command.input(.Null).stdout(.Piped).stderr(.Null).spawn!().expect(program)
+    let mut out = run.take_stdout().expect("standard output")
+    first := out.read!(4096).expect("standard output").len()
+    meanwhile := packs!(cache).expect("the packs")
+    rest := read_to_end!(&mut out).expect("standard output").len()
+    status := run.wait!().expect("its end").status
+    println(encode(Paused { first, meanwhile, rest, status }).unwrap())

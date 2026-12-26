@@ -39,6 +39,10 @@ impl Includes:
         self.texts[path] = read
         read
 
+    ## The text of a file that was read before.
+    pub fn held(&self, path: string) -> string?:
+        self.texts.get(&path)?.clone().ok()
+
     # A file of the package in `directory`, which no link leads out of it.
     fn below!(&mut self, directory: string, path: string) -> Result[string, string] $ FsRead:
         if self.real.is_none():
@@ -111,6 +115,8 @@ tests:
                         panic("no documentation")
                     assert_equal(found.includes, ["docs/guide.md"])
                     assert_equal([for e in &found.examples => e.name], ["doc item$i.answer[0]"])
+                assert_equal(includes.held("docs/guide.md"), .Some(GUIDE))
+                assert_equal(includes.held("docs/other.md"), .None)
             # The two directories, the kind of the file and the file.
             assert_equal(files.asked.len(), 4, reason="$n sources")
 

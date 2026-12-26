@@ -5549,7 +5549,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 592 ;; &"ready"
+          i32.const 560 ;; &"ready"
           local.set $early
           i32.const 5
           local.set $tag.1
@@ -5562,7 +5562,7 @@
             i32.load $heap offset=12
             local.get $second
             i32.add
-            i32.const 592 ;; &"ready"
+            i32.const 560 ;; &"ready"
             local.get $tag.1
             local.set $t1
             local.set $second
@@ -7776,7 +7776,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 1028 ;; &"ready"
+          i32.const 992 ;; &"ready"
           local.set $early
           i32.const 5
           local.set $tag.1
@@ -7789,7 +7789,7 @@
             i32.load $heap offset=12
             local.get $second
             i32.add
-            i32.const 1028 ;; &"ready"
+            i32.const 992 ;; &"ready"
             local.get $tag.1
             local.set $t1
             local.set $second

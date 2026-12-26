@@ -6,9 +6,6 @@ use std::sync::{Arc, OnceLock};
 struct Installed {
     library: hd_driver::StandardLibrary,
     source: hd_deps::stdlib::StdSources,
-    /// std's documentation includes (`cli.doc.include.std`), read on a
-    /// rendered page's first use and never by a check.
-    docs: std::sync::Mutex<crate::doc_include::Cache>,
 }
 
 static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
@@ -21,40 +18,60 @@ pub fn use_installed_std(root: &str) {
     let _ = CARGO_INSTALLED.set(PathBuf::from(root));
 }
 
+/// Where std is, and what to do when it is not.
+pub(crate) struct Place {
+    pub(crate) root: PathBuf,
+    pub(crate) manifest: PathBuf,
+    pub(crate) remedy: &'static str,
+}
+
 /// `HD_STD`, then `lib/std` beside a shipped executable, then the tree
 /// `cargo install` wrote; otherwise the checkout's. Only the first that
 /// applies is opened: a bad tree is an error, never a fallback.
+pub(crate) fn place() -> Result<Place, String> {
+    let mut remedy = "install a complete hd release or set HD_STD";
+    let mut root = std::env::var_os("HD_STD").map(PathBuf::from);
+    if root.is_none() && cfg!(all(feature = "dist", not(debug_assertions), not(test))) {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let parent = executable
+            .parent()
+            .ok_or_else(|| "cannot locate hd installation directory".to_owned())?;
+        let beside = parent.join("lib/std");
+        // A cargo-installed `hd` sits in a shared bin directory, with no tree.
+        if CARGO_INSTALLED.get().is_none() || beside.is_dir() {
+            root = Some(beside);
+        }
+    }
+    if root.is_none()
+        && let Some(cargo) = CARGO_INSTALLED.get()
+    {
+        remedy = "reinstall with `cargo install --force hd-lang`, or set HD_STD";
+        root = Some(cargo.clone());
+    }
+    let (root, manifest) = match root {
+        Some(root) => {
+            let manifest = root.join(hd_deps::stdlib::MANIFEST);
+            (root, manifest)
+        }
+        None => (
+            PathBuf::from(hd_driver::DEV_STD_ROOT),
+            PathBuf::from(hd_driver::DEV_STD_MANIFEST),
+        ),
+    };
+    Ok(Place {
+        root,
+        manifest,
+        remedy,
+    })
+}
+
 fn installed() -> Result<&'static Installed, String> {
     STD.get_or_init(|| {
-        let mut remedy = "install a complete hd release or set HD_STD";
-        let mut root = std::env::var_os("HD_STD").map(PathBuf::from);
-        if root.is_none() && cfg!(all(feature = "dist", not(debug_assertions), not(test))) {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            let parent = executable
-                .parent()
-                .ok_or_else(|| "cannot locate hd installation directory".to_owned())?;
-            let beside = parent.join("lib/std");
-            // A cargo-installed `hd` sits in a shared bin directory, with no tree.
-            if CARGO_INSTALLED.get().is_none() || beside.is_dir() {
-                root = Some(beside);
-            }
-        }
-        if root.is_none()
-            && let Some(cargo) = CARGO_INSTALLED.get()
-        {
-            remedy = "reinstall with `cargo install --force hd-lang`, or set HD_STD";
-            root = Some(cargo.clone());
-        }
-        let (root, manifest) = match root {
-            Some(root) => {
-                let manifest = root.join(hd_deps::stdlib::MANIFEST);
-                (root, manifest)
-            }
-            None => (
-                PathBuf::from(hd_driver::DEV_STD_ROOT),
-                PathBuf::from(hd_driver::DEV_STD_MANIFEST),
-            ),
-        };
+        let Place {
+            root,
+            manifest,
+            remedy,
+        } = place()?;
         let source = hd_deps::stdlib::StdSources::open(
             &root,
             &manifest,
@@ -64,12 +81,7 @@ fn installed() -> Result<&'static Installed, String> {
         )?;
         let library =
             hd_driver::StandardLibrary::new(Arc::new(source.clone()), hd_driver::NATIVE_STD_HASH);
-        let docs = std::sync::Mutex::new(crate::doc_include::Cache::std(&root, source.clone()));
-        Ok(Installed {
-            library,
-            source,
-            docs,
-        })
+        Ok(Installed { library, source })
     })
     .as_ref()
     .map_err(Clone::clone)
@@ -83,25 +95,6 @@ pub fn root() -> Option<&'static std::path::Path> {
 
 pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
-}
-
-/// A file that std's documentation includes (`cli.doc.include.std`), by its
-/// path below std's root. cost: each is read and verified once per process.
-pub(crate) fn included(path: &str) -> Option<std::sync::Arc<str>> {
-    installed().ok()?.docs.lock().ok()?.read_included(path)
-}
-
-/// The documentation of each of `files`, std sources by path, with std's
-/// includes (`cli.doc.include.std`). None is given when std is not
-/// installed. cost: one job of the stage; each included file is read once
-/// per process.
-pub(crate) fn documentation(
-    wants: hd_stages::examples::Wants,
-    files: &[(String, std::sync::Arc<str>)],
-) -> Vec<crate::doc_include::Read> {
-    let docs = installed().ok().and_then(|std| std.docs.lock().ok());
-    docs.and_then(|mut docs| docs.documentation_at_root(wants, files))
-        .unwrap_or_default()
 }
 
 pub fn errors() -> Vec<String> {

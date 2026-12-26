@@ -372,7 +372,7 @@
   (func $push_one (param $children i32) (local $size i32)
     ;; 8 |     children[&7].push(1)
     local.get $children
-    i32.const 528 ;; &bytes[4]
+    i32.const 496 ;; &bytes[4]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]"
     i32.load $heap
     local.tee $children
@@ -402,7 +402,7 @@
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 532 ;; &"collection capacity does not fit the address space"
+        i32.const 500 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)

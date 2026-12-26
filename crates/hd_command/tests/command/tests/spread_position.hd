@@ -1,0 +1,30 @@
+## `expr.call.spread.position` (spec/lang/05-expressions.md): a call has at
+## most one positional spread and it ends the positional arguments, except
+## where `expr.call.spread.vararg-duplicate` applies.
+use pkg.{exits, manifest, place, program}
+
+it("reports a nonfinal spread once"):
+    # cost: one check per call listed here.
+    for (call, code) in [
+        ("f(xs..., +1)", "nonfinal-positional-spread"),
+        ("f(xs..., ys...)", "nonfinal-positional-spread"),
+        ("g(xs..., +1)", "duplicate-argument"),
+        ("g(xs..., ys...)", "duplicate-argument"),
+    ]:
+        lib := (
+            program!("spread_position/decls.hd")
+            + "\npub fn run(xs: List[i32], ys: List[i32]) -> i32: $call\n"
+        )
+        notes := place!("notes", [("hd.toml", manifest("notes")), ("src/lib.hd", lib)])
+        ran := notes.hd!(["check"])
+        exits(&ran, 101)
+        assert_equal(ran.stderr.count(code), 1, ran.stderr)
+        assert_equal(ran.stderr.count("error:"), 1, ran.stderr)
+
+it("takes a named argument after the spread"):
+    lib := (
+        program!("spread_position/decls.hd")
+        + "\npub fn run(xs: (i32,)) -> i32: f(xs..., b=+1)\n"
+    )
+    notes := place!("notes", [("hd.toml", manifest("notes")), ("src/lib.hd", lib)])
+    exits(&notes.hd!(["check"]), 0)

@@ -1,0 +1,85 @@
+## Formatting a package must leave its source links in place (#3175).
+use pkg.{Place, exits, manifest, place, unix}
+use std.fs.{FsRead, FsWrite, canonicalize, read_link, read_text, symlink}
+use std.path.Path
+use std.testing.TestRunner
+
+# A file as its author left it, and as `hd fmt` leaves it.
+fn sample!(name: string) -> string $ FsRead:
+    read_text!(Path("../../../../spec/conformance/cli/fmt-files/want").join(name)).expect(name)
+
+# A directory with the package `pkg` beside the folder `shared`, to which
+# `link`, a path below the package's `src`, links.
+fn linked!(
+    link: string,
+    to: string,
+    shared: List[(string, string)],
+) -> Place $ FsWrite + TestRunner:
+    world := place!(
+        "world",
+        [("pkg/hd.toml", manifest("example")), ("pkg/src/.keep", ""), ("shared/.keep", "")],
+    )
+    world.write!(shared)
+    symlink!(Path("../../shared").join(to), world.root.join("pkg/src").join(link)).unwrap()
+    world
+
+it("formats through a file or directory link outside the package"):
+    unix()
+    input := sample!("input.hd")
+    formatted := sample!("value.hd")
+    world := linked!("lib.hd", "lib.hd", [("shared/lib.hd", input), ("shared/sub/other.hd", input)])
+    file := world.root.join("pkg/src/lib.hd")
+    dir := world.root.join("pkg/src/sub")
+    symlink!(Path("../../shared/sub"), dir).unwrap()
+    pack := world.at("pkg")
+
+    check := pack.hd!(["fmt", "--check"])
+    exits(&check, 1)
+    target := canonicalize!(world.root.join("shared/lib.hd")).unwrap()
+    nested := canonicalize!(world.root.join("shared/sub/other.hd")).unwrap()
+    assert_equal(check.stdout, "$target\n$nested\n")
+    assert_equal(world.read!("shared/lib.hd"), input)
+    assert_equal(world.read!("shared/sub/other.hd"), input)
+    exits(&pack.hd!(["fmt"]), 0)
+    assert_equal(read_link!(file).unwrap(), .Some(Path("../../shared/lib.hd")))
+    assert_equal(read_link!(dir).unwrap(), .Some(Path("../../shared/sub")))
+    assert_equal(world.read!("shared/lib.hd"), formatted)
+    assert_equal(world.read!("shared/sub/other.hd"), formatted)
+    exits(&pack.hd!(["fmt", "--check"]), 0)
+
+    world.write!([("shared/lib.hd", input)])
+    exits(&pack.hd!(["fmt", "src/lib.hd"]), 0)
+    assert(read_link!(file).unwrap().is_some())
+    assert_equal(world.read!("shared/lib.hd"), formatted)
+
+it("reports a dangling source link for a package and for a file"):
+    unix()
+    world := linked!("gone.hd", "gone.hd", [])
+    # cost: three commands.
+    for args in [["fmt"], ["fmt", "--check"], ["fmt", "src/gone.hd"]]:
+        ran := world.at("pkg").hd!(args)
+        exits(&ran, 101)
+        assert(ran.stderr.contains("gone.hd"), ran.stderr)
+        assert(read_link!(world.root.join("pkg/src/gone.hd")).unwrap().is_some())
+        assert(!world.has!("shared/gone.hd"))
+
+it("keeps the link and both files when its staging name is taken"):
+    unix()
+    input := sample!("input.hd")
+    world := linked!(
+        "lib.hd",
+        "source",
+        [("shared/source", input), ("shared/source.fmt-tmp", "keep")],
+    )
+    exits(&world.at("pkg").hd!(["fmt"]), 101)
+    assert(read_link!(world.root.join("pkg/src/lib.hd")).unwrap().is_some())
+    assert_equal(world.read!("shared/source"), input)
+    assert_equal(world.read!("shared/source.fmt-tmp"), "keep")
+
+it("keeps the spelling of a plain relative file"):
+    input := sample!("input.hd")
+    pack := place!("example", [("hd.toml", manifest("example")), ("src/lib.hd", input)])
+    check := pack.hd!(["fmt", "--check", "src/lib.hd"])
+    exits(&check, 1)
+    assert_equal(check.stdout, "src/lib.hd\n")
+    assert_equal(pack.read!("src/lib.hd"), input)

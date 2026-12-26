@@ -1394,7 +1394,7 @@
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
     i32.const 4
     local.set $actual.1
-    i32.const 501 ;; &"kept"
+    i32.const 469 ;; &"kept"
     local.set $actual.0
     block
       local.get $actual.1
@@ -1403,7 +1403,7 @@
       if
         local.get $actual.0
         local.get $actual.1
-        i32.const 501 ;; &"kept"
+        i32.const 469 ;; &"kept"
         i32.const 4
         call $rt:bytes_mismatch
         local.get $actual.1
@@ -1412,7 +1412,7 @@
       end
       local.get $actual.0
       local.get $actual.1
-      i32.const 501 ;; &"kept"
+      i32.const 469 ;; &"kept"
       i32.const 4
       i32.const 16 ;; &""
       i32.const 0
@@ -1424,7 +1424,7 @@
     i64.const 7
     local.set $actual
     i32.const 0
-    i32.const 505 ;; &"variant"
+    i32.const 473 ;; &"variant"
     local.set $actual.1
     local.set $actual.0
     local.get $t0
@@ -1446,7 +1446,7 @@
     i32.const 0
     i32.store $heap offset=96
     local.get $t0
-    i32.const 505 ;; &"variant"
+    i32.const 473 ;; &"variant"
     i32.store $heap offset=100
     local.get $t0
     i64.const 7
@@ -1560,7 +1560,7 @@
     i32.const 4
     local.set $actual.1
     i64.const 9
-    i32.const 512 ;; &"pair"
+    i32.const 480 ;; &"pair"
     local.set $actual.0
     local.set $actual
     local.get $t0
@@ -1582,7 +1582,7 @@
     i64.const 9
     i64.store $heap offset=56
     local.get $t0
-    i32.const 512 ;; &"pair"
+    i32.const 480 ;; &"pair"
     i32.store $heap offset=48
     local.get $t0
     i32.const 4
@@ -1651,7 +1651,7 @@
       call $rt:release_ref
     end
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-    i32.const 368 ;; &vtable[main#1]
+    i32.const 336 ;; &vtable[main#1]
     local.set $actual.1
     block
       block
@@ -1707,9 +1707,9 @@
     end
     ;; 48 |     _ := scalar(.None)
     block
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16 ;; &""
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1726,9 +1726,9 @@
         local.get $value
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1761,9 +1761,9 @@
         local.get $value
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1790,9 +1790,9 @@
         local.get $value.1
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1810,9 +1810,9 @@
         local.get $value.1
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1831,9 +1831,9 @@
         local.get $value.1
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1873,9 +1873,9 @@
         local.get $value.3
         return
       end
-      i32.const 516 ;; &"integer-overflow"
+      i32.const 484 ;; &"integer-overflow"
       i32.const 16
-      i32.const 532 ;; &"typed range failure"
+      i32.const 500 ;; &"typed range failure"
       i32.const 19
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)

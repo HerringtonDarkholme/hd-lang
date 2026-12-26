@@ -40,6 +40,7 @@ fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
         if env.arity[to & ~LOCAL].is_none():
             return f.body.len()
     was := f.body.len()
+    f.note_before_opt()
     alone.run(f, env, double)
     f.cleaned = true
     was
@@ -241,6 +242,17 @@ tests:
         assert_equal(unit(&mut em, &mut of, true).unwrap(), u64(was))
         assert(of.main.cleaned)
         assert_equal((was, of.main.body.len()), (4, 2))
+
+    it("a function that a tool asked about is the same code, and says what it was"):
+        let (of, em) = made(.Inst(number(3)))
+        let (mut of, mut em) = (of, em)
+        let mut mapped = of.clone()
+        mapped.main.origins = .Some([.Some(1), .Some(2), .Some(3), .Some(4)])
+        _ := unit(&mut em, &mut of, true).unwrap()
+        _ := unit(&mut em, &mut mapped, true).unwrap()
+        assert(mapped.main.body == of.main.body)
+        assert_equal(mapped.main.origins_before_opt, [.Some(1), .Some(2), .Some(3), .Some(4)])
+        assert_equal(mapped.main.origins.unwrap().len(), of.main.body.len())
 
     it("one that calls what the request says too little of is left to the link"):
         let (of, em) = made(.Inst(number(99)))

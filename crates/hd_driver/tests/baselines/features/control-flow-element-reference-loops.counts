@@ -24,6 +24,4 @@ fn shouted(prices: List[string]) -> List[string]:
     let mut out = prices
     for p in &mut out:
         *p = *p + "!"
-> app/main/shouted
->   release counted reference (overwritten)
     out

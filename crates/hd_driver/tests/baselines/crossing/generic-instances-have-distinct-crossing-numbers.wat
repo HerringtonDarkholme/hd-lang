@@ -340,7 +340,7 @@
   (func $"apply[i32]" (param $t1 i32) (param $n i32) (result i32) (local $t0 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
     i64.const 0
-    i32.const 544 ;; &vtable[apply#1]
+    i32.const 508 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -350,7 +350,7 @@
     i32.const 8
     i32.store $heap
     local.get $t1
-    i32.const 544 ;; &vtable[apply#1]
+    i32.const 508 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -433,7 +433,7 @@
   (func $"apply[u64]" (param $t0 i64) (param $n i32) (result i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     i64.const 1
-    i32.const 568 ;; &vtable[apply#1]
+    i32.const 532 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -443,7 +443,7 @@
     i32.const 9
     i32.store $heap
     local.get $t1
-    i32.const 568 ;; &vtable[apply#1]
+    i32.const 532 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -488,7 +488,7 @@
   (func $"apply[i32]" (param $t1 i32) (param $n i32) (result i32) (local $t0 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
     i64.const 0
-    i32.const 976 ;; &vtable[apply#1]
+    i32.const 944 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -498,7 +498,7 @@
     i32.const 8
     i32.store $heap
     local.get $t1
-    i32.const 976 ;; &vtable[apply#1]
+    i32.const 944 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -589,7 +589,7 @@
   (func $"apply[u64]" (param $t0 i64) (param $n i32) (result i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     i64.const 1
-    i32.const 1000 ;; &vtable[apply#1]
+    i32.const 968 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -599,7 +599,7 @@
     i32.const 9
     i32.store $heap
     local.get $t1
-    i32.const 1000 ;; &vtable[apply#1]
+    i32.const 968 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n

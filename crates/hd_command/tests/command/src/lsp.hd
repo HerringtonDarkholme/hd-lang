@@ -1,0 +1,150 @@
+## `hd lsp` over a package on the disk, asked through `src/asking.hd`.
+use pkg.{Place, tested}
+use std.encoding.json.{Json, encode, parse}
+use std.fs.{FsRead, FsWrite, canonicalize}
+use std.host.Env
+use std.io.BufReader
+use std.process.{Child, ChildOutput, ChildStdin, Process, Stdio}
+use std.testing.{assert, assert_equal}
+
+## A running server. The messages name the package's directory `/p`, and a
+## place in a file is a line and a character, both from 0.
+pub struct Server:
+    # Dropping it ends the server.
+    child: Child
+    input: *mut dyn ChildStdin
+    output: BufReader[*mut dyn ChildOutput]
+    root: string
+
+## An initialized server in `at`, with `src/lib.hd` open as `text`.
+pub fn opened!(at: &Place, text: string) -> Server $ Env + FsRead + FsWrite + Process:
+    command := at.command!([])
+    command.program = "asking"
+    command.args = [tested!()]
+    let mut child = command.input(.Piped).stdout(.Piped).spawn!().expect("asking")
+    let mut server = Server {
+        input: child.take_stdin().expect("standard input"),
+        output: BufReader::new(child.take_stdout().expect("standard output")),
+        root: "file://" + canonicalize!(at.root).expect("the package").to_string(),
+        child,
+    }
+    _ := server.ask!("initialize", "{\"capabilities\": {}}")
+    server.open!("src/lib.hd", text)
+    server
+
+# The parameters of a request at a place of `src/lib.hd`.
+fn at(line: u64, character: u64, more: string = "") -> string:
+    "{\"textDocument\": {\"uri\": \"file:///p/src/lib.hd\"}, \"position\": {\"line\": $line, \"character\": $character}$more}"
+
+# `location` as `FILE:LINE:CHARACTER`, where it starts.
+fn place(location: &Json) -> string:
+    uri := location.get("uri").and_then(fn(u): u.as_text()).expect("a URI")
+    "${uri.replace("file:///p/", "")}:${start(location, "line")}:${start(location, "character")}"
+
+fn start(location: &Json, name: string) -> u64:
+    location.pointer("/range/start/$name").and_then(fn(n): n.as_u64()).expect(name)
+
+fn items(found: Json) -> List[Json]:
+    match found:
+        .Array(all) => all
+        _ => []
+
+# The protocol's names of the kinds of item that a completion offers.
+fn kind(item: &Json) -> string:
+    match item.get("kind").and_then(fn(k): k.as_u64()).expect("a kind"):
+        2 => "method"
+        5 => "field"
+        6 => "variable"
+        9 => "module"
+        12 => "value"
+        other => "kind $other"
+
+## The label of an item of a completion.
+pub fn label(item: &Json) -> string:
+    item.get("label").and_then(fn(l): l.as_text()).expect("a label")
+
+impl Server:
+    ## Sends the notification `method`.
+    pub fn tell!(&mut self, method: string, params: string) -> void:
+        self.send!("{\"jsonrpc\": \"2.0\", \"method\": \"$method\", \"params\": $params}")
+
+    ## What the server answers to the request `method`.
+    pub fn ask!(&mut self, method: string, params: string) -> Json:
+        self.send!(
+            "{\"jsonrpc\": \"2.0\", \"id\": \"$method\", \"method\": \"$method\", \"params\": $params}",
+        )
+        line := self.output.read_line!().expect("an answer").expect("an answer")
+        answer := parse(line.replace(self.root, "file:///p")).expect("JSON")
+        # A notification has no answer, so this is the request's.
+        assert_equal(answer.get("id"), .Some(Json.Text(method)))
+        assert(answer.get("error").is_none(), line)
+        answer.get("result").expect("a result")
+
+    fn send!(&mut self, message: string) -> void:
+        line := message.replace("file:///p", self.root) + "\n"
+        self.input.write!(line.to_utf8()).expect("a message")
+        self.input.flush!().expect("a message")
+
+    ## Opens `file` as `text`.
+    pub fn open!(&mut self, file: string, text: string) -> void:
+        self.tell!(
+            "textDocument/didOpen",
+            "{\"textDocument\": {\"uri\": \"file:///p/$file\", \"languageId\": \"hd\", \"version\": 1, \"text\": ${encode(text).unwrap()}}}",
+        )
+
+    ## The whole of `file`, which is open, becomes `text`.
+    pub fn change!(&mut self, file: string, text: string) -> void:
+        self.tell!(
+            "textDocument/didChange",
+            "{\"textDocument\": {\"uri\": \"file:///p/$file\", \"version\": 2}, \"contentChanges\": [{\"text\": ${encode(text).unwrap()}}]}",
+        )
+
+    ## What a hover at a place of `src/lib.hd` shows.
+    pub fn hover!(&mut self, line: u64, character: u64) -> string?:
+        shown := self.ask!("textDocument/hover", at(line, character))
+        shown.pointer("/contents/value")?.as_text()
+
+    ## The code block of a hover, and the doc after it.
+    pub fn parts!(&mut self, line: u64, character: u64) -> (string, string):
+        parts(self.hover!(line, character).expect("no hover at $line:$character"))
+
+    ## Where the name at a place of `src/lib.hd` is declared.
+    pub fn definition!(&mut self, line: u64, character: u64) -> string?:
+        found := self.ask!("textDocument/definition", at(line, character))
+        if found.is_null(): .None else: .Some(place(&found))
+
+    ## The uses of the name at a place of `src/lib.hd`.
+    pub fn references!(
+        &mut self,
+        line: u64,
+        character: u64,
+        declaration: bool = true,
+    ) -> List[string]:
+        more := ", \"context\": {\"includeDeclaration\": $declaration}"
+        found := self.ask!("textDocument/references", at(line, character, more))
+        [for location in items(found) => place(&location)]
+
+    ## The items that a completion at a place of `src/lib.hd` offers.
+    pub fn offered!(&mut self, line: u64, character: u64) -> List[Json]:
+        found := self.ask!("textDocument/completion", at(line, character))
+        items(found.get("items").unwrap_or(found))
+
+    ## The label and kind of each of them, once `src/lib.hd` is `text`.
+    pub fn complete!(&mut self, text: string, line: u64, character: u64) -> List[string]:
+        self.change!("src/lib.hd", text)
+        [for item in self.offered!(line, character) => "${label(&item)} ${kind(&item)}"]
+
+    ## The documentation of the item labelled `name` among `items`, as
+    ## `completionItem/resolve` gives it.
+    pub fn resolved!(&mut self, items: &List[Json], name: string) -> string?:
+        item := items.iter().find(fn(item): label(*item) == name)?
+        full := self.ask!("completionItem/resolve", encode(item).unwrap())
+        full.pointer("/documentation/value")?.as_text()
+
+## The code block of a hover, and the doc after it.
+pub fn parts(shown: string) -> (string, string):
+    let (code, doc) = shown.strip_prefix("```hd\n")
+        .expect("a code block")
+        .split_once("\n```")
+        .expect("a closed code block")
+    (code, doc.trim_start())

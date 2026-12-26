@@ -1794,7 +1794,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 501 ;; &"ab%01"
+    i32.const 467 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len
@@ -1810,9 +1810,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1921,7 +1921,7 @@
       call $rt:release_known
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 506 ;; &"x%"
+    i32.const 472 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $decoded.len
@@ -1931,9 +1931,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1998,7 +1998,7 @@
       local.get $decoded.buffer.ptr
       call $rt:release_known
     end
-    i32.const 508 ;; &"abc"
+    i32.const 474 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $decoded.len
@@ -2022,9 +2022,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2125,9 +2125,9 @@
     local.get $text
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2209,9 +2209,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2228,9 +2228,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2448,9 +2448,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2467,9 +2467,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2639,7 +2639,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 935 ;; &"ab%01"
+    i32.const 901 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len
@@ -2655,9 +2655,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2767,7 +2767,7 @@
       call $skipped_test
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 940 ;; &"x%"
+    i32.const 906 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $decoded.len
@@ -2777,9 +2777,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2845,7 +2845,7 @@
     else
       call $skipped_test
     end
-    i32.const 942 ;; &"abc"
+    i32.const 908 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $decoded.len
@@ -2869,9 +2869,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2973,9 +2973,9 @@
     local.get $text
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -3055,9 +3055,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3074,9 +3074,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3292,9 +3292,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3311,9 +3311,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)

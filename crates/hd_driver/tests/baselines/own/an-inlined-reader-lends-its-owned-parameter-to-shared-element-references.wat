@@ -1733,13 +1733,13 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 516 ;; &"ab"
+    i32.const 480 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 518 ;; &"c"
+    i32.const 482 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -1786,7 +1786,7 @@
     i32.load $heap offset=60
     local.get $t0
     i32.load $heap offset=64
-    i32.const 512 ;; &vtable[nothing#adapter]
+    i32.const 476 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
     local.tee $value'1
@@ -2090,9 +2090,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 520 ;; &"index-out-of-bounds"
+            i32.const 484 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 539 ;; &"list index out of bounds"
+            i32.const 503 ;; &"list index out of bounds"
             i32.const 24
             i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -2195,9 +2195,9 @@
             i32.load $heap offset=8
             i32.ge_u
             if
-              i32.const 520 ;; &"index-out-of-bounds"
+              i32.const 484 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 539 ;; &"list index out of bounds"
+              i32.const 503 ;; &"list index out of bounds"
               i32.const 24
               i32.const 2
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -2293,9 +2293,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 520 ;; &"index-out-of-bounds"
+          i32.const 484 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 539 ;; &"list index out of bounds"
+          i32.const 503 ;; &"list index out of bounds"
           i32.const 24
           i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2431,13 +2431,13 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 948 ;; &"ab"
+    i32.const 916 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 950 ;; &"c"
+    i32.const 918 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -2477,7 +2477,7 @@
     i32.load $heap offset=60
     local.get $t0
     i32.load $heap offset=64
-    i32.const 944 ;; &vtable[nothing#adapter]
+    i32.const 912 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
     local.tee $value'1
@@ -2782,9 +2782,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 952 ;; &"index-out-of-bounds"
+            i32.const 920 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 971 ;; &"list index out of bounds"
+            i32.const 939 ;; &"list index out of bounds"
             i32.const 24
             i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -2884,9 +2884,9 @@
             i32.load $heap offset=8
             i32.ge_u
             if
-              i32.const 952 ;; &"index-out-of-bounds"
+              i32.const 920 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 971 ;; &"list index out of bounds"
+              i32.const 939 ;; &"list index out of bounds"
               i32.const 24
               i32.const 2
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -2982,9 +2982,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 952 ;; &"index-out-of-bounds"
+          i32.const 920 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 971 ;; &"list index out of bounds"
+          i32.const 939 ;; &"list index out of bounds"
           i32.const 24
           i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)

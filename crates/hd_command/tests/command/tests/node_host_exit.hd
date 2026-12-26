@@ -1,0 +1,212 @@
+## The Node host (`host/run.ts`) exits once `main` returns, and enforces
+## `--time-limit` (`cli.limit.time`) while the program computes or waits on a
+## host operation (#161).
+use pkg.wasm.spinning
+use pkg.{Place, checkout, exits, place, program, start, unix}
+use std.fs.{FsRead, FsWrite, canonicalize, write_bytes}
+use std.host.{Env, Sys}
+use std.process.{Command, Process, ProcessOutput}
+use std.testing.{TestRunner, temp_dir}
+use std.time.{Clock, Instant, elapsed, minutes, monotonic, s}
+
+let PAST: string = "panic: time-limit: the program exceeded its time limit\n"
+
+let PROBE: string = [
+    "[package]",
+    "name = \"probe\"",
+    "",
+    "[capabilities]",
+    "Console = true",
+    "ConsoleInput = true",
+    "FsRead = true",
+    "Net = true",
+    "Process = true",
+    "",
+    "[dev-capabilities]",
+    "Clock = true",
+    "",
+].join("\n")
+
+let WASM: string = "build/debug/probe.wasm"
+
+# The package `probe` with the program `name` as its executable, built for V8.
+fn built!(name: string) -> Place $ Env + FsRead + FsWrite + Process + TestRunner:
+    at := place!(name, [("hd.toml", PROBE), ("src/main.hd", program!("node_host_exit/$name.hd"))])
+    exits(&at.hd!(["build", "--engine", "node"]), 0)
+    at
+
+fn cut(ran: &ProcessOutput, said: string) -> void:
+    assert_equal((ran.status, ran.stdout, ran.stderr), (3, said, PAST))
+
+it("ends the Node host after main returns, every time", timeout=5minutes):
+    at := built!("node_host_exits_after_main_returns_every_time")
+    # With a time limit, the instance runs in a worker thread.
+    at.write!([("limited.json", "{\"timeLimitMs\":60000}")])
+    host := canonicalize!(checkout!().join("host/run.ts")).unwrap().to_string()
+    # cost: a fixed number of short runs.
+    for round in 0..40:
+        limit := if round % 2 == 1: ["limited.json"] else: []
+        ran := at.through!("node", [host, WASM, limit...]).run!().unwrap()
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, "done\n", ""), "round $round")
+
+it("cuts a start that never ends"):
+    at := place!("init", [])
+    write_bytes!(at.root.join("main.wasm"), spinning()).unwrap()
+    cut(&at.hd!(["--engine=node", "--time-limit=300ms", "main.wasm"]), "")
+
+# Supervision must work while Wasm computes as well as while the host waits.
+# Killing only the launcher cannot rely on a destructor or a guest callback.
+it("does not outlive the hd that started it", timeout=5minutes):
+    unix()
+    at := place!(
+        "lifetime",
+        [("lifetime.hd", program!("node_host_exit/parent_lifetime.hd")), ("tmp/none", "")],
+    )
+    temporary := at.root.join("tmp").to_string()
+    tools := canonicalize!(checkout!().join("tools")).unwrap().to_string()
+    # cost: five runs.
+    for mode in ["exit", "wait", "busy", "group", "stopped"]:
+        command := at.command!(["--engine=node", "lifetime.hd", "--", mode])
+        given := command.args.clone()
+        command.program = "orphaned"
+        command.args = [mode, tools, given...]
+        ran := command.env("TMPDIR", temporary).run!().unwrap()
+        exits(&ran, 0)
+
+it("cuts a wait for a socket once the output is out"):
+    at := built!("node_time_limit_cuts_a_socket_wait_after_flushing_output")
+    started := monotonic()
+    ran := at.hd!([WASM, "--engine=node", "--cap", "Net=127.0.0.1", "--time-limit=1s"])
+    cut(&ran, "before\n")
+    assert(elapsed(started) >= 1s, "it ended before its limit")
+
+# The pipe stays open and empty: the process must still exit.
+it("cuts a read of input that never comes"):
+    unix()
+    at := built!("node_time_limit_ends_a_read_of_input_that_never_comes")
+    script := [
+        "mkfifo open",
+        "sleep 30 > open 2> errors & silent=\$!",
+        "\"\$0\" \"\$@\" < open",
+        "status=\$?",
+        "kill \$silent",
+        "exit \$status",
+    ].join("\n")
+    cut(&at.shell!(script, [WASM, "--engine=node", "--time-limit=1s"]).run!().unwrap(), "prompt\n")
+
+it("leaves the lines of the input to a limited program"):
+    unix()
+    at := built!("node_time_limit_leaves_input_lines_to_the_program")
+    ran := at.shell!(
+        "printf 'one\\r\\ntwo' | \"\$0\" \"\$@\"",
+        [WASM, "--engine=node", "--time-limit=60s"],
+    )
+        .run!()
+        .unwrap()
+    assert_equal((ran.status, ran.stdout, ran.stderr), (0, "[one]\n[two]\nend\n", ""))
+
+it("cuts a wait for a child process"):
+    unix()
+    at := built!("node_time_limit_ends_a_child_process_wait")
+    started := monotonic()
+    ran := at.hd!([WASM, "--engine=node", "--cap", "Process=sleep", "--time-limit=1s"])
+    cut(&ran, "started\n")
+    assert(elapsed(started) < 20s, "it waited for its child")
+
+# A read of a FIFO with no writer blocks a host worker thread in a system call
+# that the time limit cannot cut (#229): the run still ends.
+it("cuts a read of a file that never ends"):
+    unix()
+    at := built!("node_time_limit_ends_a_run_blocked_in_a_file_read")
+    at.write!([("pipe/none", "")])
+    exits(&at.through!("mkfifo", ["pipe/ff"]).run!().unwrap(), 0)
+    cut(&at.hd!([WASM, "--engine=node", "--cap", "FsRead=pipe", "--time-limit=1s"]), "before\n")
+
+# The package `probe` with the program `lib` as its library and `cases` as its
+# test file `tests/FILE.hd`, tested on V8 with `how`.
+fn tested!(
+    lib: string,
+    file: string,
+    cases: string,
+    how: List[string],
+) -> ProcessOutput $ Env + FsRead + FsWrite + Process + TestRunner:
+    at := place!(
+        "probe",
+        [
+            ("hd.toml", PROBE),
+            ("src/lib.hd", program!("node_host_exit/$lib.hd")),
+            ("tests/$file.hd", cases),
+        ],
+    )
+    at.hd!(["test", "--engine=node", how...])
+
+fn past(case: string, file: string, filter: string) -> string:
+    [
+        "PANIC $case",
+        "    panic: time-limit: the program exceeded its time limit",
+        "    repro: hd test $file --filter \"$filter\"",
+        "",
+    ].join("\n")
+
+# The report is the one `--engine=wasmtime` prints for the same package.
+it("fails a busy case and a busy row"):
+    started := monotonic()
+    ran := tested!("spin", "none", "", ["--time-limit=300ms"])
+    assert_equal(
+        ran.stdout,
+        past("src/lib.hd:10: spins", "src/lib.hd", "spins")
+        + past("src/lib.hd:16: rows[1]", "src/lib.hd", "rows[1]")
+        + "test result: FAILED. 3 passed; 2 failed; 0 ignored\n",
+    )
+    assert_equal((ran.status, ran.stderr), (1, ""))
+    assert(elapsed(started) < 30s, "the limit cut nothing")
+
+it("cuts a case that waits for the host"):
+    started := monotonic()
+    ran := tested!(
+        "node_test_time_limit_cuts_host_waits_at_the_limit",
+        "waits",
+        program!("node_host_exit/waits.hd"),
+        ["--time-limit=500ms"],
+    )
+    assert_equal(
+        ran.stdout,
+        past("tests/waits.hd:4: sleeps", "tests/waits.hd", "sleeps")
+        + past("tests/waits.hd:8: accepts", "tests/waits.hd", "accepts")
+        + "test result: FAILED. 1 passed; 2 failed; 0 ignored\n",
+    )
+    exits(&ran, 1)
+    # A wait of 30 s and an accept that never ends, cut at 500 ms each.
+    assert(elapsed(started) < 30s, "the limit cut nothing")
+
+# `cli.limit.test`: each case has the whole limit on its own.
+it("gives each case the whole limit"):
+    ran := tested!(
+        "node_test_time_limit_applies_to_each_case_on_its_own_2",
+        "waits",
+        program!("node_host_exit/node_test_time_limit_applies_to_each_case_on_its_own.hd"),
+        ["--time-limit=1s"],
+    )
+    assert_equal(
+        (ran.status, ran.stdout),
+        (0, "test result: ok. 3 passed; 0 failed; 0 ignored\n"),
+        ran.stderr,
+    )
+
+# `hd test` ends too once a case blocked in a FIFO read is cut (#229). The FIFO
+# is outside the package, whose files `hd test` reads.
+it("cuts a case that reads a file that never ends"):
+    unix()
+    exits(&start("mkfifo", [temp_dir().join("ff").to_string()]).run!().unwrap(), 0)
+    ran := tested!(
+        "node_test_time_limit_ends_a_run_blocked_in_a_file_read",
+        "reads",
+        program!("node_host_exit/node_test_time_limit_ends_a_run_blocked_in_a_file_read_2.hd"),
+        ["--cap", "FsRead=../ff", "--time-limit=1s"],
+    )
+    assert_equal(
+        ran.stdout,
+        past("tests/reads.hd:4: reads", "tests/reads.hd", "reads")
+        + "test result: FAILED. 1 passed; 1 failed; 0 ignored\n",
+    )
+    exits(&ran, 1)

@@ -50,7 +50,7 @@ Front half:
 - `hd_project`: a manifest's data, and the modules, units and package
   graph as data, which `selfhost/src/modules` finds in the `lex` stage.
   `selfhost/src/project` reads and edits the `hd.toml`
-  text, in the package stage that `hd_deps` runs.
+  text, in the program `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
   the front stage's program that `hd_stages` holds.
@@ -102,11 +102,10 @@ Tools and front ends:
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
-  hashes, `hd.sum` and the version cache, an hd program that `hd_stages`
-  holds. `hd_deps` runs it, does the file and process work it asks for,
-  and keeps its answers in the compiled cache beside the reads that prove
-  them; it also loads native std sources lazily from their generated
-  manifest.
+  hashes, `hd.sum` and the version cache, in the program `hd`, which gives
+  the driver what it loaded. `hd_deps` reads that, and loads native std
+  sources lazily from their generated manifest. Rust tests, which have no
+  program `hd`, load packages with its `testing` stage.
 - `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
   hd programs that `hd_stages` holds. `hd_driver` gives the linter each
   checked module with its facts.

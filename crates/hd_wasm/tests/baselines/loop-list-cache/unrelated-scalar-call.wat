@@ -27,9 +27,9 @@
         i32.const 3
         i32.ge_u
         if
-          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 357 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 410 ;; &"list index out of bounds"
+          i32.const 376 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)

@@ -62,7 +62,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $block
-    i32.const 564 ;; &"a"
+    i32.const 530 ;; &"a"
     i32.store $heap
     local.get $block
     i32.const 1
@@ -131,9 +131,9 @@
     i32.load $heap offset=40
     i32.ge_u
     if
-      i32.const 565 ;; &"index-out-of-bounds"
+      i32.const 531 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 584 ;; &"list index out of bounds"
+      i32.const 550 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -148,7 +148,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t1
-    i32.const 608 ;; &"b"
+    i32.const 574 ;; &"b"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -174,9 +174,9 @@
     i32.load $heap offset=40
     i32.ge_u
     if
-      i32.const 565 ;; &"index-out-of-bounds"
+      i32.const 531 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 584 ;; &"list index out of bounds"
+      i32.const 550 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
