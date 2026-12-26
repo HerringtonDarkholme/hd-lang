@@ -21,6 +21,7 @@ fn the_tests_of_the_command_pass() {
     } else {
         "node"
     };
+    let verifies = if cfg!(debug_assertions) { "yes" } else { "no" };
     let named = std::env::var("HD_COMMAND_TESTS").unwrap_or_default();
     let mut runs: Vec<Option<String>> = named
         .split_whitespace()
@@ -32,9 +33,15 @@ fn the_tests_of_the_command_pass() {
     let mut failed = String::new();
     // cost: one command for each file that is named.
     for file in runs {
-        let out = crate::hd_cmd(&root, &cache)
+        let mut command = crate::hd_cmd(&root, &cache);
+        if cfg!(feature = "wasmtime") {
+            // Some of them build a C library.
+            command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
+        }
+        let out = command
             .env("HD_TESTED", env!("CARGO_BIN_EXE_hd"))
             .env("HD_TESTED_ENGINE", engine)
+            .env("HD_TESTED_VERIFIES", verifies)
             .env("HD_TESTED_OBJECTS", &shared.objects)
             .env("HD_TESTED_IMAGES", &shared.images)
             .args(["test", "--engine", engine])

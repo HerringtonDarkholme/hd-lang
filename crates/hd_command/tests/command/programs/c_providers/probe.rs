@@ -1,4 +1,4 @@
-//! A C provider of `Probe` in Rust, built by `c_providers.rs` with its
+//! A C provider of `Probe` in Rust, built by `tests/c_providers.hd` with its
 //! placeholders filled: the table's ABI version, contract hash and entry
 //! symbol.
 use std::ffi::c_void;

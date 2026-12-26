@@ -1,0 +1,109 @@
+## Programs that grow, and what the stages' own work on them may grow by: the
+## instructions that their code runs, as Wasmtime meters them (`HD_WORK`'s
+## `stage_fuel`). A pass that is not linear in one of these shapes shows here
+## whatever it does, so no pass has a counter of its own for them. The passes'
+## `tests:` blocks bound each one's work alone.
+use pkg.report.{counted, counter}
+use pkg.{Place, place, wasmtime}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal}
+
+# Four times the size may take this many times the work: linear, with the work
+# of the program it grows from apart.
+let LINEAR: u64 = 5
+
+# The same for a program that nests deeper: a dataflow walk visits a row once
+# per loop around it (Kam and Ullman's bound), and a nested pattern's place has
+# a step per level. The parser limits the depth, so this is a constant factor
+# of the size, not a power of it.
+let NESTED: u64 = 8
+
+## The first line of a program's `main`.
+pub let MAIN: string = "pub fn main() -> void \$ Console:\n"
+
+## A program of a size, the size it grows from, how much it first grows by,
+## and the number it prints at a size, or nothing where only its build is of
+## interest.
+pub struct Shape:
+    name: string
+    program: fn(usize) -> string
+    n: usize
+    from: usize = 1
+    prints: (fn(usize) -> usize)? = .None
+    most: u64 = LINEAR
+
+## The shape `name` of `program`, which first grows by `n`. `prints` is the
+## number that the program prints at a size.
+pub fn shape(
+    name: string,
+    program: fn(usize) -> string,
+    n: usize,
+    prints: (fn(usize) -> usize)? = .None,
+) -> Shape:
+    Shape { name, program, n, prints }
+
+impl Shape:
+    ## The shape grown from size `from`, past the budgets that change how the
+    ## compiler builds a small one.
+    pub fn above(self, from: usize) -> Shape:
+        Shape { ...self, from }
+
+    ## The shape as one that grows in depth.
+    pub fn nested(self) -> Shape:
+        Shape { ...self, most: NESTED }
+
+## The texts `text(0)` to `text(n - 1)`, one after another.
+pub fn each(n: usize, text: fn(usize) -> string) -> string:
+    [for i in 0..n => text(i)].join("")
+
+# The work of building and running the program of `shape` at the size `n`.
+fn fuel!(
+    at: &Place,
+    shape: &Shape,
+    n: usize,
+    release: bool,
+) -> u64 $ Env + FsRead + FsWrite + Process:
+    at.write!([("src/main.hd", (shape.program)(n))])
+    let (ran, work) = counted!(
+        at,
+        if release: ["run", "--release"] else: ["run"],
+        env=[("HD_VERIFY", "1")],
+    )
+    assert_equal(ran.status, 0, "${shape.name} at $n: ${ran.stderr}")
+    match shape.prints:
+        .Some(prints) => assert_equal(ran.stdout, "${prints(n)}\n", shape.name)
+        .None => pass
+    counter(work, "stage_fuel")
+
+## Holds each shape to its bound, in a dev and in an optimized build: `4n` more
+## units add at most `Shape.most` times the work that `n` more do.
+##
+## cost: four builds per shape and mode, about a second each.
+pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    wasmtime()
+    at := place!(
+        "shape",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"shape\"\n\n[capabilities]\nConsole = true\nArgs = true\n",
+            ),
+        ],
+    )
+    let mut failed: List[string] = []
+    for release in [false, true]:
+        for shape in &shapes:
+            let (from, n) = (shape.from, shape.n)
+            # The first build owns the std bodies the others take from the
+            # cache.
+            _ := fuel!(&at, shape, from + 1, release)
+            base := fuel!(&at, shape, from, release)
+            small := fuel!(&at, shape, from + n, release).saturating_sub(base)
+            large := fuel!(&at, shape, from + 4 * n, release).saturating_sub(base)
+            if small == 0 || large > shape.most * small:
+                failed.push(
+                    "${shape.name} (release $release): $base at $from, $small for $n more, $large for ${4 * n}",
+                )
+    assert(failed.is_empty(), "not linear:\n${failed.join("\n")}")

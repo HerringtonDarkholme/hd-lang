@@ -1,0 +1,285 @@
+## `HD_WORK=FILE` (#1880): `hd` writes its work counters to FILE as one JSON
+## object; a serial run of the same input repeats every count, and a report it
+## cannot write leaves the command's status alone. `HD_TRACE=FILE` writes the
+## events of its run.
+use pkg.report.{counted, counter, events, name}
+use pkg.{Place, checkout, exits, manifest, place, prints, program, reported}
+use std.encoding.json.Json
+use std.fs.{FsRead, FsWrite, copy_dir_all, create_dir_all, read_text}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.{minutes, ms, sleep}
+
+# The package `shop` with `files`, whose cache shares the images alone: its
+# commands read and store entries as a user's do.
+fn shop!(
+    name: string,
+    files: List[(string, string)] = [],
+) -> Place $ Env + FsRead + FsWrite + TestRunner:
+    reported()
+    shop := place!(
+        name,
+        [("hd.toml", prints("shop")), ("src/main.hd", program!("work_report/main.hd")), files...],
+    )
+    shop.own_objects!()
+    shop
+
+# The report of `hd ARGS`, which ends with status 0.
+fn report!(
+    shop: &Place,
+    args: List[string] = ["check"],
+) -> string $ Env + FsRead + FsWrite + Process:
+    let (ran, work) = counted!(shop, args)
+    exits(&ran, 0)
+    work
+
+# `n` library modules of one function each, which adds `more`.
+fn modules(n: usize, more: string = "") -> List[(string, string)]:
+    [for k in 0..n => ("src/m$k.hd", "pub fn f$k(x: i32) -> i32:\n    x + 1\n$more")]
+
+# Writes the files of `shop` again as they are: a run reads a file saved within
+# `disk::SETTLE` as just saved, however slow the machine. A settled file cannot
+# be made by setting its times back: that moves its change time to now.
+fn save!(shop: &Place) -> void $ FsRead + FsWrite:
+    # cost: the package's two files.
+    for path in ["src/main.hd", "hd.toml"]:
+        shop.write!([(path, shop.read!(path))])
+
+it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
+    shop := shop!("report")
+    # The first run fills the cache. Each compared run follows a save of the
+    # same text, so both start from the same cache.
+    _ := report!(&shop)
+    # A first run that outlasts `disk::SETTLE`, as one that makes the program
+    # `hd`'s image can, keeps the files as settled, and the next run takes that
+    # back: this one, which is not compared.
+    save!(&shop)
+    _ := report!(&shop)
+    save!(&shop)
+    first := report!(&shop)
+    for counted in ["allocs", "alloc_bytes", "hashes", "item_body_checks"]:
+        _ := counter(first, counted)
+    assert(counter(first, "allocs") > 0, first)
+    save!(&shop)
+    assert_equal(report!(&shop), first)
+
+# #1969: the scale check runs each shape in a fresh directory with a copy of
+# one warm cache. Two such runs of one program count the same work, allocations
+# included: the cache store's own work, whose pack names follow the clock and
+# the process id, is not counted.
+it("counts the same work from copies of one warm cache", timeout=5minutes):
+    warm := shop!("warm")
+    _ := report!(&warm)
+    nested := "${"(".repeat(40)}1${")".repeat(40)}"
+    main := "pub fn main() -> void \$ Console:\n    println(\"\${$nested}\")\n"
+    let mut reports: List[string] = []
+    # Without the fix one run in three or four differed: four runs.
+    for k in 0..4:
+        copy := place!("copy-$k", [])
+        copy_dir_all!(warm.cache, copy.cache).unwrap()
+        # Saved last: a run reads a file saved within `disk::SETTLE` another
+        # way, and on a slow machine the copy takes longer than that.
+        copy.write!([("hd.toml", prints("shop")), ("src/main.hd", main)])
+        reports.push(report!(&copy))
+        assert_equal(&reports[k], &reports[0], "run $k")
+
+it("keeps the status when the report cannot be written", timeout=5minutes):
+    shop := shop!("unwritable")
+    file := shop.root.join("missing/work.json").to_string()
+    ran := shop.command!(["check"]).env("HD_WORK", file).run!().unwrap()
+    exits(&ran, 0)
+    assert(ran.stderr.contains("HD_WORK: cannot write"), ran.stderr)
+
+# The counter `counted` of a warm `hd check` after a body edit in the first of
+# `n` library modules.
+fn after_an_edit!(n: usize, counted: string) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+    shop := shop!("edit-$n", modules(n, "\npub fn g() -> i32:\n    2\n"))
+    _ := report!(&shop)
+    shop.write!([("src/m0.hd", shop.read!("src/m0.hd").replace("x + 1", "x + 2"))])
+    counter(report!(&shop), counted)
+
+# #1801 draft 64: the whole-program checks after the module checks decoded
+# every module's items on every warm run, twice. Now the `@inline(.Always)`
+# check reads only a module whose entry says it declares one, and the entry
+# capabilities only an entry module or one with tests, so a warm edit decodes as
+# many items at 16 modules as at 4.
+it("decodes no more items after an edit of a larger package", timeout=5minutes):
+    assert_equal(after_an_edit!(4, "item_decodes"), after_an_edit!(16, "item_decodes"))
+
+# #1801 option 2: a warm edit looked up every module's `check` entry, read it
+# whole, and looked up its `parse` entry, though one module changed. A module
+# whose key and text match its row in the last-run record now takes the row, so
+# a warm edit looks up as many entries at 16 modules as at 4.
+it("looks up no more entries after an edit of a larger package", timeout=5minutes):
+    assert_equal(after_an_edit!(4, "entry_lookups"), after_an_edit!(16, "entry_lookups"))
+
+# #1801 draft 44: a file saved with the same bytes less than 2 s before a check
+# had no stamp, so the run lost the whole-package fast path and looked up every
+# module's entry: about 75,000 map lookups more than a settled run, at 4 modules
+# as at 16. Its content stamp now keeps the fast path: the run does a settled
+# run's lookups plus the one file's read and the stamp table's write.
+it("reads one file more after a save of the same bytes", timeout=5minutes):
+    shops := [shop!("save-4", modules(4)), shop!("save-16", modules(16))]
+    for shop in &shops:
+        _ := report!(shop)
+    # Past the settle window (`disk::SETTLE`, 2 s), every file has a stamp.
+    sleep!(2_200ms)
+    for shop in &shops:
+        _ := report!(shop)
+        settled := counter(report!(shop), "hashes")
+        shop.write!([("src/m0.hd", shop.read!("src/m0.hd"))])
+        saved := counter(report!(shop), "hashes")
+        assert(saved <= settled + 100, "settled $settled, saved $saved")
+
+# #1801 draft 13: `hd doc std.NAME` built the whole package before it answered
+# from std's text. It now checks the package as `hd check` does
+# (`cli.doc.check`), so in a warm package it replays the stored report: its map
+# lookups exceed a warm `hd check`'s by std's page alone, at 4 modules as at 16.
+it("documents a std name for a warm check and the page", timeout=5minutes):
+    for n in [4, 16]:
+        shop := shop!("doc-$n", modules(n))
+        _ := report!(&shop)
+        checked := counter(report!(&shop), "hashes")
+        let (ran, work) = counted!(&shop, ["doc", "std.collections.list.List"])
+        exits(&ran, 0)
+        assert(ran.stdout.contains("List"), ran.stdout)
+        documented := counter(work, "hashes")
+        assert(documented < checked + 1000, "$n modules: check $checked, doc $documented")
+
+# #1801 draft 76: every run listed a path dependency's `tests` and `tasks` too,
+# a `stat` and a row each, though a dependent reaches only its library. A warm
+# check of the dependent now allocates as much with 300 test files in the
+# dependency as with none.
+it("does not list a dependency's tests", timeout=5minutes):
+    files := [
+        ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
+        ("src/main.hd", program!("work_report/main.hd")),
+        ("dep/src/lib.hd", "pub fn one() -> i32: 1\n"),
+        ("dep/hd.toml", manifest("dep")),
+    ]
+    shop := shop!("dependent", files.clone())
+    create_dir_all!(shop.root.join("dep/tests")).unwrap()
+    # Each run follows a save of every listed file with the same text, so both
+    # phases see them just saved (within `disk::SETTLE`), whatever the load: a
+    # phase that found them settled made 6 fewer allocations.
+    allocs := fn!() -> u64:
+        shop.write!(files.clone())
+        _ := report!(&shop)
+        shop.write!(files.clone())
+        counter(report!(&shop), "allocs")
+    # Not compared: the run after a cold one that outlasts `disk::SETTLE` takes
+    # back what that one kept of the files as settled.
+    _ := allocs!()
+    none := allocs!()
+    shop.write!(
+        [for k in 0..300 => ("dep/tests/t$k.hd", "use dep.dep.{one}\n\nfn t$k() -> i32: one()\n")],
+    )
+    assert_equal(allocs!(), none)
+
+# #1801: a plain `hd check` discovered the package's modules three times on an
+# edit (for the left-out test files' layout errors, for the stored report's
+# key, for the build) and twice with no change. The layout errors now discover
+# only the roots that hold a left-out file, and the report's key needs only the
+# listing, so an edit discovers each module once, 12 more files at 16 modules
+# than at 4, and a run with no change discovers no more at 16.
+it("discovers each module once", timeout=5minutes):
+    smoke := program!("work_report/a_check_discovers_each_module_once.hd")
+    let mut found: List[(u64, u64)] = []
+    for n in [4, 16]:
+        shop := shop!("discover-$n", [modules(n)..., ("tests/smoke.hd", smoke)])
+        _ := report!(&shop)
+        shop.write!([("src/m0.hd", shop.read!("src/m0.hd").replace("x + 1", "x + 2"))])
+        edited := counter(report!(&shop), "discovered_files")
+        found.push((edited, counter(report!(&shop), "discovered_files")))
+    let (small, large) = (found[0], found[1])
+    assert_equal(large._0 - small._0, 12, "edited: ${debug(&found)}")
+    assert_equal(large._1, small._1, "unchanged: ${debug(&found)}")
+
+# #1802 draft 31: `HD_TRACE=FILE` writes Chrome trace-event JSON with one
+# complete event per task, named by its module or unit, and per named serial
+# phase of the run.
+it("names each task and the serial phases in a trace", timeout=5minutes):
+    shop := shop!("trace")
+    trace := shop.root.join("trace.json")
+    exits(&shop.command!(["build"]).env("HD_TRACE", trace.to_string()).run!().unwrap(), 0)
+    text := read_text!(trace).unwrap()
+    all := events!(trace)
+    kind := fn(event: &Json) -> string:
+        event.get("cat").and_then(fn(cat): cat.as_text()).unwrap_or("")
+    # cost: a fixed list of phases times the events of one small build.
+    for (cat, phase) in [
+        ("task", "ModulePrep shop.main"),
+        ("phase", "load package"),
+        ("phase", "result key"),
+        ("phase", "tasks"),
+        ("phase", "records"),
+        ("phase", "publish"),
+        ("phase", "settle"),
+        ("phase", "positions section"),
+    ]:
+        assert(
+            all.any(fn(event):
+                (
+                    event.get("ph") == .Some(Json.Text("X"))
+                    && kind(event) == cat
+                    && name(event) == phase
+                    && event.get("dur").and_then(fn(dur): dur.as_u64()).is_some()
+                )
+            ),
+            "$phase: $text",
+        )
+    assert(
+        all.any(
+            fn(event):
+                (
+                    kind(event) == "phase"
+                    && name(event).starts_with("link: units emitted ")
+                    && name(event).contains(", reused ")
+                )
+        ),
+        text,
+    )
+
+# #1802: a cold run reads, hashes and skims its files on the pool before the
+# task graph starts. Each file's result is its own and taken in file order, so a
+# cold check prints the same at `--jobs 1` as at `--jobs 8`: here 24 modules,
+# some with errors, and a unit cycle.
+it("prints the same for a cold check at one job and at eight", timeout=5minutes):
+    let mut files = [("hd.toml", prints("shop")), ("src/main.hd", program!("work_report/main.hd"))]
+    for k in 0..24:
+        body := if k % 5 == 0: "true" else: "x + 1"
+        files.push(("src/m$k.hd", "pub fn f$k(x: i32) -> i32:\n    $body\n"))
+    for (unit, other) in [("a", "b"), ("b", "a")]:
+        files.push(("src/$unit/x.hd", "use pkg.$other.x.{g}\n\npub fn g() -> i32:\n    1\n"))
+    shop := place!("cold", files)
+    let mut runs: List[(i32, string, string)] = []
+    for jobs in ["1", "8"]:
+        cold := Place { root: shop.root, cache: shop.root.join("cache-$jobs") }
+        cold.own_objects!()
+        ran := cold.hd!(["check", "--jobs", jobs])
+        runs.push((ran.status, ran.stdout, ran.stderr))
+    assert(runs[0]._0 != 0, runs[0]._2)
+    assert_equal(&runs[1], &runs[0])
+
+# The counter `hashes` of a build of the scale check's `list-type-nest`, `n`
+# levels deep, over the cache that a build of another program left.
+fn nested_hashes!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+    shop := shop!("nest-$n")
+    _ := report!(&shop, ["build"])
+    fixture := checkout!().join("bench/metrics/fixtures/scale/list-type-nest.hd.tmpl")
+    let (_, template) = read_text!(fixture).unwrap().split_once("\n").expect("a header")
+    source := template.replace("{{rep List[}}", "List[".repeat(n))
+        .replace("{{rep [}}", "[".repeat(n))
+        .replace("{{rep ]}}", "]".repeat(n))
+    shop.write!([("src/main.hd", source)])
+    counter(report!(&shop, ["build"]), "hashes")
+
+# #3359. Beyond the owned-entry depth, the reach and link fingerprints must
+# still stop at the types in the instance key. Measure the actual compiler with
+# the fixed program cost subtracted, as in metrics scale.
+it("does linear work on the fingerprints of nested types", timeout=5minutes):
+    fixed := nested_hashes!(0)
+    small := nested_hashes!(16) - fixed
+    large := nested_hashes!(64) - fixed
+    assert(large * 2 <= small * 9, "16 levels: $small, 64 levels: $large")

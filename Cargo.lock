@@ -766,7 +766,6 @@ dependencies = [
  "libc",
  "mimalloc",
  "nix",
- "object",
  "process-wrap",
  "rustix",
  "rustyline",

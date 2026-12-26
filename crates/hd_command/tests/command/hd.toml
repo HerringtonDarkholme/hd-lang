@@ -20,6 +20,14 @@ module = "orphaned"
 name = "asking"
 module = "asking"
 
+[[executable]]
+name = "relay"
+module = "relay"
+
+[[executable]]
+name = "interrupted"
+module = "interrupted"
+
 [capabilities]
 Args = true
 Clock = true
