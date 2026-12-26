@@ -13,8 +13,7 @@ use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{CountAction, Func, Ins}
 use pkg.link.linker.Linker
-use pkg.wasm_opt.copies.closed
-use pkg.wasm_opt.ends.{Calls, Leaf}
+use pkg.wasm_opt.ends.{Calls, Leaf, closed}
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     NONE,

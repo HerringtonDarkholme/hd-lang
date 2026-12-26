@@ -34,7 +34,6 @@ use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
 use pkg.link.session
 use pkg.link.tiny
-use pkg.link.tiny.Small
 use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
@@ -334,11 +333,10 @@ fn lower(l: &mut Linker) -> Result[Calls, string]:
     bulk_operations(l)
     l.reach()
     copied := optimizes() && l.p.optimized && !l.p.checked()
-    let small: Small? = if copied: .Some(tiny.small(l)) else: .None
+    small := if copied: tiny.small(l) else: []
     let mut calls = leaves.run(l)
-    match small:
-        .Some(small) => tiny.run(l, small, &mut calls)
-        .None => pass
+    if copied:
+        tiny.run(l, &small, &mut calls)
     .Ok(calls)
 
 fn bulk_operations(l: &mut Linker) -> void:
@@ -493,13 +491,6 @@ tests:
                 long.main.frame_paths = ["earlier"]
                 long.main.body.push(.Call(LOCAL | 1, Site { at: .Some(INLINED), tail: false }))
                 units.push(long)
-            # Each calls one of the others that starts with a test, and an
-            # optimized build copies that.
-            tested := "i32 0; I32Load 0 2 0; If; ${"i32 7; call #0; ".repeat(times)}End; "
-            units.push(unit("tested", [host("seen")], [], tested))
-            for k in 4..8:
-                units[k].names.push(.Inst(key(8)))
-                units[k].main.body.push(.Call(LOCAL | 2, Site { at: .Some(8), tail: false }))
             let (bytes, tys) = request(units, 8, optimized).encode()
             alone := link(decode_input(bytes.clone(), tys.clone()).unwrap()).unwrap().wasm
             # A frame that was there names its path, and a copy's names `b`'s.
@@ -508,13 +499,6 @@ tests:
             )
             for (path, there) in [("\u{7}earlier", true), ("\u{1}b", optimized)]:
                 assert_equal(frames.contains(path), there)
-            code := sections(&alone).find(fn(s): s._0 == "10").unwrap()._1
-            let loads: usize = 0
-            for k in 2..code.len():
-                if code[k - 2] == 0x28 && code[k - 1] == 2 && code[k] == 0:
-                    loads += 1
-            # `a` has one of its own.
-            assert_equal(loads, if optimized: 6 else: 2)
             let mut whole = decode_input(bytes.clone(), tys.clone()).unwrap()
             whole.tools = true
             assert(link(whole).unwrap().wasm == alone)

@@ -1,13 +1,11 @@
 ## Calls made copies of the small functions that they call, once a link has
-## chosen those (`pkg.link.tiny`), or of the tests that start others
-## (`pkg.wasm_opt.guards`). A worker copies them into the functions that
+## chosen those (`pkg.link.tiny`). A worker copies them into the functions that
 ## it still has, and the link into its own.
 ##
 ## Cost: one walk of a function, and for a copy a step for each argument and
 ## each of its at most [`SMALL`] instructions and frames.
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
-use pkg.emit.op.{BLOCK_EMPTY, BLOCK_RESULT, Op, with}
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins, Site}
 use pkg.tir.body.INLINED
@@ -23,11 +21,6 @@ use pkg.wasm_opt.ins.{
     is_call,
     names_local,
     new_local,
-    opens,
-    set,
-    tee,
-    writes_local,
-    zero,
 }
 
 ## The most instructions of a function whose calls become copies.
@@ -40,13 +33,6 @@ let NOWHERE: u32 = INLINED - 1
 # How many classes a local can have, which bounds the locals of the copies in
 # one function.
 let CLASSES: usize = 8
-
-## How many instructions of `body` come before the returns that close it.
-pub fn closed(body: &List[Ins]) -> usize:
-    let n = body.len()
-    while n > 0 && code(&body[n - 1]) == op.RETURN:
-        n -= 1
-    n
 
 ## A function whose calls become copies.
 pub struct Tiny:
@@ -68,102 +54,6 @@ pub struct Tiny:
     ## instruction of `code` belongs to.
     pub action: CountAction? = .None
     pub counts: List[CountOrigin?] = []
-
-## What a copy of `f` is made of. A call of it does the count `action`.
-pub fn prepared(f: &Func, action: CountAction?) -> Tiny:
-    np := f.params.len()
-    let mut classes = f.params.clone()
-    classes.extend(f.locals.clone())
-    n := closed(&f.body)
-    let mut reads: List[u32] = List::filled(classes.len(), 0)
-    let mut writes: List[u32] = List::filled(classes.len(), 0)
-    # Whether a local's first use is a write that always runs.
-    let mut set_first: List[bool] = List::filled(classes.len(), false)
-    let mut body: List[Ins] = List::with_capacity(n + np)
-    let depth: u32 = 0
-    let returns = false
-    for i in f.body.iter().take(n):
-        c := code(i)
-        if opens(c):
-            depth += 1
-        else if c == op.END:
-            depth -= 1
-        else if names_local(c):
-            l := usize(arg(i))
-            if writes_local(c):
-                set_first[l] = set_first[l] || depth == 0 && reads[l] == 0 && writes[l] == 0
-                writes[l] += 1
-            else:
-                reads[l] += 1
-        if c == op.RETURN:
-            returns = true
-            body.push(ins1(op.BR, depth))
-            continue
-        # The function's own label is the copy's block.
-        returns = returns || (c == op.BR || c == op.BR_IF) && arg(i) == depth
-        body.push(*i)
-    let mut enter: List[Ins] = []
-    for k in 0..np:
-        p := np - 1 - k
-        used := reads[p] + writes[p] != 0
-        enter.push(if used: set(u32(p)) else: ins(op.DROP))
-    if !returns:
-        # The arguments that it reads first, once and in order, stay where
-        # they are; one that it reads first and again stays too.
-        let stay: usize = 0
-        while (
-            stay < np
-            && code_at(&body, stay) == op.LOCAL_GET
-            && usize(arg(&body[stay])) == stay
-            && reads[stay] == 1
-            && writes[stay] == 0
-        ):
-            stay += 1
-        if stay == np:
-            enter = []
-            body = [for k in np..body.len() => body[k]]
-        else if code_at(&body, 0) == op.LOCAL_GET && arg(&body[0]) == 0:
-            enter[np - 1] = tee(0)
-            if reads[0] == 1 && writes[0] == 0:
-                _ := enter.pop()
-            body = [for k in 1..body.len() => body[k]]
-    for v in np..classes.len():
-        if reads[v] != 0 && !set_first[v]:
-            enter.push(zero(classes[v]))
-            enter.push(set(u32(v)))
-    # It takes only the locals that it still names.
-    let mut kept: List[u8] = []
-    let mut to: List[u32] = List::filled(classes.len(), NONE)
-    for part in [&enter, &body]:
-        for i in part:
-            if names_local(code(i)) && to[arg(i)] == NONE:
-                to[arg(i)] = u32(kept.len())
-                kept.push(classes[arg(i)])
-    let block: Ins? = if !returns:
-        .None
-    else if f.results.is_empty():
-        .Some(.Op(with(op.BLOCK, BLOCK_EMPTY)))
-    else:
-        .Some(.Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: u64(f.results[0]), simd: 0 }))
-    path := match f.name.rsplit_once("#"):
-        .Some((path, _)) => path
-        .None => f.name.clone()
-    counts := match &f.origins:
-        .Some(all) =>
-            [for k in n - body.len()..n => note_of(f, all[k]).map(fn(c): c.clone())]
-        .None => []
-    Tiny {
-        enter: [for i in &enter => moved(i, &to)],
-        code: [for i in &body => moved(i, &to)],
-        block,
-        classes: kept,
-        path,
-        inlined: f.inlined.clone(),
-        paths: f.frame_paths.clone(),
-        refs: f.data_refs.clone(),
-        action,
-        counts,
-    }
 
 ## The small functions of a program.
 pub struct Copies:
@@ -384,8 +274,8 @@ fn anchored(i: &Ins, at: u32, shown: &mut u32, tail: bool) -> Ins:
         .CallCount(count, _) => .CallCount(count, site)
         _ => *i
 
-# `i` with its local, if it names one, by `locals`.
-fn moved(i: &Ins, locals: &List[u32]) -> Ins:
+## `i` with its local, if it names one, by `locals`.
+pub fn moved(i: &Ins, locals: &List[u32]) -> Ins:
     c := code(i)
     if names_local(c): ins1(c, locals[arg(i)]) else: *i
 
