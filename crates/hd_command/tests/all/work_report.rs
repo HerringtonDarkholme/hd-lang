@@ -74,16 +74,17 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
 /// #1969: the scale check runs each shape in a fresh directory with a
 /// copy of one warm cache. Two such runs of one program count the same
 /// work, allocations included: the cache store's own work, whose pack
-/// names follow the clock and the process id, is not counted. The stages'
-/// instructions are left out: a map's hash seed is new in each run
-/// (`std.rt.map_hash_seed`), so a lookup's steps differ a little.
+/// names follow the clock and the process id, is not counted. A counted
+/// stage hashes with one seed, so its instructions are compared too.
 #[test]
 fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     let warm = package("work-repeat-warm");
     assert!(check(&warm, &warm.join("work.json")).status.success());
     let parens = format!("{}1{}", "(".repeat(40), ")".repeat(40));
-    let run = |name: &str| {
-        let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+    // One folder, made anew: the packages are found by their paths, and a
+    // lookup's steps depend on the path's hash.
+    let run = || {
+        let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "work-repeat");
         crate::copy_tree(&warm.cache(), &dir.cache());
         // Saved last: a run reads a file saved within `disk::SETTLE` another
         // way, and on a slow machine the copy takes longer than that.
@@ -103,9 +104,9 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
         std::fs::read_to_string(&work).expect("report")
     };
     // Without the fix one run in three or four differed: four runs.
-    let first = run("work-repeat-0");
+    let first = run();
     for i in 1..4 {
-        assert_eq!(run(&format!("work-repeat-{i}")), first, "run {i}");
+        assert_eq!(run(), first, "run {i}");
     }
 }
 

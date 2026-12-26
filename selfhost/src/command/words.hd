@@ -301,6 +301,8 @@ tests:
             ("--time-limit 30s", "false  0 30000 ms"),
             ("--time-limit=2min b", "false  0 b,120000 ms"),
             ("--time-limit=5ms --time-limit 1h", "false  0 3600000 ms"),
+            ("--time-limit=0001s", "false  0 1000 ms"),
+            ("--time-limit=18446744073709551615ms", "false  0 18446744073709551615 ms"),
             ("--time-limit", "`--time-limit` needs a value"),
             (
                 "--time-limit 30",
@@ -341,4 +343,29 @@ tests:
         ],
         body=fn!(row: (string, string)):
             assert_equal(format_after_command(row._0.split(" ").collect()).join(" "), row._1)
+    )
+
+    it_each(
+        "a duration is ASCII digits and a unit, with no overflow",
+        [
+            "",
+            "0",
+            "ms",
+            "+1s",
+            "-1s",
+            " 1s",
+            "1 s",
+            "1.0s",
+            "1MS",
+            "1m",
+            "1d",
+            "1mins",
+            "1K",
+            "１s",
+            "18446744073709551616ms",
+            "18446744073709552s",
+            "307445734561826min",
+            "5124095576031h",
+        ],
+        body=fn!(text: string): assert_equal(duration(text), .None)
     )
