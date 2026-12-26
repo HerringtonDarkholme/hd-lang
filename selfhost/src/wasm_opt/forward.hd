@@ -40,9 +40,10 @@ use pkg.wasm_opt.ins.{
 pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
     np := u32(f.params.len())
     reads := &uses._0
-    moved := moves(f, reads)
-    if !has_pair(&f.body, reads):
-        return moved
+    let (pair, several) = first_look(&f.body, reads)
+    moved := several && moves(f, reads)
+    if !pair && !moved:
+        return false
     let mut origins = remap(f)
     body := take_body(f)
     let mut out: List[Ins] = List::with_capacity(body.len())
@@ -99,33 +100,34 @@ pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
 # (`pkg.wasm_opt.coalesce.copy_sources`), and each literal is next to its set,
 # where the other rules look for it.
 #
-# Cost: one walk, and two more for a body with such a value.
+# Cost: one walk, and two more for a body with such a value: a run of pushes
+# is counted once, from the first value taken after it.
 fn moves(f: &mut Func, reads: &List[u32]) -> bool:
     # Each such value's push and what takes it, by the place of the latter.
     let mut gone: List[(usize, usize)] = []
     let mut late: List[(usize, usize)] = []
-    let pushes: usize = 0
-    let takes: usize = 0
-    for at in 0..f.body.len():
-        c := code(&f.body[at])
-        if takes_value(c):
-            takes += 1
-            # A lone pair is the other rules'.
-            if pushes < 2 || takes > pushes:
-                continue
-            push := at + 1 - 2 * takes
-            if c == op.DROP || reads[arg(&f.body[at])] == 0:
-                gone.push((push, at))
-            else if (
-                number_const(code(&f.body[push]))
-                && (takes > 1 || takes_value(code_at(&f.body, at + 1)))
-            ):
-                late.push((push, at))
+    let at: usize = 0
+    while at < f.body.len():
+        if !takes_value(op_code(&f.body[at])):
+            at += 1
             continue
-        if takes > 0:
-            takes = 0
-            pushes = 0
-        pushes = if copies(c): pushes + 1 else: 0
+        first := at
+        let from = first
+        while from > 0 && copies(code(&f.body[from - 1])):
+            from -= 1
+        while takes_value(code_at(&f.body, at)):
+            taken := at - first
+            # A lone pair is the other rules'.
+            if first - from >= 2 && taken < first - from:
+                push := first - 1 - taken
+                if op_code(&f.body[at]) == op.DROP || reads[arg(&f.body[at])] == 0:
+                    gone.push((push, at))
+                else if (
+                    number_const(code(&f.body[push]))
+                    && (taken > 0 || takes_value(code_at(&f.body, at + 1)))
+                ):
+                    late.push((push, at))
+            at += 1
     if gone.is_empty() && late.is_empty():
         return false
     b := &f.body
@@ -172,18 +174,30 @@ fn takes_value(c: u8) -> bool:
     c == op.LOCAL_SET || c == op.DROP
 
 # Whether a write is of a local that nothing reads, or a set comes just before
-# a read of its local.
-fn has_pair(b: &List[Ins], reads: &List[u32]) -> bool:
+# a read of its local; and whether two copies come just before a value that
+# [`moves`] may take out or two that are taken. It stops when both are so.
+fn first_look(b: &List[Ins], reads: &List[u32]) -> (bool, bool):
+    let pair = false
+    let several = false
     for k in 0..b.len():
         c := op_code(&b[k])
-        if !writes_local(c):
+        if c != op.LOCAL_SET && c != op.LOCAL_TEE && c != op.DROP:
             continue
-        t := arg(&b[k])
-        if reads[t] == 0:
-            return true
-        if c == op.LOCAL_SET && code_at(b, k + 1) == op.LOCAL_GET && arg(&b[k + 1]) == t:
-            return true
-    false
+        if !several && c != op.LOCAL_TEE && k >= 2:
+            several = (
+                copies(code(&b[k - 1]))
+                && copies(code(&b[k - 2]))
+                && (c == op.DROP || reads[arg(&b[k])] == 0 || takes_value(code_at(b, k + 1)))
+            )
+        if !pair && c != op.DROP:
+            t := arg(&b[k])
+            pair = (
+                reads[t] == 0
+                || (c == op.LOCAL_SET && code_at(b, k + 1) == op.LOCAL_GET && arg(&b[k + 1]) == t)
+            )
+        if pair && several:
+            break
+    (pair, several)
 
 # Whether code `c` pushes a copy that may move to the one read of the local
 # it is set in.
