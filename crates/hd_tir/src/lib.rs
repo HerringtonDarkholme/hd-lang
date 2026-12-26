@@ -16,5 +16,6 @@ pub const NONE: u32 = u32::MAX;
 /// An index of a program's part as the `u32` that the wire forms hold.
 #[must_use]
 pub fn u32_of(i: usize) -> u32 {
+    // ruled out: each part is a list that a stage wrote, whose count is a `u32`.
     u32::try_from(i).expect("a program's part has fewer than 2^32 of anything")
 }

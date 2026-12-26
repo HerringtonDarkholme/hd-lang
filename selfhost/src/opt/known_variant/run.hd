@@ -19,7 +19,7 @@
 use std.collections.Set as Seen
 use pkg.mono.folds.unreachable_arm
 use pkg.opt.known_ctor.mapping.mapped_bits
-use pkg.opt.known_variant.compare.{apply, candidates}
+use pkg.opt.known_variant.compare.{apply, checks, compares}
 use pkg.opt.known_variant.state.Access
 use pkg.opt.known_variant.stores.{Tree, tree}
 use pkg.opt.known_variant.walk.{Given, is_tag_map, walk_of}
@@ -30,6 +30,7 @@ use pkg.tir.tag.{
     COERCE,
     C_IDENTITY,
     GUARD,
+    NEW_VARIANT,
     PRIM,
     READ,
     RETURN,
@@ -92,6 +93,30 @@ fn has_test(b: &Body) -> bool:
             return true
     false
 
+fn has_check(b: &Body, access: Access) -> bool:
+    for i in 0..b.len():
+        if checks(b, i, access):
+            return true
+    false
+
+# Whether a tag test, and whether a comparison or a check, may be decided:
+# there are two of them, or a fact from elsewhere, a constructor or `given`,
+# for the one test, and a check for the one comparison.
+fn decidable(b: &Body, access: &(Access?), given: &List[Given], work: &mut usize) -> (bool, bool):
+    let asked: usize = 0
+    let relations: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == SWITCH_TAG || is_tag_map(b, i):
+            asked += 1
+        else if compares(b, i):
+            relations += 1
+    *work += b.len()
+    known := asked > 1 || (asked == 1 && (!given.is_empty() || b.tags.contains(&NEW_VARIANT)))
+    related := match access:
+        .None => false
+        .Some(access) => relations > 1 || (relations == 1 && has_check(b, access))
+    (known, related)
+
 ## [`run`] or [`run_given`], adding what it visits to `work`.
 pub fn counted(
     b: &mut Body,
@@ -101,11 +126,11 @@ pub fn counted(
     usize_bits: u32,
     work: &mut usize,
 ) -> bool:
-    compares := access.is_some() && candidates(b)
-    if !compares && !has_test(b):
+    let (known, related) = decidable(b, &access, given, work)
+    if !known && !related:
         return false
     t := tree(b, &topology(b), work)
-    let mut w = walk_of(b, &t, if compares: access else: .None, *work)
+    let mut w = walk_of(b, &t, if related: access else: .None, *work)
     w.seed(b, given)
     w.kills(b, &t, writes)
     w.walk(b, &t)

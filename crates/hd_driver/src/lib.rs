@@ -67,9 +67,11 @@ mod contexts;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
+#[cfg(any(test, feature = "testing"))]
+use front::encode_overlaps;
 use front::{
-    GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, encode_overlaps,
-    item_section, split_sections,
+    GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
+    split_sections,
 };
 mod host_declarations;
 pub mod ide;
@@ -1207,22 +1209,17 @@ impl ProgramItems {
             })
     }
 
-    /// The items this program holds, each in its current version, but
-    /// those `std` says are std's, reading every record.
-    fn program_items<'s>(
-        &'s self,
-        std: &'s dyn Fn(DefId) -> bool,
-    ) -> impl Iterator<Item = &'s Item> + 's {
-        self.sources
-            .iter()
-            .enumerate()
-            .flat_map(move |(s, source)| {
-                let items = source.items();
-                items.defs().iter().enumerate().filter_map(move |(i, def)| {
-                    let held = self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i)));
-                    (held && !std(*def)).then(|| items.get(i))?
-                })
+    /// The sources of a declaration that this program holds and `ours` takes.
+    /// Each is a unit's or a module's, so its declarations are taken or left
+    /// together.
+    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> impl Iterator<Item = &ItemSource> {
+        (self.sources.iter().enumerate()).filter_map(move |(s, source)| {
+            let mut defs = source.items().defs().iter().enumerate();
+            defs.any(|(i, def)| {
+                self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(*def)
             })
+            .then_some(source)
+        })
     }
 
     /// A checked module's items replace earlier versions of those items.
@@ -4036,12 +4033,12 @@ impl Run<'_> {
         self.gates.checked()
     }
 
-    /// Whether this checked build links the checked report's hooks.
     /// The stage report, its wait timed under `HD_TRACE`.
     fn report_lock(&self) -> std::sync::MutexGuard<'_, PipelineReport> {
         hd_base::trace::wait(hd_base::trace::Wait::Report, || lock(&self.report))
     }
 
+    /// Whether this checked build links the checked report's hooks.
     fn report(&self) -> bool {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
@@ -5223,9 +5220,8 @@ impl Run<'_> {
             let generic = |d: DefId| {
                 p.items
                     .get(d)
-                    .expect("fixture definition")
-                    .sig()
-                    .is_some_and(|s| !s.generics.is_empty())
+                    .and_then(|item| item.sig())
+                    .is_none_or(|s| !s.generics.is_empty())
                     || env.parent(d).is_some_and(|(_, n)| n != 0)
             };
             // Their modules do not matter: the program starts from the case's.
@@ -6009,8 +6005,12 @@ impl<'a> Run<'a> {
     fn decls<'p>(&self, p: &'p ProgramTables) -> &'p unit_decls::Decls {
         p.decls.get_or_init(|| {
             let _span = phase("declarations: deep hashes");
-            let std = |d| self.package != "std" && self.is_std_def(d);
-            unit_decls::Decls::new(&self.names(), p.items.program_items(&std))
+            let ours = |d| self.package == "std" || !self.is_std_def(d);
+            let made = self.with_env(p, |env| env.declared(p.items.declaring(ours)));
+            made.unwrap_or_else(|e| {
+                lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
+                unit_decls::Decls::default()
+            })
         })
     }
 
@@ -6116,7 +6116,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn type_content(&self, t: Ty) -> Option<Hash128> {
         self.run.type_content(t)
     }
-    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
+    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Hash128 {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
     }
     fn get(&self, key: Hash128, known: &[Ty]) -> Option<hd_wasm::StoredUnit> {

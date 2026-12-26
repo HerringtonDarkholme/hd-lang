@@ -44,6 +44,7 @@ use pkg.own.run.{run as own_body}
 use pkg.program.memory.write_fields
 use pkg.program.calls.item_of
 use pkg.program.context_keys.context_keys
+use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.{kept_args, open_owned}
 use pkg.program.sound.{fault, open_type}
@@ -132,6 +133,8 @@ let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
 let RUNTIME: u8 = 14
+let FINGERPRINTS: u8 = 15
+let DEEP: u8 = 16
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -230,6 +233,40 @@ fn runtime(r: &mut Reader) -> List[u8]:
         out.str(name)
     out.bytes
 
+# What `deep_hashes` reads of some modules' items (`pkg.program.declared`): the
+# job is how many there are, then for each whether it replaces an earlier one's
+# and its bytes.
+fn declared(r: &mut Reader) -> List[u8]:
+    let mut sections: List[Section] = []
+    for _ in 0..r.count():
+        replaces := r.u8() != 0
+        sections.push(Section { replaces, items: r.blob() })
+    match fingerprints(sections):
+        .Some(found) if r.ok() =>
+            let mut out = writer()
+            out.u8(MADE)
+            out.take_blob(found)
+            out.bytes
+        _ => flagged(FAILED, "the program's items do not read")
+
+# The deep hash of each declaration, from how many results of `declared` and
+# the results: how many type rows they hold, then in bytes that a build keeps a
+# path hash and a deep hash for each declaration.
+fn deep(r: &mut Reader) -> List[u8]:
+    count := r.count()
+    let .Some((hashes, rows)) = deep_hashes(r, count) else:
+        return flagged(FAILED, "the program's fingerprints do not read")
+    let mut kept = writer()
+    kept.len(hashes.len())
+    for (path, hash) in &hashes:
+        kept.hash(path)
+        kept.hash(hash)
+    let mut out = writer()
+    out.u8(MADE)
+    out.len(rows)
+    out.take_blob(kept.bytes)
+    out.bytes
+
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
     out.u8(status)
@@ -267,6 +304,10 @@ impl Stage:
             self.sites(&mut r)
         else if kind == RUNTIME:
             runtime(&mut r)
+        else if kind == FINGERPRINTS:
+            declared(&mut r)
+        else if kind == DEEP:
+            deep(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
         else if kind == KEYS:

@@ -383,8 +383,9 @@ impl Plan:
         if out.plan.goal == .Tests:
             out.unite(&order, &cycles, &spans, &first, &groups)
         if out.plan.goal == .Inputs:
+            let starting: Set[u32] = out.of.iter().copied().collect()
             for (_, module) in &out.plan.inputs:
-                if !out.of.contains(&module):
+                if !starting.contains(&module):
                     return .Err(.Unwritten("a joined REPL input without its own init"))
         out.root(pool, env)
         .Ok(out)

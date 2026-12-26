@@ -6,6 +6,7 @@ pub use self.{
     component,
     context_keys,
     cost,
+    declared,
     effects,
     env,
     equation,

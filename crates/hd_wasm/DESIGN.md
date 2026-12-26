@@ -2806,7 +2806,7 @@ object files.
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
-- Declarations (`UnitStore::decls`, `hd_driver/src/unit_decls.rs`): the
+- Declarations (`UnitStore::decls`, `selfhost/src/program/declared.hd`): the
   content holds the declarations its emission can read, not one hash of
   every declaration, as rustc keys a query on its inputs' fingerprints.
   They are the non-std declarations its body names (the body wire
@@ -2814,14 +2814,17 @@ object files.
   arguments and results, and its loan rows' types, each with its
   ancestors (a method's impl). Each is hashed deeply: a graph of the
   program's non-std items, each an item's record hash
-  (`hd_iface::item_fingerprint`, its own tables, so names are paths)
+  (with tables of its own, so names are paths)
   with an edge to every declaration it names and from every declaration
   an impl names to the impl (a type's `!Copy`, drop hook, associated
   types and trait impls), condensed by Tarjan's algorithm; a component's
   hash holds its members and the components it reaches. So adding a
   function no unit reaches emits none again, and a struct's new field
-  emits every unit that reaches the struct. Cost: one record encoding
-  per non-std item and one visit per node and edge per link , and one probe per declaration a unit names.
+  emits every unit that reaches the struct. The modules divide among the
+  link's threads, each of which reads its share's records, and one job
+  joins them. Cost: one record read and written per non-std item and one
+  visit per node and edge per link, and one probe per declaration a unit
+  names.
 - Reads: emission reaches another instance only by key, through
   `Module::inst`, which records it. A stored unit keeps each read
   instance's content and is reused only while each is unchanged, as

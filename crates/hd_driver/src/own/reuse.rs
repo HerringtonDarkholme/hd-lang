@@ -494,8 +494,10 @@ impl Run<'_> {
         if let Some(&id) = lock(&all.ids).get(&n) {
             return id;
         }
-        // ruled out: an instance's arguments hold no inference variable.
-        let id = self.node_content(n).expect("finished types");
+        // Ruled out: none. An instance's arguments hold no inference variable.
+        let id = self.node_content(n);
+        debug_assert!(id.is_some(), "an instance of a type not finished");
+        let id = id.unwrap_or_default();
         lock(&all.ids).insert(n, id);
         id
     }

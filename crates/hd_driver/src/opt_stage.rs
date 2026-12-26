@@ -66,6 +66,8 @@ pub(super) const WRITE: u8 = 11;
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
 const RUNTIME: u8 = 14;
+const FINGERPRINTS: u8 = 15;
+const DEEP: u8 = 16;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -382,6 +384,55 @@ impl Env<'_> {
                 .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
                 .collect()
         })
+    }
+
+    /// What each item of some modules names and is, for
+    /// [`Env::deep_hashes`]: `part` is each module's items, and whether
+    /// they replace an earlier one's.
+    pub(super) fn fingerprints(&self, part: &[(bool, &[u8])]) -> StageResult<Vec<u8>> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(FINGERPRINTS);
+            w.len_of(part);
+            for (replaces, items) in part {
+                w.u8(u8::from(*replaces));
+                w.blob(items);
+            }
+        };
+        self.silent_job("a program's items", ask, |r| Some(r.blob().to_vec()))
+    }
+
+    /// The program's deep hashes, from what [`Env::fingerprints`] gave of
+    /// its modules, in their order; before them, how many type rows that
+    /// holds.
+    pub(super) fn deep_hashes(&self, read: &[Vec<u8>]) -> StageResult<(usize, Vec<u8>)> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(DEEP);
+            w.len_of(read);
+            for part in read {
+                w.bytes.extend_from_slice(part);
+            }
+        };
+        self.silent_job("a program's declarations", ask, |r| {
+            Some((r.u32() as usize, r.blob().to_vec()))
+        })
+    }
+
+    /// Runs a job of bytes alone, which asks nothing. So an answer to
+    /// another job may wait for it.
+    fn silent_job<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&mut Message<'_>),
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        let write = |w: &mut Message<'_>| {
+            write(w);
+            Ok(())
+        };
+        plain(
+            what,
+            self.talk(write, &mut |_, _, _| Vec::new(), |r, _, _| read(r)),
+        )
     }
 
     /// Runs a job that is about no one body, whose result names no type.

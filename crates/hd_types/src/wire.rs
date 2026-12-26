@@ -47,8 +47,6 @@ pub struct TableWriter<'a> {
     /// The content hash of a type whose row a fingerprint writes as that
     /// hash ([`TableWriter::hashing`]); `None` writes its rows.
     hashed: Option<&'a dyn Fn(Ty) -> Option<Hash128>>,
-    /// The types written as their hash, each once, in first-use order.
-    hashed_tys: Vec<Ty>,
     /// The types the reader has, each a row of its position there
     /// ([`TableWriter::knowing`], [`TableWriter::telling`]).
     known: Cow<'a, Told>,
@@ -241,7 +239,6 @@ impl<'a> TableWriter<'a> {
             sym_index: HashMap::default(),
             walk: Vec::new(),
             hashed: None,
-            hashed_tys: Vec::new(),
             known: Cow::Owned(Told::default()),
             made: Vec::new(),
         }
@@ -307,12 +304,6 @@ impl<'a> TableWriter<'a> {
             hashed: Some(hashed),
             ..Self::new(pool, paths, syms)
         }
-    }
-
-    /// The types written as their hash, each once, in first-use order.
-    #[must_use]
-    pub fn hashed_tys(&self) -> &[Ty] {
-        &self.hashed_tys
     }
 
     /// How many type rows the tables hold.
@@ -493,7 +484,6 @@ impl<'a> TableWriter<'a> {
                 let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
                 last = self.row(tag::HASHED, &[word(0), word(4), word(8), word(12)]);
                 self.ty_index.insert(u.0, last);
-                self.hashed_tys.push(u);
             } else {
                 self.walk.push((u, true));
                 let first = self.walk.len();
