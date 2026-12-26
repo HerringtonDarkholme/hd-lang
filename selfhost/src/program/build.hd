@@ -476,16 +476,17 @@ impl Build:
         let mut wanted: List[u32] = [for d in defs if !items.contains_key(d) => *d]
         wanted.sort()
         wanted.dedup()
-        let mut missing = [for d in &wanted if !self.raws.contains_key(d) => *d]
-        # At most three: an item, what it is a default of, and that one's
-        # owner.
-        while !missing.is_empty():
+        # At most three questions: an item, what it is a default of, and that
+        # one's owner. [`Build.renew`] has asked for the item alone.
+        while true:
+            let mut missing = [for d in &wanted if self.lacks(*d) != NONE => self.lacks(*d)]
+            if missing.is_empty():
+                break
+            missing.sort()
+            missing.dedup()
             if !self.fetch(&missing):
                 self.decline("an item the driver does not know")
                 return
-            missing = [for d in &wanted if self.lacks(*d) != NONE => self.lacks(*d)]
-            missing.sort()
-            missing.dedup()
         let mut pool = self.pool
         raws := self.raws
         raw_item := fn(d: u32) -> (*Item)?: raws.get(&d)?.value.item
@@ -1192,12 +1193,13 @@ tests:
     use pkg.types.wire.{read_told, table_telling}
 
     # Says of each item it is asked about that it has no declaration, is its
-    # own owner, and gives `gives`.
+    # own owner or `owner`'s, and gives `gives`.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
         told: *mut Told
         gives: u32? = .None
+        owner: u32? = .None
         asked: usize = 0
 
     impl Asker for Supplying:
@@ -1210,7 +1212,8 @@ tests:
             let mut words = writer()
             for _ in 0..r.count():
                 words.u8(0)
-                words.u32(tables.def(&*paths, t.def(r.u32()).unwrap()))
+                own := t.def(r.u32()).unwrap()
+                words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))
                 words.u32(
                     match self.gives:
                         .Some(t) => tables.ty(&*pool, &*paths, t).unwrap()
@@ -1237,3 +1240,16 @@ tests:
         assert_equal((build.raw(def).result, driver.asked), (NONE, 1))
         build.renew(&[def])
         assert_equal((build.raw(def).result, driver.asked), (u32(I32), 2))
+
+    it("a function that the driver supplies first has its owner's declaration too"):
+        let mut driver = box(
+            Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
+        )
+        build := new_build(driver, true, false, true)
+        let mut paths = build.paths
+        def := paths.item("app", "main", "structure choices#0")
+        driver.pool = build.pool
+        driver.paths = build.paths
+        driver.owner = .Some(paths.item("app", "main", "Structure"))
+        build.renew(&[def])
+        assert_equal((build.raws.len(), driver.asked), (2, 2))
