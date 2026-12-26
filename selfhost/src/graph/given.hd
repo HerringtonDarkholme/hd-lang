@@ -72,6 +72,9 @@ pub struct Module:
     ## The modules that its `use`s name, and those of its `tests:` block.
     pub uses: List[usize]
     pub test_uses: List[usize]
+    ## The modules of its unit that it depends on, by which they initialize
+    ## (`module.init.use-graph`).
+    pub near: List[usize]
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:
@@ -192,6 +195,7 @@ pub fn read_given(bytes: List[u8], at: usize, project: *Project) -> Given?:
             boundary: perhaps(&mut r),
             uses: project.modules[m].uses.clone(),
             test_uses: project.modules[m].test_uses.clone(),
+            near: places(&mut r),
         }],
         units: project.units.clone(),
         order: places(&mut r),

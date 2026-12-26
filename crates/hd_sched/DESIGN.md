@@ -11,7 +11,8 @@ pub enum TaskKind {                         // payloads: dense run IDs (file, un
     Skim(u32), Parse(u32), UnitGraph,
     UnitIface(u32), HeaderCheck(u32),
     ModulePrep(u32),                        // prep, then on a miss the Body and Finish stages
-    Coherence, InitOrder(u32), PackageResult,
+    Together(u32),                          // a job over several checked modules
+    PackageResult,
     Ext(ExtTask),                           // Collect, Link
 }
 struct TaskNode { kind, waiting_on: u32, successors: Vec<TaskId>, state, priority: u32, ready_seq: u64 }
@@ -30,9 +31,7 @@ owns what each task does.
   checks the bodies and puts the result before returning.
   It cannot yield an unpublished check claim to an unrelated task. Modules
   and independent bodies within a module still run in parallel.
-  `PackageResult` looks up the
-  package's `graph` entry and, on a miss, adds one `Coherence` and one
-  `InitOrder` per unit, then `Collect` after them. `Collect` looks up
+  `PackageResult` adds `Collect`, which looks up
   the program's `link` entry; on a miss it collects the instances and
   adds one `ExtTask::Link`, which links the whole module. Both are single
   tasks whose per-item work maps on the task's map pool and folds in a
@@ -41,6 +40,15 @@ owns what each task does.
   and Link settles, decides loans for and emits each instance there.
   An edge from a task that is already done counts as satisfied
   at once.
+- **Jobs of several modules.** Some rules need more than one module's
+  check: the errors of a unit's modules together, the order of the
+  statements in a unit's module cycles, what the package's crossing
+  closures reach, and the overlaps of units that do not name each other.
+  The loop of the run (`selfhost/src/graph/together.hd`) starts each as a
+  `Together` task as soon as the last check or interface that it reads is
+  there, so on several threads they run beside the checks that are left.
+  Most programs need none: a look at what each check found decides that.
+  `PackageResult` waits for them.
 - **The creation guard.** `add_held` creates a task with one extra wait
   count, dropped by `release`, so edges added after creation cannot race
   its start (docs/compiler/data-structures.md §3.21). An edge into a

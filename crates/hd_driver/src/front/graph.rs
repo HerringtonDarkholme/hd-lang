@@ -11,9 +11,9 @@
 //! own, so that a long job never holds it up.
 
 use super::{
-    Arc, CacheSection, ENGINE_MODULE, EntryKind, Goal, Hash128, ModuleId, Mutex, NotImplemented,
-    OnceLock, Reader, ReusedIface, Run, SkimOut, Spawn, Stage, TaskId, TaskKind, UnitIface, Writer,
-    decode_iface_diags, lock, rows, rt_roots, selfhost, u32_of,
+    Arc, CacheSection, ENGINE_MODULE, EntryKind, Goal, Hash128, HashMap, ModuleId, Mutex,
+    NotImplemented, OnceLock, Reader, ReusedIface, Run, SkimOut, Spawn, Stage, TaskId, TaskKind,
+    UnitIface, Writer, decode_iface_diags, decode_runs, lock, rows, rt_roots, selfhost, u32_of,
 };
 
 /// A job that ended (`Ended` of `selfhost/src/graph/run.hd`).
@@ -26,7 +26,10 @@ pub(crate) enum Ended {
     /// With the length of the row that the run holds now, if any, as after.
     Used(usize, Option<usize>),
     Pathed(usize),
-    Checked(usize, Option<usize>),
+    /// With what the check found of the module ([`Run::check_ended`]).
+    Checked(usize, u8, Option<usize>),
+    /// A job of several modules, with what it gave unless there is an error.
+    Judged(usize, Option<Vec<u8>>),
 }
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
@@ -36,14 +39,11 @@ enum From {
     Kept(usize),
 }
 
-/// What the run is about: per unit, whether it builds or reads its interface;
-/// per module, whether it is about it and whether it checks its bodies; and
-/// the files that a row says parse.
+/// What the run is about: per module, whether it builds it, and whether a row
+/// says that its file parses.
 #[derive(Default)]
 pub(crate) struct About {
-    pub(crate) units: Vec<bool>,
     pub(crate) modules: Vec<bool>,
-    pub(crate) checked: Vec<bool>,
     pub(crate) parsed: Vec<bool>,
 }
 
@@ -57,6 +57,8 @@ pub(crate) struct Loop {
     pub(crate) checks: Vec<OnceLock<(Hash128, Option<std::ops::Range<usize>>)>>,
     /// Per unit whose uses a job looks at, the keys of its source and of that.
     pub(crate) uses: Vec<OnceLock<(Hash128, Hash128)>>,
+    /// The jobs of several modules that did not start yet, by number.
+    pub(crate) judges: Mutex<HashMap<usize, String>>,
 }
 
 #[derive(Default)]
@@ -83,6 +85,7 @@ impl Loop {
             about: OnceLock::new(),
             checks: (0..modules).map(|_| OnceLock::new()).collect(),
             uses: (0..units).map(|_| OnceLock::new()).collect(),
+            judges: Mutex::default(),
         }
     }
 }
@@ -189,8 +192,16 @@ impl Run<'_> {
             ["text", m] => (m.parse().ok())
                 .and_then(|m: usize| (m < self.texts.len()).then(|| self.texts[m].as_bytes()))
                 .map_or_default(<[u8]>::to_vec),
+            ["flow", m] => self.part_of("flow", m),
             _ => Vec::new(),
         }
+    }
+
+    /// The modules that module `m` depends on, itself left out: the module
+    /// graph's dependency edges, which order initialization
+    /// (`module.init.use-graph`).
+    pub(crate) fn use_edges(&self, m: usize) -> Vec<usize> {
+        self.graph.deps[m].iter().map(|d| d.idx()).collect()
     }
 
     /// The module of a run of one.
@@ -244,6 +255,10 @@ impl Run<'_> {
             }
             let id = ModuleId::from_raw(u32_of(m));
             perhaps(&mut w, self.host_reads.boundaries.get(&id).copied());
+            let modules = &self.table.modules;
+            let near =
+                (self.use_edges(m).into_iter()).filter(|&d| modules[d].unit == modules[m].unit);
+            places(&mut w, near);
         }
         places(&mut w, self.graph.order.iter().map(|u| u.idx()));
         let runtime = rt_roots(&self.table, self.checked(), self.report());
@@ -286,9 +301,7 @@ impl Run<'_> {
             if what == 0 {
                 let mut mask = || r.blob().iter().map(|on| *on != 0).collect();
                 let _ = self.looping.about.set(About {
-                    units: mask(),
                     modules: mask(),
-                    checked: mask(),
                     parsed: mask(),
                 });
                 continue;
@@ -363,6 +376,13 @@ impl Run<'_> {
                     self.rows.write(at, index, changed, &mut r);
                 }
                 12 => self.rows.release(at),
+                14 => {
+                    lock(&self.looping.judges).insert(at, r.str().to_owned());
+                    spawn(sp, TaskKind::Together(u32_of(at)), 0, None);
+                }
+                15 => {
+                    let _ = self.init_runs[at].set(decode_runs(r.blob())?);
+                }
                 _ => {
                     lock(&self.counters).key_steps = at;
                     sp.add(TaskKind::PackageResult, &[]);
@@ -544,13 +564,6 @@ impl HeldIface {
         &self.sections[SECTIONS - 1]
     }
 
-    /// The hash of every item, which coherence reads: the second of a digest.
-    pub(crate) fn heads(&self) -> Hash128 {
-        let mut r = Reader::new(self.digest());
-        r.hash();
-        r.hash()
-    }
-
     /// The units that it names.
     pub(crate) fn mentions(&self) -> Vec<&str> {
         let mut r = Reader::new(self.digest());
@@ -623,9 +636,15 @@ fn told(ended: &[Ended]) -> Vec<u8> {
                 row(&mut w, *len);
             }
             Ended::Pathed(u) => head(&mut w, 4, *u),
-            Ended::Checked(m, len) => {
+            Ended::Checked(m, found, len) => {
                 head(&mut w, 5, *m);
+                w.u8(*found);
                 row(&mut w, *len);
+            }
+            Ended::Judged(k, result) => {
+                head(&mut w, 6, *k);
+                w.u8(u8::from(result.is_some()));
+                w.blob(result.as_deref().unwrap_or_default());
             }
         }
     }

@@ -4,8 +4,8 @@
 use super::{
     Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
     ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
-    OwnerMap, Plans, Reader, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId, UnitImpls,
-    decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of, unit_stage,
+    OwnerMap, Plans, Reader, Role, Run, Span, Spawn, Stage, TaskKind, UnitId, UnitImpls,
+    decode_regs, diag_rows, join_sections, lock, parse_key, selfhost, u32_of, unit_stage,
 };
 use crate::ide::Told;
 use crate::unit_stage::UnitGoal;
@@ -437,13 +437,6 @@ impl Run<'_> {
         if let Some(b) = sections.get(10) {
             let _ = self.input_bindings[m].set(b.as_ref().to_vec());
         }
-        let Some(joint) = sections
-            .get(8)
-            .and_then(|b| joint::decode_joint(b.as_ref(), &lines))
-        else {
-            let _ = self.check[m].set(None);
-            return None;
-        };
         let mut meta_reader = Reader::new(meta.as_ref());
         let content = meta_reader.hash();
         let has_init = !meta_reader.at_end() && meta_reader.u8() != 0;
@@ -464,11 +457,11 @@ impl Run<'_> {
         };
         let _ = self.check[m].set(Some(CheckOut {
             entry: retain.then(|| Arc::from(join_sections(sections))),
-            summary: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
+            flow: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
             content,
             has_errors,
-            joint,
+            joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
             has_init,
         }));
         row
@@ -506,28 +499,6 @@ impl Run<'_> {
         }
         self.settle_unsupported();
         self.settle_poison();
-        self.unit_errors();
-        self.crossing_errors();
-        // `InitOrder(F)` reads the init summaries of the unit's modules,
-        // so it runs once they are checked.
-        let kept = self.kept.get();
-        let units: Vec<usize> = (0..self.table.units.len())
-            .filter(|f| !kept.is_some_and(|k| k[*f]) && self.builds(UnitId::from_raw(u32_of(*f))))
-            .collect();
-        // Coherence and every unit's init order are parts of one `graph`
-        // entry: a hit runs neither. Coherence runs here, after every
-        // interface and check, so the entry's key holds both kinds of part.
-        let orders: Vec<TaskId> = if self.graph_hit(&units) {
-            Vec::new()
-        } else {
-            let mut t = vec![sp.add(TaskKind::Coherence, &[])];
-            t.extend(
-                units
-                    .iter()
-                    .map(|f| sp.add(TaskKind::InitOrder(u32_of(*f)), &[])),
-            );
-            t
-        };
         self.dbg_in_release();
         self.dbg_in_dependencies();
         match &self.goal {
@@ -540,7 +511,7 @@ impl Run<'_> {
                 // A run with a query (`hd lsp`, the REPL's completion)
                 // answers it from the checks and builds no program.
                 if !lock(&self.diags).has_errors() && self.query.is_none() {
-                    sp.add(TaskKind::Ext(ExtTask::Collect), &orders);
+                    sp.add(TaskKind::Ext(ExtTask::Collect), &[]);
                 }
             }
             Goal::Analyze | Goal::CheckTests => {

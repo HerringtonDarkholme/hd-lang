@@ -404,18 +404,6 @@ fn trait_of(it: &Item) -> u32?:
         .Impl(data) => .Some(data.trait_def)
         _ => .None
 
-## Writes `found` for the compiler: a count, and for each its two
-## implementations, each its unit's path and its own, and the message.
-pub fn write_met(names: &Names, found: &List[Met]) -> List[u8]:
-    let mut w = writer()
-    w.len(found.len())
-    for m in found:
-        for at in [&m.item, &m.beside]:
-            w.str(at.unit)
-            w.str(names.path(at.def))
-        w.str(m.message)
-    w.bytes
-
 # The list `args` with `m` for the parameter `index` of the implementation.
 fn with(names: *mut Names, it: &Item, args: u32, index: usize, m: u32) -> u32:
     let mut own: List[u32] = []

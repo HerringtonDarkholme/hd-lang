@@ -44,9 +44,9 @@
 ## interface it opens; an item of one is decoded when it is asked for.
 ## Memory: the trees and texts of the run's files and the items of its units.
 use std.collections.Set
-use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
-use pkg.check.joint.{answer, question}
+use pkg.check.hosts
+use pkg.check.together.{together, words}
 use pkg.check.linted.Linter
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
@@ -175,13 +175,11 @@ impl Front:
         for lines in asked(&job):
             self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
             return
-        for of in question(&job):
-            self.compiler.bytes(1, &answer(&job, of))
+        for words in words(&job):
+            self.compiler.bytes(1, &together(&words, self.driver, self.store))
             return
-        for units in units_apart(&job):
-            world := box(Answers { live: .Some(self.driver) })
-            found := apart(self.store, world, &units)
-            self.compiler.bytes(1, &write_met(self.store.names, &found))
+        for asked in after("hosts\n", &job):
+            self.compiler.bytes(1, &hosts.answer(asked))
             return
         for package in fetched(&job):
             for f in fetched_debug(package, 0, 0):
@@ -196,25 +194,13 @@ impl Front:
                 give(self.compiler, file.parse, &file.diagnostics, &file.skim)
             .None => resolve(self, job)
 
-# The units of a job that compares their implementations.
-fn units_apart(job: &List[u8]) -> List[Apart]?:
-    head := "apart\n".to_utf8()
-    if !job.starts_with(&head):
-        return .None
-    lines := string::from_utf8_lossy(job.slice(head.len(), job.len()))
-    .Some(
-        [for l in lines.split("\n") if !l.is_empty() => Apart {
-            path: l.slice(1, l.len()),
-            judged: l.starts_with("+"),
-        }],
-    )
+# What follows `head` in a job that starts with it.
+fn after(head: string, job: &List[u8]) -> List[u8]?:
+    if job.starts_with(&head.to_utf8()): .Some(job.slice(head.len(), job.len())) else: .None
 
 # The package of a job that a fetched package's `dbg` makes.
 fn fetched(job: &List[u8]) -> string?:
-    head := "fetched ".to_utf8()
-    if !job.starts_with(&head):
-        return .None
-    .Some(string::from_utf8_lossy(job.slice(head.len(), job.len())))
+    after("fetched ", job).map(fn(name): string::from_utf8_lossy(name))
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:

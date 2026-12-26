@@ -7,13 +7,14 @@ mod checks;
 mod entries;
 pub(crate) mod graph;
 mod interfaces;
-mod order;
 mod project;
+mod together;
 
 use super::*;
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;
 pub(crate) use project::Hosts;
+pub(crate) use together::Judged;
 
 impl Run<'_> {
     pub(crate) fn skim_of(&self, m: usize) -> &SkimOut {

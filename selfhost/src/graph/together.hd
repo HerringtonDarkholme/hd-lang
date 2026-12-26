@@ -1,0 +1,222 @@
+## What a run judges of several modules together ([`Together`]): whether the
+## parts of a unit's modules agree, in which order the statements of a module
+## cycle run, what the crossing closures of the root package reach, and whether
+## implementations of units that do not see each other overlap. Each is a job
+## of the front stage (`pkg.check.together`), which starts once the last of what
+## it reads is there: the checks of a unit or of the package, or every
+## interface. So on several threads they run beside the checks that are left.
+##
+## Precedent: rustc's `coherent_trait` and Go's `initorder.go` run once per
+## program part and are cached by what they read. Here an order and the overlaps
+## are rows of a package's record; the other two cost a look at what each
+## check found.
+##
+## Cost: linear in the modules, and in the edges between the modules of one
+## unit; one hash of each interface's hashes, and of the flow of each module of a
+## cycle.
+use pkg.graph.given.{Given, INTERFACES}
+use pkg.graph.keys.Closed
+use pkg.graph.reach.Scope
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.resolve.iface.{finish, tagged}
+use pkg.resolve.scc.components
+
+## What a check found of a module, in bits: that it ended, with an error; that
+## the module has top-level statements, and crossing closures; and that it has a
+## part in the errors of its unit, and a place where one may be.
+pub let CHECKED: u8 = 1
+pub let ERRORS: u8 = 2
+pub let STATEMENTS: u8 = 4
+pub let CROSSING: u8 = 8
+pub let PART: u8 = 16
+pub let PLACES: u8 = 32
+
+## What a job judges.
+@derive(Eq, Clone, Debug)
+pub enum Judges:
+    ## The unit's modules together.
+    Unit(u: usize)
+    ## The order of the statements in the unit's module cycles.
+    Order(u: usize)
+    ## What the crossing closures of the root package reach.
+    Reach
+    ## The implementations of units that do not see each other.
+    Apart
+
+## A job, whose line names units and modules by their places.
+@derive(Clone)
+pub struct Judge:
+    pub what: Judges
+    pub line: string
+    ## What it reads, for one whose result is kept while there is no error.
+    pub key: Hash128? = .None
+
+pub struct Together:
+    given: *Given
+    # Per unit, whether the run has its interface, and whether that is one the
+    # compiler had.
+    units: List[bool]
+    kept: List[bool]
+    # Per unit, how many checks of its modules are left, and whether any was;
+    # and how many of the root package's.
+    left: List[usize]
+    judged: List[bool]
+    root_left: usize = 0
+    # Per module, what its check found.
+    found: List[u8]
+    # How many interfaces are left, and whether one never came.
+    opening: usize = 0
+    missed: bool = false
+
+pub fn new_together(given: *Given, scope: &Scope, kept: &List[bool]) -> Together:
+    let mut out = Together {
+        given,
+        units: scope.units.clone(),
+        kept: kept.clone(),
+        left: [for _ in &given.units => 0],
+        judged: kept.clone(),
+        found: [for _ in &given.modules => 0],
+    }
+    for (m, module) in given.modules.iter().enumerate():
+        if scope.checked[m]:
+            out.left[module.unit] += 1
+            out.judged[module.unit] = true
+            if module.package == 0:
+                out.root_left += 1
+    for on in &scope.units:
+        out.opening += if *on: 1 else: 0
+    out
+
+fn line(what: string, modules: &List[usize]) -> string:
+    words := [for m in modules => "$m"]
+    "$what ${words.join(" ")}"
+
+impl Together:
+    ## What can be judged now that the check of module `m` ended and `found`
+    ## that. `flow` gives the bytes of a module's flow.
+    pub fn checked(&mut self, m: usize, found: u8, flow: fn(usize) -> List[u8]) -> List[Judge]:
+        g := self.given
+        module := &g.modules[m]
+        u := module.unit
+        self.found[m] = found
+        let mut out: List[Judge] = []
+        self.left[u] -= 1
+        if self.left[u] == 0:
+            modules := &g.units[u].modules
+            parts := [for k in modules if self.found[*k] & PART != 0 => *k]
+            if parts.any(fn(k): self.found[*k] & PLACES != 0):
+                out.push(Judge { what: .Unit(u), line: line("unit", &parts) })
+            for order in self.order(u, flow):
+                out.push(order)
+        if module.package == 0:
+            self.root_left -= 1
+            if self.root_left == 0:
+                # A closure may call into a unit that the session keeps.
+                root := [for (k, of) in g.modules.iter().enumerate() if of.package == 0 && (
+                    self.kept[of.unit]
+                    || self.found[k] & CHECKED != 0
+                ) => k]
+                if root.any(fn(k): self.found[*k] & CROSSING != 0):
+                    out.push(Judge { what: .Reach, line: line("reach", &root) })
+        out
+
+    # The job that orders the statements of the module cycles of unit `u`, one
+    # of whose modules has some (`module.init.cycle`): a statement may read its
+    # own module's binding through another module's function
+    # (`module.init.cycle.dependency`). A cycle never leaves its unit
+    # (`module.init.use-graph`). One with an error has no order.
+    fn order(&self, u: usize, flow: fn(usize) -> List[u8]) -> Judge?:
+        g := self.given
+        modules := &g.units[u].modules
+        if self.kept[u] || modules.len() < 2:
+            return .None
+        if !modules.any(fn(m): self.found[*m] & STATEMENTS != 0):
+            return .None
+        at := {for (k, m) in modules.iter().enumerate() => *m: k}
+        edges := [for m in modules => [for d in &g.modules[*m].near => at[d]]]
+        let mut k = tagged("init-order")
+        k.hash(g.toolchain)
+        let mut cycles: List[string] = []
+        for cycle in components(&edges):
+            # The modules of a unit are in the order of their paths.
+            members := [for c in &cycle => modules[*c]]
+            if members.len() < 2 || !members.any(fn(m): self.found[*m] & STATEMENTS != 0):
+                continue
+            # A module that this run does not check leaves no order to find, and
+            # an error stops the build before it reads one.
+            if members.any(fn(m): self.found[*m] & (CHECKED | ERRORS) != CHECKED):
+                continue
+            k.len(members.len())
+            for m in &members:
+                k.str(g.modules[*m].path)
+                k.hash(xxh3_128(&flow(*m)))
+            words := [for m in &members => "$m"]
+            cycles.push(words.join(" "))
+        if cycles.is_empty():
+            return .None
+        .Some(
+            Judge { what: .Order(u), line: "order ${cycles.join(" / ")}", key: .Some(finish(&k)) },
+        )
+
+    ## Says that the interface of a unit is there, or never will be.
+    pub fn came(&mut self, there: bool) -> void:
+        self.opening -= 1
+        self.missed = self.missed || !there
+
+    ## The job that compares the implementations which no check of a unit
+    ## compares with every other (`module.interface.coherence`), once every
+    ## interface is there: those of a unit that this run does not check, as a
+    ## dependency's, and those that no owner's unit leads to
+    ## (`Digest.loose`), of a trait that another unit has such one of too.
+    ## Std's own units are judged when std is checked. In order: std, the
+    ## packages' units by path, and a session's inputs by number, since a
+    ## later implementation is the one at fault.
+    pub fn apart(&self, closed: &List[(*Closed)?]) -> Judge?:
+        g := self.given
+        if self.opening > 0 || self.missed || g.has(INTERFACES):
+            return .None
+        n := g.units.len()
+        std := g.packages.len() - 1
+        of_std := fn(u: usize) -> bool: std > 0 && g.units[u].package == std
+        # A failed input adds no implementation to the session
+        # (`cli.repl.panic.declarations`): a later one may repeat it.
+        let mut about = self.units.clone()
+        let mut number: Map[usize, u32] = {}
+        for i in &g.inputs:
+            u := g.modules[i.module].unit
+            number[u] = i.number
+            if !i.visible:
+                about[u] = false
+        let mut wanted = [for _ in 0..n => false]
+        let mut loose: Map[string, List[usize]] = {}
+        let mut k = tagged("apart")
+        k.hash(g.toolchain)
+        for u in 0..n:
+            if !about[u]:
+                continue
+            let .Some(held) = closed[u] else:
+                return .None
+            judged := self.judged[u] || of_std(u)
+            k.str(g.units[u].path)
+            k.hash(held.deep)
+            k.hash(held.digest.heads)
+            k.u8(if judged: 1 else: 0)
+            wanted[u] = !judged && held.digest.implements
+            for t in &held.digest.loose:
+                loose.get_or_insert(*t, []).push(u)
+        for (_, units) in &loose:
+            if units.len() > 1 && !units.all(fn(u): of_std(*u)):
+                for u in units:
+                    wanted[*u] = true
+        let mut units = [for u in 0..n if wanted[u] => u]
+        if units.is_empty():
+            return .None
+        units.sort_by_key(fn(u):
+            (
+                if of_std(*u): 0usize else: 1,
+                number.get(u).map_or(0, fn(n): usize(*n) + 1),
+                g.units[*u].path,
+            )
+        )
+        words := [for u in &units => if self.judged[*u] || of_std(*u): "+$u" else: "-$u"]
+        .Some(Judge { what: .Apart, line: "apart ${words.join(" ")}", key: .Some(finish(&k)) })

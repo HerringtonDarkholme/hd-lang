@@ -113,6 +113,7 @@ impl Run<'_> {
         }
         let answer = match question {
             "project" => return self.project().to_vec(),
+            "flow" | "joint" => return self.part_of(question, key),
             "source" => {
                 return (self.table.module(key)).map_or_default(|m| self.source(m.idx(), job));
             }
@@ -439,8 +440,6 @@ impl Run<'_> {
         }));
         self.report_lock().ok(Stage::HeaderCheck);
         self.emit_iface_diags(fi, &uses);
-        let _ = self.init_runs[fi].set(Vec::new());
-        self.report_lock().ok(Stage::InitOrder);
         let m = self.table.units[fi].modules[0].idx();
         self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, CheckInput::Full);
@@ -457,24 +456,13 @@ impl Run<'_> {
         &self.repl_inputs
     }
 
-    /// Whether this run builds unit `f`: a run of one entry, or a check of some
-    /// files, builds what they reach, and a REPL input's what the input does
-    /// (`cli.repl.uses.other`), so a broken module that it never reaches does
-    /// not stop it. Every other run builds them all.
-    pub(crate) fn builds(&self, f: UnitId) -> bool {
-        (self.looping.about.get()).is_some_and(|about| about.units[f.idx()])
-    }
-
-    /// Whether this run builds module `m`: a module of a unit it builds, which
-    /// it also reaches. A module of such a unit that it does not reach is empty
-    /// for the run, as are its items.
+    /// Whether this run builds module `m`. A run of one entry, or a check of
+    /// some files, builds what they reach, and a REPL input's what the input
+    /// does (`cli.repl.uses.other`), so a broken module that it never reaches
+    /// does not stop it. A module of a unit it builds that it does not reach
+    /// is empty for the run, as are its items. Every other run builds them all.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
         (self.looping.about.get()).is_some_and(|about| about.modules[m])
-    }
-
-    /// Whether this run checks the bodies of module `m`.
-    pub(crate) fn checks_module(&self, m: usize) -> bool {
-        (self.looping.about.get()).is_some_and(|about| about.checked[m])
     }
 
     /// What the inputs this run built bring into the session

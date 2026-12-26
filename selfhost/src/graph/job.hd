@@ -6,9 +6,9 @@
 ## - `graph told` and what ended goes on with it.
 ##
 ## Each gives the list of what the compiler does next ([`Do`]): per entry its
-## number, in the order of the enum, and its parts. While it runs it asks
+## number, and its parts. While it runs it asks
 ## `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
-## SET`, for the index of a set's record, and `text MODULE`.
+## SET`, for the index of a set's record, `text MODULE` and `flow MODULE`.
 use pkg.graph.given.read_given
 use pkg.graph.project.Project
 use pkg.graph.rows.Bytes
@@ -36,6 +36,9 @@ impl Store for Asking:
 
     fn text(&mut self, m: usize) -> string:
         string::from_utf8_lossy((self.ask)("text $m"))
+
+    fn flow(&mut self, m: usize) -> List[u8]:
+        (self.ask)("flow $m")
 
 ## Does `job` with the loop `held`, and gives the loop, for the next job, and
 ## what the compiler does next. `ask` gives the compiler's answers.
@@ -71,8 +74,11 @@ fn read_ended(r: &mut Reader) -> Ended:
         return .Stopped(at)
     if what == 4:
         return .Pathed(at)
+    if what == 6:
+        return .Judged(at, if r.u8() == 0: .None else: .Some(r.blob()))
+    found := if what == 5: r.u8() else: 0
     let len: usize? = if r.u8() == 0: .None else: .Some(usize(r.u32()))
-    if what == 3: .Used(at, len) else: .Checked(at, len)
+    if what == 3: .Used(at, len) else: .Checked(at, found, len)
 
 fn mask(w: &mut Writer, on: &List[bool]) -> void:
     w.len(on.len())
@@ -98,11 +104,9 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
     w.len(todo.len())
     for next in todo:
         match next:
-            .About(units, modules, checked, parsed) =>
+            .About(modules, parsed) =>
                 w.u8(0)
-                mask(w, units)
                 mask(w, modules)
-                mask(w, checked)
                 mask(w, parsed)
             .Parse(m, rank) =>
                 head(w, 1, m)
@@ -146,6 +150,12 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
                     .None => w.u8(0)
                 w.len(rank)
             .NoCheck(m) => head(w, 10, m)
+            .Judge(k, line) =>
+                head(w, 14, k)
+                w.str(line)
+            .Runs(u, runs) =>
+                head(w, 15, u)
+                w.blob(runs)
             .Write(set, index, bytes, changed) =>
                 head(w, 11, set)
                 w.blob(index)

@@ -18,6 +18,7 @@ pub use self.{
     grow,
     joint,
     header,
+    hosts,
     init,
     lends,
     linted,
@@ -31,5 +32,6 @@ pub use self.{
     misuse,
     pipe,
     report,
+    together,
     told,
 }

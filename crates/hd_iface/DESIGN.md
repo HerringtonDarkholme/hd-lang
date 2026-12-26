@@ -530,7 +530,8 @@ reported as `trait-resolution-depth`.
 - **In the program.** Two units may each implement a third one's trait
   for its type, `impl[P] Pick[Left, P] for Target` and
   `impl[P] Pick[P, Right] for Target`, and neither names the other. One
-  `Coherence` task compares those (`apart` of the same file). It reads
+  job compares those once every interface is there (`apart` of the same
+  file, [Jobs Of Several Modules](../hd_sched/DESIGN.md#61-tasks)). It reads
   only the units with an impl that a trait argument alone places, of a
   trait that another unit has such an impl of, so most programs start no
   job. A local dependency that `hd check` does not check has no check of

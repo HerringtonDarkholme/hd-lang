@@ -1,8 +1,8 @@
 //! The forms the front half's entries are stored in.
 
 use super::{
-    BuildProfile, Code, DefId, EntryKind, Hash128, HashMap, IfaceDiags, IfaceFix, IfaceLabel,
-    InitRun, Item, Names, OnceLock, Reader, Run, Severity, UnitIface, Writer, u32_of,
+    BuildProfile, Code, Hash128, IfaceDiags, IfaceFix, IfaceLabel, InitRun, Item, Names, Reader,
+    Severity, Writer,
 };
 
 /// A file's code lines (`FileSkim::code_lines`) and length. A `check`
@@ -28,14 +28,6 @@ impl Lines<'_> {
     }
 }
 
-/// The statement count of an encoded init summary; 0 for none.
-pub(crate) fn summary_statements(b: &[u8]) -> usize {
-    if b.is_empty() {
-        return 0;
-    }
-    Reader::new(b).count()
-}
-
 /// Reads a module's test registrations, the section 4 of its `check` entry.
 pub(crate) fn decode_regs(
     r: &mut Reader<'_>,
@@ -58,91 +50,8 @@ pub(crate) fn decode_regs(
     out
 }
 
-/// The init summaries of one unit's module cycles, by module, and their
-/// part key ([`Run::init_inputs`]).
-pub(crate) type InitInputs<'a> = (Vec<Vec<(usize, &'a [u8])>>, Hash128);
-
-/// The package's `graph` entry while this run fills it: its key, the
-/// units whose init orders are its parts after coherence's, each part's
-/// bytes (`None` for one that is blocked or reports a cycle), and how many
-/// parts are still running.
-pub(crate) struct GraphParts {
-    pub(crate) key: Hash128,
-    pub(crate) units: Vec<usize>,
-    pub(crate) slots: Vec<OnceLock<Option<Vec<u8>>>>,
-    pub(crate) left: std::sync::atomic::AtomicUsize,
-    /// Whether the entry's miss is claimed, which the last part ends:
-    /// with the put, or, when a part has none, without it. A run that
-    /// stops before then ends it as it unwinds ([`GraphClaim`]).
-    pub(crate) claimed: std::sync::atomic::AtomicBool,
-}
-
-/// Ends the graph entry's claim of a run that stops before its last
-/// part does (#2021): an internal stop in a part unwinds past it.
-pub(crate) struct GraphClaim<'r, 'a>(pub(crate) &'r Run<'a>);
-
-impl Drop for GraphClaim<'_, '_> {
-    fn drop(&mut self) {
-        if let Some(g) = self.0.graph_parts.get()
-            && g.claimed.swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            self.0.host.store.abandon(EntryKind::Graph, &g.key);
-        }
-    }
-}
-
-/// The sections of a package's `graph` entry: an index holding, per
-/// part, its section or 0, then each non-empty part. An empty part stores
-/// nothing; its key in the entry's key is enough.
-pub(crate) fn encode_graph(parts: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    let mut index = Writer::default();
-    index.u32(u32_of(parts.len()));
-    let mut out = vec![Vec::new()];
-    for p in parts {
-        if p.is_empty() {
-            index.u32(0);
-        } else {
-            index.u32(u32_of(out.len()));
-            out.push(p.clone());
-        }
-    }
-    out[0] = index.bytes;
-    out
-}
-
-/// Reads what [`encode_graph`] wrote as `n` parts; an empty part is no
-/// bytes.
-pub(crate) fn decode_graph(sections: &[impl AsRef<[u8]>], n: usize) -> Option<Vec<Vec<u8>>> {
-    let mut r = Reader::new(sections.first()?.as_ref());
-    if r.u32() as usize != n {
-        return None;
-    }
-    let parts = (0..n)
-        .map(|_| match r.u32() as usize {
-            0 => Some(Vec::new()),
-            i => sections.get(i).map(|section| section.as_ref().to_vec()),
-        })
-        .collect::<Option<Vec<_>>>()?;
-    r.ok().then_some(parts)
-}
-
-/// `InitOrder`'s runs for one unit: one list per module cycle.
-pub(crate) fn encode_runs(cycles: &[Vec<InitRun>]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(cycles);
-    for runs in cycles {
-        w.len_of(runs);
-        for r in runs {
-            w.str(&r.module);
-            w.u32(r.start);
-            w.u32(r.end);
-            w.u32(r.insts.start);
-            w.u32(r.insts.end);
-        }
-    }
-    w.bytes
-}
-
+/// Reads the runs of an `order` job (`selfhost/src/check/together.hd`): one list
+/// per module cycle of the unit.
 pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
     let mut r = Reader::new(b);
     let cycles = (0..r.count())
@@ -158,55 +67,6 @@ pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
         })
         .collect();
     r.ok().then_some(cycles)
-}
-
-/// The overlaps of a coherence run, each reported impl as its unit's
-/// index and its item's index in that unit's interface.
-pub(crate) fn encode_overlaps(
-    found: &[(DefId, DefId, String)],
-    all: &[&UnitIface],
-) -> Option<Vec<u8>> {
-    // One index for both endpoints of every overlap, O(items + findings),
-    // rather than scanning every interface for each endpoint.
-    let locations: HashMap<_, _> = all
-        .iter()
-        .enumerate()
-        .flat_map(|(f, iface)| {
-            iface
-                .items
-                .iter()
-                .enumerate()
-                .map(move |(i, item)| (item.def, (f, i)))
-        })
-        .collect();
-    let mut w = Writer::default();
-    w.len_of(found);
-    for (item, other, msg) in found {
-        for def in [item, other] {
-            // An absent endpoint leaves the graph uncached; the caller still
-            // reports every finding from this run.
-            let &(f, i) = locations.get(def)?;
-            w.u32(u32_of(f));
-            w.u32(u32_of(i));
-        }
-        w.str(msg);
-    }
-    Some(w.bytes)
-}
-
-pub(crate) fn decode_overlaps(b: &[u8], all: &[&UnitIface]) -> Option<Vec<(DefId, DefId, String)>> {
-    let mut r = Reader::new(b);
-    let mut out = Vec::new();
-    for _ in 0..r.count() {
-        let f = r.u32() as usize;
-        let i = r.u32() as usize;
-        let item = all.get(f)?.items.get(i)?.def;
-        let f = r.u32() as usize;
-        let i = r.u32() as usize;
-        let other = all.get(f)?.items.get(i)?.def;
-        out.push((item, other, r.str().to_owned()));
-    }
-    (r.ok() && r.at_end()).then_some(out)
 }
 
 pub(crate) fn decode_anchor(r: &mut Reader<'_>) -> hd_iface::anchor::Anchor {

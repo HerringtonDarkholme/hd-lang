@@ -159,12 +159,6 @@ pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
     crate::Texts::ready(texts)
 }
 
-/// The overlap graph of `found` over no unit interfaces.
-#[must_use]
-pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Option<Vec<u8>> {
-    crate::front::encode_overlaps(found, &[])
-}
-
 /// The checked entry of module `m` in `out`, if it was checked.
 #[must_use]
 pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u8]>> {

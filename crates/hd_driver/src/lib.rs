@@ -21,14 +21,13 @@ use hd_opt::steps::Step;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::joint::Joint;
 use crate::unit_stage::CheckedModule;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, MemoryStore, init_key, parse_key, prog_key, toolchain_key};
+use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::{Item, ItemData, Items, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
@@ -48,6 +47,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use starts::{Starts, What};
 
 pub mod bench;
+mod body_facts;
 mod c_tables;
 pub mod check;
 mod checked;
@@ -58,13 +58,13 @@ mod collect_stage;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
+use body_facts::BodyFacts;
 use front::{
-    GraphClaim, GraphParts, HeldIface, Lines, body_index, cfg_body_key, configured_body_keys,
-    graph::Ended, item_section, split_sections,
+    HeldIface, Lines, body_index, cfg_body_key, configured_body_keys, graph::Ended, item_section,
+    split_sections,
 };
 mod host_declarations;
 pub mod ide;
-mod joint;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod lints;
@@ -899,13 +899,15 @@ enum CheckInput {
 struct CheckOut {
     /// Absent when a compact row suffices for every remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The module's flow (the entry's section 5, [`joint::Flow`]),
-    /// which `InitOrder` and the check of the crossing closures read.
-    summary: Box<[u8]>,
+    /// The entry's section 5: the module's flow, by which a job orders the
+    /// statements of a module cycle and judges the crossing closures, and
+    /// what [`BodyFacts`] reads.
+    flow: Box<[u8]>,
     content: Hash128,
     has_errors: bool,
-    /// Its part of its unit's checks (the entry's section 8).
-    joint: Joint,
+    /// Its part of its unit's checks (the entry's section 8), which a job
+    /// reads.
+    joint: Box<[u8]>,
     /// The module has an init body, known without reading the entry's bodies.
     has_init: bool,
     /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
@@ -1328,10 +1330,8 @@ type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 struct ReplInputs {
     /// (number, module), by number.
     sorted: Vec<(u32, usize)>,
-    /// `sorted` without the failed inputs ([`Packages::failed_inputs`]):
-    /// the inputs a later input sees.
-    visible: Vec<(u32, usize)>,
-    /// The failed inputs, listed here or not.
+    /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
+    /// which no later input sees.
     failed: HashSet<u32>,
     /// Each module's number, if it is an input.
     numbers: Vec<Option<u32>>,
@@ -1387,11 +1387,6 @@ impl ReplInputs {
             .filter_map(|(k, n)| Some(((*n)?, k)))
             .collect();
         sorted.sort_stable();
-        let visible: Vec<(u32, usize)> = sorted
-            .iter()
-            .filter(|(n, _)| !failed.contains(n))
-            .copied()
-            .collect();
         let built = match goal {
             Goal::ReplInput { input } => Some(*input),
             _ => None,
@@ -1434,7 +1429,6 @@ impl ReplInputs {
         }
         ReplInputs {
             sorted,
-            visible,
             failed,
             numbers,
             input,
@@ -1496,7 +1490,6 @@ fn session_uses(table: &ModuleTable, repl: &ReplInputs, m: usize) -> Vec<String>
 
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
-/// `GraphParts::claimed` holds one handed on to the graph part tasks.
 #[must_use = "dropping the guard at once ends the claim before the put"]
 struct Owed<'s> {
     store: &'s dyn CacheStore,
@@ -1654,7 +1647,7 @@ struct Run<'a> {
     input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
-    body_facts: Vec<OnceLock<joint::BodyFacts>>,
+    body_facts: Vec<OnceLock<BodyFacts>>,
     report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
@@ -1688,8 +1681,6 @@ struct RunCaches {
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
-    /// The package's `graph` entry this run fills on a miss.
-    graph_parts: OnceLock<GraphParts>,
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
@@ -2816,7 +2807,6 @@ fn build_packages_inner(
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
         g.add(TaskKind::UnitGraph, &[]);
-        let _graph_claim = GraphClaim(&run);
         let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
         let left = match host.executor {
             Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
@@ -4028,7 +4018,7 @@ impl Run<'_> {
             TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
                 format!("{} {}", kind.name(), self.table.modules[i as usize].path)
             }
-            TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) | TaskKind::InitOrder(i) => {
+            TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) => {
                 format!("{} {}", kind.name(), self.table.units[i as usize].path)
             }
             _ => kind.name().to_owned(),
@@ -4045,18 +4035,11 @@ impl Run<'_> {
             }
             TaskKind::UnitIface(f) => Some(self.unit_iface(f as usize)),
             TaskKind::HeaderCheck(f) => Some(self.header_check(f as usize)),
-            TaskKind::InitOrder(f) => {
-                self.init_order(f as usize);
-                None
-            }
-            TaskKind::Coherence => {
-                self.coherence();
-                None
-            }
+            TaskKind::Together(k) => Some(self.judge(k as usize)),
             TaskKind::ModulePrep(m) => {
                 let row;
                 (child_ns, row) = self.module_prep(m as usize);
-                Some(Ended::Checked(m as usize, row))
+                Some(self.check_ended(m as usize, row))
             }
             TaskKind::PackageResult => {
                 self.package_result(sp);
@@ -4192,10 +4175,10 @@ impl Run<'_> {
 
     /// What the checker tells of module `m`'s bodies; none when it has
     /// errors.
-    fn body_facts(&self, m: usize) -> Option<&joint::BodyFacts> {
+    fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
         Some(self.body_facts.get(m)?.get_or_init(|| {
-            let summary = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.summary));
-            joint::BodyFacts::read(summary.unwrap_or_default(), &self.names())
+            let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
+            BodyFacts::read(flow.unwrap_or_default(), &self.names())
         }))
     }
 
@@ -4640,7 +4623,6 @@ impl Run<'_> {
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
     fn collect(&self, sp: &dyn Spawn) {
-        // `InitOrder` may have found an initialization cycle.
         if lock(&self.diags).has_errors() {
             return;
         }
@@ -5992,34 +5974,6 @@ impl Run<'_> {
             .get(&template)
             .cloned()
     }
-}
-
-/// Tarjan's strongly connected components of the graph `edges` reaches
-/// from `starts`, each as it completes, so a component comes after every
-/// component it reaches; and each node's component (`usize::MAX` when
-/// unreached).
-fn strongly_connected(edges: &[Vec<usize>], starts: &[usize]) -> (Vec<Vec<usize>>, Vec<usize>) {
-    let sccs = hd_base::scc::sccs_from(
-        edges.len(),
-        starts.iter().map(|&v| hd_base::scc::node(v)),
-        |v, out| out.extend(edges[v as usize].iter().map(|&w| hd_base::scc::node(w))),
-    );
-    let groups = sccs
-        .iter()
-        .map(|members| members.iter().rev().map(|&v| v as usize).collect())
-        .collect();
-    let comp = sccs
-        .comp
-        .iter()
-        .map(|&c| {
-            if c == hd_base::scc::UNREACHED {
-                usize::MAX
-            } else {
-                c as usize
-            }
-        })
-        .collect();
-    (groups, comp)
 }
 
 /// The program as collection and emission see it.
