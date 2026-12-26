@@ -136,6 +136,9 @@
     ;; 24 |             if left + 1 < size:
         end
     ;; 28 |             match value.cmp(&self.items[larger]):
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $larger
         local.get $self
         i32.load $heap offset=8
@@ -155,11 +158,6 @@
         i32.const 16
         i32.mul
         i32.add
-        local.set $left
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $left
         call $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]"
         local.set $left
         block

@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $steps i64) (result f64) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i64)
+  (func $run (param $steps i64) (result f64) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i64)
     ;; 21 |     let mut bodies = [Body { x: 1.0, vx: 2.0 }, Body { x: 3.0, vx: 4.0 }]
     global.get $stack
     global.get $stack_limit
@@ -60,25 +60,23 @@
     f64.const 0x1p+2
     call $"impl[T] List[T].push[Body]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
@@ -97,17 +95,17 @@
     i32.store $heap offset=60
     ;; 22 |     for _ in 0..steps:
     i64.const 0
-    local.set $t3
+    local.set $t2
     block
       loop
-        local.get $t3
+        local.get $t2
         local.get $steps
         i64.ge_s
         br_if 1
-        local.get $t3
+        local.get $t2
         i64.const 1
         i64.add
-        local.set $t3
+        local.set $t2
     ;; 23 |         advance(&mut bodies, 0.01)
         local.get $t0
         i32.const 32

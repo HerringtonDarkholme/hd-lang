@@ -62,12 +62,10 @@
     i32.const 0
     local.get $t1
     call $"impl[T < Clone] List[T] #2.slice[string]"
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
-    local.get $t1
     local.get $t0
     i32.const 40
     i32.add
@@ -123,18 +121,20 @@
     i32.const 2
     call $"impl[T < Clone] List[T] #2.slice[string]"
     local.tee $t1
+    local.set $t2
+    local.get $t1
     call $rt:release_spilled
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
-    local.get $t1
+    local.get $t2
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $str_slice (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32)
+  (func $str_slice (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 8 |     s.slice(1, 3)
     i32.const 3
     local.get $s.1
@@ -144,13 +144,11 @@
       call_indirect $table0 
       unreachable
     end
-    i32.const 1
-    local.get $s.1
-    i32.lt_u
-    local.set $t0
     block
       block
-        local.get $t0
+        i32.const 1
+        local.get $s.1
+        i32.lt_u
         if
           local.get $s.0
           i32.load8_u $heap offset=1
@@ -286,12 +284,10 @@
     i32.const 1
     local.get $t1
     call $"impl[T < Clone] List[T] #2.slice[string]"
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
-    local.get $t1
     local.get $t0
     i32.const 40
     i32.add

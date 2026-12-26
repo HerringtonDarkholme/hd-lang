@@ -29,16 +29,10 @@
     local.get $other.0
     local.get $t1
     i32.store $heap offset=12
-    block
-      block
-        local.get $other.0
-        i32.const 8
-        i32.add
-        local.set $t0
-        br 1
-      end
-      unreachable
-    end
+    local.get $other.0
+    i32.const 8
+    i32.add
+    local.set $t0
     local.get $t0
     i32.load $heap offset=4
     local.get $other.0
@@ -90,8 +84,10 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=12
+    ;; 25 |     p.src.len() + p.pos
     local.get $t0
     i32.load $heap offset=12
+    ;; 24 |     p := parser(&text)
     local.get $t0
     i32.const 16
     i32.add

@@ -37,7 +37,7 @@
     local.get $t.values.len
     call $rt:release_spilled
   )
-  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32)
+  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32)
     ;; 35 |     tag"<$s>"
     global.get $stack
     global.get $stack_limit
@@ -96,7 +96,7 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.set $block'1
+    local.tee $block'1
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block'2
@@ -124,29 +124,23 @@
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=32
-    local.set $s.0
     local.get $t0
     i32.load $heap offset=36
-    local.set $s.1
     local.get $block'1
     local.get $t0
     i32.load $heap offset=40
-    local.set $block'2
-    local.get $block'2
+    local.tee $s.0
     i32.add
-    local.set $t1
-    local.get $block'1
+    local.set $s.1
     local.get $s.0
-    local.get $s.1
-    local.get $block'2
     call $rt:release_spilled
-    local.get $t1
+    local.get $s.1
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $prefixed (param $id i64) (result i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $t2 i32)
+  (func $prefixed (param $id i64) (result i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $block i32)
     ;; 32 |     sql"select * from users where id = $id"
     global.get $stack
     global.get $stack_limit
@@ -170,14 +164,14 @@
     i64.store $heap offset=24
     i32.const 24
     call $alloc
-    local.tee $block'1
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
-    local.get $block'1
+    local.get $block
     i32.const 8
     i32.add
     i32.store $heap offset=8
@@ -205,17 +199,16 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.set $block'1
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
-    local.tee $block'2
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
-    local.get $block'2
+    local.get $block
     i32.const 8
     i32.add
     i32.store $heap offset=32
@@ -232,17 +225,10 @@
     call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=32
-    local.set $block'2
     local.get $t0
     i32.load $heap offset=36
-    local.set $t1
     local.get $t0
     i32.load $heap offset=40
-    local.set $t2
-    local.get $block'1
-    local.get $block'2
-    local.get $t1
-    local.get $t2
     local.get $t0
     i32.const 48
     i32.add

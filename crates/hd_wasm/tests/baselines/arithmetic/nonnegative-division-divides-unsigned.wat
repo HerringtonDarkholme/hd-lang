@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -18,22 +18,22 @@
         i32.const 1
         i32.add
         local.set $t0
+    ;; 22 |         sum = (sum + i / b) % 1000
+        local.get $value
     ;; 21 |         b := i % 64 + 1
         local.get $value
         i32.const 63
         i32.and
         i32.const 1
         i32.add
-        local.set $t1
     ;; 22 |         sum = (sum + i / b) % 1000
-        local.get $value
-        local.get $t1
+        local.tee $value
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $value
         i32.div_u
         local.set $value
         local.get $sum
@@ -194,7 +194,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -209,22 +209,22 @@
         i32.const 1
         i32.add
         local.set $t0
+    ;; 22 |         sum = (sum + i / b) % 1000
+        local.get $value
     ;; 21 |         b := i % 64 + 1
         local.get $value
         i32.const 63
         i32.and
         i32.const 1
         i32.add
-        local.set $t1
     ;; 22 |         sum = (sum + i / b) % 1000
-        local.get $value
-        local.get $t1
+        local.tee $value
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $value
         i32.div_u
         local.set $value
         local.get $sum

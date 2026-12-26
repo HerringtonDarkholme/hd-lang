@@ -82,7 +82,14 @@
     ;; 41 |     total
     local.get $total
   )
-  (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $at i32) (local $lines i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
+  (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $lines i32) (local $at i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
+    ;; 13 |     let (at, lines) = (0usize, 0usize)
+    block
+      block
+        br 0
+      end
+      br 0
+    end
     ;; 14 |     while text.len() - at >= 16:
     block
       loop
@@ -129,28 +136,23 @@
     ;; 17 |     lines
     local.get $lines
   )
-  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $value i32) (local $t0 i32)
+  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 45 |     for k in 0..n:
-    i32.const 0
-    local.set $self.start
-    block
-      br 0
-    end
     block
       loop
         block
           block
             block
               block
-                local.get $self.start
+                local.get $t0
                 local.get $n
                 i32.ge_u
                 br_if 5
-                local.get $self.start
+                local.get $t0
                 local.tee $value
                 i32.const 1
                 i32.add
-                local.set $self.start
+                local.set $t0
                 br 1
               end
             end
@@ -168,10 +170,10 @@
             i32.shl
             i32.const 0
             i32.sub
-            local.set $t0
+            local.set $t1
             i32.const 128
-            local.get $t0
-            local.get $t0
+            local.get $t1
+            local.get $t1
             i32.const 16
             i32.ge_u
             select

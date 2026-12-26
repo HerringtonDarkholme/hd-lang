@@ -250,9 +250,10 @@
     local.get $n
     call $spec_digits_len
     local.tee $n
-    local.set $chars
+    local.tee $chars
+    local.set $offset
     i32.const 8
-    local.get $chars
+    local.get $offset
     i32.gt_u
     if (result i32)
       i32.const 8

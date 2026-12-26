@@ -419,28 +419,43 @@ fn put_col(w: &mut Writer, words: &List[u32]) -> void:
 
 # The words of a column of `width`-word rows; `.None` when malformed.
 fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
-    bytes := r.blob()
-    if bytes.is_empty():
+    n := usize(r.u32())
+    if n == 0:
         return if r.ok(): .Some([]) else: .None
-    if bytes.len() < 4:
+    let (bytes, start) = r.lend(n)?
+    if n < 4:
         return .None
-    let mut head = reader(bytes)
-    count := usize(head.u32())
-    if count > head.left() || count % width != 0:
+    end := start + n
+    count := usize(
+        u32(bytes[start])
+        | u32(bytes[start + 1]) << 8
+        | u32(bytes[start + 2]) << 16
+        | u32(bytes[start + 3]) << 24,
+    )
+    if count > n - 4 || count % width != 0:
         return .None
+    let at = start + 4
     let mut out: List[u32] = List::with_capacity(count)
     for _ in 0..count:
-        lead := head.u8()
+        if at >= end:
+            return .None
+        lead := u32(bytes[at])
+        at += 1
+        if lead < 253:
+            out.push(lead)
+            continue
         if lead == 253:
             out.push(NONE)
-        else if lead == 254:
-            lo := u32(head.u8())
-            out.push(lo | (u32(head.u8()) << 8))
-        else if lead == 255:
-            out.push(head.u32())
-        else:
-            out.push(u32(lead))
-    if head.ok() && head.at_end(): .Some(out) else: .None
+            continue
+        let size: usize = if lead == 254: 2 else: 4
+        if end - at < size:
+            return .None
+        let v = u32(bytes[at]) | u32(bytes[at + 1]) << 8
+        if size == 4:
+            v |= u32(bytes[at + 2]) << 16 | u32(bytes[at + 3]) << 24
+        out.push(v)
+        at += size
+    if at == end: .Some(out) else: .None
 
 # How a body's columns lie in the bytes.
 @derive(Clone, Eq)
@@ -1039,8 +1054,8 @@ pub fn content_hash(bytes: &List[u8]) -> Hash128:
     w.blob(&bytes.slice(min(4, bytes.len()), min(4 + n, bytes.len())))
     let mut r = reader(bytes.clone())
     r.skip(4 + n)
-    _ := r.blob()
-    _ := r.blob()
+    r.skip_blob()
+    r.skip_blob()
     w.bytes.append(&mut bytes.slice(r.pos(), bytes.len()))
     xxh3_128(&w.bytes)
 
@@ -1077,6 +1092,32 @@ tests:
             assert_equal(get_col(&mut reader(w.bytes.clone()), 1), .Some([value]))
             for end in 0..w.bytes.len():
                 assert_equal(get_col(&mut reader(w.bytes.slice(0, end)), 1), .None)
+
+    it("refuses a column cut short, past its end, or odd for its rows"):
+        let mut w = writer()
+        put_col(&mut w, &[1, 300, 70000, NONE])
+        size := w.bytes.len() - 4
+        resized := fn(n: usize) -> List[u8]:
+            let mut out = w.bytes.clone()
+            out[0] = u8(n)
+            out
+        # The whole column, then one byte left for the next read.
+        let mut whole = w.bytes.clone()
+        whole.push(9)
+        let mut r = reader(whole)
+        assert_equal(get_col(&mut r, 2), .Some([1, 300, 70000, NONE]))
+        assert_equal((r.u8(), r.ok(), r.at_end()), (9, true, true))
+        assert_equal(get_col(&mut reader(w.bytes.clone()), 3), .None)
+        for n in 1..size:
+            assert_equal(get_col(&mut reader(resized(n)), 1), .None)
+        # A length past what is left moves the reader to its end, bad.
+        let mut r = reader(resized(size + 1))
+        assert_equal(get_col(&mut r, 1), .None)
+        assert(!r.ok() && r.at_end())
+        # A byte that no word of the count reads.
+        let mut long = resized(size + 1)
+        long.push(0)
+        assert_equal(get_col(&mut reader(long), 1), .None)
 
     it("writes a body the same whatever words nothing reaches"):
         let mut paths = Paths::new()

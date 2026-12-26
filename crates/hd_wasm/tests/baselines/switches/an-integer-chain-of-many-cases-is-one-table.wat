@@ -43,154 +43,149 @@
                                                                                 block
                                                                                   block
                                                                                     block
-                                                                                      block
-                                                                                        local.get $x
-                                                                                        i64.const -10
-                                                                                        i64.sub
-                                                                                        i64.const 39
-                                                                                        i64.gt_u
-                                                                                        br_if 40
-                                                                                        local.get $x
-                                                                                        i32.wrap_i64
-                                                                                        i32.const -10
-                                                                                        i32.sub
-                                                                                        br_table 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40
-                                                                                      end
-                                                                                      i64.const 0
-                                                                                      return
+                                                                                      local.get $x
+                                                                                      i64.const -10
+                                                                                      i64.sub
+                                                                                      i64.const 39
+                                                                                      i64.gt_u
+                                                                                      br_if 40
+                                                                                      local.get $x
+                                                                                      i32.wrap_i64
+                                                                                      i32.const -10
+                                                                                      i32.sub
+                                                                                      br_table 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40
                                                                                     end
-                                                                                    i64.const 5
+                                                                                    i64.const 0
                                                                                     return
                                                                                   end
-                                                                                  i64.const 10
+                                                                                  i64.const 5
                                                                                   return
                                                                                 end
-                                                                                i64.const 15
+                                                                                i64.const 10
                                                                                 return
                                                                               end
-                                                                              i64.const 20
+                                                                              i64.const 15
                                                                               return
                                                                             end
-                                                                            i64.const 25
+                                                                            i64.const 20
                                                                             return
                                                                           end
-                                                                          i64.const 1
+                                                                          i64.const 25
                                                                           return
                                                                         end
-                                                                        i64.const 6
+                                                                        i64.const 1
                                                                         return
                                                                       end
-                                                                      i64.const 11
+                                                                      i64.const 6
                                                                       return
                                                                     end
-                                                                    i64.const 16
+                                                                    i64.const 11
                                                                     return
                                                                   end
-                                                                  i64.const 21
+                                                                  i64.const 16
                                                                   return
                                                                 end
-                                                                i64.const 26
+                                                                i64.const 21
                                                                 return
                                                               end
-                                                              i64.const 2
+                                                              i64.const 26
                                                               return
                                                             end
-                                                            i64.const 7
+                                                            i64.const 2
                                                             return
                                                           end
-                                                          i64.const 12
+                                                          i64.const 7
                                                           return
                                                         end
-                                                        i64.const 17
+                                                        i64.const 12
                                                         return
                                                       end
-                                                      i64.const 22
+                                                      i64.const 17
                                                       return
                                                     end
-                                                    i64.const 27
+                                                    i64.const 22
                                                     return
                                                   end
-                                                  i64.const 3
+                                                  i64.const 27
                                                   return
                                                 end
-                                                i64.const 8
+                                                i64.const 3
                                                 return
                                               end
-                                              i64.const 13
+                                              i64.const 8
                                               return
                                             end
-                                            i64.const 18
+                                            i64.const 13
                                             return
                                           end
-                                          i64.const 23
+                                          i64.const 18
                                           return
                                         end
-                                        i64.const 28
+                                        i64.const 23
                                         return
                                       end
-                                      i64.const 4
+                                      i64.const 28
                                       return
                                     end
-                                    i64.const 9
+                                    i64.const 4
                                     return
                                   end
-                                  i64.const 14
+                                  i64.const 9
                                   return
                                 end
-                                i64.const 19
+                                i64.const 14
                                 return
                               end
-                              i64.const 24
+                              i64.const 19
                               return
                             end
-                            i64.const 0
+                            i64.const 24
                             return
                           end
-                          i64.const 5
+                          i64.const 0
                           return
                         end
-                        i64.const 10
+                        i64.const 5
                         return
                       end
-                      i64.const 15
+                      i64.const 10
                       return
                     end
-                    i64.const 20
+                    i64.const 15
                     return
                   end
-                  i64.const 25
+                  i64.const 20
                   return
                 end
-                i64.const 1
+                i64.const 25
                 return
               end
-              i64.const 6
+              i64.const 1
               return
             end
-            i64.const 11
+            i64.const 6
             return
           end
-          i64.const 16
+          i64.const 11
           return
         end
-        i64.const 21
+        i64.const 16
         return
       end
-    ;; 137 |     else if x == 30:
-      local.get $x
-      i64.const 30
-      i64.eq
-      local.set $t0
-      i64.const 7
-    ;; 140 |         x
-      local.get $x
-    ;; 137 |     else if x == 30:
-      local.get $t0
-      select
-    ;; 57 |     if x == -10:
+      i64.const 21
       return
     end
-    i64.const 0
+    ;; 137 |     else if x == 30:
+    local.get $x
+    i64.const 30
+    i64.eq
+    local.set $t0
+    i64.const 7
+    ;; 140 |         x
+    local.get $x
+    ;; 137 |     else if x == 30:
+    local.get $t0
+    select
   )
   (func $by_return (param $c i32) (result i32)
     ;; 143 |     if c == 'a':
@@ -486,137 +481,133 @@
                                                                                 block
                                                                                   block
                                                                                     block
-                                                                                      block
     ;; 14 |         48 => 0
-                                                                                        local.get $b
-                                                                                        i32.const 48
-                                                                                        i32.sub
-                                                                                        br_table 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40
+                                                                                      local.get $b
+                                                                                      i32.const 48
+                                                                                      i32.sub
+                                                                                      br_table 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40
     ;; 13 |     match b:
-                                                                                      end
-                                                                                      i32.const 0
-                                                                                      return
                                                                                     end
-                                                                                    i32.const 7
+                                                                                    i32.const 0
                                                                                     return
                                                                                   end
-                                                                                  i32.const 14
+                                                                                  i32.const 7
                                                                                   return
                                                                                 end
-                                                                                i32.const 21
+                                                                                i32.const 14
                                                                                 return
                                                                               end
-                                                                              i32.const 28
+                                                                              i32.const 21
                                                                               return
                                                                             end
-                                                                            i32.const 4
+                                                                            i32.const 28
                                                                             return
                                                                           end
-                                                                          i32.const 11
+                                                                          i32.const 4
                                                                           return
                                                                         end
-                                                                        i32.const 18
+                                                                        i32.const 11
                                                                         return
                                                                       end
-                                                                      i32.const 25
+                                                                      i32.const 18
                                                                       return
                                                                     end
-                                                                    i32.const 1
+                                                                    i32.const 25
                                                                     return
                                                                   end
-                                                                  i32.const 8
+                                                                  i32.const 1
                                                                   return
                                                                 end
-                                                                i32.const 15
+                                                                i32.const 8
                                                                 return
                                                               end
-                                                              i32.const 22
+                                                              i32.const 15
                                                               return
                                                             end
-                                                            i32.const 29
+                                                            i32.const 22
                                                             return
                                                           end
-                                                          i32.const 5
+                                                          i32.const 29
                                                           return
                                                         end
-                                                        i32.const 12
+                                                        i32.const 5
                                                         return
                                                       end
-                                                      i32.const 19
+                                                      i32.const 12
                                                       return
                                                     end
-                                                    i32.const 26
+                                                    i32.const 19
                                                     return
                                                   end
-                                                  i32.const 2
+                                                  i32.const 26
                                                   return
                                                 end
-                                                i32.const 9
+                                                i32.const 2
                                                 return
                                               end
-                                              i32.const 16
+                                              i32.const 9
                                               return
                                             end
-                                            i32.const 23
+                                            i32.const 16
                                             return
                                           end
-                                          i32.const 30
+                                          i32.const 23
                                           return
                                         end
-                                        i32.const 6
+                                        i32.const 30
                                         return
                                       end
-                                      i32.const 13
+                                      i32.const 6
                                       return
                                     end
-                                    i32.const 20
+                                    i32.const 13
                                     return
                                   end
-                                  i32.const 27
+                                  i32.const 20
                                   return
                                 end
-                                i32.const 3
+                                i32.const 27
                                 return
                               end
-                              i32.const 10
+                              i32.const 3
                               return
                             end
-                            i32.const 17
+                            i32.const 10
                             return
                           end
-                          i32.const 24
+                          i32.const 17
                           return
                         end
-                        i32.const 0
+                        i32.const 24
                         return
                       end
-                      i32.const 7
+                      i32.const 0
                       return
                     end
-                    i32.const 14
+                    i32.const 7
                     return
                   end
-                  i32.const 21
+                  i32.const 14
                   return
                 end
-                i32.const 28
+                i32.const 21
                 return
               end
-              i32.const 4
+              i32.const 28
               return
             end
-            i32.const 11
+            i32.const 4
             return
           end
-          i32.const 18
+          i32.const 11
           return
         end
-        i32.const 25
+        i32.const 18
         return
       end
-      i32.const -1
+      i32.const 25
       return
     end
-    i32.const 0
+    i32.const -1
   )
 )

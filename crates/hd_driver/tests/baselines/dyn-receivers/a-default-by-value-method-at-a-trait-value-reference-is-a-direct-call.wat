@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $t0 i32) (local $found i32) (local $t1 i32)
+  (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $t0 i32) (local $found i32)
     ;; 13 |         let mut cursor = self
     global.get $stack
     global.get $stack_limit
@@ -47,16 +47,13 @@
         local.tee $self.0
         local.get $t0
         i32.load $heap offset=12
-        local.set $self.1
-        local.tee $t1
+        local.get $self.0
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t1
+          local.get $self.0
           call $retain
         end
-        local.get $self.0
-        local.get $self.1
         i32.load $heap
         call_indirect $table0 (param i32) (result i32)
         local.get $self.0
@@ -200,28 +197,26 @@
     local.get $t1
     call $"impl[T] List[T].push[string]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
     i32.const 3
     i32.store $heap offset=32
-    local.get $t0
-    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=40
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=44
     local.get $t0
     i32.const 1

@@ -4,7 +4,7 @@
   (import "fixture" "copy_clone[i64]" (func $"copy_clone[i64]" (param i32) (result i64)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $compound (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i64)
+  (func $compound (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64)
     ;; 24 |     ys[j] += 1
     local.get $j
     local.get $xs.len
@@ -24,12 +24,10 @@
     i32.mul
     i32.add
     local.tee $j
+    local.get $j
     i64.load $heap
     i64.const 1
     i64.add
-    local.set $t0
-    local.get $j
-    local.get $t0
     i64.store $heap
     ;; 25 |     ys[0]
     i32.const 0
@@ -258,7 +256,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $c i64)
+  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32)
     ;; 37 |     for j in 0..n:
     local.get $n
     local.get $xs.len
@@ -275,6 +273,8 @@
           i32.const 1
           i32.add
           local.set $t0
+    ;; 40 |         s += c
+          local.get $s
     ;; 38 |         c := ys[j]
           local.get $xs.buffer.ptr
           local.get $value
@@ -282,7 +282,6 @@
           i32.mul
           i32.add
           i64.load $heap
-          local.set $c
     ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
           local.get $value
@@ -292,8 +291,6 @@
           i64.const 0
           i64.store $heap
     ;; 40 |         s += c
-          local.get $s
-          local.get $c
           i64.add
           local.set $s
     ;; 37 |     for j in 0..n:
@@ -325,13 +322,15 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+    ;; 40 |         s += c
+          local.get $s
+    ;; 38 |         c := ys[j]
           local.get $xs.buffer.ptr
           local.get $value
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
-          local.set $c
     ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
           local.get $value
@@ -341,8 +340,6 @@
           i64.const 0
           i64.store $heap
     ;; 40 |         s += c
-          local.get $s
-          local.get $c
           i64.add
           local.set $s
     ;; 37 |     for j in 0..n:

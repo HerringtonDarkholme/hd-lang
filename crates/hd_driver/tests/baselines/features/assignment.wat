@@ -18,13 +18,12 @@
     local.get $xs.len
     call $rt:release_spilled
     ;; 18 |     zs = ys
+    local.get $ys.len
     local.get $ys.buffer.ptr
     local.get $ys.buffer.capacity
+    local.get $ys.len
     ;; 17 |     let zs = xs
-    local.get $ys.len
     call $rt:release_spilled
-    ;; 19 |     zs.len()
-    local.get $ys.len
   )
   (func $assign (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 8 |     s = b

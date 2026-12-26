@@ -568,7 +568,6 @@
         end
         br 0
       end
-      unreachable
     end
     local.get $t9
     if

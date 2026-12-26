@@ -710,9 +710,7 @@
     i32.store $heap offset=32
     local.get $t3
     ;; 36 |     println(carried(p, p))
-    local.set $block
     local.get $t3
-    local.get $block
     call $carried
     local.set $block
     local.tee $t1
