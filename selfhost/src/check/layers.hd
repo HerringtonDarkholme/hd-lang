@@ -138,6 +138,14 @@ fn read_module(m: *Module, module: u32) -> (*Module, *Map[u32, usize])?:
         let mut nodes: Map[u32, usize] = {}
         for h in &heads:
             _ := nodes.get_or_insert(h.def, h.node)
+        # The rows that its own check found are in its interface.
+        for def in &of.open_rows:
+            match m.u.item(*def):
+                .Some(it) =>
+                    match &it.data:
+                        .Fn(sig, _) => of.given_rows[*def] = sig.row
+                        _ => pass
+                .None => pass
         found = .Some((of, box(nodes)))
     m.layers.modules[module] = found
     found
@@ -404,6 +412,13 @@ tests:
                 "$own 0",
                 "$own 1; DefaultCall [repl/n2/Row.structure block member facts 0 1 []] [] : Facts; $copied",
             ],
+        )
+
+    it("a fact may call a function that its own input declares without a row"):
+        row := "struct Tag:\n    text: string\n\nfn tag(text: string) -> Tag: Tag { text }\n\nstruct Row:\n    @tag(\"a\")\n    id: i32\n"
+        assert_equal(
+            calls(&[row, "impl Show for Row by Structure"]),
+            ["repl/n2/Row.structure member facts 0 0; Call repl/n2/tag[] (\"a\") : Tag"],
         )
 
     it("a fact of a generic type is asked for at the target's arguments"):

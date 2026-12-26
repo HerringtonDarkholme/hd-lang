@@ -812,6 +812,9 @@ pub struct Module:
     # result type, and those with no written row: their bodies decide them.
     pub open_results: Set[u32] = Set::new()
     pub open_rows: Set[u32] = Set::new()
+    # The rows of those that another job found, as an earlier input's of a
+    # REPL session: no body here says what they need.
+    pub given_rows: *mut Map[u32, u32] = box({})
     # What the functions of `open_rows` checked so far use, and the rows that
     # a body already asked for ([`row_now`]).
     pub used_rows: *mut Map[u32, Uses]
