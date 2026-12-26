@@ -29,7 +29,7 @@ use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.matching.callable_args
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, is_unsigned}
+use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, Pool, is_local, is_unsigned}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
 use std.collections.Set
@@ -560,8 +560,74 @@ pub fn trait_vars(ck: &mut Ck, trait_: u32) -> List[u32]?:
         out.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     .Some(out)
 
+## What a form's call of a trait's method comes to where every type in it is
+## closed: the callee, the types it takes and gives, the signature that says
+## what it lends, and the arguments of the trait.
+pub struct Made:
+    callee: Callee
+    wants: List[u32]
+    ret: u32
+    sig: *FnSig
+    targs: List[u32]
+
+impl Made:
+    # The call at `n` of `refs`, the receiver and the arguments.
+    fn call(&self, ck: &mut Ck, refs: &List[u32], n: usize) -> Called:
+        let none: Providers = .None
+        v := ck.b.call(&self.callee, refs, &none, self.ret, ck.syn(n))
+        ck.lend(self.sig, refs, v)
+        Called { value: v, ty: self.ret, args: self.targs.clone() }
+
+# Whether `t` means one type in every body of the module.
+fn closed(pool: &Pool, t: u32) -> bool:
+    (
+        !is_local(t)
+        && !pool.has_param(t)
+        && !pool.has_assoc(t)
+        && !pool.has_opaque(t)
+        && !pool.has_poison(t)
+    )
+
+# The key of a [`Made`]: the method, the type it is for, and the type of the
+# first argument, or `NONE`. `.None` where one is open.
+fn made_key(ck: &mut Ck, method: u32, t: u32, arg: u32) -> (u32, u32, u32)?:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    given := if arg == NONE: NONE else: ck.infer.resolve(&mut ck.names.pool, arg)
+    pool := &ck.names.pool
+    whole := closed(pool, of) && (given == NONE || closed(pool, given))
+    if whole: .Some((method, of, given)) else: .None
+
+## Whether a call of `trait_` in the module took an operand like `key` for a
+## value of the closed type `t` before: one of its type, or a literal of its
+## kind, which now has the type that the other got.
+pub fn taken_before(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> Result[bool, Declined]:
+    let (at, class) = taken_key(ck, trait_, t, key)
+    let .Some(got) = ck.m.taken.get(&at).copied() else:
+        return .Ok(false)
+    if class != GENERAL:
+        ck.expect_ty(key, got)?
+    .Ok(true)
+
+## The key under which [`keep_taken`] keeps that a call of `trait_` took `key`
+## for a value of type `t`, and the kind of literal that `key` is.
+pub fn taken_key(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> ((u32, u32, u32, u8), u8):
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    class := ck.class(key)
+    given := if class == GENERAL: ck.infer.resolve(&mut ck.names.pool, key) else: NONE
+    ((trait_, of, given, class), class)
+
+## Keeps that the call under `at` took `key`, whose type is known now.
+pub fn keep_taken(ck: &mut Ck, at: (u32, u32, u32, u8), key: u32) -> void:
+    got := ck.infer.resolve(&mut ck.names.pool, key)
+    pool := &ck.names.pool
+    if closed(pool, at._1) && closed(pool, got) && ck.m.bounds.proves_for_all():
+        ck.m.taken[at] = got
+
 ## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
 ## each value, its type and its node. `n` is the form that makes the call.
+##
+## Cost: a module asks the solver once for each closed type and first
+## argument's type.
 pub fn trait_call(
     ck: &mut Ck,
     trait_: u32,
@@ -571,6 +637,19 @@ pub fn trait_call(
     n: usize,
 ) -> Result[Called, Declined]:
     method := ck.names.child(trait_, MEMBER, name)
+    key := made_key(ck, method, recv._1, args.first().map(fn(a): a._1).unwrap_or(NONE))
+    let known: (*Made)? = .None
+    match key:
+        .Some(k) => known = ck.m.made.get(&k).copied()
+        .None => pass
+    match known:
+        .Some(m) =>
+            let mut refs = [recv._0]
+            for k in 0..args.len():
+                let (r, at, node) = args[k]
+                refs.push(ck.coerce(r, at, m.wants[k], node)?)
+            return .Ok(m.call(ck, &refs, n))
+        .None => pass
     let sig: *FnSig = match ck.m.u.item(method):
         .Some(item) =>
             match &item.data:
@@ -600,6 +679,7 @@ pub fn trait_call(
     targs := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
     self_ty := ck.infer.resolve(&mut ck.names.pool, t)
     let mut refs = [recv._0]
+    let mut wants: List[u32] = []
     for k in 0..args.len():
         let (r, at, node) = args[k]
         want := ck.names.pool.subst_trait_params(
@@ -609,19 +689,29 @@ pub fn trait_call(
             &targs,
         )
         refs.push(ck.coerce(r, at, want, node)?)
+        wants.push(want)
     open := ck.names.pool.subst_trait_params(sig.ret, trait_, .Some(self_ty), &targs)
     list := ck.names.pool.list(&targs)
     # `Self::Out` leaves the trait's arguments to the call.
     ret := projected(ck, ck.names.pool.with_assoc_args(open, trait_, list))?
     callee := Callee.TraitMethod(trait_, method, self_ty, list, choice._0, choice._1)
-    let none: Providers = .None
-    v := ck.b.call(&callee, &refs, &none, ret, ck.syn(n))
-    ck.lend(sig, &refs, v)
-    .Ok(Called { value: v, ty: ret, args: targs })
+    made := box(Made { callee, wants, ret, sig, targs })
+    pool := &ck.names.pool
+    whole := (
+        !waits(choice._1)
+        && ck.m.bounds.proves_for_all()
+        && closed(pool, ret)
+        && made.targs.iter().all(fn(t): closed(pool, *(*t)))
+        && made.wants.iter().all(fn(t): closed(pool, *(*t)))
+    )
+    match key:
+        .Some(k) if whole => ck.m.made[k] = made
+        _ => pass
+    .Ok(made.call(ck, &refs, n))
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions, told, verdict as ended, work_of}
+    use pkg.check.alone.{checked_after, deriving, functions, told, verdict as ended, work_of}
     use pkg.check.report.{REFUSED, placed_errors}
     use pkg.tir.verify.verify_checked
 
@@ -651,6 +741,24 @@ tests:
         ]:
             assert_equal(verdict(source), REFUSED, reason=source)
             assert_equal(verdict(source), "refused", reason=source)
+
+    it("solves a call of a trait's method once for each closed type"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        head := "use std.ops.Index\n\npub struct Two:\n    n: i32\n\nimpl Index[i32] for Two:\n    type Out = i32\n    fn index(&self, key: i32) -> &i32: &self.n\n"
+        one := fn(k: usize) -> string: "\nfn f$k(a: &Two, k: i32) -> i32:\n    a[k] + a[1]\n"
+        solves := fn(n: usize) -> usize:
+            bodies := [for k in 0..n => one(k)].join("")
+            let (m, _, _) = deriving([("std.ops", ops)], "$head$bodies")
+            m.bounds.solves
+        few := solves(2)
+        assert_equal(solves(4), few)
+        assert_equal(solves(8), few)
+
+    it("takes no implementation of another function's block"):
+        own := "    impl Index[i32] for One:\n        type Out = i32\n        fn index(&self, key: i32) -> &i32: &self.n\n"
+        first := "struct One:\n    n: i32\n\nfn g(a: &One, k: i32) -> i32:\n$own    a[k]\n\n"
+        assert_equal(verdict("${first}fn f(a: &One, k: i32) -> i32:\n$own    a[k]\n"), "taken")
+        assert_equal(verdict("${first}fn f(a: &One, k: i32) -> i32:\n    a[k]\n"), REFUSED)
 
     it("asks the bounds of an associated type for the arguments of a trait"):
         head := "trait Key[K]:\n    fn at(&self, k: K) -> i32\n\ntrait Arr:\n    type Row < Key[i32]\n    fn row(&self) -> &Self::Row\n\n"

@@ -193,21 +193,28 @@ impl Env<'_> {
         body: &Body,
         settling: Settling,
     ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
-        let summarizes = OwnCx::summarizes(self);
-        let checked = self.checked_arithmetic(body);
-        let entry = self.entry_root(body.item);
-        let rechecks = self.rechecking();
+        let item = body.item;
         move |body, w| {
             w.u8(kind);
-            w.u8(u8::from(summarizes));
-            w.u8(u8::from(checked));
-            w.u8(u8::from(entry));
-            w.u8(u8::from(rechecks));
-            w.u8(settling.marking as u8);
-            w.u8(u8::from(settling.lent));
-            w.u8(u8::from(settling.silent));
+            self.own_words(item, settling, w);
             self.tell_body(body, w)
         }
+    }
+
+    /// What an ownership job says of a body of `item` before the body
+    /// (`pkg.program.job.owned_job`).
+    pub(super) fn own_words(&self, item: hd_base::DefId, settling: Settling, w: &mut Message<'_>) {
+        for on in [
+            OwnCx::summarizes(self),
+            self.checked_item(item),
+            self.entry_root(item),
+            self.rechecking(),
+        ] {
+            w.u8(u8::from(on));
+        }
+        w.u8(settling.marking as u8);
+        w.u8(u8::from(settling.lent));
+        w.u8(u8::from(settling.silent));
     }
 
     fn read_decided(

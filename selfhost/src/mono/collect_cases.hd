@@ -5,7 +5,7 @@ use pkg.mono.program.{Collected, Target}
 use pkg.mono.table_env.{Sig, TableEnv, Tables, table_env}
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, L_PARAM, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE}
+use pkg.tir.tag.{CALL_VALUE, C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, I32, Pool, STRING, VOID, new_pool}
 
@@ -79,7 +79,7 @@ impl Program:
         let planner: *dyn Planner = made
         roots := Roots { entry: .Some(entry) }
         out := collect(pool, paths, env, planner, &roots, false)
-        (out, pool, paths)
+        (out.map_err(fn(why): why.stop), pool, paths)
 
 pub fn finished(b: TirBuilder, root: u32) -> Body:
     match b.finish(root, &[], &[]):
@@ -104,6 +104,22 @@ pub fn identity(def: u32, ty: u32) -> Body:
     v := b.get(x, READ_COPY, ty, 1)
     end := b.close_block(root, v, ty, 1)
     finished(b, end)
+
+## A function that makes a closure of its own and calls a value of the
+## closure type `own`, which names a sub-body of it.
+pub fn closure_call(def: u32, own: u32) -> Body:
+    i := u32(I32)
+    let mut b = builder(def, 0)
+    root := b.open_block()
+    m := b.open_sub(&[])
+    inner := b.open_block()
+    one := b.const_value(i, 1)
+    end := b.close_block(inner, one, i, 1)
+    made := b.close_sub(&m, end, own, 1)
+    args := b.call_args_record(&[], &.None)
+    _ := b.emit(CALL_VALUE, made, args, i, 1)
+    last := b.close_block(root, NONE, VOID, 1)
+    finished(b, last)
 
 ## A function of `x: ty` that calls itself at `targs` with `(x, x)`.
 pub fn growing(def: u32, ty: u32, wider: u32, targs: u32) -> Body:

@@ -96,7 +96,6 @@ impl Rec<'_> {
     }
     #[inline]
     pub fn given<A: Put>(&self, _: &'static str, _: A) {}
-    pub fn in_order(&self) {}
     pub fn refuse(&self, _: &'static str) {}
     #[inline]
     pub fn stage<R: Put>(

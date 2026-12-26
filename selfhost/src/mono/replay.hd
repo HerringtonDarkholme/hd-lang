@@ -159,11 +159,15 @@ fn collected(r: &mut Recording, _b: &mut Body) -> Result[List[u32], string]:
     }
     let env: *dyn ProgramEnv = program
     let planner: *dyn Planner = program
-    text := match collect(pool, paths, env, planner, &roots, r.width == 64):
+    text := match (
+        collect(pool, paths, env, planner, &roots, r.width == 64)
+            .map_err(fn(why): why.stop)
+    ):
         .Ok(out) => shown(&out, pool, paths)
         .Err(.Bug(why)) => ["bug $why"]
         .Err(.TooDeep(_, message)) => ["too deep $message"]
         .Err(.BitcastSize) => ["bitcast size"]
+        .Err(.Driver(error)) => ["error $error of the driver"]
     give_back(r, pool)
     r.paths = swap_in(&mut *paths, Paths::new())
     want := a.given("collected").text(&*a)

@@ -2606,7 +2606,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -2722,7 +2722,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=40
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $block
     local.set $alignment
     local.set $t1

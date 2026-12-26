@@ -14,6 +14,7 @@ use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.env.{
     BoundaryItems,
     BodyRef,
+    Held,
     CrossingItems,
     FactFold,
     HostBoundary,
@@ -30,6 +31,7 @@ use pkg.mono.env.{
 use pkg.mono.instances.SourceAt
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.{BodyPlan, Source}
+use pkg.mono.type_depth.closed_types
 use pkg.mono.value.Defaults
 use pkg.tir.body.{Body, word}
 use pkg.tir.recording.{Answer, Answers, Question, question}
@@ -385,7 +387,9 @@ impl ProgramEnv for Recorded:
         let mut got = self.of("intrinsic", def)
         if got.some(): .Some(got.text(&*self.a)) else: .None
 
-    fn host_intrinsic(&self, key: string) -> bool:
+    fn host_intrinsic(&self, def: u32) -> bool:
+        let .Some(key) = self.intrinsic(def) else:
+            return false
         let mut q = question("host_intrinsic")
         q.text(&*self.a, &key)
         self.ask(q).flag()
@@ -467,17 +471,35 @@ impl ProgramEnv for Recorded:
         let mut got = self.of("shape_body", def)
         if got.some(): self.shared(&mut got) else: .None
 
-    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
         let mut got = self.at("instance_body", def, args)
         self.fails(&mut got)?
-        .Ok(if got.some(): self.shared(&mut got) else: .None)
+        if !got.some():
+            return .Ok(.None)
+        .Ok(
+            match self.shared(&mut got):
+                .Some(body) => .Some(Held { body })
+                .None => .None
+        )
 
-    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+    fn closed_types(&self, pool: *mut Pool, def: u32) -> List[u32]:
+        match self.shape_body(def):
+            .Some(b) => closed_types(pool, b)
+            .None => []
+
+    fn copies(&self) -> bool:
+        true
+
+    fn exclusive_relies(&self, pool: *mut Pool, def: u32, args: u32) -> u64?:
+        let mut got = self.at("exclusive_body", def, args)
+        if got.some(): .Some(got.wide()) else: .None
+
+    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> Held?:
         let mut got = self.at("exclusive_body", def, args)
         if !got.some():
             return .None
-        relies := got.wide()
-        .Some((relies, self.shared(&mut got)?))
+        _ := got.wide()
+        .Some(Held { body: self.shared(&mut got)? })
 
     fn promoted_body(
         &self,
@@ -487,7 +509,7 @@ impl ProgramEnv for Recorded:
         exclusive: bool,
         want: u64,
         held: u64,
-    ) -> (u64, *Body)?:
+    ) -> (u64, Held)?:
         let mut q = question("promoted_body")
         q.def(&*self.a, def)
         q.list(&*self.a, args)
@@ -498,9 +520,9 @@ impl ProgramEnv for Recorded:
         if !got.some():
             return .None
         taken := got.wide()
-        .Some((taken, self.shared(&mut got)?))
+        .Some((taken, Held { body: self.shared(&mut got)? }))
 
-    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Held]?]:
         let mut q = question("supplied_body")
         q.def(&*self.a, method)
         q.ty(&*self.a, self_ty)
@@ -509,9 +531,9 @@ impl ProgramEnv for Recorded:
         if !got.some():
             return .Ok(.None)
         n := usize(got.word())
-        let mut out: List[Body] = []
+        let mut out: List[Held] = []
         for _ in 0..n:
-            out.push(self.owned(&mut got)?)
+            out.push(Held { body: box(self.owned(&mut got)?) })
         .Ok(.Some(out))
 
     fn dbg_body(
@@ -521,7 +543,7 @@ impl ProgramEnv for Recorded:
         key: string,
         ty: u32,
         holds: bool,
-    ) -> Outcome[Body]:
+    ) -> Outcome[Held]:
         let mut q = question("dbg_body")
         q.def(&*self.a, item)
         q.text(&*self.a, &key)
@@ -529,19 +551,19 @@ impl ProgramEnv for Recorded:
         q.flag(holds)
         let mut got = self.ask(q)
         self.fails(&mut got)?
-        self.owned(&mut got)
+        .Ok(Held { body: box(self.owned(&mut got)?) })
 
-    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Body]:
+    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Held]:
         let mut q = question("own_generated")
         q.word(self.row_of(&b))
         let mut got = self.ask(q)
         self.fails(&mut got)?
-        self.owned(&mut got)
+        .Ok(Held { body: box(self.owned(&mut got)?) })
 
-    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         self.arms_body("crossing_run_body", item, arms)
 
-    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         self.arms_body("step_pick_body", item, arms)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
@@ -552,27 +574,6 @@ impl ProgramEnv for Recorded:
             m := usize(got.word())
             out.push([for _ in 0..m => (got.word(), got.word())])
         out
-
-    fn exclusive_loans(&self, b: &Body) -> List[u32]:
-        let mut q = question("exclusive_loans")
-        q.word(self.row_of(b))
-        self.ask(q).sequence()
-
-    fn exclusive_call(&self, b: &Body, at: u32, relies: u64, own: u64, loaned: &List[u32]) -> bool:
-        let mut q = question("exclusive_call")
-        q.word(self.row_of(b))
-        q.word(at)
-        q.wide(relies)
-        q.wide(own)
-        self.ask(q).flag()
-
-    fn promotable(&self, b: &Body, at: u32) -> (u64, u64):
-        let mut q = question("promotable")
-        q.word(self.row_of(b))
-        q.word(at)
-        let mut got = self.ask(q)
-        want := got.wide()
-        (want, got.wide())
 
     fn proves_facts(&self) -> bool:
         self.plain("proves_facts").flag()
@@ -649,7 +650,7 @@ impl ProgramEnv for Recorded:
         self.fold_of(q)
 
 impl Recorded:
-    fn arms_body(&self, name: string, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn arms_body(&self, name: string, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         let mut q = question(name)
         q.def(&*self.a, item)
         q.len(arms.len())
@@ -661,7 +662,7 @@ impl Recorded:
                 .None => q.word(0)
         let mut got = self.ask(q)
         self.fails(&mut got)?
-        self.owned(&mut got)
+        .Ok(Held { body: box(self.owned(&mut got)?) })
 
     fn fold_of(&self, q: Question) -> Outcome[FactFold?]:
         let mut got = self.ask(q)

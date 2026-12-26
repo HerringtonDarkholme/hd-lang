@@ -10,6 +10,7 @@ description = "Monomorphizing collection over TIR (hd compiler internals, no sta
 
 [dependencies]
 hd_base = { workspace = true }
+hd_intern = { workspace = true }
 hd_tir = { workspace = true }
 hd_types = { workspace = true }
 

@@ -740,7 +740,6 @@ impl['a] Uses['a]:
         words: &Words,
         out: &mut List[Row],
     ) -> void:
-        b := self.g.f.b
         match self.g.val(word(i)):
             .Some(v) =>
                 for r in self.g.tops(&v):

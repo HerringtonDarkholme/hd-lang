@@ -297,7 +297,7 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
   checker's region and exclusivity passes and the ownership passes read
   TIR itself, so hd has no THIR and MIR split.
 - **No second IR for instances.** A generic instance is a TIR body with
-  concrete types (`hd_mono::instantiate`), on which the folds, the
+  concrete types (`pkg.mono.instance.instantiate`), on which the folds, the
   inliner and the ownership passes run. Checked TIR is cached per module.
 
 | IR | Consumers | Encoding |

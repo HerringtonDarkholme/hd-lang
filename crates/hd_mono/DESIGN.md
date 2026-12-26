@@ -454,7 +454,10 @@ binary, and the import list holds only reachable host methods
 
 ### 13.2 Collection
 
-`hd_mono::collect` returns `Collected`: the instance table
+Collection runs in the optimizer's stage (`pkg.mono.collect`, in
+`selfhost/src/mono/collect.hd`), which asks the driver for bodies and
+selections (`pkg.mono.asked`), many at a time. `hd_mono::told` reads the
+`Collected` it returns: the instance table
 (`layout::InstanceTable`: per instance its key, item, sub-body and type
 arguments, with `content_order` sorting by key), each instance's call
 targets, vtables, compiler-supplied bodies and callee
@@ -464,21 +467,14 @@ A worklist walk, as rustc's collector does:
 
 1. Push the roots with no type arguments.
 2. Pop an instance. Map its module's TIR (a section of its `check`
-   entry). Scan the body (`effects::scan`): a pure pass over the `tags`
+   entry). Scan the body (`pkg.mono.effects`): a pure pass over the `tags`
    column that returns the body's ordered requests. They are its calls,
    closures, coercions and host calls, and each type's first live
    occurrence. The scan touches no collection state, as rustc's
    `items_of_instance` returns an instance's items. The drain applies the
    requests in order, substituting the instance's type arguments into
-   each one's types. A build keeps each instance's list in one store entry
-   per program (`hd_driver/src/reach.rs`, after the dev link's object
-   pack). The list is keyed by the instance, its body and the thread
-   setting, and it records the guard answers it read, negative ones too.
-   The next build reuses the list while the instance's key is unchanged
-   and each guard answer still holds, and scans only the instances an
-   edit reached. Cost: one index pass over the previous entry, then one
-   lookup per instance. A checked build, or one that verifies cache hits,
-   scans every reused instance again and compares.
+   each one's types. Cost: one scan per instance. A build keeps no list between
+   runs, so a rebuild scans every instance again.
 3. For each `Item` callee, push the callee with the substituted
    arguments.
 4. For each `TraitMethod` callee, read its choice. An `Impl` choice

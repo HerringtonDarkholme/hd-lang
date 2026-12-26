@@ -27,6 +27,7 @@ std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, st
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/path_posix_internal/file_name#0
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
@@ -270,7 +271,6 @@ std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [str
 std/rt.memory/impl[T] Buffer[T].new#0 [std.collections.map.MapSlot[string, u64]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, u32]
 std/path_windows_internal/separator#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u8, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]
 std/rt.cycle/trace_resolved#0
@@ -360,6 +360,7 @@ std/path_windows_internal/ranges#0
 std/text/impl string.upper#0
 std/text/impl string.starts_with#0
 std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure1]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.time.Timestamp]
 std/option/impl[T] T? #2.unwrap#0 [*std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
@@ -499,7 +500,6 @@ rt:memory_copy/1/0
 rt:memory_copy/0/1
 == @build: release
 std/console/println#0 [string]
-std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
 std/fs/impl MemoryFs.path#0
@@ -511,6 +511,7 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/path_posix_internal/parent#0
 std/fs/memory_key#0
 std/rt.cycle/scan#0
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/rt.alloc/init_classes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
@@ -552,7 +553,6 @@ std/fs/impl MemoryFs.edit_record#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/fs/impl FsWrite for MemoryFs.write_bytes#1
 std/path_parts_internal/ranges#0
-std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [u8]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/fs/impl MemoryFs.link_target#0
@@ -571,7 +571,6 @@ std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/core/impl[T] Clone for T by Structure.clone#0 [std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u64]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
-std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/fs/impl MemoryFs.file_at#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -590,6 +589,7 @@ std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/rt.alloc/alloc#0
+std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/text/impl string.slice#0
 std/rt.cycle/release#0
 std/collections.map/impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index#0 [u64, *std.fs.StoredFile]
@@ -608,8 +608,8 @@ std/text/impl string.contains#0
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
+std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/path_windows_internal/separator#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]
 std/rt.cycle/trace_resolved#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(usize, usize)]
@@ -645,6 +645,7 @@ std/rt.cycle/due#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, u64]
 std/text/pair_windows#0
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
 std/rt.alloc/take#0
 std/fs/impl MemoryFs.missing_parent#0

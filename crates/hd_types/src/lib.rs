@@ -56,7 +56,7 @@ pub use unify::{InferTable, UnifyError, VarKind, holds};
 /// map's borrowed `Iterable` cursor and its `ExactSizeIterator` length out,
 /// and `FromMapLiteral` in. `push` is `FromListLiteral.literal_push`,
 /// which a list built in generated code calls, and the facts proof reads
-/// (`hd_mono::facts`).
+/// (`pkg.mono.origins`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundaryItems {
     pub as_span: hd_base::DefId,

@@ -1,5 +1,4 @@
-## The values a body's instructions are known to produce: a port of
-## `Values` and `Arms` of `hd_mono::defaults`. Pessimistic forward constant
+## The values a body's instructions are known to produce. Pessimistic forward constant
 ## propagation, the non-speculative half of SCCP (Wegman and Zadeck) that
 ## rustc's MIR `ConstProp` and LLVM's `InstSimplify` also run.
 ##

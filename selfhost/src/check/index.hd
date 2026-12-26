@@ -5,7 +5,7 @@
 ## Cost: one check of the base and the key, and at most four solves, which
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, Operand, PlaceUse, Spot, Value}
-use pkg.check.goals.{UNPROVED, judge, keys, trait_call}
+use pkg.check.goals.{UNPROVED, judge, keep_taken, keys, taken_before, taken_key, trait_call}
 use pkg.check.operate.{narrow, untaken}
 use pkg.check.report.{REPORTED, error_value, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.store.operands
@@ -187,6 +187,9 @@ fn element(
     let (of, name) = if mutable: (known.index_mut, "index_mut") else: (known.index, "index")
     if spoiled(ck, k._1) || spoiled(ck, t):
         return .Ok(error_value(ck, n))
+    if taken_before(ck, of, t, k._1)?:
+        again := trait_call(ck, of, name, (lent, t), &[k], n)?
+        return .Ok((again.value, again.ty))
     if untaken(ck, of, t, k._1):
         # `expr.index.trait.no-read`, `expr.index.trait.mutable-required`
         let (code, lender) = if mutable:
@@ -196,8 +199,10 @@ fn element(
         report(ck, code, n, "${shown(ck, t)} has no `$lender` implementation for this key")
         # Nothing tells whether what it would lend may change.
         return if mutable: .Err(REPORTED) else: .Ok(error_value(ck, n))
+    let (at, _) = taken_key(ck, of, t, k._1)
     literal_key(ck, of, t, k._1)?
     made := trait_call(ck, of, name, (lent, t), &[k], n)?
+    keep_taken(ck, at, k._1)
     .Ok((made.value, made.ty))
 
 ## Reports at `n` that no implementation of `Index`, or for a write of
