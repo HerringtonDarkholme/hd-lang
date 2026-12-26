@@ -325,9 +325,11 @@ impl<'r, 'a> Link<'r, 'a> {
             failed: None,
         };
         let mut stage = runner.code().map_err(|why| failed(&why))?;
+        let span = hd_base::trace::span("phase", || "link: program".to_owned());
         let answer = selfhost::answer(&mut *stage, Asked::Link, job, &mut |question| {
             serves.answer(question)
         });
+        drop(span);
         // A question with no answer is why the job made nothing.
         if let Some(failed) = serves.failed {
             return Err(failed);
