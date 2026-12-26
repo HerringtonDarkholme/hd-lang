@@ -2680,7 +2680,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   into the argument, with no cell, and the `Ref`'s own `Drop`, after the
   call, releases it. Any other `Ref` keeps the address, as its local's
   `Drop` may come before the call.
-- **Which parameters.** `hd_tir::own::promote::read_only_params`: every
+- **Which parameters.** `read_only_params` (`selfhost/src/own/promote.hd`): every
   place rooted at the parameter is a `Read` through it (`[*$p .f]`) or a
   `Drop` of it. A read of all of it counts too when its value is only
   read through (`[*%v .f]`), dropped or matched, as `match self:` in a
@@ -2689,11 +2689,12 @@ dev builds keep the address at a call; the inliner's by-value binding
   with `is` or pass it on), a `Ref` through it, a `Store` through it, a
   capture and a suspension point each keep the address.
 - **The copy.** Collection gives a direct or static trait call its
-  callee's promoted copy at its type arguments (`promoted_target`, keyed
+  callee's promoted copy at its type arguments
+  (`selfhost/src/program/promoted.hd` makes it; `promoted_target`, keyed
   by the mark `defaults::promoted(mask)`), when the target is the plain
   instance and each promoted argument is a read-only `Ref` of a part of a
   local no closure captures, used only by the call and its `Drop`s
-  (`hd_tir::own::promote::promotable_args_in`). Collection computes that
+  (`promotable_args`). Collection computes that
   candidate mask once; the callee returns a nonzero subset, so no caller
   recheck is needed. Thus one argument passed on
   from a reference keeps the others promoted. A call that may also run
@@ -2719,7 +2720,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads
   through it (`hd_opt/src/inline.rs`, `by_value`), at a call whose
-  argument for each is a `Ref` as above (`promotable_args_in`). The copy is
+  argument for each is a `Ref` as above (`promotable_args`). The copy is
   promoted, and the caller's `Ref` becomes a `Read` of its place
   (`hd_tir::inline::Site::by_value`), so the copy's parameter binds the
   value: no reference lives in a local, which keeps the reason such

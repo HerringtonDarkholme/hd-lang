@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::ir::{Body, Callee, ChoiceKind, SourceAt};
+use hd_tir::ir::{Body, SourceAt};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplUniverseId, Impls, ParamEnv,
     Selection, SolveCx, Solver, TraitRef,
@@ -115,26 +115,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// mask is a value-only operation. Other calls have no such guarantee.
     fn builtin_reads(&self, _def: DefId) -> Option<u64> {
         None
-    }
-
-    /// Resolve only the declaration already selected by the checker or
-    /// instantiation. An open bound or a default body remains an ordinary call.
-    fn call_reads(&self, callee: &Callee) -> Option<u64> {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Builtin, _),
-                ..
-            } => method,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => self.impl_method(DefId::from_raw(owner), method)?,
-            Callee::TraitMethod { .. } => return None,
-        };
-        self.builtin_reads(def)
     }
 
     /// The sequences the parameters of C-bound method `def` lend through

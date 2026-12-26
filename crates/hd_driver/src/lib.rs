@@ -16244,22 +16244,6 @@ impl Env<'_> {
             .exclusive(self.run, self.node(def, args))
     }
 
-    /// Release (#1151): `def`'s promoted copy at `args`, which takes the
-    /// `&T` parameters in its nonzero mask by value (`hd_tir::own::promote`).
-    /// With `exclusive`, the promoted copy of `def`'s exclusive copy
-    /// ([`ProgramEnv::exclusive_body`]). Only the parameters in `want.0`
-    /// may be taken by value, and one whose referent is counted only in
-    /// `want.1` (`held_args`).
-    pub(crate) fn promoted_body(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        want: (u64, u64),
-    ) -> Option<(u64, Arc<Body>)> {
-        self.promoted_copy(def, args, exclusive, want)
-    }
-
     /// Whether a function reference uses an owned call-body adapter for
     /// its target's selected cold convention.
     pub(crate) fn cold_transfer_adapter(&self, def: DefId) -> bool {
