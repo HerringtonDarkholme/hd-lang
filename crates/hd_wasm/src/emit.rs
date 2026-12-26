@@ -11,19 +11,9 @@ use hd_types::{AdtId, Ty, TyData, TyList};
 use crate::Input;
 
 mod bodies;
-pub(crate) mod borrow;
 pub(crate) use bodies::BodyGroups;
-pub(crate) use indirect::prepare as prepare_indirect;
-mod loan_facts;
-pub(crate) use borrow::lent_receiver_reads;
-pub(crate) use hd_tir::own::pointer::LoanSite;
-pub(crate) use hd_tir::own::pointer::global_root;
 pub(crate) mod ctx;
 pub(crate) mod dyn_value;
-mod excl;
-pub(crate) use excl::collect_loans;
-mod indirect;
-pub(crate) use indirect::Params as IndirectParams;
 
 /// Read a fact guaranteed by the named checked/collected producer.
 /// Typed accessors keep the producer proof beside the lookup; sharing this
@@ -114,10 +104,7 @@ pub(crate) fn params_of(
         && t.sub[id.idx()] == Sub::Body(0)
         && let Some(b) = (input.body)(id)
     {
-        return param_locals(b)
-            .into_iter()
-            .map(|l| b.local_ty[l.idx()])
-            .collect();
+        return param_locals(b).map(|l| b.local_ty[l.idx()]).collect();
     }
     env.params(item)
         .unwrap_or_default()
@@ -128,7 +115,7 @@ pub(crate) fn params_of(
 
 /// The parameter locals of the body's own function, in order: those
 /// flagged as parameters that belong to no closure.
-pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId> + '_ {
+fn param_locals(b: &Body) -> impl Iterator<Item = hd_base::LocalId> + '_ {
     let mut in_sub = vec![false; b.local_ty.len()];
     for sub in 1..b.sub_params.len() {
         for &l in b.sub_param_locals(sub) {
@@ -143,8 +130,4 @@ pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId
         .map(hd_base::LocalId::from_raw)
         .take(b.local_ty.len())
         .filter(move |l| b.local_flags[l.idx()] & local_flags::PARAM != 0 && !in_sub[l.idx()])
-}
-
-pub(super) fn param_locals(b: &Body) -> Vec<hd_base::LocalId> {
-    param_local_ids(b).collect()
 }

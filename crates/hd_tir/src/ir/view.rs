@@ -5,7 +5,7 @@
 use hd_base::DefId;
 use hd_types::Ty;
 
-use super::{Body, Proj, Ref, Tag, place};
+use super::{Body, Proj, Ref, place};
 pub const VARIANT: u32 = 1 << 30;
 
 /// What a place starts at.
@@ -89,26 +89,6 @@ impl Body {
             from: word + 1 + k,
             to,
         }
-    }
-
-    /// The place root behind each `Read`'s chain of reads (`%h` after
-    /// `%h = Read [$0]`, `%e = Read [%h .1]` is `$0` for both): a local or
-    /// a top-level binding, else [`Root::Other`], as for every other
-    /// instruction. One pass in instruction order, with no cap on a chain's
-    /// length: the verifier defines a place's root value before the place.
-    #[must_use]
-    pub fn read_roots(&self) -> Vec<Root> {
-        let mut roots = vec![Root::Other; self.len()];
-        for i in 0..self.len() {
-            if self.tags[i] == Tag::Read {
-                roots[i] = match self.view(self.data[i][0]).root {
-                    root @ (Root::Local(_) | Root::Global(..)) => root,
-                    Root::Value(v) if (v as usize) < i => roots[v as usize],
-                    _ => Root::Other,
-                };
-            }
-        }
-        roots
     }
 }
 

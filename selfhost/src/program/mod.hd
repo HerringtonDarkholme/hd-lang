@@ -13,6 +13,7 @@ pub use self.{
     freshness,
     intrinsics,
     job,
+    loans,
     made,
     memory,
     owning,

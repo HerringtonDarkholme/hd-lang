@@ -98,16 +98,6 @@ impl Env<'_> {
                 rows.ty(key)?;
                 rows.words.hash(wrap);
             }
-            for set in asks.driven {
-                rows.count(set.len());
-                for &def in set {
-                    rows.def(def);
-                }
-            }
-            rows.count(asks.ready.len());
-            for &key in asks.ready {
-                rows.words.hash(key);
-            }
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
             rows.words.u8(u8::from(asks.steps));

@@ -1,6 +1,6 @@
 # @dump: counts
 # Loan: a reference to an element place (`&lines[0]`) that ends before
-# anything could change the list (emit/loan_facts.rs) takes no count of the
+# anything could change the list (emit/short.hd) takes no count of the
 # list or its buffer.
 struct Line:
     name: string

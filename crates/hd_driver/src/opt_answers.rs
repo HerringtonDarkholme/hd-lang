@@ -394,6 +394,10 @@ impl Env<'_> {
             ProgramEnv::has_body(self, def),
             self.is_derived_newtype_impl(def),
             trait_method_owner.is_some_and(|owner| self.fits_slot(owner, def)),
+            self.sig(def).is_some_and(|s| s.receiver),
+            // A private binding is no item.
+            item.is_none_or(|i| matches!(i.data, ItemData::Binding(_)))
+                && hd_wasm::runtime_item(&self.run.names().path(def)),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);

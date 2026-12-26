@@ -605,15 +605,6 @@ impl FnSig {
         self.has_own_params() || !self.wheres.is_empty()
     }
 
-    /// This signature with its first parameter the receiver.
-    #[must_use]
-    pub fn with_receiver(self) -> Self {
-        Self {
-            receiver: true,
-            ..self
-        }
-    }
-
     #[must_use]
     pub fn simple(generics: Vec<Generic>, params: Vec<(Symbol, Ty)>, ret: Ty) -> Self {
         let n = params.len();

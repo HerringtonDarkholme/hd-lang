@@ -68,6 +68,7 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     CallKind,
+    GIVES,
     HELD,
     HELD_ACTIVE,
     INIT,
@@ -83,10 +84,13 @@ use pkg.emit.request.{
     THREADS,
     Target,
     WASM64,
+    WORKER,
     Walks,
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
+use pkg.emit.taken
+use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{
@@ -634,10 +638,18 @@ impl Em:
         self.homes = Homes::new(&plocals)
         # A worker takes a large value, or the block of its result, by
         # address.
-        worker := !inst.by_address.is_empty()
+        let by_address: List[bool] = []
+        if self.sub == 0 && inst.flags & WORKER != 0:
+            signed := Signature {
+                params: [for l in &plocals => self.b.local_ty[usize(*l)]],
+                ret,
+                gives: inst.flags & GIVES != 0,
+            }
+            by_address = taken.by_address(&mut self.link.cx, &signed, &self.b.taken)
+        worker := !by_address.is_empty()
         for n in 0..plocals.len():
             l := &plocals[n]
-            if worker && inst.by_address[n]:
+            if worker && by_address[n]:
                 self.homes.param(*l, u32(params.len()))
                 params.push(address)
                 continue
@@ -660,7 +672,7 @@ impl Em:
             .None
         row := provider.open(self, made_by, context)?
         let mut results = (*self.classes_of(ret)?).clone()
-        if worker && inst.by_address[plocals.len()]:
+        if worker && by_address[plocals.len()]:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
             results = []
@@ -710,7 +722,7 @@ impl Em:
         self.ret = []
         if !suspending:
             indirect.frame_locals(self)?
-        loan.open(self, inst.kept, inst.crossed)?
+        loan.open(self, inst.kept)?
         cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None
@@ -832,7 +844,7 @@ impl Em:
         _ := specialize(&mut self.code)
         if worker:
             tys := [for l in &plocals => self.b.local_ty[usize(*l)]]
-            indirect.wrap(self, inst.key, &tys, ret, &inst.by_address)?
+            indirect.wrap(self, inst.key, &tys, ret, &by_address)?
         .Ok(())
 
     ## Notes for the function being written what development tools ask, and

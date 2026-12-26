@@ -17,7 +17,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
-use hd_opt::steps::Step;
+use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations as _, ParamEnv, Selection, SolveCx, Solver as _,
@@ -43,6 +43,8 @@ pub(super) struct Roots<'a> {
     pub(super) joined_inputs: bool,
     /// Whether every table keeps every slot.
     pub(super) open_world: bool,
+    /// The item whose polls a runtime test holds.
+    pub(super) held: Option<DefId>,
 }
 
 /// What one collection's answers gave: the bodies and the errors its result
@@ -172,11 +174,19 @@ impl Env<'_> {
                     rows.def(def);
                     rows.list(args)?;
                 }
+                rows.words.u8(u8::from(roots.joined_inputs));
+                rows.words.u8(u8::from(roots.open_world));
+                rows.def(roots.held.unwrap_or(DefId::NONE));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
-            w.u8(u8::from(roots.joined_inputs));
-            w.u8(u8::from(roots.open_world));
+            // Which types a program writes is asked where the link reads it.
+            let gates = &self.run.gates;
+            let optimized = Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED);
+            let closed = !roots.open_world
+                && gates.reads(Step::Emit, Input::Release)
+                && gates.reads(Step::Emit, optimized);
+            w.u8(u8::from(closed));
             Ok(())
         };
         let made = self.talk(

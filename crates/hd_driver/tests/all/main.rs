@@ -212,8 +212,7 @@ impl std::ops::Deref for Shared {
 
 impl Shared {
     fn keeps(kind: hd_cache::EntryKind) -> bool {
-        use hd_cache::EntryKind::{Loans, Unit};
-        !matches!(kind, Unit | Loans)
+        !matches!(kind, hd_cache::EntryKind::Unit)
     }
 }
 

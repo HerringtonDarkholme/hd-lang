@@ -5,10 +5,12 @@
 ## written.
 ##
 ## Cost: the output's size, each distinct target once.
+use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.BodyRef
 use pkg.mono.instances.SourceAt
 use pkg.mono.keys.Sub
+use pkg.mono.loans.Linked
 use pkg.mono.program.{
     BoundaryCodecs,
     CallTarget,
@@ -21,6 +23,7 @@ use pkg.mono.program.{
     VTable,
 }
 use pkg.mono.value.Value
+use pkg.mono.whole.{Driven, Whole}
 use pkg.tir.wire.tell_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
@@ -236,7 +239,7 @@ impl Teller:
                     self.flag(*r == .ReadThrough)
 
     # What the program's tables are made from (`read_for_tables`).
-    fn for_tables(&mut self, out: &Collected) -> void:
+    fn for_tables(&mut self, out: &Collected, found: &Whole) -> void:
         self.vtables(out, true)
         self.out.len(out.host_defaults.len())
         for ((d, t), c) in &out.host_defaults:
@@ -254,6 +257,13 @@ impl Teller:
         for k in &out.context_keys:
             self.ty_of(*k)
         self.flag(out.all_slots)
+        for methods in [&found.driven, &found.blocking, &found.drive_only]:
+            self.out.len(methods.len())
+            for m in methods:
+                self.def_of(*m)
+        self.out.len(found.ready.len())
+        for k in &found.ready:
+            self.out.hash(out.table.key[usize(*k)])
 
     fn rest(&mut self, out: &Collected) -> void:
         self.vtables(out, false)
@@ -287,11 +297,65 @@ impl Teller:
                 .None => pass
         self.flag(out.threads)
 
+    # The lists of `Whole` in order, an instance by its row.
+    fn whole(&mut self, f: &Whole) -> void:
+        self.flag(f.written.is_some())
+        match &f.written:
+            .Some(types) =>
+                self.out.len(types.len())
+                for t in types:
+                    self.ty_of(*t)
+            .None => pass
+        for rows in [&f.cyclic, &f.ready]:
+            self.out.len(rows.len())
+            for k in rows:
+                self.out.u32(*k)
+        for methods in [&f.ready_slots, &f.driven, &f.blocking, &f.drive_only]:
+            self.out.len(methods.len())
+            for m in methods:
+                self.def_of(*m)
+
+    # What the emitter reads of the pointer loans: the loans kept, whether one
+    # is returned, the types they hold, what each instance's accesses reach of
+    # them, and the bindings written and addressed.
+    fn loans(&mut self, f: &Linked) -> void:
+        let mut kept = [for k in f.decisions.kept.iter() => *k]
+        kept.sort()
+        self.out.len(kept.len())
+        for (row, site, step) in &kept:
+            for n in [f.rows[usize(row)], site, step]:
+                self.out.u32(n)
+        self.flag(f.decisions.returned)
+        self.out.len(f.decisions.lent.len())
+        for (t, exclusive) in &f.decisions.lent:
+            self.ty_of(*t)
+            self.flag(*exclusive)
+        for reached in &f.lent:
+            self.out.len(reached.len())
+            for l in reached:
+                self.ty_of(l.ty)
+                self.flag(l.exclusive)
+                self.flag(l.dynamic)
+        self.out.len(f.written.len())
+        for d in f.written.iter():
+            self.def_of(*d)
+        for bindings in &f.addressed:
+            self.out.len(bindings.len())
+            for (d, t) in bindings:
+                self.def_of(d)
+                self.ty_of(t)
+
 # Writes what the program's tables are made from, whose rows are of its own
 # tables: the job that makes them is another's.
-fn tell_for_tables(out: &Collected, pool: *mut Pool, paths: *mut Paths, w: &mut Writer) -> bool:
+fn tell_for_tables(
+    out: &Collected,
+    found: &Whole,
+    pool: *mut Pool,
+    paths: *mut Paths,
+    w: &mut Writer,
+) -> bool:
     let mut t = Teller { pool, paths, tables: table_writer() }
-    t.for_tables(out)
+    t.for_tables(out, found)
     let mut own = writer()
     t.tables.write(paths, &mut own)
     own.len(t.targets.len())
@@ -300,10 +364,12 @@ fn tell_for_tables(out: &Collected, pool: *mut Pool, paths: *mut Paths, w: &mut 
     w.take_blob(own.bytes)
     t.ok
 
-## Writes `out` after `w`; whether every type and body it names has a wire
-## form.
+## Writes `out`, what its scans `found` and its `loans` after `w`; whether every type and
+## body it names has a wire form.
 pub fn tell(
     out: &Collected,
+    found: &Whole,
+    loans: &Linked,
     pool: *mut Pool,
     paths: *mut Paths,
     told: *mut Told,
@@ -315,12 +381,14 @@ pub fn tell(
     for k in 0..out.table.len():
         t.instance(out, k)
     t.rest(out)
+    t.whole(found)
+    t.loans(loans)
     t.tables.tell(paths, told, w)
     w.len(t.targets.len())
     w.append(t.calls.bytes)
     w.append(t.out.bytes)
     let ok = t.ok
-    ok = tell_for_tables(out, pool, paths, w) && ok
+    ok = tell_for_tables(out, found, pool, paths, w) && ok
     for b in &t.made:
         ok = tell_body(b.body, pool, paths, told, w) && ok
     ok
@@ -406,6 +474,22 @@ impl Hearer:
             out.table = .Some(m)
         .Some(out)
 
+    fn methods(&mut self) -> Set[u32]?:
+        let mut out: Set[u32] = Set::new()
+        for _ in 0..self.r.count():
+            _ := out.insert(self.def()?)
+        .Some(out)
+
+    fn driven(&mut self) -> Driven?:
+        let mut out = Driven {
+            awaited: self.methods()?,
+            blocking: self.methods()?,
+            only: self.methods()?,
+        }
+        for _ in 0..self.r.count():
+            _ := out.ready.insert(self.r.hash())
+        .Some(out)
+
     fn program(&mut self) -> Collected?:
         let mut out = Collected {}
         for _ in 0..self.r.count():
@@ -416,8 +500,7 @@ impl Hearer:
         for _ in 0..self.r.count():
             t := self.ty()?
             out.boundary[t] = self.codecs()?
-        for _ in 0..self.r.count():
-            _ := out.dyn_methods.insert(self.def()?)
+        out.dyn_methods = self.methods()?
         for _ in 0..self.r.count():
             _ := out.context_keys.insert(self.ty()?)
         out.all_slots = self.flag()
@@ -425,9 +508,9 @@ impl Hearer:
 
 ## What a collected program's tables are made from: its own tables, the
 ## targets its host may call, and the methods it calls through a trait value,
-## with no instance of it; `.None` when `bytes` do not read. What each target
+## with no instance of it; and what is driven there. `.None` when `bytes` do not read. What each target
 ## receives lent is not decided there.
-pub fn read_for_tables(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Collected?:
+pub fn read_for_tables(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> (Collected, Driven)?:
     let mut r = reader(bytes)
     let mut into = pool
     let mut names = paths
@@ -436,4 +519,5 @@ pub fn read_for_tables(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> C
     for _ in 0..h.r.count():
         h.targets.push(h.target()?)
     out := h.program()?
-    if h.r.ok() && h.r.at_end(): .Some(out) else: .None
+    driven := h.driven()?
+    if h.r.ok() && h.r.at_end(): .Some((out, driven)) else: .None

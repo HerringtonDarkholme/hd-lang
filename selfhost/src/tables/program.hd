@@ -5,7 +5,6 @@
 ##
 ## Cost: linear in the program's tables, its host's methods and the types
 ## that cross, with one question for each package, name and cyclic type.
-use std.collections.Set
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.sym.{LTy, put_helper}
 use pkg.emit.tables.{Key, Root}
@@ -15,9 +14,10 @@ use pkg.mono.env.ProgramEnv
 use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
 use pkg.mono.told.read_for_tables
+use pkg.mono.whole.Driven
 use pkg.program.build.Build
 use pkg.tables.contract.sections
-use pkg.tables.cx.{Cx, Driven, Made, Stop, new_cx}
+use pkg.tables.cx.{Cx, Made, Stop, new_cx}
 use pkg.tables.host.{provider, step_leaf}
 use pkg.tables.slots.coercions
 use pkg.types.intern.NONE
@@ -43,7 +43,6 @@ pub struct Asks:
     # The keys whose host's provider something puts behind a new object.
     refs: List[(u32, Hash128)]
     driven: Driven
-    ready: Set[Hash128]
     # `std.core.Result`.
     result: u32
     open: bool
@@ -55,12 +54,6 @@ fn defs(r: &mut Reader, t: &Tables) -> List[u32]?:
     for _ in 0..r.count():
         out.push(t.def(r.u32())?)
     .Some(out)
-
-fn set_of(defs: List[u32]) -> Set[u32]:
-    let mut out: Set[u32] = Set::new()
-    for d in &defs:
-        _ := out.insert(*d)
-    out
 
 ## The job after its kind: tables, and their rows. `.None` when it does not
 ## read.
@@ -76,21 +69,13 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
     let mut refs: List[(u32, Hash128)] = []
     for _ in 0..r.count():
         refs.push((t.ty(r.u32())?, r.hash()))
-    driven := Driven {
-        awaited: set_of(defs(r, &t)?),
-        blocking: set_of(defs(r, &t)?),
-        only: set_of(defs(r, &t)?),
-    }
-    let mut ready: Set[Hash128] = Set::new()
-    for _ in 0..r.count():
-        _ := ready.insert(r.hash())
     result := t.def_or_none(r.u32())?
     open := r.u8() != 0
     steps := r.u8() != 0
-    collected := read_for_tables(r.blob(), build.pool, build.paths)?
+    let (collected, driven) = read_for_tables(r.blob(), build.pool, build.paths)?
     if !r.ok():
         return .None
-    .Some(Asks { coercions, roots, step, refs, driven, ready, result, open, steps, collected })
+    .Some(Asks { coercions, roots, step, refs, driven, result, open, steps, collected })
 
 ## The answer to `asks`: a status, then, for a program's tables, the types
 ## that its count shims name, by their rows; the tables, or a step's cold
@@ -103,7 +88,6 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     cx.result = asks.result
     cx.open = asks.open
     cx.steps = asks.steps
-    cx.ready = asks.ready
     for (key, wrap) in &asks.refs:
         cx.refs[key] = wrap
     let mut made = new_out()

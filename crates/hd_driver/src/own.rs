@@ -856,28 +856,6 @@ impl Env<'_> {
     }
 }
 
-impl hd_opt::whole::MutationEnv for Env<'_> {
-    fn strip(&self, t: Ty) -> Ty {
-        hd_layout::strip_newtype(&self.run.pool, self, t)
-    }
-
-    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty> {
-        let TyData::Ref {
-            inner,
-            mutable: true,
-            ..
-        } = self.run.pool.get(t)
-        else {
-            return None;
-        };
-        Some(hd_layout::strip_newtype(
-            &self.run.pool,
-            self,
-            self.low(inner),
-        ))
-    }
-}
-
 impl Env<'_> {
     pub(super) fn retained_call_cost(&self, callee: &Callee) -> usize {
         let def = match *callee {

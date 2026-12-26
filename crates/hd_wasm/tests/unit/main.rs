@@ -4,7 +4,6 @@
 
 mod cycle_graph;
 mod emission;
-mod module;
 mod type_names;
 
 mod layout_error_location_tests {
