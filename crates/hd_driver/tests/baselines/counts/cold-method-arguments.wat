@@ -657,7 +657,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    i32.const 724 ;; &"known"
+    i32.const 688 ;; &"known"
     i32.const 5
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -771,7 +771,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 729 ;; &"dynamic"
+    i32.const 693 ;; &"dynamic"
     i32.const 7
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -790,7 +790,7 @@
     end
     i32.const 0
     local.get $block'1
-    i32.const 680 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 644 ;; &vtable[rt:dyn_trap, rt:drive]
     local.get $block'2
     local.get $t1
     local.get $t2

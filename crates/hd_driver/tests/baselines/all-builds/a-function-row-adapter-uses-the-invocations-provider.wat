@@ -298,7 +298,7 @@
     i32.const 7
     i32.store $heap
     local.get $callback
-    i32.const 408 ;; &vtable[original#adapter]
+    i32.const 372 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
     ;; 30 |     $.with(Named=box(S { n: 4 })):
@@ -322,7 +322,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t2
-    i32.const 396 ;; &vtable[]
+    i32.const 360 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -373,7 +373,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 396 ;; &vtable[]
+    i32.const 360 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -442,7 +442,7 @@
     i32.const 7
     i32.store $heap
     local.get $callback
-    i32.const 840 ;; &vtable[original#adapter]
+    i32.const 808 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
     ;; 30 |     $.with(Named=box(S { n: 4 })):
@@ -466,7 +466,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t2
-    i32.const 828 ;; &vtable[]
+    i32.const 796 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -523,7 +523,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 828 ;; &vtable[]
+    i32.const 796 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor

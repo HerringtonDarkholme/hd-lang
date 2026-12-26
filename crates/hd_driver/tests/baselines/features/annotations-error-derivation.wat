@@ -77,7 +77,7 @@
       i32.const 1
       i32.eq
       if
-        i32.const 416 ;; &"bad config"
+        i32.const 384 ;; &"bad config"
         local.set $text.0
         i32.const 10
         local.set $t0
@@ -246,7 +246,7 @@
       local.get $self
       i32.const 4
       i32.add
-      i32.const 384 ;; &vtable[]
+      i32.const 352 ;; &vtable[]
     ;; 27 |     @error("cannot read $path")
       local.set $t0
     else
@@ -260,7 +260,7 @@
         local.get $self
         i32.const 8
         i32.add
-        i32.const 396 ;; &vtable[]
+        i32.const 364 ;; &vtable[]
     ;; 33 |     @error("bad config")
         local.set $t0
       else
@@ -389,7 +389,7 @@
         call $rt:release_ref
       end
     else
-      i32.const 454 ;; &"Busy"
+      i32.const 422 ;; &"Busy"
       local.set $t1
       i32.const 4
       local.set $t0

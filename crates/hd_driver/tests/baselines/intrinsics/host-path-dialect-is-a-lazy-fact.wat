@@ -336,7 +336,7 @@
     i32.eqz
     if
     ;; 18 |         panic("immutable host fact changed")
-      i32.const 205 ;; &"immutable host fact changed"
+      i32.const 171 ;; &"immutable host fact changed"
       i32.const 27
       i32.const 0
       call_indirect $table0 (param i32 i32)

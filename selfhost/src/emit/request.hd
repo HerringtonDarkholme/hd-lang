@@ -61,6 +61,8 @@ pub let RETURNED_LOANS: u32 = 1024
 ## Development tools ask for each instruction's place in the source and for
 ## the names of counts and locals.
 pub let ORIGINS: u32 = 2048
+## `x * 2.0` is `x + x` (`pkg.wasm_opt.constant`).
+pub let DOUBLE_ADD: u32 = 4096
 
 ## The bits of an instance's or a callee's flags word.
 pub let ADAPTER: u32 = 1
@@ -82,6 +84,9 @@ pub let GIVES: u32 = 2048
 pub struct Callee:
     pub key: Hash128
     pub item: u32
+    ## Whether it is `item`'s own function, and not a closure in its body or
+    ## an adapter.
+    pub whole: bool
     pub flags: u32
     pub promoted: u64
     pub args: List[u32]
@@ -197,6 +202,8 @@ pub struct Link:
     ## What the calls of the bodies it read do with counts and memory.
     pub sites: Sites
     pub callees: List[Callee]
+    # The places of the functions among them, by key, once asked for.
+    callee_at: Map[Hash128, u32]? = .None
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
     ## The bits of each of them that has one constant value for good: a read of
@@ -295,6 +302,14 @@ impl Link:
 
     pub fn on(&self, option: u32) -> bool:
         self.options & option != 0
+
+    ## The place among the callees of the function that instance `key` is.
+    pub fn callee_at(&mut self, key: Hash128) -> u32?:
+        callees := &self.callees
+        at := self.callee_at.get_or_insert_with(
+            fn(): {for k in 0..callees.len() if callees[k].whole => callees[k].key: u32(k)}
+        )
+        at.get(&key).copied()
 
     ## With [`ORIGINS`], what tools call type `t` and its counts.
     pub fn shown(&mut self, t: u32) -> *Shown:
@@ -452,6 +467,7 @@ impl Reached:
             let mut one = Callee {
                 key: c.key,
                 item: c.item,
+                whole: false,
                 flags: 0,
                 promoted: 0,
                 args: self.build.pool.list_items(c.args),
@@ -468,6 +484,7 @@ impl Reached:
                 .Some(of) =>
                     let gives = false
                     if of.sub == .Body(0):
+                        one.whole = true
                         kind := r.u8()
                         gives = kind == FUNCTION
                         if kind != NO_BODY:

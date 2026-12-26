@@ -94,7 +94,7 @@
             local.set $n
             i32.const 16 ;; &""
             local.set $repeated.0
-            i32.const 532 ;; &"x"
+            i32.const 496 ;; &"x"
             local.set $provider0.vtable
             i32.const 1
             local.set $provider0

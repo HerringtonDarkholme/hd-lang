@@ -1,0 +1,25 @@
+# @dump: wat counts own
+# @build: v8 dev
+# expected: a borrowed field gives its count to str_append and the store
+# releases nothing. After a call the read holds a count of its own, so the
+# place gives its count up first, when it still holds the same bytes. A chain
+# joins its suffix and appends once.
+use std.meta.inline
+
+struct Page:
+    size: i32
+    text: string
+
+@inline(.Never)
+fn mark(page: &mut Page) -> string:
+    page.size += 1
+    "!"
+
+fn plain(page: &mut Page, more: string) -> void:
+    page.text += more
+
+fn after_a_call(page: &mut Page) -> void:
+    page.text += mark(page)
+
+fn chain(page: &mut Page, more: string) -> void:
+    page.text = page.text + more + "\n"

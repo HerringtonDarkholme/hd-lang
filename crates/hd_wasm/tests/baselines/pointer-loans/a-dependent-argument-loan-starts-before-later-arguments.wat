@@ -156,9 +156,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 695 ;; &"index-out-of-bounds"
+      i32.const 661 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 714 ;; &"list index out of bounds"
+      i32.const 680 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)

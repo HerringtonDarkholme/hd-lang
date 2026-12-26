@@ -71,14 +71,18 @@ impl Reads:
         for note in notes:
             out.raw(&self.queries[usize(*note)])
 
+    # Room to say which frame noted `note` last.
+    # cost: amortized, as doubling leaves room for the notes to come.
+    fn make_room(&mut self, note: u32) -> void:
+        if usize(note) >= self.noted.len():
+            self.noted.resize(max(usize(note) + 1, 2 * self.noted.len()), 0)
+
     ## Notes one answer's reads in the innermost frame, or none for `NONE`.
     pub fn note(&mut self, note: u32) -> void:
         if note == NONE:
             return
+        self.make_room(note)
         at := usize(note)
-        # cost: amortized, as doubling leaves room for the notes to come.
-        if at >= self.noted.len():
-            self.noted.resize(max(at + 1, 2 * self.noted.len()), 0)
         if self.noted[at] != self.current:
             self.noted[at] = self.current
             last := self.open.len() - 1
@@ -156,6 +160,15 @@ impl Reads:
         self.turn += 1
         self.gathered(&[], &[id], self.turn)
 
+    ## Has `note` stand for all that closed frame `id` read, where the driver
+    ## answered with one number for it: a frame around it then names the
+    ## number, and does not walk what is below it.
+    pub fn stand(&mut self, id: u32, note: u32) -> void:
+        if id == NONE || note == NONE:
+            return
+        self.make_room(note)
+        self.closed[usize(id)] = Frame { notes: [note], inner: [] }
+
     # `notes` and those of the frames `inner` reaches, each once, in order:
     # what turn `walk` has seen is what it stamped. What a frame still open
     # noted before may be noted there again.
@@ -208,6 +221,23 @@ tests:
         r.take_in(inner)
         assert_equal(r.take(), [2])
         assert_equal(r.take(), [])
+
+    it("names a frame by the one note that stands for it"):
+        let mut r = reads()
+        r.begin()
+        r.begin()
+        r.note(4)
+        r.note(5)
+        inner := r.end()
+        # The driver's number is a note that no frame noted before.
+        r.stand(inner, 70)
+        r.note(1)
+        outer := r.end()
+        assert_equal(r.notes_of(outer), [1, 70])
+        # A frame that read nothing has no number.
+        r.stand(NONE, 71)
+        r.stand(outer, NONE)
+        assert_equal(r.take(), [1, 70])
 
     it("gives one closed frame's notes while the job goes on"):
         let mut r = reads()

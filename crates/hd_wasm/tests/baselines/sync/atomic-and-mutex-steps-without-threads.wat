@@ -164,9 +164,9 @@
     i32.const 24
     i32.load $heap
     if
-      i32.const 541 ;; &"borrow-conflict"
+      i32.const 505 ;; &"borrow-conflict"
       i32.const 15
-      i32.const 556 ;; &"the thread that holds this Mutex locks it again"
+      i32.const 520 ;; &"the thread that holds this Mutex locks it again"
       i32.const 47
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)

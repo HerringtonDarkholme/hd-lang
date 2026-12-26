@@ -226,6 +226,11 @@ pub fn topology(b: &Body) -> Topology:
     t.build(b)
     t
 
+## The sub-body each instruction stands in ([`Topology.sub`]), for who asks no
+## more: a body with no closure is one sub-body, and is not walked.
+pub fn subs(b: &Body) -> List[u32]:
+    if b.sub_root.len() <= 1: List::filled(b.len(), 0) else: topology(b).sub
+
 # `v` as `n` times `x`, in bulk copies.
 fn refill[T < Copy](v: &mut List[T], n: usize, x: T) -> void:
     if v.len() == n:
@@ -497,6 +502,10 @@ tests:
         t := topology(&guarded_chain(0))
         assert(t.shared.is_empty())
         assert_equal(t.owner[1], 2)
+
+    it("names each instruction's sub-body, with a walk only when there are several"):
+        for b in [guarded_chain(3), appended_blocks(1, 2), appended_blocks(5, 2)]:
+            assert_equal(subs(&b), topology(&b).sub)
 
     it("resolves appended blocks once, at any width and depth"):
         for depth in [1usize, 20]:
