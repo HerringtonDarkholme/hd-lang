@@ -307,7 +307,7 @@ fn compiles(command: &str, arguments: &[OsString]) -> bool {
         "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
-        "--version" | "cache" => false,
+        "--version" => false,
         _ => arguments
             .iter()
             .take_while(|a| *a != "--")
@@ -2739,18 +2739,8 @@ mod limit_tests {
         for command in ["run", "build", "check", "lint", "test"] {
             assert!(compiles(command, &args(&[command])));
         }
-        for command in [
-            "help",
-            "--help",
-            "--version",
-            "new",
-            "clean",
-            "add",
-            "update",
-            "remove",
-            "fetch",
-            "fmt",
-        ] {
+        // The commands of the program `hd` never ask (`launcher::PORTED`).
+        for command in ["--version", "uninstall", "--installed"] {
             assert!(!compiles(command, &args(&[command, "main.hd"])));
         }
         assert!(compiles("--release", &args(&["--release", "main.hd"])));
