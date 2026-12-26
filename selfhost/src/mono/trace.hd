@@ -72,6 +72,8 @@ let CONSTANT: u32 = 14
 let DEFAULT: u32 = 15
 # What the link asks of the instance, last (`pkg.mono.links`).
 pub let LINK: u32 = 16
+# type: a binding's that starts with a constant.
+let BINDING: u32 = 17
 
 ## The requests of one instance's scan. A step takes the next entries of
 ## each column.
@@ -131,6 +133,9 @@ impl Tracer:
 
     pub fn drop(&mut self, t: u32) -> void:
         self.ty(DROP, t)
+
+    pub fn binding(&mut self, t: u32) -> void:
+        self.ty(BINDING, t)
 
     pub fn key(&mut self, t: u32) -> void:
         self.ty(KEY, t)
@@ -319,12 +324,14 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             else:
                 .Some(SourceAt { item, derived: trace.derived, node })
             continue
-        if step == TYPE || step == DROP || step == KEY:
+        if step == TYPE || step == DROP || step == KEY || step == BINDING:
             t := p.next_ty()
             if step == TYPE:
                 note_value(cx, id, t)?
             else if step == KEY:
                 note_slot_user(cx, id, t)
+            else if step == BINDING:
+                cx.note_binding(t, id)?
             else:
                 cx.note_drop(t, id)?
             continue
@@ -525,6 +532,29 @@ tests:
             p.function(main, [held], held, identity(main, held))
             (p, main)
         )
+
+    it("a checked build has the glue of a binding that starts with a constant"):
+        fn build(checked: bool) -> (Program, u32):
+            let mut p = program()
+            main := p.def("main")
+            list := p.def("List")
+            let (trait_, _) = p.trait_("Drop", [])
+            drop_ := p.def("Drop.drop")
+            held := p.pool.intern_ty(&.Adt(.Declared(list), EMPTY_LIST))
+            p.tables.fields[list] = []
+            p.tables.drop_items = .Some((trait_, drop_))
+            p.tables.drops[list] = true
+            p.tables.checked = checked
+            p.implement(trait_, held, [], &[drop_])
+            let mut body = empty(main)
+            body.const_values = [(p.def("log"), held, 0, 0)]
+            p.function(main, [], VOID, body)
+            (p, main)
+        replays(&[], fn(): build(true))
+        for checked in [false, true]:
+            let (p, main) = build(checked)
+            let (made, _) = p.linked(main)
+            assert_equal(made.drop_glue.len(), if checked: 1 else: 0)
 
     it("a scan that numbers a crossing or observes a permission keeps no trace"):
         let mut p = program()

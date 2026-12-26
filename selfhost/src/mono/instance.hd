@@ -56,8 +56,11 @@ pub fn instantiate_asking(
         _ := bind_local_arguments(pool, scope.own, parent, args, b)
     _ := rechoose(b, fn(trait_, self_ty, targs): pick(trait_, self_ty, targs))
 
-## [`close_body`] where `close` reads tables into the same pool: it closes
-## each distinct open type once.
+## Closes a body that names no type parameter, about to become an instance
+## body: every opaque result it records opened and every projection
+## normalized, by `close`, which reads tables into the same pool. Whether
+## anything was open. Cost: a flag test per type word, and one `close` for
+## each distinct open type.
 pub fn close_asking(pool: *mut Pool, b: &mut Body, close: impl Fn(u32) -> u32) -> bool:
     let mut closed: Map[u32, u32] = {}
     for t in open_types(pool, b, true):
@@ -171,13 +174,6 @@ fn merge(pool: &mut Pool, current: &List[(usize, u32)], previous: &List[(usize, 
         out.push(pool.intern_ty(&.Const(.Int(U32, u64(entry._0)))))
         out.push(entry._1)
     pool.list(&out)
-
-## Closes a body that names no type parameter, about to become an instance
-## body: every opaque result it records opened and every projection
-## normalized. Whether anything was open; a closed body costs one flag test
-## per type word.
-pub fn close_body(pool: *mut Pool, env: *dyn ProgramEnv, b: &mut Body) -> bool:
-    close_asking(pool, b, fn(t: u32) -> u32: env.close(pool, t))
 
 # A body of `width` instantiations of sub-body 1.
 fn instantiations(pool: &mut Pool, width: usize, previous: u32) -> Body:

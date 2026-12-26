@@ -26,15 +26,11 @@ use pkg.tir.owned.verify.each_rule
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
-    CALL,
     CALL_VALUE,
     DROP,
     IF,
-    LOOP,
     MATCH,
     NEW_VARIANT,
-    OPS_A,
-    OP_PLACE,
     READ,
     TAG_NAMES,
     REF,
@@ -826,49 +822,6 @@ fn dropped_again(b: &Body, x: u32) -> bool:
         if b.tags[i] == DROP && b.a[i] == w && b.b[i] == R_EXIT_DROP:
             return true
     false
-
-## Its statements, one a line, as rows.
-pub fn dump(b: &Body) -> string:
-    let mut out = ""
-    let mut stack: List[(u32, usize)] = [(b.sub_root[0], 0)]
-    while true:
-        let .Some((x, depth)) = stack.pop() else:
-            return out
-        i := usize(x)
-        for _ in 0..depth:
-            out += "  "
-        out += "%$x ${TAG_NAMES[usize(b.tags[i])]}"
-        if b.tags[i] == BLOCK:
-            list := b.record(b.a[i])
-            # A block in a list is shown where its owner runs it.
-            for k in 0..list.len():
-                x := list[list.len() - 1 - k]
-                if b.tags[usize(x)] != BLOCK:
-                    stack.push((x, depth + 1))
-        else:
-            a := if OPS_A[usize(b.tags[i])] == OP_PLACE: place_text(b, b.a[i]) else: "${b.a[i]}"
-            w := b.b[i]
-            let more = "$w"
-            if b.tags[i] == CALL:
-                more = "${debug(b.record(b.a[i]))} ${debug(b.call_args(i))}"
-            if b.tags[i] == RETAIN || b.tags[i] == RELEASE:
-                more = "${debug(b.record(w))}"
-            out += " $a, $more : ${b.ty[i]}"
-            if b.tags[i] == LOOP:
-                stack.push((b.a[i], depth + 1))
-            if b.tags[i] == IF || b.tags[i] == MATCH:
-                let mut arms = b.record(w)
-                arms.reverse()
-                for arm in &arms:
-                    if *arm != NONE:
-                        stack.push((*arm, depth + 1))
-            if b.tags[i] == SWITCH_TAG:
-                cases := b.record(w)
-                for k in 0..cases.len():
-                    if k % 2 == 1 || k + 1 == cases.len():
-                        stack.push((cases[k], depth + 1))
-        out += "\n"
-    out
 
 fn place_text(b: &Body, w: u32) -> string:
     if w & BARE_LOCAL != 0:
