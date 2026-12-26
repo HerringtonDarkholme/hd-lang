@@ -5,9 +5,8 @@
 use hd_base::{FileId, Span, StageResult};
 use hd_check::init::InputBinding;
 use hd_check::ported::{Hosts, Ported, Written};
-use hd_diag::{Code, DiagBuf};
-use hd_iface::{Lookup, ModOut, Src};
-use hd_project::{Role, Root};
+use hd_diag::DiagBuf;
+use hd_iface::{Lookup, ModOut};
 
 use crate::{BodyOut, Run, lock};
 
@@ -30,7 +29,6 @@ impl Run<'_> {
         // The errors of its `tests:` block's uses and headers, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
-        self.tests_blocks(m, &src, &mut diags);
         let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
         self.host_findings(src.file, given.hosts(), &mut diags);
         if self.probing(m)
@@ -132,37 +130,6 @@ impl Run<'_> {
             diags.error(e.code, span(e.at, e.item, e.slot), &e.message);
             if let Some((other, at)) = e.beside {
                 diags.add_label(span(at, other, 0), "conflicting implementation");
-            }
-        }
-    }
-
-    /// The errors of the `tests:` blocks of module `m`, each block at most
-    /// one: `module.test.no-tests-block`, in a test module or an integration
-    /// test, and `grammar.tests.once`, for a file's second and later ones.
-    /// An integration test is any module under the test root
-    /// (`module.test.integration`), at any depth; a test module is a `_test`
-    /// file beside the code it tests. Cost: one pass over the file's items.
-    pub(crate) fn tests_blocks(&self, m: usize, src: &Src<'_>, diags: &mut DiagBuf) {
-        let blocks = (src.root().children())
-            .filter(|c| c.kind() == hd_syntax::SyntaxKind::TestsBlock)
-            .map(|b| src.span(b));
-        for (i, block) in blocks.enumerate() {
-            if self.table.modules[m].role == Role::Test {
-                diags.error(
-                    Code::MisplacedTestsBlock,
-                    block,
-                    if Root::of(&self.table.files[m]).0 == Root::Test {
-                        "an integration test module holds its test cases at top level; it has no `tests:` block"
-                    } else {
-                        "a test module holds its test cases at top level; it has no `tests:` block"
-                    },
-                );
-            } else if i > 0 {
-                diags.error(
-                    Code::DuplicateTestsBlock,
-                    block,
-                    "a file has at most one `tests:` block",
-                );
             }
         }
     }
