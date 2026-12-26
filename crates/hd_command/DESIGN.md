@@ -126,14 +126,14 @@ that reached them changes.
 
 ### 7.6 `hd fmt`, `hd check --fix`, `hd lint --fix`
 
-**`hd fmt`** (`fmt_cmd.rs`). Per file, one after another (`--jobs` is
+**`hd fmt`** (`selfhost/src/command/fmt.hd`). Per file, one after another (`--jobs` is
 accepted and ignored):
 
 1. Full parse. A file with a syntax error is not formatted; its first
    syntax error is printed.
 2. Lower the green tree to a Wadler-style document and print it within
-   the line width (`selfhost/src/fmt`, an hd program, one instance per
-   command). Comments are trivia in gaps and are kept.
+   the line width (`selfhost/src/fmt`). Comments are trivia in gaps and are
+   kept.
 3. Write changed files. `--check` lists files that would change.
 
 No type checking and no cache entries. On std and every fixture,
@@ -176,7 +176,24 @@ program and version. A cache changes no command's result
 (`cli.cache.obj.derived`), so when it takes no file, the command warns once,
 keeps its images in a new folder of the system's temporary directory that
 only its user can open, and removes that folder when it ends. A folder
-serves both engines: Node reads a module only from a file.
+serves both engines: Node reads a module only from a file. A use marks an
+image with its time, at most once an hour, and a command that makes an image
+removes those that nothing has used for five days, as Go's build cache does:
+each version of `hd` makes images of its own.
+
+**The program `hd`** (`launcher.rs`, #3384). The commands that are written in
+hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
+`selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
+Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
+processes, clock and terminal are std's traits. What std has no name for is the
+one host trait `host.Launcher`: this toolchain's version, and lock files that
+an `hd` of another version sees too. The launcher answers it and decides
+nothing. A wait for a lock takes a thread, so it stops one task of the program
+alone. Node has no file locks, so there `hd --launcher` holds them, a process
+that answers `host/launcher.ts` one JSON line a call and gives every lock back
+when the program ends. Go's `go` command and Zig's `zig` are one program in
+their own language too, but need no launcher, since they compile to native
+code; this one goes when `hd` does (piece 21 of #3384).
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
 program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).
