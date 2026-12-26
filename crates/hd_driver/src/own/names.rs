@@ -141,7 +141,7 @@ impl Env<'_> {
     /// (`pkg.program.stored.read_source`): a hash and a few flags, or that
     /// it has none an earlier build could have. A name is a part of a key, so
     /// it says no reads.
-    fn write_source(&self, def: DefId, w: &mut Writer) {
+    pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
         let run = self.run;
         let body = run.lazy_body(self.p, def);
         let body = body.filter(|_| !self.collection_writes(def));

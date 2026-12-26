@@ -25,7 +25,8 @@ use hd_opt::steps::Step;
 use hd_tir::Body;
 use hd_types::{Ty, TyData, TyList};
 
-use self::reads::Reads;
+use self::reads::{Kind, Reads};
+use self::recorded::{Fact, Summaries};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
@@ -55,38 +56,6 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-/// The run's release summaries (`crates/hd_opt/DESIGN.md` §9,
-/// "What a summary says"): per instance the passes ran over, what its code
-/// says of its parameters. Only looked up, never iterated, so output
-/// stays deterministic. Type checking never reads it.
-#[derive(Default)]
-pub(super) struct Summaries {
-    /// The entries the passes read of other components, each read
-    /// recorded as it is answered ([`recorded::Recorded`]).
-    recorded: recorded::Recorded,
-    /// The named instances, by their names ([`Env::name`]): a
-    /// stored component's recorded read names its callee so (`reads`).
-    nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
-    /// Per instance, what a call of it does as the inliner reads it, which
-    /// one stage found and the others take (`pkg.program.effects`): never
-    /// partial, unlike `recorded`'s memory.
-    effects: std::sync::Mutex<HashMap<Node, EffectWords>>,
-}
-
-/// A summary of what an instance's calls do, as the stage wrote it
-/// (`pkg.program.effects`).
-pub(super) type EffectWords = [u32; 15];
-
-impl Summaries {
-    pub(super) fn effects_of(&self, node: Node) -> Option<EffectWords> {
-        lock(&self.effects).get(&node).copied()
-    }
-
-    pub(super) fn effects_found(&self, node: Node, words: EffectWords) {
-        lock(&self.effects).entry(node).or_insert(words);
-    }
-}
-
 /// The marker that an instance has for each row parameter (`pkg.mono`): the
 /// row's keys come in the context.
 const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
@@ -106,15 +75,11 @@ pub(super) struct Expanded {
     pub(super) reads: Reads,
 }
 
-/// An exclusive copy: the parameters it relies on, and the body after the
-/// passes ([`recorded::Recorded::exclusive`]).
-pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
-
 /// The `own` view's line for `body`'s summary in `all`, as the stage wrote it
 /// (`pkg.program.job`): empty for a body the passes did not own.
 pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
-    let (summary, _) = all.recorded.after_collection((body.item, TyList::EMPTY));
-    String::from_utf8_lossy(&summary.view).into_owned()
+    let view = all.get((body.item, TyList::EMPTY), Fact::View);
+    String::from_utf8_lossy(&view.unwrap_or_default()).into_owned()
 }
 
 impl Env<'_> {
@@ -230,26 +195,9 @@ impl Env<'_> {
         w: &mut hd_base::wire::Writer,
         reads: &mut Reads,
     ) {
-        let known =
-            (self.run.summaries.as_ref()).and_then(|a| a.recorded.memory(self, node, reads));
-        if let Some(known) = super::opt_answers::opt(known, w) {
+        if let Some(known) = super::opt_answers::opt(self.told_of(node, Kind::Memory, reads), w) {
             w.blob(&known);
         }
-    }
-
-    /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
-    /// which borrows through the parameters in its mask across calls that
-    /// may write, and which a call may run where
-    /// `pkg.mono.exclusive.exclusive_call` holds.
-    pub(super) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<Exclusive> {
-        let all = self.run.summaries.as_ref()?;
-        all.recorded.exclusive(self.node(def, args))
-    }
-
-    /// The fields of each reference parameter's referent that instance `node`
-    /// may touch, as its summary has them.
-    pub(super) fn param_fields(&self, node: Node, reads: &mut Reads) -> recorded::Section {
-        (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self, node, reads))
     }
 
     /// What the ownership passes make of `members`, whose inlined bodies are
@@ -277,9 +225,7 @@ impl Env<'_> {
             }
             #[cfg(feature = "testing")]
             test_hooks::observe_call_effects(self, &body)?;
-            let writes = (run.summaries.as_ref())
-                .and_then(|all| all.recorded.memory(self, n, reads))
-                .is_none_or(|w| !w.is_empty());
+            let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
             hashes.push(after_passes(hash));
             given.push(Member {
                 silent: run.summarizes() && !writes,
@@ -314,28 +260,6 @@ impl Env<'_> {
         } else {
             lock(&self.run.instances).contains_key(&node)
         }
-    }
-
-    /// Release (`crates/hd_opt/DESIGN.md` §9, "Who reads them"): the
-    /// parameters of settled instance `node` that every caller passes with no
-    /// count, as its summary lends them, and the reference parameters that
-    /// its exclusive copy relies on, a bit each.
-    pub(super) fn summary_masks(&self, node: Node, reads: &mut Reads) -> (u64, u64) {
-        let Some(all) = &self.run.summaries else {
-            return (0, 0);
-        };
-        (
-            all.recorded.lent(self, node, reads),
-            all.recorded.relies(self, node, reads),
-        )
-    }
-
-    /// The parameters that settled instance `node` receives with no count, as
-    /// its summary lends them, beside what its declaration does
-    /// (`pkg.program.job.Stage.decide_lending`): what every caller's passes
-    /// read of it, for collection, whose result no store keeps.
-    pub(super) fn lent(&self, node: Node) -> u64 {
-        (self.run.summaries.as_ref()).map_or(0, |all| all.recorded.after_collection(node).0.lends)
     }
 }
 

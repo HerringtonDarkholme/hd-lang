@@ -87,12 +87,19 @@ pub fn inlined_key(own: Hash128, effects: Hash128) -> Hash128:
     h.hash(effects)
     h.finish()
 
+## The key of what a call of an instance does, which a release build keeps beside
+## what each callee does (`pkg.program.effects`).
+pub fn effects_key(own: Hash128) -> Hash128:
+    let mut h = stable("stored-effects-v1")
+    h.hash(own)
+    h.finish()
+
 ## The key of the owned forms of one component of a release build's calls,
 ## `recursive` where they call each other or one itself: of each member, in the
 ## walk's order, its own key and the hash of its inlined body, which covers all
 ## that the folds and the inliner copied into it.
 pub fn component_key(recursive: bool, members: &List[(Hash128, Hash128)]) -> Hash128:
-    let mut h = stable("stored-component-v1")
+    let mut h = stable("stored-component-v2")
     h.u8(if recursive: 1 else: 0)
     h.len(members.len())
     for (own, inlined) in members:
