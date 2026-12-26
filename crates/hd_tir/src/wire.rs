@@ -1316,7 +1316,7 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
 }
 
 /// What the driver asks of a body it only stores: its kind, and whether one
-/// of its instructions is a hole or poison ([`crate::ir::poison_sites`]).
+/// of its instructions is poison, or a hole that is no reserved slot.
 #[derive(Clone, Copy, Debug)]
 pub struct Outline {
     pub kind: BodyKind,

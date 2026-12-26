@@ -2627,22 +2627,6 @@ fn call_loan_rows(b: &Body, errs: &mut Vec<VerifyError>) {
     }
 }
 
-/// The `Hole` and `Poison` instructions of `b`, a reserved slot never
-/// filled aside (invariant 14's). Invariant 3 allows them only in a module
-/// with errors, which only the driver knows in full: an import's error is
-/// reported outside the body that reads its poisoned name.
-#[must_use]
-pub fn poison_sites(b: &Body) -> Vec<u32> {
-    (0..b.len())
-        .filter(|&i| match b.tags[i] {
-            Tag::Hole => b.data[i] != [NONE, NONE],
-            Tag::Poison => true,
-            _ => false,
-        })
-        .map(|i| u32::try_from(i).expect("i"))
-        .collect()
-}
-
 /// Invariant 20: place word `word` of instruction `user` is well formed.
 /// It decodes; a local root names a local of the body; a value root and
 /// each element index precede their user (of invariant 1, def-before-use
@@ -2889,17 +2873,6 @@ mod tests {
     #[test]
     fn verifier_checks_the_invariants_that_need_the_checker() {
         let k = |t: u32| t | super::Ref::CONST_BIT;
-        // 3's other half: poison sites, for the driver to weigh.
-        let mut b = sample();
-        assert!(super::poison_sites(&b).is_empty());
-        b.tags.push(Tag::Poison);
-        b.data.push([NONE, NONE]);
-        b.ty.push(Ty::POISON);
-        b.syn.push(NodeIdx::from_raw(1));
-        assert_eq!(
-            super::poison_sites(&b),
-            [u32::try_from(b.len() - 1).expect("i")]
-        );
         // 9: no host call in TIR, and only known intrinsics.
         assert_eq!(context_findings(Tag::Intrinsic, 9999, Some(&[])), [9]);
         assert!(context_findings(Tag::Intrinsic, 0, Some(&[])).is_empty());

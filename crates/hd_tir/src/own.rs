@@ -85,16 +85,6 @@ impl ParameterMode {
             Pass::Lent
         }
     }
-
-    /// Read the release summary's existing 64-slot lending mask.
-    #[must_use]
-    pub fn with_lends(self, lends: u64, parameter: usize) -> Self {
-        if self == Self::Owned && lends & (1 << parameter) != 0 {
-            Self::Lent
-        } else {
-            self
-        }
-    }
 }
 
 /// The facts the passes read besides the body (`docs/compiler/tir-v2.md`,

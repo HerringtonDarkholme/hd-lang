@@ -1204,7 +1204,7 @@ Those test-only queries do not require a second checker-facing fact API.
   - 2: only block lists.
   - 3: that no type is body-local, and no `Hole` or `Poison` in a module
     without errors. The second half runs in the driver's
-    `ModuleFinish` (`poison_sites`), not in `finish`: an import's error
+    `ModuleFinish` (`wire::outline`), not in `finish`: an import's error
     is reported at the unit, outside the body that reads its poisoned
     name. It fires when neither the module nor the run so far reported
     an error.
