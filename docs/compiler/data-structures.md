@@ -668,7 +668,7 @@ range; and `by_key`, the rows of each trait sorted by head key.
   order is the same on every run.
 - **Tuple templates and numeric families are rows**, with head keys
   `TupleAny` and `Param`
-  ([crates/hd_check/DESIGN.md (trait solver) §3.9](../../crates/hd_check/DESIGN.md#39-compiler-supplied-impls)).
+  ([docs/compiler/type-checking.md (trait solver) §3.9](type-checking.md#39-compiler-supplied-impls)).
 - **Sealed traits have no rows.** They are answered from the type's form
   (`pkg.types.sealed`).
 

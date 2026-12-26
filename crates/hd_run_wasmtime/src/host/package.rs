@@ -610,7 +610,9 @@ fn define_c(
     // A suspending slot's completion, and its abort slot's trampoline.
     let suspends = if row.suspends {
         let Some(expect) = crate::native::c_token::Expect::of(&row.result) else {
-            unreachable!("ruled out: module.host.package.c-suspend (hd_check header::c_result)")
+            unreachable!(
+                "ruled out: module.host.package.c-suspend (selfhost check/c_types.hd c_result)"
+            )
         };
         Some((expect, Trampoline::of(&abort_sig()).map_err(refused)?))
     } else {

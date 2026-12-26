@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::check::init::InputBinding;
+use crate::check::ported::{Flow, Joint, Ported, Written};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -32,8 +34,6 @@ use hd_cache::{
     CacheStore, EntryKind, FileApi, MemoryStore, check_key, hdr_key, iface_key, init_key,
     parse_key, prog_key, reads_key, toolchain_key,
 };
-use hd_check::init::InputBinding;
-use hd_check::ported::{Flow, Joint, Ported, Written};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
@@ -58,6 +58,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 pub mod analysis;
 pub mod bench;
 mod c_tables;
+pub mod check;
 mod checked;
 mod checked_rooms;
 mod chunks;
@@ -946,8 +947,8 @@ struct BodyOut {
     configured: Vec<(usize, BuildProfile)>,
     diags: DiagBuf,
     derived: Vec<Item>,
-    inferred: Vec<hd_check::ported::Inferred>,
-    dbg: Vec<hd_check::DbgRef>,
+    inferred: Vec<crate::check::ported::Inferred>,
+    dbg: Vec<crate::check::DbgRef>,
     bindings: Vec<InputBinding>,
     /// What the checks of several modules read of it: its part of its
     /// unit's, the bindings that only their statement stores, and its flow.
@@ -1603,7 +1604,7 @@ struct JoinedInput {
 
 /// A module's `tests:` blocks after checking: the case items and the
 /// registrations.
-type TestsOut = (Vec<Item>, Vec<hd_check::tests::TestReg>);
+type TestsOut = (Vec<Item>, Vec<crate::check::tests::TestReg>);
 
 /// A user template of a unit's interface: its declaring module's path
 /// and its trait, `None` for a tuple template.
@@ -1624,7 +1625,7 @@ struct Digest {
     templates: Arc<[UnitTemplate]>,
 }
 
-/// One tuple template's member steps, computed once (`crates/hd_check/DESIGN.md` (trait solver)
+/// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 
@@ -2038,9 +2039,9 @@ struct Run<'a> {
     /// Per module, in a test run: the checked `tests:` blocks (a miss).
     tests: Vec<OnceLock<TestsOut>>,
     /// Per module, in a test run: the registrations its check entry holds.
-    regs: Vec<OnceLock<Vec<hd_check::tests::TestReg>>>,
+    regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Vec<hd_check::DbgRef>>>,
+    dbg_refs: Vec<OnceLock<Vec<crate::check::DbgRef>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -2100,7 +2101,7 @@ struct Run<'a> {
 #[derive(Default)]
 struct RunCaches {
     host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
-    /// Which unit declares what (`crates/hd_check/DESIGN.md` (trait solver) §3.2), built on first use.
+    /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
     owners: OnceLock<OwnerMap>,
     /// Checked-body pass-through result facts, independent of summary order.
     own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
@@ -2148,8 +2149,8 @@ struct RunCaches {
     lib_scope: OnceLock<Option<LibScope>>,
     /// For a completion query, the members of the probed receiver's type
     /// and the queried module's bindings, from its fresh check.
-    probed: OnceLock<Vec<hd_check::comparison::Member>>,
-    bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
+    probed: OnceLock<Vec<crate::check::comparison::Member>>,
+    bindings: OnceLock<Vec<crate::check::comparison::Binding>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -4878,7 +4879,7 @@ impl Run<'_> {
     }
 
     /// Module `m`'s bindings that only their statement stores
-    /// ([`hd_check::init::InitSummary::constants`]), and their digest:
+    /// ([`crate::check::init::InitSummary::constants`]), and their digest:
     /// the summary is read once per module and run.
     ///
     /// cost: O(bindings of `m`) once, then O(1).
@@ -7245,7 +7246,7 @@ impl Run<'_> {
 
     /// `HeaderCheck(F)`: stage B (§4.10.1) over F's interface, its goals
     /// asked through the solver with the impls of `closure(F)` and its
-    /// impl universe, taken when the task starts (`crates/hd_check/DESIGN.md` (trait solver) §3.2).
+    /// impl universe, taken when the task starts (`docs/compiler/type-checking.md` (trait solver) §3.2).
     fn header_check(&self, fi: usize) {
         let fid = self.table.units[fi].id;
         // The digest is `None` while a unit of the closure has no interface.
@@ -7915,7 +7916,7 @@ impl Run<'_> {
     /// in to a derivation template only when its text names `derive` or
     /// `Structure` and a name its trait goes by. Any module may use a
     /// tuple template, whose member steps come from its body
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9). std's sources
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9). std's sources
     /// are in the toolchain key already.
     fn template_sources(&self, m: usize) -> Option<Vec<(String, Hash128)>> {
         // The text is read only for a module that may opt in and a
@@ -8197,7 +8198,7 @@ impl Run<'_> {
         })
     }
 
-    /// A unit's impls, frozen with its interface (`crates/hd_check/DESIGN.md` (trait solver) §3.2,
+    /// A unit's impls, frozen with its interface (`docs/compiler/type-checking.md` (trait solver) §3.2,
     /// §3.3); `None` when the interface was not built.
     fn unit_impls(&self, f: UnitId) -> Option<&UnitImpls> {
         self.unit_impls[f.idx()]
@@ -8357,7 +8358,7 @@ impl Run<'_> {
     }
 
     /// The member steps of the templates that module `m` declares
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9), which one job of the
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9), which one job of the
     /// front stage checks, over what the module's unit uses. No step depends
     /// on another template's plan. One whose body has an error, which its
     /// module reports, has no plan.
@@ -8519,7 +8520,7 @@ impl Run<'_> {
         // An omitted result type or row is the inferred one in the module's
         // items, which `Collect` and the program's emission read: a body's
         // code key and its callers' hold its row's keys (`crates/hd_mono/DESIGN.md` §12.4).
-        let mut by_def: HashMap<DefId, Vec<&hd_check::ported::Inferred>> = HashMap::default();
+        let mut by_def: HashMap<DefId, Vec<&crate::check::ported::Inferred>> = HashMap::default();
         for i in inferred {
             by_def.entry(i.def).or_default().push(i);
         }
@@ -8561,7 +8562,7 @@ impl Run<'_> {
         content.bytes(c_tables);
         let mut meta = Writer::default();
         meta.hash(content.finish());
-        let init = hd_check::init::default_body_def(
+        let init = crate::check::init::default_body_def(
             &names,
             names.item(&self.table.modules[m].path, "init"),
             "init",
@@ -8851,7 +8852,7 @@ impl Run<'_> {
             for _ in 0..r.count() {
                 let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
                 let call = r.u8() != 0;
-                dbg.push(hd_check::DbgRef {
+                dbg.push(crate::check::DbgRef {
                     span: Span { file, lo, hi },
                     call,
                 });
@@ -8914,7 +8915,7 @@ impl Run<'_> {
 
     /// Whether the entry capabilities read module `m`'s items: an entry
     /// module's or one with test bodies, of the root package.
-    fn capabilities_read(&self, m: usize, regs: &[hd_check::tests::TestReg]) -> bool {
+    fn capabilities_read(&self, m: usize, regs: &[crate::check::tests::TestReg]) -> bool {
         let module = &self.table.modules[m];
         module.package == 0
             && (self.entry_module(m) && module.role != Role::Test
@@ -9072,7 +9073,7 @@ impl Run<'_> {
             for runs in cycles {
                 let per_module = runs_per_module(runs);
                 for r in runs {
-                    let init = hd_check::init::default_body_def(
+                    let init = crate::check::init::default_body_def(
                         &names,
                         names.item(&r.module, "init"),
                         "init",
@@ -9088,7 +9089,7 @@ impl Run<'_> {
                     else {
                         continue;
                     };
-                    let body = hd_check::init::init_segment(whole, def, r.insts.clone());
+                    let body = crate::check::init::init_segment(whole, def, r.insts.clone());
                     let mut k = hd_base::StableHasher::new("init-run");
                     k.hash(*tir);
                     k.u32(r.start);
@@ -9447,7 +9448,7 @@ impl Run<'_> {
             Goal::ReplInput { input } => {
                 let entry_module =
                     hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let root = hd_check::init::default_body_def(
+                let root = crate::check::init::default_body_def(
                     &names,
                     names.item(&entry_module, "init"),
                     "init",
@@ -9600,7 +9601,7 @@ impl Run<'_> {
             let _ = (self.entry_roots).set(roots.iter().map(|(def, _)| *def).collect());
         }
         let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            |m: &str| crate::check::init::default_body_def(&names, names.item(m, "init"), "init");
         // A script has no `main`: its top-level statements are its module
         // initialization, and that is the whole entry behavior.
         let (main, _) = roots[0];
@@ -9681,7 +9682,7 @@ impl Run<'_> {
     ) -> Option<CollectOut> {
         let names = self.names();
         let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            |m: &str| crate::check::init::default_body_def(&names, names.item(m, "init"), "init");
         // An earlier REPL input's init ran in its own build, so it is
         // left out here (`Run::is_kept`), before its bodies are decoded.
         let kept_module = |m: &str| self.table.module(m).is_some_and(|k| self.is_kept(k.idx()));
@@ -10183,8 +10184,9 @@ impl Run<'_> {
                     roots.push((d, TyList::EMPTY));
                 }
             }
-            let init_of =
-                |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            let init_of = |m: &str| {
+                crate::check::init::default_body_def(&names, names.item(m, "init"), "init")
+            };
             let has_init =
                 |m: &str| self.entry_has_init(m) && self.body_of(p, init_of(m)).is_some();
             // The runtime's inits first, then each module's; a set drops the
@@ -10356,7 +10358,7 @@ impl Run<'_> {
     /// order, then registration order (§19.2). `--filter` keeps the names
     /// that contain it (`cli.test.filter`), and an `it_each` call whose row
     /// names `name[i]` may contain it.
-    fn test_plan(&self) -> Vec<(usize, hd_check::tests::TestReg)> {
+    fn test_plan(&self) -> Vec<(usize, crate::check::tests::TestReg)> {
         let Goal::Tests { module, filter } = &self.goal else {
             return Vec::new();
         };
@@ -10877,7 +10879,7 @@ impl Run<'_> {
                     entries.push((main, at(row.unwrap_or(head)), entry, row.is_some()));
                 }
                 if module.role == Role::Task {
-                    let init = hd_check::init::default_body_def(
+                    let init = crate::check::init::default_body_def(
                         &names,
                         names.item(&module.path, "init"),
                         "init",
@@ -10950,7 +10952,7 @@ impl Run<'_> {
                     let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
                     (span(node), row.map(span))
                 }),
-            init: hd_check::init::init_statements(&src)
+            init: crate::check::init::init_statements(&src)
                 .first()
                 .map(|s| span(*s)),
         };
@@ -11914,7 +11916,7 @@ fn decode_bindings(b: &[u8], names: &Names<'_>) -> Option<Vec<InputBinding>> {
 }
 
 /// A module's test registrations, as its test-role `check` entry holds them.
-fn encode_regs(regs: &[hd_check::tests::TestReg], w: &mut Writer, lines: &Lines<'_>) {
+fn encode_regs(regs: &[crate::check::tests::TestReg], w: &mut Writer, lines: &Lines<'_>) {
     let opt = |w: &mut Writer, s: &Option<String>| match s {
         Some(s) => {
             w.u8(1);
@@ -11936,7 +11938,7 @@ fn encode_regs(regs: &[hd_check::tests::TestReg], w: &mut Writer, lines: &Lines<
 
 /// The registrations as a test run's link reads them: everything but
 /// their positions, which the runner reads from the `check` entry.
-fn regs_hash(regs: &[hd_check::tests::TestReg]) -> Hash128 {
+fn regs_hash(regs: &[crate::check::tests::TestReg]) -> Hash128 {
     let mut h = hd_base::StableHasher::new("test-regs");
     let opt = |h: &mut hd_base::StableHasher, s: &Option<String>| match s {
         Some(s) => {
@@ -11957,12 +11959,12 @@ fn regs_hash(regs: &[hd_check::tests::TestReg]) -> Hash128 {
     h.finish()
 }
 
-fn decode_regs(r: &mut Reader<'_>, lines: &Lines<'_>) -> Vec<hd_check::tests::TestReg> {
+fn decode_regs(r: &mut Reader<'_>, lines: &Lines<'_>) -> Vec<crate::check::tests::TestReg> {
     let opt = |r: &mut Reader<'_>| (r.u8() == 1).then(|| r.str().to_owned());
     let n = r.count();
     let mut out = Vec::new();
     for _ in 0..n {
-        out.push(hd_check::tests::TestReg {
+        out.push(crate::check::tests::TestReg {
             name: r.str().to_owned(),
             kind: r.str().to_owned(),
             body: opt(r),
@@ -12463,7 +12465,7 @@ fn configured_body_keys(names: &Names<'_>, item: &Item) -> Vec<Hash128> {
     if let Some(sig) = item.sig() {
         for ((name, _), has_default) in sig.params.iter().zip(&sig.defaults) {
             if *has_default {
-                defs.push(hd_check::init::default_body_def(
+                defs.push(crate::check::init::default_body_def(
                     names,
                     item.def,
                     names.text(*name),
@@ -12839,7 +12841,7 @@ impl Env<'_> {
     /// instance's arguments are the self type, then the trait's and the
     /// method's own; its body is an instance's ([`Env::instance_body`]).
     /// `None` when emission lowers the method itself
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9).
     pub(crate) fn supplied_family(
         &self,
         method: DefId,

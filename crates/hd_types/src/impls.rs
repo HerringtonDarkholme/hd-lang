@@ -1,5 +1,5 @@
 //! The implementations a program declares, as the solver of a stage in hd
-//! reads them (`selfhost/src/types/impl_rows.hd`, `crates/hd_check/DESIGN.md`
+//! reads them (`selfhost/src/types/impl_rows.hd`, `docs/compiler/type-checking.md`
 //! (trait solver) §3.2, §3.3): a unit's rows, and how a goal's owner lookup
 //! reaches each of them.
 

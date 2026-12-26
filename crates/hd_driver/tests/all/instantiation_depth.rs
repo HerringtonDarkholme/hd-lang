@@ -256,8 +256,8 @@ fn doubled_declarations(n: usize) -> String {
 
 // Resolve: the variance walk of a field and the implementation-head search
 // visited every part of a type, with no memo: `struct Big: a: D28` over
-// `()` did not check in 60 s, nor did `impl Tr for W[D130]` (hd_check's
-// `conform::has_assoc`). Each now visits a distinct type (and polarity)
+// `()` did not check in 60 s, nor did `impl Tr for W[D130]` (the
+// checker's search for an associated type). Each now visits a distinct type (and polarity)
 // once (`selfhost/src/resolve/variance.hd`), or 130 levels never end. No call of `W[D130]`'s method: `inst_cycles::head_match` is a
 // separate gap.
 #[test]

@@ -4,9 +4,9 @@
 //! So a module taken from the cache is judged with the rest, and no verdict
 //! is cached under one module's key.
 
+use crate::check::ported::{Flow, Joint};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashSet, Span, Stage};
-use hd_check::ported::{Flow, Joint};
 use hd_iface::Names;
 
 use crate::selfhost::Told;

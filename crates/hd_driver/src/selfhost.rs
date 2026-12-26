@@ -384,7 +384,7 @@ impl Held<'_> {
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<hd_check::ported::Ported>, NotImplemented> {
+    ) -> Result<Vec<crate::check::ported::Ported>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::bodies(names, bytes, modules)
         })
@@ -477,8 +477,8 @@ fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
 
 impl Held<'_> {
     /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`hd_check::ported::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`hd_check::ported::Flow::part`] of
+    /// gave of each: for `unit`, [`crate::check::ported::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`crate::check::ported::Flow::part`] of
     /// those of a package.
     ///
     /// # Errors
@@ -492,7 +492,7 @@ impl Held<'_> {
     }
 
     /// How the statements of the modules of a cycle run, whose
-    /// [`hd_check::ported::Flow::part`]s are `parts`, or why none can run next.
+    /// [`crate::check::ported::Flow::part`]s are `parts`, or why none can run next.
     ///
     /// # Errors
     /// As [`Self::check`]'s.

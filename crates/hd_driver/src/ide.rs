@@ -11,10 +11,10 @@
 //!
 //! [`Packages::query`]: crate::Packages::query
 
+use crate::check::comparison::SourceFacts;
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
-use hd_check::comparison::SourceFacts;
 use hd_iface::facts::WrittenUse;
 use hd_iface::lower::ModOut;
 use hd_iface::{Names, show_ty_full};

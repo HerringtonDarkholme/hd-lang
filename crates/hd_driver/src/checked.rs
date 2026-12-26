@@ -2,9 +2,9 @@
 //! the driver keeps of a module is read from the frame that the check stage
 //! gave of it.
 
+use crate::check::init::InputBinding;
+use crate::check::ported::{Hosts, Ported, Written};
 use hd_base::{FileId, Span, StageResult};
-use hd_check::init::InputBinding;
-use hd_check::ported::{Hosts, Ported, Written};
 use hd_diag::DiagBuf;
 use hd_iface::{Lookup, ModOut};
 
@@ -96,7 +96,7 @@ impl Run<'_> {
                 .collect(),
             flow: summary.flow.clone(),
             dbg: (summary.dbg.iter())
-                .map(|&(at, call)| hd_check::DbgRef {
+                .map(|&(at, call)| crate::check::DbgRef {
                     span: span(at),
                     call,
                 })

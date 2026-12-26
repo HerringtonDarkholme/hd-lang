@@ -1,6 +1,6 @@
 //! Interface records, unit interfaces and their blobs, and impl tables
 //! (`crates/hd_iface/DESIGN.md` §4.10 to §4.12; `docs/compiler/data-structures.md` §3.16;
-//! `crates/hd_check/DESIGN.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
+//! `docs/compiler/type-checking.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
 //! blob carries them through entry-local tables.
 
 use hd_base::HashMap;
@@ -474,7 +474,7 @@ pub struct TypeAttrs {
     pub must_use: Option<MustUse>,
 }
 
-/// What an impl declaration is (`crates/hd_check/DESIGN.md` (trait solver) §3.10, annotations §Templates).
+/// What an impl declaration is (`docs/compiler/type-checking.md` (trait solver) §3.10, annotations §Templates).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ImplKind {
@@ -2695,7 +2695,7 @@ pub fn unit_iface(
     }
 }
 
-/// The solver's impl table (`crates/hd_check/DESIGN.md` (trait solver) §3.3) over the impls of a
+/// The solver's impl table (`docs/compiler/type-checking.md` (trait solver) §3.3) over the impls of a
 /// scope: rows grouped by trait, in stable path order within a trait.
 /// Templates take no row; inherent blocks are not trait impls.
 #[must_use]

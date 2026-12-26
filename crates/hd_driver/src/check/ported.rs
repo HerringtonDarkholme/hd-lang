@@ -18,8 +18,8 @@ use hd_tir::ir::{Body, BodyKind};
 use hd_types::wire::Tables;
 use hd_types::{RowId, Ty};
 
-use crate::comparison::SourceFacts;
-use crate::tests::TestReg;
+use super::comparison::SourceFacts;
+use super::tests::TestReg;
 
 /// One callable's inferred parts: what the module's items carry as its
 /// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1).

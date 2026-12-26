@@ -1,4 +1,4 @@
-## The unifier: a port of `hd_types::unify` (`crates/hd_check/DESIGN.md` (type
+## The unifier: a port of `hd_types::unify` (`docs/compiler/type-checking.md` (type
 ## checking) §3).
 ##
 ## Union-find over inference variables with union by rank and a trail for

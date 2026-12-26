@@ -167,7 +167,7 @@ pub enum TargetKind {
     Intrinsic(String),
     /// A body-less method of a built-in family (`impl[N < Num] Display for
     /// N`), or a method of a sealed trait's compiler-supplied impl
-    /// (`Inspectable.runtime_type`, `crates/hd_check/DESIGN.md` (trait solver) §3.9):
+    /// (`Inspectable.runtime_type`, `docs/compiler/type-checking.md` (trait solver) §3.9):
     /// the method at a concrete self type.
     Builtin {
         self_ty: Ty,

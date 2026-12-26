@@ -2185,7 +2185,7 @@ references, and open values.
   counts through the known path. A local reference may point
   inside an object (a field, an element), so a local `&T` value keeps
   the page-table path. The checker keeps a counted reference whole
-  (`hd_check`'s `lower_body_refs`):
+  (`selfhost/src/check`):
   - it makes a counted `Ref` only for a whole object: a local's or a
     value's own storage (a cell, or a frame slot with its zero count
     word, §23.38) or what a counted reference refers to; a place inside

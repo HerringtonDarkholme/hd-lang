@@ -193,7 +193,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **Argument-owned impls need no extra hash.** A goal with an open trait
   argument reads impls owned only through a trait argument, from any
   unit in the asking context's closure
-  ([crates/hd_check/DESIGN.md (trait solver) §3.2](../hd_check/DESIGN.md#32-owner-units)).
+  ([docs/compiler/type-checking.md (trait solver) §3.2](../../docs/compiler/type-checking.md#32-owner-units)).
   Such an impl's head is in its unit's `api_hash` and deep hash
   ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   which the closure lists hold. So adding one rechecks exactly the
@@ -210,7 +210,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   no row per trait: the units of such implementations are read again when
   any interface changes.
 - **The solver memo is never persisted** and is never part of a key. It
-  lives for one run (crates/hd_check/DESIGN.md (trait solver) §7.1). A
+  lives for one run (docs/compiler/type-checking.md (trait solver) §7.1). A
   goal that reads the candidate directory holds its context's
   `ImplUniverseId`, a run ID computed from the closure that the key
   lists.
