@@ -33,6 +33,10 @@ pub(super) struct Member {
 pub(super) struct Decided {
     pub(super) body: Body,
     pub(super) summary: Summary,
+    /// What the scans of `body` ask for (`pkg.mono.scans`), which only the
+    /// stage reads: first without the syntax nodes, and then those. Empty
+    /// where none is kept.
+    pub(super) scans: Vec<u8>,
     /// Its exclusive copy, where the summary relies on parameters.
     pub(super) exclusive: Option<Body>,
 }
@@ -155,9 +159,11 @@ impl Env<'_> {
         } else {
             None
         };
+        let scans = r.blob().to_vec();
         Some(Ok(Decided {
             body,
             summary,
+            scans,
             exclusive,
         }))
     }

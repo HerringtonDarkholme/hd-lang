@@ -1,15 +1,15 @@
 ## Which calls may run a callee's exclusive copy (#1118): a copy that
-## relies on parameters no alias reaches while it runs. A port of
-## `hd_tir::own::{exclusive_call, exclusive_loans, forwarded_local}`.
+## relies on parameters no alias reaches while it runs.
 ##
-## Cost: one pass over a body for its loans; a call costs its relied
-## arguments, each a place.
+## Cost: one pass over a body for its loans; a call costs its arguments, each a
+## place.
+use std.cmp.min
 use pkg.own.promote.suspends
 use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, Proj, is_const}
 use pkg.tir.facts.params
 use pkg.tir.tag.{CALL, LOAN_BEGIN, READ, REF}
 
-## What [`exclusive_call`] reads of a whole body, made once for its calls.
+## What [`exclusive_args`] reads of a whole body, made once for its calls.
 pub struct Loans:
     ## The values it loans exclusively, sorted.
     pub values: List[u32]
@@ -23,32 +23,29 @@ pub fn exclusive_loans(b: &Body) -> Loans:
     values.sort()
     Loans { values, suspends: suspends(b) }
 
-## Whether call `at` of `b` may run a copy that relies on the exclusive
-## parameters `relies`: each of those arguments is loaned exclusively for
-## the call, forwards a parameter `b` itself relies on, one of `own`, or
-## refers to a part of a local no closure captures. A body that suspends
-## holds no argument that long.
-pub fn exclusive_call(b: &Body, at: usize, relies: u64, own: u64, loaned: &Loans) -> bool:
+## The arguments of call `at` of `b`, by bit, that a copy of the callee may
+## rely on to be exclusive: each that is loaned exclusively for the call,
+## forwards a parameter `b` itself relies on, one of `own`, or refers to a part
+## of a local no closure captures. A body that suspends holds no argument that
+## long.
+pub fn exclusive_args(b: &Body, at: usize, own: u64, loaned: &Loans) -> u64:
     if b.tags[at] != CALL || loaned.suspends:
-        return false
+        return 0
     args := b.call_args(at)
-    for k in 0..64usize:
-        if relies & (1 << u64(k)) == 0:
-            continue
-        let .Some(v) = args.get(k) else:
-            return false
+    let out: u64 = 0
+    for k in 0..min(args.len(), 64):
+        v := args[k]
         if is_const(v):
-            return false
-        if loaned.values.binary_search(&v).is_ok():
             continue
-        match forwarded_local(b, usize(v)):
-            .Some(l) =>
-                if !relied(b, l, own):
-                    return false
-            .None =>
-                if !refers_to_own_local(b, usize(v)):
-                    return false
-    true
+        held := (
+            loaned.values.binary_search(&v).is_ok()
+            || (match forwarded_local(b, usize(v)):
+                .Some(l) => relied(b, l, own)
+                .None => refers_to_own_local(b, usize(v)))
+        )
+        if held:
+            out |= 1 << u64(k)
+    out
 
 # Whether local `l` is a parameter in `own`.
 fn relied(b: &Body, l: u32, own: u64) -> bool:
@@ -97,7 +94,7 @@ fn whole_read(b: &Body, i: usize) -> u32?:
         _ => .None
 
 tests:
-    use std.testing.{assert, assert_equal}
+    use std.testing.assert_equal
     use pkg.tir.body.{L_PARAM, Place, READ_COPY}
     use pkg.tir.builder.builder
     use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
@@ -123,9 +120,6 @@ tests:
         body := b.finish(end, &[], &[]).unwrap()
         loans := exclusive_loans(&body)
         assert_equal(loans.values.clone(), [lent])
-        assert(!exclusive_call(&body, usize(first), 1, 0, &loans))
-        assert(exclusive_call(&body, usize(first), 1, 1, &loans))
-        assert(exclusive_call(&body, usize(second), 1, 0, &loans))
-        assert(exclusive_call(&body, usize(third), 1, 0, &loans))
-        # An argument it does not have.
-        assert(!exclusive_call(&body, usize(third), 2, 3, &loans))
+        args := fn(call: u32, own: u64) -> u64: exclusive_args(&body, usize(call), own, &loans)
+        assert_equal([args(first, 0), args(first, 1)], [0, 1])
+        assert_equal([args(second, 0), args(third, 0)], [1, 1])
