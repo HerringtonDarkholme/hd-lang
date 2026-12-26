@@ -256,6 +256,7 @@ fn compile(
             &t.program.sources,
             &hd_driver::source_flags(&t.program.package, &t.program.sources, store),
             t.only.as_deref(),
+            hd_stages::examples::Wants::DocTests,
         )
         .unwrap_or_else(|errors| {
             t.program.problems.extend(errors);

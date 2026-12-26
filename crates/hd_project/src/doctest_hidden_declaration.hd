@@ -1,8 +1,0 @@
-## ```hd
-## use std.testing.assert_equal
-##
-## \ fn double(x: i32) -> i32:
-## \     x * 2
-## assert_equal(double(2), 4)
-## ```
-pub fn go(): pass

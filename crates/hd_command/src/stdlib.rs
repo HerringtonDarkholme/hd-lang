@@ -86,19 +86,22 @@ pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
 }
 
 /// A file that std's documentation includes (`cli.doc.include.std`), by its
-/// path as written. cost: each is read and verified once per process.
+/// path below std's root. cost: each is read and verified once per process.
 pub(crate) fn included(path: &str) -> Option<std::sync::Arc<str>> {
     installed().ok()?.docs.lock().ok()?.read_included(path)
 }
 
-/// A std source with each include line replaced by its file's lines as
-/// `##` lines (`cli.doc.include.std`), the text its doc tests are read
-/// from. `None` when std is not installed or an include does not read.
-/// cost: one lexing of `text`; each included file is read once per process.
-pub(crate) fn source_documentation(file: &str, text: &str) -> Option<String> {
-    let std = installed().ok()?;
-    let mut docs = std.docs.lock().ok()?;
-    docs.expand_at_root(file, text).map(|e| e.text.clone())
+/// The documentation of each of `files`, std sources by path, with std's
+/// includes (`cli.doc.include.std`). None is given when std is not
+/// installed. cost: one job of the stage; each included file is read once
+/// per process.
+pub(crate) fn documentation(
+    wants: hd_stages::examples::Wants,
+    files: &[(String, std::sync::Arc<str>)],
+) -> Vec<crate::doc_include::Read> {
+    let docs = installed().ok().and_then(|std| std.docs.lock().ok());
+    docs.and_then(|mut docs| docs.documentation_at_root(wants, files))
+        .unwrap_or_default()
 }
 
 pub fn errors() -> Vec<String> {

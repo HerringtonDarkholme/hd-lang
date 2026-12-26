@@ -21,6 +21,7 @@ use crate::snapshot_update::Site;
 
 use hd_project::SourceSet as _;
 use hd_run::tests_model::{Case, CaseKey, CaseResult, ProgramKey, ReleaseCursor, TestPlan};
+use hd_stages::examples::{DocTest, Line, Wants};
 
 use crate::affected;
 use crate::caps::CapFlag;
@@ -311,7 +312,7 @@ pub(crate) struct Frames {
     /// A doc test's program: its path, and the source line of each of its
     /// lines (`cli.test.doc.source`) and how far right of it the line sits
     /// (`cli.test.doc.update-prefix`).
-    doc: Option<(String, Vec<crate::doc_include::Origin>, Vec<i32>)>,
+    doc: Option<(String, Vec<Line>)>,
     /// A workspace member's directory, which its files start with.
     member: Option<String>,
 }
@@ -362,7 +363,7 @@ impl Frames {
             .filter_map(|a| {
                 let (file, line) = self.positions.line(&a.item, a.inst)?;
                 let (file, line) = match &self.doc {
-                    Some((path, lines, _)) if path == file => {
+                    Some((path, lines)) if path == file => {
                         let origin = line.checked_sub(1).and_then(|i| lines.get(i as usize))?;
                         (src.display(&origin.file), origin.line)
                     }
@@ -399,13 +400,13 @@ impl Frames {
     /// to its block's `##` lines (`cli.test.doc.update-prefix`), whose
     /// prefix the update then skips; any other site as it is.
     fn snapshot_site(&self, mut site: Site) -> Option<Site> {
-        if let Some((path, lines, shifts)) = &self.doc
+        if let Some((path, lines)) = &self.doc
             && *path == site.file
         {
             let back = |(line, column): (u32, u32)| {
-                let at = line.checked_sub(1)? as usize;
-                let column = i64::from(column) - i64::from(*shifts.get(at)?);
-                Some((lines.get(at)?, u32::try_from(column).ok()?))
+                let source = lines.get(line.checked_sub(1)? as usize)?;
+                let column = i64::from(column) - i64::from(source.shift);
+                Some((source, u32::try_from(column).ok()?))
             };
             let (start, column) = back(site.start)?;
             let (end, end_column) = back(site.end)?;
@@ -563,22 +564,21 @@ pub(crate) struct Doc {
     pub(crate) path: String,
     /// The source file it came from, as the package lists it.
     pub(crate) file: String,
-    pub(crate) test: hd_project::DocTest,
-    origins: Vec<crate::doc_include::Origin>,
+    pub(crate) test: DocTest,
 }
 
 impl Doc {
     fn source(&self, program_line: usize) -> &str {
         program_line
             .checked_sub(1)
-            .and_then(|i| self.origins.get(i))
+            .and_then(|i| self.test.lines.get(i))
             .map_or(self.file.as_str(), |o| o.file.as_ref())
     }
     /// The source line of a line of the program (`cli.test.doc.source`).
     fn line(&self, program_line: usize) -> usize {
         program_line
             .checked_sub(1)
-            .and_then(|i| self.origins.get(i))
+            .and_then(|i| self.test.lines.get(i))
             .map_or(1, |o| o.line as usize)
     }
 
@@ -590,10 +590,10 @@ impl Doc {
         if d.file.as_deref() == Some(self.path.as_str()) {
             let start = d
                 .line
-                .and_then(|line| self.origins.get(line.saturating_sub(1)));
+                .and_then(|line| self.test.lines.get(line.saturating_sub(1)));
             let end = d
                 .end_line
-                .and_then(|line| self.origins.get(line.saturating_sub(1)));
+                .and_then(|line| self.test.lines.get(line.saturating_sub(1)));
             d.file = start.map(|o| o.file.to_string());
             d.line = start.map(|o| o.line as usize);
             d.end_line = end
@@ -614,44 +614,35 @@ pub(crate) fn doc_tests(
     sources: &disk::DiskSources,
     flags: &[hd_driver::SourceFlags],
     file: Option<&str>,
+    wants: Wants,
 ) -> Result<Vec<Doc>, Vec<report::Diag>> {
     let listed: hd_base::HashSet<String> = sources.list().into_iter().map(|e| e.path).collect();
+    let files: Vec<_> = flags
+        .iter()
+        .filter(|f| {
+            (f.fences || f.doc_includes)
+                && f.path.starts_with("src/")
+                && file.is_none_or(|only| only == f.path)
+                && listed.contains(&f.path)
+        })
+        .filter_map(|f| Some((f.path.clone(), sources.text(&f.path)?)))
+        .collect();
     let mut out = Vec::new();
     let mut errors = Vec::new();
-    for f in flags {
-        if !(f.fences || f.doc_includes)
-            || !f.path.starts_with("src/")
-            || file.is_some_and(|only| only != f.path)
-            || !listed.contains(&f.path)
-        {
-            continue;
-        }
-        let Some(text) = sources.read(&f.path) else {
-            continue;
-        };
-        let expanded = match sources.doc_text(&f.path, &String::from_utf8_lossy(&text)) {
-            Ok(text) => text,
-            Err(error) => {
-                errors.push((*error).clone());
-                continue;
-            }
-        };
-        for test in hd_project::doc_tests(&f.path, &expanded.text) {
-            let origins: Vec<_> = test
-                .lines
-                .iter()
-                .filter_map(|line| expanded.lines.get(line.saturating_sub(1) as usize).cloned())
-                .collect();
-            out.push(Doc {
-                path: format!("tests/$doc{}.hd", out.len()),
-                file: f.path.clone(),
-                test,
-                origins,
-            });
+    let read = sources.documentation(wants, &files);
+    for ((file, _), read) in files.iter().zip(read) {
+        match read {
+            Ok(found) => out.extend(found.tests.iter().map(|test| (file.clone(), test.clone()))),
+            Err(error) => errors.push((*error).clone()),
         }
     }
     if errors.is_empty() {
-        Ok(out)
+        let docs = out.into_iter().enumerate().map(|(n, (file, test))| Doc {
+            path: format!("tests/$doc{n}.hd"),
+            file,
+            test,
+        });
+        Ok(docs.collect())
     } else {
         report::relocate(&mut errors, |path| sources.display(path));
         Err(errors)
@@ -1232,7 +1223,7 @@ fn prepare(
     let docs = if file.is_some_and(integration_file) {
         Vec::new()
     } else {
-        match doc_tests(&program.sources, &flags, file) {
+        match doc_tests(&program.sources, &flags, file, Wants::DocTests) {
             Ok(docs) => docs,
             Err(diags) => {
                 return Prepared {
@@ -1518,7 +1509,7 @@ fn prepare(
             let frames = Frames {
                 positions: std::sync::Arc::clone(&positions),
                 table: std::sync::OnceLock::new(),
-                doc: doc.map(|d| (d.path.clone(), d.origins.clone(), d.test.shifts.clone())),
+                doc: doc.map(|d| (d.path.clone(), d.test.lines.clone())),
                 member: member.map(str::to_owned),
             };
             // Only a property case reads the classes, once per program.
