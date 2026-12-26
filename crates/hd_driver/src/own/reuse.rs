@@ -52,9 +52,7 @@ use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
-use hd_tir::ir::Body;
-use hd_tir::own::Writes;
-use hd_tir::own::{ParamFields, Summary};
+use hd_tir::Body;
 use hd_types::TyList;
 
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
@@ -62,6 +60,7 @@ use super::{Env, Expanded, Inlined, Node, Summaries, keep_wire, named, walk};
 
 mod recorded;
 pub(super) use recorded::Recorded;
+pub(crate) use recorded::{Section, Summary};
 
 /// What a recorded summary query asked: one map's entry of a node, by
 /// [`Run::stable_id`].
@@ -86,7 +85,7 @@ pub enum Kind {
     Body,
     /// Which top-level bindings of a non-std module only their statement
     /// stores, by its init body's path hash, answered by the set's digest
-    /// ([`Run::module_constants`]): a fold through a binding reads it, and
+    /// ([`Run::body_facts`]): a fold through a binding reads it, and
     /// an edit to any body of the module may change it.
     Constants,
     /// Sole direct caller of a private function, keyed by callee path.
@@ -141,6 +140,24 @@ struct Log {
     asks: HashMap<Ask, Hash128>,
     /// A query answered two ways: the component is not stored.
     unstable: bool,
+}
+
+impl Log {
+    /// Keeps the reads of a step within this one; how many there were.
+    fn keep(&mut self, n: usize, asks: impl Iterator<Item = (Ask, Hash128)>) -> usize {
+        // The first step within is often the only one, and later ones read
+        // much of what it did.
+        if self.asks.is_empty() {
+            self.asks.reserve(n);
+        }
+        let mut kept = 0;
+        for (ask, answer) in asks {
+            let first = *self.asks.entry(ask).or_insert(answer);
+            self.unstable |= first != answer;
+            kept += 1;
+        }
+        kept
+    }
 }
 
 thread_local! {
@@ -208,14 +225,13 @@ pub(crate) fn absorb(reads: Option<&[u8]>) {
         let Some(log) = logs.last_mut() else {
             return;
         };
-        let Some(asks) = reads.and_then(|r| read_asks(&mut Reader::new(r))) else {
-            log.unstable = true;
-            return;
-        };
-        for (ask, answer) in asks {
-            let first = *log.asks.entry(ask).or_insert(answer);
-            log.unstable |= first != answer;
-        }
+        // As a stored record, read one by one: a unit's holds thousands.
+        let whole = reads.is_some_and(|reads| {
+            let r = &mut Reader::new(reads);
+            let n = r.count();
+            log.keep(n, (0..n).map_while(|_| read_ask(r))) == n && r.ok()
+        });
+        log.unstable |= !whole;
     });
 }
 
@@ -261,14 +277,15 @@ fn write_asks(run: &Run<'_>, w: &mut Writer, asks: &[(Ask, Hash128)]) {
     }
 }
 
+fn read_ask(r: &mut Reader<'_>) -> Option<(Ask, Hash128)> {
+    let kind = *Kind::ALL.get(usize::from(r.u8()))?;
+    let ask = Ask { kind, id: r.hash() };
+    Some((ask, r.hash()))
+}
+
 fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
-    let asks = (0..r.count())
-        .map(|_| {
-            let kind = *Kind::ALL.get(usize::from(r.u8()))?;
-            let ask = Ask { kind, id: r.hash() };
-            Some((ask, r.hash()))
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let n = r.count();
+    let asks = (0..n).map(|_| read_ask(r)).collect::<Option<Vec<_>>>()?;
     r.ok().then_some(asks)
 }
 
@@ -284,7 +301,7 @@ impl Env<'_> {
     }
 
     /// The top-level bindings of module `m`, whose init body is `init`,
-    /// that only their statement stores ([`Run::module_constants`]).
+    /// that only their statement stores ([`Run::body_facts`]).
     /// Whether a binding is constant depends on every body of its module,
     /// which may reassign it, so each asker records the set's digest,
     /// whatever its answer, and a release build reuses a fold through one
@@ -296,7 +313,7 @@ impl Env<'_> {
         init: hd_base::DefId,
     ) -> Option<&HashSet<hd_base::DefId>> {
         let run = self.run;
-        let (constants, digest) = run.module_constants(m)?;
+        let (constants, digest) = &run.body_facts(m)?.constants;
         if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
             note_program(Kind::Constants, run.names().path_hash(init), *digest);
         }
@@ -306,11 +323,12 @@ impl Env<'_> {
     /// The parameter that every result of `item`'s checked body is
     /// ([`Env::return_loan_shape`]), noted by its answer, as a caller asks of
     /// each callee.
-    pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u8> {
-        let (answer, _) = super::reading(|| self.return_loan_shape(item));
+    pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u32> {
+        let (body, _) = super::reading(|| self.run.lazy_body(self.p, item));
+        let id = self.run.names().path_hash(item);
+        let answer = self.return_loan_shape(body?, id);
         // Std changes only with the toolchain, which keys the store.
-        if !self.run.is_std_def(item) && hd_mono::ProgramEnv::has_body(self, item) {
-            let id = self.run.names().path_hash(item);
+        if !self.run.is_std_def(item) {
             note_program(Kind::ReturnLoan, id, loan_answer(answer));
         }
         answer
@@ -328,11 +346,12 @@ impl Env<'_> {
             super::note_reads(&[def]);
             return true;
         };
+        let id = self.run.names().path_hash(def);
+        let passes = self.run.passes_loan(body, id);
         if !self.run.is_std_def(def) {
-            let id = self.run.names().path_hash(def);
-            note_program(Kind::LoanGuard, id, guard_answer(self.run, body));
+            note_program(Kind::LoanGuard, id, guard_answer(passes));
         }
-        passes_loan(self.run, body)
+        passes
     }
 
     fn caller_answer(&self, id: Hash128) -> (Option<hd_base::DefId>, Hash128) {
@@ -344,89 +363,22 @@ impl Env<'_> {
     }
 
     fn unique_caller(&self, id: Hash128) -> Option<hd_base::DefId> {
-        use hd_base::DefId;
-        use hd_iface::ItemData;
-        use hd_tir::ir::{Callee, Tag};
-        let bodies = &self.p.bodies.all;
-        let m = bodies.get(&id)?.wire.as_ref()?.0;
+        let m = self.p.bodies.all.get(&id)?.wire.as_ref()?.0;
         // Std's private entry points may also be used by runtime glue.
         if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
             return None;
         }
-        // cost: index body keys once per release run. Module privacy
-        // (module.vis.private-default) bounds the use scan to one pass
-        // over each queried module, with no caller-by-callee search.
-        let modules = self.run.summaries.as_ref()?.module_uses.get_or_init(|| {
-            let mut index = HashMap::<usize, hd_opt::inline::ModuleUses>::default();
-            for (&key, b) in bodies {
-                if let Some((m, ..)) = &b.wire {
-                    index.entry(*m).or_default().bodies.push(key);
-                }
-            }
-            index
-        });
-        let module = modules.get(&m)?;
-        let callers = module.callers.get_or_init(|| {
-            let mut uses = HashMap::<DefId, Option<DefId>>::default();
-            for key in &module.bodies {
-                let Some((b, _)) = self.run.decode(&bodies[key]) else {
-                    return HashMap::default();
-                };
-                let topo = std::cell::OnceCell::new();
-                for (i, &tag) in b.tags.iter().enumerate() {
-                    let (def, caller) = match tag {
-                        Tag::ItemRef | Tag::DefaultCall => {
-                            let Some(&d) = b.record(b.data[i][0]).first() else {
-                                continue;
-                            };
-                            (DefId::from_raw(d), None)
-                        }
-                        t if t.is_call() => {
-                            let Some(Callee::Item { def, targs }) = b.callee(i) else {
-                                continue;
-                            };
-                            let direct = tag == Tag::Call
-                                && targs == TyList::EMPTY
-                                && def != b.item
-                                && topo.get_or_init(|| hd_tir::ir::Topology::new(b)).loop_of[i]
-                                    != hd_tir::ir::NONE;
-                            (def, direct.then_some(b.item))
-                        }
-                        _ => continue,
-                    };
-                    uses.entry(def).and_modify(|v| *v = None).or_insert(caller);
-                }
-            }
-            uses.into_iter()
-                .filter_map(|(def, caller)| {
-                    let item = self.p.items.get(def)?;
-                    let sig = match &item.data {
-                        ItemData::Fn(sig, _) => sig,
-                        ItemData::Method { owner, sig, .. } => {
-                            let parent = self.p.items.get(*owner)?;
-                            if !parent.generics.is_empty()
-                                || !matches!(
-                                    parent.data,
-                                    ItemData::Impl {
-                                        trait_: DefId::NONE,
-                                        ..
-                                    }
-                                )
-                            {
-                                return None;
-                            }
-                            sig
-                        }
-                        _ => return None,
-                    };
-                    if item.public || !sig.generics.is_empty() {
-                        return None;
-                    }
-                    Some((self.run.names().path_hash(def), caller?))
-                })
-                .collect()
-        });
-        callers.get(&id).copied()
+        self.run.body_facts(m)?.callers.get(&id).copied()
+    }
+}
+
+impl Run<'_> {
+    /// Whether checked body `b`, that of item `id`, passes a loan it holds
+    /// to its caller; true for one built in this run.
+    fn passes_loan(&self, b: &LazyBody, id: Hash128) -> bool {
+        (b.wire.as_ref())
+            .and_then(|(m, ..)| self.body_facts(*m))
+            .is_none_or(|facts| facts.guards.contains(&id))
     }
 }
 
@@ -444,37 +396,28 @@ fn unchanged(
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),
-        Kind::LoanGuard => (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run, b)),
+        Kind::LoanGuard => {
+            (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run.passes_loan(b, ask.id)))
+        }
         Kind::BodyDecls => (p.bodies.all.get(&ask.id)).and_then(|b| env.run.body_decls(p, b)),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
-            .and_then(|(m, ..)| env.run.module_constants(*m))
-            .map(|(_, digest)| *digest),
-        Kind::ReturnLoan => (p.bodies.all.get(&ask.id))
-            .and_then(|b| env.run.decode(b))
-            .map(|(b, _)| loan_answer(env.return_loan_shape(b.item))),
+            .and_then(|(m, ..)| env.run.body_facts(*m))
+            .map(|facts| facts.constants.1),
+        Kind::ReturnLoan => {
+            (p.bodies.all.get(&ask.id)).map(|b| loan_answer(env.return_loan_shape(b, ask.id)))
+        }
         kind => all.map(|all| all.answer(kind, ask.id)),
     };
     now == Some(then)
 }
 
-/// Whether checked body `b` passes a loan it holds to its caller.
-fn passes_loan(run: &Run<'_>, b: &LazyBody) -> bool {
-    use hd_tir::ir::{Tag, loan_word};
-    *b.returns_guard.get_or_init(|| {
-        run.decode(b).is_none_or(|(b, _)| {
-            (b.tags.iter().zip(&b.data))
-                .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
-        })
-    })
-}
-
-fn guard_answer(run: &Run<'_>, b: &LazyBody) -> Hash128 {
-    optional(Some(u64::from(passes_loan(run, b))))
+fn guard_answer(passes: bool) -> Hash128 {
+    optional(Some(u64::from(passes)))
 }
 
 /// A [`Env::returned_param`] answer.
-fn loan_answer(p: Option<u8>) -> Hash128 {
+fn loan_answer(p: Option<u32>) -> Hash128 {
     optional(p.map(u64::from))
 }
 
@@ -509,17 +452,6 @@ fn optional(v: Option<u64>) -> Hash128 {
     Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
 }
 
-pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
-    let Some(w) = w else {
-        return Hash128::default();
-    };
-    let mut h = StableHasher::new("summary-memory");
-    h.u8(u8::from(w.external));
-    h.u64(w.parameters);
-    h.u64(w.handles);
-    h.finish()
-}
-
 impl Summaries {
     /// The answer of query `kind` of the node `id` names, as the maps hold
     /// it now, inserting nothing.
@@ -547,80 +479,9 @@ pub(super) struct Hit(Fresh);
 #[derive(PartialEq)]
 struct Wrote {
     hash: Hash128,
-    summary: Option<Summary>,
-    fields: Option<ParamFields>,
-    /// The exclusive copy's relied-on parameters; its body is a section.
-    exclusive: Option<u64>,
-    lent: Option<u64>,
-}
-
-fn write_opt_u64(w: &mut Writer, v: Option<u64>) {
-    w.u8(u8::from(v.is_some()));
-    w.u64(v.unwrap_or(0));
-}
-
-fn read_opt_u64(r: &mut Reader<'_>) -> Option<u64> {
-    let some = r.u8() != 0;
-    let v = r.u64();
-    some.then_some(v)
-}
-
-impl Wrote {
-    fn write(&self, w: &mut Writer) {
-        w.hash(self.hash);
-        w.u8(u8::from(self.summary.is_some()));
-        let s = self.summary.unwrap_or(Summary {
-            kept: 0,
-            borrows: 0,
-            returns: None,
-            writes: false,
-        });
-        w.u64(s.kept);
-        w.u64(s.borrows);
-        w.u8(s.returns.map_or(0, |r| r.saturating_add(1)));
-        w.u8(u8::from(s.writes));
-        w.u8(u8::from(self.fields.is_some()));
-        let rows = self.fields.as_deref().unwrap_or_default();
-        w.len_of(rows);
-        for (k, fields) in rows {
-            w.u32(*k);
-            w.u8(u8::from(fields.is_some()));
-            let fields = fields.as_deref().unwrap_or_default();
-            w.len_of(fields);
-            for &f in fields {
-                w.u32(f);
-            }
-        }
-        write_opt_u64(w, self.exclusive);
-        write_opt_u64(w, self.lent);
-    }
-
-    fn read(r: &mut Reader<'_>) -> Self {
-        let hash = r.hash();
-        let has_summary = r.u8() != 0;
-        let s = Summary {
-            kept: r.u64(),
-            borrows: r.u64(),
-            returns: r.u8().checked_sub(1),
-            writes: r.u8() != 0,
-        };
-        let has_fields = r.u8() != 0;
-        let rows = (0..r.count())
-            .map(|_| {
-                let k = r.u32();
-                let some = r.u8() != 0;
-                let fields: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                (k, some.then_some(fields))
-            })
-            .collect();
-        Self {
-            hash,
-            summary: has_summary.then_some(s),
-            fields: has_fields.then_some(rows),
-            exclusive: read_opt_u64(r),
-            lent: read_opt_u64(r),
-        }
-    }
+    /// Its exclusive copy, where the summary relies on parameters, is a
+    /// section.
+    summary: Summary,
 }
 
 impl Run<'_> {
@@ -670,7 +531,7 @@ impl Run<'_> {
         recursive: bool,
         bodies: &Inlined,
     ) -> Option<Hash128> {
-        let mut k = StableHasher::new("owned-release-component-v1");
+        let mut k = StableHasher::new("owned-release-component-v2");
         k.u8(u8::from(recursive));
         k.len(members.len());
         for &m in members {
@@ -712,19 +573,7 @@ impl Run<'_> {
         let mut out = Vec::with_capacity(members.len());
         for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
             self.register(m);
-            if let Some(s) = wrote.summary {
-                lock(&all.by_item).insert(m, s);
-            }
-            if let Some(fields) = wrote.fields {
-                all.recorded.set_fields(m, fields);
-            }
-            if let (Some(relies), Some(copy)) = (wrote.exclusive, exclusive) {
-                all.recorded
-                    .set_exclusive(m, (relies, std::sync::Arc::new(copy)));
-            }
-            if let Some(lent) = wrote.lent {
-                all.recorded.set_lent(m, lent);
-            }
+            all.recorded.keep(m, wrote.summary, exclusive);
             let (body, named) = body;
             out.push((m, body, wrote.hash, named));
         }
@@ -748,13 +597,9 @@ impl Run<'_> {
             return;
         };
         for (m, stored) in members.iter().zip(&fresh.wrote) {
-            let (fields, exclusive, lent) = all.recorded.wrote(*m);
             let again = Wrote {
                 hash: owned.get(m).copied().unwrap_or_default(),
-                summary: lock(&all.by_item).get(m).copied(),
-                fields,
-                exclusive: exclusive.as_ref().map(|e| e.0),
-                lent,
+                summary: all.recorded.wrote(*m).0,
             };
             if again != *stored {
                 self.stale(p, "owned form", *m);
@@ -788,7 +633,13 @@ impl Run<'_> {
         if r.count() != members.len() {
             return None;
         }
-        let wrote: Vec<Wrote> = members.iter().map(|_| Wrote::read(&mut r)).collect();
+        let wrote: Vec<Wrote> = members
+            .iter()
+            .map(|_| Wrote {
+                hash: r.hash(),
+                summary: Summary::read(&mut r),
+            })
+            .collect();
         for _ in 0..r.count() {
             let (path, then) = (r.hash(), r.hash());
             if p.bodies.all.get(&path)?.tir_hash()? != then {
@@ -804,16 +655,16 @@ impl Run<'_> {
         }
         let mut wires = wires.iter();
         let decode = |wire: &CacheSection| {
-            let (body, names) =
-                hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
+            let (body, names) = Body::read(wire, self.tables(), &[])?;
             Some((body, named(wire, &names, hd_types::TyList::EMPTY)))
         };
         let mut bodies = Vec::with_capacity(members.len());
         for w in &wrote {
             let owned = decode(wires.next()?)?;
-            let exclusive = match w.exclusive {
-                Some(_) => Some(decode(wires.next()?)?.0),
-                None => None,
+            let exclusive = if w.summary.relies == 0 {
+                None
+            } else {
+                Some(decode(wires.next()?)?.0)
             };
             bodies.push((owned, exclusive));
         }
@@ -849,11 +700,19 @@ impl Run<'_> {
             }));
             asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0));
             asks.dedup_by_key(|&mut (ask, _)| ask);
+            // The step around this one read all that it did.
+            LOGS.with_borrow_mut(|logs| {
+                if let Some(around) = logs.last_mut() {
+                    around.keep(asks.len(), asks.iter().copied());
+                }
+            });
             let mut w = Writer::default();
             write_asks(self, &mut w, &asks);
             w.bytes
         });
-        absorb(encoded.as_deref());
+        if encoded.is_none() {
+            absorb(None);
+        }
         encoded
     }
 
@@ -869,7 +728,7 @@ impl Run<'_> {
         let Some(unit) = self.unit_key(env, n) else {
             return Ok(None);
         };
-        let mut k = StableHasher::new("inlined-release-v4");
+        let mut k = StableHasher::new("inlined-release-v5");
         k.hash(self.stable_id(n));
         k.hash(unit);
         // What the inliner reads of every call below `n`.
@@ -918,8 +777,7 @@ impl Run<'_> {
         let wire =
             match &made {
                 Ok(Some(Expanded { body, .. })) => {
-                    let wire =
-                        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms);
+                    let wire = body.stored(self.tables(), &[]);
                     let read = super::peek_reads();
                     note_decls((wire.as_ref().ok()).and_then(|(_, out)| {
                         self.decl_rows(p, &[n], &read, &self.path_hashes(out))
@@ -1007,9 +865,7 @@ impl Run<'_> {
             // A body the wire form refuses (an instance whose types hold
             // a variable) is not stored: its component runs the passes in
             // every build.
-            if let Ok((wire, out)) =
-                hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
-            {
+            if let Ok((wire, out)) = body.stored(self.tables(), &[]) {
                 if let Some(named) = named.borrow_mut().as_mut() {
                     named.extend(self.path_hashes(&out));
                 }
@@ -1033,20 +889,12 @@ impl Run<'_> {
             let Some((hash, wire)) = wires.remove(m) else {
                 return;
             };
-            let (fields, exclusive, lent) = all.recorded.wrote(*m);
-            let wrote = Wrote {
-                hash,
-                summary: lock(&all.by_item).get(m).copied(),
-                fields,
-                exclusive: exclusive.as_ref().map(|e| e.0),
-                lent,
-            };
-            wrote.write(&mut meta);
+            let (summary, copy) = all.recorded.wrote(*m);
+            meta.hash(hash);
+            summary.write(&mut meta);
             sections.push(wire);
-            if let Some((_, copy)) = exclusive {
-                let Ok((wire, _)) =
-                    hd_tir::wire::write_body_named(&copy, &self.pool, &self.paths, &self.syms)
-                else {
+            if let Some(copy) = copy {
+                let Ok((wire, _)) = copy.stored(self.tables(), &[]) else {
                     return;
                 };
                 sections.push(wire);

@@ -7,11 +7,10 @@
 //!
 //! cost: O(the units' bytes and the tables').
 
-use hd_base::{Hash128, HashMap, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
-use hd_mono::{Target, VTableId};
+use hd_base::{Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
 
 use super::wire::{self, Emitted, Out, Wire};
-use super::{DataAddr, Module, Session};
+use super::{Module, Session};
 use crate::emission::Made;
 use crate::ported::TableAsks;
 use crate::views::CountOperation;
@@ -19,24 +18,14 @@ use crate::{
     FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emission, emit,
 };
 use hd_types::Ty;
-use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 5;
+const VERSION: u32 = 7;
 
-/// The bits of an instance's flags word.
-mod flags {
-    pub(crate) const COLD: u32 = 1;
-    pub(crate) const NEVER: u32 = 1 << 1;
-    pub(crate) const RUNTIME: u32 = 1 << 2;
-    pub(crate) const COLLECTOR: u32 = 1 << 3;
-}
-
-/// The link of one input of a REPL session: what its earlier modules define,
-/// and the runtime's functions, which the first keeps for the later ones.
+/// The link of one input of a REPL session: what its earlier modules define.
+#[derive(Clone, Copy)]
 pub(crate) struct Epoch<'a> {
     pub(crate) previous: Option<&'a Session>,
-    pub(crate) kept: Vec<Hash128>,
 }
 
 /// A link's request, and the types it names by number.
@@ -47,14 +36,15 @@ pub(crate) struct Request {
 
 /// The request for `input`'s link, whose instances' `units` were made against
 /// `m`'s facts. `tools` asks what each function holds. `failed` says where the
-/// instance is whose unit the link refuses.
+/// instance is whose unit the link refuses. `session` is there for the
+/// link of one input of a REPL session.
 pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
     units: Vec<Made>,
     tools: bool,
-    epoch: Option<Epoch<'_>>,
+    session: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Request> {
     let mut o = Out::default();
@@ -72,9 +62,6 @@ pub(crate) fn encode(
     tools.put(&mut o);
     m.gates.verifies().put(&mut o);
 
-    // `address_globals` made them.
-    let slots = m.slots.len();
-
     let mut asked = Asked::default();
     o.w.len_of(&units);
     // The units are most of the request's bytes.
@@ -84,14 +71,8 @@ pub(crate) fn encode(
         let tables = tables(input, &mut asked, id, &unit).map_err(|e| failed(id, e))?;
         settle(m, &unit);
         let key = input.collected.table.key[id.idx()];
-        let bit = |on: bool, b: u32| if on { b } else { 0 };
         key.put(&mut o);
-        ((input.data_rank)(input.collected.table.item[id.idx()]) as u8).put(&mut o);
-        (bit(m.cold_insts.contains(&key), flags::COLD)
-            | bit(m.never_insts.contains(&key), flags::NEVER)
-            | bit(m.rt_insts.contains(&key), flags::RUNTIME)
-            | bit(m.cycle_insts.contains(&key), flags::COLLECTOR))
-        .put(&mut o);
+        id.raw().put(&mut o);
         put_unit(&unit, &mut o);
         tables.put(&mut o);
     }
@@ -123,44 +104,16 @@ pub(crate) fn encode(
     let shims = o.w.bytes.split_off(at);
     made.put(&mut o);
     o.w.bytes.extend(shims);
-    m.slots.put(&mut o);
-    let mut ready: Vec<Hash128> = input.collected.whole.ready.iter().copied().collect();
-    ready.sort_stable();
-    ready.put(&mut o);
-    let const_inits: Vec<_> = (m.const_inits.iter())
-        .map(|(&key, &(val, bits, reset))| (key, val, bits, reset))
-        .collect();
-    const_inits.put(&mut o);
     o.w.bytes.extend(program.bytes);
-    crate::asked::put(input, reports_kinds(m), &mut o);
-    labels(m, tools).put(&mut o);
-    epoch.is_some().put(&mut o);
-    if let Some(Epoch { previous, kept }) = epoch {
+    crate::asked::put(&input.entry, &mut o);
+    session.is_some().put(&mut o);
+    if let Some(Epoch { previous }) = session {
         previous.is_some().put(&mut o);
         if let Some(previous) = previous {
             o.w.bytes.extend(&previous.form);
         }
-        let bindings: BTreeMap<_, _> = m.binding_slots.iter().map(|(k, at)| (*k, *at)).collect();
-        bindings.put(&mut o);
-        kept.put(&mut o);
     }
-    (input.runtime.report().filter(|_| audits(m)))
-        .map(|r| r.count_audit)
-        .map(|h| {
-            [
-                h.mark,
-                h.generated,
-                h.observe,
-                h.header,
-                h.escape,
-                h.escape_range,
-            ]
-        })
-        .put(&mut o);
-    (input.runtime.checked.map(|c| c.skipped_test)).put(&mut o);
-    if m.slots.len() != slots {
-        return Err(bug("a slot of no binding"));
-    }
+    audits(m).put(&mut o);
     if o.unstorable {
         return Err(bug("a part with no stored form"));
     }
@@ -184,36 +137,6 @@ fn audits(m: &Module) -> bool {
 const fn audits(_: &Module) -> bool {
     false
 }
-
-/// Whether allocations report their kinds.
-#[cfg(feature = "checked-report")]
-fn reports_kinds(m: &Module) -> bool {
-    m.allocation_kind_reporting
-}
-
-#[cfg(not(feature = "checked-report"))]
-const fn reports_kinds(_: &Module) -> bool {
-    false
-}
-
-/// For a tool, what the link's preparation named: the static slots of
-/// bindings, and the bindings.
-fn labels(m: &Module, tools: bool) -> (Labels, BTreeMap<Hash128, String>) {
-    if !tools {
-        return Default::default();
-    }
-    let named = |(at, data): (&DataAddr, &StaticData)| match data {
-        StaticData::Named(name) => Some((*at, name.clone())),
-        _ => None,
-    };
-    let labels: BTreeMap<_, _> = m.static_labels.iter().filter_map(named).collect();
-    let storage = (m.storage_names.iter())
-        .map(|(k, name)| (*k, name.clone()))
-        .collect();
-    (labels.into_iter().collect(), storage)
-}
-
-type Labels = Vec<(DataAddr, String)>;
 
 /// The module of the linker's `answer` (`selfhost/src/link/answer.hd`): with
 /// what each function holds, when the request asked (`tools`), and what a
@@ -316,8 +239,8 @@ fn bug(what: &str) -> NotImplemented {
 /// The distinct coercions that the units name, each with its place.
 #[derive(Default)]
 struct Asked {
-    coercions: Vec<(VTableId, Ty)>,
-    at: HashMap<(VTableId, Ty), usize>,
+    coercions: Vec<(u32, Ty)>,
+    at: HashMap<(u32, Ty), usize>,
 }
 
 /// The places among `asked`'s coercions of those that instance `id`'s `unit`
@@ -328,13 +251,13 @@ fn tables(
     id: InstId,
     unit: &Emitted,
 ) -> StageResult<Vec<usize>> {
-    let calls = &input.collected.calls[id.idx()];
+    let made = &input.collected.units[id.idx()].vtables;
     (unit.tables.iter())
         .map(|ask| {
-            let Some(&Target::VTable(table)) = calls.get(&ask.at) else {
+            let Ok(at) = made.binary_search_by_key(&ask.at, |&(at, _)| at) else {
                 return Err(bug("a unit's vtable that its instance does not make"));
             };
-            let coercion = (table, ask.from);
+            let coercion = (made[at].1, ask.from);
             Ok(*asked.at.entry(coercion).or_insert_with(|| {
                 asked.coercions.push(coercion);
                 asked.coercions.len() - 1

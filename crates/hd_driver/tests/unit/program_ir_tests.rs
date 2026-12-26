@@ -2,22 +2,10 @@
 use hd_driver::testing::{body_index, checked_entry};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
-use hd_types::{InternPool, Ty};
+use hd_types::InternPool;
 
 use hd_base::{PathId, SliceSort};
 use hd_driver::*;
-use hd_tir::ir::{Body, Ref, Tag, u32_of};
-
-const SOURCE: &str = include_str!("../cases/functions/shared-closure-records.hd");
-
-struct Checked {
-    body: Body,
-    pool: InternPool,
-}
-
-fn checked(name: &str) -> Checked {
-    checked_source(SOURCE, name)
-}
 
 fn checked_module(source: &str) -> std::sync::Arc<[u8]> {
     let mut sources = MemorySources::default();
@@ -48,8 +36,8 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     let syms = ShardedInterner::default();
     let mut methods = Vec::new();
     for (_, range) in body_index(&entry).expect("program body index") {
-        let body =
-            hd_tir::wire::read_body(&entry[range], &pool, &paths, &syms).expect("checker body");
+        let (body, _) =
+            hd_tir::Body::read(&entry[range], (&pool, &paths, &syms), &[]).expect("checker body");
         let path = paths.display(PathId::from_raw(body.item.raw())).to_string();
         if let Some((_, method)) = path.split_once("/Pair.structure ") {
             methods.push(method.to_owned());
@@ -59,76 +47,81 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     assert_eq!(methods, ["handle 0", "handle 0 0", "handle 0 1", "walk"]);
 }
 
-fn checked_source(source: &str, name: &str) -> Checked {
-    let entry = checked_module(source);
-    let (pool, paths, syms) = (
-        InternPool::new(),
-        PathTable::new(),
-        ShardedInterner::default(),
+/// What the driver reads of a body without its columns, from the bytes that
+/// the checker stored: a run that decodes no column has only this.
+#[test]
+fn a_stored_body_says_what_the_driver_asks_of_it() {
+    let entry = checked_module(
+        "pub fn main() -> void $ Console:\n    \
+             println(\"${counted([1, 2], 3)}\")\n\
+         \n\
+         fn counted(items: List[i32], step: i32) -> usize:\n    \
+             let mut total = 0\n    \
+             let mut add = fn(k: usize) -> usize:\n        \
+                 total += k\n        \
+                 total + usize(step)\n    \
+             let spare = 0\n    \
+             _ := spare - 1\n    \
+             add(items.len())\n",
     );
+    let pool = InternPool::new();
+    let paths = PathTable::new();
+    let syms = ShardedInterner::default();
+    let tables = (&pool, &paths, &syms);
+    let mut seen = false;
     for (_, range) in body_index(&entry).expect("program body index") {
-        let body =
-            hd_tir::wire::read_body(&entry[range], &pool, &paths, &syms).expect("checker body");
-        if paths
-            .display(PathId::from_raw(body.item.raw()))
-            .to_string()
-            .ends_with(&format!("/{name}"))
-        {
-            return Checked { body, pool };
+        let bytes = &entry[range];
+        let (body, _) = hd_tir::Body::read(bytes, tables, &[]).expect("checker body");
+        let stored = hd_tir::body::Stored::of(bytes).expect("checker body");
+        assert_eq!(body.write(tables).expect("a wire form"), bytes);
+        let nodes = body.nodes();
+        assert_eq!((nodes.len(), stored.nodes()), (body.len(), Some(nodes)));
+        if paths.segment(PathId::from_raw(body.item.raw())) != "counted" {
+            continue;
         }
+        seen = true;
+        assert!(!stored.poisoned && !body.elaborated() && !body.instance());
+        let params: Vec<_> = body.params().map(|(_, ty)| ty).collect();
+        assert_eq!((params.len(), params[1]), (2, hd_types::Ty::I32));
+        assert_eq!(body.ret(), Some(hd_types::Ty::prim(hd_types::Prim::Usize)));
+        assert!(params.iter().all(|ty| body.values().contains(ty)));
+        // `total`, in a cell, and `step`.
+        let captures = body.captures(1).expect("the closure's literal");
+        let cells = captures.iter().filter(|c| c.1 == hd_tir::Capture::Cell);
+        assert_eq!((captures.len(), cells.count()), (2, 1));
+        assert_eq!(body.captures(2), None);
+        // `spare - 1`: its type is the default of the literal that `spare` is.
+        let names: Vec<_> = (body.fallback())
+            .map(|(at, name)| (at, name.map(|s| syms.resolve(s).to_owned())))
+            .collect();
+        assert!(
+            names
+                .iter()
+                .any(|(_, name)| name.as_deref() == Some("spare"))
+        );
+        assert_eq!(stored.fallback(), Some(names));
     }
-    panic!("missing program body {name}");
+    assert!(seen);
 }
 
-fn record(body: &mut Body, words: &[u32]) -> u32 {
-    let at = u32::try_from(body.extra.len()).expect("small test record");
-    body.extra
-        .push(u32::try_from(words.len()).expect("small test record"));
-    body.extra.extend_from_slice(words);
-    at
-}
-
+/// What the driver decodes of a body is its names, so passing a body on does
+/// not cost its length: four times the statements over the same types give the
+/// same bytes before the block, and the block is copied.
 #[test]
-fn a_shared_read_with_another_owner_does_not_use_the_returned_loan_abi() {
-    let Checked { mut body, pool, .. } = checked_source(
-        include_str!("../cases/counts/returned-call-owner-handoffs.hd"),
-        "identity",
-    );
-    assert_eq!(hd_tir::own::return_loan::parameter(&body), Some(0));
-    let root = body.sub_root[0] as usize;
-    let value = body.data[root][1];
-    // CSE may share the return's immutable read with an otherwise discarded
-    // tuple. That extra owner requires the ordinary result convention.
-    let args = record(&mut body, &[value]);
-    let tuple = pool.product(pool.list(&[Ty::STRING]), None);
-    let mut members = body.record(body.data[root][0]).to_vec();
-    members.push(u32_of(body.len()));
-    body.tags.push(Tag::NewTuple);
-    body.data.push([hd_tir::ir::NONE, args]);
-    body.ty.push(tuple);
-    body.syn.push(body.syn[root]);
-    body.data[root][0] = record(&mut body, &members);
-    assert_eq!(hd_tir::own::return_loan::parameter(&body), None);
-}
-
-#[test]
-fn context_provider_positions_include_constant_slots() {
-    let Checked { mut body, .. } = checked("context_spread");
-    let context = body
-        .tags
-        .iter()
-        .position(|&tag| tag == Tag::ContextNew)
-        .expect("explicit context construction");
-    let pair = body.record(body.data[context][0])[..2].to_vec();
-    let constant = u32_of(body.consts.len());
-    body.consts.push((Ty(pair[0]), 0));
-    body.data[context][0] = record(
-        &mut body,
-        &[pair[0], Ref::CONST_BIT | constant, pair[0], pair[1]],
-    );
-    let mut operands = Vec::new();
-    hd_tir::own::operands(&body, context, &mut operands);
-    assert_eq!(operands.len(), 1);
-    assert_eq!(operands[0].value, pair[1]);
-    assert_eq!(operands[0].role, hd_tir::own::Role::Arg(1));
+fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
+    let decoded = |n: usize| {
+        let steps = "    total += total * 2\n".repeat(n);
+        let entry = checked_module(&format!(
+            "pub fn main() -> void $ Console:\n    println(\"${{sum(1)}}\")\n\n\
+             fn sum(from: i32) -> i32:\n    let mut total = from\n{steps}    total\n"
+        ));
+        let largest = body_index(&entry).expect("program body index");
+        let largest = largest.into_iter().map(|(_, range)| &entry[range]);
+        let bytes = largest.max_by_key(|b| b.len()).expect("a body").to_vec();
+        let block = u32::from_le_bytes(bytes[4..8].try_into().expect("the header"));
+        (block, bytes.len())
+    };
+    let ((names, small), (more, large)) = (decoded(100), decoded(400));
+    assert_eq!(names, more);
+    assert!(large > 3 * small, "{small} to {large} bytes");
 }

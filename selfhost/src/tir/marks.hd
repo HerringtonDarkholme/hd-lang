@@ -1,4 +1,4 @@
-## The checker's read marks: a port of `hd_tir::ir::marks` (invariant 26).
+## The checker's read marks: a port of `hd_tir::marks` (invariant 26).
 ## The checker writes `copy`, `move` or `borrow` on each read, as rustc's
 ## MIR has `Copy` and `Move` operands, and [`verify_marks`] holds a body
 ## to them:

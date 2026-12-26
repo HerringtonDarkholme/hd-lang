@@ -94,6 +94,7 @@ impl Run<'_> {
                 .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
                 .map(|b| b.def)
                 .collect(),
+            passed: summary.passed.clone(),
             flow: summary.flow.clone(),
             dbg: (summary.dbg.iter())
                 .map(|&(at, call)| crate::check::DbgRef {
@@ -164,8 +165,9 @@ impl Run<'_> {
         };
         for b in bodies {
             let path = names.path(b.item);
-            if self.renders_tir(&path) {
-                let text = tir_view::text(&names, b.bytes.to_vec(), &field_names);
+            // A body with an error has none.
+            if self.renders_tir(&path) && !b.bytes.is_empty() {
+                let text = tir_view::text(&names, &b.bytes, &[], &field_names);
                 lock(&self.tir_text).insert(path, text);
             }
         }

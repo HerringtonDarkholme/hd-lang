@@ -1206,6 +1206,35 @@ fn stage_questions_do_not_double_with_alias_depth() {
     });
 }
 
+// Driver: collection asks for each body past the depth limit by itself, and
+// no walk owns one, so a walk begun for it is a job that finds nothing: a
+// list nested 64 deep took 11 more for each level past 32 (`list-type-nest`
+// of the scale metric).
+#[test]
+fn a_body_past_the_depth_limit_starts_no_walk() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let questions = |n: usize| {
+            let (open, close) = ("List[".repeat(n), "]".repeat(n));
+            let (first, last) = ("[".repeat(n), "]".repeat(n));
+            let source = format!(
+                "pub fn main() -> void $ Console:\n    let xs: {open}i32{close} = {first}1{last}\n    println(\"${{xs.len()}}\")\n"
+            );
+            let (out, asked) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            asked
+        };
+        questions(2);
+        let (a, b) = (questions(40), questions(72));
+        assert!(
+            a > 0 && b <= a + 32,
+            "questions at depth 40 and 72: {a} and {b}"
+        );
+    });
+}
+
 /// A list of a tuple doubled through `n` aliases over `i32`, so its
 /// type takes 2^(n + 2) bytes, past `types.limit.value-size` from 29 on.
 /// The source grows linearly in `n`.
@@ -1645,13 +1674,12 @@ fn branch_feeding_logic_values_rewrite_in_one_pass_over_the_body() {
     });
 }
 
-// Driver and emitter: #3342, the declarations a body's or a unit's
-// fingerprint names were found by a walk of its types, and the closures an
-// emit unit's key reads by a walk of its instance's types, each walk with
-// a visited set of its own. The instance of `wrap` at level i names
-// `W^i`, so each walk went i deep: O(depth^2) type visits. Now each
-// type's set is made once for the run (declarations) or the link
-// (closures), from its parts' sets.
+// Driver: #3342, the declarations a body's or a unit's fingerprint names
+// were found by a walk of its types, with a visited set of its own. The
+// instance of `wrap` at level i names `W^i`, so each walk went i deep:
+// O(depth^2) type visits. Now each type's set is made once for the run,
+// from its parts' sets. `selfhost/src/mono/unit_facts.hd` counts the
+// closures that a unit's types reach the same way.
 #[test]
 fn generic_nest_fingerprints_visit_each_type_once() {
     on_test_stack(|| {
@@ -1659,30 +1687,23 @@ fn generic_nest_fingerprints_visit_each_type_once() {
             entry: "main".into(),
         };
         let work = |n: usize| {
-            let ((out, closures), decls) = hd_driver::work::count_type_def_visits(|| {
-                hd_wasm::work::count_closure_type_visits(|| compile(&generic_nest(n), &goal))
-            });
+            let (out, decls) =
+                hd_driver::work::count_type_def_visits(|| compile(&generic_nest(n), &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            (decls, closures)
+            decls
         };
         // Depth 1 warms what the run's caches keep; no other test builds
         // these programs, so each is built for the first time.
         work(1);
         let base = work(4);
-        let (small, large) = (work(7), work(28));
-        for (name, small, large) in [
-            ("declaration sets", small.0 - base.0, large.0 - base.0),
-            ("closure sets", small.1 - base.1, large.1 - base.1),
-        ] {
-            // 24 levels over the base against 3: 8x when linear, 64x
-            // when each level walks the levels below it. A set per walk
-            // visited 30 and 789 types for the declarations, 21 and 420
-            // for the closures; each is one per level now.
-            assert!(
-                small > 0 && large <= 10 * small,
-                "{name}: types visited at depth 7 and 28 over 4: {small} and {large}"
-            );
-        }
+        let (small, large) = (work(7) - base, work(28) - base);
+        // 24 levels over the base against 3: 8x when linear, 64x when each
+        // level walks the levels below it. A set per walk visited 30 and 789
+        // types; it is one per level now.
+        assert!(
+            small > 0 && large <= 10 * small,
+            "types visited at depth 7 and 28 over 4: {small} and {large}"
+        );
     });
 }
 

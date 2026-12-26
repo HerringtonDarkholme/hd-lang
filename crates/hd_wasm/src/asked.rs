@@ -1,71 +1,19 @@
 //! What the linker written in hd is asked of the program's entry
-//! (`Asked` of `selfhost/src/emit/rt/start.hd`): what its host runs, and the
-//! runtime's functions. The linker makes the exports.
+//! (`Asked` of `selfhost/src/emit/rt/start.hd`): what its host runs. The linker
+//! makes the exports.
 //!
 //! cost: linear in the entry.
 
 use hd_base::{DefId, Hash128};
 
+use crate::Entry;
 use crate::module::wire::{Out, Wire};
-use crate::{Entry, Input, Runtime};
 
-/// Writes the entry's section of `input`'s link, whose allocations report
-/// their `kinds`.
-pub(crate) fn put(input: &Input<'_>, kinds: bool, o: &mut Out) {
+/// Writes `entry`'s section of a link.
+pub(crate) fn put(entry: &Entry, o: &mut Out) {
     // The count shims come with the units: the entry asks for none itself.
     0u32.put(o);
-    runtime(&input.runtime, o);
-    kinds.put(o);
-    entry(&input.entry, o);
-}
-
-fn runtime(r: &Runtime, o: &mut Out) {
-    let keys = [
-        r.alloc,
-        r.free,
-        r.retain,
-        r.release,
-        r.retain_known,
-        r.release_known,
-        r.block_of,
-        r.block_bytes,
-        r.cycle.collect,
-        r.cycle.adopt_deferred,
-        r.cycle.due,
-        r.cycle.opaque,
-        r.cycle.visit,
-        r.cycle.release,
-        r.acyclic.free,
-        r.acyclic.release,
-        r.acyclic.release_known,
-        r.small.metadata,
-        r.small.alloc,
-    ];
-    keys.put(o);
-    let checked = r.checked.map(|c| {
-        let report = c.report.map(|report| {
-            let pairs = report.count_audit;
-            [
-                report.collected,
-                report.pointer,
-                report.length,
-                pairs.pointer,
-                pairs.length,
-            ]
-        });
-        let keys = [
-            c.audit,
-            c.observe_unique,
-            c.drain_quarantine,
-            c.retained,
-            c.released,
-            c.unique_checks,
-            c.no_op_counts,
-            c.skipped_tests,
-        ];
-        (keys, report)
-    });
-    checked.put(o);
+    self::entry(entry, o);
 }
 
 fn entry(entry: &Entry, o: &mut Out) {

@@ -455,12 +455,14 @@ binary, and the import list holds only reachable host methods
 
 Collection runs in the optimizer's stage (`pkg.mono.collect`, in
 `selfhost/src/mono/collect.hd`), which asks the driver for bodies and
-selections (`pkg.mono.asked`), many at a time. `hd_mono::told` reads the
-`Collected` it returns: the instance table
-(`layout::InstanceTable`: per instance its key, item, sub-body and type
-arguments, with `content_order` sorting by key), each instance's call
-targets, vtables, compiler-supplied bodies and callee
-representation hashes.
+selections (`pkg.mono.asked`), many at a time. It gives the collected
+program twice (`pkg.mono.told`): as one file, which each later job reads its
+own rows of (`pkg.mono.file`), and as what the driver itself reads
+(`hd_mono::told`): the instance table (`layout::InstanceTable`: per instance
+its key, item, sub-body and type arguments, with `content_order` sorting by
+key), the distinct call targets, the instances' digests for their unit keys
+(`pkg.mono.unit_facts`), which target and table each names, and the
+compiler-supplied bodies.
 
 A worklist walk, as rustc's collector does:
 
@@ -675,7 +677,7 @@ growing type) has no finite instance set.
 - The diagnostic `instantiation-too-deep` points at the generic call that grows the type, and shows the first
   three and the last instance of the chain, with types printed in full.
   A derive instance's body is its template method's, so its call stands
-  in the template's module (`hd_tir::ir::SourceAt`), not the deriving one's.
+  in the template's module (`hd_tir::SourceAt`), not the deriving one's.
 - This is a build error, reported by `hd build`, `hd run` and `hd test`,
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row
@@ -711,8 +713,8 @@ growing type) has no finite instance set.
   leaves `m`'s slot pending, and that call (`Cx::note_dyn`) resolves
   every pending slot of `m` once. Cost: one visit per slot of a built
   table, plus its target. After the worklist drains,
-  `Cx::fold_slot_facts` folds into each instance's `callee_reps` the
-  kept slots of every trait whose table layout its code may read (a
+  `fold_slot_facts` (`vtables.hd`) hashes for each instance
+  (`Collected.slot_facts`, which its unit's key holds) the kept slots of every trait whose table layout its code may read (a
   trait value type among its values, through references; its row keys;
   a function value's row keys), with their supertraits, and the final
   digest of every table it built. Cost: one visit per table, per trait
@@ -884,7 +886,7 @@ hashes, so the result does not depend on threads.
 
 Cost: one walk of every body and one map entry per function.
 
-### 13.8 Layout Hashes And Positions
+### 13.8 Positions
 
 **Recursive descriptors.** A type naming a recursion group
 ([crates/hd_wasm/DESIGN.md §15.3](../hd_wasm/DESIGN.md#153-recursive-types)) is
@@ -920,19 +922,6 @@ printed:
 
 So a comment edit above a panic changes the line it reports and nothing
 that is compiled or cached.
-
-**`layout_hash`.** It hashes `canon(T)` and the
-declarations of every item `T` names and of every item their declared
-types name (fields, payloads, trait method signatures), however far, not
-the instances' descriptors: an instance's layout reads only those, at
-`T`'s arguments. Items that reach each other share one hash (Tarjan's
-algorithm over items, memoized per item for the build), so the hash
-covers a whole recursion group, and the walk ends on any recursion, a
-payload at growing arguments (`E[List[T]]` in `E[T]`) included. The
-declarations `T` reaches enter as one Merkle hash over `T`'s parts
-(`reach_hash`: the declaration hash of the item its constructor names,
-then each part's reach hash), memoized per type for the build, so each
-distinct type is hashed once however deep a nest of them is.
 
 ### 13.9 What Instances Cost
 
@@ -1154,8 +1143,8 @@ width: `libm_powf(f32, f32) -> f32` or `float_pow_f64(f64, f64) -> f64`
 in `lib/std/num.hd`, the same functions the inherent `powf` methods call.
 Collection follows a reachable f32 power's implicit call to `libm_powf`,
 so programs without one allocate none of its static table data. The Wasm
-emitter selects the matching `FloatOps` key; f32 power does not widen to
-f64 power and narrow. Both are the musl libm 1.2.5 ports, with
+emitter calls the one of `Link.float_ops` it needs; f32 power does not widen
+to f64 power and narrow. Both are the musl libm 1.2.5 ports, with
 IEEE 754 clause 9.2 special cases and results within 1 ULP. No host import
 is involved, so every host gives the same bits apart from NaN sign/payload.
 

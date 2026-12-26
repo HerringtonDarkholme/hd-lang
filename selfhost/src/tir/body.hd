@@ -351,7 +351,7 @@ pub struct Pointers:
     pub types: List[u32] = []
     pub defs: List[u32] = []
 
-## One body. The columns are `hd_tir::ir::Body`'s, which documents each;
+## One body. The columns are `hd_tir::Body`'s, which documents each;
 ## its data words are the two columns `a` and `b`.
 pub struct Body:
     pub item: u32

@@ -14,7 +14,8 @@ use hd_diag::{Code, DiagBuf, FixSafety};
 use hd_iface::lower::cfg_profile;
 use hd_iface::{Item, Names, Src};
 use hd_syntax::SyntaxKind;
-use hd_tir::ir::{Body, BodyKind};
+use hd_tir::BodyKind;
+use hd_tir::body::{Body, Stored};
 use hd_types::wire::Tables;
 use hd_types::{RowId, Ty};
 
@@ -218,6 +219,9 @@ pub struct Summary {
     /// The results and rows that its items take from its bodies, and those
     /// that a remote implementation's callers see.
     pub inferred: Vec<Inferred>,
+    /// What the ownership passes ask of its bodies, which the driver keeps as
+    /// it is (`selfhost/src/check/passed.hd`).
+    pub passed: Vec<u8>,
 }
 
 /// A top-level binding of a [`Summary`].
@@ -292,6 +296,7 @@ impl Summary {
             };
             out.inferred.push(Inferred { def, ret, row });
         }
+        out.passed = r.blob().to_vec();
         (r.ok() && r.at_end()).then_some(out)
     }
 }
@@ -314,9 +319,10 @@ pub struct Whole {
 pub struct Written {
     pub item: DefId,
     pub kind: BodyKind,
-    /// Whether it has a hole or poison, which only an error explains.
+    /// Whether it has a hole or poison, or no bytes, which only an error
+    /// explains.
     pub poisoned: bool,
-    /// What [`hd_tir::wire::write_body`] writes of it.
+    /// Its stored form ([`hd_tir::body::Body::read`]).
     pub bytes: Arc<Vec<u8>>,
 }
 
@@ -333,20 +339,23 @@ impl Written {
     ) -> StageResult<Written> {
         let torn = || bug(names, item, "its body does not read");
         let mut bytes = Arc::clone(bytes);
-        let mut outline = hd_tir::wire::outline(&bytes).ok_or_else(torn)?;
-        if let Some(kind) = kind.filter(|k| *k != outline.kind) {
-            outline.set_kind(Arc::<Vec<u8>>::make_mut(&mut bytes), kind);
+        let stored = Stored::of(&bytes).ok_or_else(torn)?;
+        let (own, poisoned) = (stored.kind, stored.poisoned);
+        let kind = kind.unwrap_or(own);
+        if kind != own {
+            bytes = Arc::new(stored.with_kind(kind));
         }
         let written = Written {
             item,
-            kind: outline.kind,
-            poisoned: outline.poisoned,
+            kind,
+            poisoned,
             bytes,
         };
         if verify {
-            let body = written.read(names).ok_or_else(torn)?;
-            let again = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
-            if again != *written.bytes || body.kind != written.kind {
+            let tables = (names.pool, names.paths, names.syms);
+            let (body, _) = Body::read(&written.bytes, tables, &[]).ok_or_else(torn)?;
+            let again = body.write(tables)?;
+            if again != *written.bytes || body.item != item || body.kind != kind {
                 return Err(bug(names, item, "its bytes are not its body's"));
             }
         }
@@ -355,23 +364,18 @@ impl Written {
         Ok(written)
     }
 
-    /// The body itself; `None` when the stage wrote it wrong. Cost: one
-    /// decode.
+    /// What its bytes say without a decode; `None` for a refused body.
     #[must_use]
-    pub fn read(&self, names: &Names<'_>) -> Option<Body> {
-        hd_tir::wire::read_body(&self.bytes, names.pool, names.paths, names.syms)
-            .filter(|b| b.item == self.item)
+    pub fn stored(&self) -> Option<Stored<'_>> {
+        Stored::of(&self.bytes)
     }
 
     /// The syntax node of each of its instructions.
     #[must_use]
     pub fn nodes(&self) -> Vec<NodeIdx> {
-        self.locations().map_or_else(Vec::new, |at| at.syn)
-    }
-
-    #[must_use]
-    pub fn locations(&self) -> Option<hd_tir::wire::Locations> {
-        hd_tir::wire::read_locations(&self.bytes, false)
+        (self.stored())
+            .and_then(|at| at.nodes())
+            .unwrap_or_default()
     }
 }
 
@@ -448,9 +452,9 @@ impl Cases {
 /// How the stage's check of one body ended.
 #[derive(Debug)]
 pub enum Given {
-    /// Its TIR's wire form, and that of what it has beside it
-    /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
-    Checked { tir: Arc<Vec<u8>>, beside: Vec<u8> },
+    /// Its TIR's wire form. It has no diagnostic: hd's checker gives no
+    /// warnings.
+    Checked(Arc<Vec<u8>>),
     /// The body has an error.
     Refused(Refusal),
     /// The form of the body that the checker does not support.
@@ -572,7 +576,7 @@ impl Ported {
         let refused = || {
             self.bodies.iter().filter_map(|(key, given)| match given {
                 Given::Refused(refusal) => Some((key.def, refusal)),
-                Given::Checked { .. } | Given::Declined(_) | Given::Broken(_) => None,
+                Given::Checked(_) | Given::Declined(_) | Given::Broken(_) => None,
             })
         };
         let erring: HashSet<DefId> = refused()
@@ -599,7 +603,7 @@ impl Ported {
                 };
                 Some((node, format!("{why}, in `{item}`")))
             }
-            Given::Checked { .. } | Given::Refused(_) | Given::Broken(_) => None,
+            Given::Checked(_) | Given::Refused(_) | Given::Broken(_) => None,
         });
         let derived = match &self.head.derived {
             Derivations::Left(why) => Some(why),
@@ -626,9 +630,8 @@ impl Ported {
     /// `src`. `verify` holds the bytes of each body to its body. The errors are
     /// added to `diags`, whatever this returns.
     ///
-    /// A refused body is one poison value. Cost: one look at each body's tables and tags, and
-    /// at the function around each default where the module has a
-    /// `@cfg` function.
+    /// A refused body has no bytes. Cost: one look at the function around each
+    /// default where the module has a `@cfg` function.
     ///
     /// # Errors
     /// The module has no error and the checker left a question open, or a body
@@ -692,13 +695,13 @@ impl Ported {
         let mut out = Whole::default();
         for (_, key) in &keys {
             let body = match &self.bodies[key] {
-                Given::Checked { tir, .. } => {
+                Given::Checked(tir) => {
                     // Its bytes say a default's kind.
                     let fact = matches!(key.part, Part::Facts | Part::Derived);
                     let kind = fact.then_some(BodyKind::Fact);
                     Written::new(names, key.def, tir, kind, verify)?
                 }
-                Given::Refused(_) | Given::Declined(_) => refused(names, *key)?,
+                Given::Refused(_) | Given::Declined(_) => refused(*key),
                 Given::Broken(why) => return Err(bug(names, key.def, why)),
             };
             let of = match key.part {
@@ -780,9 +783,8 @@ fn torn(of: &str, what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Body, what)
 }
 
-/// What stands for the body of `key`, whose errors are reported: one poison
-/// value.
-fn refused(names: &Names<'_>, key: Key) -> StageResult<Written> {
+/// What stands for the body of `key`, whose errors are reported: none.
+fn refused(key: Key) -> Written {
     let kind = match key.part {
         Part::Default
         | Part::Facts
@@ -793,7 +795,10 @@ fn refused(names: &Names<'_>, key: Key) -> StageResult<Written> {
         Part::TestCase => BodyKind::TestCase,
         Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => BodyKind::Fn,
     };
-    let body = Body::poison(key.def, kind, key.node);
-    let bytes = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
-    Written::new(names, key.def, &Arc::new(bytes), None, false)
+    Written {
+        item: key.def,
+        kind,
+        poisoned: true,
+        bytes: Arc::default(),
+    }
 }

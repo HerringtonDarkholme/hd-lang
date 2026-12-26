@@ -8,6 +8,7 @@
 ## generic callees are explicit stacks.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Constant
 use pkg.mono.boundary.note_host_intrinsic
 use pkg.mono.effects.{Scanner, scanner}
 use pkg.mono.env.{
@@ -27,18 +28,17 @@ use pkg.mono.exclusive.{Loans, exclusive_call, exclusive_loans}
 use pkg.mono.folds.{constant, specialize}
 use pkg.mono.instances.{MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
 use pkg.mono.keys.{Canons, Sub, canons, is_class_ref}
-use pkg.mono.layout_hash.{Layouts, layouts}
 use pkg.mono.naming.shown_type
 use pkg.mono.origins.{Item, Origin, Origins, Shape, origins}
 use pkg.mono.plan.{BodyPlan, Source}
 use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
-use pkg.mono.rows.{has_row_params, rowless}
+use pkg.mono.rows.rowless
 use pkg.mono.scalar.integer_width
-use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.stable.ZERO
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype, subst}
 use pkg.mono.trace.Trace
 use pkg.mono.type_depth.{Depths, depths}
-use pkg.mono.value.{Defaults, Known, Value, exclusive, promoted, specialized_key}
+use pkg.mono.value.{Defaults, Known, exclusive, promoted, specialized_key}
 use pkg.own.promote.{Census, census, held_args}
 use pkg.tir.body.{Body, Callee, S_EXCLUSIVE, is_const}
 use pkg.tir.tag.{
@@ -105,7 +105,6 @@ pub struct Cx:
     pub step: Step = .Call
     ## Each type's digest, layout hash and nesting depth, for the build.
     pub canons: Canons = canons()
-    pub layouts: Layouts = layouts()
     pub depths: Depths = depths()
     # Bodies numbered so far.
     bodies: u32 = 0
@@ -123,7 +122,6 @@ pub struct Cx:
     scopes: Map[u32, *List[List[(u32, u32)]]] = {}
     ## Each item's deepest closed type in its source body (§13.4).
     pub closed: Map[u32, u32] = {}
-    signatures: Map[(u32, u32, u32), Hash128] = {}
     ## Resolved methods, by method, self type, arguments and chosen impl.
     methods: Map[(u32, u32, u32, u32), CallTarget] = {}
     direct: Map[Item, CallTarget] = {}
@@ -303,10 +301,6 @@ impl Cx:
     ## The digest of `t`.
     pub fn canon(&mut self, t: u32) -> Hash128:
         self.canons.of(self.pool, self.paths, t)
-
-    ## `layout_hash(t)`.
-    pub fn layout(&mut self, t: u32) -> Hash128:
-        self.layouts.of(self.pool, self.paths, self.env, &mut self.canons, t)
 
     ## `body` under a number of its own.
     pub fn adopt(&mut self, of: Held) -> BodyRef:
@@ -1097,11 +1091,14 @@ impl Cx:
                 _ => pass
         .Ok(())
 
-    ## [`Cx.note_drop`] for the type of a binding that starts with a constant.
-    ## No body has its value, so only what releases the program's bindings at
-    ## its end needs the glue.
-    pub fn note_binding(&mut self, ty: u32, parent: u32) -> Outcome[void]:
-        if self.tears_down: self.note_drop(ty, parent) else: .Ok(())
+    ## Records that a binding of init instance `id` starts with `c`. No body
+    ## has a value of several, so only what releases the program's bindings at
+    ## its end needs the glue of its type.
+    pub fn note_constant(&mut self, id: u32, c: Constant) -> Outcome[void]:
+        if c.several && self.tears_down:
+            self.note_drop(c.ty, id)?
+        self.out.constants.get_or_insert(id, []).push(c)
+        .Ok(())
 
     # A call of a method the compiler lowers per self type.
     fn builtin_target(&mut self, method: u32, self_ty: u32, targs: &List[u32]) -> CallTarget:
@@ -1302,51 +1299,6 @@ impl Cx:
         key := self.push_specialized(def, .Body(0), inst, &known, &[], at.id)?
         # As in `target`: keyed at the open row, called at the call's rows.
         .Ok(.Copy(self.instance_target(key, def, shared)))
-
-    ## What a code entry reads of a call's target: the callee's identity,
-    ## instance and signature. The key is call-specific, as a promoted and
-    ## an ordinary copy's are; only the substituted signature is shared.
-    pub fn hash_target(&mut self, t: &CallTarget, reps: &mut Stable) -> void:
-        reps.hash(t.key)
-        key := (t.item, t.args, t.ret)
-        match self.signatures.get(&key):
-            .Some(sig) =>
-                reps.hash(*sig)
-                return
-            .None => pass
-        let mut h = stable("callee-signature-v1")
-        h.hash(self.env.path_hash(t.item))
-        h.hash(self.canon(t.ret))
-        params := self.env.params(t.item).unwrap_or([])
-        h.len(params.len())
-        for p in params:
-            at := self.subst(t.item, t.args, p)
-            h.hash(self.canon(at))
-        bounds := self.env.bounded(t.item).unwrap_or([])
-        h.len(bounds.len())
-        for b in bounds:
-            h.u8(if b: 1 else: 0)
-        for k in self.env.row_keys(self.pool, t.item, t.args):
-            h.hash(self.canon(k))
-        sig := h.finish()
-        self.signatures[key] = sig
-        reps.hash(sig)
-
-    ## What an item body's code reads of its own signature, which its TIR
-    ## does not hold: its parameter and result layouts, whether it
-    ## suspends, and its row's keys, which are its provider parameters
-    ## (§12.4). Two programs may give one item path one body under two
-    ## rows, and must not share code.
-    pub fn hash_signature(&mut self, item: u32, args: u32, reps: &mut Stable) -> void:
-        for t in self.signature(item):
-            at := self.subst(item, args, t)
-            reps.hash(self.layout(at))
-        reps.u8(self.env.return_loan_parameter(item, args).unwrap_or(0xFF))
-        reps.u8(if self.env.suspends(item): 1 else: 0)
-        # A row parameter's context is a parameter too.
-        reps.u8(if has_row_params(self.env, item): 1 else: 0)
-        for k in self.env.row_keys(self.pool, item, args):
-            reps.hash(self.canon(k))
 
     ## An item's parameter and result types as declared.
     pub fn signature(&self, item: u32) -> List[u32]:

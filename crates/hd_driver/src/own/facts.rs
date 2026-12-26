@@ -1,7 +1,6 @@
 //! The declarations a proof of annotation facts reads.
 
 use hd_base::DefId;
-use hd_mono::ProgramEnv as _;
 use hd_types::{AdtId, Ty, TyData, TyList};
 
 use super::Env;

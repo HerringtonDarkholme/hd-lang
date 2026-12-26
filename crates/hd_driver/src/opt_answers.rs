@@ -9,18 +9,20 @@
 //! what used it again.
 
 use super::own::{note_reads, room_bytes};
+use std::sync::Arc;
+
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
-use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
+use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_stage::Message;
+use super::opt_stage::{Message, Note};
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -46,37 +48,6 @@ pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     (pairs.iter())
         .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
         .collect()
-}
-
-/// A callee's words, as `pkg.program.sites.read_callee` reads them, in
-/// `tables`; `None` when a type of it has no wire form.
-pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Option<Vec<u32>> {
-    Some(match *callee {
-        Callee::Item { def, targs } => vec![0, row_of(tables, def), tables.list(targs).ok()?],
-        Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (kind, value),
-        } => {
-            let (kind, value) = match kind {
-                ChoiceKind::Impl => (0, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Bound => (1, value),
-                ChoiceKind::TraitValue => (2, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Builtin => (3, value),
-            };
-            vec![
-                1,
-                row_of(tables, trait_),
-                row_of(tables, method),
-                tables.ty(self_ty).ok()?,
-                tables.list(targs).ok()?,
-                kind,
-                value,
-            ]
-        }
-    })
 }
 
 impl Env<'_> {
@@ -275,11 +246,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "item" => self.raw_items(r, t, w)?,
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             // The parameter that every result of the item's checked body is.
-            "loan" => w.u8(self.returned_param(t.def(r.u32())?).unwrap_or(u8::MAX)),
+            "loan" => w.u32(self.returned_param(t.def(r.u32())?).unwrap_or(NONE)),
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
@@ -292,17 +262,44 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The items a question names, over one set of tables
-    /// (`pkg.program.items.read_raws`).
-    fn raw_items(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
-        let mut tables = self.blank(w);
+    /// The items that a question names, over one set of tables
+    /// (`pkg.program.items.read_raws`), each after the number of a note of its
+    /// own, as [`Self::summaries_answer`] gives them: a stage asks for the
+    /// items of many bodies at once, and each body reads its own alone.
+    /// `None`, before the answer names a type, for a question that does not
+    /// read.
+    pub(super) fn items_answer(
+        &self,
+        words: &str,
+        notes: &mut Vec<Arc<Note>>,
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
+        let bytes = unhex(words)?;
+        let r = &mut Reader::new(&bytes);
+        let t = self.read_told(r, told)?;
+        let defs = (0..r.count()).map(|_| t.def(r.u32()));
+        let defs = defs.collect::<Option<Vec<_>>>()?;
+        if !r.ok() {
+            return None;
+        }
+        let mut w = Message::new(told);
+        let mut tables = self.blank(&w);
         let mut out = Writer::default();
-        for _ in 0..r.count() {
-            self.raw_item(t.def(r.u32())?, &mut tables, &mut out)?;
+        for def in defs {
+            let mut has_form = true;
+            let answer = self.noted(notes, || {
+                let mut item = Writer::default();
+                has_form = self.raw_item(def, &mut tables, &mut item).is_some();
+                (item.bytes, true)
+            });
+            if !has_form {
+                return None;
+            }
+            out.bytes.extend(answer);
         }
         w.tell(tables.finish());
         w.bytes.extend(out.bytes);
-        Some(())
+        Some(w.finish())
     }
 
     /// One item: a byte of what no declaration says, then its declaration's
@@ -328,7 +325,7 @@ impl Env<'_> {
         let held = self.run.scenario_hold_target();
         w.u8(u8::try_from(flags(&[
             item.is_some(),
-            ProgramEnv::has_body(self, def),
+            self.has_body(def),
             self.has_drop(def),
             unsigned && self.init_suspends(def),
             typed.is_some(),
@@ -347,14 +344,11 @@ impl Env<'_> {
         let Some(body) = typed else {
             return Some(());
         };
-        w.u32(match body.sub_root.first() {
-            Some(&root) => tables.ty(body.ty[root as usize]).ok()?,
-            None => NONE,
-        });
-        let params = hd_tir::own::params(body);
+        w.u32(body.ret().map_or(Some(NONE), |t| tables.ty(t).ok())?);
+        let params: Vec<_> = body.params().collect();
         w.len_of(&params);
-        for &local in &params {
-            w.u32(tables.ty(body.local_ty[local as usize]).ok()?);
+        for (_, ty) in params {
+            w.u32(tables.ty(ty).ok()?);
         }
         Some(())
     }
@@ -383,7 +377,7 @@ impl Env<'_> {
         };
         (fields.iter())
             .position(|f| names.text(f.name) == name)
-            .map_or(NONE, hd_tir::ir::u32_of)
+            .map_or(NONE, hd_tir::u32_of)
     }
 
     /// What the stages found of the instances' effects, which one stage

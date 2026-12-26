@@ -18,7 +18,7 @@ use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, St
 use hd_iface::{ImplKind, ItemData};
 use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
-use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
+use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
 use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -31,7 +31,6 @@ use super::own::{Marking, Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
-#[derive(Clone, Copy)]
 pub(super) struct Roots<'a> {
     /// The entry; `None` for development fixtures, which have no host
     /// boundary.
@@ -44,6 +43,8 @@ pub(super) struct Roots<'a> {
     pub(super) open_world: bool,
     /// The item whose polls a runtime test holds.
     pub(super) held: Option<DefId>,
+    /// A test program that may be split ([`Collected::cuts`]).
+    pub(super) split: Option<super::chunks::Split<'a>>,
 }
 
 /// What one collection's answers gave: the bodies and the errors its result
@@ -68,6 +69,7 @@ const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
+const VALUE_SIZE: u8 = 6;
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -141,7 +143,7 @@ impl Env<'_> {
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, roots: Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, roots: &Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
@@ -169,6 +171,10 @@ impl Env<'_> {
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
             w.u8(u8::from(closed));
+            w.u8(u8::from(roots.split.is_some()));
+            if let Some(split) = &roots.split {
+                split.write(w);
+            }
             Ok(())
         };
         let made = self.talk(
@@ -185,7 +191,13 @@ impl Env<'_> {
                 w.bytes.extend(answer.unwrap_or_default());
                 w.bytes
             },
-            |r, told, _| self.read_program(r, told, &given.borrow(), roots.open_world),
+            |r, told, _| {
+                let mut made = self.read_program(r, told, &given.borrow())?;
+                if let (Some(_), Ok(Ok(program))) = (&roots.split, &mut made) {
+                    program.cuts = (0..r.count()).map(|_| r.u32()).collect();
+                }
+                Some(made)
+            },
         );
         match made {
             Ok(Made::Done(program)) => program,
@@ -202,7 +214,6 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-        open_world: bool,
     ) -> Option<StageResult<Result<Collected, TooDeep>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
@@ -212,7 +223,7 @@ impl Env<'_> {
                 program,
                 made,
                 traces,
-            } = hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            } = hd_mono::told::read_collected(r, stores, told, &given.held)?;
             self.run.keep_scans(self.p, &program.table, traces);
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
@@ -224,12 +235,15 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         let message = match status {
-            BUG | TOO_DEEP | UNWRITTEN => r.str().to_owned(),
+            BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
             _ => String::new(),
         };
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
             TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
+            VALUE_SIZE => {
+                NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, message.clone())
+            }
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,
@@ -289,7 +303,7 @@ impl Env<'_> {
             let t = self.read_told(r, told)?;
             let (reader, ty) = (r.u32(), t.ty(r.u32()));
             let (pool, paths, syms) = self.tables();
-            let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let body = Body::read_told(r, (pool, paths, syms), told)?;
             let mut w = Message::new(told);
             self.give_owned(body, reader, ty, given, &mut w)?;
             return Some(w.finish());
@@ -546,10 +560,8 @@ impl Env<'_> {
         let Some(body) = self.shape_body(def) else {
             return Vec::new();
         };
-        let mut seen = hd_base::HashSet::default();
-        let all = body.ty.iter().chain(&body.local_ty).copied();
-        all.filter(|&ty| seen.insert(ty) && !self.run.pool.has_param(ty))
-            .collect()
+        let all = body.values().iter().copied();
+        all.filter(|&ty| !self.run.pool.has_param(ty)).collect()
     }
 
     /// Owns `nodes` all at once, so that independent ones are owned on every
@@ -659,7 +671,7 @@ impl Env<'_> {
         self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
-                if let Some(body) = opt(ProgramEnv::body(self, def), w) {
+                if let Some(body) = opt(self.body(def), w) {
                     self.give_body(None, body, given, w)?;
                 }
                 continue;
@@ -726,17 +738,15 @@ impl Env<'_> {
             }
             rows.def(self.run.known.stub);
             let names = self.run.names();
-            for name in [
-                hd_wasm::FLOAT_POW_F32,
-                hd_wasm::FLOAT_POW_F64,
-                hd_wasm::FLOAT_REM_F64,
-            ] {
-                rows.def(names.item(hd_wasm::FLOAT_MODULE, name));
+            for name in ["libm_powf", "float_pow_f64", "float_rem_f64"] {
+                rows.def(names.item(hd_iface::known::NUM_MODULE, name));
             }
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
             rows.words.u8(u8::from(self.run.summaries.is_some()));
             rows.words.u8(u8::from(self.run.checked()));
+            rows.words.u8(u8::from(self.run.report()));
+            rows.words.str(&self.run.table.roots[0]);
             Some(())
         })
     }

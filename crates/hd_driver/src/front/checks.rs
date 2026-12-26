@@ -724,6 +724,7 @@ impl Run<'_> {
             bindings,
             joint,
             constants,
+            passed,
             flow,
             c_tables,
         })) = self.body[m].get()
@@ -754,7 +755,7 @@ impl Run<'_> {
         let keep: &[Written] = if diags.has_errors() { &[] } else { bodies };
         let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
         let tw = self.write_bodies(keep, &cfg_bodies, Some(&mut content));
-        let summary = joint::encode_flow(constants, flow, &names, &lines);
+        let summary = joint::encode_flow((constants, passed), flow, &names, &lines);
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
         // `prog_key` reads.
@@ -976,7 +977,7 @@ impl Run<'_> {
                 .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
             if let Some(content) = content.as_deref_mut() {
                 content.hash(item);
-                content.hash(hd_tir::wire::tir_hash(&b.bytes));
+                content.hash(hd_tir::body::tir_hash(&b.bytes));
             }
             tw.hash(item);
             tw.blob(&b.bytes);

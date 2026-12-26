@@ -1,6 +1,6 @@
 ## Small facts about a body's instructions that several passes ask: ports
-## of the shape helpers of `hd_tir::ir::Body`, of `hd_tir::ir::slots`'s
-## `use_counts`, of `hd_tir::ir::nest`'s `buckets` and `csr`, and of
+## of the shape helpers of `hd_tir::Body`, of `hd_tir::slots`'s
+## `use_counts`, of `hd_tir::nest`'s `buckets` and `csr`, and of
 ## `hd_tir::own::params` and `RecursiveBindings`. Each is one pass, or
 ## constant time.
 use pkg.tir.body.{

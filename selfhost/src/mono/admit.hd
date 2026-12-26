@@ -12,7 +12,6 @@ use pkg.mono.env.{BodyRef, FactFold, Held, Outcome}
 use pkg.mono.facts_of.fact_proof
 use pkg.mono.origins.{Item, Origin, UNKNOWN}
 use pkg.mono.program.{CallTarget, Target}
-use pkg.mono.stable.stable
 use pkg.mono.useful.{Selected, useful}
 use pkg.mono.value.promoted_mask
 use pkg.tir.body.word
@@ -318,9 +317,6 @@ fn retarget(cx: &mut Cx, id: u32, adm: &mut Admission) -> Outcome[void]:
         return .Ok(())
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     values := fact_proof(cx, body, context, &[])
-    let mut reps = stable("fact-context-retargets-v1")
-    reps.hash(cx.out.callee_reps[usize(id)])
-    let changed = false
     for row in 0..body.body.len():
         let .Some(.Call(target)) = calls.get(&word(row)).copied() else:
             continue
@@ -333,13 +329,8 @@ fn retarget(cx: &mut Cx, id: u32, adm: &mut Admission) -> Outcome[void]:
             if key != target.key:
                 let mut to = target
                 to.key = key
-                reps.u32(word(row))
-                cx.hash_target(&to, &mut reps)
                 cx.out.calls[usize(id)][word(row)] = .Call(to)
-                changed = true
             break
-    if changed:
-        cx.out.callee_reps[usize(id)] = reps.finish()
     .Ok(())
 
 tests:

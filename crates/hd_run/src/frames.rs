@@ -68,7 +68,7 @@ pub struct LineTable {
 }
 
 /// The bit of an `hd.lines` anchor that names an inlined frame
-/// (`hd_tir::ir::INLINED`).
+/// (`pkg.tir.body.INLINED`).
 const INLINED: u32 = 1 << 31;
 
 /// Property-test frame classes use canonical item paths, shared by both engines.

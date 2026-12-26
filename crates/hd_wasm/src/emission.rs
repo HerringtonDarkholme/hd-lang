@@ -8,13 +8,13 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, SliceSort, Stage, StageResult};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;
 use crate::module::wire::{Out, Wire as _};
 use crate::module::{Facts, Module, ShimRequest};
-use crate::ported::{AskShims, Broken, Link, Reads, Refused, Unit};
+use crate::ported::{Answer, AskShims, Link, Read, Reads, Refused, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
 
@@ -36,9 +36,8 @@ struct Part {
     /// The stored form of a unit from the store, where the store's units are
     /// checked: it is asked for again and compared.
     checked: Option<Unit>,
-    /// The emitter's answer, and its request's place among the link's and
-    /// its own in it.
-    answer: Option<(usize, usize, Unit)>,
+    /// The emitter's answer, and its request's place among the link's.
+    answer: Option<(usize, Unit, Read)>,
 }
 
 /// The units of `input`'s instances, in the link's order.
@@ -91,23 +90,23 @@ pub(crate) fn instances<'a>(
     let answered = hd_sched::par_map(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        let link = Link::new(input, m, groups, &ids[ids_of.clone()])?;
+        let link = Link::new(input, m, groups, &ids[ids_of.clone()]);
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });
     let mut links = Vec::with_capacity(batches.len());
     for (ids_of, answered) in batches.iter().zip(answered) {
         let (link, answers) = answered?;
-        for (n, (&at, answer)) in asked[ids_of.clone()].iter().zip(answers).enumerate() {
+        for (&at, answer) in asked[ids_of.clone()].iter().zip(answers) {
             match answer {
-                Ok(unit) => parts[at].answer = Some((links.len(), n, unit)),
+                Ok((unit, read)) => parts[at].answer = Some((links.len(), unit, read)),
                 Err(why) => return Err(refused(input, parts[at].id, &why)),
             }
         }
         links.push(link);
     }
     hd_sched::par_each_mut(&mut parts, |_, part| {
-        let Some((of, n, unit)) = part.answer.take() else {
+        let Some((of, unit, read)) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
@@ -119,10 +118,11 @@ pub(crate) fn instances<'a>(
             assert_same(&unit, &stored, path);
             return;
         }
-        // What the unit read of other bodies and of other instances.
-        let read = links[of].reads_of(n);
         part.unit = Some(match (keys, part.key) {
-            (Some(keys), Some(key)) => store(facts, keys, (own, key), unit, read, known(part.id)),
+            (Some(keys), Some(key)) => {
+                let read = links[of].reads_of(read);
+                store(facts, keys, (own, key), unit, read, known(part.id))
+            }
             _ => unit,
         });
     });
@@ -318,15 +318,11 @@ impl Shims<'_, '_, '_, '_> {
     /// asks for.
     fn take(
         &mut self,
-        link: &Link<'_>,
+        link: &Link<'_, '_>,
         ask: ShimRequest,
-        answer: Result<Unit, Refused>,
+        answer: Answer,
     ) -> StageResult<Vec<ShimRequest>> {
-        let unit = answer.map_err(|why| {
-            why.limit
-                .and_then(|limit| broken(self.input, limit))
-                .unwrap_or_else(|| stage_bug("a count shim", &why.why))
-        })?;
+        let (unit, read) = answer.map_err(|why| error(&why, "a count shim"))?;
         let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         let asked = unit.shims().collect();
         if let Some(stored) = self.checked.remove(&ask.key) {
@@ -337,9 +333,9 @@ impl Shims<'_, '_, '_, '_> {
         if let Some(keys) = self.keys
             && let Some(key) = keys.shim_key(ask.key, ask.ty)
         {
-            let read = link.shim_reads(self.input, &ask);
+            let read = link.reads_of(read);
             let known = self.known(&ask);
-            unit = store(&self.facts, keys, (ask.key, key), unit, &read, &known);
+            unit = store(&self.facts, keys, (ask.key, key), unit, read, &known);
         }
         self.made.insert(ask.key, unit);
         Ok(asked)
@@ -377,13 +373,13 @@ fn store(
     keys: &Keys<'_, '_>,
     (own, key): (Hash128, Hash128),
     mut unit: Emitted,
-    read: &Reads,
+    read: Reads,
     known: &[Ty],
 ) -> Emitted {
     let entry = || {
         Some((
             read.summaries.as_ref()?,
-            keys.reads(facts, own, read.insts.clone())?,
+            keys.reads(facts, own, read.insts)?,
         ))
     };
     if let Some((summaries, reads)) = entry() {
@@ -409,35 +405,21 @@ fn assert_same(unit: &Emitted, stored: &Unit, path: impl Fn() -> String) {
     );
 }
 
-/// The error of instance `id`, which the emitter refused for `why`: the
-/// language limit that one of its types breaks, at the code that asked for
-/// the instance, else a bug.
+/// The error of instance `id`, which the emitter refused for `why`, at the code
+/// that asked for the instance.
 fn refused(input: &Input<'_>, id: InstId, why: &Refused) -> NotImplemented {
-    let error = (why.limit)
-        .and_then(|limit| broken(input, limit))
-        .unwrap_or_else(|| {
-            let item = input.collected.table.item[id.idx()];
-            stage_bug(&(input.path)(item), &why.why)
-        });
-    crate::locate_unit_error(input, id, error)
+    let item = input.collected.table.item[id.idx()];
+    crate::locate_unit_error(input, id, error(why, &(input.path)(item)))
 }
 
-/// The error of `limit` (`types.limit.value-size.error`,
-/// `types.simd.lane-count.type`).
-fn broken(input: &Input<'_>, limit: Broken) -> Option<NotImplemented> {
-    let (pool, env) = (input.pool, input.env);
-    match limit {
-        Broken::TooLarge(t) => Some(hd_mono::too_large(&hd_mono::shown_type(pool, env, t))),
-        Broken::Captures => Some(hd_mono::too_large("a closure's captures")),
-        Broken::Lanes(t) => hd_mono::lane_count_error(pool, env, t),
-    }
-}
-
-fn stage_bug(what: &str, why: &str) -> NotImplemented {
-    NotImplemented::bug(
-        Stage::Emit,
-        format!("the `emit` stage refused {what}: {why}"),
-    )
+/// The error of `what`, which the emitter refused for `why`: a limit of the
+/// language that a type breaks, else a bug.
+fn error(why: &Refused, what: &str) -> NotImplemented {
+    let Some(limit) = why.limit else {
+        let why = format!("the `emit` stage refused {what}: {}", why.why);
+        return NotImplemented::bug(Stage::Emit, why);
+    };
+    NotImplemented::limit(Stage::Emit, limit, why.why.clone())
 }
 
 fn another_form() -> NotImplemented {

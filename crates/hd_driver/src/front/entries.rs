@@ -44,19 +44,6 @@ impl Lines<'_> {
     }
 }
 
-/// The bindings of an encoded flow ([`joint::encode_flow`]) that only their
-/// statement stores; empty for none.
-pub(crate) fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
-    if b.is_empty() {
-        return Some(Vec::new());
-    }
-    let mut r = Reader::new(b);
-    // Its statements and its crossing closures.
-    let _ = (r.count(), r.count());
-    let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
-    (0..r.count()).map(|_| t.def(r.u32())).collect()
-}
-
 /// The statement count of an encoded init summary; 0 for none.
 pub(crate) fn summary_statements(b: &[u8]) -> usize {
     if b.is_empty() {

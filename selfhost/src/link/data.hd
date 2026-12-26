@@ -14,18 +14,12 @@
 ## is linear in the data; marking visits each symbol and each address word once.
 use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
+use pkg.emit.tables.{ROOT, TOOLCHAIN}
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
 
 ## The first address of static data: addresses below it are never used, so 0
 ## stays null.
 pub let STATIC_BASE: u32 = 16
-
-## Where a symbol's code comes from: data that std and the runtime name comes
-## first, then the dependencies', then the root package's, which edits change
-## most, so an edit there moves no other package's data.
-pub let TOOLCHAIN: u8 = 0
-pub let DEPENDENCY: u8 = 1
-pub let ROOT: u8 = 2
 
 # One symbol: its bytes and the address words among them, by offset, or the
 # size of a slot of zeros that the program writes.

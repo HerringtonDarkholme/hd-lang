@@ -6,9 +6,9 @@ and the inliner. What a backend reads is
 
 TIR itself, its columns, catalog and invariants are
 [crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
-([crates/hd_tir/src/ir.rs](../../crates/hd_tir/src/ir.rs)). The
+([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
-is `crates/hd_opt/src/inline.rs`; the driver runs both
+is `selfhost/src/inline/`; the driver runs both
 (`crates/hd_driver/src/own.rs`, and `opt_stage.rs` for the hd stage).
 
 ## Contents
@@ -126,7 +126,7 @@ and constructions. This section covers places and ownership.
 ### Places
 
 A place names where a value lives. It is a **root** and zero or more
-**projections**, read left to right (`ir::PlaceRoot`, `ir::Proj`).
+**projections**, read left to right (`PlaceRoot`, `Proj`).
 
 | Root | Written | Meaning |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ around it and returns cancelled.
 **The place word.** A place operand is one data word. With bit 31 set,
 it is a bare local `$n` (bits 0 to 30), with no record, so a plain local
 read costs one word. With bit 31 clear, it is the offset of a place
-record in `extra` (`ir::place`):
+record in `extra` (`pkg.tir.body.Place`):
 
 ```text
 [len, root kind, root word, (root word 2), projection word ...]
@@ -506,14 +506,14 @@ and the instances of either.
 
 Dev and release run the passes from one driver, `Run::owned_bottom_up`:
 the first time collection asks for a body, the walk owns it and what it
-calls. Release records each body's summary for its callers, so it inlines
-every body the walk reaches first, and one stage job (`pkg.program.walk`)
-gives what each writes and the order to own them in: callees' strongly
-connected components first, one level of components at a time on the
-build's threads. Dev records none, so its bodies are owned in any order,
-and it takes each node
-the walk meets from the store when it is current, without inlining it,
-owning it or walking its callees.
+calls. One stage job (`pkg.program.walk`) runs the walk: it asks for the
+bodies of each round, which the driver makes on the build's threads, and
+says which to own at once. Release records each body's summary for its
+callers, so the walk makes every body it reaches first, works out what each
+writes, and owns callees' strongly connected components first, one level of
+components at a time. Dev records none, so its bodies are owned in one
+round, and it takes each body it meets from the store when it is current,
+without inlining it, owning it or walking its callees.
 
 - **Why after decoding, not in `ModuleFinish`.** At decode the program's
   layout facts are at hand (whether a type has counted leaves), and the passes run only on the bodies a program reaches, a small share
@@ -787,7 +787,7 @@ The owner asks for TIR to carry the program to the end, as Swift's SIL
 does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
+- **Phases** (`hd_tir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):

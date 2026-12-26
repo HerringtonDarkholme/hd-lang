@@ -2,7 +2,6 @@
 //! representation (`crates/hd_mono/DESIGN.md` §13.2, §13.3; `crates/hd_wasm/DESIGN.md` §15.1, §15.2;
 //! `docs/compiler/data-structures.md` §3.22).
 
-use crate::marks::Value;
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 use hd_base::{DefId, Hash128, InstId, StableHasher};
@@ -16,96 +15,6 @@ use hd_types::{InternPool, Prim, Ty, TyData, TyList};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum A1Class {
     Ref,
-}
-
-/// Follows nominal newtypes to their bases, substituting arguments: a
-/// newtype erases to its base at run time (`types.newtype.construct-ref`,
-/// `types.newtype.construct-value`), so value layouts see the base. Type
-/// identity stays nominal; only layouts strip. The checker rejects a
-/// newtype that contains itself (`types.newtype.no-recursion`), so each
-/// step strips one declaration of a finite chain or one layer of the
-/// type's own arguments, and the walk ends: O(the newtypes stripped).
-#[must_use]
-pub fn strip_newtype(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Ty {
-    // A closure's own type is the tuple of its code and its captures
-    // (`LayoutEnv::closure_repr`), or its signature's function value.
-    if let TyData::Closure { sig, .. } = pool.get(t) {
-        return env.closure_repr(t).unwrap_or(sig);
-    }
-    let Some((mut def, mut args)) = pool.adt(t) else {
-        return t;
-    };
-    let Some(mut base) = env.newtype_base(def) else {
-        return t;
-    };
-    loop {
-        let substitutions = pool.list_items(args);
-        let t = pool.subst_owner(base, def, substitutions);
-        let Some((next_def, next_args)) = pool.adt(t) else {
-            return t;
-        };
-        let Some(next_base) = env.newtype_base(next_def) else {
-            return t;
-        };
-        def = next_def;
-        args = next_args;
-        base = next_base;
-    }
-}
-
-/// The newtype layers of `t`, outermost first, then the base
-/// [`strip_newtype`] returns. Each step is `strip_newtype`'s, so the walk
-/// ends where it does: O(layers).
-#[must_use]
-pub fn newtype_layers(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Vec<Ty> {
-    let base = strip_newtype(pool, env, t);
-    let mut out = Vec::new();
-    let mut layer = t;
-    while layer != base
-        && let Some((def, args)) = pool.adt(layer)
-        && let Some(inner) = env.newtype_base(def)
-    {
-        out.push(layer);
-        layer = pool.subst_owner(inner, def, pool.list_items(args));
-    }
-    out.push(base);
-    out
-}
-
-/// What layouts need to know about declared types (enum shapes).
-/// A `std.simd` vector type (`types.simd.known`): a fieldless std struct
-/// whose memory form the layout gives, and otherwise a plain value with
-/// no counted part, so every other walk takes it as the struct it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Vector {
-    /// `Simd[T, N]`: `N` lanes of `T`.
-    Simd,
-    /// `Mask[T, N]`: stored as `N` lanes of the signed integer of `T`'s
-    /// width, each 0 or all ones.
-    Mask,
-}
-
-pub trait LayoutEnv {
-    /// Which `std.simd` vector type `def` is, if any.
-    fn vector(&self, def: DefId) -> Option<Vector> {
-        let _ = def;
-        None
-    }
-    /// The base type a nominal newtype erases to at run time, over its
-    /// own parameters (`types.newtype.construct-ref`,
-    /// `types.newtype.construct-value`); `None` for any other item.
-    fn newtype_base(&self, def: DefId) -> Option<Ty>;
-    /// The prelude enum `Option`, which `T?` names (`types.option.sugar`).
-    fn option(&self) -> DefId;
-    /// The value a closure's own type `t` (`fn.closure.own-type`) is at run
-    /// time: the tuple of its code's table slot and its captures, a
-    /// shared one as its cell's `*mut T`, laid out as the closure's code
-    /// reads its environment. `None` keeps the signature's function value,
-    /// for an environment that has no bodies.
-    fn closure_repr(&self, t: Ty) -> Option<Ty> {
-        let _ = t;
-        None
-    }
 }
 
 /// Each type's `canon` digest, for one build: a type is encoded once, and
@@ -409,12 +318,6 @@ pub fn instance_key(
     h.finish()
 }
 
-/// The known closures of a specialized instance (`crates/hd_opt/DESIGN.md` (known closure calls), option
-/// A2): per parameter index the instance's caller always passes one closure
-/// literal for, that literal's code instance key, sorted by index. Empty
-/// for every other instance.
-pub(crate) type Known = Box<[(u32, Hash128)]>;
-
 /// The per-program instance table (`docs/compiler/data-structures.md` §3.22),
 /// in the collector's order (`selfhost/src/mono/instances.hd`).
 #[derive(Default, Debug)]
@@ -422,17 +325,10 @@ pub struct InstanceTable {
     pub item: Vec<DefId>,
     pub sub: Vec<Sub>,
     pub args: Vec<TyList>,
-    /// The known closures of a specialized instance; empty for a plain one.
-    pub known: Vec<Known>,
-    /// The omitted defaults and the marks each instance is specialized on.
-    pub defaults: Vec<Box<[(u32, Value)]>>,
-    /// The instance that first requested it, `NONE` for a root. Collection
-    /// is breadth-first, so the parents spell a shortest chain from a root.
-    pub parent: Vec<InstId>,
     /// The first requesting user instruction on the instantiation path.
     /// Std and generated edges inherit it. A declaration is the fallback
     /// for a root without an instruction; never part of an instance key.
-    pub origin: Vec<hd_tir::ir::SourceAt>,
+    pub origin: Vec<hd_tir::SourceAt>,
     pub key: Vec<Hash128>,
     /// Per instance, bit k: it receives its value parameter k lent, decided
     /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
@@ -443,7 +339,7 @@ pub struct InstanceTable {
 }
 
 // Provenance is one 12-byte value per instance, not part of its key.
-const _: () = assert!(core::mem::size_of::<hd_tir::ir::SourceAt>() == 12);
+const _: () = assert!(core::mem::size_of::<hd_tir::SourceAt>() == 12);
 
 /// How far an instance's type arguments may grow along its chain (§13.4).
 pub const MAX_DEPTH: u8 = 32;
@@ -478,83 +374,9 @@ impl InstanceTable {
 
 #[cfg(test)]
 mod tests {
-    use super::{A1Class, CanonMemo, KeyArg, LayoutEnv, Sub, instance_key, strip_newtype};
+    use super::{A1Class, CanonMemo, KeyArg, Sub, instance_key};
     use hd_base::{DefId, Hash128};
-    use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
-
-    struct Env;
-    impl LayoutEnv for Env {
-        fn newtype_base(&self, _: DefId) -> Option<Ty> {
-            None
-        }
-        fn option(&self) -> DefId {
-            DefId::from_raw(7)
-        }
-    }
-
-    struct Newtypes(Vec<(DefId, Ty)>);
-    impl LayoutEnv for Newtypes {
-        fn newtype_base(&self, def: DefId) -> Option<Ty> {
-            self.0.iter().find(|(d, _)| *d == def).map(|(_, t)| *t)
-        }
-        fn option(&self) -> DefId {
-            DefId::from_raw(7)
-        }
-    }
-
-    #[test]
-    fn a_closure_without_bodies_keeps_its_function_signature_layout() {
-        let pool = InternPool::new();
-        let signature = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[Ty::I32]),
-            result: Ty::BOOL,
-            row: hd_types::RowId::EMPTY,
-            suspends: false,
-            inputs: hd_types::Inputs::Fixed,
-            deps: hd_types::FnDeps::NONE,
-        });
-        for writes in [false, true] {
-            let closure = pool.intern_ty(&TyData::Closure {
-                item: DefId::from_raw(1),
-                sub: 1,
-                args: pool.list(&[Ty::STRING]),
-                sig: signature,
-                captures: pool.list(&[Ty::STRING]),
-                writes,
-            });
-            assert_eq!(strip_newtype(&pool, &Env, closure), signature);
-        }
-    }
-
-    #[test]
-    fn strip_newtype_preserves_non_newtypes() {
-        let p = InternPool::new();
-        let ordinary = p.intern_ty(&TyData::Adt(
-            AdtId::Declared(DefId::from_raw(1)),
-            TyList::EMPTY,
-        ));
-        for t in [Ty::I32, Ty::STRING, ordinary] {
-            assert_eq!(strip_newtype(&p, &Env, t), t);
-        }
-    }
-
-    #[test]
-    fn strip_newtype_fully_strips_repeated_generic_wrappers() {
-        let p = InternPool::new();
-        let def = DefId::from_raw(1);
-        let base = p.intern_ty(&TyData::Param(hd_types::ParamRef {
-            owner: def,
-            index: 0,
-        }));
-        let env = Newtypes(vec![(def, base)]);
-        for scalar in [Ty::I32, Ty::STRING] {
-            let mut wrapped = scalar;
-            for _ in 0..32 {
-                wrapped = p.intern_ty(&TyData::Adt(AdtId::Declared(def), p.list(&[wrapped])));
-            }
-            assert_eq!(strip_newtype(&p, &env, wrapped), scalar);
-        }
-    }
+    use hd_types::{InternPool, Ty, TyData, TyList};
 
     /// `canon` of a function type with a two-key row, the keys interned in
     /// the given order.

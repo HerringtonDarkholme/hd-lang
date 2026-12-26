@@ -153,6 +153,7 @@ pub let DERIVED_IMPL: u32 = 8388608
 pub let RECEIVER: u32 = 16777216
 pub let VALUE: u32 = 33554432
 pub let NOT_CLONE: u32 = 67108864
+pub let NEVER_INLINE: u32 = 134217728
 
 ## What a declaration's own types are: a data type's, over its parameters,
 ## or an impl's head.
@@ -255,6 +256,11 @@ impl ItemFacts:
 
     pub fn cold(&self) -> bool:
         self.flags & COLD_ITEM != 0
+
+    ## Whether no caller holds a copy of its body: it is `@inline(.Never)`, or
+    ## `@cold` (`annot.inline.never`).
+    pub fn never_inline(&self) -> bool:
+        self.flags & NEVER_INLINE != 0
 
     ## Whether it makes a fresh allocation.
     pub fn fresh(&self) -> bool:

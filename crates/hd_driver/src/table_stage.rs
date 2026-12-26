@@ -10,13 +10,12 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
-use hd_mono::ProgramEnv as _;
+use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
-use hd_types::{Ty, TyList};
-use hd_wasm::ported::{Program, TableAsks};
+use hd_wasm::ported::{CalleeBody, Program, TableAsks};
 
 use super::Env;
 use super::collect_stage::Given;
@@ -31,19 +30,16 @@ const TOO_LARGE: u8 = 3;
 
 /// What a job about a link may ask of it.
 pub(super) struct OfLink<'a> {
-    /// The types whose existing objects the program writes; `None` when any
-    /// may be.
-    pub(super) written: Option<&'a HashSet<Ty>>,
-    /// The link whose units it makes, which says what its calls need of a
-    /// trait's tables.
-    pub(super) units: Option<&'a hd_wasm::ported::Link<'a>>,
+    /// What the body of an instance says to its callers, by its row, where
+    /// the job makes units.
+    pub(super) callee: Option<&'a dyn Fn(u32) -> Option<CalleeBody>>,
     /// The table of each host trait whose provider is a C library's.
     pub(super) c: &'a HashMap<DefId, Table>,
     pub(super) given: RefCell<Given>,
 }
 
 impl Env<'_> {
-    /// The tables that `asks` asks for, or the one host leaf. `c` holds the
+    /// The tables that `asks` asks for. `c` holds the
     /// table of each host trait whose provider is a C library's.
     ///
     /// # Errors
@@ -55,8 +51,7 @@ impl Env<'_> {
         c: &HashMap<DefId, Table>,
     ) -> StageResult<Program> {
         let link = OfLink {
-            written: asks.written,
-            units: None,
+            callee: None,
             c,
             given: RefCell::default(),
         };
@@ -91,12 +86,18 @@ impl Env<'_> {
     ) -> Vec<u8> {
         let of_link = request.starts_with("t_") || request.starts_with("e_");
         if !of_link && !request.starts_with("c_") {
-            return self.noted_answer(request, Notes::Kept, notes, told);
+            // A unit names what it read, and a program's tables do not.
+            let which = if link.callee.is_some() {
+                Notes::All
+            } else {
+                Notes::Kept
+            };
+            return self.noted_answer(request, which, notes, told);
         }
         crate::work::stage_ask();
         let mut w = Writer::default();
         // No kept answer is the link's.
-        w.u32(hd_tir::ir::NONE);
+        w.u32(hd_tir::NONE);
         let answer = if of_link {
             self.table_answer(request, told, link)
         } else {
@@ -113,15 +114,10 @@ impl Env<'_> {
         self.rows(w, |rows| {
             rows.count(asks.coercions.len());
             for &(table, from) in &asks.coercions {
-                rows.count(table.0);
+                rows.count(table as usize);
                 rows.ty(from)?;
             }
             rows.defs(&asks.roots);
-            rows.words.u8(u8::from(asks.step.is_some()));
-            if let Some((bytes, answer)) = asks.step {
-                rows.ty(bytes)?;
-                rows.ty(answer)?;
-            }
             rows.count(asks.refs.len());
             for &(key, wrap) in asks.refs {
                 rows.ty(key)?;
@@ -130,7 +126,15 @@ impl Env<'_> {
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
             rows.words.u8(u8::from(asks.steps));
-            rows.words.blob(asks.collected);
+            rows.words.u8(u8::from(asks.tools));
+            rows.words.u8(u8::from(asks.held.is_some()));
+            for of in asks.held.into_iter().flatten() {
+                rows.words.len_of(of);
+                for &key in of {
+                    rows.words.hash(key);
+                }
+            }
+            rows.words.blob(asks.program);
             Some(())
         })
     }
@@ -149,15 +153,7 @@ impl Env<'_> {
             }
             BUG => NotImplemented::bug(Stage::Emit, r.str().to_owned()),
             VECTOR => NotImplemented::new(Stage::Emit, "a `std.simd` vector at the host boundary"),
-            TOO_LARGE => NotImplemented::limit(
-                Stage::Emit,
-                Limit::ValueSize,
-                format!(
-                    "values of `{}` are too big for the target: one value may take at most {} bytes",
-                    r.str(),
-                    hd_base::limits::VALUE_SIZE,
-                ),
-            ),
+            TOO_LARGE => NotImplemented::limit(Stage::Emit, Limit::ValueSize, r.str().to_owned()),
             _ => return None,
         }))
     }
@@ -171,22 +167,26 @@ impl Env<'_> {
         let t = self.read_told(r, told)?;
         let mut w = Message::new(told);
         match kind {
-            "e_written" => {
-                w.u8(u8::from(link.written.is_some()));
-                if let Some(written) = link.written {
-                    let mut all: Vec<Ty> = written.iter().copied().collect();
-                    all.sort_stable_by_key(|t| t.0);
-                    self.rows(&mut w, |rows| {
-                        rows.count(all.len());
-                        all.iter().try_for_each(|&t| rows.ty(t))
-                    })?;
-                }
-            }
-            "e_slots" => {
-                let units = link.units?;
+            "e_callees" => {
+                let of = link.callee?;
+                let mut bodies = Vec::new();
                 while !r.at_end() {
-                    w.u8(units.slot(t.def(r.u32())?));
+                    bodies.push(of(r.u32()));
                 }
+                self.rows(&mut w, |rows| {
+                    for body in &bodies {
+                        let Some(body) = body else {
+                            rows.words.u8(0);
+                            continue;
+                        };
+                        rows.words.u8(1 + u8::from(body.function));
+                        rows.count(body.params.len());
+                        body.params.iter().try_for_each(|&t| rows.ty(t))?;
+                        rows.count(body.taken.len());
+                        body.taken.iter().for_each(|&word| rows.words.u32(word));
+                    }
+                    Some(())
+                })?;
             }
             "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
             "t_names" => self.names_of(t.def(r.u32())?, &mut w),

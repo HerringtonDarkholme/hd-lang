@@ -1,0 +1,112 @@
+## What the calls of a link's bodies do with counts and memory, which their
+## callees' declarations and summaries say (`pkg.program.sites`), and the
+## notes of what the driver answered for each body, which a stored unit is
+## checked by.
+##
+## Cost: for a body, one pass for its counts, and one for its quiet calls where
+## something reads them; a callee's answers are asked once a link.
+use std.collections.Set
+use pkg.program.build.Build
+use pkg.program.effects.effects
+use pkg.program.owning.{Job, Owning, own_types, owning}
+use pkg.program.sites.{Counts, counts_of, quiet_calls}
+use pkg.tir.body.Body
+
+# What answers for the callees.
+struct Asked:
+    build: Build
+    cx: Owning
+    # Whether the build names its counts.
+    named: bool
+
+pub struct Sites:
+    # `.None` in a link that a test makes, whose calls take nothing with a
+    # count and may all write.
+    asked: Asked?
+    # By body.
+    counts: Map[u32, *Counts] = {}
+    quiet: Map[u32, *List[u32]] = {}
+    notes: Map[u32, List[u32]] = {}
+
+## The answers for the bodies of the link that `build` answers for.
+pub fn sites_of(build: &Build, named: bool) -> Sites:
+    job := Job { summarizes: build.whole }
+    cx := owning(build, &own_types(effects(build.clone())), job)
+    Sites { asked: .Some(Asked { build: build.clone(), cx, named }) }
+
+pub fn no_sites() -> Sites:
+    Sites { asked: .None }
+
+impl Sites:
+    ## What the calls of `b`, the link's body `at`, do with counts.
+    pub fn counts(&mut self, at: u32, b: &Body) -> *Counts:
+        match self.counts.get(&at):
+            .Some(known) => return *known
+            .None => pass
+        made := box(
+            match self.answers():
+                .Some(on) => counts_of(&on.cx, b, on.named)
+                .None => Counts {}
+        )
+        self.used(at)
+        self.counts[at] = made
+        made
+
+    ## The calls of `b`, the link's body `at`, that write no memory their
+    ## caller can reach. Only a short loan of a pointer's target and the
+    ## reason of a copy depend on them, so no other body asks or reads it.
+    pub fn quiet(&mut self, at: u32, b: &Body) -> *List[u32]:
+        match self.quiet.get(&at):
+            .Some(known) => return *known
+            .None => pass
+        let none: List[u32] = []
+        made := box(
+            match self.answers():
+                .Some(on) => quiet_calls(&on.cx, b)
+                .None => none
+        )
+        self.used(at)
+        self.quiet[at] = made
+        made
+
+    # What answers for a body, whose notes start here: what the link asked
+    # before for itself is no part of them.
+    fn answers(&self) -> (&Asked)?:
+        on := self.asked.as_ref()?
+        _ := on.build.take_notes()
+        .Some(on)
+
+    # Has body `at` read what the answers since then did.
+    fn used(&mut self, at: u32) -> void:
+        let .Some(on) = &self.asked else:
+            return
+        self.notes.get_or_insert(at, []).extend(on.build.take_notes())
+
+    ## Has no call of body `at` take a count, or be known not to write: the
+    ## body of a shim, whose counts are its own statements.
+    pub fn counts_nothing(&mut self, at: u32) -> void:
+        self.counts[at] = box(Counts {})
+        self.quiet[at] = box([])
+
+    ## Has body `at` make the quiet calls `calls`, as a test says.
+    pub fn know_quiet(&mut self, at: u32, calls: List[u32]) -> void:
+        self.quiet[at] = box(calls)
+
+    ## The notes of what bodies `at` read, each once.
+    pub fn read_by(&self, at: &List[u32]) -> List[u32]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[u32] = []
+        for body in at:
+            match self.notes.get(body):
+                .Some(notes) =>
+                    for n in notes:
+                        if seen.insert(*n):
+                            out.push(*n)
+                .None => pass
+        out
+
+    ## Forgets body `at`.
+    pub fn forget(&mut self, at: u32) -> void:
+        _ := self.counts.remove(&at)
+        _ := self.quiet.remove(&at)
+        _ := self.notes.remove(&at)

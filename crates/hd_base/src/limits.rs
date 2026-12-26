@@ -93,47 +93,14 @@ pub const GENERIC_PARAMS: u32 = 1_024;
 /// function's or a closure's 33rd parameter, as `too-many-parameters`
 /// (`fn.limit.parameters.error`). A local function's default lends the
 /// earlier parameters it views in one word of bits
-/// (`hd_tir::ir::Body::call_lends`): the last parameter's default lends
+/// (`pkg.tir.body.Body.call_lends`): the last parameter's default lends
 /// at most the 31 before it. Owner decision 2026-12-13 (#3074).
 ///
 /// A parameter past the limit is left out of its declaration or type, so
 /// a body's own parameters are at most these and two the compiler adds,
 /// a call-site record (`fn.caller.site-argument`) and a closure copy's
-/// callee (`hd_tir::inline`). Ownership and inlining keep a parameter's
+/// callee (`pkg.inline`). Ownership and inlining keep a parameter's
 /// facts in one `u64` bit mask indexed by its position, which this bound
 /// fits with no check of its own.
 pub const FN_PARAMS: u32 = 32;
 const _: () = assert!(FN_PARAMS + 2 <= u64::BITS);
-
-/// Lanes a `std.simd` vector may have (`types.simd.lane-count`): `N` of
-/// `Simd[T, N]` and `Mask[T, N]` is a power of two from 1 to this, the
-/// same on every target. The cap is Rust's `SupportedLaneCount`: a
-/// shuffle index fits a `u8`, a mask's bits a `u64`, and a vector's code
-/// grows with a small bound. Owner decision 2026-11-30 (the SIMD record's question 1,
-/// git history at d07db5771).
-pub const SIMD_LANES: u64 = 64;
-
-/// Whether `n` is a lane count [`SIMD_LANES`] allows.
-#[must_use]
-pub const fn simd_lanes(n: u64) -> bool {
-    n.is_power_of_two() && n <= SIMD_LANES
-}
-
-/// The `simd-lane-count` message for `n` lanes of `ty`
-/// (`types.simd.lane-count`).
-#[must_use]
-pub fn simd_lane_count_message(ty: &str, n: u64) -> String {
-    format!("`{ty}` has {n} lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64")
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn lane_counts_are_the_powers_of_two_to_64() {
-        let allowed: Vec<u64> = (0..=5000).filter(|&n| super::simd_lanes(n)).collect();
-        assert_eq!(allowed, [1, 2, 4, 8, 16, 32, 64]);
-        for bad in [0, 3, 24, 128, 4096, u64::MAX] {
-            assert!(!super::simd_lanes(bad), "{bad}");
-        }
-    }
-}
