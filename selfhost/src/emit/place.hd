@@ -12,7 +12,7 @@ use pkg.emit.count
 use pkg.emit.count.{ALL, Lies}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
-use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE}
+use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE, outermost}
 use pkg.emit.op
 use pkg.emit.own.{
     again,
@@ -534,7 +534,7 @@ pub fn store_src(
     leaves: &List[Leaf],
     src: &Src,
 ) -> Result[void, string]:
-    for k in 0..leaves.len():
+    for k in outermost(leaves):
         em.code.get(at)
         match src:
             .Ref(v) => em.comp(v, k)?

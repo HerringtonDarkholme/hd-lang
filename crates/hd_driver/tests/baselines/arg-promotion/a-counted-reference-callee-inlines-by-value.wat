@@ -17,17 +17,18 @@
     ;; 22 |     make(n).size()
     local.get $n
     call $make
+    local.set $n
+    local.set $t0
+    local.get $n
     i32.const 1
     i32.add
-    local.set $n
-    local.tee $t0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
     end
-    local.get $n
   )
   (func $named (param $n i32) (result i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 39 |     Name("n${n}").width()

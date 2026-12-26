@@ -433,8 +433,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 15 |     invoke(work)
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -551,8 +551,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 15 |     invoke(work)
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -742,8 +742,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 15 |     invoke(work)
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -872,8 +872,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 15 |     invoke(work)
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8

@@ -2,36 +2,34 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $alignment i32) (local $ys.len i32) (local $t0 i32) (local $value i64) (local $s i64)
+  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $alignment i32) (local $ys.len i32) (local $value i64) (local $s i64) (local $t0 i32)
     ;; ...
     ;; 13 |     for i in 0..xs.len():
-    i32.const 0
-    local.set $n
     local.get $xs.len
     local.get $ys.len
     i32.le_u
     if
       block
         loop
-          local.get $n
+          local.get $t0
           local.get $xs.len
           i32.ge_u
           br_if 1
-          local.get $n
-          local.tee $t0
+          local.get $t0
+          local.tee $n
           i32.const 1
           i32.add
-          local.set $n
+          local.set $t0
     ;; 14 |         ys[i] = xs[i]
           local.get $xs.buffer.ptr
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
           local.set $value
           local.get $alignment
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add
@@ -40,7 +38,7 @@
     ;; 15 |         s = s + ys[i]
           local.get $s
           local.get $alignment
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add
@@ -54,17 +52,17 @@
     else
       block
         loop
-          local.get $n
+          local.get $t0
           local.get $xs.len
           i32.ge_u
           br_if 1
-          local.get $n
-          local.tee $t0
+          local.get $t0
+          local.tee $n
           i32.const 1
           i32.add
-          local.set $n
+          local.set $t0
     ;; 14 |         ys[i] = xs[i]
-          local.get $t0
+          local.get $n
           local.get $xs.len
           i32.ge_u
           if
@@ -77,13 +75,13 @@
             unreachable
           end
           local.get $xs.buffer.ptr
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
           local.set $value
-          local.get $t0
+          local.get $n
           local.get $ys.len
           i32.ge_u
           if
@@ -96,7 +94,7 @@
             unreachable
           end
           local.get $alignment
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add
@@ -105,7 +103,7 @@
     ;; 15 |         s = s + ys[i]
           local.get $s
           local.get $alignment
-          local.get $t0
+          local.get $n
           i32.const 8
           i32.mul
           i32.add

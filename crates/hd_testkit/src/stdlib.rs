@@ -1,4 +1,5 @@
-//! Shared native std fixture loaded from the same manifest as the CLI.
+//! Shared native std fixture loaded from the same manifest as the CLI, and a
+//! small std of a test's own.
 use hd_project::{MemorySources, SourceSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -151,4 +152,47 @@ pub fn demote_module_doc(text: &str) -> String {
     }
     out.push_str(&text[block..]);
     out
+}
+
+/// The bytes of a small std for a test, in the form that
+/// `selfhost/src/bin/std_files.hd` writes (`hd_project::std_bundle`): a
+/// manifest that `hd` of `version` built, or with none a bundle. Its identity
+/// is the hash of what follows it, which no reader compares with the files.
+///
+/// # Panics
+/// A length is past 4 GB.
+#[must_use]
+pub fn std_archive(files: &[(&str, &str)], version: Option<&str>) -> Vec<u8> {
+    let mut w = hd_base::wire::Writer::default();
+    if let Some(version) = version {
+        w.str(version);
+    }
+    w.len_of(files);
+    let mut offset = 0;
+    for (path, text) in files {
+        w.str(path);
+        w.u64(offset);
+        w.u64(text.len() as u64);
+        w.hash(hd_project::content_stamp(text.as_bytes()));
+        offset += text.len() as u64;
+        if version.is_some() {
+            let mut skim = hd_base::wire::Writer::default();
+            if std::path::Path::new(path).extension() == Some("hd".as_ref()) {
+                crate::file_skim(text).write(&mut skim);
+            }
+            w.blob(&skim.bytes);
+        }
+    }
+    if version.is_none() {
+        for (_, text) in files {
+            w.bytes.extend_from_slice(text.as_bytes());
+        }
+    }
+    let magic = if version.is_some() {
+        *b"HDSTM\0\0\x02"
+    } else {
+        *b"HDSTD\0\0\x01"
+    };
+    let identity = hd_base::hash128(&w.bytes).0.to_le_bytes();
+    [&magic[..], &identity, &w.bytes].concat()
 }

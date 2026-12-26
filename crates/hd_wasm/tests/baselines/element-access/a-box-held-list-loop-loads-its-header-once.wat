@@ -190,7 +190,7 @@
     ;; 28 |     s
     local.get $s
   )
-  (func $in_a_local (param $u.buffer.ptr i32) (param $u.buffer.capacity i32) (param $u.len i32) (param $n i32) (result i64) (local $t0 i32) (local $s i64) (local $value i32)
+  (func $in_a_local (param $u.buffer.ptr i32) (param $u.buffer.capacity i32) (param $u.len i32) (param $n i32) (result i64) (local $t0 i32) (local $s i64) (local $t1 i32)
     ;; 37 |     h := Holder { store: box(u) }
     i32.const 32
     i32.const 1
@@ -221,32 +221,30 @@
     i32.store $heap offset=28
     local.get $t0
     ;; 39 |     for i in 0..n:
-    i32.const 0
-    local.set $u.buffer.ptr
     i32.load $heap offset=8
-    local.set $u.buffer.capacity
+    local.set $u.buffer.ptr
     local.get $t0
     i32.load $heap
-    local.set $u.len
+    local.set $u.buffer.capacity
     local.get $n
-    local.get $u.buffer.capacity
+    local.get $u.buffer.ptr
     i32.le_u
     if
       block
         loop
-          local.get $u.buffer.ptr
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $u.buffer.ptr
-          local.tee $value
+          local.get $t1
+          local.tee $u.len
           i32.const 1
           i32.add
-          local.set $u.buffer.ptr
+          local.set $t1
     ;; 40 |         s = s + h.store[i]
           local.get $s
+          local.get $u.buffer.capacity
           local.get $u.len
-          local.get $value
           i32.const 8
           i32.mul
           i32.add
@@ -260,18 +258,18 @@
     else
       block
         loop
-          local.get $u.buffer.ptr
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $u.buffer.ptr
-          local.tee $value
+          local.get $t1
+          local.tee $u.len
           i32.const 1
           i32.add
-          local.set $u.buffer.ptr
+          local.set $t1
     ;; 40 |         s = s + h.store[i]
-          local.get $value
-          local.get $u.buffer.capacity
+          local.get $u.len
+          local.get $u.buffer.ptr
           i32.ge_u
           if
             i32.const 235 ;; &"index-out-of-bounds"
@@ -283,8 +281,8 @@
             unreachable
           end
           local.get $s
+          local.get $u.buffer.capacity
           local.get $u.len
-          local.get $value
           i32.const 8
           i32.mul
           i32.add

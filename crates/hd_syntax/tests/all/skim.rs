@@ -1,10 +1,6 @@
-//! What a file's skeleton says of it, as the syntax stage computes it.
+//! What a file's skim says of it, as the syntax stage computes it.
 
-use hd_syntax::HeaderSkeleton;
-
-fn skim(text: &str) -> HeaderSkeleton {
-    hd_testkit::syntax(text).skeleton
-}
+use hd_testkit::file_skim as skim;
 
 /// The hashes that key cached diagnostics see the line-ending form
 /// (#1862): a fix-it holds the file's ending and byte offsets.
@@ -114,14 +110,11 @@ fn uses_are_the_use_lines_placed_by_the_tests_blocks() {
     let lf = include_str!("skim/uses.hd");
     for (text, nl) in [(lf.to_owned(), "\n"), (lf.replace('\n', "\r\n"), "\r\n")] {
         let sk = skim(&text);
-        let lines = |ranges: &[(u32, u32)]| -> Vec<String> {
-            ranges
-                .iter()
-                .map(|&(lo, hi)| text[lo as usize..hi as usize].to_owned())
-                .collect()
-        };
+        let lines: Vec<&str> = (sk.use_lines.iter())
+            .map(|&(lo, hi)| &text[lo as usize..hi as usize])
+            .collect();
         assert_eq!(
-            lines(&sk.uses),
+            lines,
             [
                 "use std.a",
                 "use std.b.{c}",
@@ -130,7 +123,7 @@ fn uses_are_the_use_lines_placed_by_the_tests_blocks() {
                 "use std.after"
             ]
         );
-        assert_eq!(lines(&sk.test_uses), ["use pkg.t", "use std.u.{v}"]);
+        assert_eq!(sk.test_uses, ["pkg.t", "std.u"]);
     }
 }
 

@@ -1698,11 +1698,11 @@
     call $"impl Captures.get"
     drop
     drop
-    local.set $ctx
-    local.set $t0
+    local.set $env
+    local.set $c
     block
       block
-        local.get $t0
+        local.get $c
         i32.eqz
         br_if 0
         br 1
@@ -1713,29 +1713,29 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $ctx
+    local.get $env
     i32.const 1
     i32.add
-    local.tee $env
+    local.tee $ctx
     call $rt:str
-    local.tee $c
+    local.tee $t0
     local.tee $t1
-    local.get $t0
-    local.get $ctx
+    local.get $c
+    local.get $env
     call $rt:memory_copy/0/0
     local.get $t1
-    local.get $ctx
+    local.get $env
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $t0
+    local.get $c
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $c
       call $rt:release_ref
     end
-    local.get $c
-    local.get $env
+    local.get $t0
+    local.get $ctx
   )
 )

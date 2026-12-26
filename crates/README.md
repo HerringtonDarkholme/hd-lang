@@ -17,7 +17,7 @@ in each crate's `Cargo.toml`.
 | `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
-| `hd_syntax` | Lexer, layout, parser, green tree, and skeletons | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
+| `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
@@ -316,9 +316,9 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
   To add one, add its line; `hd_stages` then has a constant of its name.
-- The `std` line names no stage: that release also lexes `lib/std`, and
-  `hd_driver`'s build script takes std's skims, the documents it includes and
-  the browser's bundle from the tokens it wrote (`target/stages/std.columns`).
+- The `std` line names no stage: that release also lexes `lib/std`, and writes
+  std's manifest and the browser's bundle (`target/stages/std.files`), which
+  `hd_driver`'s build script only checks and copies.
 - [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set

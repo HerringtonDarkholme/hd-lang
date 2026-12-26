@@ -4,7 +4,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $touch (param $items i32) (param $out i32) (param $index i32) (local $previous.batches i32)
+  (func $touch (param $items i32) (param $out i32) (param $index i32) (local $t0 i32)
     ;; ...
     ;; 15 |     out[index] = Item { ...previous, revision: previous.revision + 1 }
     i32.const 1
@@ -30,14 +30,14 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $previous.batches
+    local.tee $t0
     if
-      local.get $previous.batches
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $previous.batches
+        local.get $t0
         call $rt:release_known
       end
     end
@@ -49,7 +49,7 @@
     i32.add
     local.set $out
     local.set $index
-    local.set $previous.batches
+    local.set $t0
     local.get $index
     if
       local.get $index
@@ -62,7 +62,7 @@
       end
     end
     local.get $out
-    local.get $previous.batches
+    local.get $t0
     i32.store $heap offset=4
     local.get $out
     local.get $index

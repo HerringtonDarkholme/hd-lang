@@ -2524,9 +2524,9 @@
             br 1
           end
           i32.const 885 ;; &"quick"
+          local.set $provider0.vtable
           i32.const 5
           local.set $t4
-          local.set $provider0.vtable
         end
         local.get $provider0.vtable
         local.get $t4

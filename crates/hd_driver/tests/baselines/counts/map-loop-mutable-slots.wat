@@ -46,8 +46,7 @@
             end
           end
           i32.const 0
-          i32.const 0
-          local.set $index
+          local.tee $index
           local.set $t1
         end
         local.get $t1

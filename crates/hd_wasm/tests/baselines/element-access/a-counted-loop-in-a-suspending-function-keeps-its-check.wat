@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $waits'1 (param $frame i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $waits'1 (param $frame i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 9 |     sleep!(ms(1))
     global.get $stack
     global.get $stack_limit
@@ -215,21 +215,19 @@
     ;; 11 |     n := xs.len()
           local.get $t1
           i32.load $heap offset=8
-          local.set $xs.len
     ;; 12 |     for i in 0..n:
-          i32.const 0
-          local.set $provider0
+          local.set $xs.len
           block
             loop
-              local.get $provider0
+              local.get $t5
               local.get $xs.len
               i32.ge_u
               br_if 1
-              local.get $provider0
+              local.get $t5
               local.tee $xs.buffer.ptr
               i32.const 1
               i32.add
-              local.set $provider0
+              local.set $t5
     ;; 13 |         sum += xs[i]
               local.get $t1
               i32.load $heap

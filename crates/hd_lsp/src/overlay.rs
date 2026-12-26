@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hd_base::Hash128;
-use hd_project::{SourceEntry, SourceSet, content_stamp, file_skim::FileSkim};
+use hd_project::{SourceEntry, SourceSet, content_stamp};
+use hd_syntax::FileSkim;
 
 type Files = BTreeMap<String, (Arc<[u8]>, Hash128)>;
 

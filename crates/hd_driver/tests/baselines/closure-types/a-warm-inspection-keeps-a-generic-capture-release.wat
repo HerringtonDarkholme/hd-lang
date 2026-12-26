@@ -612,8 +612,8 @@
     local.get $seed
     i32.const 1
     i32.add
-    local.set $seed
     ;; 36 |     invoke(fn() -> i32: token.number())
+    local.set $seed
     i32.const 5
     local.get $seed
     call $"invoke[fixed#closure1]"

@@ -1,0 +1,133 @@
+## A std source as the playground's bundle holds it: without its comments, its
+## `tests:` blocks, which never run in a dependency
+## (`module.test.integration.view`), and the lines it marks as native. Every
+## other token keeps its line and column.
+use pkg.syntax.lexer.{Lexed, PLAIN, TokenBuf}
+use pkg.syntax.skim.{TESTS, skim_lexed}
+
+# The comment that ends a line naming what the browser build leaves out, as
+# the line of `rt/mod.hd` that re-exports the checked runtime. The whole line
+# goes.
+let NATIVE_LINE: string = "# not in the browser build"
+
+# A range of the text to remove, and whether its line breaks stay.
+struct Removed:
+    start: usize
+    end: usize
+    breaks_stay: bool
+
+## The text `text`, whose tokens are `lexed`, without what the browser build
+## leaves out. The lexer reported nothing of it.
+##
+## Cost: the bytes once, a search of the tokens per test block, and one of the
+## lines per native line.
+pub fn browser_text(lexed: &Lexed, text: string) -> string:
+    tokens := &lexed.tokens
+    let mut blocks: List[Removed] = []
+    for body in &skim_lexed(lexed).bodies:
+        if body.kind != TESTS || body.header_indent != 0:
+            continue
+        # The body runs on to the next line at the block's level, past the
+        # comments and blank lines after the block, whose line breaks stay: a
+        # block ends at its last token.
+        past := tokens.start.partition_point(fn(start): *start < body.body_end)
+        blocks.push(
+            Removed {
+                start: usize(body.header_start),
+                end: usize(tokens.end[past - 1]),
+                breaks_stay: true,
+            },
+        )
+    let mut out: List[u8] = List::with_capacity(text.len())
+    let at: usize = 0
+    let block: usize = 0
+    for comment in 0..tokens.com_kind.len():
+        next := removed_with(text, tokens, comment)
+        while block < blocks.len() && blocks[block].start < next.start:
+            at = without(&mut out, &lexed.source, at, &blocks[block])
+            block += 1
+        at = without(&mut out, &lexed.source, at, &next)
+    while block < blocks.len():
+        at = without(&mut out, &lexed.source, at, &blocks[block])
+        block += 1
+    for k in at..text.len():
+        out.push(lexed.source[k])
+    string::from_utf8_lossy(out)
+
+# What goes with a comment: itself, or its whole line.
+fn removed_with(text: string, tokens: &TokenBuf, comment: usize) -> Removed:
+    start := usize(tokens.com_start[comment])
+    end := usize(tokens.com_end[comment])
+    if tokens.com_kind[comment] != PLAIN || text.slice(start, end).trim_end() != NATIVE_LINE:
+        return Removed { start, end, breaks_stay: true }
+    line := tokens.line_of(tokens.com_start[comment])
+    last := line + 1 == tokens.line_start.len()
+    after := if last: text.len() else: usize(tokens.line_start[line + 1])
+    Removed { start: usize(tokens.line_start[line]), end: after, breaks_stay: false }
+
+# Adds `source` from `at` to what `gone` removes, without the blanks before
+# it, and gives where the rest starts: past `gone`, unless a range before it
+# went further.
+fn without(out: &mut List[u8], source: &List[u8], at: usize, gone: &Removed) -> usize:
+    if gone.end <= at:
+        return at
+    for k in at..gone.start:
+        out.push(source[k])
+    while !out.is_empty() && (out[out.len() - 1] == 0x20 || out[out.len() - 1] == 0x09):
+        _ := out.pop()
+    if gone.breaks_stay:
+        from := if gone.start > at: gone.start else: at
+        for k in from..gone.end:
+            if source[k] == 0x0A:
+                out.push(0x0A)
+    gone.end
+
+tests:
+    use pkg.syntax.lexer.lex
+
+    fn shown(text: string) -> string:
+        browser_text(&lex(text.to_utf8()), text)
+
+    it("drops comments and test blocks and keeps each line"):
+        source := """## Module doc.
+
+use std.fs # why
+
+fn f() -> string: "é # tests:"   # gone
+
+tests:
+    use std.text # tests:
+    it("private test"):
+        # nested comment
+        pass
+
+# after
+fn g() -> i32:
+    # still a line
+    1
+"""
+        kept := """
+
+use std.fs
+
+fn f() -> string: "é # tests:"
+
+
+
+
+
+
+
+
+fn g() -> i32:
+
+    1
+"""
+        for ending in ["\n", "\r\n"]:
+            text := source.replace("\n", ending)
+            assert_equal(shown(text).replace("\r\n", "\n").lines().count(), source.lines().count())
+        assert_equal(shown(source), kept)
+
+    it("drops the lines marked native, the last of a file too"):
+        text := "pub use self.a\n# kept: # not in the browser build!\npub use self.b # not in the browser build\n\npub use self.c # not in the browser build"
+        assert_equal(shown(text), "pub use self.a\n\n\n")

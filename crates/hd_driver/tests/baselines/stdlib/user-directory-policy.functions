@@ -32,6 +32,7 @@ std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_inser
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
 std/rt.checked/quarantine_budget#0

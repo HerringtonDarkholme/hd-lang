@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scan (param $n i32) (result i32) (local $t2 i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $found i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $t1 i32) (local $t2 i32) (local $found i32)
     ;; ...
     block
       loop
@@ -14,9 +14,9 @@
                 ;; ...
     ;; 22 |             for x in j..e:
                 local.get $t0
-                local.set $capacity
+                local.set $t1
                 block
-                  local.get $t1
+                  local.get $t2
                   i32.const 16 ;; &"heap-exhausted"
                   i32.shr_u
                   i32.const 1
@@ -24,27 +24,27 @@
                   memory.size $heap
                   i32.lt_u
                   if
+                    local.get $capacity'1
                     local.get $t2
-                    local.get $t1
                     i32.load $heap offset=16
                     i32.le_u
                     if
                       block
                         loop
-                          local.get $capacity
-                          local.get $t2
+                          local.get $t1
+                          local.get $capacity'1
                           i32.ge_u
                           br_if 1
-                          local.get $capacity
-                          local.tee $alignment
+                          local.get $t1
+                          local.tee $capacity'2
                           i32.const 1
                           i32.add
-                          local.set $capacity
+                          local.set $t1
     ;; 23 |                 found += usize(counts[x])
                           local.get $found
-                          local.get $t1
+                          local.get $t2
                           i32.load $heap offset=8
-                          local.get $alignment
+                          local.get $capacity'2
                           i32.add
                           i32.load8_u $heap
                           i32.add
@@ -60,18 +60,18 @@
                   end
                   block
                     loop
-                      local.get $capacity
-                      local.get $t2
+                      local.get $t1
+                      local.get $capacity'1
                       i32.ge_u
                       br_if 1
-                      local.get $capacity
-                      local.tee $alignment
+                      local.get $t1
+                      local.tee $capacity'2
                       i32.const 1
                       i32.add
-                      local.set $capacity
+                      local.set $t1
     ;; 23 |                 found += usize(counts[x])
-                      local.get $alignment
-                      local.get $t1
+                      local.get $capacity'2
+                      local.get $t2
                       i32.load $heap offset=16
                       i32.ge_u
                       if
@@ -84,9 +84,9 @@
                         unreachable
                       end
                       local.get $found
-                      local.get $t1
+                      local.get $t2
                       i32.load $heap offset=8
-                      local.get $alignment
+                      local.get $capacity'2
                       i32.add
                       i32.load8_u $heap
                       i32.add

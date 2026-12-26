@@ -12,7 +12,7 @@ Part of the [compiler design](ARCHITECTURE.md).
 | package | a manifest's library, executables, tests and tasks |
 | item | a declaration: function, method, data, enum, trait, impl, alias |
 | body | the executable part of an item, a top-level statement group, or a `tests:` block |
-| skeleton | what the header pass extracts from one file: hashes, uses, body ranges |
+| skim | what one file's tokens say of it: hashes, uses, code lines |
 | interface blob | a unit's serialized interface |
 | deep hash | a unit's interface hash folded with the deep hashes of every unit its blob mentions |
 | key | a 128-bit content hash naming a cache entry |
@@ -55,7 +55,7 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 
 | Stage | Input | Output | Unit | Cached | Key |
 | --- | --- | --- | --- | --- | --- |
-| Skim (header pass) | file bytes | `HeaderSkeleton` | file | dependency packages only, in `depfiles` | |
+| Skim (header pass) | file bytes | `FileSkim` | file | dependency packages only, in `depfiles` | |
 | Full parse | file bytes | `TokenBuf`, `GreenTree`, item index | file | a `parse` entry records that a source parses cleanly | `parse_key` |
 | Module graph | use lists of every file | units (strongly connected module groups) in dependency order, `module-cycle` | package | no | |
 | Unit interface | the unit's files, interfaces of used units | `UnitIface`, blob, deep hash, header diagnostics | unit | `iface` | [§5.3](../../crates/hd_cache/DESIGN.md#53-key-composition) |

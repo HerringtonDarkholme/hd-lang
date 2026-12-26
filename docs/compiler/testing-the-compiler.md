@@ -39,10 +39,8 @@ a cache containing std alone. It also checks a second checkout path.
   `crates/hd_command/tests/cli_conformance.rs` against the built `hd` binary,
   under the same rule; their rows are `cli/NAME`. Each tier prints its
   pass, known, fail and unsupported counts.
-- **Header pass against full parse.**
-  `crates/hd_syntax/tests/all/corpus.rs` compares skimmed body ranges
-  with the full parse over std, dogfood and example files
-  (`skim_and_full_parse_agree_on_skeletons`).
+- **Skim against full parse.** `selfhost/tests/skim.hd` compares the
+  declarations that the skim finds with the full parse's.
 - **Parser fuzzing.** `crates/hd_syntax/tests/all/fuzz.rs` runs
   `fixed_budget_parser_fuzz_has_no_panic` with a deterministic byte
   generator. `tools/tasks/fuzz-programs.hd` runs generated programs

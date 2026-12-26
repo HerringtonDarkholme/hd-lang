@@ -1424,11 +1424,10 @@
                     i32.store $heap offset=116
                     br 1
                   end
-                  i32.const 8
                   i32.const 0
-                  i32.const 0
-                  local.set $t8
+                  local.tee $t8
                   local.set $t4
+                  i32.const 8
                   local.set $t5
                   br 1
                 end

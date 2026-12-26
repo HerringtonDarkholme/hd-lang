@@ -180,6 +180,9 @@
       local.get $s.0
       call $retain
     end
+    ;; 20 |     s.len()
+    local.get $s.1
+    ;; 19 |     defer(fn() -> void: log.push(s))
     global.get $forbid
     i32.const 1
     i32.add
@@ -227,9 +230,6 @@
       local.get $s.0
       call $rt:release_ref
     end
-    ;; 20 |     s.len()
-    local.get $s.1
-    ;; 19 |     defer(fn() -> void: log.push(s))
     local.get $t0
     i32.const 24
     i32.add

@@ -91,35 +91,35 @@
     end
     local.get $t6
     i32.load $heap
-    local.set $t3
     local.get $t6
     i32.load $heap offset=8
-    local.set $t4
+    local.set $t6
+    local.set $t3
     block
       loop
         block
           block
-            local.get $t4
+            local.get $t6
             i32.eqz
             br_if 3
             local.get $t3
-            local.tee $t6
+            local.tee $t4
             i32.const 4
             i32.add
             local.set $t3
-            local.get $t4
+            local.get $t6
             i32.const 1
             i32.sub
-            local.set $t4
+            local.set $t6
             local.get $t0
             i32.const 8
             i32.add
-            local.get $t6
+            local.get $t4
             call $"impl[T < Eq & Hash] Set[T].insert[&Token]"
             if
-              local.get $t6
+              local.get $t4
               call $"impl Clone for Token.clone"
-              local.set $t6
+              local.set $t4
               local.get $t7
               local.get $t8
               i32.le_u
@@ -168,7 +168,7 @@
               i32.const 4
               i32.mul
               i32.add
-              local.get $t6
+              local.get $t4
               i32.store $heap
               local.get $t8
               i32.const 1

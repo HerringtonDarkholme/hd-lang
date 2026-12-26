@@ -2,30 +2,17 @@
 ## columns, each lent for one call (`crates/hd_syntax/DESIGN.md` §4.7).
 use pkg.host.Compiler
 use pkg.syntax.green.GreenTree
-use pkg.syntax.lexer.{Diagnostic, TokenBuf, lex}
-use pkg.syntax.parser.{Parse, build_item_index, parse_within}
-use pkg.syntax.skim.{HeaderSkeleton, skim_lexed}
-
-## A syntax stage's whole run: the compiler's source in, its columns out.
-## An expression chains at most `chain_limit` links.
-##
-## Cost: the parse, O(the file's bytes), and [`give`]'s.
-pub fn run(compiler: *mut dyn Compiler, chain_limit: u32) -> void:
-    let mut source = List::filled(compiler.source_len(), u8(0))
-    compiler.source(&mut source)
-    lexed := lex(source)
-    diagnostics := encode(&lexed.diagnostics)
-    skeleton := skeleton_words(&skim_lexed(&lexed))
-    give(compiler, &parse_within(lexed, chain_limit), &diagnostics, &skeleton)
+use pkg.syntax.lexer.{Diagnostic, TokenBuf}
+use pkg.syntax.parser.{Parse, build_item_index}
 
 ## Gives `parsed`, whose lexer reported `diagnostics` (what [`encode`]
-## gives), and whose skeleton is `skeleton` ([`skeleton_words`]). Cost: one call per column, and the encoding of the
-## diagnostics, O(their text).
+## gives), and whose text says `skim` (`pkg.syntax.file_skim`). Cost: one
+## call per column, and the encoding of the diagnostics, O(their text).
 pub fn give(
     compiler: *mut dyn Compiler,
     parsed: &Parse,
     diagnostics: &List[u8],
-    skeleton: &List[u32],
+    skim: &List[u8],
 ) -> void:
     give_tokens(compiler, &parsed.tokens, diagnostics)
     tree := &parsed.tree
@@ -36,41 +23,7 @@ pub fn give(
     compiler.bytes(18, &encode(&parsed.diagnostics))
     compiler.words(19, &nodes(&parsed.broken))
     compiler.words(20, &nodes(&parsed.whole))
-    compiler.words(21, skeleton)
-
-## The skeleton column: the source, API, template and token hashes, each
-## four words with the lowest first; the number of code lines, bodies,
-## `use` lines and test `use` lines; then the lines' starts, each body's
-## five fields, and each `use` line's start and end. Whether the file is
-## broken is what the lexer's diagnostics say.
-pub fn skeleton_words(skeleton: &HeaderSkeleton) -> List[u32]:
-    let mut out: List[u32] = []
-    for hash in [
-        skeleton.source_hash,
-        skeleton.api_text_hash,
-        skeleton.template_text_hash,
-        skeleton.token_hash,
-    ]:
-        for half in [hash.lo, hash.hi]:
-            out.push(u32(half & 0xFFFFFFFF))
-            out.push(u32(half >> 32))
-    out.push(u32(skeleton.code_lines.len()))
-    out.push(u32(skeleton.bodies.len()))
-    out.push(u32(skeleton.uses.len()))
-    out.push(u32(skeleton.test_uses.len()))
-    for start in &skeleton.code_lines:
-        out.push(*start)
-    for body in &skeleton.bodies:
-        out.push(body.header_start)
-        out.push(body.body_start)
-        out.push(body.body_end)
-        out.push(u32(body.header_indent))
-        out.push(u32(body.kind))
-    for uses in [&skeleton.uses, &skeleton.test_uses]:
-        for span in uses:
-            out.push(span._0)
-            out.push(span._1)
-    out
+    compiler.bytes(21, skim)
 
 ## Gives a text's tokens alone, whose lexer reported `diagnostics`.
 pub fn give_tokens(compiler: *mut dyn Compiler, tokens: &TokenBuf, diagnostics: &List[u8]) -> void:
@@ -92,7 +45,7 @@ pub fn give_tokens(compiler: *mut dyn Compiler, tokens: &TokenBuf, diagnostics: 
 ## instance of this stage: each its length in bytes and its elements,
 ## little-endian, by tag (`hd_syntax::columns::read_file`). Cost: one push
 ## per byte.
-pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skeleton: &List[u32]) -> List[u8]:
+pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skim: &List[u8]) -> List[u8]:
     let mut out: List[u8] = []
     tokens := &parsed.tokens
     tree := &parsed.tree
@@ -118,7 +71,7 @@ pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skeleton: &List[u32]
     bytes_of(&mut out, &encode(&parsed.diagnostics))
     words_of(&mut out, &nodes(&parsed.broken))
     words_of(&mut out, &nodes(&parsed.whole))
-    words_of(&mut out, skeleton)
+    bytes_of(&mut out, skim)
     out
 
 fn bytes_of(out: &mut List[u8], column: &List[u8]) -> void:
@@ -240,7 +193,8 @@ pub fn word(out: &mut List[u8], value: u32) -> void:
     out.push(u8((value >> 16) & 255))
     out.push(u8(value >> 24))
 
-fn text(out: &mut List[u8], value: string) -> void:
+## Adds `value`: its length in bytes, then them.
+pub fn text(out: &mut List[u8], value: string) -> void:
     word(out, u32(value.len()))
     for byte in value.bytes():
         out.push(byte)
@@ -255,7 +209,7 @@ tests:
         let mut sent: List[u8] = []
         bytes_of(&mut sent, &source)
         columns := file_columns(&parsed, &encode(&[]), &[])
-        # The compiler leaves out the diagnostics and the skeleton.
+        # The compiler leaves out the diagnostics and the skim.
         let at: usize = 0
         for tag in 1..=21:
             n := usize(word_at(&columns, at)) + 4
