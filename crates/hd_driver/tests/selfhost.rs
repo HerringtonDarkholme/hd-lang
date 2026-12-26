@@ -19,16 +19,9 @@
 //! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_STAGE=layout cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_LINKS=all cargo test -p hd_driver --test selfhost
+//! HD_SELFHOST_STAGE=resolve cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! The layout stage links its corpus files, which takes about 1 s per batch
-//! per target. By default it links every [`LINK_STRIDE`]th file, a fixed
-//! sample across every corpus area. `HD_SELFHOST_LINKS=all`, or an
-//! `HD_STAGE_ONLY` filter, links every file it names. The hd emitter makes
-//! the functions of those links, so a file whose functions it cannot make
-//! fails the run. The run counts the files it leaves out.
 //! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
@@ -39,7 +32,8 @@
 //! change on a freed block or a leak fails the run.
 //!
 //! `HD_PASS_RECORDINGS=DIR` records the passes of the corpus's builds
-//! instead ([`pass_recordings`]).
+//! instead ([`pass_recordings`]), and `HD_LINK_RECORDINGS=DIR` its links
+//! ([`link_recordings`]).
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -108,9 +102,6 @@ enum Input {
     Source,
     /// The unit interface blobs of a corpus file ([`interface_inputs`]).
     Interfaces,
-    /// What a fixture link of a batch of corpus files laid out, with
-    /// what it read of the program ([`link_inputs`]), on each target.
-    Links,
     /// The unit bundles of a corpus file built as a program
     /// ([`program_inputs`]): each unit's modules and the world's answers
     /// to its resolution, which the driver writes down, with the views of
@@ -146,18 +137,14 @@ const STAGES: &[Stage] = &[
         views: &["bodies"],
         input: Input::Bodies,
     },
-    Stage {
-        name: "layout",
-        entry: "bin.layout",
-        views: &["layout"],
-        input: Input::Links,
-    },
 ];
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
 /// `crates` contributes only its stage cases (`crates/*/tests/cases/`).
 const CORPUS: &[&str] = &["lib/std", "spec/conformance", "tools", "examples"];
 
+#[path = "support/link_recordings.rs"]
+mod link_recordings;
 #[path = "support/pass_recordings.rs"]
 mod pass_recordings;
 
@@ -208,6 +195,10 @@ fn main() {
         pass_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
         return;
     }
+    if let Some(dir) = std::env::var_os("HD_LINK_RECORDINGS") {
+        link_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
+        return;
+    }
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
@@ -224,9 +215,7 @@ fn main() {
         }
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces | Input::Programs | Input::Bodies | Input::Links => {
-                &files[..corpus_files]
-            }
+            Input::Interfaces | Input::Programs | Input::Bodies => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -568,7 +557,6 @@ fn run_stage(
             inputs
         }),
         Input::Bodies => on_worker_stack(&|| body_inputs(root, files)),
-        Input::Links => on_worker_stack(&|| link_inputs(root, files)),
     };
     let program_views = views.into_inner().expect("the program views");
     let prepared = started.elapsed();
@@ -596,7 +584,7 @@ fn run_stage(
             let bytes = std::fs::read(path).expect("a stage input");
             let text = match stage.input {
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
-                Input::Interfaces | Input::Programs | Input::Bodies | Input::Links => None,
+                Input::Interfaces | Input::Programs | Input::Bodies => None,
             };
             let failed = failures.len();
             for (place, view) in stage.views.iter().enumerate() {
@@ -625,7 +613,6 @@ fn run_stage(
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).map(|v| v[place].clone()),
-                    Input::Links => hd_layout::replay::view(&bytes),
                     // The stage compares each body with the recorded one, and
                     // the tally leaves the lines that fail the run.
                     Input::Bodies => Some(String::new()),
@@ -699,10 +686,8 @@ fn run_stage(
             // set about 150 MB). Its records are here, so the stage has read it:
             // it goes, and the disk a run leaves stays flat. One that failed
             // stays, to run the stage on by hand.
-            if matches!(
-                stage.input,
-                Input::Interfaces | Input::Bodies | Input::Links
-            ) && failures.len() == failed
+            if matches!(stage.input, Input::Interfaces | Input::Bodies)
+                && failures.len() == failed
                 && !keep
             {
                 std::fs::remove_file(path).expect("remove a stage input");
@@ -748,19 +733,6 @@ fn run_stage(
         failures,
         wasm_size: wasm.len(),
     }
-}
-
-/// The corpus folder `file` is in: a [`CORPUS`] entry, or its crate's
-/// stage cases.
-fn top_folder(file: &str) -> &str {
-    if let Some(at) = file.find("/tests/cases/") {
-        return &file[..at];
-    }
-    CORPUS
-        .iter()
-        .find(|d| file.starts_with(*d))
-        .copied()
-        .unwrap_or(file)
 }
 
 /// What the hd checker did with the bodies of a run: how many came out as
@@ -1324,9 +1296,9 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
-/// The conformance cases the suite links, by path under
+/// The conformance cases a recording builds, by path under
 /// `spec/conformance/`: the `runtime` phase of `cases.tsv`. A `parse` or
-/// `type` case is only checked there, so the layout stage leaves it out too.
+/// `type` case is only checked there.
 /// gap: #3394, a by-value type of N bytes costs O(N) compile memory, so
 /// the `type accept` case at `types.limit.value-size` cannot be linked.
 fn linked_conformance(root: &Path) -> BTreeSet<String> {
@@ -1339,215 +1311,6 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
             (cols.next()? == "runtime").then(|| path.to_owned())
         })
         .collect()
-}
-
-/// The layout stage's inputs: per batch of [`BATCH`] corpus files, the
-/// layouts one fixture link of the batch laid out, with the program's
-/// answers it read (`hd_layout::replay`), on Wasm32 and on Wasm64. Each
-/// file is one module of the batch's package, `app.f<k>`, and every
-/// module's definitions are roots of the link (`Goal::Fixture`). A file
-/// that does not build leaves its batch: the build's error diagnostics
-/// name it, and the batch builds again without it. The run prints how many
-/// files each error left out, and lists them in `left-out.txt` beside the
-/// inputs. A file that uses a runtime module, which only std may
-/// (`module.rt.std-only`), is a module of a std build,
-/// `std.rt_tests.f<k>`, in batches of their own after the others.
-///
-/// Cost: per target, one fixture build per batch over one store and one
-/// [`Reuse`], plus one per round that drops files with errors; a batch
-/// whose error names no file is split in two, so a file that fails alone
-/// costs O(log batch) builds.
-///
-/// [`Reuse`]: hd_driver::Reuse
-fn link_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
-    let dir = scratch(root).join("selfhost-layout");
-    std::fs::create_dir_all(&dir).expect("the layout input directory");
-    let linked = linked_conformance(root);
-    let whole = std::env::var("HD_SELFHOST_LINKS").is_ok_and(|v| v == "all")
-        || std::env::var_os("HD_STAGE_ONLY").is_some();
-    let stride = if whole { 1 } else { LINK_STRIDE };
-    let own: Vec<(usize, String)> = files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.starts_with("lib/std/"))
-        .filter(|(_, f)| {
-            f.strip_prefix("spec/conformance/")
-                .is_none_or(|c| linked.contains(c))
-        })
-        .enumerate()
-        .filter(|(n, (_, f))| n % stride == 0 || LINK_ALWAYS.contains(&f.as_str()))
-        .map(|(_, kf)| kf)
-        .filter_map(|(k, f)| Some((k, std::fs::read_to_string(root.join(f)).ok()?)))
-        .collect();
-    let (std, app): (Vec<_>, Vec<_>) =
-        (own.into_iter()).partition(|(_, text)| uses_runtime_module(text));
-    hd_layout::replay::record_links(true);
-    let mut inputs = Vec::new();
-    // Each file left out, by target, with the error that did it.
-    let mut left_out: BTreeMap<(String, &str), String> = BTreeMap::new();
-    for target in [hd_driver::WasmTarget::Wasm32, hd_driver::WasmTarget::Wasm64] {
-        let name = match target {
-            hd_driver::WasmTarget::Wasm32 => "wasm32",
-            hd_driver::WasmTarget::Wasm64 => "wasm64",
-        };
-        let store = hd_cache::MemoryStore::default();
-        let reuse = hd_driver::Reuse::default();
-        // The last is built first.
-        let mut pending: Vec<Vec<&(usize, String)>> = (std.chunks(link_batch()))
-            .chain(app.chunks(link_batch()))
-            .map(|c| c.iter().collect())
-            .collect();
-        let mut batch = 0;
-        while let Some(chunk) = pending.pop() {
-            match fixture_link(&store, &reuse, target, &chunk) {
-                Linked::Recorded(bytes) => {
-                    let path = dir.join(format!("{name}-{batch}.bin"));
-                    std::fs::write(&path, &bytes).expect("write a layout input");
-                    inputs.push((format!("layout batch {batch} {name}"), path));
-                    batch += 1;
-                }
-                Linked::Drop(bad) => {
-                    for (k, why) in &bad {
-                        left_out.insert((files[*k].clone(), name), why.clone());
-                    }
-                    let kept: Vec<_> = (chunk.into_iter())
-                        .filter(|(k, _)| !bad.contains_key(k))
-                        .collect();
-                    if !kept.is_empty() {
-                        pending.push(kept);
-                    }
-                }
-                Linked::Split | Linked::Panicked if chunk.len() > 1 => {
-                    let (a, b) = chunk.split_at(chunk.len() / 2);
-                    pending.push(b.to_vec());
-                    pending.push(a.to_vec());
-                }
-                stopped => {
-                    let k = chunk[0].0;
-                    let why = match stopped {
-                        Linked::Panicked => PANICKED,
-                        _ => "no Wasm",
-                    };
-                    left_out.insert((files[k].clone(), name), why.to_owned());
-                }
-            }
-        }
-    }
-    // The files left out, by folder and then by the error.
-    let mut why: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
-    let mut list = String::new();
-    for ((file, target), code) in &left_out {
-        let folder = why.entry(top_folder(file)).or_default();
-        *folder.entry(code).or_default() += 1;
-        let _ = writeln!(list, "{file}\t{target}\t{code}");
-    }
-    std::fs::write(dir.join("left-out.txt"), list).expect("write the files left out");
-    eprintln!(
-        "selfhost layout: {} files on 2 targets, {} left out of a link",
-        std.len() + app.len(),
-        left_out.len(),
-    );
-    for (folder, codes) in &why {
-        let n: usize = codes.values().sum();
-        eprintln!("  {folder}: left out {n}: {codes:?}");
-    }
-    hd_layout::replay::record_links(false);
-    drop(hd_layout::replay::take_recorded());
-    let panicked: Vec<_> = (left_out.iter())
-        .filter(|(_, why)| *why == PANICKED)
-        .map(|((file, target), _)| format!("{file} on {target}"))
-        .collect();
-    assert!(
-        panicked.is_empty(),
-        "the compiler panicked on {panicked:#?}"
-    );
-    inputs
-}
-
-/// What one fixture build of a batch gave ([`fixture_link`]).
-enum Linked {
-    /// The link's recording.
-    Recorded(Vec<u8>),
-    /// The files whose errors stopped the build, with each one's first.
-    Drop(BTreeMap<usize, String>),
-    /// An error that names no file of the batch.
-    Split,
-    /// The build panicked.
-    Panicked,
-}
-
-/// Why a file on which the build panicked is left out.
-const PANICKED: &str = "compiler panic";
-
-/// Whether `text` has a `use` of a runtime module, `std.rt` or one under
-/// it, as `hd_iface::known::runtime_module` names them.
-fn uses_runtime_module(text: &str) -> bool {
-    (text.lines())
-        .filter_map(|line| line.trim_start().strip_prefix("use std.rt"))
-        .any(|rest| rest.is_empty() || rest.starts_with(['.', ' ']))
-}
-
-/// One fixture build of `chunk`, each file the module `f<k>` of a package
-/// of its own, or a runtime test module of std's.
-fn fixture_link(
-    store: &hd_cache::MemoryStore,
-    reuse: &hd_driver::Reuse,
-    target: hd_driver::WasmTarget,
-    chunk: &[&(usize, String)],
-) -> Linked {
-    let in_std = chunk.iter().any(|(_, text)| uses_runtime_module(text));
-    let (mut sources, package, dir) = if in_std {
-        (hd_testkit::std_sources(), "std", "rt_tests/")
-    } else {
-        let mut own = hd_project::MemorySources::default();
-        own.insert("main.hd", "");
-        (own, "app", "")
-    };
-    for (k, text) in chunk {
-        sources.insert(&format!("{dir}f{k}.hd"), text);
-    }
-    let host = hd_testkit::serial_host(&sources, store);
-    let packages = hd_driver::Packages {
-        reuse: Some(reuse),
-        wasm_target: target,
-        ..hd_driver::Packages::default()
-    };
-    let goal = hd_driver::Goal::Fixture {
-        modules: (chunk.iter())
-            .map(|(k, _)| format!("{}f{k}", dir.replace('/', ".")))
-            .collect(),
-    };
-    // A build that panics is a compiler bug, which the run reports under
-    // the file it stops on once every other file is linked, and fails on.
-    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        hd_driver::build_packages(&host, package, &packages, &goal)
-    }));
-    let mut recorded = hd_layout::replay::take_recorded();
-    let Ok(out) = built else {
-        drop(hd_layout::replay::take_pending());
-        return Linked::Panicked;
-    };
-    if out.wasm.is_some()
-        && let Some(bytes) = recorded.pop()
-    {
-        return Linked::Recorded(bytes);
-    }
-    let d = &out.diags;
-    let mut bad: BTreeMap<usize, String> = BTreeMap::new();
-    for i in (0..d.severity.len()).filter(|&i| d.severity[i] == hd_diag::Severity::Error) {
-        let file = (out.files.get(d.primary[i].file.idx()))
-            .and_then(|f| f.rsplit('/').next())
-            .and_then(|f| f.strip_prefix('f')?.strip_suffix(".hd")?.parse().ok());
-        if let Some(k) = file {
-            bad.entry(k)
-                .or_insert_with(|| d.code[i].as_str().to_owned());
-        }
-    }
-    if bad.is_empty() {
-        Linked::Split
-    } else {
-        Linked::Drop(bad)
-    }
 }
 
 /// One body's recordings, named `PATH KIND`: its unifier calls
@@ -1751,24 +1514,6 @@ type Unit = (String, std::sync::Arc<[u8]>);
 /// under a fifth of the total, and a batch stays small enough that one
 /// file's impls rarely meet another's.
 const BATCH: usize = 64;
-
-/// The layout stage's default sample: every 32nd file it would link, so
-/// a default run links about 5 batches per target in place of 138.
-const LINK_STRIDE: usize = 32;
-
-/// The files the default sample links beside every [`LINK_STRIDE`]th: one
-/// for each function a run over every file found wrong.
-const LINK_ALWAYS: [&str; 1] =
-    ["crates/hd_driver/tests/cases/scope/inlined-dispose-copied-per-exit.hd"];
-
-/// The layout stage's batch size: [`BATCH`], or `HD_SELFHOST_BATCH` to
-/// measure a smaller one.
-fn link_batch() -> usize {
-    std::env::var("HD_SELFHOST_BATCH")
-        .ok()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(BATCH)
-}
 
 /// The Rust rendering of a check-stage view of one bundle
 /// ([`interface_inputs`]).

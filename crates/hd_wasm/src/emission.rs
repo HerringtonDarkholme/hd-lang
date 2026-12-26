@@ -5,15 +5,15 @@
 //! program.
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_tir::ir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;
-use crate::module::{Facts, Module, ShimRequest, Sym};
-use crate::ported::{Link, Reads, Unit};
+use crate::module::wire::{Out, Wire as _};
+use crate::module::{Facts, Module, ShimRequest};
+use crate::ported::{Broken, Link, Reads, Refused, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
 
@@ -44,15 +44,13 @@ struct Part {
 ///
 /// Cost: one lookup for each instance, and one emission of each that the
 /// store does not hold; the emission ([`batches`]) and a part's reading and
-/// its locals run on the task's threads. Each request asks the cycle facts of
-/// the types that it names: `targets` are the link's mutation targets, and
-/// `layouts` its key for a thread's layout cache.
+/// its locals run on the task's threads. `layouts` is the link's key for a
+/// thread's layout cache.
 pub(crate) fn instances<'a>(
     input: &Input<'a>,
     m: &Module,
     groups: &emit::BodyGroups<'a>,
     keys: Option<&Keys<'_, '_>>,
-    targets: Option<&Arc<HashSet<Ty>>>,
     layouts: u64,
 ) -> StageResult<Vec<Made>> {
     let facts = &*m.shared_facts();
@@ -94,8 +92,6 @@ pub(crate) fn instances<'a>(
     let answered = hd_sched::par_map(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        // The link's own thread has these in place, and a map's thread not.
-        let _cycles = crate::cycle::mutation_targets(targets.cloned());
         let link = hd_layout::cached_for_run(layouts, || {
             Link::new(input, m, groups, &ids[ids_of.clone()])
         })?;
@@ -108,10 +104,7 @@ pub(crate) fn instances<'a>(
         for (n, (&at, answer)) in asked[ids_of.clone()].iter().zip(answers).enumerate() {
             match answer {
                 Ok(unit) => parts[at].answer = Some((links.len(), n, unit)),
-                Err(why) => {
-                    let named = link.call_types(input.pool, n);
-                    return Err(refused(input, parts[at].id, &named, &why));
-                }
+                Err(why) => return Err(refused(input, parts[at].id, &why)),
             }
         }
         links.push(link);
@@ -183,20 +176,26 @@ pub fn batches(weights: impl Iterator<Item = usize>, threads: usize) -> Vec<Rang
     out
 }
 
-/// The symbol of count shim `request`, whose function takes `width` values.
-pub(crate) fn shim_sym(
+/// Writes the symbol of count shim `request`, whose function takes `width`
+/// values (`Sym` of `selfhost/src/emit/sym.hd`): its shape's key, and for one
+/// that is not a cell's glue its kind and whether it runs a `Drop` hook, so
+/// that releasing nothing counted is not doing nothing.
+pub(crate) fn put_shim_sym(
     input: &Input<'_>,
     &(t, kind, portion, _, key): &ShimRequest,
     width: u32,
-) -> Sym {
+    o: &mut Out,
+) {
     use hd_layout::shims::{Portion, Shim};
+    if kind == Shim::CellDrop {
+        o.w.u8(2);
+        return key.put(o);
+    }
     let hooked = kind == Shim::Release
         && portion != Portion::Thin
         && hd_layout::holds_drop(input.pool, input.env, t);
-    match kind {
-        Shim::CellDrop => Sym::CellDrop(key),
-        _ => Sym::Shim(key, kind == Shim::Retain, width, hooked),
-    }
+    o.w.u8(1);
+    (key, kind == Shim::Retain, width, hooked).put(o);
 }
 
 /// The unit of each count shim that `m` waits for (`Module::shim_key`), and
@@ -206,7 +205,7 @@ pub(crate) fn shim_sym(
 ///
 /// With the link's unit `keys`, a shim is a unit too: stored under its
 /// key, which names its shape in every build
-/// (`hd_layout::shims::Counts::shape`), and taken from the store while its
+/// (`shape` of `selfhost/src/emit/count.hd`), and taken from the store while its
 /// reads are unchanged, as an instance's unit is (#2423). The link takes them
 /// in the order the module asks, wherever each came from, so the module's
 /// bytes do not depend on the store. Cost: each shim emitted or read once.
@@ -256,7 +255,11 @@ pub(crate) fn shim_units(
     for (at, answer) in input.ported.emit(&link)?.into_iter().enumerate() {
         order.extend(next.drain(..).filter(|ask| asked.insert(ask.4)));
         let ask = *(order.get(at)).ok_or_else(another_form)?;
-        let unit = answer.map_err(|why| stage_bug("a count shim", &why))?;
+        let unit = answer.map_err(|why| {
+            why.limit
+                .and_then(|limit| broken(input, limit))
+                .unwrap_or_else(|| stage_bug("a count shim", &why.why))
+        })?;
         let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         next.extend(unit.shims());
         if let Some(stored) = checked.remove(&ask.4) {
@@ -340,38 +343,26 @@ fn assert_same(unit: &Emitted, stored: &Unit, path: impl Fn() -> String) {
 
 /// The error of instance `id`, which the emitter refused for `why`: the
 /// language limit that one of its types breaks, at the code that asked for
-/// the instance, else a bug. `named` are the types that only its calls name,
-/// as the element an intrinsic sizes.
-///
-/// Cost: one layout of each type of the body, on a failed link only.
-fn refused(input: &Input<'_>, id: InstId, named: &[Ty], why: &str) -> NotImplemented {
-    let error = (input.body)(id)
-        .and_then(|b| broken_limit(input, b, named))
-        .unwrap_or_else(|| stage_bug(&(input.path)(input.collected.table.item[id.idx()]), why));
+/// the instance, else a bug.
+fn refused(input: &Input<'_>, id: InstId, why: &Refused) -> NotImplemented {
+    let error = (why.limit)
+        .and_then(|limit| broken(input, limit))
+        .unwrap_or_else(|| {
+            let item = input.collected.table.item[id.idx()];
+            stage_bug(&(input.path)(item), &why.why)
+        });
     crate::locate_unit_error(input, id, error)
 }
 
-/// The limit that the first type of `b` or of `named` with no layout breaks,
-/// or that the captures of one of its closures break together
-/// (`types.limit.value-size.error`).
-fn broken_limit(input: &Input<'_>, b: &Body, named: &[Ty]) -> Option<NotImplemented> {
+/// The error of `limit` (`types.limit.value-size.error`,
+/// `types.simd.lane-count.type`).
+fn broken(input: &Input<'_>, limit: Broken) -> Option<NotImplemented> {
     let (pool, env) = (input.pool, input.env);
-    let held = crate::ported::referents(input, b);
-    let recursive = hd_tir::own::RecursiveBindings::new(b);
-    let captured = |ci: usize| {
-        let fields: Vec<_> = hd_tir::own::closure_captures(b, ci, &recursive)
-            .map(|(l, shared)| (b.local_ty[l.idx()], shared))
-            .collect();
-        hd_layout::env_mem(pool, env, &fields).err()
-    };
-    (b.ty.iter().chain(&b.local_ty).chain(&held).chain(named))
-        .filter(|&&t| !matches!(pool.get(t), hd_types::TyData::Poison))
-        .find_map(|&t| hd_layout::mem(pool, env, t).err())
-        .or_else(|| {
-            (0..b.len())
-                .filter(|&i| b.tags[i] == hd_tir::ir::Tag::Closure)
-                .find_map(captured)
-        })
+    match limit {
+        Broken::TooLarge(t) => Some(hd_layout::too_large(&hd_mono::shown_type(pool, env, t))),
+        Broken::Captures => Some(hd_layout::too_large("a closure's captures")),
+        Broken::Lanes(t) => hd_layout::vector_shape(pool, env, t)?.err(),
+    }
 }
 
 fn stage_bug(what: &str, why: &str) -> NotImplemented {

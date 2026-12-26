@@ -27,7 +27,6 @@ says.
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
-| `loans` | the loan facts of one program's instances, as its last link derived them, each with the answers it read, checked on load | `Link` (`hd_wasm::emit::loan_facts::store`) | `Link` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
@@ -936,8 +935,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   by file mtime instead.
 - **Age before size.** A collection drops ordinary entries only as a
   group for age. Any use in the last 30 days keeps the toolchain's whole
-  group eligible for reuse. A program's object and loan packs each
-  expire after 30 days without use, even under an active toolchain.
+  group eligible for reuse.
   Size eviction still applies to the survivors. After age eviction the
   fold resets each shard to the bucket count a fresh index would need
   at its normal load, at least one bucket. This avoids paying for a
@@ -951,12 +949,6 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   If any row is old, it sorts rows by pack and offset and reads each
   frame's fixed header for the toolchain ID. An inconsistent inventory
   or a failed pack read skips age eviction for this collection.
-- **Replaceable program packs.** Each flagged object or loan entry
-  occupies one immutable frame in its own pack. A zero creation time
-  keeps it out of ordinary merges. The writer publishes the replacement
-  row under the home shard lock before reclaiming the previous pack.
-  It checks that the old footer names only that key. A lease, a failed
-  unlink or an interrupted cleanup leaves the file for a later collection.
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
   writes and the 32-byte lock are not

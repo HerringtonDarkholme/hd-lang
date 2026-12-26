@@ -1,24 +1,13 @@
-## The loans of one instance and what each of them crosses: the first half
-## of `kept_loans` of `hd_tir::own::pointer`.
+## The loans of one sub-body and what each of them crosses.
 use std.collections.Set
 use pkg.own.pointer.context.PointerCx
-use pkg.own.pointer.facts.{Prepared, mutable, place_crossings, whole_pointer}
+use pkg.own.pointer.facts.{Crossed, Object, Prepared, mutable, place_crossings, whole_pointer}
 use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, LOAN_RESULT, LOAN_TRANSFER, word}
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, READ, REF}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
-## The crossing number of a whole pointer's object.
-pub let WHOLE_STEP: u32 = NONE
-
-## One object that a loan is on: the crossing it is reached at.
-pub struct Site:
-    pub step: u32
-    pub object: u32
-    pub unique: bool
-    ## Another instruction of the program accesses the object.
-    pub met: bool = false
-
+@derive(Eq, Debug)
 pub struct Loan:
     ## The value lent.
     pub at: u32
@@ -29,13 +18,19 @@ pub struct Loan:
     pub escapes: bool
     ## It becomes exclusive at its call.
     pub activated: bool
-    ## `at` is a reference, whose crossings are `sites`.
+    pub unique: bool
+    ## `at` is a reference: what its place crosses, the last lent
+    ## exclusively with `writes`.
     pub is_ref: bool
-    pub sites: List[Site]
+    pub crossed: Crossed
+    pub writes: bool
     ## The whole objects that `at` itself points to.
-    pub wholes: List[Site]
+    pub whole: Object?
+    ## The labels of the owner that `at` begins, whose accesses are its
+    ## holder's.
+    pub scope: (u32, u32)?
 
-## The loans of instance `row` among its instructions `rows`, in order.
+## The loans among the instructions `rows`, in order.
 ##
 ## A loan is live from its site to its last `LoanClose`, or the body's end
 ## with none, and from the start of each loop that it outlives a round of.
@@ -43,8 +38,6 @@ pub struct Loan:
 ## once.
 pub fn loans(
     cx: *dyn PointerCx,
-    types: &Map[u32, List[u32]],
-    row: u32,
     b: &Body,
     pre: &Prepared,
     pointers: &Set[u32],
@@ -72,31 +65,18 @@ pub fn loans(
         v := usize(at)
         two_phase := activated.contains(&at)
         unique := b.b[usize(*begin)] & LOAN_EXCL != 0 || two_phase
-        dynamic := cx.dyn_receiver(row, at)
+        dynamic := cx.dyn_receiver(b, at)
         is_ref := b.tags[v] == REF
-        let mut sites: List[Site] = []
         # A value that is forwarded has no place of its own.
+        let mut crossed = Crossed {}
         if is_ref || b.tags[v] == READ:
-            crossed := place_crossings(cx, b, pre, pointers, &view(b, b.a[v]))
-            # Only a `&mut`'s last crossing is lent exclusively.
-            writes := is_ref && dynamic.is_none() && mutable(cx, b.ty[v])
-            let left = crossed.steps.len()
-            for (step, object) in &crossed.steps:
-                left -= 1
-                sites.push(Site { step, object, unique: writes && left == 0 })
-        let mut wholes: List[Site] = []
+            crossed = place_crossings(cx, b, pre, pointers, &view(b, b.a[v]))
+        let whole: Object? = .None
         if !is_ref || dynamic.is_some():
-            match whole_pointer(cx, b.ty[v]):
-                .Some(object) => wholes.push(Site { step: WHOLE_STEP, object, unique })
+            whole = match whole_pointer(cx, b.ty[v]):
+                .Some(object) => .Some(.Of(object))
                 .None =>
-                    payloads := match dynamic:
-                        .Some(def) => types.get(&def)
-                        .None => .None
-                    match payloads:
-                        .Some(objects) =>
-                            for object in objects:
-                                wholes.push(Site { step: WHOLE_STEP, object: *object, unique })
-                        .None => pass
+                    dynamic.map(fn(def) -> Object: .Behind(def))
         out.push(
             Loan {
                 at,
@@ -104,12 +84,18 @@ pub fn loans(
                 to: ends.get(begin).copied().unwrap_or(word(b.len())),
                 escapes: escaping.contains(begin),
                 activated: two_phase,
+                unique,
                 is_ref,
-                sites,
-                wholes,
+                crossed,
+                # Only a `&mut`'s last crossing is lent exclusively.
+                writes: is_ref && dynamic.is_none() && mutable(cx, b.ty[v]),
+                whole,
+                scope: .None,
             },
         )
     widen(&pre.topo, &mut out, work)
+    for loan in &mut out:
+        loan.scope = pre.owners.scope(loan.at, loan.from)
     out
 
 # Starts each loan at the outermost loop that it lives past the end of, for

@@ -13,7 +13,7 @@ Every build knows its target engine.
 | Crate | Owns | Never |
 | --- | --- | --- |
 | `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
-| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner (`inline.rs`), which reads the program through `OptEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `OptEnv` | Creating instances, emitting Wasm, choosing layouts |
+| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy (`inline.rs`) | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
 | `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
@@ -27,15 +27,16 @@ a target only tunes speed.
 
 ```text
 hd_base <- hd_tir <- hd_mono (collection + plan types)
-                        ^   ^
-                        |   +-- hd_wasm (emission)
-                        +------ hd_opt  (pipelines; the passes run in hd's stage)
+             ^          ^
+             |          +-- hd_wasm (emission)
+             +------------- hd_opt  (pipelines; the passes run in hd's stage)
 hd_driver -> hd_opt, hd_wasm, hd_mono
 ```
 
-`hd_opt` depends on `hd_mono`, not the reverse: collection defines the
-interface it consumes, and the stage hands it a `*dyn Planner`. `hd_wasm`
-and `hd_opt` never depend on each other. The driver passes the profile's
+`hd_opt` and `hd_mono` never depend on each other: both only configure
+passes that run in hd's stage, where collection defines the interface it
+consumes and the stage hands it a `*dyn Planner`. Nor do `hd_wasm` and
+`hd_opt`. The driver passes the profile's
 `release` bit, the pipeline's `optimized` bit and selected link options
 through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
 

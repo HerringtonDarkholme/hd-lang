@@ -1,0 +1,364 @@
+## A body's pointer facts as columns of it (`Body.pointers`), so that they go
+## wherever it does: to the store, to collection and to the emitter. Rust
+## carries them and reads none.
+##
+## Everything is a word: a type or a definition is its row in a column of its
+## own, which the wire form remaps, and rows of the body are told as their
+## distance from the one before. No syntax node is among them, as a body that
+## only moved must keep its content.
+use pkg.own.pointer.facts.{Access, Crossed, Object, Origin}
+use pkg.own.pointer.found.{Facts, Found, Global}
+use pkg.own.pointer.loans.Loan
+use pkg.tir.body.{Body, Pointers, word}
+use pkg.types.intern.NONE
+
+# The bits of an access's first word.
+let WRITES: u32 = 1
+let CROSSES: u32 = 2
+let LABELED: u32 = 4
+let ERASED: u32 = 8
+let LENDS: u32 = 16
+
+# The bits of a loan's first word.
+let ESCAPES: u32 = 1
+let ACTIVATED: u32 = 2
+let UNIQUE: u32 = 4
+let IS_REF: u32 = 8
+let LAST: u32 = 16
+let WHOLE: u32 = 32
+let SCOPED: u32 = 64
+
+struct Packer:
+    out: Pointers = Pointers {}
+    types: Map[u32, u32] = {}
+    defs: Map[u32, u32] = {}
+
+impl Packer:
+    fn put(&mut self, n: u32) -> void:
+        self.out.words.push(n)
+
+    fn ty(&mut self, t: u32) -> void:
+        n := match self.types.get(&t).copied():
+            .Some(n) => n
+            .None =>
+                n := word(self.out.types.len())
+                self.types[t] = n
+                self.out.types.push(t)
+                n
+        self.put(n)
+
+    fn def_(&mut self, d: u32) -> void:
+        n := match self.defs.get(&d).copied():
+            .Some(n) => n
+            .None =>
+                n := word(self.out.defs.len())
+                self.defs[d] = n
+                self.out.defs.push(d)
+                n
+        self.put(n)
+
+    # Rows in order, each as its distance from the one before.
+    fn rows(&mut self, rows: &List[u32]) -> void:
+        self.put(word(rows.len()))
+        let last: u32 = 0
+        for row in rows:
+            self.put(*row - last)
+            last = *row
+
+    fn object(&mut self, object: Object) -> void:
+        match object:
+            .Of(ty) =>
+                self.put(0)
+                self.ty(ty)
+            .Behind(def) =>
+                self.put(1)
+                self.def_(def)
+
+    fn crossed(&mut self, c: &Crossed) -> void:
+        match c.root:
+            .None => self.put(0)
+            .Local(l) =>
+                self.put(1)
+                self.put(l)
+            .Global(def, ty) =>
+                self.put(2)
+                self.def_(def)
+                self.ty(ty)
+        self.put(word(c.steps.len()))
+        for (step, ty) in &c.steps:
+            self.put(step)
+            self.ty(ty)
+
+    fn access(&mut self, a: &Access, last: u32) -> void:
+        crosses := !c_empty(&a.crossed)
+        let bits: u32 = 0
+        for (on, bit) in [
+            (a.writes, WRITES),
+            (crosses, CROSSES),
+            (a.label != 0, LABELED),
+            (a.erased.is_some(), ERASED),
+            (!a.lends.is_empty(), LENDS),
+        ]:
+            if on:
+                bits = bits | bit
+        self.put(a.at - last)
+        self.put(bits)
+        if crosses:
+            self.crossed(&a.crossed)
+        if a.label != 0:
+            self.put(a.label)
+        match a.erased:
+            .Some(def) => self.def_(def)
+            .None => pass
+        if !a.lends.is_empty():
+            self.put(word(a.lends.len()))
+            for (writes, object) in &a.lends:
+                self.put(if writes: 1 else: 0)
+                self.object(object)
+
+    fn loan(&mut self, l: &Loan) -> void:
+        let bits: u32 = 0
+        for (on, bit) in [
+            (l.escapes, ESCAPES),
+            (l.activated, ACTIVATED),
+            (l.unique, UNIQUE),
+            (l.is_ref, IS_REF),
+            (l.writes, LAST),
+            (l.whole.is_some(), WHOLE),
+            (l.scope.is_some(), SCOPED),
+        ]:
+            if on:
+                bits = bits | bit
+        for n in [l.at, l.from, l.to, bits]:
+            self.put(n)
+        self.crossed(&l.crossed)
+        match l.whole:
+            .Some(object) => self.object(object)
+            .None => pass
+        match l.scope:
+            .Some((from, to)) =>
+                self.put(from)
+                self.put(to)
+            .None => pass
+
+fn c_empty(c: &Crossed) -> bool:
+    c.root == .None && c.steps.is_empty()
+
+## The facts of a body, one [`Found`] a sub-body; empty when it has none.
+## Cost: the facts.
+pub fn packed(facts: &Facts) -> Pointers:
+    if (
+        facts.globals.is_empty()
+        && facts.dyns.is_empty()
+        && facts.subs.iter().all(fn(f): f.is_empty())
+    ):
+        return Pointers {}
+    let mut p = Packer {}
+    p.put(word(facts.globals.len()))
+    for g in &facts.globals:
+        p.put(g.how)
+        p.def_(g.def)
+        p.ty(g.ty)
+    p.put(word(facts.dyns.len()))
+    for (trait_, ty) in &facts.dyns:
+        p.def_(trait_)
+        p.ty(ty)
+    for f in &facts.subs:
+        p.put(word(f.accesses.len()))
+        let last: u32 = 0
+        for a in &f.accesses:
+            p.access(a, last)
+            last = a.at
+        p.put(word(f.loans.len()))
+        for l in &f.loans:
+            p.loan(l)
+        p.rows(&f.calls)
+        p.rows(&f.waits)
+    p.out
+
+struct Unpacker:
+    b: *Body
+    at: usize = 0
+
+impl Unpacker:
+    fn next(&mut self) -> u32:
+        n := self.b.pointers.words[self.at]
+        self.at += 1
+        n
+
+    fn ty(&mut self) -> u32:
+        k := usize(self.next())
+        self.b.pointers.types[k]
+
+    fn def_(&mut self) -> u32:
+        k := usize(self.next())
+        self.b.pointers.defs[k]
+
+    fn rows(&mut self) -> List[u32]:
+        let last: u32 = 0
+        let mut out: List[u32] = []
+        for _ in 0..self.next():
+            last += self.next()
+            out.push(last)
+        out
+
+    fn object(&mut self) -> Object:
+        if self.next() == 0: .Of(self.ty()) else: .Behind(self.def_())
+
+    fn crossed(&mut self) -> Crossed:
+        let root: Origin = match self.next():
+            0 => .None
+            1 => .Local(self.next())
+            _ =>
+                def := self.def_()
+                .Global(def, self.ty())
+        let mut steps: List[(u32, u32)] = []
+        for _ in 0..self.next():
+            step := self.next()
+            steps.push((step, self.ty()))
+        Crossed { root, steps }
+
+    fn access(&mut self, last: u32) -> Access:
+        at := last + self.next()
+        bits := self.next()
+        let mut out = Access { at, node: self.b.syn[usize(at)], writes: bits & WRITES != 0 }
+        if bits & CROSSES != 0:
+            out.crossed = self.crossed()
+        if bits & LABELED != 0:
+            out.label = self.next()
+        if bits & ERASED != 0:
+            out.erased = .Some(self.def_())
+        if bits & LENDS != 0:
+            for _ in 0..self.next():
+                writes := self.next() != 0
+                out.lends.push((writes, self.object()))
+        out
+
+    fn loan(&mut self) -> Loan:
+        at := self.next()
+        from := self.next()
+        to := self.next()
+        bits := self.next()
+        crossed := self.crossed()
+        let whole: Object? = if bits & WHOLE != 0: .Some(self.object()) else: .None
+        let scope: (u32, u32)? = .None
+        if bits & SCOPED != 0:
+            first := self.next()
+            scope = .Some((first, self.next()))
+        Loan {
+            at,
+            from,
+            to,
+            escapes: bits & ESCAPES != 0,
+            activated: bits & ACTIVATED != 0,
+            unique: bits & UNIQUE != 0,
+            is_ref: bits & IS_REF != 0,
+            crossed,
+            writes: bits & LAST != 0,
+            whole,
+            scope,
+        }
+
+    fn found(&mut self) -> Found:
+        let mut out = Found {}
+        let last: u32 = 0
+        for _ in 0..self.next():
+            access := self.access(last)
+            last = access.at
+            out.accesses.push(access)
+        for _ in 0..self.next():
+            out.loans.push(self.loan())
+        out.calls = self.rows()
+        out.waits = self.rows()
+        out
+
+    fn globals(&mut self) -> List[Global]:
+        let mut out: List[Global] = []
+        for _ in 0..self.next():
+            how := self.next()
+            def := self.def_()
+            out.push(Global { how, def, ty: self.ty() })
+        out
+
+## The facts [`packed`] put in `b`. Cost: the facts.
+pub fn unpacked(b: *Body) -> Facts:
+    if b.pointers.words.is_empty():
+        return Facts { subs: [for _ in 0..b.sub_root.len() => Found {}] }
+    let mut r = Unpacker { b }
+    globals := r.globals()
+    let mut dyns: List[(u32, u32)] = []
+    for _ in 0..r.next():
+        trait_ := r.def_()
+        dyns.push((trait_, r.ty()))
+    let mut subs: List[Found] = List::with_capacity(b.sub_root.len())
+    for _ in 0..b.sub_root.len():
+        subs.push(r.found())
+    Facts { subs, globals, dyns }
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.draft
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.I32
+
+    it("what is packed reads back"):
+        crossed := fn(root: Origin) -> Crossed:
+            Crossed { root, steps: [(0, 11), (0x4000_0001, 12)] }
+        let mut d = draft()
+        p := d.param(u32(I32))
+        for n in 0..9:
+            _ := d.b.get(p, READ_COPY, u32(I32), 20 + n)
+        let mut b = d.body()
+        # Rows are in order; a loan's first word may go back.
+        accesses := [
+            Access { at: 1, node: b.syn[1], writes: true, crossed: crossed(.Local(3)) },
+            Access {
+                at: 2,
+                node: b.syn[2],
+                writes: false,
+                crossed: crossed(.Global(70, 12)),
+                label: 5,
+                erased: .Some(71),
+            },
+            Access {
+                at: 8,
+                node: b.syn[8],
+                writes: false,
+                lends: [(true, .Of(11)), (false, .Behind(70))],
+            },
+        ]
+        loan := fn(at: u32, whole: Object?, scope: (u32, u32)?) -> Loan:
+            Loan {
+                at,
+                from: at + 1,
+                to: at + 3,
+                escapes: at == 4,
+                activated: at != 4,
+                unique: at == 4,
+                is_ref: at != 4,
+                crossed: crossed(.None),
+                writes: at == 4,
+                whole,
+                scope,
+            }
+        found := Found {
+            accesses,
+            loans: [loan(4, .Some(.Of(12)), .None), loan(2, .None, .Some((1, 7)))],
+            calls: [0, 5, 6],
+            waits: [7],
+        }
+        facts := Facts {
+            subs: [found],
+            globals: [Global { how: 5, def: 70, ty: 12 }, Global { how: 8, def: 72, ty: 11 }],
+            dyns: [(71, 11)],
+        }
+        made := packed(&facts)
+        # A type or a definition is told once.
+        assert_equal(made.types.clone(), [12, 11])
+        assert_equal(made.defs.clone(), [70, 72, 71])
+        b.pointers = made
+        assert_equal(unpacked(box(b)), facts)
+
+    it("a body with no facts has no words"):
+        b := draft().body()
+        assert_equal(packed(&unpacked(box(b))), Pointers {})

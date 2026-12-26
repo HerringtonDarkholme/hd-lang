@@ -26,7 +26,7 @@ use pkg.link.bulk.Helpers
 use pkg.link.choices
 use pkg.link.data.{TOOLCHAIN, no_data}
 use pkg.link.inits
-use pkg.link.input.{COLD, COLLECTOR, Input, NEVER, RUNTIME, Table}
+use pkg.link.input.{COLD, COLLECTOR, Input, NEVER, RUNTIME}
 use pkg.link.leaves
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
@@ -116,14 +116,19 @@ pub fn link(input: Input) -> Result[Linked, string]:
             _ := l.global(&g)
     options := Options {
         release: input.release,
-        lends: input.lends,
+        lends: input.made.lends,
         audited: input.audit.is_some(),
         anchors,
         epoch: replace(&mut input.session, .None),
         entries,
-        sections: replace(&mut input.sections, []),
+        sections: replace(&mut input.made.sections, []),
     }
-    write(&l, &options)
+    let mut linked = write(&l, &options)?
+    before := options.epoch.and_then(fn(e): e.previous)
+    match (before, replace(&mut linked.session, .None)):
+        (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
+        (_, added) => linked.session = added
+    .Ok(linked)
 
 # An empty module for the program, which knows what `input` says of it.
 fn linker(input: &mut Input) -> Linker:
@@ -137,8 +142,8 @@ fn linker(input: &mut Input) -> Linker:
         counts_polls: input.counts_polls,
         inits: input.inits.clone(),
         const_inits: input.const_inits.clone(),
-        named: input.named.clone(),
-        step_keys: asked.names.clone(),
+        named: input.made.named.clone(),
+        step_keys: input.made.names.clone(),
     }
     for key in &input.ready:
         _ := p.ready.insert(*key)
@@ -176,14 +181,15 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     let mut cold: Set[Hash128] = Set::new()
     # The bindings' slots are the first data, which every unit names.
     _ := l.place([for (size, align) in &input.slots => .Slot(size, align)], TOOLCHAIN)
-    for t in &input.tables:
+    for t in &input.made.tables:
         table := l.table(t)
         l.m.vtables.push(table)
     for i in replace(&mut input.insts, []):
         if i.flags & COLD != 0:
             _ := cold.insert(i.key)
         id := l.name(&.Inst(i.key))
-        l.merge(id, i.unit, &i.tables, i.rank)
+        tables := [for t in &i.tables => input.made.asked[usize(*t)]]
+        l.merge(id, i.unit, &tables, i.rank)
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)
@@ -195,7 +201,7 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
 # Adds what the program's entry needs: the functions its host calls. Gives
 # those that only one input of a session runs, which no later one imports.
 fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
-    let mut made = start(&l.p, &input.asked)
+    let mut made = start(&l.p, &input.asked, &input.made)
     placed := l.place(replace(&mut made.statics, []), TOOLCHAIN)
     for (name, s) in &made.exports:
         id := l.name(&settled(s, &placed))
@@ -454,7 +460,7 @@ tests:
 
     it("the sections of a module are in the order that an engine asks"):
         let mut input = request(units(), 1, false)
-        input.sections = [("hd.contract", [1, 2])]
+        input.made.sections = [("hd.contract", [1, 2])]
         module := link(input).unwrap().wasm
         assert_equal(
             [for (name, _) in sections(&module) => name],

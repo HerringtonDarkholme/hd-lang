@@ -57,6 +57,8 @@ const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
+pub(super) const TABLES: u8 = 10;
+const CYCLES: u8 = 11;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -343,6 +345,21 @@ impl Env<'_> {
         self.plain_job("the calls of a body", ask, read)
     }
 
+    /// Whether an object of each of `types` can be on a cycle, where the
+    /// program may write any type (`pkg.layout.cycles`).
+    pub(super) fn cycle_capable(&self, types: &[Ty]) -> StageResult<Vec<bool>> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(CYCLES);
+            let named = self.rows(w, |rows| {
+                rows.count(types.len());
+                types.iter().try_for_each(|&t| rows.ty(t))
+            });
+            named.ok_or_else(|| "a type has no wire form".to_owned())
+        };
+        let read = |r: &mut Reader<'_>| Some(types.iter().map(|_| r.u8() != 0).collect());
+        self.plain_job("the cycles of types", ask, read)
+    }
+
     /// Runs a job that is about no one body, whose result names no type.
     fn plain_job<T>(
         &self,
@@ -402,7 +419,7 @@ impl Env<'_> {
 
     /// The settings an instance starts with, and the types they tell; `None` when a type the stage
     /// must know has no wire form.
-    fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
+    pub(super) fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut told = Told::default();

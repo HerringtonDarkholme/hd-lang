@@ -405,7 +405,8 @@ impl Owning:
     fn input(&self, t: u32, k: usize, n: usize) -> ((u32, bool)?)?:
         let mut types = self.build.types()
         pool := &*self.build.pool
-        let .Fn(params, _, _, suspends, _, _) = pool.get(types.strip(pool.fn_view(t))) else:
+        view := types.strip(pool.fn_view(t))
+        let .Fn(params, _, _, suspends, _, _) = pool.get(view) else:
             return .None
         given := pool.list_items(params)
         if given.len() != n:

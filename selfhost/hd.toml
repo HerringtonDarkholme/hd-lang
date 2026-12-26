@@ -114,10 +114,6 @@ module = "bin.check"
 name = "bodies"
 module = "bin.bodies"
 
-[[executable]]
-name = "layout"
-module = "bin.layout"
-
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
 name = "passes"

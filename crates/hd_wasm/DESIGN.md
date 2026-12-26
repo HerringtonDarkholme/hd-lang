@@ -225,7 +225,8 @@ what the spec names as intrinsic or what only it can build.
 | the backend up to units: layouts and emission from TIR | the crate `crates/hd_wasm`, and its port `selfhost/src/emit` (§23.44) |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
-| `layout/mod.rs` | the Wasm loads, stores and discriminant tests of a type's linear layout; the layout itself (its values, size, alignment and field offsets, §23.3) is the crate `hd_layout`'s |
+| `hd_layout`, `selfhost/src/emit/layout.hd` | a type's linear layout: its values, size, alignment and field offsets (§23.3), and in hd its loads, stores and discriminant tests |
+| `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
@@ -236,7 +237,7 @@ what the spec names as intrinsic or what only it can build.
 | the allocator | hd in `std.rt.alloc`, over `std.rt.memory` |
 | counts | `retain` and `release` in `std.rt.alloc`, called by emitted code, with release glue that `emit/rt/glue.hd` generates per layout |
 | lists and maps | hd in `std.collections` over `std.rt.memory`'s `Buffer`; the emitter has no list or map code, and `emit/rt` only the per-run map seed (§23.17) |
-| closures and `dyn` | `selfhost/src/emit/closure.hd` and `cell.hd` for environments, cells and calls of function values, `dyn_value.hd` there for trait values, `emit/dyn_value.rs` for their vtables (§23.19) |
+| closures and `dyn` | `selfhost/src/emit/closure.hd` and `cell.hd` for environments, cells and calls of function values, `dyn_value.hd` there for trait values, `selfhost/src/tables/slots.hd` for their vtables (§23.19) |
 | references, cleanup scopes, releases at last use | `selfhost/src/emit/place.hd` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
 | host codecs | `emit/rt/boundary.hd`: each boundary type's encoder and decoder over the exchange buffer, and the host method slots that call them (§23.23) |
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and the entry wrapper's audit at its end, with checked allocation/count auditing enabled (§23.24) |
@@ -948,7 +949,7 @@ runtime code knows them; their operations are hd in
 
 Closure environments and function-value calls are in
 `selfhost/src/emit/closure.hd`. Trait values use `dyn_value.hd` there, and the
-link builds their vtables in `emit/dyn_value.rs` (§23.8).
+link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
@@ -1169,7 +1170,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   and unchanged (`ref.elem.access.*`).
 - **Short loans.** A reference from a `ptr_ref` intrinsic whose every
   holder ends before anything could write or drop what it points into
-  lives on that object's own count (`emit/loan_facts.rs`): it takes no count.
+  lives on that object's own count (`selfhost/src/emit/short.hd`): it takes no count.
   Its holders are the values and locals it flows into: a variant
   around it, a block tail its owner takes, a `break` value, a local
   stored once from it, a read of a part that is the reference again.
@@ -1186,7 +1187,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   ownership and lifetime handling.
 - **Pointer loans and borrow-state checks** (model A of
   [docs/compiler/ownership.md](../../docs/compiler/ownership.md#pointer-loans-model-a), `selfhost/src/emit/loan.hd`,
-  and `emit/borrow.rs` for what the link pass decides). A
+  and `selfhost/src/own/pointer` for what the program decides). A
   reference a binding, struct, tuple or option holds takes a shared loan
   on each `*T` object its place crosses and, on the last, a shared one for
   `&` or an exclusive one for `&mut`: the store into the holder adds them
@@ -1202,7 +1203,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   the same pointer (the place's root local and the steps to the pointer),
   which a local per pointer sums, and 0 through any other. A difference
   panics `borrow-conflict`. Only a type some loan may hold is tested
-  (`Module::lent`); a place that crosses no `*T` emits nothing, and a
+  (`hd_mono::Loans::types`); a place that crosses no `*T` emits nothing, and a
   pointer argument is no access. A call's argument takes a loan from its
   evaluation until the call returns: a `Ref` that crosses a `*T`, and a
   `*T` the callee's parameter takes as a `&T` or `&mut T` (its whole
@@ -1235,13 +1236,13 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   cancel unwinds. It serves a host that drops a started suspension
   (`req.discard.dropped`); the collector's trace skips it (`marking()`).
   A place rooted at a read through a `*T`, as a loop over `&mut list`
-  makes, crosses that read's dereferences too (`borrow::READ`), and a
+  makes, crosses that read's dereferences too (`READ_STEP`), and a
   binding a `match` makes from a call's result holds the result's loans.
   A variable a closure shares is an object too: its cell's descriptor
   word (a heap cell's, or the zero header word of a frame slot or a
   static cell) holds the loans of references into it, and a place
   rooted at it, or at a read of it, crosses the cell first
-  (`borrow::ROOT`). So is a top-level binding that a reference reaches
+  (`ROOT_STEP`). So is a top-level binding that a reference reaches
   and a place writes (`Module::objects`): `address_globals` puts its
   static slot after a zero header (every binding of a REPL session, as a
   later input may write it), so an access from any function checks the
@@ -1255,7 +1256,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   the loan statements name it.
   A `*dyn` or `*mut dyn` receiver lends the object at the pointer's data
   address; its loan is decided per type over the types the program
-  converts to the trait (`Module::dyn_types`, class-hierarchy analysis).
+  converts to the trait (`pkg.mono.loans`, class-hierarchy analysis).
   A shared loan's begin and end test the count inline; at 31 they call
   `loan_share` and `loan_unshare` of `lib/std/rt/loan.hd`, runtime items
   (`Runtime::loan`), which add to the object's entry in a spill map
@@ -1270,10 +1271,15 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   The creator and its closures change the cell together (each change
   adds to it, each check reads it); a suspending closure's frame holds
   a count of it across suspensions.
-  **Elision** (`hd_tir::own::pointer`, in every build): a whole-program
-  pass at link time returns the kept/lent/result-inner/trait-payload
-  tables that emission reads. These are not explicit loan begin/end
-  statements in the bodies yet. Each instance's
+  **Elision** (`selfhost/src/own/pointer`, in every build) has two parts,
+  as LLVM's ThinLTO has: the job that owns a body finds what its pointers
+  access and lend, and leaves that in the body's own columns
+  (`Body.pointers`), so it is found beside the other bodies and stored with
+  them; collection then decides over the whole program from those columns
+  alone (`selfhost/src/mono/loans.hd`) and tells the link which loans are
+  kept, which types they hold and which bindings need an address
+  (`hd_mono::Loans`). Emission reads what an access crosses from the body.
+  Each instance's
   accesses through a `*T`, by object type, with its callees', make a
   summary; a call of a function or trait value and a suspension access
   everything. A loan is kept only when its
@@ -1361,10 +1367,10 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   convention preserves input variance through nested containers without
   wrapping their elements. Thin-reference counts held by value in a tuple,
   struct or optional member remain borrowed, since variance may make that
-  member counted on one side and local on the other (TIR's
-  `FunctionInput` record, `ProgramEnv::function_input`). A noncopy aggregate still transfers its native ownership and other
-  owned counts; `layout::function_input` separates those from the borrowed
-  count carrier. Other inputs keep type-selected ownership.
+  member counted on one side and local on the other
+  (`TypeAnswers.input_mode` of `pkg.program.types`). A noncopy aggregate
+  still transfers its native ownership and other owned counts;
+  `pkg.emit.boundary` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1373,8 +1379,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   may end before the frame does.
 - **Completed at once**. A bang instance whose points
   are all bang calls of instances that complete at once completes at
-  once itself (`hd_opt::whole::completes_at_once`, the greatest fixed
-  point over the bang-call edges; `Input::ready`). A bang call of one is
+  once itself (`selfhost/src/mono/whole.hd`, the greatest fixed point over
+  the bang-call edges; `hd_mono::Whole::ready`). A bang call of one is
   no suspension point: the caller calls its body's fresh path with frame
   0 and drops the 0 it hands back (`Em::await_ready`), so a caller whose
   points are all such calls has no state and no frame either. Its other
@@ -1563,8 +1569,8 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   objects for its results, which means calling back into the module
   during an import (§17.3 forbids nested calls); it would also tie the
   host to this backend's layouts.
-- **Boundary types.** `boundary::of` describes a checked type as an
-  `LTy` from its linear layout: scalars, strings, records, enums,
+- **Boundary types.** `selfhost/src/tables/boundary.hd` describes a checked
+  type as an `LTy` from its linear layout: scalars, strings, records, enums,
   sequences and maps. Records cross as their fields in order; enums
   cross as a variant index followed by that variant's payload fields.
   The enum codec reads its tagged or niche-filled `layout::Flat`.
@@ -1773,8 +1779,8 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 - **Function-value inputs.** Copy values and references arrive borrowed;
   noncopy values transfer their native ownership, retaining a borrowed
   thin-reference count carrier when reference variance requires one.
-  `ProgramEnv::function_input` answers both from TIR's one
-  `FunctionInput` record per type, which the passes and the emitter read.
+  `pkg.program.types` answers both once per type, for the passes and for
+  the emitter (`Answers.input` of `pkg.emit.layout`).
   An owning declaration adapter or closure entry acquires its own count.
   Unknown calls retain their conservative write and frame-escape effects.
   This uses the same lifetime distinction as [Swift SIL's guaranteed
@@ -1899,10 +1905,10 @@ The backend reclaims reference cycles by synchronous trial deletion
 (Bacon and Rajan, ECOOP 2001). The collector is hd in
 `std.rt.cycle` (`lib/std/rt/cycle.hd`); the backend adds what only it can
 build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
-`CycleFree` and `Opaque`, and `cycle.rs`'s per-type analysis).
+`CycleFree` and `Opaque`, and `pkg.layout.cycles`, the per-type analysis).
 
 - **What takes part.** An object whose type can be on a cycle, which
-  the backend decides when it emits the allocation (`cycle.rs`)
+  the backend decides when it emits the allocation (`pkg.layout.cycles`)
   and records as bit 31 (`CYCLIC`) of the descriptor word
   (§23.4). Strings and other objects without glue hold nothing and never
   take part. A frame is tagged (`Helper::Opaque`, from
@@ -1912,7 +1918,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   until an idle collection. An idle frame participates like any other object.
 - **A type that unfolds without end**, as `struct N[T]: next: *N[List[T]]`
   does, counts as able to be on a cycle. The declarations alone decide it
-  (`cycle_graph::Growth`, ECMA-335 §II.9.2's test of recursive generics),
+  (`pkg.layout.cycles`, ECMA-335 §II.9.2's test of recursive generics),
   so an answer never depends on which type was asked first.
 - **The collector's state** is three bits of the descriptor word
   (§23.4): bits 22 and 23 are the color (black, gray, white) and bit 24
@@ -2045,8 +2051,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   walk does not know). A reference to a type nothing writes is followed
   into its referent's contents instead. Which types may be written is a
   whole-program fact: a closed-world release build reads it from
-  `hd_opt::whole::mutation_targets` (`cycle::mutation_targets`,
-  `hd_wasm/src/lib.rs`), and every other build treats every reference
+  collection (`selfhost/src/mono/whole.hd`, `hd_mono::Whole::written`), and every other build treats every reference
   as writable. A path through values alone is acyclic, even
   when it revisits its own type. Construction holds older values; a write
   first copies a shared collection buffer or value cell. That copy keeps
@@ -2614,11 +2619,11 @@ in one (`drive.rs`).
   a method that is not generic, of a trait with no type arguments but
   rows (`AsyncDisposable[$ R]`), has a drive slot, so all of the trait's
   vtables have the same shape. In a closed program, a method that only
-  drive slots call keeps a trapping normal slot (`Facts::drive_only`).
+  drive slots call keeps a trapping normal slot (`Driven.only`).
 - **The vtable.** Before any vtable is built, `drive::collect` reads
   every body for the methods that some call awaits at once. Each vtable
   of their trait gets their drive slots after its method slots, in
-  method order (`Module::vtable_full`). A program with no such call has
+  method order (`built` in `selfhost/src/tables/slots.hd`). A program with no such call has
   no drive slot, and its module is unchanged.
 - **The slot.** `(data, arguments) -> (frame, results)`. Frame 0 means
   the call is done, and the results come with a count each. Otherwise
@@ -2780,7 +2785,7 @@ object files.
 - Vtables: a unit holds none. It names the coercion that needs one, the
   payload's type, and how many symbols and count shims it had named by then
   (`module::TraitTable`). The link's request builds the table between those and the
-  later ones, once per payload representation (`Module::dyn_vtables`), so
+  later ones, once per payload representation (`selfhost/src/tables`), so
   the module is byte for byte the one a single emission in order makes, and
   no unit is emitted twice for its vtables. rustc's codegen units and
   wasm-ld's comdats instead emit a copy each and let the linker keep one.
@@ -2842,21 +2847,13 @@ object files.
   (`hd_types::wire::TableWriter::knowing`), not by writing their rows
   again. rustc's on-disk cache does the same with a back reference
   (`encode_with_shorthand`). So a nest's entries cost one row per level.
-- Loan facts (`emit/loan_facts/store.rs`): each instance's pointer locals
-  and accesses, kept as a vector in instruction order. They are stored
-  under the instance's unit base, which is its unit content without its
-  loan rows, plus the reads made while deriving them: which bindings are
-  objects, the payload types of each trait it is called through, and what
-  each callee key resolves to. A warm link derives only the instances an
-  edit reaches. A verifying build derives every instance and compares.
-- A program's loan facts live in one store entry with an index, after
-  rustc's on-disk query cache. The entry is keyed by the program's
-  identity: the root package's canonical path or name, plus the entry. It
-  is not written again when every fact is reused.
+- A body's loan facts are columns of its owned form (`Body.pointers`), so a
+  stored body has them and only an edited one's are found again. The
+  program's decisions over them are made at each collection.
 
 Where hd does worse than rustc and Cranelift: everything after the merge
-runs again in every link, over the whole program. Only units, shims and
-loan facts are stored, not a function's optimized or encoded form, as
+runs again in every link, over the whole program. Only units and
+shims are stored, not a function's optimized or encoded form, as
 Cranelift's incremental cache stores it.
 
 ### 23.42 Tail Calls
@@ -2994,11 +2991,17 @@ stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
-  bodies: the options, each type's answers (`hd_layout::rows`), the
-  bodies in their wire form, their ownership boundaries, the callees, and
-  each instance's call targets, kept pointer loans, captures, provider
+  bodies: the build's settings, the bodies in their wire form, their
+  ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
+- **What the stage asks.** The emitter lays types out itself
+  (`pkg.emit.layout`). The first time it reads a type's facts it computes
+  them from the declarations (`pkg.emit.asking`), which it asks the compiler
+  for as the other jobs do (`pkg.program.build`), and it asks once for the
+  types that the program writes, which decide what can be on a cycle. A unit's
+  key holds each declaration its types name (§23.41), so these reads need
+  no record of their own. Each request asks afresh.
 - **The answer** is the number of steps the emitter took, then a unit in
   its stored form (§23.41) per instance, or why it refused one. A step is
   one row, place, part, case or exit that a loop of the emitter visits, so
@@ -3009,12 +3012,12 @@ stored makes no call.
   type of the instance, or a closure's captures together, break a limit of
   the language (`types.limit.value-size`), and the error names it at the
   code that asked for the instance, or the refusal is a compiler bug and
-  says so. Rust looks for the limit only after a refusal.
+  says so. The refusal names the type and the limit.
 - **What a unit read.** A stored unit
   (§23.41) needs the instances and summaries its emission read, and
-  the stage reports nothing. It sees only the request
-  and answers for each instance from that instance's part, so what making
-  the part read is all the unit can depend on. `Link::new` makes each part
+  the stage reports nothing. It sees only the request and declarations, and
+  answers for each instance from that instance's part, so what making the
+  part read is all the unit can depend on. `Link::new` makes each part
   under a recording of its own (`UnitStore::record`), and lists each callee
   whose facts it holds. A callee's row, shared by its callers, keeps its
   own recording, which each caller's part takes in. A
@@ -3038,9 +3041,12 @@ stored makes no call.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.
-- **What stays in Rust**: the facts the link pass decides before emission
-  (`emit/loan_facts.rs`, `emit/excl.rs`), and the choice
-  of which vtables the link's request holds (`emit/dyn_value.rs`).
+- **By address** (`taken.hd`): the job that owns a body leaves in it what
+  the body does with the parameters whose types may live by address
+  (`Body.taken`). Whoever emits the function, or a call of it, asks its own
+  layouts which of them do.
+- **What stays in Rust**: the choice of which coercions and methods the
+  program's tables answer (`drive.rs`, `hd_driver/src/table_stage.rs`).
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

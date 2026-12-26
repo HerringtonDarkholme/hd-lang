@@ -503,10 +503,13 @@ mod tests {
                 w.blob(errors);
                 w.str("");
                 w.str("no derivations");
-                // No generic call, and nothing in its summary.
-                w.u32(0);
+                // No function checked or lent elsewhere, no joint place or
+                // part, and nothing in the six lists of its summary.
+                for _ in 0..3 {
+                    w.u32(0);
+                }
                 w.blob(b"");
-                w.blob(&[0; 28]);
+                w.blob(&[0; 24]);
             }
             for &(of, part, end) in ends {
                 w.u32(1);

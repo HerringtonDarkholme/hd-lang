@@ -15,7 +15,6 @@ pub mod full_copy;
 
 pub mod loans;
 
-pub mod pointer;
 pub mod promote;
 mod reason;
 pub(crate) mod splice;
@@ -53,64 +52,10 @@ pub enum Pass {
     Lent,
 }
 
-/// A concrete parameter's count convention, recorded by the TIR context.
-/// An uncounted value differs from a lent reference: the latter also lends
-/// its reads, even though neither convention emits a count operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParameterMode {
-    Uncounted,
-    Owned,
-    Lent,
-}
-
-/// One function-value input convention, shared by ownership and emission.
-/// Native value transfer is independent of count ownership: a non-Copy
-/// input can transfer its owner while lending its thin reference counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FunctionInput {
-    pub mode: ParameterMode,
-    /// The native owner and other counts transfer. Thin reference
-    /// counts stay with the caller for representation-preserving variance.
-    pub transfer: bool,
-    /// The input holds a thin reference, as the ownership passes lay it
-    /// out (`hd_layout::holds_thin_ref` while they run, when a closure is
-    /// still its function value). Emission splits the input's counts by
-    /// this record, not by the layout it sees later, where a closure is
-    /// its captures, so a caller and an adapter agree on what each holds
-    /// (#3116).
-    pub thin: bool,
-}
-
-impl ParameterMode {
-    #[must_use]
-    pub fn pass(self) -> Pass {
-        if self == Self::Owned {
-            Pass::Owned
-        } else {
-            Pass::Lent
-        }
-    }
-
-    /// Read the release summary's existing 64-slot lending mask.
-    #[must_use]
-    pub fn with_lends(self, lends: u64, parameter: usize) -> Self {
-        if self == Self::Owned && lends & (1 << parameter) != 0 {
-            Self::Lent
-        } else {
-            self
-        }
-    }
-}
-
 /// The facts the passes read besides the body (`docs/compiler/tir-v2.md`,
 /// "What the passes read"): layout and signature facts, never another
 /// body's.
 pub trait OwnCx {
-    /// The count convention of one concrete declaration/function-value input.
-    fn parameter_mode(&self, _ty: Ty, _function: bool) -> ParameterMode {
-        ParameterMode::Owned
-    }
-
     /// Whether `ty` holds an inline `Drop` value; open types may be unknown.
     fn holds_drop(&self, _ty: Ty) -> Tri {
         Tri::Maybe

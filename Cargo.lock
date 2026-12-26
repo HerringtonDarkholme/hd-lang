@@ -993,7 +993,6 @@ name = "hd_opt"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_mono",
  "hd_tir",
  "hd_types",
 ]
@@ -1159,7 +1158,6 @@ name = "hd_wasm"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_host_abi",
  "hd_intern",
  "hd_layout",
  "hd_mono",

@@ -111,7 +111,7 @@ pub fn rooted_referent(cx: &mut Cx, t: u32) -> u32?:
     if cx.holds_drop(r): .Some(r) else: .None
 
 fn small_referent(cx: &mut Cx, t: u32) -> u32?:
-    let .Ref(inner, false, _) = cx.pool.get(cx.strip(t)) else:
+    let .Ref(inner, false, _) = cx.stripped(t) else:
         return .None
     target := cx.strip(inner)
     match cx.pool.get(target):
