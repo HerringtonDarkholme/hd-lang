@@ -3106,7 +3106,7 @@ fn run_setup<'r>(
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
-        looping: front::graph::Loop::new(host.executor.threads(), n, nf),
+        looping: front::graph::Loop::new(host.executor.threads(), n, nf, packages.doc_scopes),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),

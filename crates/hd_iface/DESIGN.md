@@ -655,6 +655,7 @@ flag `0` or `1`:
 | `deep U` | its deep hash |
 | `hints N` | std's exports and modules named `N`; `?` when no run and no store has the index, which the stage then builds and tells (`index`) |
 | `loose N` | the units with an implementation that neither its trait nor its type leads to, of those whose interface is there, from the `N`th on. A job reads those that its unit leads to |
+| `settled N` | the units that no job is left of, nor of a module of theirs, from the `N`th on, in the order that the loop said so (`Do.Settled`). An instance asks as it starts a job, and frees what it holds of their files and builds |
 
 A unit's columns of `Compiler.bytes` are, from 1: the read list; the
 entry's ten sections (items, diagnostics, anchors, private names, looping
@@ -688,12 +689,19 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   threads and back; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
   `decode_lazy_in`'s do.
-- **Memory.** An instance holds the text, tokens and tree of every file
-  it parsed or read and the items of every unit it resolved or opened. So a
-  tree lies in two instances when its file's unit went to another than its
-  skim, and an interface in each that opens it. Nothing is
-  freed before the run ends, since a later unit, and the checker once it
-  joins, may read any of it; the instance and its heap go with the run.
+- **Memory.** An instance holds the text, tokens, tree and build of each
+  unit it parsed or resolved until no job of that unit is left, and the
+  items of every unit it resolved or opened until the run ends, since a
+  later check may read any interface. So a tree lies in two instances when
+  its file's unit went to another than its skim, and an interface in each
+  that opens it. The loop counts the jobs left of each unit and says when
+  there is none (`one_less` in `selfhost/src/graph/run.hd`); an instance
+  hears of it when it starts its next job, so an idle one holds what it has.
+  rustc frees the MIR of a body in the same way, once its last reader took
+  it (`Steal`). A run that reads its builds after the loop
+  (`Loop::keeps`) keeps them all. The heap reuses freed blocks and gives no
+  page back before the instance ends. Cost: one step per job, one request
+  per unit's job, and each unit's files once an instance.
 - **Parallel.** An instance does one job at a time, and the run's threads
   work in one each. The result is the same at every `HD_JOBS`, since no
   answer depends on what is built by then or on which instance asks
