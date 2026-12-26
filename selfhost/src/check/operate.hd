@@ -308,7 +308,19 @@ pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Va
     # No operand's own type is `never`.
     if ct != NEVER && !unmet(ck, trait_, at, args):
         return .Err("ruled out: operator trait (std declares it)")
-    unanswered(ck, trait_, at, if by_ref(op): "" else: " for this operand", n)
+    end := if by_ref(op): "" else: " for this operand${joined_lists(ck, trait_, at, ct, n)}"
+    unanswered(ck, trait_, at, end, n)
+
+# What `left + right` at `n` is written as, where both are lists.
+fn joined_lists(ck: &mut Ck, trait_: u32, at: u32, ct: u32, n: usize) -> string:
+    if trait_ != ck.names.item("std.ops", "Add") || !is_list(ck, at) || !is_list(ck, ct):
+        return ""
+    sides := ck.parts(n)
+    let (left, right) = (ck.src.node_text(sides[0]), ck.src.node_text(sides[1]))
+    "; concatenate with `[$left..., $right...]`"
+
+fn is_list(ck: &Ck, t: u32) -> bool:
+    ck.nominal(t).is_some_and(fn(d): d._0 == ck.names.known.list)
 
 # Reports that the type `at` has no implementation of `trait_`.
 fn unanswered(ck: &mut Ck, trait_: u32, at: u32, end: string, n: usize) -> Result[Value, Declined]:
@@ -600,7 +612,8 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
     says := !is_unknown(ck, known) && !ck.names.pool.has_poison(known)
     again := taken_before(ck, trait_, left.t, right.t)?
     if !again && says && untaken(ck, trait_, left.t, right.t):
-        near := near_function(ck, trait_, left.t, right.t)
+        joined := joined_lists(ck, trait_, left.t, right.t, n)
+        near := near_function(ck, trait_, left.t, right.t) + joined
         return unanswered(ck, trait_, left.t, " for this operand$near", n)
     # Two vectors, or a vector and a shift count, have a lane-wise instruction.
     # One number for every lane is spread by the implementation.

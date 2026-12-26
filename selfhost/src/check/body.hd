@@ -157,10 +157,11 @@ use pkg.check.union.{
     union_named,
 }
 use pkg.check.remote.{public_exit, public_result, served_root}
-use pkg.check.repair.result_optional
+use pkg.check.repair.{other_integer, result_optional}
 use pkg.check.late.{Gathered, refuse_late}
 use pkg.check.misuse.{
     discarded,
+    must_use,
     hidden_field,
     hooks_member,
     is_enum,
@@ -1774,8 +1775,8 @@ pub struct Ck:
     pub node: usize
     # The types that the body writes.
     pub written: List[u32] = []
-    # The result of the last call of a `@must_use` function.
-    pub must_use: u32 = NONE
+    # The result of the last call of a `@must_use` function, and the function.
+    pub must_use: (u32, u32) = (NONE, NONE)
     # The call that a statement may make of an `@auto_closing` function, and
     # the result of the last such call, which that statement registers.
     pub direct: usize? = .None
@@ -3085,11 +3086,11 @@ impl Ck:
             if v != NONE && v == self.closing:
                 register(self, v, t, kids[0])?
                 return .Ok(VOID)
-            if v != NONE && v == self.must_use:
-                discarded(self, t, true, kids[0])
+            if v != NONE && v == self.must_use._0:
+                discarded(self, t, .Some(self.must_use._1), kids[0])
                 return .Ok(VOID)
             if self.discards(t):
-                discarded(self, t, false, kids[0])
+                discarded(self, t, .None, kids[0])
                 return .Ok(VOID)
             if void_tail && t != VOID && t != NEVER:
                 void_final(self, v, t, kids[0])?
@@ -3167,18 +3168,7 @@ impl Ck:
     # Whether a value of type `t` may not be dropped
     # (`flow.must-use.discard`).
     pub fn discards(&self, t: u32) -> bool:
-        match self.nominal(t):
-            .Some((def, _)) =>
-                match self.m.u.item(def):
-                    .Some(item) =>
-                        match &item.data:
-                            .Struct(_, attrs) => attrs.must_use.is_some()
-                            .Enum(_, _, attrs) => attrs.must_use.is_some()
-                            .Newtype(_, _, attrs) => attrs.must_use.is_some()
-                            .Builtin(attrs) => attrs.must_use.is_some()
-                            _ => false
-                    .None => false
-            .None => false
+        self.nominal(t).is_some_and(fn(d): must_use(self, d._0).is_some())
 
     # `let x = e`: the plain name, which may be assigned later.
     pub fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
@@ -3296,6 +3286,7 @@ impl Ck:
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
+        l.within = self.node
         if !m.locals.items.is_empty():
             if self.around.is_none():
                 scope := l.u.enclosing_of(m.path, m.src, m.locals)
@@ -3648,7 +3639,13 @@ impl Ck:
                     .None if x.why == .Chosen => late.push((goal, x.at))
                     .None =>
                         let (soft, said) = (self.soft, self.m.reports.len())
+                        rows := self.m.reports.rows.len()
                         failed.unmet(self, goal, (x.at, x.why, x.stmt))?
+                        if self.m.reports.rows.len() > rows && other_integer(self, x.t, x.bound):
+                            self.m
+                                .reports
+                                .rows[rows]
+                                .message += "; integer literals defaulted to `usize`"
                         # The types are settled, and stay what they are.
                         self.soft = soft + self.m.reports.len() - said
             match found.get(&goal):
@@ -6885,7 +6882,7 @@ impl Ck:
             self.b.body.tags[usize(v)] = AWAIT
         self.lend(sig, &refs.slice(0, written), v)
         if must_use:
-            self.must_use = v
+            self.must_use = (v, c.def)
         if closes:
             self.closing = v
         .Ok((v, ret))

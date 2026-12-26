@@ -1,5 +1,5 @@
 # Completion after an unsaved edit: `p.` offers the struct's field and its
-# own method only, `shapes.` the module's public items, and a `use` path
+# own method beside `clone`, `shapes.` the module's public items, and a `use` path
 # the package's modules. `p.` in a call left open at the end of the file
 # completes as if it were closed. Resolving an item adds what its hover
 # shows; a key from an earlier completion resolves nothing.

@@ -13,4 +13,4 @@ fn spin(rounds: i32) -> i32:
 
 tests:
     it("finishes in time", timeout=budget()):
-        spin(10)
+        _ := spin(10)
