@@ -5,7 +5,8 @@
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (func $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (func $"impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -127,19 +128,19 @@
     i32.add
     global.set $stack
   )
-  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
+  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32) (local $t7 i32)
     ;; 9 |     a <= b
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -156,52 +157,22 @@
     local.get $t3
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     local.get $t4
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $t5
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $t6
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
+    i32.store $heap offset=40
     local.get $t0
     i32.const 8
     i32.add
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]"
     local.tee $t1
@@ -215,13 +186,19 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t7
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t7
+    call $"impl[T] Drop for Buffer[T].drop[string]"
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.tee $t7
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t7
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 48
-    i32.add
-    call $"release_value[List[string]]"
-    local.get $t0
-    i32.const 80
     i32.add
     global.set $stack
   )

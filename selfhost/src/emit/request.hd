@@ -199,6 +199,10 @@ pub struct Link:
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
+    ## The bits of each of them that has one constant value for good: a read of
+    ## the binding is the constant, and only a reference to it needs its place
+    ## (LLVM's `GlobalOpt` reads a constant global with an address so).
+    pub constants: Map[Hash128, u64] = {}
     ## Those of them that hold a loan state (`ref.excl.alias.global`).
     pub objects: Set[Hash128] = Set::new()
     ## The types whose objects a pointer loan may hold, and whether one may
@@ -602,6 +606,8 @@ struct Starting:
     reruns: bool
     # The bindings that live in memory.
     addressed: Map[Hash128, Address] = {}
+    # Those of them that no code writes, with their one value's bits.
+    constants: Map[Hash128, u64] = {}
 
 # The init that gives each of `bound` its constant, in a program that runs
 # `entry` (`module.init.constant`). A binding in memory has its value before any
@@ -655,6 +661,18 @@ fn starting(bound: Bindings, session: Held?, entry: &Entry) -> Starting:
         out.addressed[key] = match places[k]:
             .Some(place) if out.session.is_none() => .Static(place)
             _ => .Binding(key)
+    # A later input of a session may write any binding. A unit's key holds what
+    # this reads (`UnitFacts.bindings`).
+    if out.session.is_some():
+        return out
+    let mut settled: Set[Hash128] = Set::new()
+    for s in &out.bound.slots:
+        if !s.slot.written:
+            _ := settled.insert(s.key)
+    for init in &out.bound.inits:
+        for (key, _, bits) in &init.values:
+            if settled.contains(&key):
+                out.constants[key] = bits
     out
 
 impl Starting:
@@ -912,6 +930,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             sites: sites_of(&asking.build, options & (ORIGINS | CHECKED) != 0),
             callees,
             addressed: replace(&mut starting.addressed, {}),
+            constants: replace(&mut starting.constants, {}),
             objects,
             lent,
             dyn_lent,

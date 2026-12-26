@@ -19,7 +19,7 @@
     local.get $name.1
     return_call $"impl Parsed.value"
   )
-  (func $"impl Parsed.value" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t22 i32) (local $t23 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t6 i64) (local $t5 i64) (local $t10 i64) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i64) (local $t11 i64) (local $t12 i64) (local $t13 i64) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t28 i32) (local $t27 i32) (local $t25 i64) (local $t24 i64) (local $t29 i32) (local $t31 i32) (local $t30 i32) (local $t15 i32) (local $t26 i32)
+  (func $"impl Parsed.value" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t22 i32) (local $t23 i32) (local $t0 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t6 i64) (local $t5 i64) (local $t10 i64) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i64) (local $t11 i64) (local $t12 i64) (local $t13 i64) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t28 i32) (local $t27 i32) (local $t25 i64) (local $t24 i64) (local $t29 i32) (local $t31 i32) (local $t30 i32) (local $t15 i32) (local $t26 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -35,12 +35,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -283,6 +277,9 @@
                   local.get $t8
                   call $retain
                 end
+                local.get $t0
+                i64.const 0
+                i64.store $heap offset=16
                 local.get $t0
                 local.get $t6
                 i64.store $heap offset=24
@@ -785,6 +782,9 @@
               call $retain
             end
             local.get $t0
+            i64.const 0
+            i64.store $heap offset=56
+            local.get $t0
             local.get $t9
             i64.store $heap offset=64
             local.get $t0
@@ -1102,7 +1102,7 @@
     local.get $name.1
     return_call $"impl Parsed.flag"
   )
-  (func $"impl Parsed.flag" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t22 i32) (local $t20 i32) (local $t19 i32) (local $t6 i64) (local $t5 i64) (local $t10 i64) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i64) (local $t11 i64) (local $t12 i64) (local $t13 i64) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t21 i32) (local $t15 i32)
+  (func $"impl Parsed.flag" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t22 i32) (local $t0 i32) (local $t20 i32) (local $t19 i32) (local $t6 i64) (local $t5 i64) (local $t10 i64) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i64) (local $t11 i64) (local $t12 i64) (local $t13 i64) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t21 i32) (local $t15 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1118,12 +1118,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -1146,6 +1140,9 @@
         local.get $t0
         i32.load $heap offset=12
         local.set $t1
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         i32.store $heap offset=24
         local.get $t0
         local.get $t1
@@ -1404,6 +1401,9 @@
             local.get $t8
             call $retain
           end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=32
           local.get $t0
           local.get $t6
           i64.store $heap offset=40

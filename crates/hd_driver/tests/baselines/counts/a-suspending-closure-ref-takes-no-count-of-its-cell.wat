@@ -6,7 +6,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -27,6 +26,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 32 funcref))
   (func $local#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i64 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
@@ -378,7 +378,9 @@
   )
   (func $local#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     run := fn!() -> i64:
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -825,7 +827,9 @@
   )
   (func $local.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     run := fn!() -> i64:
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1263,7 +1267,9 @@
   )
   (func $copied.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 29 |     tally := Tally { n: 0 }
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1381,7 +1387,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 36 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1912,7 +1920,9 @@
   )
   (func $shared#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     let mut run = fn!() -> void: bump!(&mut tally)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2383,7 +2393,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 36 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2770,7 +2782,9 @@
   )
   (func $copied#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 30 |     run := fn!() -> i64: read!(&tally)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3117,7 +3131,9 @@
   )
   (func $read.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 12 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3497,7 +3513,9 @@
   )
   (func $bump.cancel (param $t1 i32) (local $t0 i32)
     ;; 8 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -4095,7 +4113,9 @@
   )
   (func $shared.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 23 |     let mut tally = Tally { n: 0 }
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

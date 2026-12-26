@@ -12,7 +12,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     t.tags.push(s)
     global.get $stack
     global.get $stack_limit
@@ -28,9 +28,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t.tags.buffer.capacity
     local.get $t.tags.len
     i32.le_u
@@ -53,6 +50,9 @@
       i32.const 1
       i32.add
       local.set $t1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       local.get $t.tags.buffer.ptr
       i32.store $heap offset=8
@@ -101,7 +101,7 @@
     i32.add
     global.set $stack
   )
-  (func $bump_only (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $bump_only (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 17 |     t.tags.push(s)
     global.get $stack
     global.get $stack_limit
@@ -117,9 +117,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 1
     local.set $t1
     local.get $t.tags.buffer.capacity
@@ -144,6 +141,9 @@
       i32.const 1
       i32.add
       local.set $t1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       local.get $t.tags.buffer.ptr
       i32.store $heap offset=8
@@ -215,7 +215,7 @@
     i32.add
     global.set $stack
   )
-  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 21 |     bumped(t, s)
     global.get $stack
     global.get $stack_limit
@@ -231,9 +231,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t.tags.buffer.capacity
     local.get $t.tags.len
     i32.le_u
@@ -256,6 +253,9 @@
       i32.const 1
       i32.add
       local.set $t1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       local.get $t.tags.buffer.ptr
       i32.store $heap offset=8
@@ -307,20 +307,17 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -339,27 +336,6 @@
     local.get $t0
     local.get $t.name.0
     i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
     local.get $t0
     i32.const 8
     i32.add
@@ -392,23 +368,26 @@
       i32.add
       local.set $t1
       local.get $t0
+      i64.const 0
+      i64.store $heap offset=32
+      local.get $t0
       local.get $t.tags.buffer.ptr
-      i32.store $heap offset=64
+      i32.store $heap offset=40
       local.get $t0
       local.get $t.tags.buffer.capacity
-      i32.store $heap offset=68
+      i32.store $heap offset=44
       local.get $t0
       local.get $t.tags.len
-      i32.store $heap offset=72
+      i32.store $heap offset=48
       local.get $t0
-      i32.const 64
+      i32.const 40
       i32.add
       local.get $t1
       call $"impl[T] List[T].reserve_for[string]"
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=40
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=44
       local.set $t.tags.buffer.capacity
       local.set $t.tags.buffer.ptr
     end
@@ -446,7 +425,7 @@
     i32.add
     ;; 24 |     u := bumped(t.clone(), s)
     local.get $t0
-    i32.const 80
+    i32.const 56
     i32.add
     global.set $stack
   )

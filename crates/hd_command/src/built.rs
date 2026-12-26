@@ -36,7 +36,7 @@ pub(crate) fn artifact(
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
     let stored =
         stored_key(program, settings, store, "cli-build-artifact-v1").filter(|_| !wat::requested());
-    if let Some(wasm) = stored.and_then(|(key, client)| key.read(store, client)) {
+    if let Some(wasm) = stored.and_then(|(key, client)| key.read_program(store, client)) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -82,7 +82,7 @@ pub(crate) fn artifact(
     if let Some((key, client)) = stored
         && diags.is_empty()
     {
-        key.write(store, client, &wasm);
+        key.write_program(store, client, &wasm);
     }
     let artifact = Artifact {
         wasm,
@@ -168,10 +168,40 @@ fn positions_section(
     for (f, item, rows) in table.functions() {
         // The function's body, found once for all of its rows.
         let body = positions.body(&item);
-        if body.as_ref().is_some_and(hd_driver::BodyAt::hidden) {
+        let hidden = body.as_ref().is_some_and(hd_driver::BodyAt::hidden);
+        // An inlined copy's frames come first, and stay in a function whose
+        // own is left out: glue or an export may hold a copy.
+        for (k, row) in rows.iter().enumerate() {
+            let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
+            // What panics is the innermost frame.
+            let local = match row.as_slice() {
+                [own] if !hidden => body.as_ref().and_then(|b| b.fallback(own.inst)),
+                [callee, _, ..] => positions.fallback(&callee.item, callee.inst),
+                _ => None,
+            };
+            if let Some(local) = local {
+                fallback.push((key, local.map(str::to_owned)));
+            }
+            let Some((_, callees)) = row.split_last() else {
+                continue;
+            };
+            // A frame that prints nothing is left out: a `@track_caller`
+            // function's, and one without a line.
+            let frames = callees.iter().filter_map(|a| {
+                let (file, line) = (!positions.hidden(&a.item))
+                    .then(|| positions.line(&a.item, a.inst))
+                    .flatten()?;
+                Some((src.display(file), positions.name(&a.item), line))
+            });
+            let frames: Vec<_> = frames.collect();
+            if !frames.is_empty() {
+                inlined.push((key, frames));
+            }
+        }
+        if hidden {
             continue;
         }
-        // A row's own frame is its last; an inlined copy's come first.
+        // A row's own frame is its last.
         let at: Vec<Option<(&str, u32)>> = rows
             .iter()
             .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
@@ -179,30 +209,6 @@ fn positions_section(
         let Some(&(file, _)) = at.iter().flatten().next() else {
             continue;
         };
-        for (k, row) in rows.iter().enumerate() {
-            let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
-            // What panics is the innermost frame.
-            let local = match row.as_slice() {
-                [own] => body.as_ref().and_then(|b| b.fallback(own.inst)),
-                [callee, ..] => positions.fallback(&callee.item, callee.inst),
-                [] => None,
-            };
-            if let Some(local) = local {
-                fallback.push((key, local.map(str::to_owned)));
-            }
-            let Some((_, callees @ [_, ..])) = row.split_last() else {
-                continue;
-            };
-            let frames = callees.iter().map(|a| {
-                // Line 0 leaves an inlined `@track_caller` frame out.
-                let (file, line) = (!positions.hidden(&a.item))
-                    .then(|| positions.line(&a.item, a.inst))
-                    .flatten()
-                    .unwrap_or(("", 0));
-                (src.display(file), positions.name(&a.item), line)
-            });
-            inlined.push((key, frames.collect()));
-        }
         let lines = at.iter().map(|x| x.map_or(0, |(_, l)| l)).collect();
         funcs.push((f, src.display(file), positions.name(&item), lines));
     }

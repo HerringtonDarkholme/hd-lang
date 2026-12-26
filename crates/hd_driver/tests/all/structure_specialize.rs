@@ -333,8 +333,11 @@ fn linked_program(source: &str, check_probe: bool) -> (Vec<String>, usize) {
         .into_iter()
         .map(|f| f.name)
         .collect();
+    // The link copies a small `main` into the entry that calls it.
     assert!(
-        names.iter().any(|n| n.starts_with("app/main/main#")),
+        names
+            .iter()
+            .any(|n| n.starts_with("app/main/main#") || n == "rt:entry_init"),
         "{names:?}"
     );
     let wasm = output.wasm.as_ref().expect("wasm");

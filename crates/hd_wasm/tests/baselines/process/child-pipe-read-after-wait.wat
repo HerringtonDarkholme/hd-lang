@@ -153,7 +153,7 @@
                           local.set $t12
                           local.set $frame
                           local.get $frame
-                          i32.const 96
+                          i32.const 64
                           i32.add
                           local.set $t0
                           local.get $frame
@@ -431,7 +431,7 @@
                           local.set $t12
                           local.set $frame
                           local.get $frame
-                          i32.const 96
+                          i32.const 64
                           i32.add
                           local.set $t0
                           local.get $frame

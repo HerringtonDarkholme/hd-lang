@@ -16,7 +16,7 @@
   (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 31 | struct Record:
     global.get $stack
     global.get $stack_limit
@@ -32,9 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
     i32.const 1
     i32.eq
@@ -96,6 +93,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

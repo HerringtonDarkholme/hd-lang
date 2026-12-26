@@ -442,7 +442,8 @@ pub(crate) fn run_program(
 ) -> Result<RunEnd, String> {
     let dir = Scratch::with_glue(wasm, Some(glue))?;
     let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
-    let mut flags = quote(&handed.to_string_lossy());
+    let record = format!("{:032x}", crate::run_record_name().0);
+    let mut flags = format!("{}, {}", quote(&handed.to_string_lossy()), quote(&record));
     if crate::CACHE_WARNED.is_completed() {
         flags.push_str(", \"--cache-warned\"");
     }

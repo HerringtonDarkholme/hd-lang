@@ -1,0 +1,10 @@
+# test: a push of a local reference into a boxed list ends its loan of the list with the call, so a copy of the box reads the list
+# Spec 13 Conversions: ref.convert.lend.loan; Boxes: ref.box.local.
+# expect-stdout: y2
+pub fn main() -> void $ Console:
+    a := "x${1}"
+    c := "y${2}"
+    many := box([&a])
+    many.push(&c)
+    same := many
+    println(*same[1])

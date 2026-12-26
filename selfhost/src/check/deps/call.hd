@@ -297,10 +297,10 @@ pub struct Calls:
     owners: Set[u32] = Set::new()
     fresh: Set[u32] = Set::new()
 
-## The type of argument `a` for a parameter of type `decl`: its own, but the
-## counted address a `&self` call takes of a temporary is the local reference
-## `decl` names (`ref.dep.temporary`), and a trait value given for `&T` is
-## lent as a reference to it (`ref.dep.trait`).
+## The type of argument `a` for a parameter of type `decl`: its own, but a
+## counted reference given for a local one is lent as that
+## (`ref.convert.lend`), and a trait value given for `&T` is lent as a
+## reference to it (`ref.dep.trait`).
 pub fn arg_ty(pool: &mut Pool, b: &Body, a: u32, decl: u32) -> u32?:
     if is_const(a):
         return .None
@@ -310,8 +310,7 @@ pub fn arg_ty(pool: &mut Pool, b: &Body, a: u32, decl: u32) -> u32?:
             if is_dyn(pool, t):
                 return .Some(pool.reference(t, mutable, false))
             match pool.get(t):
-                .Ref(inner, excl, true) if b.tags[usize(a)] == REF =>
-                    return .Some(pool.reference(inner, excl, false))
+                .Ref(inner, _, true) => return .Some(pool.reference(inner, mutable, false))
                 _ => pass
         _ => pass
     .Some(t)

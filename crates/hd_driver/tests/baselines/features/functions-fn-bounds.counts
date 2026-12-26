@@ -26,4 +26,5 @@ fn fn_mut(xs: List[string]) -> usize:
     each(xs, fn(x: string) -> void: n += x.len())
 > app/main/fn_mut
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)
     n

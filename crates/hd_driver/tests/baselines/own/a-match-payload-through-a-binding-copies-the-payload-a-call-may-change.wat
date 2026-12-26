@@ -22,34 +22,31 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t17 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t17 i32)
     ;; 26 |     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     block
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Inst]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -78,6 +75,9 @@
       local.set $t7
       local.set $t8
       local.set $t9
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       i32.const 32
       i32.add
@@ -193,21 +193,6 @@
       local.get $t4
       local.get $t1
       i32.store $heap offset=8
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
     ;; 27 |     println(r.len())
       local.get $t4
       local.set $t1
@@ -230,34 +215,34 @@
     ;; 26 |     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
     end
     local.get $t0
-    i32.const 88
+    i32.const 72
     i32.add
     global.set $stack
   )
-  (func $lower (param $program.buffer.ptr i32) (param $program.buffer.capacity i32) (param $program.len i32) (result i32 i32 i32) (local $t0 i32) (local $negated i32) (local $t1 i32) (local $value i32) (local $ranges i32) (local $bounds.len i32) (local $inst.0 i32) (local $inst.1 i32) (local $inst.2 i32) (local $inst.3 i32) (local $inst.4 i32) (local $t2 i32)
+  (func $lower (param $program.buffer.ptr i32) (param $program.buffer.capacity i32) (param $program.len i32) (result i32 i32 i32) (local $negated i32) (local $t1 i32) (local $value i32) (local $ranges i32) (local $t0 i32) (local $bounds.len i32) (local $inst.0 i32) (local $inst.1 i32) (local $inst.2 i32) (local $inst.3 i32) (local $inst.4 i32) (local $t2 i32)
     ;; 15 |     let mut ranges = List::[i32].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       call $"impl[T] List[T].new[i32]"
       local.set $value
       local.set $t1
       local.set $negated
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -313,24 +298,6 @@
       local.get $t1
       local.get $program.buffer.ptr
       i32.store $heap offset=12
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=36
       local.get $t1
       local.set $program.buffer.ptr
       block
@@ -527,9 +494,9 @@
                   end
                   local.get $t0
                   i64.const 0
-                  i64.store $heap offset=72
+                  i64.store $heap offset=48
                   local.get $t0
-                  i32.const 80
+                  i32.const 56
                   i32.add
                   local.set $t2
                   local.get $t2
@@ -544,24 +511,6 @@
                   local.get $t2
                   local.get $program.buffer.capacity
                   i32.store $heap offset=12
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=16
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=20
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=24
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=28
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=32
-                  local.get $t2
-                  i32.const 1
-                  i32.store $heap offset=36
                   local.get $t2
                   local.set $program.buffer.capacity
                   block
@@ -765,7 +714,7 @@
     local.get $program.buffer.capacity
     local.get $program.len
     local.get $t0
-    i32.const 120
+    i32.const 72
     i32.add
     global.set $stack
   )

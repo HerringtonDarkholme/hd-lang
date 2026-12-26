@@ -675,6 +675,12 @@ pub fn log_decode(bytes: &List[u8]) -> Log:
 pub fn born(id: Hash128) -> u64:
     (id.hi >> 16) & BORN
 
+## Whether pack `id` was made for one large entry, by the low 16 bits of the
+## ID (`pack_id` in `crates/hd_cache/src/disk.rs`). No merge copies it: a
+## run that replaces its entry removes the whole pack.
+pub fn is_alone(id: Hash128) -> bool:
+    id.lo & 0xFFFF == 0xA10E
+
 ## A new pack's ID: its home shard in the top four bits, the time it is made
 ## at in the next 44, as a UUIDv7 leads with its time, then 80 bits of
 ## `unique`. So a table lists a shard's packs oldest first, and the packs
@@ -905,6 +911,8 @@ tests:
         assert_equal(id.hi >> 60, 11)
         assert_equal(born(id), 1_766_000_000_123)
         assert_equal(born(pack_id(0, 0, ZERO)), 1)
+        assert(!is_alone(id))
+        assert(is_alone(Hash128 { ...id, lo: 0xFFFFA10E }))
 
     it("the record of a collection reads back"):
         assert_equal(gc_decode(&gc_encode(7, 9)), .Some((7, 9)))

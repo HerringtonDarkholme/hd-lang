@@ -7,7 +7,7 @@
   (import "fixture" "big_mul_small" (func $big_mul_small (param i32 i32 i32) (result i32)))
   (import "fixture" "pow10" (func $pow10 (param i64) (result i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -782,7 +782,8 @@
             local.set $t17
             if
               local.get $t12
-              call $rt:str
+              i32.const 0
+              call $rt:new
               local.set $t17
             end
             local.get $t17
@@ -833,7 +834,8 @@
             local.set $t11
             if
               local.get $t12
-              call $rt:str
+              i32.const 0
+              call $rt:new
               local.set $t11
             end
             local.get $t11
@@ -907,7 +909,8 @@
       local.set $t17
       if
         local.get $t12
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $t17
       end
       local.get $t17

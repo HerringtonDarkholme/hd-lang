@@ -59,6 +59,7 @@ pub fn main() -> void $ Console:
     t.slots.push(.None)
     t.slots.push(.Some(box(Node { key: 5 })))
     println("${t.find(5)} ${t.find_or_spare(5)} ${take(.Some(box(Node { key: 7 }))).key}")
+>   release app.main.Tree [spare] (last use)
 >   retain *mut app.main.Node (stored)
 >   release *mut app.main.Node? (last use)
 >   release *mut app.main.Node (last use)

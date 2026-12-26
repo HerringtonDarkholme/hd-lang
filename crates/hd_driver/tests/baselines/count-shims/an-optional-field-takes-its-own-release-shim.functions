@@ -15,11 +15,8 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [app.main.Person]
-std/rt.alloc/release_value#0 [app.main.Repo]
 rt:hd:Console/write_sync
 rt:panic#0
-rt:str
 rt:release_ref
 rt:panic_with
 rt:fmt_u64
@@ -36,7 +33,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#2
 rt:panic#3
-rt:entry_poll
 rt:release_drain
 rt:new
 rt:panic#4
