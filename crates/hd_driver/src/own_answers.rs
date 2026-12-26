@@ -13,13 +13,14 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
 use hd_tir::ir::{Body, NONE};
-use hd_tir::own::{ParamFields, Summary, Tri, Uncopied};
+use hd_tir::own::{Tri, Uncopied};
 use hd_types::wire::Told;
 use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{self, Made, Message, Note, Notes};
+use super::own::reuse::Summary;
 use super::own::{Marking, Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
@@ -35,13 +36,9 @@ pub(super) struct Member {
 /// The body the stage's passes made, and what they tell of it.
 pub(super) struct Decided {
     pub(super) body: Body,
-    pub(super) summary: Option<Summary>,
-    pub(super) fields: ParamFields,
-    /// The value parameters its callers pass with no count.
-    pub(super) lends: u64,
-    /// The reference parameters that its exclusive copy relies on, and the
-    /// copy, where it has one.
-    pub(super) exclusive: Option<(u64, Body)>,
+    pub(super) summary: Summary,
+    /// Its exclusive copy, where the summary relies on parameters.
+    pub(super) exclusive: Option<Body>,
 }
 
 /// What a job's result says of one body, before the driver checks it.
@@ -64,16 +61,6 @@ pub(super) fn tri(t: Tri) -> u8 {
         Tri::No => 0,
         Tri::Yes => 1,
         Tri::Maybe => 2,
-    }
-}
-
-/// Whether there are `rows`, then their count and each.
-fn rows(rows: Option<&[u32]>, w: &mut Writer) {
-    if let Some(rows) = opt(rows, w) {
-        w.len_of(rows);
-        for &row in rows {
-            w.u32(row);
-        }
     }
 }
 
@@ -142,7 +129,7 @@ impl Env<'_> {
             return Err(self.unlowered(&decided.body, why));
         }
         decided.exclusive = match decided.exclusive {
-            Some((relies, copy)) => Some((relies, check(copy)?)),
+            Some(copy) => Some(check(copy)?),
             None => None,
         };
         Ok(decided)
@@ -280,29 +267,12 @@ impl Env<'_> {
             return Some(Err(r.str().to_owned()));
         }
         let (pool, paths, syms) = self.tables();
-        let mut decided = Decided {
-            body: hd_tir::wire::read_told_body(r, pool, paths, syms, told)?,
-            summary: None,
-            fields: ParamFields::default(),
-            lends: 0,
-            exclusive: None,
-        };
-        decided.fields = (0..r.count())
-            .map(|_| {
-                let at = r.u32();
-                let fields = (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect());
-                (at, fields)
-            })
-            .collect();
-        decided.summary = if r.u8() != 0 {
-            Some(Summary {
-                kept: r.u64(),
-                borrows: r.u64(),
-                returns: u8::try_from(r.u32()).ok(),
-                writes: true,
-            })
-        } else {
-            None
+        let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+        let mut summary = Summary {
+            fields: r.blob().into(),
+            view: r.blob().into(),
+            lends: r.u64(),
+            relies: 0,
         };
         let tables = self.read_told(r, told)?;
         let uncopied = (0..r.count()).map(|_| {
@@ -316,14 +286,18 @@ impl Env<'_> {
         });
         let uncopied = uncopied.collect::<Option<Vec<_>>>()?;
         let lowered = self.read_unlowered(r, told)?;
-        decided.lends = r.u64();
-        if r.u8() != 0 {
-            let relies = r.u64();
-            let copy = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
-            decided.exclusive = Some((relies, copy));
-        }
+        summary.relies = r.u64();
+        let exclusive = if summary.relies == 0 {
+            None
+        } else {
+            Some(hd_tir::wire::read_told_body(r, pool, paths, syms, told)?)
+        };
         Some(Ok(Owned {
-            decided,
+            decided: Decided {
+                body,
+                summary,
+                exclusive,
+            },
             uncopied,
             lowered,
         }))
@@ -338,15 +312,13 @@ impl Env<'_> {
             w.u8(at);
         }
         w.u64(self.lent_mask(node));
-        if let Some(writes) = opt(self.recorded_writes(node), w) {
-            super::own::walk::put_writes(w, writes);
+        // The construction of a suspension does not do what its poll does.
+        if !self.run.summarizes() || hd_mono::ProgramEnv::suspends(self, node.0) {
+            w.u8(0);
+        } else {
+            self.write_memory(node, w);
         }
-        let fields = self.param_fields(node);
-        w.len_of(&fields);
-        for (k, fields) in &fields {
-            w.u32(*k);
-            rows(fields.as_deref(), w);
-        }
+        w.blob(&self.param_fields(node));
         if settled {
             let (lends, relies) = self.summary_masks(node);
             w.u64(lends);

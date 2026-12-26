@@ -13329,17 +13329,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
-    /// which borrows through the parameters in its mask across calls that
-    /// may write, and which a call may run where
-    /// `pkg.mono.exclusive.exclusive_call` holds.
-    pub(crate) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
-        self.run
-            .summaries
-            .as_ref()?
-            .exclusive(self.run, self.node(def, args))
-    }
-
     /// The std items a host boundary calls: the host codecs of a
     /// private-field type and the handle reference wrapper.
     pub(crate) fn host_items(&self) -> HostItems {
@@ -13613,7 +13602,7 @@ impl ProgramEnv for Env<'_> {
     }
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
-        // (`hd_tir::own::Summary::kept`), so only a cold convention needs
+        // (`pkg.own.run.Owned.kept`), so only a cold convention needs
         // the owned call body.
         // Its selected parameter representation decides that: a local
         // reference keeps its borrowed convention, and a counted value

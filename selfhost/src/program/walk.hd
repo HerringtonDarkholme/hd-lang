@@ -25,7 +25,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.own.memory_effects.{Call, Equation, Writes, external, solve}
 use pkg.program.asker.Asker
-use pkg.program.memory.{read_equation, read_writes, write_writes}
+use pkg.program.memory.{read_equation, read_known, write_writes}
 use pkg.resolve.scc.{components, is_cycle}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
@@ -79,7 +79,7 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
             state := r.u8()
             if state == ELSEWHERE:
                 if whole:
-                    settled[*n] = read_writes(&mut r)
+                    settled[*n] = read_known(&mut r).unwrap_or_else(external)
                 continue
             callees := numbers(&mut r)
             if state == STORED:
@@ -201,7 +201,7 @@ fn levels(runs: &List[List[usize]], work: &mut usize) -> List[List[Component]]:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.own.memory_effects.Transfer
-    use pkg.program.memory.write_transfer
+    use pkg.program.memory.{read_writes, write_transfer}
 
     # A program: what each body calls, each passing on its first parameter.
     # Those in `held` are in the store, those in `writes` write through theirs.
@@ -221,6 +221,7 @@ tests:
             if self.held.contains(&n):
                 if self.whole:
                     w.u8(ELSEWHERE)
+                    w.u8(1)
                     write_writes(&self.own(n), w)
                 else:
                     w.u8(STORED)
@@ -232,11 +233,13 @@ tests:
                 return
             # The driver orders them from the last.
             w.hash(Hash128 { lo: 0, hi: 1000 - u64(n) })
+            w.bytes.append(&mut numbered(calls).bytes)
+            at := w.bytes.len()
+            w.len(0)
             write_writes(&self.own(n), w)
-            w.len(calls.len())
-            for c in calls:
-                w.u32(*c)
+            for _ in calls:
                 write_transfer(&Transfer.Arguments([.Parameter(0)]), w)
+            w.close(at)
 
         fn own(&self, n: u32) -> Writes:
             if self.writes.contains(&n): Writes::parameter(0) else: Writes {}

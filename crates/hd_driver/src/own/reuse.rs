@@ -53,8 +53,6 @@ use std::cell::RefCell;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
 use hd_tir::ir::Body;
-use hd_tir::own::Writes;
-use hd_tir::own::{ParamFields, Summary};
 use hd_types::TyList;
 
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
@@ -62,6 +60,7 @@ use super::{Env, Expanded, Inlined, Node, Summaries, keep_wire, named, walk};
 
 mod recorded;
 pub(super) use recorded::Recorded;
+pub(crate) use recorded::{Section, Summary};
 
 /// What a recorded summary query asked: one map's entry of a node, by
 /// [`Run::stable_id`].
@@ -551,17 +550,6 @@ fn optional(v: Option<u64>) -> Hash128 {
     Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
 }
 
-pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
-    let Some(w) = w else {
-        return Hash128::default();
-    };
-    let mut h = StableHasher::new("summary-memory");
-    h.u8(u8::from(w.external));
-    h.u64(w.parameters);
-    h.u64(w.handles);
-    h.finish()
-}
-
 impl Summaries {
     /// The answer of query `kind` of the node `id` names, as the maps hold
     /// it now, inserting nothing.
@@ -589,80 +577,9 @@ pub(super) struct Hit(Fresh);
 #[derive(PartialEq)]
 struct Wrote {
     hash: Hash128,
-    summary: Option<Summary>,
-    fields: Option<ParamFields>,
-    /// The exclusive copy's relied-on parameters; its body is a section.
-    exclusive: Option<u64>,
-    lent: Option<u64>,
-}
-
-fn write_opt_u64(w: &mut Writer, v: Option<u64>) {
-    w.u8(u8::from(v.is_some()));
-    w.u64(v.unwrap_or(0));
-}
-
-fn read_opt_u64(r: &mut Reader<'_>) -> Option<u64> {
-    let some = r.u8() != 0;
-    let v = r.u64();
-    some.then_some(v)
-}
-
-impl Wrote {
-    fn write(&self, w: &mut Writer) {
-        w.hash(self.hash);
-        w.u8(u8::from(self.summary.is_some()));
-        let s = self.summary.unwrap_or(Summary {
-            kept: 0,
-            borrows: 0,
-            returns: None,
-            writes: false,
-        });
-        w.u64(s.kept);
-        w.u64(s.borrows);
-        w.u8(s.returns.map_or(0, |r| r.saturating_add(1)));
-        w.u8(u8::from(s.writes));
-        w.u8(u8::from(self.fields.is_some()));
-        let rows = self.fields.as_deref().unwrap_or_default();
-        w.len_of(rows);
-        for (k, fields) in rows {
-            w.u32(*k);
-            w.u8(u8::from(fields.is_some()));
-            let fields = fields.as_deref().unwrap_or_default();
-            w.len_of(fields);
-            for &f in fields {
-                w.u32(f);
-            }
-        }
-        write_opt_u64(w, self.exclusive);
-        write_opt_u64(w, self.lent);
-    }
-
-    fn read(r: &mut Reader<'_>) -> Self {
-        let hash = r.hash();
-        let has_summary = r.u8() != 0;
-        let s = Summary {
-            kept: r.u64(),
-            borrows: r.u64(),
-            returns: r.u8().checked_sub(1),
-            writes: r.u8() != 0,
-        };
-        let has_fields = r.u8() != 0;
-        let rows = (0..r.count())
-            .map(|_| {
-                let k = r.u32();
-                let some = r.u8() != 0;
-                let fields: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                (k, some.then_some(fields))
-            })
-            .collect();
-        Self {
-            hash,
-            summary: has_summary.then_some(s),
-            fields: has_fields.then_some(rows),
-            exclusive: read_opt_u64(r),
-            lent: read_opt_u64(r),
-        }
-    }
+    /// Its exclusive copy, where the summary relies on parameters, is a
+    /// section.
+    summary: Summary,
 }
 
 impl Run<'_> {
@@ -712,7 +629,7 @@ impl Run<'_> {
         recursive: bool,
         bodies: &Inlined,
     ) -> Option<Hash128> {
-        let mut k = StableHasher::new("owned-release-component-v1");
+        let mut k = StableHasher::new("owned-release-component-v2");
         k.u8(u8::from(recursive));
         k.len(members.len());
         for &m in members {
@@ -754,19 +671,7 @@ impl Run<'_> {
         let mut out = Vec::with_capacity(members.len());
         for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
             self.register(m);
-            if let Some(s) = wrote.summary {
-                lock(&all.by_item).insert(m, s);
-            }
-            if let Some(fields) = wrote.fields {
-                all.recorded.set_fields(m, fields);
-            }
-            if let (Some(relies), Some(copy)) = (wrote.exclusive, exclusive) {
-                all.recorded
-                    .set_exclusive(m, (relies, std::sync::Arc::new(copy)));
-            }
-            if let Some(lent) = wrote.lent {
-                all.recorded.set_lent(m, lent);
-            }
+            all.recorded.keep(m, wrote.summary, exclusive);
             let (body, named) = body;
             out.push((m, body, wrote.hash, named));
         }
@@ -790,13 +695,9 @@ impl Run<'_> {
             return;
         };
         for (m, stored) in members.iter().zip(&fresh.wrote) {
-            let (fields, exclusive, lent) = all.recorded.wrote(*m);
             let again = Wrote {
                 hash: owned.get(m).copied().unwrap_or_default(),
-                summary: lock(&all.by_item).get(m).copied(),
-                fields,
-                exclusive: exclusive.as_ref().map(|e| e.0),
-                lent,
+                summary: all.recorded.wrote(*m).0,
             };
             if again != *stored {
                 self.stale(p, "owned form", *m);
@@ -830,7 +731,13 @@ impl Run<'_> {
         if r.count() != members.len() {
             return None;
         }
-        let wrote: Vec<Wrote> = members.iter().map(|_| Wrote::read(&mut r)).collect();
+        let wrote: Vec<Wrote> = members
+            .iter()
+            .map(|_| Wrote {
+                hash: r.hash(),
+                summary: Summary::read(&mut r),
+            })
+            .collect();
         for _ in 0..r.count() {
             let (path, then) = (r.hash(), r.hash());
             if p.bodies.all.get(&path)?.tir_hash()? != then {
@@ -853,9 +760,10 @@ impl Run<'_> {
         let mut bodies = Vec::with_capacity(members.len());
         for w in &wrote {
             let owned = decode(wires.next()?)?;
-            let exclusive = match w.exclusive {
-                Some(_) => Some(decode(wires.next()?)?.0),
-                None => None,
+            let exclusive = if w.summary.relies == 0 {
+                None
+            } else {
+                Some(decode(wires.next()?)?.0)
             };
             bodies.push((owned, exclusive));
         }
@@ -912,7 +820,7 @@ impl Run<'_> {
         let Some(unit) = self.unit_key(env, n) else {
             return Ok(None);
         };
-        let mut k = StableHasher::new("inlined-release-v4");
+        let mut k = StableHasher::new("inlined-release-v5");
         k.hash(self.stable_id(n));
         k.hash(unit);
         // What the inliner reads of every call below `n`.
@@ -1076,17 +984,11 @@ impl Run<'_> {
             let Some((hash, wire)) = wires.remove(m) else {
                 return;
             };
-            let (fields, exclusive, lent) = all.recorded.wrote(*m);
-            let wrote = Wrote {
-                hash,
-                summary: lock(&all.by_item).get(m).copied(),
-                fields,
-                exclusive: exclusive.as_ref().map(|e| e.0),
-                lent,
-            };
-            wrote.write(&mut meta);
+            let (summary, copy) = all.recorded.wrote(*m);
+            meta.hash(hash);
+            summary.write(&mut meta);
             sections.push(wire);
-            if let Some((_, copy)) = exclusive {
+            if let Some(copy) = copy {
                 let Ok((wire, _)) =
                     hd_tir::wire::write_body_named(&copy, &self.pool, &self.paths, &self.syms)
                 else {

@@ -260,7 +260,8 @@ Interprocedural facts run only in the optimized pipelines (the
 caller which arguments it may lend. Trait-method meets and escape facts
 for frame slots measured no gain.
 
-- **What a summary says** (`hd_tir::own::Summary`): facts of a body's
+- **What a summary says** (`pkg.program.owning`, `Summed`; the
+  driver keeps it as bytes, `own/reuse/recorded.rs`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`
   marks the parameters the body may keep past the call, and every
   parameter that holds a `Drop` value, whose hooks then run at the
@@ -276,7 +277,7 @@ for frame slots measured no gain.
   inference): each starts borrowing every value parameter that may hold
   a count, and one a member keeps leaves the assumption until none does.
   Complete write effects per instance are known before the passes run
-  over a component (`hd_tir::own::memory_effects`).
+  over a component (`pkg.program.walk`).
 - **Who reads them.** A direct call and an impl call chosen statically
   read the callee's summary; a call through a bound, a trait value, a
   function value or a bang call keeps the declared convention. Every

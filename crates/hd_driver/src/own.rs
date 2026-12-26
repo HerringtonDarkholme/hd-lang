@@ -28,7 +28,7 @@ use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::ir::Body;
-use hd_tir::own::{Pass, Summary, Tri, Uncopied, Writes};
+use hd_tir::own::{Pass, Tri, Uncopied};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use self::supplied::GeneratedBody;
@@ -71,7 +71,6 @@ pub(super) fn count_report_label() -> String {
 /// stays deterministic. Type checking never reads it.
 #[derive(Default)]
 pub(super) struct Summaries {
-    by_item: std::sync::Mutex<HashMap<Node, Summary>>,
     /// The members of recursive strongly connected components, each with
     /// its component's first member in the walk's order: a call between two
     /// members reads the component's fixed point
@@ -84,9 +83,8 @@ pub(super) struct Summaries {
     module_uses: std::sync::OnceLock<HashMap<usize, hd_opt::inline::ModuleUses>>,
     /// Each instance's [`Env::stable_id`], once made.
     ids: std::sync::Mutex<HashMap<Node, Hash128>>,
-    /// The instances `recorded` and `by_item` hold an entry of, by [`Env::stable_id`]: a stored component's
-    /// recorded read names its callee so (`reuse`). One missing here has
-    /// no entry in any of them.
+    /// The instances `recorded` has an entry of, by [`Env::stable_id`]: a
+    /// stored component's recorded read names its callee so (`reuse`).
     nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
     /// Per instance, what a call of it does as the inliner reads it, which
     /// one stage found and the others take ([`Env::effects_digest`]): never
@@ -156,67 +154,48 @@ impl Expanded {
 }
 
 /// An exclusive copy: the parameters it relies on, and the body after the
-/// passes ([`Summaries::exclusive`]).
+/// passes ([`reuse::Recorded::exclusive`]).
 pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
 
 /// The `own` view's line for `body`'s summary in `all`: its kept
-/// parameters, by local, those it borrows, the one every result is, and
-/// whether it is
-/// recursive; `summary none` for a function with none (one that suspends),
-/// nothing for any other body.
+/// parameters, by local, those it borrows, the one every result is, whether
+/// a call of it may write, what its exclusive copy relies on, and whether it
+/// is recursive; `summary none` for a function with none (one that
+/// suspends), nothing for any other body.
 pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
     use hd_tir::ir::BodyKind;
     let node = (body.item, TyList::EMPTY);
-    let Some(s) = all.of(node) else {
+    let (summary, writes) = all.recorded.after_collection(node);
+    if summary.view.is_empty() {
         let function = matches!(body.kind, BodyKind::Fn | BodyKind::DeriveInstance);
         return if function { "summary none\n" } else { "" }.to_owned();
-    };
-    let params = hd_tir::own::params(body);
-    let kept: Vec<String> = (params.iter().enumerate())
-        .filter(|&(k, _)| s.kept & (1 << k) != 0)
-        .map(|(_, l)| format!("${l}"))
-        .collect();
-    let mut line = format!("summary kept [{}]", kept.join(" "));
-    let borrows: Vec<String> = (params.iter().enumerate())
-        .filter(|&(k, _)| s.borrows & (1 << k) != 0)
-        .map(|(_, l)| format!("${l}"))
-        .collect();
-    if !borrows.is_empty() {
-        let _ = write!(line, " borrows [{}]", borrows.join(" "));
     }
-    if let Some(&l) = s.returns.and_then(|k| params.get(usize::from(k))) {
+    let params = hd_tir::own::params(body);
+    let locals = |mask: u64| {
+        let of = (params.iter().enumerate()).filter(|&(k, _)| k < 64 && mask >> k & 1 != 0);
+        let of: Vec<String> = of.map(|(_, l)| format!("${l}")).collect();
+        of.join(" ")
+    };
+    let mut r = hd_base::wire::Reader::new(&summary.view);
+    let (kept, borrows, returns) = (r.u64(), r.u64(), r.u32());
+    let mut line = format!("summary kept [{}]", locals(kept));
+    if borrows != 0 {
+        let _ = write!(line, " borrows [{}]", locals(borrows));
+    }
+    if let Some(&l) = params.get(returns as usize) {
         let _ = write!(line, " returns ${l}");
     }
-    if s.writes {
+    if writes {
         line.push_str(" writes");
     }
-    if let Some(relies) = all.recorded.view_relies(node) {
-        let on: Vec<String> = (params.iter().enumerate())
-            .filter(|&(k, _)| relies & (1 << k) != 0)
-            .map(|(_, l)| format!("${l}"))
-            .collect();
-        let _ = write!(line, " relies [{}]", on.join(" "));
+    if summary.relies != 0 {
+        let _ = write!(line, " relies [{}]", locals(summary.relies));
     }
     if lock(&all.cycle).contains_key(&node) {
         line.push_str(" recursive");
     }
     line.push('\n');
     line
-}
-
-impl Summaries {
-    /// The summary of instance `node`'s body, once the passes have run
-    /// over it.
-    pub(super) fn of(&self, node: Node) -> Option<Summary> {
-        lock(&self.by_item).get(&node).copied()
-    }
-
-    /// Instance `node`'s exclusive copy and the parameters it relies on,
-    /// if its passes would borrow differently in exclusive mode, read as
-    /// `node`'s caller reads it ([`reuse::Recorded::exclusive`]).
-    pub(super) fn exclusive(&self, run: &Run<'_>, node: Node) -> Option<Exclusive> {
-        self.recorded.exclusive(run, node)
-    }
 }
 
 /// One run's shared Copy answers and associated-type normal forms.
@@ -819,28 +798,28 @@ impl Env<'_> {
         Ok(Some(owned))
     }
 
-    /// What the passes made of the body of instance `node` writes, where a walk
-    /// has recorded that.
-    pub(super) fn recorded_writes(&self, node: Node) -> Option<Writes> {
-        let all = self.run.summaries.as_ref()?;
-        // The construction of a suspension does not do what its poll does.
-        if ProgramEnv::suspends(self, node.0) {
-            return None;
+    /// What a call of instance `node` writes, where a walk recorded that: a
+    /// byte, whether one did, first (`pkg.program.memory.read_known`).
+    pub(super) fn write_memory(&self, node: Node, w: &mut hd_base::wire::Writer) {
+        let known = (self.run.summaries.as_ref()).and_then(|a| a.recorded.memory(self.run, node));
+        if let Some(known) = super::opt_answers::opt(known, w) {
+            w.blob(&known);
         }
-        all.recorded.memory(self.run, node)
+    }
+
+    /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
+    /// which borrows through the parameters in its mask across calls that
+    /// may write, and which a call may run where
+    /// `pkg.mono.exclusive.exclusive_call` holds.
+    pub(super) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<Exclusive> {
+        let all = self.run.summaries.as_ref()?;
+        all.recorded.exclusive(self.run, self.node(def, args))
     }
 
     /// The fields of each reference parameter's referent that instance `node`
     /// may touch, as its summary has them.
-    pub(super) fn param_fields(&self, node: Node) -> hd_tir::own::ParamFields {
+    pub(super) fn param_fields(&self, node: Node) -> reuse::Section {
         (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self.run, node))
-    }
-
-    /// What a call of instance `node` writes, as far as is recorded.
-    pub(super) fn memory_of(&self, node: Node) -> Writes {
-        (self.run.summaries.as_ref())
-            .and_then(|all| all.recorded.memory(self.run, node))
-            .unwrap_or(Writes::EXTERNAL)
     }
 
     /// How `body`, about to be owned as instance `(body.item, args)`,
@@ -904,8 +883,9 @@ impl Env<'_> {
             #[cfg(feature = "testing")]
             test_hooks::observe_call_effects(self, &body)?;
             let writes = (self.run.summaries.as_ref())
-                .is_some_and(|all| (all.recorded.memory(self.run, node)).is_none_or(Writes::any));
-            hashes.push((node, hash, writes));
+                .and_then(|all| all.recorded.memory(self.run, node))
+                .is_none_or(|w| !w.is_empty());
+            hashes.push((node, hash));
             members.push(Member {
                 settling: Settling {
                     marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
@@ -918,44 +898,20 @@ impl Env<'_> {
             });
         }
         let made = self.own_passes(&members, recursive)?;
-        let owned = hashes
-            .into_iter()
-            .zip(made)
-            .map(|((node, hash, writes), decided)| {
-                let decided = decided?;
-                if counted && decided.exclusive.is_some() {
-                    lock(&self.run.counters).uncached_owned += 1;
-                }
-                let body = self.keep_summary(node, decided, recursive, writes);
-                let mut k = StableHasher::new("own-passes");
-                k.hash(hash);
-                Ok((body, k.finish()))
-            });
-        Ok(owned.collect())
-    }
-
-    /// Records what the passes decided of instance `node`, a member of a
-    /// component, for its callers, and gives its body.
-    fn keep_summary(&self, node: Node, decided: Decided, recursive: bool, writes: bool) -> Body {
-        let Some(all) = &self.run.summaries else {
-            return decided.body;
-        };
-        // The members of a recursive component reach what each other do.
-        if !recursive {
-            all.recorded.set_fields(node, decided.fields);
-        }
-        if let Some((relies, copy)) = decided.exclusive {
-            all.recorded
-                .set_exclusive(node, (relies, std::sync::Arc::new(copy)));
-        }
-        if let Some(mut summary) = decided.summary {
-            summary.writes = writes;
-            lock(&all.by_item).insert(node, summary);
-            if decided.lends != 0 {
-                all.recorded.set_lent(node, decided.lends);
+        let owned = hashes.into_iter().zip(made).map(|((node, hash), decided)| {
+            let decided = decided?;
+            if counted && decided.exclusive.is_some() {
+                lock(&self.run.counters).uncached_owned += 1;
             }
-        }
-        decided.body
+            let body = decided.body;
+            if let Some(all) = &self.run.summaries {
+                all.recorded.keep(node, decided.summary, decided.exclusive);
+            }
+            let mut k = StableHasher::new("own-passes");
+            k.hash(hash);
+            Ok((body, k.finish()))
+        });
+        Ok(owned.collect())
     }
 
     /// Whether what the summary of instance `node` says is final: it has none,
@@ -982,9 +938,8 @@ impl Env<'_> {
             return (0, 0);
         };
         (
-            all.recorded.lent(self.run, node).unwrap_or(0),
-            all.exclusive(self.run, node)
-                .map_or(0, |(relies, _)| relies),
+            all.recorded.lent(self.run, node),
+            all.recorded.relies(self.run, node),
         )
     }
 
@@ -1056,9 +1011,7 @@ impl Env<'_> {
 
     pub(super) fn lent_mask(&self, node: Node) -> u64 {
         self.declared_lends(node)
-            | (self.run.summaries.as_ref())
-                .and_then(|all| all.recorded.lent(self.run, node))
-                .unwrap_or(0)
+            | (self.run.summaries.as_ref()).map_or(0, |all| all.recorded.lent(self.run, node))
     }
 
     /// What `node` receives lent, decided once after the whole-program
@@ -1079,9 +1032,9 @@ impl Env<'_> {
         let Some(all) = &self.run.summaries else {
             return fixed;
         };
-        let program = all.recorded.program_lent(node).unwrap_or(0);
+        let program = all.recorded.program_lent(node);
         if self.run.checked() {
-            let summary = fixed | all.recorded.summary_lent(node).unwrap_or(0);
+            let summary = fixed | all.recorded.after_collection(node).0.lends;
             assert!(
                 program & !summary == 0,
                 "{}: lending decided after collection lends {program:#x}, more than \
@@ -1867,7 +1820,7 @@ impl Run<'_> {
             .sections();
         let facts = self.write_facts(&walk::Facts {
             callees,
-            equation: None,
+            ..walk::Facts::default()
         })?;
         let hash = hash.0.to_le_bytes();
         let sections: [&[u8]; 6] = [&hash, &wire, &rows, &decls, &bodies, &facts];
