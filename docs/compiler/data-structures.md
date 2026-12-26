@@ -407,7 +407,7 @@ a release store; readers acquire `len` and read only slots below it.
   flushes the range into `extra` and truncates the scratch back. Nested
   lists nest checkpoints.
 - **Rollback is truncation.** Every column is append-only while a body
-  is checked, so a checkpoint is a tuple of lengths. `TirCheckpoint`
+  is checked, so a checkpoint is a tuple of lengths. A `Checkpoint`
   holds the lengths of instructions, `extra`, scratch, locals, captures,
   sub-bodies, labels, constants and strings. The
   checker's speculations emit no TIR: they unwind the inference trail
@@ -744,7 +744,7 @@ module-level context the bodies share.
   is deliberately no path compression: `root` is a read, and each
   compressed link would need its own trail entry.
 - **Snapshot** (§3.9.5): the trail length and variable count
-  (`TrialMark`), the output lengths and a `TirCheckpoint`. The local pool
+  (`TrialMark`), the output lengths and a `Checkpoint`. The local pool
   has no length in it: it is never truncated, so an index survives a
   rollback.
 

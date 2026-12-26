@@ -87,9 +87,9 @@ open same-line suites.
    from `line_first` and `line_indent`, including leading-dot and
    leading-`|>` continuation lines. Inside brackets a new line produces
    no layout.
-2. `open_suite` returns `SameLine` when the next token is on the same
-   line, `Indented` when the next line is deeper than the header, and
-   `Missing` otherwise. It records the references that the nested rules
+2. `open_suite` returns `SAME_LINE` when the next token is on the same
+   line, `INDENTED` when the next line is deeper than the header, and
+   `MISSING` otherwise. It records the references that the nested rules
    need ([Suites Inside Delimiters](../../spec/lang/01-lexical-structure.md#suites-inside-delimiters)).
 3. A same-line suite ends where the parser's inline statement ends. The
    parser calls `close_inline` there, since it is the one that knows
