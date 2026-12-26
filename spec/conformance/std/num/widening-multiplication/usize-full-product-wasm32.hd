@@ -1,0 +1,11 @@
+# test: on Wasm32 a usize product has 32-bit low and high words
+# fixture-target: wasm32
+# Spec std/num: std-num.widening.product; Spec 04 The usize Type: types.usize.width.
+tests:
+    use std.testing.assert_equal
+
+    it("the largest usize squared fills both words"):
+        assert_equal(
+            usize(4294967295).widening_mul(usize(4294967295)),
+            (usize(1), usize(4294967294)),
+        )

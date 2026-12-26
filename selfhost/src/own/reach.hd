@@ -159,6 +159,16 @@ fn whole_local_read(b: &Body, v: u32) -> u32?:
     p := view(b, w)
     if p.whole() && p.local().is_some(): .Some(w) else: .None
 
+# Whether a counted reference to place `w` counts the whole cell that a
+# local began in, and that keeps all the value lives on: then it needs
+# nothing of the local. A local reference in the cell, or in a suspension
+# there, counts nothing, so what it points into is kept through the box.
+fn counts_its_cell(b: &Body, cx: *dyn OwnCx, w: u32) -> bool:
+    let .Some(l) = local_in_place(b, w) else:
+        return false
+    t := b.local_ty[usize(l)]
+    !cx.holds_local_ref(t) && !cx.holds_suspension(t)
+
 fn is_call_tag(tag: u8) -> bool:
     tag == CALL || tag == CALL_VALUE
 
@@ -539,9 +549,7 @@ impl Reach:
         w := b.b[i]
         tag := b.tags[i]
         if tag == REF:
-            # A counted reference to a whole cell keeps a count of it, so
-            # it needs nothing of the local that the cell began in.
-            if w & REF_LOCAL == 0 && !self.cells && local_in_place(b, a).is_some():
+            if w & REF_LOCAL == 0 && !self.cells && counts_its_cell(b, cx, a):
                 return false
             # A frame cell's reference to an element takes what is there.
             m := match self.place(b, a):
@@ -957,14 +965,14 @@ tests:
         assert_equal(use_through(u32(USIZE), false), [false])
         assert_equal(use_through(1_000_010, true), [false])
 
-    # `r := &s; eat(r)`, for a local reference or for one that counts the
-    # cell of `s`: the instructions found to use `s`.
-    fn uses_through(flags: u32) -> usize:
+    # `r := &s; eat(r)`, where `s` has type `of`, for a local reference or for
+    # one that counts the cell of `s`: the instructions found to use `s`.
+    fn uses_through(flags: u32, of: u32 = TEXT) -> usize:
         let mut cx = table()
         cx.local_refs = [1_000_011]
         cx.counted.push(1_000_011)
         let mut d = draft()
-        s := d.local(TEXT)
+        s := d.local(of)
         d.eat(d.b.emit(REF, BARE_LOCAL | s, flags, 1_000_011, 1))
         let mut found: List[Reached] = []
         let mut t = new_reach()
@@ -982,6 +990,9 @@ tests:
     it("a reference that counts a local's cell keeps nothing of the local"):
         # So `n` boxes in one list are not each used by all that uses it.
         assert_equal((uses_through(REF_LOCAL), uses_through(0)), (1, 0))
+
+    it("a reference that counts a cell with a local reference keeps what that points into"):
+        assert_equal(uses_through(0, of=1_000_011), 1)
 
     it("each of many fields that a reference lends is solved in one run"):
         fn work(n: usize) -> usize:

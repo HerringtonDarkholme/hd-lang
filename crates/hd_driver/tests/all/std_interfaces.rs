@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hd_base::Stage;
-use hd_cache::MemoryStore;
+use hd_cache::{CacheStore, MemoryStore};
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
 use hd_iface::{ItemData, Names, decode_items, encode_items};
 use hd_intern::{PathTable, ShardedInterner};
@@ -16,7 +16,7 @@ use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 use hd_types::InternPool;
 
-fn run_with(src: &MemorySources, store: &MemoryStore, order: SerialOrder) -> Output {
+fn run_with(src: &MemorySources, store: &dyn CacheStore, order: SerialOrder) -> Output {
     let host = Host {
         executor: Executor::Serial(order),
         ..hd_testkit::serial_host(src, store)
@@ -30,8 +30,16 @@ fn run_with(src: &MemorySources, store: &MemoryStore, order: SerialOrder) -> Out
     )
 }
 
+/// A build of `src` for what it says of the program's own modules.
 fn run(src: &MemorySources) -> Output {
-    run_with(src, &MemoryStore::default(), SerialOrder::Priority)
+    run_with(src, &hd_testkit::warm_std_store(), SerialOrder::Priority)
+}
+
+/// The build of [`hello`] from an empty store, which makes every interface
+/// of std that the program reaches: once for the tests that read them.
+fn cold_hello() -> &'static Output {
+    static OUT: std::sync::OnceLock<Output> = std::sync::OnceLock::new();
+    OUT.get_or_init(|| run_with(&hello(), &MemoryStore::default(), SerialOrder::Priority))
 }
 
 fn hello() -> MemorySources {
@@ -57,7 +65,7 @@ fn fresh<T>(f: impl FnOnce(&Names<'_>) -> T) -> T {
 
 #[test]
 fn std_interfaces_build_with_no_diagnostic() {
-    let out = run(&hello());
+    let out = cold_hello();
     assert!(out.diags.is_empty(), "{}", out.render());
     assert!(out.wasm.is_some(), "hello world links");
     for st in [Stage::UnitIface, Stage::HeaderCheck, Stage::Coherence] {
@@ -134,7 +142,7 @@ fn the_prelude_modules_reexport_the_prelude_tables() {
 
 #[test]
 fn std_interfaces_hold_no_poison_type() {
-    let out = run(&hello());
+    let out = cold_hello();
     for (unit, blob) in out.ifaces.iter().filter(|f| f.0.starts_with("std")) {
         fresh(|n| {
             let (items, _) = decode_items(n, blob).expect("decode");
@@ -235,7 +243,7 @@ fn lifecycle_marks_are_in_the_interface() {
 
 #[test]
 fn blobs_decode_to_equal_interfaces() {
-    let out = run(&hello());
+    let out = cold_hello();
     assert!(!out.ifaces.is_empty());
     for (unit, blob) in &out.ifaces {
         let again = fresh(|n| {
@@ -266,7 +274,7 @@ fn blob_bytes_are_equal_across_shuffled_serial_orders() {
             .into_iter()
             .collect()
     };
-    let base = blobs(SerialOrder::Priority);
+    let base: BTreeMap<_, _> = cold_hello().ifaces.iter().cloned().collect();
     assert!(!base.is_empty());
     for order in [
         SerialOrder::Fifo,
@@ -291,7 +299,7 @@ fn a_type_reached_only_through_a_signature_changes_the_dependents_key() {
         crate::add_facades(&mut s);
         s
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let a = run_with(&program("i32"), &store, SerialOrder::Priority);
     assert!(a.diags.is_empty(), "{}", a.render());
     let b = run_with(&program("i64"), &store, SerialOrder::Priority);
@@ -322,7 +330,7 @@ fn every_program_shares_stds_check_entries_under_one_profile() {
     let run = |package: &str, profile: Option<Vec<String>>| {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("programs/std_interfaces/one.hd"));
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let packages = Packages {
             profile,

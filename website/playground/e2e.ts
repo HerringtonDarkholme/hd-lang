@@ -606,7 +606,9 @@ async function hostCapabilities(
  * Runs each runtime case of spec/conformance/std/remote/workers in the
  * playground, whose `Workers` start a browser worker (host/web.ts), and
  * checks its standard output. The playground has no threads, so
- * `background!` runs its closure in place.
+ * `background!` runs its closure in place. The page takes each next program
+ * from its hash, as a reader who opens another link does, so one compiler
+ * reads std for all of them.
  */
 async function browserWorkers(
   openPage: (hash: string) => Promise<Page>,
@@ -616,7 +618,9 @@ async function browserWorkers(
     dirname(fileURLToPath(import.meta.url)),
     "../../spec/conformance/std/remote/workers",
   );
-  // cost: one listing of one case directory per e2e run, and one page per case in it.
+  let page: Page | undefined;
+  // cost: one listing of one case directory and one page per e2e run, and one
+  // compile per case in the directory.
   for (const name of readdirSync(dir).sort()) {
     const text = readFileSync(join(dir, name), "utf8");
     const expected = [...text.matchAll(/^# expect-stdout: (.*)$/gm)].map(
@@ -625,10 +629,16 @@ async function browserWorkers(
     if (expected.length === 0) {
       continue;
     }
-    const page = await openPage(code(text));
+    if (page === undefined) {
+      page = await openPage(code(text));
+    } else {
+      await page.evaluate((hash) => (location.hash = hash), code(text));
+      await page.getByText("Loaded the shared project").waitFor();
+    }
     await page.click("#run");
     await page.locator(".outcome.passed").waitFor();
     assert.equal(await page.locator(".stdout").textContent(), expected.join(""), name);
-    await page.context().close();
   }
+  assert.ok(page, "no case of the directory runs");
+  await page.context().close();
 }

@@ -1,5 +1,0 @@
-## Top.
-fn f():
-    ## One.
-    ## @include("deeper.md")
-    pass

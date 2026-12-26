@@ -33,7 +33,7 @@ impl ChunkPrice {
     /// A function a chunk links again costs about 30 µs: 5 µs to collect,
     /// 25 µs to emit in a build that stores no emitted unit. Wasmtime's
     /// instantiate does no work per function (50 µs a case at 2,600
-    /// functions, 55 µs at 25,000), and runs the same chunks.
+    /// functions, 55 µs at 25,000), so `hd test` splits no program there.
     pub const MEASURED: Self = Self {
         page: 80_000_000 / 4,
         relink: 30_000 / 4,

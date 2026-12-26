@@ -1917,6 +1917,9 @@ struct Run<'a> {
     /// The host capability traits of the run's runtime profile, by item
     /// path ([`Packages::profile`]).
     profile: Vec<DefId>,
+    /// Those of them that the runner binds for an integration test case: all
+    /// but the packages' own.
+    test_traits: Vec<DefId>,
     bound_rows: unit_stage::BoundRows,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
@@ -2882,13 +2885,17 @@ fn root_package_key(package: &str, profile: Option<&[String]>) -> Hash128 {
 
 /// What a root decides of its dependencies' check entries: the traits of a
 /// runtime profile other than the default one, and its host contract. Its name
-/// decides nothing, so every program shares std's entries.
-fn root_settings_key(profile: Option<&[String]>) -> Hash128 {
+/// decides nothing, so every program shares std's entries. Nor do the traits
+/// of its own modules, below `root`, which no dependency can name.
+fn root_settings_key(root: &str, profile: Option<&[String]>) -> Hash128 {
     let mut k = hd_base::StableHasher::new("root-settings");
     if let Some(traits) = profile {
         k.u64(1);
         for t in traits {
-            k.str(t);
+            let own = t.strip_prefix(root).is_some_and(|t| t.starts_with('.'));
+            if !own {
+                k.str(t);
+            }
         }
     }
     k.finish()
@@ -3526,6 +3533,8 @@ fn run_setup<'r>(
             .map(|t| hd_host_abi::public_provider_path(t).to_owned())
             .collect()
     });
+    // The packages' own traits follow these.
+    let runtime_traits = profile.len();
     let mut host_key = hd_base::StableHasher::new("package-host-inputs-v1");
     // Cost: one contribution per provider, one digest per declaring
     // module. Share the C entry index digest across all its readers.
@@ -3615,8 +3624,11 @@ fn run_setup<'r>(
                 .map(move |e| (format!("{root}.{}", e.trait_path), e.c.as_deref()))
         }),
     );
+    let test_traits = (profile[..runtime_traits].iter())
+        .filter_map(|p| def(p))
+        .collect();
     let profile = profile.iter().filter_map(|p| def(p)).collect();
-    let root_settings = root_settings_key(packages.profile.as_deref());
+    let root_settings = root_settings_key(&table.roots[0], packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
     let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
@@ -3683,6 +3695,7 @@ fn run_setup<'r>(
         host_reads,
         bound_rows,
         profile,
+        test_traits,
         host_packages: packages.host_packages.clone(),
         host_index: HostIndex::new(&packages.host_packages),
         host_contract_key,
@@ -10445,9 +10458,8 @@ impl Run<'_> {
     /// test profile's `TestRunner` for every case
     /// (`module.testing.runner-provider`), which is all a unit test case
     /// gets (`module.testing.unit-row.test-runner`); an integration test
-    /// case also gets the host capability traits of the default profile
-    /// (`module.testing.integration-row`, `module.profile.default`), as the
-    /// host ABI table lists them. The kind decides (`module.testing.kind-decides`).
+    /// case also gets the host capability traits of the run's profile
+    /// (`module.testing.integration-row`, `module.testing.profile`). The kind decides (`module.testing.kind-decides`).
     fn runner_keys(&self, m: usize) -> Vec<DefId> {
         let module = &self.table.modules[m];
         let integration = module.role == Role::Test
@@ -10459,11 +10471,7 @@ impl Run<'_> {
         let names = self.names();
         let mut defs = vec![names.known.test_runner];
         if integration {
-            defs.extend(hd_host_abi::TABLE.iter().filter_map(|entry| {
-                let path = hd_host_abi::public_provider_path(entry);
-                let (owner, name) = path.rsplit_once('.')?;
-                Some(names.item(owner, name))
-            }));
+            defs.extend(&self.test_traits);
         }
         defs
     }

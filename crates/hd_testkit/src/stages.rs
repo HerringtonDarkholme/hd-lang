@@ -32,12 +32,12 @@ use std::path::{Component, Path, PathBuf};
 /// The stage stops.
 #[must_use]
 pub fn unit_columns(text: &str) -> hd_stages::UnitColumns {
-    use hd_stages::{Given, StageRunner as _};
+    use hd_stages::Given;
     let job = format!(
         "goal entry\nunit app\nmodule app 0 {}\n{text}\nroots app app app none 0\nend\n",
         text.len()
     );
-    let runner = &hd_stages::testing::embedded().runner;
+    let runner = &hd_driver::selfhost::embedded().runner;
     let mut front = runner.front().unwrap_or_else(|why| panic!("{why}"));
     let none = Given::Unit(Box::default());
     let mut serve = |request: &[u8]| match request {

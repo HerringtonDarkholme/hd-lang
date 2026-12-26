@@ -1,5 +1,0 @@
-fn read(n: *mut i32) -> i32: *n
-fn example!():
-    n := box(0)
-    read(n)
-example!()

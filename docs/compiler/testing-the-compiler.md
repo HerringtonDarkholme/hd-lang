@@ -27,6 +27,19 @@ package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
 `same_size_edit.rs` covers an edit through `hd build`.
 
+A test of `hd_driver` picks its store by what it checks:
+
+| The test checks | Store |
+| --- | --- |
+| what a build produces, and nothing about reuse | `warm_store()` in `crates/hd_driver/tests/all/main.rs`, one for all such tests |
+| what an edit reuses or makes again, or the program's own cold work | `hd_testkit::warm_std_store()`, empty over std's interfaces and checked bodies |
+| std's own checks, a claim or the order a build runs in | `MemoryStore::default()`, empty |
+
+The std under the first two is built once a process. It holds no owned
+body, unit, loan facts or link, so each test still makes those itself. A
+test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
+gets, entry by entry.
+
 ### 8.3 Differential And Conformance Testing
 
 - **Portable conformance suite.** `crates/hd_driver/tests/conformance.rs`

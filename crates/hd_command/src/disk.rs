@@ -153,19 +153,18 @@ impl DiskSources {
         self.root.join(self.display(path))
     }
 
-    pub(crate) fn doc_text(
+    /// The documentation of each of `files`, a path and its text.
+    pub(crate) fn documentation(
         &self,
-        path: &str,
-        text: &str,
-    ) -> Result<Arc<crate::doc_include::Expanded>, Arc<crate::report::Diag>> {
-        self.docs
-            .lock()
-            .map_err(|e| Arc::new(crate::report::Diag::error(None, &e.to_string())))?
-            .expand(&self.root, path, text)
+        wants: hd_stages::examples::Wants,
+        files: &[(String, Arc<str>)],
+    ) -> Vec<crate::doc_include::Read> {
+        let mut docs = (self.docs.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        docs.documentation(&self.root, wants, files)
     }
 
     /// A file that a documentation text of this package includes, by its
-    /// path as written, after [`Self::doc_text`] read it.
+    /// path below the package's root, after [`Self::documentation`] read it.
     pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
         self.docs.lock().ok()?.included(path)
     }

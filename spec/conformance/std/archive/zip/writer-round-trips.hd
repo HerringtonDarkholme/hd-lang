@@ -1,5 +1,4 @@
 # test: zip.Writer streams stored and DEFLATE entries with data descriptors and a central directory that Archive reads back, and writes Zip64 end records past 65,534 entries
-# fixture-target: wasm32
 # Spec std Archive, Zip: std-archive.zip.writer, std-archive.zip.file-options, std-archive.zip.start-file,
 # std-archive.zip.add-directory, std-archive.zip.write, std-archive.zip.finish, std-archive.zip.writer.zip64,
 # std-archive.zip.writer.layout.

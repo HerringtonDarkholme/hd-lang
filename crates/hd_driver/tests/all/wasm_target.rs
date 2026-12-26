@@ -5,7 +5,7 @@
 use hd_base::SliceSort as _;
 use hd_driver::{Goal, Packages, WasmTarget, build_packages};
 
-fn codes(store: &hd_cache::MemoryStore, target: WasmTarget) -> Vec<String> {
+fn codes(store: &dyn hd_cache::CacheStore, target: WasmTarget) -> Vec<String> {
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", include_str!("programs/wasm_target/widths.hd"));
     let host = hd_testkit::serial_host(&sources, store);
@@ -25,7 +25,7 @@ fn codes(store: &hd_cache::MemoryStore, target: WasmTarget) -> Vec<String> {
 
 #[test]
 fn usize_values_past_u32_fit_only_on_wasm64() {
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let narrow = codes(&store, WasmTarget::Wasm32);
     assert_eq!(
         narrow,

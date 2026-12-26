@@ -1,6 +1,7 @@
 //! The lexer of texts outside a file's parse, on the `lex` stage
 //! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` and
-//! `hd_syntax::highlight` call.
+//! `hd_syntax::highlight` call, and what reads documentation
+//! ([`crate::examples`]).
 
 use std::sync::{Mutex, PoisonError};
 
@@ -8,7 +9,7 @@ use hd_syntax::Lexed;
 use hd_syntax::columns::Columns;
 use hd_syntax::highlight::{Class, Spans};
 
-use crate::{Front, Given};
+use crate::{Front, Given, UnitColumns};
 
 /// One instance of the stage, started by the first text and kept for the
 /// texts after it. One that fails is dropped, and the next text starts
@@ -37,7 +38,8 @@ impl Texts {
     /// The stage failed, or its columns make no tokens.
     pub fn lex(&self, text: &str) -> Result<Lexed, String> {
         let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
-        let Given::Syntax(columns) = self.job(text, b't', given)? else {
+        let Given::Syntax(columns) = self.job(text.as_bytes(), b't', given, &mut |_| Vec::new())?
+        else {
             return Err("the `lex` stage gave no tokens".to_owned());
         };
         columns.finish_tokens().map_err(|e| e.0)
@@ -48,27 +50,55 @@ impl Texts {
     /// # Errors
     /// The stage failed, or gave something else.
     pub fn highlight(&self, line: &str) -> Result<Spans, String> {
-        let given = self.job(line, b'h', Given::Unit(Box::default()))?;
-        let Given::Unit(columns) = given else {
-            return Err("the `lex` stage gave tokens for a highlighting".to_owned());
-        };
-        let [Some(colored), Some(operators), ..] = *columns else {
+        let columns = self.columns(line.as_bytes(), b'h', &mut |_| Vec::new())?;
+        let [Some(colored), Some(operators), ..] = columns else {
             return Err("the `lex` stage gave no highlighting".to_owned());
         };
         spans(&colored, &operators, line)
             .ok_or_else(|| "the `lex` stage gave a span outside its line".to_owned())
     }
 
-    fn job(&self, text: &str, what: u8, given: Given) -> Result<Given, String> {
+    /// The answer to `job`, one of documentation, whose requests `ask`
+    /// answers.
+    pub(crate) fn answer(
+        &self,
+        job: &[u8],
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        let [Some(answer), ..] = self.columns(job, b'd', ask)? else {
+            return Err("the `lex` stage gave no answer".to_owned());
+        };
+        Ok(answer)
+    }
+
+    fn columns(
+        &self,
+        text: &[u8],
+        what: u8,
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
+        match self.job(text, what, Given::Unit(Box::default()), ask)? {
+            Given::Unit(columns) => Ok(*columns),
+            Given::Syntax(_) => Err("the `lex` stage gave tokens it was not asked for".to_owned()),
+        }
+    }
+
+    fn job(
+        &self,
+        text: &[u8],
+        what: u8,
+        given: Given,
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Given, String> {
         let mut job = Vec::with_capacity(text.len() + 1);
-        job.extend_from_slice(text.as_bytes());
+        job.extend_from_slice(text);
         job.push(what);
         let mut slot = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         let mut running = match slot.take() {
             Some(running) => running,
             None => (self.start)()?,
         };
-        let given = running.run(job, given, &mut |_| Vec::new())?;
+        let given = running.run(job, given, ask)?;
         *slot = Some(running);
         Ok(given)
     }

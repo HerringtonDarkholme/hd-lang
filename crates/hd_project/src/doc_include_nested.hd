@@ -1,4 +1,0 @@
-## Top.
-fn f():
-    ## @include("g.md")
-    pass

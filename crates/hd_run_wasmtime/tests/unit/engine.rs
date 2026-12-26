@@ -4,3 +4,4 @@ pub(crate) mod durable;
 pub(crate) mod epochs;
 pub(crate) mod package_tests;
 pub(crate) mod resume;
+pub(crate) mod shared_heap;
