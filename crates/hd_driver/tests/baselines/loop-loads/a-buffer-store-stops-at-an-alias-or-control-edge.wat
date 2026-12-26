@@ -76,27 +76,30 @@
     i32.add
     i32.load $heap
   )
-  (func $next_index (param $xs i32) (param $n i32) (result i32) (local $sum i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $key i32)
+  (func $next_index (param $xs i32) (param $n i32) (result i32) (local $sum i32) (local $at i32) (local $t0 i32) (local $t1 i32) (local $key i32)
+    ;; 16 |     let mut sum: i32 = 0
+    i32.const 0
     ;; 18 |     for i in 0..n:
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t1
+        local.get $t0
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 19 |         xs[at] += 1
         local.get $at
-        local.get $t0
+        local.get $t1
         i32.ge_u
         if
           i32.const 115 ;; &"index-out-of-bounds"
@@ -125,7 +128,7 @@
         local.tee $at
     ;; 21 |         sum += xs[at]
         local.tee $key
-        local.get $t0
+        local.get $t1
         i32.ge_u
         if
           i32.const 115 ;; &"index-out-of-bounds"

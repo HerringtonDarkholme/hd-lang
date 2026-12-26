@@ -323,10 +323,11 @@ impl Effects:
         Told { direct, calls }
 
     ## Writes what the walk reads of an inlined body: tables, the instances
-    ## `runs` whose bodies its calls run, and in a whole build what it writes,
-    ## a byte, then what it writes itself and each call by its item,
-    ## arguments and transfer (`pkg.program.memory`). It asks nothing, as the
-    ## driver reads a job's result after its questions.
+    ## `runs` whose bodies its calls run, and its equation
+    ## (`pkg.program.memory`): the instances it calls, then what it writes
+    ## itself and each call's transfer, in the calls' order, as bytes; none
+    ## outside a whole build. It asks nothing, as the driver reads a job's
+    ## result after its questions.
     pub fn tell_walk(&self, runs: &List[(u32, u32)], made: &Told?, out: &mut Writer) -> void:
         let mut tables = self.build.tables()
         let mut words: List[u32] = []
@@ -348,15 +349,18 @@ impl Effects:
         for w in words.slice(0, named):
             out.u32(w)
         let .Some(made) = made else:
-            out.u8(0)
+            out.len(0)
+            out.len(0)
             return
-        out.u8(1)
-        write_writes(&made.direct, out)
         out.len(calls.len())
-        for k in 0..calls.len():
-            out.u32(words[named + 2 * k])
-            out.u32(words[named + 2 * k + 1])
-            write_transfer(&calls[k].transfer, out)
+        for w in words.slice(named, words.len()):
+            out.u32(w)
+        at := out.bytes.len()
+        out.len(0)
+        write_writes(&made.direct, out)
+        for call in calls:
+            write_transfer(&call.transfer, out)
+        out.close(at)
 
     ## Whether `b`, an owned body, writes memory its caller reaches, where a
     ## call writes what `of` says.
