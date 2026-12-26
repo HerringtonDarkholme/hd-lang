@@ -666,7 +666,10 @@ fn bound(
     callee := match c.through:
         .Some(by) => Callee.TraitMethod(c.owner, c.def, by.self_ty, list, by.choice, by.value)
         .None => .Item(c.def, list)
-    r := ck.b.call(&callee, &refs, &.None, f.result, syn)
+    r := match own_form(ck, &c):
+        # No other form takes a receiver.
+        .Some(.Key(key)) if has_form(key) => form_call(ck, key, &refs, f.result, n)?
+        _ => ck.b.call(&callee, &refs, &.None, f.result, syn)
     if f.suspends:
         ck.b.body.tags[usize(r)] = AWAIT
     for k in 0..refs.len():

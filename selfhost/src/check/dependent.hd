@@ -758,7 +758,7 @@ pub fn dependent(
     if brief && !lends && escaping.is_empty():
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
-    let base = ck.node
+    let nodes = (ck.node, ck.src.end(ck.node))
     let fun: usize? = .None
     # Whether the result's references are all behind an opaque type.
     let hides = false
@@ -771,7 +771,7 @@ pub fn dependent(
             if opaque:
                 own.open(&mut *ls, ret)
             ck.m.known.lives.with_wholes(&mut *ls, &mut own)
-        .None => base = 0
+        .None => nodes = body_nodes(ck)
     let makes = false
     if default && returns:
         let (map, fresh) = own_default(ck, &mut *ls, ret)
@@ -925,7 +925,7 @@ pub fn dependent(
     for x in &markers:
         if waiting.contains(&x.value) && !out.unmarked.contains(&x.value):
             errors.push((x.node, "unregistered-auto-closing", x.says))
-    errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
+    errors.extend(unscoped(&g, &sol, &skip, nodes, &out.returned, &words))
     errors.extend(conflicts(&g, &sol, ops, &words))
     kept := [for x in &ck.keeps if x.known || !holds_static(&g, &sol, x.local) => x.clone()]
     for of in &results:
@@ -1063,6 +1063,19 @@ fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
     g(s)
 
 """
+
+# The nodes that a body with no header is made from, a default, a test or a
+# decorator. A pass over the file for each such body would cost its square.
+fn body_nodes(ck: &Ck) -> (usize, usize):
+    let (from, to) = (usize(NONE), 0usize)
+    for list in [&ck.b.body.syn, &ck.b.body.local_syn]:
+        for n in list:
+            if *n != NONE:
+                at := usize(*n)
+                from = if at < from: at else: from
+                end := ck.src.end(at)
+                to = if end > to: end else: to
+    if from < to: (from, to) else: (0, 0)
 
 tests:
     use std.testing.assert_equal

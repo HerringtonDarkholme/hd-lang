@@ -44,11 +44,28 @@ struct Run:
     # The package's bytes once `hd fmt` wrote it; 0 for another command.
     formatted: usize
 
-# How much more `bytes` counts of the third run than of the second, each
-# over the first.
-fn growth(runs: &List[Run], bytes: fn(&Run) -> usize) -> f64:
+# How much more `bytes` counts of the run `from + 1` than of `from`, each over
+# the first.
+fn growth(runs: &List[Run], from: usize, bytes: fn(&Run) -> usize) -> f64:
     base := f64(bytes(&runs[0]))
-    (f64(bytes(&runs[2])) - base) / (f64(bytes(&runs[1])) - base)
+    (f64(bytes(&runs[from + 1])) - base) / (f64(bytes(&runs[from])) - base)
+
+# The verdict on `command` from the run `from` to the next.
+fn judge_runs(shape: &Shape, command: string, runs: &List[Run], from: usize) -> Target:
+    label := "${shape.name} $command"
+    judge_shape(
+        label,
+        &runs[0].counters,
+        &runs[from].counters,
+        &runs[from + 1].counters,
+        growth(runs, from, fn(run): run.bytes),
+        known=known_issue(label),
+        bounded=bounded_by(label),
+        copied=(if command == "fmt":
+            .Some(growth(runs, from, fn(run): run.bytes + run.formatted))
+        else:
+            .None)
+    )
 
 # `bytes` is the growth of the program's bytes from `small` to `large`,
 # which every counter is judged against. `copied`, for `hd fmt`, is the
@@ -217,8 +234,17 @@ fn measure!(
 # once it is linear, so the row goes with its cause.
 fn known_issue(label: string) -> string?:
     match label:
-        "dyn-values build" => .Some("#3400")
         "struct-chain-values build" => .Some("#3401")
+        _ => .None
+
+# The language's limit that bounds a shape's superlinear work, which no
+# algorithm avoids.
+fn bounded_by(label: string) -> string?:
+    match label:
+        # Each alias has a parameter of its own, so its type has a part of its
+        # own for each alias before it: at most `TYPE_DEPTH`.
+        "alias-chain check" => .Some("types.limit.type-size")
+        "alias-chain build" => .Some("types.limit.type-size")
         _ => .None
 
 fn shape!(
@@ -243,18 +269,20 @@ fn shape!(
             match issue:
                 .Some(reason) => failed("scale", "${shape.name} $command", "≤ 5x", reason)
                 .None =>
-                    judge_shape(
-                        "${shape.name} $command",
-                        &runs[0].counters,
-                        &runs[1].counters,
-                        &runs[2].counters,
-                        growth(&runs, fn(run): run.bytes),
-                        known=known_issue("${shape.name} $command"),
-                        copied=(if command == "fmt":
-                            .Some(growth(&runs, fn(run): run.bytes + run.formatted))
-                        else:
-                            .None)
-                    )
+                    first := judge_runs(&shape, command, &runs, 1)
+                    # A table that grows once between two sizes counts as much
+                    # again in one step. The next size tells a step, which
+                    # does not come again, from growth, which does.
+                    # cost: one more run of a shape that failed.
+                    if first.status == "fail" && shape.form == "repeat":
+                        match measure!(root, hd, cache, &shape, command, 16 * shape.n, keep):
+                            .Ok(value) =>
+                                runs.push(value)
+                                next := judge_runs(&shape, command, &runs, 2)
+                                if next.status == "pass": next else: first
+                            .Err(_) => first
+                    else:
+                        first
         )
     .Ok(rows)
 
@@ -438,8 +466,8 @@ tests:
                 &of(&runs[0]),
                 &of(&runs[1]),
                 &of(&runs[2]),
-                growth(&runs, fn(run): run.bytes),
-                copied=.Some(growth(&runs, fn(run): run.bytes + run.formatted))
+                growth(&runs, 1, fn(run): run.bytes),
+                copied=.Some(growth(&runs, 1, fn(run): run.bytes + run.formatted))
             )
                 .status
         # Each text copied once, or a fixed number of times.
