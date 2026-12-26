@@ -9,6 +9,7 @@ use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage};
 use hd_iface::{Item, ItemData};
 use hd_types::Ty;
 
+use crate::front::Found;
 use crate::unit_stage::CheckedModule;
 use crate::{Run, lock, positions, tir_view, u32_of};
 
@@ -51,10 +52,8 @@ impl Run<'_> {
             return Ok(given);
         };
         // The module's errors stand beside the stop.
-        if let Some(rows) = given.sections.first()
-            && let Some(rows) = self.check_rows(m, rows)
-        {
-            lock(&self.diags).append(&rows);
+        if let Some(rows) = given.sections.first() {
+            self.found(Found::Check, m, rows, given.has_errors);
         }
         Err(e)
     }

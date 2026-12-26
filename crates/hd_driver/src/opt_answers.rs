@@ -33,19 +33,23 @@ pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
     value
 }
 
-/// The bytes a request's hexadecimal digits spell.
-pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
-    let digit = |b: u8| {
-        char::from(b)
-            .to_digit(16)
-            .and_then(|d| u8::try_from(d).ok())
-    };
-    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
-        return None;
-    };
-    (pairs.iter())
-        .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
-        .collect()
+/// A question of a stage (`pkg.program.asker`).
+#[derive(Clone, Copy)]
+pub(super) struct Question<'a> {
+    pub(super) kind: &'a str,
+    /// Its tables and words.
+    pub(super) bytes: &'a [u8],
+}
+
+impl<'a> Question<'a> {
+    /// The question that `request` is: its kind, a space and its bytes.
+    pub(super) fn read(request: &'a [u8]) -> Option<Self> {
+        let at = request.iter().position(|&b| b == b' ')?;
+        Some(Self {
+            kind: str::from_utf8(&request[..at]).ok()?,
+            bytes: &request[at + 1..],
+        })
+    }
 }
 
 impl Env<'_> {
@@ -99,20 +103,17 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answer to a request of the stage, a kind and the hexadecimal of
-    /// its tables and words; `None` for one that does not read, which the
-    /// stage takes as an answer that does not.
+    /// The answer to a question of the stage; `None` for one that does not
+    /// read, which the stage takes as an answer that does not.
     ///
     /// Cost: the answer's own query and the wire form of what it names. A
     /// kept answer is asked for once in an instance's life.
-    pub(super) fn opt_answer(&self, request: &str, told: &mut Told) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(asked.bytes);
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
-        if self.answer(kind, r, &t, &mut w).is_none() || !r.ok() {
+        if self.answer(asked.kind, r, &t, &mut w).is_none() || !r.ok() {
             // The stage reads none of it.
             told.forget(had);
             return None;
@@ -140,6 +141,8 @@ impl Env<'_> {
                 w.u32(param.unwrap_or(NONE));
             }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
+            "kept_effects" => self.kept_effects(r, w),
+            "keep_effects" => self.keep_effects(r, t)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "copy" => self.copy_answer(r, t, w)?,
@@ -156,9 +159,8 @@ impl Env<'_> {
     /// items of many bodies at once, and each body reads its own alone.
     /// `None`, before the answer names a type, for a question that does not
     /// read.
-    pub(super) fn items_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    pub(super) fn items_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(bytes);
         let t = self.read_told(r, told)?;
         let defs = (0..r.count()).map(|_| t.def(r.u32()));
         let defs = defs.collect::<Option<Vec<_>>>()?;
@@ -249,6 +251,7 @@ impl Env<'_> {
 
     /// What the stages found of the instances' effects, which one stage
     /// tells the others (`pkg.program.effects`): the driver reads none of it.
+    /// Of an instance with none, where its body is from, for its key.
     fn effect_answer(
         &self,
         kind: &str,
@@ -267,6 +270,8 @@ impl Env<'_> {
                 for word in summary {
                     w.u32(word);
                 }
+            } else {
+                self.write_source(node.0, w);
             }
         }
         Some(())

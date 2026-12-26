@@ -150,10 +150,6 @@ impl Reads {
         Self(out)
     }
 
-    pub(crate) fn of(rows: &[u8]) -> Self {
-        Self(rows.to_vec())
-    }
-
     pub(crate) fn rows(&self) -> &[u8] {
         &self.0
     }

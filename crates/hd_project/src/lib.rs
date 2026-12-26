@@ -489,28 +489,6 @@ pub struct PackageUses {
     pub dev: Vec<(String, String, bool)>,
 }
 
-/// What the roots of one module's use paths name (`module.root.*`,
-/// `module.relative.*`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UseRoots {
-    /// The package root module, which `pkg` names.
-    pub pkg: String,
-    /// Where relative lookup starts, which `self` names.
-    pub base: String,
-    /// The root `super` must not move above.
-    pub floor: String,
-    /// Each dependency name and its package root module (`dep.NAME`).
-    pub deps: Vec<(String, String)>,
-    /// Each dev dependency name, its package root module, and whether it
-    /// depends back on the package (`module.test.dev-dependency`).
-    pub dev: Vec<(String, String, bool)>,
-    /// What the module's own uses may name of the dev dependencies.
-    pub access: DevAccess,
-    /// A synthetic doc test uses the integration-test library view
-    /// (`module.test.doc.view`), even when its source is an executable.
-    pub doc_test: bool,
-}
-
 /// Which dev dependencies a use may name (`module.test.non-test-use.*`,
 /// `module.test.cyclic-dev-unit`, `cli.task.dev-dependencies`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -608,15 +586,6 @@ impl ModuleTable {
         self.by_path.get(path).copied()
     }
 
-    /// Whether a `use` may name the module at `path`: it exists and is not
-    /// its own program (`module.path.main-no-use`,
-    /// `module.test.integration.program-use`).
-    #[must_use]
-    pub fn usable(&self, path: &str) -> bool {
-        self.module(path)
-            .is_some_and(|m| !self.modules[m.idx()].entry)
-    }
-
     /// The file outside its package's source root that would be the
     /// module at `path` under it, as its package lists it: `lib.hd` for
     /// a package root module, `a/b.hd` or `a/b/mod.hd` for `ROOT.a.b`
@@ -639,30 +608,6 @@ impl ModuleTable {
                 .ok()?;
             Some(self.outside[at].1.as_str())
         })
-    }
-
-    /// Whether the module at `path` is one its parent re-exports; `None`
-    /// when no module has that path.
-    #[must_use]
-    pub fn published(&self, path: &str) -> Option<bool> {
-        self.module(path).map(|m| self.modules[m.idx()].published)
-    }
-
-    /// What the use roots of module `m` name.
-    #[must_use]
-    pub fn use_roots(&self, m: ModuleId) -> UseRoots {
-        let module = &self.modules[m.idx()];
-        let package = usize::from(module.package);
-        let PackageUses { deps, dev } = self.uses[package].clone();
-        UseRoots {
-            doc_test: module.path.contains(".$tests.$doc"),
-            pkg: self.roots[package].clone(),
-            base: module.base.clone(),
-            floor: module.floor.clone(),
-            deps,
-            dev,
-            access: module.access,
-        }
     }
 
     /// The unit whose path is `path`. Units are in path order, so this is

@@ -1,0 +1,440 @@
+## What a run reports ([`reported`]): every error, warning and finding that its
+## jobs gave, each placed in this run's files. What a job gives is kept from
+## run to run, so it says where it is by what an edit elsewhere in the file
+## leaves: a row of an interface by an anchor in a declaration
+## (`pkg.resolve.anchor`), a row of a check by its distance from a code line
+## (`pkg.check.code_lines`), and either may be at a declaration of another
+## module. One job places all that a run found, once the last job gave its own.
+##
+## Precedent: rustc keeps spans relative to their item and resolves them when a
+## diagnostic is emitted (`-Z incremental-relative-spans`).
+##
+## The job has a count, and for each entry its kind, the place of its unit or
+## module in the project, and its bytes. The answer has for each entry a count
+## and its rows ([`write_row`]).
+##
+## Cost: linear in the entries; one read of the file of a module with an anchor
+## or a `dbg` in a release build, and of the anchors of a unit that declares
+## what a row names.
+use pkg.check.code_lines.{KeptLines, kept_lines}
+use pkg.check.placed.{Places, unit_places}
+use pkg.graph.project.Project
+use pkg.lint.run.fetched_debug
+use pkg.resolve.anchor.{Anchor, Places as Anchors, places}
+use pkg.resolve.diag.{Diag, Label}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.world.{Questions, Store}
+use pkg.syntax.kind.EXPR_STMT
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, read_tables, reader, writer}
+use std.collections.Set
+
+# What the errors of a unit's interface or of its uses are, as `encode_diags`
+# writes them; what a check and the linter found of a module (`Rows` of
+# `pkg.check.kept`); and an error of several modules together, which one of
+# them may have told alone.
+let UNIT: u8 = 0
+let CHECKED: u8 = 1
+let LINTED: u8 = 2
+let TOGETHER: u8 = 3
+# Where a module names `dbg` (section 6 of its entry): one that a release build
+# has, and one of a fetched package.
+let RELEASED: u8 = 4
+let FETCHED: u8 = 5
+# The slot of a declaration that a later stage asks the place of.
+let DECLARED: u8 = 6
+
+let TAB: u8 = 9
+let NEWLINE: u8 = 10
+let RETURN: u8 = 13
+let SPACE: u8 = 32
+
+struct Report:
+    live: *mut dyn Questions
+    store: *mut Store
+    project: *mut Project
+    declared: Places
+    files: Map[usize, *mut Anchors] = {}
+    lines: Map[usize, *KeptLines] = {}
+    told: Set[(string, usize, u32, u32)] = Set::new()
+    # The fetched packages that a finding is about.
+    warned: Set[usize] = Set::new()
+
+## The answer to the job `asked`.
+pub fn reported(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
+    let mut found = Report {
+        live,
+        store,
+        project: live.project(),
+        declared: unit_places(store.names, live),
+    }
+    let mut r = reader(asked)
+    let mut w = writer()
+    for _ in 0..r.count():
+        kind := r.u8()
+        at := usize(r.u32())
+        rows := found.entry(kind, at, r.blob())
+        w.len(rows.len())
+        for d in &rows:
+            write_row(d, &mut w)
+    w.bytes
+
+# Its code, whether it is a warning, where it is, its message; what is said of
+# other places; and its fix-its, each a title, whether it is a suggestion, and
+# its edits.
+fn write_row(d: &Diag, w: &mut Writer) -> void:
+    w.str(d.code)
+    w.u8(if d.severity == .Warning: 1 else: 0)
+    write_place(d.span, w)
+    w.str(d.message)
+    w.len(d.labels.len())
+    for l in &d.labels:
+        write_place(l.span, w)
+        w.str(l.message)
+    w.len(d.fixes.len())
+    for f in &d.fixes:
+        w.str(f.message)
+        w.u8(if f.exact: 0 else: 1)
+        w.len(f.edits.len())
+        for e in &f.edits:
+            write_place(Span { file: d.span.file, lo: e.lo, hi: e.hi }, w)
+            w.str(e.text)
+
+fn write_place(at: Span, w: &mut Writer) -> void:
+    w.u32(u32(at.file))
+    w.u32(at.lo)
+    w.u32(at.hi)
+
+impl Report:
+    fn entry(&mut self, kind: u8, at: usize, bytes: List[u8]) -> List[Diag]:
+        let mut r = reader(bytes)
+        if kind == DECLARED:
+            return [Diag { code: "", span: self.slot(&mut r), message: "" }]
+        if kind == RELEASED:
+            return self.released(at, &mut r)
+        if kind == FETCHED:
+            return self.fetched(at, &mut r)
+        let mut out: List[Diag] = []
+        for _ in 0..r.count():
+            d := if kind == UNIT: self.unit_row(at, &mut r) else: self.check_row(at, &mut r)
+            key := (d.code, d.span.file, d.span.lo, d.span.hi)
+            if kind == LINTED || self.told.insert(key) || kind != TOGETHER:
+                out.push(d)
+        if !r.ok() || !r.at_end():
+            panic("what a job found does not read")
+        out
+
+    # The file of the module `m`, whose anchors it resolves.
+    fn file(&mut self, m: usize) -> *mut Anchors:
+        match self.files.get(&m).copied():
+            .Some(known) => return known
+            .None => pass
+        module := &self.project.modules[m]
+        file := self.live.file(module.key(), module.path)
+        src := box(Src::of(m, file.parse, file.text, false))
+        found := box(places(src, &[]))
+        self.files[m] = found
+        found
+
+    fn lines(&mut self, m: usize) -> *KeptLines:
+        match self.lines.get(&m).copied():
+            .Some(known) => return known
+            .None => pass
+        found := box(kept_lines(self.live.give("lines", "$m")))
+        self.lines[m] = found
+        found
+
+    fn anchored(&mut self, m: usize, r: &mut Reader) -> Span?:
+        at := Anchor { decl: r.u32(), member: r.u32(), tok: r.u32(), count: r.u32() }
+        self.file(m).resolve(&at)
+
+    # The slot of a declaration that `r` has next: the start of its module when
+    # its interface does not say, and nowhere when the run has no such module.
+    fn slot(&mut self, r: &mut Reader) -> Span:
+        names := self.store.names
+        slot := r.u32()
+        tables := read_tables(&mut reader(r.blob()), &mut names.pool, &mut names.paths, &[])
+        def := tables.expect("the path of a declaration reads").def(r.u32()).unwrap_or(NONE)
+        let .Some(m) = self.declared.module(def) else:
+            return Span { file: usize(NONE), lo: 0, hi: 0 }
+        start := Span { file: m, lo: 0, hi: 0 }
+        match self.declared.slot(def, slot):
+            .Some((k, at)) => self.file(k).resolve(&at).unwrap_or(start)
+            .None => start
+
+    fn unit_row(&mut self, u: usize, r: &mut Reader) -> Diag:
+        m := self.project.units[u].modules[usize(r.u32())]
+        code := r.str()
+        span := self.anchored(m, r).unwrap_or(Span { file: m, lo: 0, hi: 0 })
+        let mut out = Diag { code, span, message: r.str() }
+        for _ in 0..r.count():
+            message := r.str()
+            exact := r.u8() == 1
+            let mut edits: List[Edit] = []
+            let whole = true
+            for _ in 0..r.count():
+                at := self.anchored(m, r)
+                let (lo, hi) = (r.u32(), r.u32())
+                text := r.str()
+                match at:
+                    .Some(s) =>
+                        edits.push(
+                            Edit { lo: s.lo.wrapping_add(lo), hi: s.lo.wrapping_add(hi), text },
+                        )
+                    .None => whole = false
+            # One with an edit that has no place here is left out.
+            if whole:
+                out.fixes.push(Fix { message, exact, edits })
+        out
+
+    fn check_row(&mut self, m: usize, r: &mut Reader) -> Diag:
+        lines := self.lines(m)
+        code := r.str()
+        warning := r.u8() == 1
+        span := Span { file: m, lo: lines.read(r), hi: lines.read(r) }
+        let mut out = Diag {
+            code,
+            span,
+            message: r.str(),
+            severity: if warning: .Warning else: .Error
+        }
+        for _ in 0..r.count():
+            message := r.str()
+            exact := r.u8() == 0
+            edits := [for _ in 0..r.count() => Edit {
+                lo: lines.read(r),
+                hi: lines.read(r),
+                text: r.str(),
+            }]
+            out.fixes.push(Fix { message, exact, edits })
+        if r.u8() == 1:
+            out.span = self.slot(r)
+        for _ in 0..r.count():
+            at := if r.u8() == 0:
+                Span { file: m, lo: lines.read(r), hi: lines.read(r) }
+            else:
+                self.slot(r)
+            out.labels.push(Label { span: at, message: r.str() })
+        out
+
+    # `module.dbg.release`: a release build rejects each reference to `dbg` in
+    # the user's own code. They are the same in every profile, so no entry
+    # depends on it.
+    fn released(&mut self, m: usize, r: &mut Reader) -> List[Diag]:
+        lines := self.lines(m)
+        refs := [for _ in 0..r.count() => (lines.read(r), lines.read(r), r.u8() == 1)]
+        src := self.file(m).src
+        # The statement that each expression is, by the expression's place.
+        let mut alone: Map[(u32, u32), Span] = {}
+        for n in 0..src.parse.tree.len():
+            if src.kind(n) == EXPR_STMT:
+                for first in src.first_child(n):
+                    at := src.span(first)
+                    _ := alone.get_or_insert((at.lo, at.hi), src.span(n))
+        let mut out: List[Diag] = []
+        for (lo, hi, call) in refs:
+            what := if call: "call" else: "use"
+            let mut d = Diag {
+                code: "dbg-in-release",
+                span: Span { file: m, lo, hi },
+                message: "`dbg` is for debug builds; a release build rejects this $what of it",
+            }
+            if call:
+                # A call that is no statement has a type that the code reads.
+                for whole in alone.get(&(lo, hi)):
+                    let (lo, hi) = lines_of(&src.parse.source, *whole)
+                    d.fixes.push(
+                        Fix {
+                            message: "delete the `dbg` statement",
+                            exact: false,
+                            edits: [Edit { lo, hi, text: "" }],
+                        },
+                    )
+            out.push(d)
+        out
+
+    # The first `dbg` of a fetched package (`dbg-in-dependency`).
+    fn fetched(&mut self, m: usize, r: &mut Reader) -> List[Diag]:
+        package := self.project.modules[m].package
+        if r.count() == 0 || !self.warned.insert(package):
+            return []
+        lines := self.lines(m)
+        let (lo, hi) = (lines.read(r), lines.read(r))
+        [for f in fetched_debug(self.project.packages[package].name, lo, hi) => Diag {
+            code: f.code,
+            span: Span { file: m, lo: f.lo, hi: f.hi },
+            message: f.message,
+            severity: .Warning,
+        }]
+
+# What a deletion of the statement at `at` takes: the whole line when nothing
+# else is on it.
+fn lines_of(source: &List[u8], at: Span) -> (u32, u32):
+    let lo = usize(at.lo)
+    while lo > 0 && (source[lo - 1] == SPACE || source[lo - 1] == TAB):
+        lo -= 1
+    let hi = usize(at.hi)
+    while hi < source.len() && [SPACE, TAB, RETURN].contains(&source[hi]):
+        hi += 1
+    if (lo > 0 && source[lo - 1] != NEWLINE) || (hi < source.len() && source[hi] != NEWLINE):
+        return (at.lo, at.hi)
+    (u32(lo), u32(if hi < source.len(): hi + 1 else: hi))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.code_lines.CodeLines
+    use pkg.graph.project.{Module, Package, Unit, new_project}
+    use pkg.resolve.anchor.encode_diags
+    use pkg.resolve.diag.Diags
+    use pkg.resolve.world.{Place, new_store}
+    use pkg.syntax.file.File
+    use pkg.syntax.skim.code_line_starts
+
+    # A driver of one module, whose file is `text` now.
+    struct Now:
+        text: string
+        project: *mut Project
+
+    impl Questions for Now:
+        fn give(&mut self, question: string, _key: string) -> List[u8]:
+            assert_equal(question, "lines")
+            src := Src::new(0, self.text.to_utf8())
+            starts := code_line_starts(&src.parse.tokens)
+            let mut w = writer()
+            w.len(self.text.len())
+            w.len(starts.len())
+            for at in starts:
+                w.u32(at)
+            w.bytes
+        fn project(&mut self) -> *mut Project:
+            self.project
+        fn file(&mut self, _key: string, _module: string) -> *File:
+            box(File::new(self.text.to_utf8(), 64))
+        fn ask(&mut self, _question: string, _key: string) -> string:
+            ""
+        fn place(&mut self, _module: string) -> *Place:
+            panic("no place")
+        fn interface(&mut self, _key: string) -> List[u8]:
+            []
+
+    # What `entries` are placed as in `text`: each row's code, the text that it
+    # is at, and that of each edit.
+    fn shown(text: string, entries: List[(u8, List[u8])]) -> List[(string, string, List[string])]:
+        module := Module {
+            path: "m",
+            file: "",
+            shown: "",
+            package: 0,
+            unit: 0,
+            flags: 0,
+            base: "",
+            floor: "",
+        }
+        unit := Unit { path: "m", package: 0, modules: [0], uses: [], namespace: false }
+        packages := [Package { root: "m", name: "remote" }]
+        live := box(Now { text, project: box(new_project(packages, [module], [unit])) })
+        let mut asked = writer()
+        asked.len(entries.len())
+        for (kind, bytes) in entries:
+            asked.u8(kind)
+            asked.u32(0)
+            asked.take_blob(bytes)
+        let mut r = reader(reported(asked.bytes, live, new_store()))
+        let mut out: List[(string, string, List[string])] = []
+        let mut at = fn(r: &mut Reader) -> string:
+            assert_equal(r.u32(), 0)
+            lo := usize(r.u32())
+            text.slice(lo, usize(r.u32()))
+        while !r.at_end():
+            for _ in 0..r.count():
+                code := r.str()
+                _ := r.u8()
+                place := at(&mut r)
+                _ := r.str()
+                assert_equal(r.count(), 0)
+                let mut edits: List[string] = []
+                for _ in 0..r.count():
+                    let (_, _) = (r.str(), r.u8())
+                    for _ in 0..r.count():
+                        edits.push(at(&mut r))
+                        _ := r.str()
+                out.push((code, place, edits))
+        assert(r.ok())
+        out
+
+    # A file and the span of `part` in it.
+    fn source(text: string, part: string) -> (*Src, Span):
+        lo := u32(text.find(part).expect("the part"))
+        (box(Src::new(0, text.to_utf8())), Span { file: 0, lo, hi: lo + u32(part.len()) })
+
+    # A row of a check at `part` of `text`, with no fix-it and no label.
+    fn check_row(text: string, part: string) -> List[u8]:
+        let (src, at) = source(text, part)
+        let mut w = writer()
+        w.len(1)
+        w.str("unused")
+        w.u8(1)
+        CodeLines::of(src).write_span(at, &mut w)
+        w.str("")
+        w.len(0)
+        w.u8(0)
+        w.len(0)
+        w.bytes
+
+    it("places the row of a check after an edit of the comments above it"):
+        row := check_row("a := 1\nbad := 2\n", "bad")
+        assert_equal(
+            shown("# More.\n\na := 1\n\n# Yes.\nbad := 2\n", [(CHECKED, row)]),
+            [("unused", "bad", [])],
+        )
+
+    it("places the row of an interface, and its fix-it, by its declaration"):
+        let (src, at) = source("struct A:\n    b: c\n", "c\n")
+        whole := Span { file: 0, lo: at.lo, hi: at.lo + 1 }
+        let mut diags = Diags::new()
+        diags.error("unknown-type", whole, "")
+        diags.add_fix("use it", true, Span { file: 0, lo: at.lo - 3, hi: at.lo + 1 }, "b: d")
+        assert_equal(
+            shown("struct A:\n\n    # A part.\n    b: c\n", [(UNIT, encode_diags(&[src], &diags))]),
+            [("unknown-type", "c", ["b: c"])],
+        )
+
+    it("tells an error of several modules once"):
+        text := "a := 1\n"
+        row := check_row(text, "a")
+        assert_equal(
+            shown(text, [(CHECKED, row.clone()), (TOGETHER, row.clone())]),
+            [("unused", "a", [])],
+        )
+        assert_equal(shown(text, [(TOGETHER, row)]).len(), 1)
+
+    # Where a module names `dbg`, the first as a call.
+    fn debugs(text: string, parts: List[string]) -> List[u8]:
+        let mut w = writer()
+        w.len(parts.len())
+        for (k, part) in parts.iter().enumerate():
+            let (src, at) = source(text, *part)
+            CodeLines::of(src).write_span(at, &mut w)
+            w.u8(if k == 0: 1 else: 0)
+        w.bytes
+
+    it("rejects a dbg of a release build, and deletes one that is a statement"):
+        text := "fn f() -> void:\n    dbg(1)\n    g(dbg)\n"
+        assert_equal(
+            shown(text, [(RELEASED, debugs(text, ["dbg(1)", "dbg)"]))]),
+            [("dbg-in-release", "dbg(1)", ["    dbg(1)\n"]), ("dbg-in-release", "dbg)", [])],
+        )
+        beside := "fn f() -> i32: 1 + dbg(1)\n"
+        assert_equal(
+            shown(beside, [(RELEASED, debugs(beside, ["dbg(1)"]))]),
+            [("dbg-in-release", "dbg(1)", [])],
+        )
+
+    it("warns of a fetched package once"):
+        text := "a := dbg(1)\n"
+        one := debugs(text, ["dbg(1)"])
+        assert_equal(
+            shown(text, [(FETCHED, one.clone()), (FETCHED, one)]),
+            [("dbg-in-dependency", "dbg(1)", [])],
+        )

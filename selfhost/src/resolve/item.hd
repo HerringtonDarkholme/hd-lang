@@ -745,6 +745,18 @@ impl Records:
     pub fn names(&self, other: u32) -> bool:
         self.tables.paths.contains(&other)
 
+## The items of a unit's blob, in the order that its other sections name them.
+pub fn item_order(names: *mut Names, bytes: List[u8]) -> List[u32]?:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])?
+    let mut out: List[u32] = []
+    for _ in 0..r.count():
+        out.push(tables.def(r.u32())?)
+        # Its record's place, its tag, and whether it has a `Self`.
+        r.skip(6)
+        r.skip(4 * r.count())
+    if r.ok(): .Some(out) else: .None
+
 ## Reads a blob's tables, item index and exports, and leaves each item
 ## record to [`Records.item`] (`decode_lazy`). The items' parameter names
 ## are recorded now. `.None` when the blob is malformed. Cost: the tables

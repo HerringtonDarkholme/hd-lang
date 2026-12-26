@@ -362,6 +362,7 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         if inlined:
             self.prepare()
+            self.types.effects.keep_by(settings.clone(), self.naming)
         let mut naming = self.naming
         let mut out = writer()
         out.u8(MADE)
@@ -1213,9 +1214,10 @@ impl Asker for Family:
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
-            # No other stage has found one.
+            # No other stage has found one, and no build keeps one.
             "summaries" =>
                 for _ in 0..r.u32():
+                    w.u8(0)
                     w.u8(0)
             "summarized" => self.told += usize(r.u32())
             _ => return []
@@ -1537,7 +1539,7 @@ tests:
             # No generic local function of its own.
             assert_equal(r.count(), 0)
             # The inliner's work.
-            for _ in 0..4:
+            for _ in 0..5:
                 _ := r.u64()
             assert(table.talk.reads(&mut r))
             # Its callee has no body, so the walk goes no further.

@@ -6,13 +6,13 @@ use pkg.host.Compiler
 pub trait Asker:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]
 
-## The compiler, through the stage's host trait, whose requests are text: a
-## request's bytes go as hexadecimal digits.
+## The compiler, through the stage's host trait. A question goes as its kind, a
+## space and its bytes.
 @derive(Clone)
 pub struct Host:
     pub compiler: *mut dyn Compiler
-    ## What ends each question, for one of the jobs that an instance does at
-    ## once.
+    ## What ends each question, where the compiler answers more than one kind of
+    ## them for a job.
     pub mark: u8? = .None
 
 impl Host:
@@ -25,16 +25,54 @@ impl Host:
         self.compiler.answer(&mut into)
         into
 
-fn digit(x: u8) -> u8:
-    if x < 10: x + 48 else: x + 87
-
 impl Asker for Host:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
         let mut line = "$kind ".to_utf8()
-        for x in request:
-            line.push(digit(x / 16))
-            line.push(digit(x % 16))
+        line.append(&mut request.clone())
         match self.mark:
             .Some(mark) => line.push(mark)
             .None => pass
         self.read(&line)
+
+tests:
+    use std.testing.assert_equal
+
+    struct Echo:
+        sent: *mut List[u8]
+
+    impl Compiler for Echo:
+        fn source_len(&mut self) -> usize:
+            0
+
+        fn source(&mut self, _into: &mut List[u8]) -> void:
+            pass
+
+        fn ask(&mut self, request: &List[u8]) -> usize:
+            let mut sent = self.sent
+            *sent = request.clone()
+            0
+
+        fn answer(&mut self, _into: &mut List[u8]) -> void:
+            pass
+
+        fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
+            pass
+
+        fn halves(&mut self, _tag: u32, _column: &List[u16]) -> void:
+            pass
+
+        fn words(&mut self, _tag: u32, _column: &List[u32]) -> void:
+            pass
+
+    it("sends each byte of a question once, whatever it is"):
+        let sent: *mut List[u8] = box([])
+        let marks: List[u8?] = [.None, .Some(8)]
+        for mark in marks:
+            let mut host = Host { compiler: box(Echo { sent }), mark }
+            _ := host.ask("body", &[0, 32, 255, 8])
+            let mut expected = "body ".to_utf8()
+            expected.extend([0, 32, 255, 8])
+            match mark:
+                .Some(mark) => expected.push(mark)
+                .None => pass
+            assert_equal(sent.clone(), expected)

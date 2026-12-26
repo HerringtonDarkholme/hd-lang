@@ -15,7 +15,10 @@
 //! - in a dev build the owned form of a body that the compiler writes and no
 //!   item has (`pkg.program.fact_folds`): one for an intrinsic at one type
 //!   (`is_copy`, a `dbg` body), or that collection builds (a function
-//!   reference's call body, a dispatcher). A release build keeps none.
+//!   reference's call body, a dispatcher). A release build keeps none;
+//! - in a release build what a call of an instance does, as the inliner reads
+//!   it ([`Env::kept_effects`]), under a kind of its own. The stage compares
+//!   the callees' part itself (`pkg.program.summaries`).
 //!
 //! Where rustc differs: its queries record reads of other queries' results
 //! and mark them green bottom-up before reading. Here the walk runs callees
@@ -40,8 +43,10 @@ use hd_base::{Hash128, PathId, StableHasher, StageResult};
 use hd_cache::EntryKind;
 use hd_opt::steps::Step;
 use hd_tir::Body;
+use hd_types::wire::Tables;
 use hd_types::{Ty, TyList};
 
+use super::super::opt_answers::opt;
 use super::super::own_answers::Decided;
 use super::super::{CacheSection, ProgramTables, Run, lock};
 use super::recorded::Summary;
@@ -160,6 +165,48 @@ impl Run<'_> {
             k.hash(self.type_content(ty)?);
         }
         Some(k.finish())
+    }
+}
+
+/// What calls do.
+impl Env<'_> {
+    /// Answers with the entry at each key that `r` holds, where all that the
+    /// entry read of the program is unchanged: what its instance calls, and
+    /// what a call of it does. A build that rechecks its cache hits is given
+    /// none, and compares what it makes ([`Self::keep_effects`]).
+    pub(crate) fn kept_effects(&self, r: &mut Reader<'_>, w: &mut Writer) {
+        for _ in 0..r.count() {
+            let sections = self.run.lookup(EntryKind::Effects, r.hash());
+            let kept = sections.and_then(|sections| self.entry(sections));
+            if let Some(kept) = opt(kept.filter(|_| !self.run.verifies_cache_hits()), w) {
+                w.bytes.extend_from_slice(&kept.told);
+                kept.bodies
+                    .iter()
+                    .for_each(|b| w.bytes.extend_from_slice(b));
+            }
+        }
+    }
+
+    /// Keeps what a stage found of some instances, each with what that read.
+    pub(crate) fn keep_effects(&self, r: &mut Reader<'_>, t: &Tables) -> Option<()> {
+        let run = self.run;
+        for _ in 0..r.count() {
+            let node = (t.def(r.u32())?, t.list(r.u32())?);
+            let (key, calls, does) = (r.hash(), r.blob(), r.blob());
+            let reads = run.reads_with_decls(self.p, &[node], self.p.copies.reads(r.blob()), &[]);
+            let Some(reads) = reads.filter(|_| r.ok()) else {
+                continue;
+            };
+            if run.verifies_cache_hits()
+                && let Some(kept) = (run.fetch(EntryKind::Effects, key)).and_then(|s| self.entry(s))
+                && *kept.told == *calls
+                && kept.bodies.iter().any(|was| **was != *does)
+            {
+                run.stale(self.p, "effects", node);
+            }
+            run.put(EntryKind::Effects, key, &[calls, &reads, does]);
+        }
+        Some(())
     }
 }
 

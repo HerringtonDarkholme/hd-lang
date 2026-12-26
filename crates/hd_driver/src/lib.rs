@@ -21,7 +21,6 @@ use hd_opt::steps::Step;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::joint::Joint;
 use crate::unit_stage::CheckedModule;
 use collect_stage::Stop;
 use hd_base::wire::{Reader, Writer};
@@ -29,9 +28,9 @@ pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, MemoryStore, init_key, parse_key, prog_key, toolchain_key};
-use hd_diag::{Code, DiagBuf, Severity};
-use hd_iface::{Item, ItemData, Items, Names, Src, UnitIface};
+use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
+use hd_diag::{Code, DiagBuf};
+use hd_iface::{Item, ItemData, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
 use hd_project::{
@@ -50,6 +49,7 @@ use modules::NOWHERE;
 use starts::Starts;
 
 pub mod bench;
+mod body_facts;
 mod c_tables;
 pub mod check;
 mod checked;
@@ -57,18 +57,16 @@ mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
-mod contexts;
 mod copies;
-mod diag_rows;
 pub mod diagnostics;
 mod front;
+use body_facts::BodyFacts;
 use front::{
-    GraphClaim, GraphParts, HeldIface, Lines, body_index, cfg_body_key, configured_body_keys,
-    graph::Ended, item_section, split_sections,
+    HeldIface, Unplaced, body_index, cfg_body_key, configured_body_keys, graph::Ended,
+    item_section, split_sections,
 };
 mod host_declarations;
 pub mod ide;
-mod joint;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
@@ -83,9 +81,6 @@ pub use own::copy_report_label;
 mod positions;
 mod remote;
 mod report;
-mod resolve_trace;
-mod unit_stage;
-pub use resolve_trace::ResolveTrace;
 mod rows;
 pub mod selfhost;
 mod skims;
@@ -97,6 +92,7 @@ mod table_stage;
 pub mod testing;
 mod texts;
 mod tir_view;
+mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
 pub mod work;
@@ -279,22 +275,6 @@ struct UnitJob<'a> {
     index: Option<BuildingIndex<'a>>,
     /// What it told the driver and does not read.
     failed: Option<NotImplemented>,
-    /// The interfaces it may read.
-    reads: Reads,
-}
-
-/// The interfaces of other units a job of a unit may read: those its task
-/// waits for, so that one built early changes nothing.
-#[derive(Clone, Copy, Default)]
-enum Reads {
-    /// Those the unit's uses lead to.
-    #[default]
-    Uses,
-    /// Those a module's body reads: its unit's, those the uses of its
-    /// `tests:` block lead to in the test role, and the language's.
-    Module(usize),
-    /// Every one: the check of the unit's bodies waits for the language's.
-    Every,
 }
 
 /// Which job of the run's front stage builds std's import index: one at a
@@ -756,9 +736,6 @@ pub struct Output {
     pub report: PipelineReport,
     /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, CacheSection)>,
-    /// With [`Packages::resolve_trace`], each unit whose interface the run
-    /// built, in build order.
-    pub resolve_traces: Vec<ResolveTrace>,
     /// Public modules of the package and dependencies, as seen by
     /// an importer outside the package. Empty without `doc_scopes`.
     pub doc_pages: Vec<String>,
@@ -878,37 +855,6 @@ struct SkimOut {
     names: modules::Named,
 }
 
-/// A unit's stage-A diagnostics, with the module each belongs to, the
-/// severity each was reported with and its fix-its (a cache hit re-emits
-/// them).
-type IfaceDiags = Vec<(
-    usize,
-    Code,
-    Severity,
-    hd_iface::anchor::Anchor,
-    String,
-    Vec<IfaceFix>,
-    Vec<IfaceLabel>,
-)>;
-
-/// A secondary location anchored to its declaration, including other modules.
-struct IfaceLabel {
-    module: String,
-    anchor: hd_iface::anchor::Anchor,
-    message: String,
-}
-
-/// A stage-A fix-it as an interface entry keeps it: no byte offsets, as
-/// for its diagnostic. Each edit is its module, an anchor of the token at
-/// its start, its start and end as byte distances from that token's start
-/// (wrapping, so whitespace before the token makes them negative), and
-/// its text.
-struct IfaceFix {
-    title: String,
-    exact: bool,
-    edits: Vec<(usize, hd_iface::anchor::Anchor, u32, u32, String)>,
-}
-
 /// Only a fetched or freshly stored entry can populate a check row.
 #[derive(Clone, Copy)]
 enum CheckInput {
@@ -918,26 +864,20 @@ enum CheckInput {
     Fresh,
 }
 
-/// What the build of a unit's interface leaves until the run takes it.
-struct Built {
-    broken: Vec<u8>,
-    /// For [`Packages::resolve_trace`].
-    trace: Option<(selfhost::UnitEntry, resolve_trace::Asked)>,
-}
-
 /// A module's `check` entry, as far as `prog_key` needs it.
 struct CheckOut {
     /// Absent when a compact row suffices for every remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The module's flow (the entry's section 5, [`joint::Flow`]),
-    /// which `InitOrder` and the check of the crossing closures read.
-    summary: Box<[u8]>,
+    /// The entry's section 5: the module's flow, by which a job orders the
+    /// statements of a module cycle and judges the crossing closures, and
+    /// what [`BodyFacts`] reads.
+    flow: Box<[u8]>,
     content: Hash128,
-    has_errors: bool,
-    /// Its part of its unit's checks (the entry's section 8).
-    joint: Joint,
-    /// The module has an init body, known without reading the entry's bodies.
-    has_init: bool,
+    /// What the run asks of it at once, in bits ([`is`]).
+    found: u8,
+    /// Its part of its unit's checks (the entry's section 8), which a job
+    /// reads.
+    joint: Box<[u8]>,
     /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
     c_tables: Box<[u8]>,
 }
@@ -1345,10 +1285,8 @@ type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 struct ReplInputs {
     /// (number, module), by number.
     sorted: Vec<(u32, usize)>,
-    /// `sorted` without the failed inputs ([`Packages::failed_inputs`]):
-    /// the inputs a later input sees.
-    visible: Vec<(u32, usize)>,
-    /// The failed inputs, listed here or not.
+    /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
+    /// which no later input sees.
     failed: HashSet<u32>,
     /// Each module's number, if it is an input.
     numbers: Vec<Option<u32>>,
@@ -1404,11 +1342,6 @@ impl ReplInputs {
             .filter_map(|(k, n)| Some(((*n)?, k)))
             .collect();
         sorted.sort_stable();
-        let visible: Vec<(u32, usize)> = sorted
-            .iter()
-            .filter(|(n, _)| !failed.contains(n))
-            .copied()
-            .collect();
         let built = match goal {
             Goal::ReplInput { input } => Some(*input),
             _ => None,
@@ -1451,7 +1384,6 @@ impl ReplInputs {
         }
         ReplInputs {
             sorted,
-            visible,
             failed,
             numbers,
             input,
@@ -1513,7 +1445,6 @@ fn session_uses(table: &ModuleTable, repl: &ReplInputs, m: usize) -> Vec<String>
 
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
-/// `GraphParts::claimed` holds one handed on to the graph part tasks.
 #[must_use = "dropping the guard at once ends the claim before the put"]
 struct Owed<'s> {
     store: &'s dyn CacheStore,
@@ -1538,13 +1469,8 @@ struct Run<'a> {
     goal: Goal,
     /// Resolve package interfaces only, for native release consent.
     metadata_only: bool,
-    /// The host capability traits of the run's runtime profile, by item
-    /// path ([`Packages::profile`]).
-    profile: Vec<DefId>,
-    /// Those of them that the runner binds for an integration test case: all
-    /// but the packages' own.
-    test_traits: Vec<DefId>,
-    bound_rows: unit_stage::BoundRows,
+    /// The host capability traits of the run ([`Packages::profile`]).
+    hosts: front::Hosts,
     host_packages: Vec<HostPackage>,
     /// Each trait that a `[host]` table lists, built once from
     /// `host_packages` ([`declared_hosts`]).
@@ -1555,7 +1481,6 @@ struct Run<'a> {
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
     module_nodes: HashMap<PathId, ModuleId>,
     texts: Texts<'a>,
-    span_indexes: Vec<OnceLock<hd_iface::anchor::SpanIndex>>,
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
@@ -1615,18 +1540,13 @@ struct Run<'a> {
     graph: ModuleGraph,
     /// The loop that says what the front half does next.
     looping: front::graph::Loop,
-    /// What the units lead to by their uses alone.
-    contexts: contexts::Contexts,
-    /// What the checks of their modules read, once its interfaces are there.
-    views: contexts::Contexts,
     iface: Vec<OnceLock<Option<HeldIface>>>,
-    /// Per unit, what its build of this run left beside its rows.
-    built: Vec<Mutex<Option<Built>>>,
+    /// Per unit, the names of declarations that do not parse, which its build
+    /// left beside its rows until the run takes them.
+    built: Vec<Mutex<Option<Vec<u8>>>>,
     /// Per module: what the check stage gave of it and of those it is checked
     /// with, whose first it is, until each is taken ([`Run::given`]).
     given: Vec<OnceLock<Result<Vec<GivenModule>, NotImplemented>>>,
-    /// Per module: what its text is known by to the stages ([`Run::file_key`]).
-    file_keys: Vec<OnceLock<String>>,
     /// Per unit: its modules that one job checks ([`Run::checked_together`]).
     together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
@@ -1635,9 +1555,6 @@ struct Run<'a> {
     /// Per module, a form of its bodies that the checker does not support,
     /// until every error is known ([`Run::settle_unsupported`]).
     unsupported: Mutex<std::collections::BTreeMap<usize, NotImplemented>>,
-    /// With [`Packages::resolve_trace`], each built unit's trace, and a
-    /// front stage that builds no unit.
-    resolve_traces: Option<(Mutex<Vec<ResolveTrace>>, selfhost::Session)>,
     /// Per module, the member steps of the tuple templates that it declares
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
@@ -1645,7 +1562,7 @@ struct Run<'a> {
     /// Per module, in a test run: the registrations its check entry holds.
     regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Vec<crate::check::DbgRef>>>,
+    dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -1684,7 +1601,7 @@ struct Run<'a> {
     input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
-    body_facts: Vec<OnceLock<joint::BodyFacts>>,
+    body_facts: Vec<OnceLock<BodyFacts>>,
     report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
@@ -1719,9 +1636,6 @@ struct RunCaches {
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// What the store calls each instance ([`own::names`]).
     instance_names: Mutex<own::names::NameMap>,
-    language_reach: OnceLock<contexts::Reach>,
-    /// The package's `graph` entry this run fills on a miss.
-    graph_parts: OnceLock<GraphParts>,
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
@@ -1743,13 +1657,19 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
-    language_context: OnceLock<contexts::UnitSet>,
+    /// What the front stage reads of the run's modules ([`Run::project`]).
+    project: OnceLock<Vec<u8>>,
+    /// The units with an implementation that neither its trait nor its type
+    /// leads to, in the order that the run took their interfaces.
+    loose: Mutex<Vec<u32>>,
     /// Std's import index as the store holds it, once the front stage asked.
     index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
     /// The job that builds it when neither the store nor an earlier run
     /// did.
     index_job: IndexJob,
     diags: Mutex<DiagBuf>,
+    /// What the jobs found and no job placed yet.
+    unplaced: Mutex<Unplaced>,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -1986,10 +1906,6 @@ pub struct Packages<'a> {
     /// an error, and over what a check says of fetched packages
     /// ([`Output::analysis_diags`]).
     pub lints: bool,
-    /// Whether the output holds the resolver's inputs and views of each
-    /// unit whose interface the run builds ([`Output::resolve_traces`]),
-    /// which the self-host harness gives to another build of it (#3384).
-    pub resolve_trace: bool,
     /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
     pub check_output: CheckOutput,
     /// For `Goal::Analyze` and `Goal::CheckTests`: the files whose modules
@@ -2844,7 +2760,6 @@ fn build_packages_inner(
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
         g.add(TaskKind::UnitGraph, &[]);
-        let _graph_claim = GraphClaim(&run);
         let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
         let left = match host.executor {
             Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
@@ -3055,36 +2970,23 @@ fn run_setup<'r>(
             .collect(),
         entry: has_hosts.then(|| entry_traits.finish()),
     };
-    // Resolve each profile path once, not once per checked module.
     // Entry rows name the public capability; boundaries use the wire trait.
-    let names = Names {
-        pool: &pool,
-        paths: &paths,
-        syms: &syms,
-        known: &known,
-    };
-    let def = |path: &str| {
-        let (module, name) = path.rsplit_once('.')?;
-        Some(names.item(module, name))
-    };
-    let wire_path = |p: &'_ String| {
+    let wire_path = |p: &String| {
         hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
     };
-    let bound: Vec<String> = profile.iter().map(wire_path).collect();
-    let bound_rows = unit_stage::BoundRows::new(
-        |path| table.module(path),
-        bound.iter().map(String::as_str),
-        packages.host_packages.iter().flat_map(|p| {
-            let root = &table.roots[usize::from(p.package)];
-            (p.declarations.iter())
-                .flat_map(|d| d.providers.iter().flatten())
-                .map(move |e| (format!("{root}.{}", e.trait_path), e.c.as_deref()))
-        }),
-    );
-    let test_traits = (profile[..runtime_traits].iter())
-        .filter_map(|p| def(p))
-        .collect();
-    let profile = profile.iter().filter_map(|p| def(p)).collect();
+    let hosts = front::Hosts {
+        bound: profile.iter().map(wire_path).collect(),
+        provided: (packages.host_packages.iter())
+            .flat_map(|p| {
+                let root = &table.roots[usize::from(p.package)];
+                (p.declarations.iter())
+                    .flat_map(|d| d.providers.iter().flatten())
+                    .map(move |e| (format!("{root}.{}", e.trait_path), e.c.clone()))
+            })
+            .collect(),
+        runtime: runtime_traits,
+        profile,
+    };
     let root_settings = root_settings_key(&table.roots[0], packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
     let mut package_key = check_package;
@@ -3139,7 +3041,6 @@ fn run_setup<'r>(
         goal: goal.clone(),
         metadata_only: consent.is_some(),
         texts,
-        span_indexes: (0..n).map(|_| OnceLock::new()).collect(),
         pool,
         paths,
         known,
@@ -3150,9 +3051,7 @@ fn run_setup<'r>(
         root_settings,
         check_package,
         host_reads,
-        bound_rows,
-        profile,
-        test_traits,
+        hosts,
         host_packages: packages.host_packages.clone(),
         host_index: declared_hosts(&packages.host_packages),
         host_contract_key,
@@ -3181,18 +3080,14 @@ fn run_setup<'r>(
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
-        contexts: contexts::Contexts::new(nf),
-        views: contexts::Contexts::new(nf),
         looping: front::graph::Loop::new(host.executor.threads(), n, nf),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),
         given: (0..n).map(|_| OnceLock::new()).collect(),
-        file_keys: (0..n).map(|_| OnceLock::new()).collect(),
         together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         unsupported: Mutex::default(),
-        resolve_traces: packages.resolve_trace.then(Default::default),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
         regs: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3452,10 +3347,6 @@ fn run_output(
         counters,
         report,
         ifaces,
-        resolve_traces: run
-            .resolve_traces
-            .as_ref()
-            .map_or_else(Vec::new, |(t, _)| std::mem::take(&mut *lock(t))),
         doc_pages: if packages.doc_scopes {
             (run.table.modules.iter())
                 .filter(|m| m.package == 0 || run.table.packages[usize::from(m.package)] != "std")
@@ -3616,7 +3507,6 @@ fn stored_output(
             ..PipelineReport::default()
         },
         ifaces: Vec::new(),
-        resolve_traces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
         editor: None,
@@ -3888,17 +3778,6 @@ pub fn analyze_package(
     build(&host, package, &Goal::Analyze).report
 }
 
-/// The interface's span table from decoded anchor rows (item index, module
-/// index, slot, anchor).
-fn spans_of(
-    items: &Items,
-    rows: &[(u32, u32, u32, hd_iface::anchor::Anchor)],
-) -> HashMap<(DefId, u32), (u32, hd_iface::anchor::Anchor)> {
-    rows.iter()
-        .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
-        .collect()
-}
-
 impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
@@ -4073,7 +3952,7 @@ impl Run<'_> {
             TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
                 format!("{} {}", kind.name(), self.table.modules[i as usize].path)
             }
-            TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) | TaskKind::InitOrder(i) => {
+            TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) => {
                 format!("{} {}", kind.name(), self.table.units[i as usize].path)
             }
             _ => kind.name().to_owned(),
@@ -4090,18 +3969,11 @@ impl Run<'_> {
             }
             TaskKind::UnitIface(f) => Some(self.unit_iface(f as usize)),
             TaskKind::HeaderCheck(f) => Some(self.header_check(f as usize)),
-            TaskKind::InitOrder(f) => {
-                self.init_order(f as usize);
-                None
-            }
-            TaskKind::Coherence => {
-                self.coherence();
-                None
-            }
+            TaskKind::Together(k) => Some(self.judge(k as usize)),
             TaskKind::ModulePrep(m) => {
                 let row;
                 (child_ns, row) = self.module_prep(m as usize);
-                Some(Ended::Checked(m as usize, row))
+                Some(self.check_ended(m as usize, row))
             }
             TaskKind::PackageResult => {
                 self.package_result(sp);
@@ -4233,10 +4105,10 @@ impl Run<'_> {
 
     /// What the checker tells of module `m`'s bodies; none when it has
     /// errors.
-    fn body_facts(&self, m: usize) -> Option<&joint::BodyFacts> {
+    fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
         Some(self.body_facts.get(m)?.get_or_init(|| {
-            let summary = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.summary));
-            joint::BodyFacts::read(summary.unwrap_or_default(), &self.names())
+            let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
+            BodyFacts::read(flow.unwrap_or_default(), &self.names())
         }))
     }
 
@@ -4320,7 +4192,7 @@ impl Run<'_> {
                 }
                 return None;
             };
-            if c.has_errors {
+            if c.has_errors() {
                 return None;
             }
             // A build takes no rows, so each checked module has its entry.
@@ -4635,7 +4507,6 @@ impl Run<'_> {
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
     fn collect(&self, sp: &dyn Spawn) {
-        // `InitOrder` may have found an initialization cycle.
         if lock(&self.diags).has_errors() {
             return;
         }
@@ -5065,28 +4936,6 @@ impl Run<'_> {
         }
     }
 
-    /// The keys the runner binds for a test case of module `m`: the
-    /// test profile's `TestRunner` for every case
-    /// (`module.testing.runner-provider`), which is all a unit test case
-    /// gets (`module.testing.unit-row.test-runner`); an integration test
-    /// case also gets the host capability traits of the run's profile
-    /// (`module.testing.integration-row`, `module.testing.profile`). The kind decides (`module.testing.kind-decides`).
-    fn runner_keys(&self, m: usize) -> Vec<DefId> {
-        let module = &self.table.modules[m];
-        let integration = module.role == Role::Test
-            && self
-                .table
-                .sources
-                .get(module.file.idx())
-                .is_some_and(|(_, file)| hd_project::Root::of(file).0 == hd_project::Root::Test);
-        let names = self.names();
-        let mut defs = vec![names.known.test_runner];
-        if integration {
-            defs.extend(&self.test_traits);
-        }
-        defs
-    }
-
     /// The selected registrations of a test run, in content order: module
     /// order, then registration order (§19.2). `--filter` keeps the names
     /// that contain it (`cli.test.filter`), and an `it_each` call whose row
@@ -5226,7 +5075,7 @@ impl Run<'_> {
             // warm run reads no other module's text (`crates/hd_cache/DESIGN.md` §5.5),
             // and decodes no other module's items.
             let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-            if checked.has_errors || !self.capabilities_read(m, regs) {
+            if checked.has_errors() || !self.capabilities_read(m, regs) {
                 continue;
             }
             let entry = self.entry_module(m) && module.role != Role::Test;
@@ -5570,57 +5419,6 @@ impl Run<'_> {
     }
 }
 
-/// What the project tells the resolution of a unit about other modules
-/// and units.
-impl Run<'_> {
-    /// Whether `module` is test-only code (a test module or an integration
-    /// test module), which non-test code may not use
-    /// (`module.test.non-test-use.test-module`).
-    fn test_only(&self, module: &str) -> bool {
-        self.table
-            .module(module)
-            .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test)
-    }
-    /// Whether unit `f` is of tests. A use from outside of it never reads
-    /// it: only test code may use test code, and it is all in that one unit
-    /// (`module.test.non-test-use.test-module`). Whether it is built yet must
-    /// not decide the answer.
-    fn of_tests(&self, f: UnitId) -> bool {
-        self.table.units[f.idx()]
-            .modules
-            .first()
-            .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test)
-    }
-}
-
-/// Tarjan's strongly connected components of the graph `edges` reaches
-/// from `starts`, each as it completes, so a component comes after every
-/// component it reaches; and each node's component (`usize::MAX` when
-/// unreached).
-fn strongly_connected(edges: &[Vec<usize>], starts: &[usize]) -> (Vec<Vec<usize>>, Vec<usize>) {
-    let sccs = hd_base::scc::sccs_from(
-        edges.len(),
-        starts.iter().map(|&v| hd_base::scc::node(v)),
-        |v, out| out.extend(edges[v as usize].iter().map(|&w| hd_base::scc::node(w))),
-    );
-    let groups = sccs
-        .iter()
-        .map(|members| members.iter().rev().map(|&v| v as usize).collect())
-        .collect();
-    let comp = sccs
-        .comp
-        .iter()
-        .map(|&c| {
-            if c == hd_base::scc::UNREACHED {
-                usize::MAX
-            } else {
-                c as usize
-            }
-        })
-        .collect();
-    (groups, comp)
-}
-
 /// The program as collection and emission see it.
 struct Env<'r> {
     run: &'r Run<'r>,
@@ -5813,7 +5611,7 @@ impl Env<'_> {
     pub(crate) fn source_span(&self, at: hd_tir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
-            return Some(self.run.item_span(at.item, 0));
+            return self.run.declaration(at.item);
         }
         // A derive instance's nodes are its template method's.
         let module = if at.derived {

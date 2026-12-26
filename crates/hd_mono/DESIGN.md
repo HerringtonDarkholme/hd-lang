@@ -15,7 +15,7 @@ interfaces and does not reach around them:
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
 | unit interfaces (crates/hd_iface/DESIGN.md §4.10) | `hd_iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
-| init order | `InitOrder` | statement order per module cycle |
+| init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
 | scheduler | `hd_sched` | `TaskKind::Ext` tasks with dependencies on frontend tasks |
@@ -965,7 +965,7 @@ thread (`hd_wasm::build`), and links them into one module.
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one
   `hd.init`; each runs exactly the init groups its module reaches, in
-  `InitOrder`'s order (docs/compiler/engines-and-test-runner.md §19.1).
+  the module cycles' order (docs/compiler/engines-and-test-runner.md §19.1).
 - **Custom sections**: `hd.lines`, then the compact `hd.names` in a
   release build, so release omits the standard `name` section, or `name`
   otherwise (crates/hd_wasm/DESIGN.md §15.9).

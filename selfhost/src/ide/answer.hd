@@ -18,12 +18,13 @@
 use pkg.driver.Driver
 use pkg.ide.declared.{Declarations, declarations}
 use pkg.ide.names.{Name, NameMap, names_def, read_map}
-use pkg.ide.placed.{Places, unit_places}
+use pkg.check.placed.{Places, unit_places}
 use pkg.ide.wire.{LOCAL, MODULE, At, Fact, Facts, Reference, Use, write_facts, write_reference}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.resolve.unit.build_unit
-use pkg.resolve.world.{Questions, Store, read_job}
+use pkg.resolve.job.lone_module
+use pkg.resolve.world.{Questions, Store}
 use pkg.types.intern.{IMPL, ITEM as ITEM_PATH, MODULE as MODULE_PATH, NONE}
 
 ## The lines of an editor's job, or `.None` for another.
@@ -74,8 +75,9 @@ impl Editor:
         self.store.names
 
     fn source(&mut self, module: string) -> *Src:
-        key := self.live.ask("key", module)
-        file := self.live.file(key, module)
+        project := self.live.project()
+        m := project.module(module).expect("an editor asks about a module of the run")
+        file := self.live.file(project.modules[m].key(), module)
         box(Src::of(0, file.parse, file.text, true))
 
     fn module(&mut self, path: string) -> *Asked:
@@ -154,12 +156,7 @@ impl Editor:
     fn private(&mut self, def: u32) -> At?:
         module := self.names().module_of(def)
         if !self.declared.contains_key(&module):
-            job := self.live.give("module", module)
-            if job.is_empty():
-                return .None
-            let (_, asked) = read_job(self.names(), self.live, job)
-            let mut unit = asked
-            unit.over = true
+            let mut unit = lone_module(self.live, module)?
             built := build_unit(&mut unit, self.store)
             self.declared[module] = box(declarations(unit.mods[0].src, &built.anchors[0]))
         self.named(module, def)

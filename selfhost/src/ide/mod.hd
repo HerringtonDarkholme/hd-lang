@@ -7,4 +7,4 @@
 ##   those maps;
 ## - `complete`: a completion, which the check of the module answers;
 ## - `wire`: the answers as the server reads them.
-pub use self.{answer, complete, context, declared, lent, names, placed, wire}
+pub use self.{answer, complete, context, declared, lent, names, wire}

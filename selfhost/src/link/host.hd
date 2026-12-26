@@ -36,6 +36,8 @@ pub let REQUEST: u8 = 5
 ## The answer to it, for the compiler to have the units' bytes.
 pub let KEEP: u8 = 6
 pub let INNER: u8 = 7
+## A question of the job itself (`pkg.program.asker`).
+pub let ASKED: u8 = 8
 
 ## The units' bytes are the answers to `GET` and `EMIT` and what `KEEP` gave,
 ## one after another in the order of the questions. `question` is as it was

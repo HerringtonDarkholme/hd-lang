@@ -1,60 +1,38 @@
-## What the compiler gives the loop of a run ([`pkg.graph.run`]) when it
-## starts: the packages, the modules and the units of the module graph
-## (`pkg.modules`), what the skim of each file says of it, and the settings
-## of the run that a key reads. Everything is by its place in the run's
+## What the loop of a run ([`pkg.graph.run`]) reads when it starts: the
+## [`Project`], and for its keys what the skim of each file says of it and the
+## hashes of the run's settings. Everything is by its place in the run's
 ## tables, and each hash is of the text it names.
 ##
 ## Cost: one read of the bytes, linear in the modules and the edges.
+use pkg.graph.project.{Project, places}
 use pkg.hash.xxh3.Hash128
+use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Reader, reader}
 
-## No module, unit or package.
-pub let NONE: usize = 0xFFFF_FFFF
-
-## The settings, in the bits of [`Given.flags`].
-##
-## `hd check`, with or without tests: only findings are asked for.
-pub let ANALYZE: u32 = 1
-## Only the interfaces are asked for.
-pub let INTERFACES: u32 = 2
-## Checked bodies are verified.
-pub let VERIFY: u32 = 4
-## The run is a fixture's.
-pub let FIXTURE: u32 = 8
-## The root package's modules are checked with their tests.
-pub let TESTS: u32 = 16
-## The run is of one entry, whose reach is all it checks.
-pub let PROGRAM: u32 = 32
-## A check of some files, and of what they reach.
-pub let NARROWED: u32 = 64
-## The std in the last package is the toolchain's, which always parses.
-pub let SUPPLIED_STD: u32 = 128
-## The run leaves its interfaces for later builds of the process, which take
-## the notes of their rows too.
-pub let LEAVES: u32 = 256
-
-## What is true of a module, in the bits of [`Module.flags`].
-##
-## The rules of an entry point hold for it.
-pub let ENTRY: u32 = 1
-## Its top level runs as the entry of this run.
-pub let ENTERED: u32 = 2
-## It has a `tests:` block.
-pub let HAS_TESTS: u32 = 4
-## It names `derive` or `Structure`.
-pub let DERIVES: u32 = 8
-## A path of one of its `use`s names no module.
-pub let BROKEN_USE: u32 = 16
-## The run read it: a REPL input's build reads what the input reaches.
-pub let READ: u32 = 32
-## The check is narrowed to it.
-pub let ROOT: u32 = 64
-## A `use` may name it.
-pub let USABLE: u32 = 128
-## It is a test module.
-pub let TEST: u32 = 256
-## Its parent exports it.
-pub let PUBLISHED: u32 = 512
+pub use pkg.graph.project.{
+    ANALYZE,
+    BROKEN_USE,
+    DERIVES,
+    ENTERED,
+    ENTRY,
+    FIXTURE,
+    HAS_TESTS,
+    INTERFACES,
+    Input,
+    LEAVES,
+    NARROWED,
+    NONE,
+    PROGRAM,
+    PUBLISHED,
+    READ,
+    ROOT,
+    SUPPLIED_STD,
+    TEST,
+    TESTS,
+    USABLE,
+    Unit,
+    VERIFY,
+}
 
 pub struct Package:
     ## What its units' keys hold of it.
@@ -67,7 +45,8 @@ pub struct Package:
     pub record: Hash128
     ## The packages it requires.
     pub requires: List[usize]
-    ## The hash of what the first word of a `use` names in it.
+    ## The hash of what the first word of a `use` names in it, and what
+    ## `dep` does.
     pub roots: Hash128
 
 pub struct Module:
@@ -93,23 +72,9 @@ pub struct Module:
     ## The modules that its `use`s name, and those of its `tests:` block.
     pub uses: List[usize]
     pub test_uses: List[usize]
-
-pub struct Unit:
-    pub path: string
-    pub package: usize
-    pub modules: List[usize]
-    pub uses: List[usize]
-    ## Whether it holds a package root that a `use` names as a namespace.
-    pub namespace: bool
-
-## An input of a REPL session, in the order of their numbers.
-pub struct Input:
-    pub number: u32
-    pub module: usize
-    ## Whether a later input sees it: it did not fail.
-    pub visible: bool
-    ## Whether its session holds `src/lib.hd`.
-    pub library: bool
+    ## The modules of its unit that it depends on, by which they initialize
+    ## (`module.init.use-graph`).
+    pub near: List[usize]
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:
@@ -168,68 +133,78 @@ impl Module:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
 
-fn places(r: &mut Reader) -> List[usize]:
-    [for _ in 0..r.count() => usize(r.u32())]
-
 fn perhaps(r: &mut Reader) -> Hash128?:
     if r.u8() == 0: .None else: .Some(r.hash())
 
-## Reads the start of a run, `.None` when it is not one.
-pub fn read_given(bytes: List[u8], at: usize) -> Given?:
+# The hash of the roots of the uses of the package `p`.
+fn package_roots(project: &Project, p: usize) -> Hash128:
+    package := &project.packages[p]
+    let mut k = tagged("use-roots")
+    k.str(package.root)
+    k.len(package.deps.len())
+    for (name, root) in &package.deps:
+        k.str(name)
+        k.str(root)
+    for d in &package.dev:
+        k.str(d.name)
+        k.str(d.root)
+        k.u8(if d.cyclic: 1 else: 0)
+    finish(&k)
+
+fn module_roots(project: &Project, m: usize) -> Hash128:
+    module := &project.modules[m]
+    let mut k = tagged("module-roots")
+    k.str(module.base)
+    k.str(module.floor)
+    k.u8(module.access)
+    finish(&k)
+
+## Reads the start of a run over `project`, `.None` when it is not one.
+pub fn read_given(bytes: List[u8], at: usize, project: *Project) -> Given?:
     let mut r = reader(bytes)
     r.seek(at)
     given := Given {
-        flags: r.u32(),
+        flags: project.flags,
+        fuel: project.fuel,
         toolchain: r.hash(),
         root: r.hash(),
         settings: r.hash(),
-        fuel: if r.u8() == 0: .None else: .Some(r.u64()),
         hosts: perhaps(&mut r),
-        packages: [for _ in 0..r.count() => Package {
+        packages: [for p in 0..project.packages.len() => Package {
             key: r.hash(),
             fetched: r.u8() != 0,
             partial: r.u8() != 0,
             record: r.hash(),
             requires: places(&mut r),
-            roots: r.hash(),
+            roots: package_roots(&*project, p),
         }],
-        modules: [for _ in 0..r.count() => Module {
-            path: r.str(),
-            file: r.str(),
-            package: usize(r.u32()),
-            unit: usize(r.u32()),
-            flags: r.u32(),
+        modules: [for m in 0..project.modules.len() => Module {
+            path: project.modules[m].path,
+            file: project.modules[m].file,
+            package: project.modules[m].package,
+            unit: project.modules[m].unit,
+            flags: project.modules[m].flags,
+            source: project.modules[m].source,
+            roots: module_roots(&*project, m),
             len: usize(r.u32()),
-            source: r.hash(),
             tokens: r.hash(),
             api: r.hash(),
             docs: r.hash(),
             templates: r.hash(),
             publication: r.hash(),
-            roots: r.hash(),
             boundary: perhaps(&mut r),
-            uses: places(&mut r),
-            test_uses: places(&mut r),
+            uses: project.modules[m].uses.clone(),
+            test_uses: project.modules[m].test_uses.clone(),
+            near: places(&mut r),
         }],
-        units: [for _ in 0..r.count() => Unit {
-            path: r.str(),
-            package: usize(r.u32()),
-            modules: places(&mut r),
-            uses: places(&mut r),
-            namespace: r.u8() != 0,
-        }],
+        units: project.units.clone(),
         order: places(&mut r),
-        language: places(&mut r),
+        language: project.language.clone(),
         runtime: places(&mut r),
         entry: usize(r.u32()),
         input: usize(r.u32()),
-        library: usize(r.u32()),
-        inputs: [for _ in 0..r.count() => Input {
-            number: r.u32(),
-            module: usize(r.u32()),
-            visible: r.u8() != 0,
-            library: r.u8() != 0,
-        }],
+        library: project.library,
+        inputs: project.inputs.clone(),
         kept: [for _ in 0..r.count() => Kept {
             unit: usize(r.u32()),
             deep: r.hash(),

@@ -39,6 +39,7 @@ use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables, Told};
 
 use super::Env;
+use super::opt_answers::Question;
 use super::own::reads::Reads;
 use super::own::walk;
 use super::own::{Expanded, Node};
@@ -139,7 +140,7 @@ impl std::ops::DerefMut for Message<'_> {
 }
 
 /// What answers a job's question, with the types its instance keeps.
-type Answer<'a> = dyn FnMut(&str, &mut Told) -> Vec<u8> + 'a;
+type Answer<'a> = dyn FnMut(Question<'_>, &mut Told) -> Vec<u8> + 'a;
 
 thread_local! {
     /// Whether this thread runs a body's job, whose answers may start no
@@ -340,7 +341,7 @@ impl Env<'_> {
     ) -> StageResult<T> {
         let made = self.talk(
             write,
-            &mut |request, told| self.stated_answer(request, told),
+            &mut |asked, told| self.stated_answer(asked, told),
             |r, _, _| read(r),
         );
         plain(what, made)
@@ -439,7 +440,7 @@ impl Env<'_> {
         RUNNING.set(true);
         let made = self.talk(
             write,
-            &mut |request, told| self.stated_answer(request, told),
+            &mut |asked, told| self.stated_answer(asked, told),
             read,
         );
         RUNNING.set(false);
@@ -485,7 +486,7 @@ impl Env<'_> {
         write(&mut job)?;
         let words = job.finish();
         let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
-            answer(&String::from_utf8_lossy(request), told)
+            Question::read(request).map_or_default(|asked| answer(asked, told))
         });
         let Given::Unit(columns) = given? else {
             // ruled out: a job's columns stay the kind it was given.
@@ -511,16 +512,14 @@ impl Env<'_> {
         Ok(Made::Done(done))
     }
 
-    /// The answer to `request`, after what it read. One question may be about
+    /// The answer to `asked`, after what it read. One question may be about
     /// several items or callees, whose answers each state their own.
-    pub(super) fn stated_answer(&self, request: &str, told: &mut Told) -> Vec<u8> {
+    pub(super) fn stated_answer(&self, asked: Question<'_>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
-        let made = if let Some(words) = request.strip_prefix("own_summaries ") {
-            self.summaries_answer(words, told)
-        } else if let Some(words) = request.strip_prefix("item ") {
-            self.items_answer(words, told)
-        } else {
-            self.opt_answer(request, told)
+        let made = match asked.kind {
+            "own_summaries" => self.summaries_answer(asked.bytes, told),
+            "item" => self.items_answer(asked.bytes, told),
+            _ => self.opt_answer(asked, told),
         };
         // One with no words does not read, which the stage says.
         made.unwrap_or_else(|| Message::new(told).stated())

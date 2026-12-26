@@ -20,6 +20,7 @@ use hd_tir::{Body, BodyKind, NONE, SourceAt, u32_of};
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
+use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
 use super::table_stage::{CalleeBody, OfLink};
@@ -204,6 +205,7 @@ const EMIT: u8 = 4;
 const REQUEST: u8 = 5;
 const KEEP: u8 = 6;
 const INNER: u8 = 7;
+const ASKED: u8 = 8;
 
 /// Why the job makes no module (`pkg.link.units`' `Why`).
 const EMITTER: u8 = 0;
@@ -545,7 +547,7 @@ impl<'r, 'a> Link<'r, 'a> {
             return None;
         }
         hd_sched::par_map(&units, |(key, [insts, types, unit], rows, stated)| {
-            let mut reads = own::reads::Reads::of(stated);
+            let mut reads = self.env.p.copies.reads(stated);
             for &row in rows {
                 self.read_body(row, &mut reads);
             }
@@ -676,8 +678,8 @@ impl<'l> Talk<'l> {
     }
 
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
-        let question = String::from_utf8_lossy(question);
-        self.env.link_answer(&question, &mut self.told, &self.of)
+        Question::read(question)
+            .map_or_default(|asked| self.env.link_answer(asked, &mut self.told, &self.of))
     }
 }
 
@@ -735,7 +737,8 @@ impl Serves<'_, '_, '_> {
                 recording.answered(&given);
                 return given;
             }
-            _ => return self.asks.answer(question),
+            ASKED => return self.asks.answer(words),
+            _ => return Vec::new(),
         };
         made.unwrap_or_else(|why| {
             self.failed.get_or_insert(why);

@@ -1720,16 +1720,6 @@ mod instantiation_chain_tests {
     }
 }
 
-mod overlap_codec_tests {
-    use super::*;
-
-    #[test]
-    fn missing_overlap_endpoint_leaves_graph_uncached() {
-        let found = [(DefId::from_raw(1), DefId::from_raw(2), "overlap".into())];
-        assert!(encode_overlaps(&found).is_none());
-    }
-}
-
 mod privacy_key_tests {
     use super::{Goal, MemorySources, Packages, build_packages};
 

@@ -1,0 +1,272 @@
+## The jobs that judge several checked modules together
+## (`pkg.graph.together`), each a line that names units and modules by their
+## places in the project:
+##
+## - `unit M...`: the errors of a unit's modules together (`check.joint`);
+## - `reach M...`: the crossing closures of the package that reach what another
+##   domain may not use (`check.joined.reached`);
+## - `order M... / M...`: how the statements of each module cycle run
+##   (`check.joined.order`);
+## - `apart +U -U ...`: the implementations of these units that overlap and that
+##   no check of a unit finds (`check.coherence.apart`), each unit with whether
+##   the run checks it.
+##
+## The modules are not always checked in one run, so a job reads the part of
+## each from its `check` entry: `joint M` and `flow M` give the bytes of its
+## sections 8 and 5 (`pkg.check.kept`).
+##
+## A job gives a count and the errors, each the module that its places are in
+## and a blob, one row as in the entry's section 0; and a blob, for `order`
+## without an error the runs: a count of cycles, and for each a count and its
+## runs, each the module's path, the numbers of its first statement and of the
+## one after its last, and where its instructions start and end.
+use pkg.check.coherence.{Apart, apart}
+use pkg.check.joined.{Flow, Told, order, reached, read_flow}
+use pkg.check.joint.{judge, read_joint}
+use pkg.check.kept.write_slot
+use pkg.graph.project.Project
+use pkg.resolve.names.new_names
+use pkg.resolve.world.{Answers, Questions, Store}
+use pkg.types.wire.{Writer, reader, writer}
+
+# A place of a module's file, as its entry has it: the code line and the
+# distance from its start, of each end.
+type Place = (u32, u32, u32, u32)
+
+# What a job answers.
+struct Found:
+    count: usize = 0
+    rows: Writer
+    runs: List[u8] = []
+
+impl Found:
+    # Starts the error `message` in the module `m`, at `at`. What ends its row is
+    # written after it, and then the row is [`Found.push`]ed.
+    fn row(code: string, at: Place, message: string) -> Writer:
+        let mut w = writer()
+        # One row, whose severity is that of an error.
+        w.len(1)
+        w.str(code)
+        w.u8(0)
+        for part in [at._0, at._1, at._2, at._3]:
+            w.u32(part)
+        w.str(message)
+        # No fix-it.
+        w.len(0)
+        w
+
+    fn push(&mut self, m: usize, row: Writer) -> void:
+        self.count += 1
+        self.rows.len(m)
+        self.rows.take_blob(row.bytes)
+
+    # An error in the module `m` itself.
+    fn told(&mut self, m: usize, at: Place, t: &Told) -> void:
+        let mut w = Found::row(t.code, at, t.message)
+        w.u8(0)
+        w.len(0)
+        self.push(m, w)
+
+## The words of `job` when it is one of these.
+pub fn words(job: &List[u8]) -> List[string]?:
+    for what in ["unit ", "reach ", "order ", "apart "]:
+        if job.starts_with(&what.to_utf8()):
+            line := string::from_utf8_lossy(job.clone())
+            return .Some([for w in line.split(" ") => w])
+    .None
+
+## What the job of `words` finds.
+pub fn together(words: &List[string], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
+    let mut out = Found { rows: writer() }
+    what := words[0]
+    rest := words.slice(1, words.len())
+    if what == "apart":
+        overlapping(&rest, live, store, &mut out)
+    else if what == "order":
+        ordered(&rest, live, &mut out)
+    else:
+        members := [for w in &rest => place(*w)]
+        if what == "unit":
+            unit(&members, live, &mut out)
+        else:
+            reach(&members, live, &mut out)
+    let mut w = writer()
+    w.len(out.count)
+    w.append(out.rows.bytes)
+    w.blob(&out.runs)
+    w.bytes
+
+fn place(word: string) -> usize:
+    word.parse::[usize]().expect("a place")
+
+# The flow of the module `m`, and where its statements and its closures are.
+fn flow(live: *mut dyn Questions, m: usize) -> (Flow, List[Place], List[Place]):
+    let mut r = reader(live.give("flow", "$m"))
+    let (stmts, roots) = (r.count(), r.count())
+    let mut places = fn(n: usize) -> List[Place]:
+        [for _ in 0..n => (r.u32(), r.u32(), r.u32(), r.u32())]
+    let (stmts, roots) = (places(stmts), places(roots))
+    (read_flow(&mut reader(r.blob())), stmts, roots)
+
+fn unit(members: &List[usize], live: *mut dyn Questions, out: &mut Found) -> void:
+    names := new_names()
+    let mut places: List[List[Place]] = []
+    let mut parts = []
+    for m in members:
+        let mut r = reader(live.give("joint", "$m"))
+        places.push([for _ in 0..r.count() => (r.u32(), r.u32(), r.u32(), r.u32())])
+        parts.push(read_joint(&mut reader(r.blob()), names))
+    for t in judge(&names.pool, &parts):
+        out.told(members[t.part], places[t.part][t.place], &t)
+
+fn reach(members: &List[usize], live: *mut dyn Questions, out: &mut Found) -> void:
+    let mut parts: List[Flow] = []
+    let mut roots: List[List[Place]] = []
+    for m in members:
+        let (part, _, at) = flow(live, *m)
+        parts.push(part)
+        roots.push(at)
+    for t in reached(&parts):
+        out.told(members[t.part], roots[t.part][t.place], &t)
+
+# Each cycle's modules are between two `/`.
+fn ordered(rest: &List[string], live: *mut dyn Questions, out: &mut Found) -> void:
+    project := live.project()
+    let mut w = writer()
+    cycles := [for cycle in rest.join(" ").split(" / ") => [for word in cycle.split(" ") => place(
+        word,
+    )]]
+    w.len(cycles.len())
+    for members in &cycles:
+        let mut parts: List[Flow] = []
+        let mut stmts: List[List[Place]] = []
+        for m in members:
+            let (part, at, _) = flow(live, *m)
+            parts.push(part)
+            stmts.push(at)
+        match order(&parts):
+            .Runs(runs) =>
+                w.len(runs.len())
+                for run in &runs:
+                    w.str(project.modules[members[run.part]].path)
+                    w.len(run.from)
+                    w.len(run.to)
+                    w.u32(run.first)
+                    w.u32(run.end.unwrap_or(0xFFFF_FFFF))
+            .Stuck(t) => out.told(members[t.part], stmts[t.part][t.place], &t)
+    if out.count == 0:
+        out.runs = w.bytes
+
+fn overlapping(
+    rest: &List[string],
+    live: *mut dyn Questions,
+    store: *mut Store,
+    out: &mut Found,
+) -> void:
+    project := live.project()
+    units := [for word in rest => Apart {
+        path: project.units[place(word.slice(1, word.len()))].path,
+        judged: word.starts_with("+"),
+    }]
+    for met in apart(store, box(Answers { live: .Some(live) }), &units):
+        # Both are declarations, whose places their own modules decide.
+        let mut w = Found::row("overlapping-impl", (0, 0, 0, 0), met.message)
+        w.u8(1)
+        write_slot(store.names, met.item.def, 0, &mut w)
+        w.len(1)
+        w.u8(1)
+        write_slot(store.names, met.beside.def, 0, &mut w)
+        w.str("conflicting implementation")
+        out.push(module_of(project, met.item.unit), w)
+
+fn module_of(project: &Project, unit: string) -> usize:
+    project.units[project.unit(unit).expect("a unit of the run")].modules[0]
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.joined.{Does, SHORT, write_flow}
+    use pkg.graph.project.{Module, Package, Unit, new_project}
+    use pkg.resolve.world.{Place as Known, new_store}
+    use pkg.syntax.file.File
+
+    # A driver whose modules have only flows.
+    struct Flows:
+        project: *mut Project
+        flows: List[List[u8]]
+
+    impl Questions for Flows:
+        fn give(&mut self, question: string, key: string) -> List[u8]:
+            assert_equal(question, "flow")
+            self.flows[place(key)].clone()
+        fn project(&mut self) -> *mut Project:
+            self.project
+        fn file(&mut self, _key: string, _module: string) -> *File:
+            panic("no file")
+        fn ask(&mut self, _question: string, _key: string) -> string:
+            ""
+        fn place(&mut self, _module: string) -> *Known:
+            panic("no place")
+        fn interface(&mut self, _key: string) -> List[u8]:
+            []
+
+    # A module of one statement, `NAME := READS`, in its second code line.
+    fn binds(name: string, reads: string) -> List[u8]:
+        let mut w = writer()
+        w.len(1)
+        w.len(0)
+        for part in [1u32, 0, 1, 9]:
+            w.u32(part)
+        does := Does { reads: [1] }
+        let mut flow = writer()
+        write_flow(
+            &Flow { names: [name, reads], bindings: [(0, 0, SHORT)], stmts: [(0, does)] },
+            &mut flow,
+        )
+        w.blob(&flow.bytes)
+        # The tables that no such job reads.
+        w.u32(7)
+        w.bytes
+
+    # What the job `line` gives of the modules `m0`, `m1`, ... of these flows.
+    fn judged(line: string, flows: List[List[u8]]) -> List[u8]:
+        modules := [for k in 0..flows.len() => Module {
+            path: "m$k",
+            file: "",
+            shown: "",
+            package: 0,
+            unit: 0,
+            flags: 0,
+            base: "",
+            floor: "",
+        }]
+        unit := Unit { path: "m0", package: 0, modules: [], uses: [], namespace: false }
+        project := box(new_project([Package { root: "m" }], modules, [unit]))
+        live := box(Flows { project, flows })
+        together(&words(&line.to_utf8()).unwrap(), live, new_store())
+
+    it("orders the statements of each cycle by what they read"):
+        flows := [binds("a", "b"), binds("b", "c"), binds("c", "d"), binds("d", "x")]
+        let mut r = reader(judged("order 0 1 / 2 3", flows))
+        assert_equal(r.count(), 0)
+        let mut runs = reader(r.blob())
+        assert(r.at_end())
+        order := [for _ in 0..runs.count() => [for _ in 0..runs.count() => (
+            runs.str(),
+            (runs.u32(), runs.u32(), runs.u32(), runs.u32()),
+        )]]
+        whole := (0u32, 1u32, 0u32, u32(0xFFFF_FFFF))
+        assert_equal(order, [[("m1", whole), ("m0", whole)], [("m3", whole), ("m2", whole)]])
+
+    it("tells a statement that waits for itself, at its place in its module"):
+        let mut r = reader(judged("order 0 1", [binds("a", "b"), binds("b", "a")]))
+        assert_equal((r.count(), r.u32()), (1, 0))
+        let mut row = reader(r.blob())
+        assert_equal(
+            (row.count(), row.str(), row.u8()),
+            (1, "top-level-read-before-initialization", 0),
+        )
+        assert_equal((row.u32(), row.u32(), row.u32(), row.u32()), (1, 0, 1, 9))
+        assert(r.blob().is_empty() && r.at_end())
+
+    it("a job of another kind is none of these"):
+        assert(words(&"goal entry 0 0 0".to_utf8()).is_none())
