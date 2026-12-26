@@ -198,7 +198,8 @@ user's machine. One without that level, an `hd` that `cargo install` built, and
 a run under `HD_WORK` find no image of their key and make their own, as above.
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
-that it touches. The price is the download: the images are 81 MB, 29 MB packed.
+that it touches. The five stages that `hd_native` holds as code of `hd` itself
+have no image. The images of the others are 16 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
