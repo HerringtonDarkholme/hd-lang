@@ -1,0 +1,535 @@
+//! The modules of a build and their graph, which hd finds
+//! (`selfhost/src/modules/job.hd`): this gives it the packages' files and
+//! what each file's skim says of its uses, and reads its answers.
+//!
+//! An answer is kept under its job, with the answer to each request that
+//! the job made. A warm run asks those again and starts no stage, and
+//! neither does an edit that changes no use.
+
+use std::sync::Arc;
+
+use hd_base::wire::{Reader, Writer};
+use hd_base::{FileId, Hash128, ModuleId, Span, UnitId, hash128};
+use hd_cache::CacheStore;
+use hd_diag::Code;
+use hd_project::{
+    DevAccess, Module, ModuleGraph, ModuleTable, PackageIn, PackageUses, Role, Scope, ShownRoot,
+    SourceEntry, Unit, role_of,
+};
+
+use crate::skims::FileSkim;
+use crate::{ResultKey, WasmTarget, toolchain};
+
+/// The answers' client hash under their job's key ([`ResultKey`]).
+const ANSWER: Hash128 = Hash128(0x4d4f_4455_4c45_5353);
+
+/// The answer to `job`, kept in `store`, whose requests `ask` answers.
+fn answered(
+    store: &dyn CacheStore,
+    job: &[u8],
+    ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let at = ResultKey {
+        toolchain: toolchain(WasmTarget::Wasm32, "modules"),
+        key: hash128(job),
+    };
+    if let Some(kept) = at.read(store, ANSWER) {
+        let mut r = Reader::new(&kept);
+        let same = (0..r.count()).all(|_| hash128(&ask(r.blob())) == r.hash());
+        let answer = r.blob();
+        if same && r.ok() && r.at_end() {
+            return Ok(answer.to_vec());
+        }
+    }
+    let mut asked = 0;
+    let mut requests = Writer::default();
+    let answer = hd_syntax::modules(job, &mut |request| {
+        let given = ask(request);
+        asked += 1;
+        requests.blob(request);
+        requests.hash(hash128(&given));
+        given
+    })?;
+    let mut kept = Writer::default();
+    kept.u32(asked);
+    kept.bytes.extend(requests.bytes);
+    kept.blob(&answer);
+    at.write(store, ANSWER, &kept.bytes);
+    Ok(answer)
+}
+
+/// Rust std's case conversion of each text that `request` holds
+/// (`module.path.unicode-version`).
+fn cased(request: &mut Reader<'_>) -> Vec<u8> {
+    let mut w = Writer::default();
+    let n = request.count();
+    w.u32(crate::u32_of(n));
+    for _ in 0..n {
+        let part = request.str();
+        w.str(&part.to_lowercase().to_uppercase().to_lowercase());
+    }
+    w.bytes
+}
+
+/// The answer to a job about modules, whose own requests `serve` answers by
+/// what each asks and the modules it names.
+fn answer<T>(
+    store: &dyn CacheStore,
+    job: &[u8],
+    serve: &mut dyn FnMut(&str, &[usize]) -> Vec<u8>,
+    read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+) -> Result<T, String> {
+    let bytes = answered(store, job, &mut |request| {
+        if let Some(parts) = request.strip_prefix(b"cased") {
+            cased(&mut Reader::new(parts))
+        } else if let Some(modules) = request.strip_prefix(b"facts") {
+            serve("facts", &ids(&mut Reader::new(modules)))
+        } else if let Some(module) = request.strip_prefix(b"text") {
+            serve("text", &[Reader::new(module).u32() as usize])
+        } else {
+            Vec::new()
+        }
+    })?;
+    let mut r = Reader::new(&bytes);
+    read(&mut r)
+        .filter(|_| r.ok() && r.at_end())
+        .ok_or_else(|| "the `lex` stage's answer about modules does not read".to_owned())
+}
+
+fn ids(r: &mut Reader<'_>) -> Vec<usize> {
+    (0..r.count()).map(|_| r.u32() as usize).collect()
+}
+
+fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
+    (0..r.count())
+        .map(|_| ModuleId::from_raw(r.u32()))
+        .collect()
+}
+
+/// The files of a run's packages, by package and then in the order their
+/// sets list them. What a stored result depends on is known from these, so
+/// a run that takes one finds no modules.
+#[derive(Default)]
+pub struct Listing {
+    /// Each file's package and its path there.
+    pub files: Vec<(u16, String)>,
+    /// Per file, its stamp ([`SourceEntry::stamp`]).
+    pub stamps: Vec<Option<Hash128>>,
+    /// Per package, where its files end.
+    ends: Vec<usize>,
+}
+
+/// The files of `packages`. A dependency is its library alone, whose test
+/// code, executables and tasks are never built (`module.test.code`), so an
+/// edit of those changes no key.
+#[must_use]
+pub fn listing(packages: &[PackageIn<'_>]) -> Listing {
+    let mut out = Listing::default();
+    for (p, package) in (0u16..).zip(packages) {
+        for SourceEntry { path, stamp, .. } in package.sources.list() {
+            if package.scope == Scope::All || role_of(&path) == Role::Lib {
+                out.files.push((p, path));
+                out.stamps.push(stamp);
+            }
+        }
+        out.ends.push(out.files.len());
+    }
+    out
+}
+
+/// The modules of `packages`, whose files are `listing`: the root package
+/// first, and std last in a build. With them, the place of each module's
+/// file in `listing`.
+///
+/// # Errors
+/// The stage failed.
+pub fn discover(
+    packages: &[PackageIn<'_>],
+    listing: &Listing,
+    store: &dyn CacheStore,
+) -> Result<(ModuleTable, Vec<usize>), String> {
+    let starts = std::iter::once(&0).chain(&listing.ends);
+    let ranges: Vec<_> = starts.zip(&listing.ends).map(|(a, b)| *a..*b).collect();
+    let mut w = Writer::default();
+    w.len_of(packages);
+    for (p, files) in packages.iter().zip(&ranges) {
+        w.str(p.name);
+        w.str(p.identity);
+        w.u8(u8::from(p.scope == Scope::Library));
+        requires(&mut w, &p.requires);
+        w.len_of(&p.entries);
+        for entry in &p.entries {
+            w.str(entry);
+        }
+        requires(&mut w, &p.dev_requires);
+        let files = &listing.files[files.clone()];
+        w.len_of(files);
+        for (_, path) in files {
+            w.str(path);
+        }
+    }
+    let mut table = ModuleTable {
+        package: packages.first().map_or("", |p| p.name).to_owned(),
+        packages: packages.iter().map(|p| p.name.to_owned()).collect(),
+        identities: packages.iter().map(|p| p.identity.to_owned()).collect(),
+        requires: packages.iter().map(|p| p.requires.clone()).collect(),
+        dev_requires: packages.iter().map(|p| p.dev_requires.clone()).collect(),
+        ..ModuleTable::default()
+    };
+    let place = |package: u16, at: u32| {
+        let files = ranges.get(usize::from(package))?.clone();
+        Some(files.start + at as usize).filter(|k| files.contains(k))
+    };
+    let places = answer(
+        store,
+        &[b"t", &w.bytes[..]].concat(),
+        &mut |_, _| Vec::new(),
+        |r| read_table(r, &mut table, listing, &place),
+    )?;
+    table.listing = w.bytes;
+    let found = u64::try_from(table.modules.len()).unwrap_or(u64::MAX);
+    hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, found);
+    Ok((table, places))
+}
+
+fn requires(w: &mut Writer, list: &[(String, u16)]) {
+    w.len_of(list);
+    for (key, package) in list {
+        w.str(key);
+        w.u32(u32::from(*package));
+    }
+}
+
+/// Fills `table` in, and gives the place in `listing` of each module's file.
+/// `place` is that of a package's file by its place in the package.
+fn read_table(
+    r: &mut Reader<'_>,
+    table: &mut ModuleTable,
+    listing: &Listing,
+    place: &dyn Fn(u16, u32) -> Option<usize>,
+) -> Option<Vec<usize>> {
+    let mut places = Vec::new();
+    for _ in 0..r.count() {
+        table.roots.push(r.str().to_owned());
+        table.uses.push(PackageUses {
+            deps: (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                .collect(),
+            dev: (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned(), r.u8() != 0))
+                .collect(),
+        });
+    }
+    for m in 0..r.count() {
+        let id = ModuleId::from_raw(crate::u32_of(m));
+        let package = u16::try_from(r.u32()).ok()?;
+        let at = place(package, r.u32())?;
+        places.push(at);
+        table.sources.push(listing.files[at].clone());
+        table.stamps.push(listing.stamps[at]);
+        table.files.push(r.str().to_owned());
+        let module = Module {
+            id,
+            file: FileId::from_raw(id.raw()),
+            package,
+            path: r.str().to_owned(),
+            base: r.str().to_owned(),
+            floor: r.str().to_owned(),
+            role: match r.u8() {
+                0 => Role::Lib,
+                1 => Role::Exe,
+                2 => Role::Test,
+                _ => Role::Task,
+            },
+            entry: r.u8() != 0,
+            access: match r.u8() {
+                0 => DevAccess::None,
+                1 => DevAccess::Unit,
+                _ => DevAccess::All,
+            },
+            unit: UnitId::NONE,
+            published: false,
+        };
+        table.by_path.entry(module.path.clone()).or_insert(id);
+        table.modules.push(module);
+    }
+    for _ in 0..r.count() {
+        let file = FileId::from_raw(r.u32());
+        let code = Code::from_name(r.str())?;
+        table.problems.push((file, code, r.str().to_owned()));
+    }
+    for _ in 0..r.count() {
+        let package = u16::try_from(r.u32()).ok()?;
+        let at = place(package, r.u32())?;
+        table.outside.push(listing.files[at].clone());
+    }
+    for _ in 0..r.count() {
+        table.shown_roots.push(ShownRoot {
+            root: r.str().to_owned(),
+            ident: r.str().to_owned(),
+            key: {
+                let named = r.u8() != 0;
+                let key = r.str();
+                named.then(|| key.to_owned())
+            },
+        });
+    }
+    for _ in 0..r.count() {
+        table.package_cycles.push(r.str().to_owned());
+    }
+    Some(places)
+}
+
+/// What a module's uses name.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Named {
+    /// Whether the run reads the module: a REPL input's reads those that
+    /// the input reaches.
+    pub reached: bool,
+    /// The modules its library code uses: its unit edges.
+    pub library: Vec<ModuleId>,
+    /// The modules only its `tests:` block uses, which make no unit edge
+    /// (`module.cycle.test-code`) and widen only the test role's closure.
+    pub tests: Vec<ModuleId>,
+    /// Whether one of its use lines names no root or no module.
+    pub broken: bool,
+    /// Whether code outside its package may name it, so its documentation
+    /// has a page.
+    pub open: bool,
+    /// The nearest module above it, whose `pub use` lines decide whether it
+    /// is visible (`module.vis.parent`).
+    pub above: Option<ModuleId>,
+    /// The hash of the publication facts its uses read
+    /// (`module.vis.parent`), which no interface's hash holds.
+    pub publication: Hash128,
+}
+
+/// The span of a diagnostic about no file.
+pub(crate) const NOWHERE: Span = Span {
+    file: FileId::from_raw(u32::MAX),
+    lo: 0,
+    hi: 0,
+};
+
+/// What the graph gives a table: its units, and per module, its unit and
+/// whether its parent re-exports it.
+pub(crate) struct Units {
+    pub units: Vec<Unit>,
+    pub modules: Vec<(UnitId, bool)>,
+}
+
+impl Units {
+    pub fn apply(self, table: &mut ModuleTable) {
+        table.units = self.units;
+        for (module, (unit, published)) in table.modules.iter_mut().zip(self.modules) {
+            module.unit = unit;
+            module.published = published;
+        }
+    }
+}
+
+/// What the graph job gives.
+pub(crate) struct Graphed {
+    pub graph: ModuleGraph,
+    pub units: Units,
+    pub named: Vec<Named>,
+    /// Each forbidden loop's diagnostic (`module.cycle.siblings`).
+    pub loops: Vec<(Span, String)>,
+}
+
+/// Where the graph of a build starts.
+pub(crate) enum From<'a> {
+    /// Every module.
+    All,
+    /// These modules, for a run that reads only what they reach.
+    Modules(&'a [usize]),
+}
+
+/// The module graph of `table`, whose units it groups. `skims` gives the
+/// skims of the modules asked for, `session` the paths a module uses with no
+/// line of its own, and `text` a module's text, asked only for a loop.
+pub(crate) fn graph(
+    table: &ModuleTable,
+    store: &dyn CacheStore,
+    from: &From<'_>,
+    skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
+    session: &dyn Fn(usize) -> Vec<String>,
+    text: &dyn Fn(usize) -> Arc<str>,
+) -> Result<Graphed, String> {
+    let mut job = Writer::default();
+    job.u8(match from {
+        From::All => b'g',
+        From::Modules(_) => b'r',
+    });
+    job.bytes.extend(&table.listing);
+    let facts = |w: &mut Writer, modules: &[usize]| {
+        for (&m, skim) in modules.iter().zip(skims(modules)) {
+            write_facts(w, &skim, &session(m));
+        }
+    };
+    match from {
+        From::All => facts(&mut job, &(0..table.modules.len()).collect::<Vec<_>>()),
+        From::Modules(starts) => write_ids(&mut job, starts),
+    }
+    let mut serve = |what: &str, modules: &[usize]| {
+        let mut w = Writer::default();
+        if what == "facts" {
+            facts(&mut w, modules);
+        } else {
+            w.str(&text(modules[0]));
+            let skim = &skims(modules)[0];
+            w.len_of(&skim.use_lines);
+            for (lo, hi) in &skim.use_lines {
+                w.u32(*lo);
+                w.u32(*hi);
+            }
+        }
+        w.bytes
+    };
+    answer(store, &job.bytes, &mut serve, |r| read_graph(r, table))
+}
+
+fn write_ids(w: &mut Writer, modules: &[usize]) {
+    w.len_of(modules);
+    for &m in modules {
+        w.u32(crate::u32_of(m));
+    }
+}
+
+/// What the graph reads of a file: its uses as written, and what decides
+/// which it makes without a line.
+fn write_facts(w: &mut Writer, skim: &FileSkim, session: &[String]) {
+    w.len_of(&skim.use_paths);
+    for (path, shape) in skim.use_paths.iter().zip(&skim.use_shapes) {
+        w.str(path);
+        w.u8(u8::from(shape.public) | u8::from(shape.grouped) << 1);
+        w.len_of(&shape.names);
+        for (name, _) in &shape.names {
+            w.str(name);
+        }
+    }
+    w.len_of(&skim.test_uses);
+    for path in &skim.test_uses {
+        w.str(path);
+    }
+    w.u8(u8::from(skim.has_tests_block));
+    w.u8(u8::from(skim.only_uses));
+    w.len_of(session);
+    for path in session {
+        w.str(path);
+    }
+}
+
+fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
+    let mut graph = ModuleGraph::default();
+    let mut named = Vec::with_capacity(table.modules.len());
+    let mut units = Units {
+        units: Vec::new(),
+        modules: Vec::with_capacity(table.modules.len()),
+    };
+    for _ in &table.modules {
+        let reached = r.u8() != 0;
+        let published = r.u8() != 0;
+        let open = r.u8() != 0;
+        let broken = r.u8() != 0;
+        units.modules.push((UnitId::from_raw(r.u32()), published));
+        let above = Some(r.u32()).filter(|&m| m != u32::MAX);
+        let library = module_ids(r);
+        let tests = module_ids(r);
+        graph.deps.push(module_ids(r));
+        named.push(Named {
+            reached,
+            library,
+            tests,
+            broken,
+            open,
+            above: above.map(ModuleId::from_raw),
+            publication: r.hash(),
+        });
+    }
+    for u in 0..r.count() {
+        units.units.push(Unit {
+            id: UnitId::from_raw(crate::u32_of(u)),
+            path: r.str().to_owned(),
+            package: u16::try_from(r.u32()).ok()?,
+            modules: Vec::new(),
+        });
+        let units = (0..r.count()).map(|_| UnitId::from_raw(r.u32()));
+        graph.uses.push(units.collect());
+        graph.height.push(r.u32());
+        graph.namespaces.push(r.u8() != 0);
+    }
+    for (module, (unit, _)) in table.modules.iter().zip(&units.modules) {
+        units.units.get_mut(unit.idx())?.modules.push(module.id);
+    }
+    graph.order = (0..r.count()).map(|_| UnitId::from_raw(r.u32())).collect();
+    let loops = (0..r.count())
+        .map(|_| {
+            let file = FileId::from_raw(r.u32());
+            let (lo, hi) = (r.u32(), r.u32());
+            (Span { file, lo, hi }, r.str().to_owned())
+        })
+        .collect();
+    Some(Graphed {
+        graph,
+        units,
+        named,
+        loops,
+    })
+}
+
+/// The graph of a run whose stage failed: each module is a unit that uses
+/// nothing.
+pub(crate) fn no_graph(table: &ModuleTable) -> Graphed {
+    let n = table.modules.len();
+    let ids: Vec<UnitId> = (0..n).map(|i| UnitId::from_raw(crate::u32_of(i))).collect();
+    let alone = |(module, &id): (&Module, &UnitId)| Unit {
+        id,
+        path: module.path.clone(),
+        modules: vec![module.id],
+        package: module.package,
+    };
+    Graphed {
+        units: Units {
+            units: table.modules.iter().zip(&ids).map(alone).collect(),
+            modules: ids.iter().map(|&id| (id, false)).collect(),
+        },
+        graph: ModuleGraph {
+            deps: vec![Vec::new(); n],
+            uses: vec![Vec::new(); n],
+            namespaces: vec![false; n],
+            order: ids,
+            height: vec![0; n],
+        },
+        named: vec![Named::default(); n],
+        loops: Vec::new(),
+    }
+}
+
+/// For each of `starts`, the modules that one program links with them: those
+/// first, then what their uses reach, deeply (`cli.package.file`).
+pub(crate) fn closures(
+    table: &ModuleTable,
+    store: &dyn CacheStore,
+    starts: &[Vec<usize>],
+    skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
+) -> Result<Vec<Vec<usize>>, String> {
+    let mut job = Writer::default();
+    job.u8(b'f');
+    job.bytes.extend(&table.listing);
+    job.len_of(starts);
+    for modules in starts {
+        write_ids(&mut job, modules);
+    }
+    let mut serve = |_: &str, modules: &[usize]| {
+        let mut w = Writer::default();
+        for skim in skims(modules) {
+            write_facts(&mut w, &skim, &[]);
+        }
+        w.bytes
+    };
+    answer(store, &job.bytes, &mut serve, |r| {
+        let sets: Vec<_> = (0..r.count()).map(|_| ids(r)).collect();
+        (sets.iter().flatten().all(|&m| m < table.modules.len())).then_some(sets)
+    })
+}

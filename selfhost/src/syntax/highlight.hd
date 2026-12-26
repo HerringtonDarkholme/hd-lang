@@ -45,18 +45,6 @@ impl Class:
             .Interpolation => "interpolation"
             .Comment => "comment"
 
-    ## The class's number, as the `lex` stage gives it.
-    pub fn number(&self) -> u8:
-        match self:
-            .Keyword => 0
-            .Literal => 1
-            .Type => 2
-            .Function => 3
-            .Number => 4
-            .Str => 5
-            .Interpolation => 6
-            .Comment => 7
-
 let PRIMITIVE_TYPES: List[string] = [
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32", "f64", "bool", "char",
     "string", "void", "never",

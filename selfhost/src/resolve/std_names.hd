@@ -5,8 +5,9 @@
 ## reads every module's declarations rather than interfaces.
 use pkg.resolve.hints.{Home, ImportIndex}
 use pkg.resolve.known.{CORE_MODULE, runtime_module}
-use pkg.resolve.resolver.{hidden_prefix, public_exports}
+use pkg.resolve.resolver.public_exports
 use pkg.resolve.uses.use_decls
+use pkg.resolve.visible.hidden_prefix
 use pkg.resolve.world.{Answers, Questions, Store, UnitIn, new_store, read_job}
 
 ## The index, built from the modules the driver names. The driver keeps
@@ -53,7 +54,7 @@ pub fn index_of(unit: &mut UnitIn, store: *mut Store) -> ImportIndex:
         if !e.module.starts_with("std.") || runtime_module(e.module):
             continue
         path := [for s in e.module.split(".") => s]
-        if hidden_prefix(&mut r, "", &path).is_some():
+        if hidden_prefix("", &path, fn(p): r.world.published(p)).is_some():
             continue
         if !modules.contains_key(&e.module):
             modules[e.module] = true

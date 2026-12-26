@@ -90,7 +90,7 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.{BANG, NOT_EQ}
-use pkg.tir.body.{is_const, word, CONST_BIT}
+use pkg.tir.body.{is_const, CONST_BIT}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG, UNREACHABLE}
 use pkg.types.canon.{TraitRef, filling, numbering, unshared}
 use pkg.types.solver.variables
@@ -117,7 +117,6 @@ use pkg.types.pool.{
     is_unsigned,
     Pool,
 }
-use pkg.types.wire.writer
 use std.collections.Set
 use std.mem.replace
 
@@ -360,27 +359,6 @@ fn refusal(m: *Module, of: (u32, usize), why: Declined) -> Refusal?:
         .Some(root) => m.roots[def] = root
         .None => pass
     .Some(Refusal { rows, partial, cause })
-
-## The wire form of a body's errors in the check stage's frame: each with its
-## code, its span in the body's module, its message and its fix-its.
-pub fn encode_rows(rows: &List[Diag]) -> List[u8]:
-    let mut w = writer()
-    w.u32(word(rows.len()))
-    for d in rows:
-        w.str(d.code)
-        w.u32(d.span.lo)
-        w.u32(d.span.hi)
-        w.str(d.message)
-        w.u32(word(d.fixes.len()))
-        for f in &d.fixes:
-            w.str(f.message)
-            w.u8(if f.exact: 1 else: 0)
-            w.u32(word(f.edits.len()))
-            for e in &f.edits:
-                w.u32(e.lo)
-                w.u32(e.hi)
-                w.str(e.text)
-    w.bytes
 
 # The bits of the numeric primitive `p`, the least and the most: a `usize` has
 # those of the target's addresses.

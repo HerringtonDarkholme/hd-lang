@@ -17,7 +17,7 @@
 //! | 7 | repl rebuild input | none; entry empty | the input's text, then its number; builds a whole linked base |
 //! | 8 | hover | the playground's files; the hovered file | its 0-based line, then its UTF-16 character |
 //! | 9 | completion | the playground's files; the edited file | its 0-based line, then its UTF-16 character |
-//! | 10 | resolve | none; entry empty | an item's label (a string), then the seven numbers of its key |
+//! | 10 | resolve | none; entry empty | the two numbers of an item's key |
 //! | 11 | parse | the file; its path | none |
 //!
 //! WAT requests compile as Run. The worker prints those bytes with the
@@ -38,7 +38,7 @@
 //! name ([`crate::lsp`]). A completion answers
 //! `{"completion":[{"label":L,"kind":K,"detail":D,"key":Y},...]}`, sorted
 //! by label: K is `local`, `item`, `method`, `field` or `module`, D, a
-//! field's type, is `null` for the others, and Y is the seven numbers of
+//! field's type, is `null` for the others, and Y is the two numbers of
 //! the key that resolves the item's documentation, or `null` for an item
 //! with none. A resolve answers `{"documentation":M}`: M is the Markdown
 //! the item's hover shows, from the last completion's run, or `null`.
@@ -79,6 +79,7 @@ use std::fmt::Write as _;
 
 use hd_driver::diagnostics::{Diag, quote};
 
+use crate::lsp::{Offered, Place};
 use crate::{CompileResult, Goal, ReplBuild, ReplError, ReplOutcome, Session};
 
 /// `hd_compile`'s status: compiled, and no diagnostic is an error.
@@ -118,8 +119,8 @@ pub enum Action {
     /// UTF-16 character of the entry.
     Complete { line: u32, character: u32 },
     /// Goal byte 10: the documentation of an item the last completion
-    /// offered, by its label and key.
-    Resolve { label: String, key: [u32; 7] },
+    /// offered, by its key.
+    Resolve { key: crate::lsp::Key },
     /// Goal byte 11: what the parser reports in the entry.
     Parse,
 }
@@ -169,7 +170,13 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
             repl_build(session.repl_rebuild_input_as(number, &text))
         }
         Action::Hover { line, character } => {
-            match session.hover(&req.files, &req.entry, (line, character)) {
+            let file = &req.entry;
+            let at = Place {
+                file,
+                line,
+                character,
+            };
+            match session.hover(&req.files, at) {
                 Ok(markdown) => Response {
                     status: STATUS_OK,
                     json: format!(
@@ -182,7 +189,13 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
             }
         }
         Action::Complete { line, character } => {
-            match session.complete(&req.files, &req.entry, (line, character)) {
+            let file = &req.entry;
+            let at = Place {
+                file,
+                line,
+                character,
+            };
+            match session.complete(&req.files, at) {
                 Ok(items) => Response {
                     status: STATUS_OK,
                     json: encode_completion(&items),
@@ -191,20 +204,17 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
                 Err(reason) => refused(&reason),
             }
         }
-        Action::Resolve { label, key } => {
-            let key = hd_lsp::handlers::completion::ItemKey::from_words(&key);
-            match key.map_or(Ok(None), |key| session.resolve(&label, &key)) {
-                Ok(found) => Response {
-                    status: STATUS_OK,
-                    json: format!(
-                        "{{\"documentation\":{}}}",
-                        found.as_deref().map_or_else(|| "null".to_owned(), quote)
-                    ),
-                    wasm: Vec::new(),
-                },
-                Err(reason) => refused(&reason),
-            }
-        }
+        Action::Resolve { key } => match session.resolve(key) {
+            Ok(found) => Response {
+                status: STATUS_OK,
+                json: format!(
+                    "{{\"documentation\":{}}}",
+                    found.as_deref().map_or_else(|| "null".to_owned(), quote)
+                ),
+                wasm: Vec::new(),
+            },
+            Err(reason) => refused(&reason),
+        },
         Action::ReplOutcome { input, outcome } => match session.repl_outcome(input, outcome) {
             Ok(()) => Response {
                 status: STATUS_OK,
@@ -223,34 +233,22 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
     }
 }
 
-/// A request that did not decode or does not fit the session's state.
 /// A completion's items as JSON (the goal 9 answer).
-fn encode_completion(items: &[hd_lsp::handlers::completion::Offered]) -> String {
-    use hd_lsp::types::CompletionItemKind as K;
+fn encode_completion(items: &[Offered]) -> String {
     let mut json = String::from("{\"completion\":[");
-    for (i, offered) in items.iter().enumerate() {
-        let item = &offered.item;
-        let kind = match item.kind {
-            Some(K::VARIABLE) => "local",
-            Some(K::METHOD) => "method",
-            Some(K::FIELD) => "field",
-            Some(K::MODULE) => "module",
-            _ => "item",
-        };
-        let detail = item
-            .detail
-            .as_deref()
-            .map_or_else(|| "null".to_owned(), quote);
+    for (i, item) in items.iter().enumerate() {
+        let detail = item.detail.as_deref();
         let _ = write!(
             json,
-            "{}{{\"label\":{},\"kind\":\"{kind}\",\"detail\":{detail},\"key\":",
+            "{}{{\"label\":{},\"kind\":\"{}\",\"detail\":{},\"key\":",
             if i == 0 { "" } else { "," },
-            quote(&item.label)
+            quote(&item.label),
+            item.kind,
+            detail.map_or_else(|| "null".to_owned(), quote),
         );
-        match offered.key {
-            Some(key) => {
-                let [a, b, c, d, e, f, g] = key.words();
-                let _ = write!(json, "[{a},{b},{c},{d},{e},{f},{g}]}}");
+        match item.key {
+            Some([completion, place]) => {
+                let _ = write!(json, "[{completion},{place}]}}");
             }
             None => json.push_str("null}"),
         }
@@ -259,6 +257,7 @@ fn encode_completion(items: &[hd_lsp::handlers::completion::Offered]) -> String 
     json
 }
 
+/// A request that did not decode or does not fit the session's state.
 fn refused(reason: &str) -> Response {
     Response {
         status: STATUS_MALFORMED,
@@ -359,13 +358,12 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
             Action::Complete { line, character }
         }
         10 => {
-            let label = r.string()?;
-            let mut key = [0; 7];
+            let mut key = [0; 2];
             for word in &mut key {
                 *word = u32::try_from(r.leb()?)
                     .map_err(|_| WireError("number does not fit 32 bits"))?;
             }
-            Action::Resolve { label, key }
+            Action::Resolve { key }
         }
         11 => Action::Parse,
         6 => {
@@ -639,6 +637,7 @@ mod tests {
     #[test]
     fn a_hover_answers_markdown_or_null() {
         let main = include_str!("../tests/all/inputs/lsp_hover.hd");
+        crate::stage::edit_with(hd_stages::testing::editor);
         let mut session = Session::new(crate::std_fixture::std().clone());
         let at = |line: usize, character: usize| {
             let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 8);
@@ -654,7 +653,7 @@ mod tests {
             }
         );
         let r = respond(&mut session, &at(5, 12));
-        assert_eq!(r.status, STATUS_OK);
+        assert_eq!(r.status, STATUS_OK, "{}", r.json);
         assert!(
             r.json
                 .starts_with("{\"hover\":\"```hd\\nfn area(side: i64) -> i64"),
@@ -672,14 +671,14 @@ mod tests {
     #[test]
     fn a_completion_answers_its_items() {
         let main = include_str!("../tests/all/inputs/lsp_hover.hd");
-        crate::stage::document_with(hd_stages::testing::documentation);
+        crate::stage::edit_with(hd_stages::testing::editor);
         let mut session = Session::new(crate::std_fixture::std().clone());
         // `area` in `println(area(3)...)`, its first two letters written.
         let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 9);
         leb(&mut bytes, 5);
         leb(&mut bytes, 14);
         let r = respond(&mut session, &bytes);
-        assert_eq!(r.status, STATUS_OK);
+        assert_eq!(r.status, STATUS_OK, "{}", r.json);
         assert!(r.json.starts_with("{\"completion\":["), "{}", r.json);
         let lead = "{\"label\":\"area\",\"kind\":\"item\",\"detail\":null,\"key\":[";
         let at = r.json.find(lead).expect("area's item") + lead.len();
@@ -687,25 +686,24 @@ mod tests {
             .split(',')
             .map(|w| w.parse().unwrap())
             .collect();
-        assert_eq!(key.len(), 7, "{}", r.json);
+        assert_eq!(key.len(), 2, "{}", r.json);
         assert!(r.wasm.is_empty());
         // Goal 10 resolves the item's documentation from its key.
-        let mut resolve = |label: &str, key: &[usize]| {
+        let mut resolve = |key: &[usize]| {
             let mut bytes = request(&[], "", 10);
-            string(&mut bytes, label);
             for &w in key {
                 leb(&mut bytes, w);
             }
             respond(&mut session, &bytes)
         };
-        let doc = resolve("area", &key);
+        let doc = resolve(&key);
         assert_eq!(doc.status, STATUS_OK);
         assert_eq!(
             doc.json,
             "{\"documentation\":\"```hd\\nfn area(side: i64) -> i64\\n```\\n\\nThe area of a square.\"}"
         );
-        assert_eq!(resolve("area", &[0; 7]).json, "{\"documentation\":null}");
-        assert_eq!(resolve("area", &key[..6]).status, STATUS_MALFORMED);
+        assert_eq!(resolve(&[0; 2]).json, "{\"documentation\":null}");
+        assert_eq!(resolve(&key[..1]).status, STATUS_MALFORMED);
     }
 
     #[test]

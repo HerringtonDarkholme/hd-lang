@@ -134,6 +134,9 @@ pub struct RunOptions<'a> {
     /// The durable engine that wraps the host (`engine.wrap(host)`): it
     /// sees every import call before the guest starts, and the run's end.
     pub engine: Option<&'a crate::host::Wrapped>,
+    /// Makes the native providers of the module's other root traits, on the
+    /// run's own thread (`cli.host.package.native-registration`).
+    pub bindings: Option<&'a (dyn Fn() -> crate::native::Bindings + Sync)>,
 }
 
 /// How a run ended, and the global it was asked to read.

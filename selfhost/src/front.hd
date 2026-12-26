@@ -13,8 +13,7 @@
 ## - `apart` and the paths of units, each on a line after `+`, or after `-` when
 ##   no job checks its modules: the implementations of the program that overlap
 ##   and that no check finds (`pkg.check.coherence.apart`).
-## - `names MODULE KEY` and bodies: what the identifiers of the file KEY stand
-##   for in them (`pkg.check.identified`).
+## - `editor` and a question about the names of a module (`pkg.ide.answer`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
 ## types: a file's parse, which its unit's resolution reads, a unit's
@@ -43,13 +42,14 @@
 use std.collections.Set
 use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
-use pkg.check.identified.{asked, identified}
 use pkg.check.joint.{answer, question}
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
+use pkg.ide.answer.{answer as editor_answer, asked}
+use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.diag.Diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
@@ -106,6 +106,7 @@ impl Held:
             built.scopes.push(whole.scopes[k].clone())
             built.heads.push(whole.heads[k].clone())
             built.anchors.push(whole.anchors[k].clone())
+            built.test_diags.push(Diags { rows: whole.test_diags[k].rows.clone() })
         (asked, built)
 
     # Shares out what the build recorded, once.
@@ -154,6 +155,9 @@ pub fn new_front(compiler: *mut dyn Compiler) -> Front:
 impl Front:
     ## Does `job`, which is not empty.
     pub fn run(&mut self, job: List[u8]) -> void:
+        for lines in asked(&job):
+            self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
+            return
         for of in question(&job):
             self.compiler.bytes(1, &answer(&job, of))
             return
@@ -161,9 +165,6 @@ impl Front:
             world := box(Answers { live: .Some(self.driver) })
             found := apart(self.store, world, &units)
             self.compiler.bytes(1, &write_met(self.store.names, &found))
-            return
-        for (module, key) in asked(&job):
-            self.compiler.bytes(1, &identified(job, self.driver.file(key, module)))
             return
         match file_key(&job):
             .Some(key) =>
@@ -215,6 +216,11 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
         compiler.bytes(1, &encode_plans(&unit, &built, store))
         return
     if goal == .Bodies:
+        for m in &mut unit.mods:
+            for offset in m.complete:
+                m.receiver = match context_at(m.src, offset):
+                    .Member(receiver) => .Some(receiver)
+                    _ => .None
         home := match units.get(&unit.path):
             # Two files of one module have one place in the build.
             .Some(held) if alone(&unit) => Option.Some(*held)

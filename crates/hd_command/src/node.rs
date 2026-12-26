@@ -377,7 +377,22 @@ fn validate(wasm: &[u8], providers: &[HostProvider]) -> Result<(), LoadError> {
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
+    /// cost: with package host traits, one start of the program that writes
+    /// their glue.
     pub(crate) fn new(wasm: &[u8]) -> Result<Self, String> {
+        let artifacts = if wasm.is_empty() {
+            None
+        } else {
+            hd_driver::host_artifacts(wasm).map_err(str::to_owned)?
+        };
+        let glue = artifacts
+            .map(|a| crate::host_text::javascript(&a))
+            .transpose()?;
+        Self::with_glue(wasm, glue.as_deref())
+    }
+
+    /// A directory for `wasm`, whose package host traits have `glue`.
+    fn with_glue(wasm: &[u8], glue: Option<&str>) -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("hd-run-{}-{n}", std::process::id()));
@@ -390,16 +405,17 @@ impl Scratch {
             }
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         }
-        std::fs::write(s.0.join("main.wasm"), wasm)
-            .map_err(|e| format!("{}: {e}", s.0.display()))?;
-        if !wasm.is_empty()
-            && let Some(artifacts) = hd_driver::host_artifacts(wasm).map_err(str::to_owned)?
-        {
-            let glue = crate::host_text::javascript(&artifacts)?;
-            std::fs::write(s.0.join("main.host.mjs"), glue)
-                .map_err(|e| format!("{}: {e}", s.0.display()))?;
+        s.write("main.wasm", wasm)?;
+        if let Some(glue) = glue {
+            s.write("main.host.mjs", glue.as_bytes())?;
         }
         Ok(s)
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+        let path = self.0.join(name);
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
     }
 }
 
@@ -415,7 +431,34 @@ pub(crate) fn run(
     providers: &[HostProvider],
 ) -> Result<RunEnd, String> {
     validate(wasm, providers).map_err(|err| format!("load: {err:?}"))?;
-    Ok(execute(wasm, host, providers))
+    Ok(match Scratch::new(wasm) {
+        Ok(dir) => execute(dir, host, providers),
+        Err(error) => RunEnd::Internal(error),
+    })
+}
+
+/// Runs the program `hd`, whose one host trait `root` is the launcher's
+/// (`host/launcher.ts`), through its `glue`.
+#[cfg(not(feature = "wasmtime"))]
+pub(crate) fn run_program(
+    wasm: &[u8],
+    host: &HostSetup,
+    root: &Interface,
+    glue: &str,
+) -> Result<RunEnd, String> {
+    let dir = Scratch::with_glue(wasm, Some(glue))?;
+    let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
+    let provider = format!(
+        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {});\n",
+        quote(&hd.to_string_lossy()),
+        quote(crate::disk::TOOLCHAIN)
+    );
+    let provider = HostProvider {
+        module: root.module.clone(),
+        grant_path: root.selectors.first().cloned().unwrap_or_default(),
+        path: dir.write("provider.mjs", provider.as_bytes())?,
+    };
+    Ok(execute(dir, host, &[provider]))
 }
 
 /// Runs the whole program in one Node process, with our standard
@@ -424,11 +467,7 @@ pub(crate) fn run(
 /// A host that cannot exit after a time-limit panic, because a worker
 /// thread is blocked in a system call, kills its own process; the
 /// run's status is then in `end.json`, not in the exit status.
-fn execute(wasm: &[u8], host: &HostSetup, providers: &[HostProvider]) -> RunEnd {
-    let dir = match Scratch::new(wasm) {
-        Ok(d) => d,
-        Err(e) => return RunEnd::Internal(e),
-    };
+fn execute(dir: Scratch, host: &HostSetup, providers: &[HostProvider]) -> RunEnd {
     let config = dir.0.join("config.json");
     let end = dir.0.join("end.json");
     #[cfg(unix)]

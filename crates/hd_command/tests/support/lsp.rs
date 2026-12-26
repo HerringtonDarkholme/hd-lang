@@ -1,7 +1,7 @@
 //! LSP session cases (`spec/conformance/README.md`, "LSP Session Cases"):
 //! a file of client messages framed into standard input, and the server's
 //! framed output read back as one JSON line per message. Written apart
-//! from `hd_lsp`, so the runner judges the framing instead of sharing it.
+//! from the server, so the runner judges the framing instead of sharing it.
 //! As a client does, the runner sends a request's successors only after
 //! its response.
 

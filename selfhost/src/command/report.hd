@@ -1,0 +1,123 @@
+## Where a command writes what it reports: diagnostics as text on standard
+## error, or with `--format json` as JSON lines on standard output
+## (`cli.json.lines.build`), and the summary that ends those
+## (`cli.json.summary.command-result`). The words are `pkg.diag.render`'s.
+##
+## Cost: what it writes.
+use pkg.diag.record.{Place, Report, error}
+use pkg.diag.render.{Summary, Tests, lines, summary_line}
+use std.console.{eprint, eprintln, print}
+
+## `hd` itself failed, or rejected its command line
+## (`cli.exit.hd-failure`).
+pub let HD_FAILURE: u8 = 101
+
+## The end of a command whose command line is wrong before it is known
+## whether it writes JSON.
+pub fn fail(message: string) -> u8 $ Console:
+    eprintln("error: $message")
+    HD_FAILURE
+
+## An error at a line of `file`, or at the whole of it.
+pub fn error_at(code: string?, message: string, file: string, line: u32?) -> Report:
+    Report { code, message, place: Place { file: .Some(file), line: line.map(fn(n): u64(n)) } }
+
+pub struct Reporter:
+    json: bool
+    errors: u64 = 0
+    warnings: u64 = 0
+
+impl Reporter:
+    pub fn new(json: bool) -> Reporter:
+        Reporter { json }
+
+    fn write(&self, text: string) -> void $ Console:
+        if self.json:
+            print(text)
+        else:
+            eprint(text)
+
+    ## Each report in order; whether any is an error.
+    pub fn reports(&mut self, reports: &List[Report]) -> bool $ Console:
+        errors := u64(reports.iter().filter(fn(r): r.is_error()).count())
+        self.errors += errors
+        self.warnings += u64(reports.len()) - errors
+        if !reports.is_empty():
+            self.write(lines(reports, self.json))
+        errors > 0
+
+    ## The end of the command: the JSON summary, then `status`.
+    pub fn finish(&self, status: u8) -> u8 $ Console:
+        if self.json:
+            counts := Tests { passed: 0, failed: 0, ignored: 0 }
+            self.write(
+                summary_line(
+                    &Summary {
+                        errors: self.errors,
+                        warnings: self.warnings,
+                        counts: .Some(counts),
+                        status,
+                    },
+                ),
+            )
+        status
+
+    ## The end of a command that `reports` stopped.
+    pub fn stop(&mut self, reports: &List[Report]) -> u8 $ Console:
+        _ := self.reports(reports)
+        self.finish(HD_FAILURE)
+
+    ## The end of a command that an error with no code stopped.
+    pub fn fail(&mut self, message: string) -> u8 $ Console:
+        self.stop(&[error(message)])
+
+    ## `fail` for a package command, whose line in text mode names the
+    ## command: `hd add: text is in [dependencies]; ...`.
+    pub fn command_fail(&mut self, command: string, message: string) -> u8 $ Console:
+        if self.json:
+            return self.fail(message)
+        eprintln("hd $command: $message")
+        HD_FAILURE
+
+tests:
+    use pkg.resolve.diag.Severity
+    use std.console.MemoryConsole
+
+    fn written(json: bool, body: fn(&mut Reporter) -> u8 $ Console) -> (u8, string, string):
+        console := MemoryConsole::new()
+        $.with(Console=console):
+            let mut reporter = Reporter::new(json)
+            status := body(&mut reporter)
+            (status, console.output().join(""), console.error_output().join(""))
+
+    fn both(reporter: &mut Reporter) -> u8 $ Console:
+        let mut warning = error("w")
+        warning.severity = Severity.Warning
+        assert(!reporter.reports(&[warning]))
+        assert(!reporter.reports(&[]))
+        reporter.stop(&[error_at(.Some("invalid-manifest"), "m", "hd.toml", .Some(2))])
+
+    it("text goes to standard error, without a summary"):
+        assert_equal(
+            written(false, both),
+            (101, "", "warning: w\nerror: hd.toml:2:1: invalid-manifest: m\n"),
+        )
+        assert_equal(written(false, fn(r): r.command_fail("add", "no")), (101, "", "hd add: no\n"))
+        assert_equal(written(false, fn(r): r.finish(0)), (0, "", ""))
+
+    it("JSON lines go to standard output and end with the summary"):
+        let (status, out, err) = written(true, both)
+        assert_equal((status, err), (101, ""))
+        assert_equal(
+            out.lines().last(),
+            .Some(
+                """{"kind":"summary","errors":1,"warnings":1,"passed":0,"failed":0,"ignored":0,"status":101}""",
+            ),
+        )
+        assert_equal(out.lines().count(), 3)
+        let (_, line, _) = written(true, fn(r): r.command_fail("add", "no"))
+        assert(
+            line.starts_with(
+                """{"kind":"diagnostic","code":null,"severity":"error","message":"no",""",
+            ),
+        )

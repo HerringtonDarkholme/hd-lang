@@ -1,0 +1,413 @@
+## Which package or workspace a command works on ([Package Mode] and
+## [Workspace Mode] of `spec/cli/command-line.md`), found from the
+## `hd.toml` files at and above a directory. Every directory it gives is
+## canonical, as `pkg.deps.select` takes them.
+##
+## Prior art: Cargo's `find_workspace_root`, which also reads each manifest
+## once and lets the nearest workspace decide.
+##
+## Cost: each manifest that a command asks about is read and parsed once,
+## and each directory above the start is looked at once.
+use pkg.deps.sum.{Sum, SumError}
+use pkg.project.manifest.{Manifest, parse_manifest}
+use std.collections.Set
+use std.fs.{FsRead, canonicalize, read_text, stat}
+use std.path.Path
+
+## The `hd.toml` of a directory.
+pub enum Found:
+    ## There is none.
+    Missing
+    ## It cannot be read, or does not parse, which `line` then places.
+    Broken(message: string, line: u32?)
+    Read(text: string, manifest: *Manifest)
+
+## A workspace, and the members its manifest lists, in that order.
+pub struct Workspace:
+    pub directory: string
+    pub members: List[Member]
+    # The directories of its members.
+    holds: Set[string]
+
+## A member's directory, and how a command names it: its place below the
+## workspace root, with `/`.
+@derive(Eq, Debug)
+pub struct Member:
+    pub directory: string
+    pub shown: string
+
+## What the nearest `hd.toml` makes of a command (`cli.mode.*`).
+pub enum Mode:
+    ## Package mode, in the package's directory. A manifest that cannot be
+    ## read counts as a package's, so that its error is reported.
+    Package(directory: string)
+    Workspace(workspace: *Workspace)
+    Outside
+
+## The packages selection starts at (`module.workspace.selection`), the one
+## a command works on first, and the directory of the `hd.sum` they share
+## (`module.workspace.sum`).
+@derive(Eq, Debug)
+pub struct Start:
+    pub sum_directory: string
+    pub members: List[string]
+
+## The manifests a command has read, by directory.
+pub struct Manifests:
+    read: Map[string, Found] = {}
+    # The workspaces of those that list members.
+    workspaces: Map[string, *Workspace] = {}
+
+impl Manifests:
+    pub fn new() -> Manifests:
+        Manifests {}
+
+    ## The `hd.toml` in `directory`.
+    pub fn at!(&mut self, directory: string) -> Found $ FsRead:
+        match self.read.get(&directory):
+            .Some(found) => return *found
+            .None => ()
+        found := read!(Path(directory).join("hd.toml"))
+        self.read[directory] = found
+        found
+
+    ## The manifest in `directory`, if there is one.
+    pub fn manifest!(&mut self, directory: string) -> Result[(*Manifest)?, string] $ FsRead:
+        match self.at!(directory):
+            .Read(_, manifest) => .Ok(.Some(manifest))
+            .Missing => .Ok(.None)
+            .Broken(message, _) => .Err("${Path(directory).join("hd.toml")}: $message")
+
+    ## The mode of a command that starts in `start`
+    ## (`cli.mode.package.nearest`, `cli.mode.workspace`,
+    ## `cli.mode.outside`).
+    pub fn mode!(&mut self, start: string) -> Mode $ FsRead:
+        let .Ok(real) = canonicalize!(Path(start)) else:
+            return .Outside
+        for above in real.ancestors():
+            directory := "$above"
+            match self.at!(directory):
+                .Missing => ()
+                .Broken(_, _) => return .Package(directory)
+                .Read(_, manifest) if manifest.declares_package => return .Package(directory)
+                .Read(_, manifest) =>
+                    return match self.listed!(directory, manifest):
+                        .Some(found) => .Workspace(found)
+                        .None => .Outside
+        .Outside
+
+    ## The package of package mode.
+    pub fn package!(&mut self, start: string) -> string? $ FsRead:
+        match self.mode!(start):
+            .Package(directory) => .Some(directory)
+            _ => .None
+
+    ## The workspace that has the package in `directory` as a member
+    ## (`cli.mode.member`): the nearest workspace manifest above it, when
+    ## that lists it. The manifest of a package between the two is passed
+    ## over.
+    pub fn workspace_of!(&mut self, directory: string) -> (*Workspace)? $ FsRead:
+        for above in Path(directory).ancestors().skip(1):
+            root := "$above"
+            let .Read(_, manifest) = self.at!(root) else:
+                continue
+            if manifest.declares_package:
+                continue
+            let .Some(found) = self.listed!(root, manifest) else:
+                continue
+            return if found.holds.contains(&directory): .Some(found) else: .None
+        .None
+
+    ## The workspace whose manifest in `root` is `manifest`, if that lists
+    ## members. A member whose directory is missing keeps the path it is
+    ## listed by.
+    fn listed!(&mut self, root: string, manifest: *Manifest) -> (*Workspace)? $ FsRead:
+        match self.workspaces.get(&root):
+            .Some(found) => return .Some(*found)
+            .None => ()
+        let .Some(workspace) = &manifest.workspace else:
+            return .None
+        let mut members: List[Member] = []
+        let mut holds: Set[string] = Set::new()
+        for listed in &workspace.members:
+            path := Path(root).join(*listed)
+            directory := "${canonicalize!(path).unwrap_or(path)}"
+            shown := "${Path(*listed).normalize()}".replace("\\", "/")
+            _ := holds.insert(directory)
+            members.push(Member { directory, shown })
+        let found: *Workspace = box(Workspace { directory: root, members, holds })
+        self.workspaces[root] = found
+        .Some(found)
+
+    ## The workspace a command finds from `start`: at its root, or around
+    ## the package of package mode (`cli.workspace.select.anywhere`).
+    pub fn workspace!(&mut self, start: string) -> (*Workspace)? $ FsRead:
+        match self.mode!(start):
+            .Workspace(found) => .Some(found)
+            .Package(directory) => self.workspace_of!(directory)
+            .Outside => .None
+
+    ## Where selection starts for the package in `directory`
+    ## (`cli.mode.member.shared`): with its workspace, or alone.
+    pub fn start!(&mut self, directory: string) -> Start $ FsRead:
+        let .Some(found) = self.workspace_of!(directory) else:
+            return Start { sum_directory: directory, members: [directory] }
+        let mut members = [directory]
+        for m in &found.members:
+            if m.directory != directory:
+                members.push(m.directory)
+        Start { sum_directory: found.directory, members }
+
+    ## The members a command works on: those that `-p` names, else every
+    ## member in workspace mode (`cli.workspace.members`). `.None` when it
+    ## works on one package or on none.
+    pub fn scope!(
+        &mut self,
+        start: string,
+        names: &List[string],
+    ) -> Result[List[Member]?, string] $ FsRead:
+        if !names.is_empty():
+            return .Ok(.Some(self.select!(start, names)?))
+        match self.mode!(start):
+            .Workspace(found) => .Ok(.Some(found.members.clone()))
+            _ => .Ok(.None)
+
+    ## The members whose packages `names` names, each once
+    ## (`cli.workspace.select.*`).
+    pub fn select!(
+        &mut self,
+        start: string,
+        names: &List[string],
+    ) -> Result[List[Member], string] $ FsRead:
+        let .Some(found) = self.workspace!(start) else:
+            return .Err(
+                "`-p NAME` selects a workspace member, and no workspace is at or above here",
+            )
+        let mut packages: List[string] = []
+        let mut by_name: Map[string, usize] = {}
+        for (i, m) in found.members.iter().enumerate():
+            # One whose manifest cannot be read has no name to select.
+            name := self.package_name!(m.directory).unwrap_or("")
+            packages.push(name)
+            _ := by_name.get_or_insert(name, i)
+        let mut taken: Map[usize, bool] = {}
+        let mut out: List[Member] = []
+        for name in names:
+            let .Some(i) = by_name.get(name).copied() else:
+                listed := packages.map(fn(p): "`$p`").join(", ")
+                return .Err(
+                    "`-p ${*name}` names no member of the workspace at ${found.directory}; its members are $listed",
+                )
+            if taken.insert(i, true).is_none():
+                out.push(found.members[i])
+        .Ok(out)
+
+    ## The name of the package in `directory`: what its `hd.toml` says, or
+    ## without one a name made of the directory's.
+    pub fn package_name!(&mut self, directory: string) -> Result[string, string] $ FsRead:
+        match self.at!(directory):
+            .Read(_, manifest) => .Ok(manifest.name)
+            .Missing => .Ok(default_name(Path(directory).file_name().unwrap_or("")))
+            .Broken(message, _) => .Err("hd.toml: $message")
+
+    ## Whether `directory` holds a manifest that names a package
+    ## (`module.path-dep.no-package`).
+    pub fn declares_package!(&mut self, directory: string) -> Result[bool, string] $ FsRead:
+        .Ok(self.manifest!(directory)?.is_some_and(fn(m): m.name != ""))
+
+    ## The source root of the package in `directory`, below it
+    ## (`module.manifest.source-root`).
+    pub fn source_directory!(&mut self, directory: string) -> string $ FsRead:
+        match self.at!(directory):
+            .Read(_, manifest) => manifest.source_directory()
+            _ => "src"
+
+fn read!(path: Path) -> Found $ FsRead:
+    # Only a regular file is opened: a FIFO with no writer blocks its reader.
+    match stat!(path):
+        .Ok(.Some(entry)) if entry.kind == .File => ()
+        _ => return .Missing
+    text := match read_text!(path):
+        .Ok(text) => text
+        .Err(.InvalidUtf8(_)) => return .Broken("it is not UTF-8", .None)
+        .Err(e) => return .Broken("$e", .None)
+    match parse_manifest(text):
+        .Ok(manifest) => .Read(text, box(manifest))
+        .Err(e) => .Broken(e.message, .Some(e.line))
+
+## The name of the package in a directory named `name`, which has no
+## manifest: an identifier that is not std's.
+fn default_name(name: string) -> string:
+    made := name.chars()
+        .map(fn(c):
+            (if c.is_ascii_alphanumeric() || c == '_': c else: '_')
+        )
+        .collect::[string]()
+    digit := made.chars().next().is_none_or(fn(c): c.is_ascii_digit())
+    if digit || made == "std": "p$made" else: made
+
+## The `hd.sum` in `directory`, empty when it has none, or why it cannot be
+## read.
+pub fn read_sum!(directory: string) -> Result[Sum, SumError] $ FsRead:
+    match read_text!(Path(directory).join("hd.sum")):
+        .Ok(text) => Sum::parse(text)
+        .Err(_) => .Ok(Sum {})
+
+## `path` as shown from the directory `from`, with `/`: relative to it when
+## both are below one directory, else as it is.
+pub fn shown_from(from: string, path: string) -> string:
+    "${Path(path).relative_to(Path(from)).unwrap_or(Path(path))}".replace("\\", "/")
+
+tests:
+    use std.fs.{Entry, FsError, FsWrite, MemoryFs, create_dir_all, symlink, write_text}
+    use std.testing.it_each
+
+    ## A disk with each of `manifests`, by its directory, and a `src` in it.
+    fn disk!(manifests: List[(string, string)]) -> *mut MemoryFs:
+        files := MemoryFs::new()
+        $.with(FsWrite=files):
+            for (directory, text) in manifests:
+                create_dir_all!(Path(directory).join("src")).unwrap()
+                write_text!(Path(directory).join("hd.toml"), text).unwrap()
+        files
+
+    fn package(name: string) -> string:
+        "[package]\nname = \"$name\"\n"
+
+    ## A workspace with a member that holds another, and an inner workspace.
+    fn world!() -> *mut MemoryFs:
+        disk!(
+            [
+                (
+                    "/ws",
+                    "[workspace]\nmembers = [\"./app/\", \"app/inner\", \"libs/ui\", \"gone\"]\nexclude = [\"old\"]\n",
+                ),
+                ("/ws/app", package("app")),
+                ("/ws/app/inner", package("inner")),
+                ("/ws/libs/ui", package("ui")),
+                ("/ws/old", package("old")),
+                ("/ws/sub", "[workspace]\nmembers = [\"child\"]\n"),
+                ("/ws/sub/child", package("child")),
+                ("/plain", "[capabilities]\nClock = true\n"),
+                ("/broken", "[a"),
+            ],
+        )
+
+    fn shown(mode: Mode) -> string:
+        match mode:
+            .Package(directory) => "package $directory"
+            .Workspace(found) =>
+                "workspace ${found.directory}: ${found.members.map(fn(m): m.shown).join(" ")}"
+            .Outside => "outside"
+
+    it_each("the nearest manifest gives the mode", [
+        ("/ws/app/src", "package /ws/app"),
+        ("/ws/libs/ui", "package /ws/libs/ui"),
+        ("/ws/libs", "workspace /ws: app app/inner libs/ui gone"),
+        ("/ws/sub/src", "workspace /ws/sub: child"),
+        ("/plain", "outside"),
+        ("/broken/src", "package /broken"),
+        ("/", "outside"),
+        ("/nowhere", "outside"),
+    ], body=fn!(row: (string, string)):
+        $.with(FsRead=world!()):
+            assert_equal(shown(Manifests::new().mode!(row._0)), row._1)
+    )
+
+    it_each("a member selects with the nearest workspace, past a package between", [
+        ("/ws/libs/ui", "/ws", ["/ws/libs/ui", "/ws/app", "/ws/app/inner", "/ws/gone"]),
+        ("/ws/app/inner", "/ws", ["/ws/app/inner", "/ws/app", "/ws/libs/ui", "/ws/gone"]),
+        ("/ws/sub/child", "/ws/sub", ["/ws/sub/child"]),
+        ("/ws/old", "/ws/old", ["/ws/old"]),
+        ("/broken", "/broken", ["/broken"]),
+    ], body=fn!(row: (string, string, List[string])):
+        $.with(FsRead=world!()):
+            start := Manifests::new().start!(row._0)
+            assert_equal(start, Start { sum_directory: row._1, members: row._2 })
+    )
+
+    it("a member listed by a link is the package it leads to"):
+        files := disk!([("/ws", "[workspace]\nmembers = [\"ui\"]\n"), ("/ws/real", package("ui"))])
+        $.with(FsRead=files, FsWrite=files):
+            symlink!(Path("real"), Path("/ws/ui")).unwrap()
+            found := Manifests::new().workspace_of!("/ws/real").expect("it is a member")
+            assert_equal(&found.members, &[Member { directory: "/ws/real", shown: "ui" }])
+
+    fn selected!(start: string, names: List[string]) -> string $ FsRead:
+        match Manifests::new().scope!(start, &names):
+            .Ok(.Some(members)) =>
+                members.map(fn(m): m.shown).join(" ")
+            .Ok(.None) => "none"
+            .Err(why) => why
+
+    it("names select members from the root and from inside one"):
+        $.with(FsRead=world!()):
+            assert_equal(selected!("/ws", ["ui", "app", "ui"]), "libs/ui app")
+            assert_equal(selected!("/ws/app/src", ["ui"]), "libs/ui")
+            assert_equal(selected!("/ws/app", []), "none")
+            assert_equal(selected!("/ws", []), "app app/inner libs/ui gone")
+            assert_equal(
+                selected!("/ws", ["nope"]),
+                "`-p nope` names no member of the workspace at /ws; its members are `app`, `inner`, `ui`, `gone`",
+            )
+            assert_equal(
+                selected!("/ws/old", ["old"]),
+                "`-p NAME` selects a workspace member, and no workspace is at or above here",
+            )
+
+    it_each(
+        "a directory without a manifest gives an identifier",
+        [("shop", "shop"), ("my-app", "my_app"), ("9x", "p9x"), ("", "p"), ("std", "pstd")],
+        body=fn!(row: (string, string)): assert_equal(default_name(row._0), row._1)
+    )
+
+    it("a path is shown from a directory"):
+        assert_equal(shown_from("/ws/app", "/ws/app/hd.toml"), "hd.toml")
+        assert_equal(shown_from("/ws/app", "/ws/libs/ui/hd.toml"), "../libs/ui/hd.toml")
+        assert_equal(shown_from("app", "/x"), "/x")
+
+    ## The files of `files`, which counts each question about them.
+    struct Counted:
+        files: *mut MemoryFs
+        asked: *mut List[string] = box([])
+
+    impl FsRead for Counted:
+        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+            self.asked.push("read $path")
+            self.files.read_bytes!(path)
+
+        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+            self.asked.push("read $path")
+            self.files.read_text!(path)
+
+        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+            self.asked.push("list $path")
+            self.files.list_dir!(path)
+
+        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+            self.asked.push("stat $path")
+            self.files.stat!(path)
+
+        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+            self.asked.push("canonicalize $path")
+            self.files.canonicalize!(path)
+
+    ## How often the disk is asked for all of a workspace of `n` members.
+    fn questions!(n: usize) -> usize:
+        names := [for i in 0..n => "p$i"]
+        listed := names.map(fn(p): "\"$p\"").join(", ")
+        let mut manifests = [("/ws", "[workspace]\nmembers = [$listed]\n")]
+        for name in &names:
+            manifests.push(("/ws/${*name}", package(*name)))
+        disk := box(Counted { files: disk!(manifests) })
+        $.with(FsRead=disk):
+            let mut read = Manifests::new()
+            for name in &names:
+                assert_equal(read.start!("/ws/${*name}").members.len(), n)
+            assert_equal(read.select!("/ws", &names).unwrap().len(), n)
+        disk.asked.len()
+
+    it("each manifest is read once and each member found once"):
+        # A member's path, its manifest's kind and its manifest, beside the
+        # start, and the manifest of the workspace.
+        assert_equal((questions!(10), questions!(40)), (33, 123))

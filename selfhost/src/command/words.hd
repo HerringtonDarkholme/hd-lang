@@ -1,0 +1,180 @@
+## The words of a command line, and the flags that several commands take,
+## each read here, so that every command gives the same errors.
+##
+## A command that compiles still reads its flags in Rust (`Flags` of
+## `crates/hd_command/src/lib.rs`), and `--jobs`, `--engine`, `--target`,
+## `--cap`, `--time-limit` and `--profile` come here with those commands.
+##
+## Cost: each word is looked at once per flag that its command takes.
+
+## The words that a command has not read yet.
+pub struct Words:
+    list: List[string]
+    at: usize = 0
+
+impl Words:
+    pub fn new(list: List[string]) -> Words:
+        Words { list }
+
+    pub fn next(&mut self) -> string?:
+        word := self.list.get(self.at)?
+        self.at += 1
+        .Some(word)
+
+    ## The value of the option `name` when `word`, the last one read, is
+    ## it: the rest of `NAME=VALUE`, or the next word after `NAME`. Without
+    ## one it is the error `missing`.
+    pub fn value(&mut self, word: string, name: string, missing: string) -> Result[string?, string]:
+        if word == name:
+            return .Ok(.Some(self.next().ok_or(missing)?))
+        .Ok(word.strip_prefix(name).and_then(fn(rest): rest.strip_prefix("=")))
+
+## A flag that a command takes with others.
+@derive(Eq)
+pub enum Flag:
+    ## `--format json` (`cli.json.commands`).
+    Format
+    ## `-p NAME` (`cli.workspace.select.anywhere`).
+    Package
+    ## `--jobs N` (`cli.jobs`).
+    Jobs
+
+## What the shared flags of a command line set.
+pub struct Flags:
+    pub json: bool = false
+    pub packages: List[string] = []
+    pub jobs: usize? = .None
+
+impl Flags:
+    ## Whether `word`, the last one read of `words`, starts a flag of
+    ## `allowed`, which is then read.
+    pub fn take(
+        &mut self,
+        words: &mut Words,
+        word: string,
+        allowed: &List[Flag],
+    ) -> Result[bool, string]:
+        for flag in allowed:
+            match flag:
+                .Format =>
+                    let .Some(json) = format(words, word)? else:
+                        continue
+                    self.json = json
+                .Package =>
+                    let .Some(name) = package(words, word)? else:
+                        continue
+                    self.packages.push(name)
+                .Jobs =>
+                    let .Some(jobs) = jobs(words, word)? else:
+                        continue
+                    self.jobs = .Some(jobs)
+            return .Ok(true)
+        .Ok(false)
+
+## The words of a command that takes no flag but `--format`, without it, and
+## whether that asks for JSON.
+pub fn with_format(list: List[string]) -> Result[(bool, List[string]), string]:
+    let mut words = Words::new(list)
+    let mut flags = Flags {}
+    let mut rest: List[string] = []
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if !flags.take(&mut words, word, &[.Format])?:
+            rest.push(word)
+    .Ok((flags.json, rest))
+
+fn format(words: &mut Words, word: string) -> Result[bool?, string]:
+    match words.value(word, "--format", "`--format` needs a value")?:
+        .None => .Ok(.None)
+        .Some("json") => .Ok(.Some(true))
+        .Some("text") => .Ok(.Some(false))
+        .Some(value) => .Err("`--format` takes `text` or `json`, not `$value`")
+
+fn package(words: &mut Words, word: string) -> Result[string?, string]:
+    if word == "-p":
+        return .Ok(.Some(words.next().ok_or("`-p` needs a NAME")?))
+    words.value(word, "--package", "`--package` needs a NAME")
+
+fn jobs(words: &mut Words, word: string) -> Result[usize?, string]:
+    let .Some(value) = words.value(word, "--jobs", "`--jobs` needs a value")? else:
+        return .Ok(.None)
+    match value.parse::[usize]():
+        .Ok(n) if n >= 1 => .Ok(.Some(n))
+        _ => .Err("`--jobs $value`: N is a whole number of at least 1")
+
+## The commands that read `--format`, or say that they do not take it.
+let FORMATTED: List[string] = [
+    "build", "run", "test", "check", "lint", "doc", "new", "add", "update", "remove", "fetch",
+    "release", "clean", "fmt", "cache",
+]
+
+## The command line `list` with a `--format` that is written before the
+## command's name moved after it, where the command reads it. Before a FILE
+## it stays, since `hd FILE` reads it there.
+pub fn format_after_command(list: List[string]) -> List[string]:
+    let .Some(first) = list.first() else:
+        return list
+    let mut words = Words::new(list.clone())
+    _ := words.next()
+    match format(&mut words, first):
+        .Ok(.Some(_)) => ()
+        _ => return list
+    let .Some(command) = words.next() else:
+        return list
+    if !FORMATTED.contains(&command):
+        return list
+    flag := words.at - 1
+    let mut out = [command]
+    out.extend(list.slice(0, flag))
+    out.extend(list.slice(flag + 1, list.len()))
+    out
+
+tests:
+    use std.testing.it_each
+
+    ## What the shared flags make of the words of `line`, and the others.
+    fn read(line: string) -> string:
+        let mut words = Words::new(line.split(" ").collect())
+        let mut flags = Flags {}
+        let mut rest: List[string] = []
+        while true:
+            let .Some(word) = words.next() else:
+                break
+            match flags.take(&mut words, word, &[.Jobs, .Format, .Package]):
+                .Ok(true) => ()
+                .Ok(false) => rest.push(word)
+                .Err(why) => return why
+        "${flags.json} ${flags.packages.join(",")} ${flags.jobs.unwrap_or(0)} ${rest.join(",")}"
+
+    it_each(
+        "a flag is read in each of its forms",
+        [
+            ("a --format json b", "true  0 a,b"),
+            ("--format=json --format text", "false  0 "),
+            ("-p ui --package shop --package=x-y -p", "`-p` needs a NAME"),
+            ("-p ui --package shop --package=x-y", "false ui,shop,x-y 0 "),
+            ("--jobs 4 --jobs=2 c", "false  2 c"),
+            ("--jobsx=2 --formatted", "false  0 --jobsx=2,--formatted"),
+            ("--format", "`--format` needs a value"),
+            ("--format xml", "`--format` takes `text` or `json`, not `xml`"),
+            ("--package", "`--package` needs a NAME"),
+            ("--jobs 0", "`--jobs 0`: N is a whole number of at least 1"),
+            ("--jobs=", "`--jobs `: N is a whole number of at least 1"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(read(row._0), row._1)
+    )
+
+    it_each(
+        "a format before a command moves after it",
+        [
+            ("--format json check a.hd", "check --format json a.hd"),
+            ("--format=json fmt", "fmt --format=json"),
+            ("--format json a.hd", "--format json a.hd"),
+            ("--format xml check", "--format xml check"),
+            ("--format json", "--format json"),
+            ("check --format json", "check --format json"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(format_after_command(row._0.split(" ").collect()).join(" "), row._1)
+    )

@@ -1,5 +1,6 @@
 ## A parsed file as the compiler takes it from a stage: the token and tree
 ## columns, each lent for one call (`crates/hd_syntax/DESIGN.md` §4.7).
+use std.ops.Fn
 use pkg.host.Compiler
 use pkg.syntax.green.GreenTree
 use pkg.syntax.lexer.{Diagnostic, TokenBuf}
@@ -95,7 +96,7 @@ fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
 ## (`hd_syntax::columns::write_file`). The diagnostics stay with the
 ## compiler, which has reported them. Cost: O(bytes).
 pub fn read_file(bytes: List[u8]) -> Parse:
-    let mut c = Cursor { bytes, at: 0 }
+    let mut c = Cursor::new(bytes)
     source := c.bytes_of()
     tokens := TokenBuf {
         kind: c.bytes_of(),
@@ -122,14 +123,22 @@ pub fn read_file(bytes: List[u8]) -> Parse:
     items := build_item_index(&tree)
     Parse { source, tokens, tree, diagnostics: [], items, broken, whole }
 
-# Reads columns the compiler wrote, so only a bug makes one malformed.
-struct Cursor:
+## Reads what the compiler wrote, columns or [`word`]s and [`text`]s, so only
+## a bug makes it malformed.
+pub struct Cursor:
     bytes: List[u8]
-    at: usize
+    at: usize = 0
 
 impl Cursor:
-    # The next word.
-    fn word(&mut self) -> usize:
+    pub fn new(bytes: List[u8]) -> Cursor:
+        Cursor { bytes }
+
+    pub fn byte(&mut self) -> u8:
+        self.at += 1
+        self.bytes[self.at - 1]
+
+    ## The next word.
+    pub fn word(&mut self) -> usize:
         at := self.at
         self.at += 4
         usize(word_at(&self.bytes, at))
@@ -139,6 +148,13 @@ impl Cursor:
         at := self.at
         self.at += n
         self.bytes.slice(at, at + n)
+
+    pub fn text(&mut self) -> string:
+        string::from_utf8_lossy(self.bytes_of())
+
+    ## A count, then as many elements, each as `read` reads it.
+    pub fn list[T](&mut self, read: impl Fn(&mut Cursor) -> T) -> List[T]:
+        [for _ in 0..self.word() => read(self)]
 
     fn halves_of(&mut self) -> List[u16]:
         end := self.word() + self.at

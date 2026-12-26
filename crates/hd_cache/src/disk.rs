@@ -912,6 +912,9 @@ impl LockFile {
     pub fn try_lock_shared(&self) -> Result<(), std::fs::TryLockError> {
         self.0.try_lock_shared()
     }
+    pub fn unlock(&self) -> std::io::Result<()> {
+        self.0.unlock()
+    }
 }
 
 impl From<File> for LockFile {

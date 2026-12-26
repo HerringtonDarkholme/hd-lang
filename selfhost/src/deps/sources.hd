@@ -1,0 +1,288 @@
+## The `.hd` files of a package on disk (`module.manifest.source-root`,
+## `cli.task.file`, `cli.package.no-root`).
+##
+## A package has the files under its source root, `tests` and `tasks`, so
+## a path dependency in a directory of its own is no part of it. A
+## directory without that layout has every file under it.
+##
+## Discovery knows the source root as `src`: a package whose
+## `[source] root` names another directory has its files listed under
+## `src/`, and `Sources.display` gives their paths on disk.
+##
+## Cost: one listing per source directory. No file is opened or looked at
+## beyond its kind, and only a symbolic link takes a request of its own.
+use std.fs.{Entry, EntryKind, FsError, FsRead, canonicalize, list_dir, stat}
+use std.path.Path
+
+## Which files of a package to list.
+@derive(Eq, Debug)
+pub enum Scope:
+    ## Those of its library: a dependent reaches no test and no task
+    ## (`cli.task.no-path`).
+    Library
+    Package
+    ## Those of the package, for the formatter: a source file that is a
+    ## link to nothing is an error, not one that is left out, or a check of
+    ## the format would look clean.
+    Format
+
+## The files of a package, in the order a walk by name meets them.
+@derive(Eq, Debug)
+pub struct Sources:
+    ## The source root on disk, below the package's directory.
+    pub directory: string
+    ## The path of each file as discovery lists it, with `/`.
+    pub files: List[string] = []
+
+impl Sources:
+    ## A listed path as it is on disk, below the package's directory.
+    pub fn display(&self, path: string) -> string:
+        match path.strip_prefix("src/"):
+            .Some(rest) => "${self.directory}/$rest"
+            .None => path
+
+## A path below the package's directory as discovery lists it: under `src/`
+## when it is in the source root `directory`.
+pub fn listed(directory: string, path: string) -> string:
+    match path.strip_prefix("$directory/"):
+        .Some(rest) => "src/$rest"
+        .None => path
+
+## An entry that the walk has still to visit.
+struct Next:
+    # Its path on disk and as discovery lists it.
+    path: Path
+    shown: string
+    # A `.File`, a `.Directory`, or the `.Symlink` that leads to one.
+    kind: EntryKind
+    # The number of directories the walk has open around it.
+    depth: usize
+
+## The directories to list for a package at `root`: each one's path below
+## `root` and the prefix its files are listed with.
+fn roots!(root: Path, directory: string, scope: Scope) -> List[(string, string)] $ FsRead:
+    if !has!(root.join("hd.toml"), .File) || !has!(root.join(directory), .Directory):
+        return [("", "")]
+    let mut out = [(directory, "src/")]
+    if scope != .Library:
+        for name in ["tasks", "tests"]:
+            if has!(root.join(name), .Directory):
+                out.push((name, "$name/"))
+    out
+
+## Whether `path` names an entry of `kind`, after any symbolic link.
+pub fn has!(path: Path, kind: EntryKind) -> bool $ FsRead:
+    match stat!(path):
+        .Ok(.Some(entry)) => entry.kind == kind
+        _ => false
+
+## The files of the package at `root`, whose source root is `directory`, or
+## why a directory cannot be listed.
+pub fn list!(root: string, directory: string, scope: Scope) -> Result[Sources, string] $ FsRead:
+    let mut out = Sources { directory }
+    for (below, prefix) in roots!(Path(root), directory, scope):
+        start := if below == "": Path(root) else: Path(root).join(below)
+        walk!(start, prefix, scope, &mut out.files)?
+    .Ok(out)
+
+## Lists the files below `start`, each as `prefix` and its path from there.
+##
+## A linked directory at or above one that is being walked, as
+## `src/loop -> ..`, would be walked again forever, so it is left out. Any
+## other linked directory is walked like a real one. Only a link can lead
+## to such a directory: one that is really in a walked directory is above
+## none that the walk has open.
+##
+## Cost: linear in the entries, and for each link in the open directories.
+## The walk keeps its own stack, whatever the depth.
+fn walk!(
+    start: Path,
+    prefix: string,
+    scope: Scope,
+    files: &mut List[string],
+) -> Result[void, string] $ FsRead:
+    # The real path of each open directory, the outermost first.
+    let mut open: List[Path] = []
+    let mut stack = [Next { path: start, shown: prefix, kind: .Symlink, depth: 0 }]
+    while true:
+        let .Some(next) = stack.pop() else:
+            return .Ok(())
+        if next.kind == .File:
+            files.push(next.shown)
+            continue
+        open.truncate(next.depth)
+        real := match open.last():
+            .Some(parent) if next.kind == .Directory =>
+                parent.join(next.path.file_name().unwrap_or(""))
+            _ => canonicalize!(next.path).unwrap_or(next.path)
+        if next.kind == .Symlink && open.any(fn(o): o.starts_with(real)):
+            continue
+        open.push(real)
+        # The last one first, since the stack gives the last one next.
+        entries := list_dir!(next.path)
+            .map_err(fn(e): "$e")?
+            .sorted_by(fn(a, b): b.name.cmp(&a.name))
+        for entry in entries:
+            match visited!(entry, &next, scope)?:
+                .Some(below) => stack.push(below)
+                .None => ()
+
+## What the walk does with the `entry` of the directory `of`: nothing when
+## it is hidden, a build's output, or neither a source nor a directory. A
+## FIFO, a socket or a device is neither, and nothing ever opens one: that
+## of a FIFO with no writer blocks.
+fn visited!(entry: Entry, of: &Next, scope: Scope) -> Result[Next?, string] $ FsRead:
+    if entry.name.starts_with(".") || entry.name == "build":
+        return .Ok(.None)
+    source := entry.path.extension() == .Some("hd")
+    let kind = entry.kind
+    if kind == .Symlink:
+        match stat!(entry.path):
+            .Ok(.Some(to)) if to.kind == .File => kind = .File
+            .Ok(.Some(to)) if to.kind == .Directory => ()
+            .Ok(.Some(_)) => return .Ok(.None)
+            .Ok(.None) if source && scope == .Format =>
+                return .Err("${entry.path}: the link leads to no file")
+            .Err(e) if source && scope == .Format => return .Err("${entry.path}: $e")
+            _ => return .Ok(.None)
+    shown := "${of.shown}${entry.name}"
+    depth := of.depth + 1
+    match kind:
+        .File if source => .Ok(.Some(Next { path: entry.path, shown, kind, depth }))
+        .Directory => .Ok(.Some(Next { path: entry.path, shown: "$shown/", kind, depth }))
+        .Symlink => .Ok(.Some(Next { path: entry.path, shown: "$shown/", kind, depth }))
+        _ => .Ok(.None)
+
+tests:
+    use std.fs.{FsWrite, MemoryFs}
+    use std.testing.it_each
+
+    ## A disk with an empty file at each of `paths`.
+    fn disk!(paths: List[string]) -> *mut MemoryFs:
+        files := MemoryFs::new()
+        for path in paths:
+            put!(files, path)
+        files
+
+    fn put!(files: *mut MemoryFs, path: string) -> void:
+        let (directory, _) = path.rsplit_once("/").unwrap()
+        files.create_dir_all!(Path(directory)).unwrap()
+        files.write_bytes!(Path(path), []).unwrap()
+
+    fn link!(files: *mut MemoryFs, path: string, to: string) -> void:
+        files.symlink!(Path(to), Path(path)).unwrap()
+
+    fn found!(files: *mut MemoryFs, scope: Scope = .Package, directory: string = "src") -> string:
+        $.with(FsRead=files):
+            match list!("/w", directory, scope):
+                .Ok(sources) => sources.files.join(" ")
+                .Err(message) => "error: $message"
+
+    it("a package has the files of its source root, its tasks and its tests"):
+        files := disk!(
+            [
+                "/w/hd.toml",
+                "/w/src/lib.hd",
+                "/w/src/b.hd",
+                "/w/src/b/mod.hd",
+                "/w/src/b-c.hd",
+                "/w/src/note.md",
+                "/w/src/.hidden.hd",
+                "/w/src/build/out.hd",
+                "/w/tests/t.hd",
+                "/w/tasks/x.hd",
+                "/w/other/src/lib.hd",
+                "/w/loose.hd",
+            ],
+        )
+        library := "src/b/mod.hd src/b-c.hd src/b.hd src/lib.hd"
+        assert_equal(found!(files), "$library tasks/x.hd tests/t.hd")
+        assert_equal(found!(files, scope=.Library), library)
+
+    it("a source root of another name is listed as src"):
+        files := disk!(["/w/hd.toml", "/w/code/hd/lib.hd", "/w/src/old.hd"])
+        assert_equal(found!(files, directory="code/hd"), "src/lib.hd")
+        sources := Sources { directory: "code/hd" }
+        assert_equal(sources.display("src/lib.hd"), "code/hd/lib.hd")
+        assert_equal(sources.display("tests/t.hd"), "tests/t.hd")
+        assert_equal(listed("code/hd", "code/hd/lib.hd"), "src/lib.hd")
+        assert_equal(listed("code/hd", "code/hdx/lib.hd"), "code/hdx/lib.hd")
+
+    it("a directory without the layout has every file under it"):
+        assert_equal(found!(disk!(["/w/main.hd", "/w/a/b.hd"])), "a/b.hd main.hd")
+        assert_equal(found!(disk!(["/w/hd.toml", "/w/main.hd"])), "main.hd")
+
+    it("a directory that cannot be listed is an error"):
+        files := MemoryFs::new()
+        assert_equal(found!(files), "error: not found: /w")
+
+    it("a linked file and a linked directory are listed, and no loop is walked"):
+        files := disk!(["/w/hd.toml", "/w/src/lib.hd", "/w/src/a/x.hd", "/o/deep/y.hd"])
+        link!(files, "/w/src/file.hd", "/o/deep/y.hd")
+        link!(files, "/w/src/dir", "/o")
+        link!(files, "/w/src/a/loop", "..")
+        link!(files, "/w/src/self", "/w/src/self")
+        link!(files, "/w/src/up", "/w")
+        assert_equal(found!(files), "src/a/x.hd src/dir/deep/y.hd src/file.hd src/lib.hd")
+
+    it("two linked directories that lead to each other end"):
+        files := disk!(["/w/hd.toml", "/w/src/a/x.hd", "/w/src/b/y.hd"])
+        link!(files, "/w/src/a/b", "/w/src/b")
+        link!(files, "/w/src/b/a", "/w/src/a")
+        assert_equal(found!(files), "src/a/b/y.hd src/a/x.hd src/b/a/x.hd src/b/y.hd")
+
+    it("only the formatter hears of a source link to nothing"):
+        files := disk!(["/w/hd.toml", "/w/src/lib.hd"])
+        link!(files, "/w/src/gone.hd", "/w/none.hd")
+        link!(files, "/w/src/gone", "/w/none")
+        assert_equal(found!(files), "src/lib.hd")
+        assert_equal(
+            found!(files, scope=.Format),
+            "error: /w/src/gone.hd: the link leads to no file",
+        )
+
+    it("a special file is no source"):
+        files := disk!(["/w/hd.toml", "/w/src/lib.hd", "/w/src/pipe.hd"])
+        files.set_kind(Path("/w/src/pipe.hd"), .Fifo).unwrap()
+        link!(files, "/w/src/to_pipe.hd", "/w/src/pipe.hd")
+        assert_equal(found!(files, scope=.Format), "src/lib.hd")
+
+    ## A disk that counts what it is asked.
+    struct Counted:
+        files: *mut MemoryFs
+        asked: usize = 0
+
+    impl FsRead for *mut Counted:
+        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+            panic("a file is read: $path")
+
+        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+            panic("a file is read: $path")
+
+        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+            self.asked += 1
+            self.files.list_dir!(path)
+
+        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+            self.asked += 1
+            self.files.stat!(path)
+
+        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+            self.asked += 1
+            self.files.canonicalize!(path)
+
+    ## How often a disk is asked for a package of `wide` files in each of
+    ## `deep` directories, each in the one before.
+    fn asked!(wide: usize, deep: usize) -> usize:
+        let mut paths = ["/w/hd.toml"]
+        let directory = "/w/src"
+        for _ in 0..deep:
+            directory = "$directory/d"
+            paths.extend([for i in 0..wide => "$directory/f$i.hd"])
+        counted := box(Counted { files: disk!(paths) })
+        $.with(FsRead=box(counted)):
+            assert_equal(list!("/w", "src", .Library).unwrap().files.len(), wide * deep)
+        counted.asked
+
+    it("a walk asks once per directory, however many files each has"):
+        assert_equal((asked!(10, 5), asked!(40, 5), asked!(10, 20)), (9, 9, 24))

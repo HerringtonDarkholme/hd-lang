@@ -31,3 +31,39 @@ pub trait Compiler:
 pub trait Page:
     ## Ends the job before, and gives the next; empty when there is none.
     fn next!(&mut self) -> List[u8]
+
+## What the program `hd` (`src/bin/hd.hd`) needs of the process that runs it
+## and std has no name for (#3384). Everything else it does is std's: files,
+## programs, the clock, the terminal. `crates/hd_command/src/launcher.rs`
+## provides it, and decides nothing.
+@host
+pub trait Launcher:
+    ## This toolchain's version.
+    fn version(&self) -> string
+    ## Opens the lock file at `path`, made empty when there is none. Its
+    ## directory must be there.
+    fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]
+    ## The same, for a lock file that is there.
+    fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]
+
+## An open lock file. Other processes see its locks, an `hd` of another
+## version too: `flock`, or `LockFileEx` over the whole file on Windows. A lock
+## is on the open file: two opens of one path exclude each other, in one
+## program too. The file may be renamed or removed while it is open.
+##
+## A lock ends with `unlock!`, with `dispose!` or with the process.
+pub trait LockFile:
+    ## Waits for the lock, exclusive or shared with other shared ones. Only
+    ## the asking task waits. A cancelled wait may still take the lock:
+    ## `dispose!` ends that.
+    fn lock!(&mut self, shared: bool) -> Result[void, string]
+    ## Takes the lock if nobody is in its way, and says whether it did.
+    fn try_lock!(&mut self, shared: bool) -> Result[bool, string]
+    fn unlock!(&mut self) -> Result[void, string]
+    ## What the file holds. Windows refuses a read or a write of a locked file
+    ## through any other handle.
+    fn read!(&mut self) -> Result[List[u8], string]
+    ## Makes the file hold `bytes` alone.
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, string]
+    ## Gives the lock back and closes the file. A later call fails.
+    fn dispose!(&mut self) -> void
