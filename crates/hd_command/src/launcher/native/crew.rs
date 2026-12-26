@@ -34,23 +34,37 @@ impl Drop for Sent {
     }
 }
 
+/// The jobs of a worker that runs.
+type Link = mpsc::Sender<Job>;
+
+/// The workers of a command, by number.
+#[derive(Default)]
+pub(super) struct Workers(Vec<Option<Link>>);
+
 /// What an instance of the program is.
 pub(super) enum Role {
     /// The command, which sends jobs.
     Command {
         program: Arc<Program>,
-        workers: Vec<Option<mpsc::Sender<Job>>>,
+        workers: Workers,
     },
     /// A worker, which answers them. It ends when the command drops its end.
-    Worker {
-        jobs: mpsc::Receiver<Job>,
-        running: Option<Sent>,
-    },
+    Worker(Jobs),
+}
+
+/// A worker's end of its link.
+pub(super) struct Jobs {
+    jobs: mpsc::Receiver<Job>,
+    running: Option<Sent>,
 }
 
 impl Role {
     pub(super) fn send(&mut self, member: usize, job: Vec<u8>) -> NativeCall<Option<Vec<u8>>> {
-        let Self::Command { program, workers } = self else {
+        let Self::Command {
+            program,
+            workers: Workers(workers),
+        } = self
+        else {
             return NativeCall::Ready(Ok(None));
         };
         if workers.len() <= member {
@@ -78,7 +92,7 @@ impl Role {
     }
 
     pub(super) fn next(&mut self, answer: Vec<u8>) -> Option<Vec<u8>> {
-        let Self::Worker { jobs, running } = self else {
+        let Self::Worker(Jobs { jobs, running }) = self else {
             return None;
         };
         if let Some(mut sent) = running.take() {
@@ -90,13 +104,13 @@ impl Role {
     }
 }
 
-fn start(program: &Arc<Program>) -> Option<mpsc::Sender<Job>> {
+fn start(program: &Arc<Program>) -> Option<Link> {
     let (tx, jobs) = mpsc::channel();
     let program = Arc::clone(program);
-    let role = Role::Worker {
+    let role = Role::Worker(Jobs {
         jobs,
         running: None,
-    };
+    });
     std::thread::Builder::new()
         .name("hd-worker".into())
         // cost: one thread per worker of a command, at most `cli.jobs`.

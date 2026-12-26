@@ -8,3 +8,7 @@ held false
 alone true
 closed the lock file is closed
 bad true
+threads true
+workers [1] [10] [3] [30]
+ended true again [5]
+no worker true

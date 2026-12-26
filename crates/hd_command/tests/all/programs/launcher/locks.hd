@@ -1,5 +1,5 @@
-# Two opens of one lock file, through the trait of the program `hd`
-# (`selfhost/src/host.hd`).
+# Two opens of one lock file, and two workers, through the trait of the
+# program `hd` (`selfhost/src/host.hd`).
 use pkg.host.{Launcher, LockFile}
 use std.cli.{Args, args}
 use std.console.println
@@ -9,6 +9,8 @@ use std.time.{Clock, Duration, sleep}
 pub fn main!() -> void $ Args + Clock + Console + Launcher:
     launcher := $.use(Launcher)
     path := args()[0]
+    if path == "--worker":
+        return work!(launcher)
     println("version ${launcher.version()}")
     println("there ${launcher.existing_lock_file!(path).unwrap().is_some()}")
     first := launcher.lock_file!(path).unwrap()
@@ -33,6 +35,29 @@ pub fn main!() -> void $ Args + Clock + Console + Launcher:
     println("closed ${first.read!().unwrap_err()}")
     first.dispose!()
     println("bad ${launcher.lock_file!("$path/below").is_err()}")
+    println("threads ${launcher.default_jobs() > 0}")
+    # Each worker adds up its own jobs, and ends at an empty one.
+    let (one, other) = join!(told(launcher, 0, 1), told(launcher, 1, 10))
+    println("workers $one $other ${told!(launcher, 0, 2)} ${told!(launcher, 1, 20)}")
+    ended := launcher.send!(1, [])
+    println("ended ${ended.is_none()} again ${told!(launcher, 1, 5)}")
+    println("no worker ${launcher.next!([]).is_none()}")
+
+fn told!(launcher: *mut dyn Launcher, member: u32, job: u8) -> string:
+    match launcher.send!(member, [job]):
+        .Some(sum) => debug(sum)
+        .None => "none"
+
+fn work!(launcher: *mut dyn Launcher) -> void:
+    let sum: u8 = 0
+    let answer: List[u8] = []
+    while true:
+        let .Some(job) = launcher.next!(answer) else:
+            return
+        let .Some(more) = job.first() else:
+            return
+        sum += more
+        answer = [sum]
 
 fn taken!(file: *mut dyn LockFile, order: *mut List[string]) -> void:
     file.lock!(false).unwrap()

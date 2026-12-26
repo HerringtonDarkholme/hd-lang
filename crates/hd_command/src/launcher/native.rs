@@ -57,7 +57,7 @@ pub(super) fn command(
     let program = Arc::new(program(file, contract)?);
     let role = Role::Command {
         program: Arc::clone(&program),
-        workers: Vec::new(),
+        workers: crew::Workers::default(),
     };
     run(&program, host, io, role)
 }
