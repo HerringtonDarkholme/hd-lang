@@ -138,6 +138,8 @@ impl Env<'_> {
                 w.u32(param.unwrap_or(NONE));
             }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
+            "kept_effects" => self.kept_effects(r, w),
+            "keep_effects" => self.keep_effects(r, t)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
@@ -245,6 +247,7 @@ impl Env<'_> {
 
     /// What the stages found of the instances' effects, which one stage
     /// tells the others (`pkg.program.effects`): the driver reads none of it.
+    /// Of an instance with none, where its body is from, for its key.
     fn effect_answer(
         &self,
         kind: &str,
@@ -263,6 +266,8 @@ impl Env<'_> {
                 for word in summary {
                     w.u32(word);
                 }
+            } else {
+                self.write_source(node.0, w);
             }
         }
         Some(())
