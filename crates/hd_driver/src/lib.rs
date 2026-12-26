@@ -67,7 +67,6 @@ mod contexts;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
-#[cfg(any(test, feature = "testing"))]
 use front::{
     GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
     split_sections,
