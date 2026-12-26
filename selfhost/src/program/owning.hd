@@ -321,8 +321,8 @@ impl Owning:
         if self.job.summarizes:
             self.ask(nodes)
 
-    # Asks for what is not told of each of `nodes`. Each answer has a note of
-    # its own: a later job that reads one of them depends on no other.
+    # Asks for what is not told of each of `nodes`. Each answer says what it
+    # read: a later job that reads one of them depends on no other.
     fn ask(&self, nodes: List[Node]) -> void:
         build := &self.build
         settled := self.kept.settled
@@ -340,7 +340,7 @@ impl Owning:
             words.push(row)
         let (mut r, _) = build.ask("own_summaries", &tables, &words)
         for node in wanted:
-            note := r.u32()
+            note := build.note_of(&mut r)
             settled := r.u8() != 0
             let mut out = Summed {}
             out.writes = read_known(&mut r)
