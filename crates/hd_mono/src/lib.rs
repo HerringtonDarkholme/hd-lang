@@ -14,12 +14,8 @@ use hd_base::HashMap;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::{Body, SourceAt};
+use hd_tir::Body;
 use hd_types::{InternPool, Ty, TyList};
-
-mod type_depth;
-
-pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
 
@@ -33,17 +29,14 @@ pub struct CallTarget {
     pub ret: Ty,
     /// The receiver's type of a built-in family's method.
     pub self_ty: Option<Ty>,
-    /// Bit k: the call passes its value argument k lent, with no count, as
-    /// Swift SIL's `@guaranteed` apply operand
-    /// ([`Collected::decide_lending`]).
-    pub lends: u64,
 }
 
 /// What an instance's unit key reads of what collection recorded for its code (`selfhost/src/mono/unit_facts.hd`).
 #[derive(Debug, Default)]
 pub struct Unit {
     /// Its key, where each of its instructions goes, the closures its types
-    /// reach, its slot facts and its loans, by content.
+    /// reach, its slot facts, its loans, what it receives lent, and whether
+    /// only the host calls it, by content.
     pub digest: Hash128,
     /// The distinct call targets that its code names, as rows of
     /// [`Collected::targets`] in the order of its instructions.
@@ -78,8 +71,7 @@ pub struct Collected {
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
-    /// The program as the stages read it (`pkg.mono.file`), but not what
-    /// [`Collected::decide_lending`] decides later.
+    /// The program as the stages read it (`pkg.mono.file`).
     pub file: Vec<u8>,
     /// What every unit's emission reads of the whole program
     /// (`selfhost/src/mono/whole.hd`, `selfhost/src/mono/loans.hd`,
@@ -100,32 +92,6 @@ impl Collected {
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;
         self.supplied.get(&(item, self_ty)).map(AsRef::as_ref)
     }
-
-    /// Decides once how each call passes its arguments and what each
-    /// instance receives lent, after the whole-program pass: `lent` gives
-    /// what an item's instance at its arguments receives lent. Swift SIL
-    /// fixes `@owned` and `@guaranteed` on each apply operand before `IRGen`
-    /// the same way; emission reads only these. Cost: one query per instance
-    /// and per distinct target.
-    pub fn decide_lending(&mut self, lent: &dyn Fn(DefId, TyList) -> u64) {
-        let t = &mut self.table;
-        for k in 0..t.item.len() {
-            t.lent[k] |= lent(t.item[k], t.args[k]);
-        }
-        for to in &mut self.targets {
-            to.lends |= lent(to.item, to.args);
-        }
-    }
 }
 
 pub use layout::InstanceTable;
-
-/// Collection stopped at an instantiation limit (`crates/hd_mono/DESIGN.md` §13.4):
-/// `instantiation-too-deep`, at the call that would exceed it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TooDeep {
-    /// The call's syntax node, in the source of the body that holds it;
-    /// `None` when the request has no instruction (a root, an adapter).
-    pub at: Option<SourceAt>,
-    pub message: String,
-}

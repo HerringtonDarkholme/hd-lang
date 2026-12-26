@@ -31,6 +31,7 @@ use pkg.mono.keys.{Canons, canons}
 use pkg.mono.stable.{ZERO, stable}
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
+use pkg.program.settings.Settings as Given
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
 use pkg.types.wire.{Told, read_told, reader, writer}
@@ -263,7 +264,7 @@ tests:
         program: string,
         whole: bool,
     ) -> Name:
-        build := new_build(box(sources), whole, false, true)
+        build := new_build(box(sources), &Given { whole }, true)
         let (mut pool, mut paths) = (build.pool, build.paths)
         def := paths.item(package, "m", item)
         types := make(&mut *pool, &mut *paths)
@@ -327,7 +328,7 @@ tests:
     it("asks about an item once, and hashes each type once"):
         work := fn(n: usize) -> (usize, usize):
             driver := box(Sources {})
-            build := new_build(driver, false, false, true)
+            build := new_build(driver, &Given {}, true)
             let (mut pool, mut paths) = (build.pool, build.paths)
             def := paths.item("std", "m", "f")
             list := paths.item("std", "list", "List")

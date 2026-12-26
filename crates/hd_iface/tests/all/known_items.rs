@@ -1,157 +1,164 @@
-//! T2: every `KnownItems` field names a real std item.
+//! T2: every std item that the compiler names is declared.
 //!
-//! A std rename leaves a known path resolving to nothing declared, and
-//! every recognition site compares ids, so the check it backs silently
-//! turns off. This test builds a hello program (which joins all of std)
-//! through the driver harness, decodes every unit interface with its
-//! own table, and asserts each known field resolves to a declared item,
-//! naming the field on failure.
-//!
-//! `known.rs` marks no field optional by design, so there are no
-//! exempts. The private `sealed` array is covered through the four
-//! fields it shares.
+//! A std rename leaves a known path that nothing declares, and every
+//! recognition site compares ids, so the check it backs silently turns off.
+//! This test reads the names in the stages' sources
+//! (`selfhost/src/resolve/names.hd` and the two files that add to it), and
+//! looks for the declaration of each in the module of std that it says, whose
+//! source shows its private items too.
 
-use hd_base::HashSet;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use hd_base::DefId;
-use hd_cache::MemoryStore;
-use hd_driver::{Goal, build};
-use hd_iface::{KnownItems, Names};
-use hd_intern::{PathTable, ShardedInterner};
-use hd_project::MemorySources;
-use hd_types::InternPool;
+use hd_base::PathId;
+use hd_iface::known::{ENTRY_MODULE, ITEM_MODULES};
+use hd_intern::{PathKind, PathTable};
 
-/// Fields no interface declares today (see the loop below).
-const EXEMPT: &[&str] = &["check_equal", "each_case", "prop_case", "prop_with_case"];
+/// The module that `dotted` spells, its package first.
+fn module_in(paths: &PathTable, dotted: &str) -> PathId {
+    let mut at = PathId::NONE;
+    for (k, segment) in dotted.split('.').enumerate() {
+        let kind = if k == 0 {
+            PathKind::Package
+        } else {
+            PathKind::Module
+        };
+        at = paths.intern(at, kind, segment);
+    }
+    at
+}
+
+/// The names of `text`, hd source, by the binding or the field that holds
+/// each, with those of `known` for what it reads of an earlier file's: the
+/// calls of `Paths.intern`, `Paths.item` and `module_in` with literal names.
+/// One whose owner is no such name, as in a loop, is left out.
+fn named(
+    text: &str,
+    paths: &PathTable,
+    known: &BTreeMap<String, PathId>,
+) -> BTreeMap<String, PathId> {
+    let module = |dotted: &str| module_in(paths, dotted);
+    let mut out: BTreeMap<String, PathId> = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some((name, value)) = line.split_once(" := ").or_else(|| line.split_once(": ")) else {
+            continue;
+        };
+        let literals: Vec<&str> = value.split('"').skip(1).step_by(2).collect();
+        let owner = || {
+            let owner = value.split_once('(')?.1.split(',').next()?;
+            let earlier = owner.strip_prefix("std.");
+            (out.get(owner)).or_else(|| known.get(earlier?)).copied()
+        };
+        let made = if value.starts_with("module_in(") {
+            Some(module(literals[0]))
+        } else if value.starts_with("paths.item(") {
+            let [package, inner, item] = literals[..] else {
+                panic!("`{line}` names an item by three literals");
+            };
+            Some(paths.intern(module(&format!("{package}.{inner}")), PathKind::Item, item))
+        } else if let ([segment], true) = (&literals[..], value.starts_with("paths.intern(")) {
+            let kind = match value.split(", ").nth(1) {
+                Some("ITEM") => PathKind::Item,
+                Some("MEMBER") => PathKind::Member,
+                Some("IMPL" | "IMPL_PATH") => PathKind::Impl,
+                kind => panic!("`{line}` names a path of kind {kind:?}"),
+            };
+            owner().map(|owner| paths.intern(owner, kind, segment))
+        } else {
+            None
+        };
+        if let Some(made) = made {
+            out.insert(name.to_owned(), made);
+        }
+    }
+    out
+}
+
+/// The file of the checkout at `below`.
+fn file(below: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(below)
+}
+
+/// The source of `module`, a dotted path under `std`; `None` for one that std
+/// does not have.
+fn source(module: &str) -> Option<String> {
+    let inner = module.strip_prefix("std")?.replace('.', "/");
+    // The entry's module is the driver's own.
+    let places = if module == ENTRY_MODULE {
+        vec!["crates/hd_driver/src/rt_entry.hd".to_owned()]
+    } else {
+        vec![
+            format!("lib/std{inner}.hd"),
+            format!("lib/std{inner}/mod.hd"),
+        ]
+    };
+    (places.iter()).find_map(|at| std::fs::read_to_string(file(at)).ok())
+}
+
+/// Whether `text`, a module's source, declares `name`, of `kind`: a type, a
+/// function or a method by a keyword before it, a field by its colon, and an
+/// implementation by its head.
+fn declares(text: &str, kind: PathKind, name: &str) -> bool {
+    if kind == PathKind::Impl {
+        return text.contains(&format!("{name}:"));
+    }
+    let ends = |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+    let words = ["fn", "struct", "enum", "trait", "type", "newtype", "let"];
+    text.match_indices(name).any(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        let keyword = words.iter().any(|word| {
+            line.strip_suffix(' ')
+                .is_some_and(|line| line.ends_with(word))
+        });
+        let field = kind == PathKind::Member && matches!(line.trim(), "" | "pub");
+        ends(after) && (keyword || field && after.starts_with(':'))
+    })
+}
 
 #[test]
 fn every_known_item_is_declared() {
-    let mut sources = MemorySources::default();
-    sources.insert(
-        "main.hd",
-        "pub fn main() -> void $ Console:\n    println(42)\n",
-    );
-    let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = build(
-        &host,
-        "app",
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(out.diags.is_empty(), "{}", out.render());
-
-    let pool = InternPool::new();
+    for module in ITEM_MODULES {
+        assert!(source(module).is_some(), "std has no module `{module}`");
+    }
     let paths = PathTable::new();
-    let syms = ShardedInterner::default();
-    let known = KnownItems::new(&paths);
-    let names = Names {
-        pool: &pool,
-        paths: &paths,
-        syms: &syms,
-        known: &known,
+    let stage = |below: &str| {
+        let path = file("selfhost/src").join(below);
+        let text = std::fs::read_to_string(&path);
+        let text = text.unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+        // Its own tests name items of other packages.
+        let end = text.find("\ntests:").unwrap_or(text.len());
+        text[..end].to_owned()
     };
-    let mut defs = HashSet::default();
-    let mut modules = HashSet::default();
-    for (unit, blob) in &out.ifaces {
-        let (items, exports) = hd_iface::decode_items(&names, blob)
-            .unwrap_or_else(|| panic!("undecodable interface for unit {unit}"));
-        defs.extend(items.iter().map(|item| item.def));
-        modules.extend(exports.iter().map(|export| export.module.clone()));
+    // What the compiler declares beside a module's source, and the owner of
+    // every alias's parameters, which nothing declares.
+    let seeds = stage("resolve/known.hd");
+    let supplies = |name: &str| name == "'alias" || seeds.contains(&format!("\"{name}\""));
+    let first = named(&stage("resolve/names.hd"), &paths, &BTreeMap::new());
+    let mut all = vec![("resolve/names.hd", 100, first.clone())];
+    for (file, least) in [("program/facts.hd", 10), ("mono/std_items.hd", 30)] {
+        all.push((file, least, named(&stage(file), &paths, &first)));
     }
-    let fields: &[(&str, DefId)] = &[
-        ("any", known.any),
-        ("any_val", known.any_val),
-        ("any_ref", known.any_ref),
-        ("result", known.result),
-        ("list", known.list),
-        ("map", known.map),
-        ("tuple", known.tuple),
-        ("structure", known.structure),
-        ("field", known.field),
-        ("walker", known.walker),
-        ("walker_data_variant", known.walker_data_variant),
-        ("walker_data_member", known.walker_data_member),
-        ("describer", known.describer),
-        ("source", known.source),
-        ("fills_defaults", known.fills_defaults),
-        ("skips", known.skips),
-        ("inspectable", known.inspectable),
-        ("num", known.num),
-        ("integer", known.integer),
-        ("float", known.float),
-        ("default", known.default),
-        ("range", known.range),
-        ("range_from", known.range_from),
-        ("range_to", known.range_to),
-        ("range_full", known.range_full),
-        ("template", known.template),
-        ("index", known.index),
-        ("index_set", known.index_set),
-        ("apply", known.apply),
-        ("update", known.update),
-        ("neg", known.neg),
-        ("not", known.not),
-        ("add", known.add),
-        ("sub", known.sub),
-        ("mul", known.mul),
-        ("div", known.div),
-        ("rem", known.rem),
-        ("bit_and", known.bit_and),
-        ("bit_or", known.bit_or),
-        ("bit_xor", known.bit_xor),
-        ("shl", known.shl),
-        ("shr", known.shr),
-        ("disposable", known.disposable),
-        ("async_disposable", known.async_disposable),
-        ("eq", known.eq),
-        ("partial_ord", known.partial_ord),
-        ("ord", known.ord),
-        ("ordering", known.ordering),
-        ("hash", known.hash),
-        ("display", known.display),
-        ("debug", known.debug),
-        ("iterator", known.iterator),
-        ("iterable", known.iterable),
-        ("from", known.from),
-        ("error", known.error),
-        ("suspend", known.suspend),
-        ("block_on", known.block_on),
-        ("annotate", known.annotate),
-        ("it_each", known.it_each),
-        ("it_prop", known.it_prop),
-        ("it_prop_with", known.it_prop_with),
-        ("each_case", known.each_case),
-        ("prop_case", known.prop_case),
-        ("prop_with_case", known.prop_with_case),
-        ("test_runner", known.test_runner),
-        ("test_execution", known.test_execution),
-    ];
-    for (name, def) in fields {
-        // BUG: `check_equal` (and the test case bodies `each_case`,
-        // `prop_case` and `prop_with_case`) are declared without `pub` in
-        // lib/std/testing.hd, and interfaces carry only exported items
-        // (`interface_items`), so no interface declares them although the
-        // checker emits calls to them. Exempt until the declaration is
-        // public; the guard below fails loudly if it ever resolves, so
-        // the exemption cannot go stale unnoticed.
-        if EXEMPT.contains(name) {
-            assert!(
-                !defs.contains(def),
-                "exempt `{name}` now resolves; drop it from EXEMPT"
-            );
-            continue;
+    let mut absent = Vec::new();
+    for (file, least, names) in &all {
+        assert!(names.len() >= *least, "{file}: {} names", names.len());
+        for (name, &path) in names {
+            let mut module = path;
+            while !matches!(paths.kind(module), PathKind::Module | PathKind::Package) {
+                module = paths.parent(module);
+            }
+            let dotted = paths.display(module).to_string().replace('/', ".");
+            let declared = source(&dotted).is_some_and(|text| {
+                let (kind, name) = (paths.kind(path), paths.segment(path));
+                path == module || supplies(name) || declares(&text, kind, name)
+            });
+            if !declared {
+                absent.push(format!("{file}: `{name}`, {}", paths.display(path)));
+            }
         }
-        assert!(
-            defs.contains(def),
-            "known item `{name}` names no declared std item (renamed?)"
-        );
     }
-    for module in ["std.ops", "std.testing"] {
-        assert!(
-            modules.contains(module),
-            "known module `{module}` names no declared std module (renamed?)"
-        );
-    }
+    assert!(absent.is_empty(), "no std item is\n{}", absent.join("\n"));
 }

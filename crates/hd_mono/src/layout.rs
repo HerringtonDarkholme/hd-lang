@@ -30,10 +30,6 @@ pub struct InstanceTable {
     /// for a root without an instruction; never part of an instance key.
     pub origin: Vec<hd_tir::SourceAt>,
     pub key: Vec<Hash128>,
-    /// Per instance, bit k: it receives its value parameter k lent, decided
-    /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
-    /// empty until then.
-    pub lent: Vec<u64>,
     /// The instances with no known closure and no default, by what they are.
     pub(crate) plain: HashMap<(DefId, Sub, TyList), InstId>,
 }
@@ -41,17 +37,7 @@ pub struct InstanceTable {
 // Provenance is one 12-byte value per instance, not part of its key.
 const _: () = assert!(core::mem::size_of::<hd_tir::SourceAt>() == 12);
 
-/// How far an instance's type arguments may grow along its chain (§13.4).
-pub const MAX_DEPTH: u8 = 32;
-
 impl InstanceTable {
-    /// What instance `id` receives lent ([`InstanceTable::lent`]); none
-    /// before lending is decided.
-    #[must_use]
-    pub fn lent(&self, id: InstId) -> u64 {
-        self.lent.get(id.idx()).copied().unwrap_or(0)
-    }
-
     /// The plain instance of `item`'s code `sub` at `args`, if collected.
     #[must_use]
     pub fn get(&self, item: DefId, sub: Sub, args: TyList) -> Option<InstId> {

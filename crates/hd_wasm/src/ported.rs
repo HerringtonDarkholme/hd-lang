@@ -46,7 +46,7 @@ use crate::module::{Facts, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 19;
+pub(crate) const VERSION: u32 = 20;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
@@ -62,19 +62,6 @@ pub(crate) mod options {
     /// Each instruction's place in the source, and what counts and locals
     /// are called, for development tools.
     pub(crate) const ORIGINS: u32 = 1 << 11;
-}
-
-/// The bits of an instance's flags word that the driver gives; the stage
-/// works out the others (`pkg.emit.request`).
-pub(crate) mod flags {
-    /// An entry root, and one a scenario holds.
-    pub(crate) const ROOT: u32 = 1 << 2;
-    pub(crate) const HELD: u32 = 1 << 3;
-    /// A held poll flags its frame active.
-    pub(crate) const HELD_ACTIVE: u32 = 1 << 10;
-    /// Its body is a function's own: a fact's, a handle's or an init's keeps
-    /// its result in a cell.
-    pub(crate) const FUNCTION: u32 = 1 << 11;
 }
 
 /// The count shims that a link asks for.
@@ -93,7 +80,9 @@ struct Inst {
     /// Its body among [`Link::bodies`]; none for an adapter that forwards
     /// to its target.
     body: Option<u32>,
-    flags: u32,
+    /// Whether that is a function's own: a fact's, a handle's or an init's
+    /// keeps its result in a cell.
+    function: bool,
 }
 
 /// What an instance's part of a request was made from, beside the
@@ -284,19 +273,11 @@ impl<'i, 'a> Link<'i, 'a> {
 
     /// Instance `id`'s part, whose body, if it is asked for, is `body`.
     fn inst(&self, id: InstId, body: Option<u32>) -> Inst {
-        let input = self.input;
-        let t = &input.collected.table;
-        let item = t.item[id.idx()];
-        let b = body.map(|at| self.bodies[at as usize]);
-        let bit = |on: bool, b: u32| if on { b } else { 0 };
-        let held = input.held.filter(|&(held, _)| held == item);
+        let own = body.map(|at| self.bodies[at as usize]);
         Inst {
             id,
             body,
-            flags: bit(input.roots.contains(&item), flags::ROOT)
-                | bit(held.is_some(), flags::HELD)
-                | bit(held.is_some_and(|(_, active)| active), flags::HELD_ACTIVE)
-                | bit(b.is_some_and(|b| b.kind == BodyKind::Fn), flags::FUNCTION),
+            function: own.is_some_and(|b| b.kind == BodyKind::Fn),
         }
     }
 
@@ -403,7 +384,7 @@ impl Inst {
     fn put(&self, o: &mut Out) {
         o.w.u32(self.id.raw());
         self.body.put(o);
-        self.flags.put(o);
+        self.function.put(o);
     }
 }
 
