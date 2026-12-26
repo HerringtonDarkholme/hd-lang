@@ -710,15 +710,16 @@ fn panic_with(category: string, message: string) -> never:
 # page, and holds one record per heap: its state (0 unused, 1 in use, 2
 # retired), its table, the blocks other threads freed, then the rest of
 # its storage while it is retired; record 0 holds how many heaps exist,
-# then `shared_held`, the orphan candidates and `shared_live_bytes`. A block that another thread frees goes
+# then `shared_held`, the orphan candidates, `shared_live_bytes` and
+# `shared_cycle_counts`. A block that another thread frees goes
 # on its owner's list, and the owner gives it back before it takes pages.
 # A thread that ends retires its heap, and the next thread to start adopts
 # it, so no heap is lost to a thread's end.
 # The registry's records and words are address words too: a record is
 # its 32-bit state, then its table, the blocks other threads freed, and
 # the rest of its storage, one word each; record 0's words after its
-# 32-bit count are `shared_held`, the orphan candidates and
-# `shared_live_bytes`. On Wasm32 a record is 32 bytes.
+# 32-bit count are `shared_held`, the orphan candidates,
+# `shared_live_bytes` and `shared_cycle_counts`. On Wasm32 a record is 32 bytes.
 RECORDS := 1024
 
 # The heap word below static data that holds the registry's address, 1
@@ -781,6 +782,10 @@ pub fn shared_held() -> usize:
 ## The registry's word that `std.rt.checked` counts the bytes of the program's held blocks in, beside `shared_held`.
 pub fn shared_live_bytes() -> usize:
     registry() + 3 * word()
+
+## The registry's word that `std.rt.checked_report` lists the threads' tables of collected objects at, 0 for none.
+pub fn shared_cycle_counts() -> usize:
+    registry() + 4 * word()
 
 # The record of heap `id`.
 fn record(id: usize) -> usize:
