@@ -499,12 +499,14 @@ impl Started:
         out.base.extend([for (_, place) in &self.providers => place])
         .Some(out)
 
-    ## What runs of `program`, which was collected from this one's roots.
+    ## What runs of `program`, which was collected from this one's roots. It
+    ## borrows `paths` only between the questions to `env`, whose answers may
+    ## add to it.
     pub fn finish(
         &self,
         program: &Collected,
         pool: *mut Pool,
-        paths: &Paths,
+        paths: *Paths,
         env: *dyn ProgramEnv,
     ) -> Starts:
         plan := &self.plan
@@ -513,7 +515,7 @@ impl Started:
             refs: [for (k, place) in &self.providers => (k, at(program, place).unwrap_or(ZERO))],
         }
         if plan.goal == .Fixture:
-            out.entry = .Fixture(self.kept(program, paths))
+            out.entry = .Fixture(self.kept(program, &*paths))
             return out
         let (body, report) = self.cases[0]
         root := at(program, body).unwrap_or(ZERO)
@@ -556,7 +558,7 @@ impl Started:
                     key: at(program, body).unwrap_or(ZERO),
                     report: at(program, report),
                 }]
-                out.entry = .Tests(box(self.suite(program, cases, paths)))
+                out.entry = .Tests(box(self.suite(program, cases, &*paths)))
             .Inputs =>
                 let (polled, inputs) = self.inputs(program)
                 self.supply(pool, env, &polled, &mut out.traits)
@@ -734,7 +736,7 @@ tests:
         program.table.item = [entry]
         program.inits = keys(&started.roots.inits)
         program.extra = [for (def, _) in &started.roots.extra => key(def)]
-        starts := started.finish(&program, pool, &*paths, env)
+        starts := started.finish(&program, pool, paths, env)
         .Ok((started, starts))
 
     it("runs each module after those it uses, and of the ready ones the least"):

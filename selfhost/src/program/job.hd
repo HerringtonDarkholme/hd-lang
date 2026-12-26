@@ -612,7 +612,7 @@ impl Stage:
                 tables := build.tables()
                 pool := build.pool
                 merging := env.merging(&*program)
-                starts := started.finish(&*program, build.pool, &*build.paths, env)
+                starts := started.finish(&*program, build.pool, build.paths, env)
                 if !tell(
                     program,
                     &found,
