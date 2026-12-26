@@ -549,7 +549,9 @@ impl Reach:
         w := b.b[i]
         tag := b.tags[i]
         if tag == REF:
-            if w & REF_LOCAL == 0 && !self.cells && counts_its_cell(b, cx, a):
+            # A question about a part asks who may see it, not what keeps the
+            # cell, so it follows a counted reference too.
+            if w & REF_LOCAL == 0 && self.whole && !self.cells && counts_its_cell(b, cx, a):
                 return false
             # A frame cell's reference to an element takes what is there.
             m := match self.place(b, a):
