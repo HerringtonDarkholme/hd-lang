@@ -341,9 +341,8 @@ impl Env<'_> {
         )
     }
 
-    /// Runs a job that asks of declarations and of where bodies are from,
-    /// which the driver says itself. So an answer to a body's job may wait
-    /// for it.
+    /// Runs a job that asks of declarations alone, which the driver says
+    /// itself. So an answer to a body's job may wait for it.
     pub(super) fn nested_job<T>(
         &self,
         what: &str,
