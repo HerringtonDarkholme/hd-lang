@@ -190,7 +190,8 @@ impl SourceFacts {
             out.nested_steps.push(node(&mut r));
         }
         for _ in 0..r.count() {
-            let (owner, def) = (tables.def(r.u32())?, tables.def(r.u32())?);
+            // An alias's target is lowered for no item.
+            let (owner, def) = (tables.def_or_none(r.u32())?, tables.def(r.u32())?);
             let member = (0..r.count()).map(|_| syms.intern(r.str())).collect();
             let (lo, hi) = (r.u32(), r.u32());
             out.uses.push(hd_iface::facts::WrittenUse {
