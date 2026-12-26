@@ -700,7 +700,10 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   checked. A frame read is limited to 64 MiB and to the opened pack's
   bounds; compaction streams payload ranges instead of collecting a whole
   pack in memory. An entry over the limit is left out of its
-  batch, a miss for its next reader; the rest of the batch is kept.
+  batch, a miss for its next reader; the rest of the batch is kept. A
+  caller whose value can be larger stores it in parts, each its own entry
+  under a key made from its bytes, and one entry that lists them
+  (`hd_driver`'s `values.rs`): the build of a large package's tests.
 - **Crash recovery and GC races.** The collection walks with no lock,
   then deletes a pending file only when it can take its lock. A lease is
   locked before it is named `.pending`; a `.new` file an hour old is a

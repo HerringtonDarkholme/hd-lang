@@ -95,6 +95,7 @@ mod tir_view;
 mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
+mod values;
 pub mod work;
 pub use hd_base::lines::count_indexed_bytes;
 pub use texts::Texts;
@@ -2617,10 +2618,11 @@ impl ResultKey {
     }
 
     /// The bytes a caller stored under this key and `client`, the hash of
-    /// its own further inputs. One lookup.
+    /// its own further inputs. One lookup, and one per
+    /// part of a large value (`values`).
     #[must_use]
     pub fn read(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.read_kind(store, EntryKind::Depfiles, client)
+        self.place(EntryKind::Depfiles, client).read(store)
     }
 
     /// The program a caller stored under this key and `client`. It is a
@@ -2628,37 +2630,25 @@ impl ResultKey {
     /// once later builds replaced it.
     #[must_use]
     pub fn read_program(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.read_kind(store, EntryKind::Link, client)
-    }
-
-    fn read_kind(
-        self,
-        store: &dyn CacheStore,
-        kind: EntryKind,
-        client: Hash128,
-    ) -> Option<Vec<u8>> {
-        let at = self.entry(client);
-        let bytes = store.get(kind, &at)?;
-        let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
-        (h.key == at && h.toolchain == self.toolchain && h.layout == LAYOUT)
-            .then(|| sections.first().map(|s| s.1.to_vec()))
-            .flatten()
+        self.place(EntryKind::Link, client).read(store)
     }
 
     /// Stores `bytes` under this key and `client`.
     pub fn write(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.write_kind(store, EntryKind::Depfiles, client, bytes);
+        self.place(EntryKind::Depfiles, client).write(store, bytes);
     }
 
     /// Stores the program `bytes` under this key and `client`.
     pub fn write_program(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.write_kind(store, EntryKind::Link, client, bytes);
+        self.place(EntryKind::Link, client).write(store, bytes);
     }
 
-    fn write_kind(self, store: &dyn CacheStore, kind: EntryKind, client: Hash128, bytes: &[u8]) {
-        let at = self.entry(client);
-        let entry = hd_cache::encode_entry(kind, LAYOUT, at, self.toolchain, 0, &[(0, 0, bytes)]);
-        store.put(kind, &at, &entry);
+    fn place(self, kind: EntryKind, client: Hash128) -> values::Place {
+        values::Place {
+            kind,
+            toolchain: self.toolchain,
+            key: self.entry(client),
+        }
     }
 }
 

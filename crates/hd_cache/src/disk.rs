@@ -1019,7 +1019,7 @@ mod packed {
     const TABLE_ROW: usize = 24;
     const FOOT_ROW: usize = 34;
     const MAX_INDEX: usize = 64 * 1024 * 1024;
-    const MAX_ENTRY: u64 = 64 * 1024 * 1024;
+    const MAX_ENTRY: u64 = crate::MAX_ENTRY as u64;
     /// Tracked packs of one power-of-two size class merge into one pack
     /// once there are this many.
     const FANOUT: usize = 4;
