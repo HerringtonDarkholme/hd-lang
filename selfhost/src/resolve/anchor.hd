@@ -114,7 +114,7 @@ impl Walk:
     fn visibility(&mut self, def: u32, base: usize, member: u32, node: usize) -> void:
         let first: u32? = .None
         let keyword: u32? = .None
-        for t in self.src.direct_tokens(node):
+        for t in self.src.each_token(node):
             k := self.src.tkind(t).unwrap_or(0)
             if first.is_none() && (k == KW_PUB || is_keyword(k)):
                 first = .Some(t)

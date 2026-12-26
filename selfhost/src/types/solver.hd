@@ -788,14 +788,15 @@ impl Solver:
         # A bare variable among the goal's arguments learns the head's.
         # Resolution fills a bound's default arguments and rejects a wrong
         # count, so a goal and a head of one trait have its arity.
-        hs := pool.list_items(t.head_args[i])
+        hs := t.head_args[i]
         let mut bare: List[u32] = []
-        for k in 0..min(hs.len(), goal_args.len()):
+        for k in 0..min(pool.list_len(hs), goal_args.len()):
+            h := pool.list_at(hs, k)
             match pool.get(goal_args[k]):
                 .Infer(v) =>
-                    m.learned.push((v, hs[k]))
-                    bare.push(hs[k])
-                _ => ok = both(ok, m.ty(pool, hs[k], goal_args[k]))
+                    m.learned.push((v, h))
+                    bare.push(h)
+                _ => ok = both(ok, m.ty(pool, h, goal_args[k]))
         if ok != YES:
             return (ok, .None)
         let mut fixed = widened(t, i, m.binds)

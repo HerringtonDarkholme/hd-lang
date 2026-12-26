@@ -57,9 +57,9 @@ impl SlotCounts:
                 return if counted: 0 else: 1
             .Opaque(_, _, borrows, _, _) =>
                 return if borrows: 1 else: 0
-            .TraitValue(_, args, _) => out.extend(pool.list_items(args))
+            .TraitValue(_, args, _) => pool.list_onto(args, out)
             .Adt(d, args) =>
-                out.extend(pool.list_items(args))
+                pool.list_onto(args, out)
                 match d:
                     .Declared(def) if def == self.suspend => return 1
                     _ => pass
@@ -628,14 +628,13 @@ impl Layouts:
         if self.count(d) == 0 && self.count(t) == 0: .Some(next) else: .None
 
     fn pairs(&self, a: u32, b: u32, next: usize, stack: &mut List[Step]) -> usize?:
-        xs := self.u.names.pool.list_items(a)
-        ys := self.u.names.pool.list_items(b)
-        if xs.len() != ys.len():
+        pool := &self.u.names.pool
+        let k = pool.list_len(a)
+        if k != pool.list_len(b):
             return .None
-        let k = xs.len()
         while k > 0:
             k -= 1
-            stack.push(.Pair(xs[k], ys[k]))
+            stack.push(.Pair(pool.list_at(a, k), pool.list_at(b, k)))
         .Some(next)
 
     # The whole slot of each side's referent: the declared one, or what a

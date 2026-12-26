@@ -185,7 +185,7 @@ fn use_decl(src: &Src, item: usize, roots: &UseRoots, in_tests: bool) -> UseDecl
     let path_lo: u32 = 0
     let path_hi: u32 = 0
     let have_path = false
-    for t in src.direct_tokens(item):
+    for t in src.each_token(item):
         k := src.parse.tokens.kind[usize(t)]
         if k == KW_PUB:
             public = true
@@ -212,7 +212,7 @@ fn use_decl(src: &Src, item: usize, roots: &UseRoots, in_tests: bool) -> UseDecl
                 if src.kind(ui) != USE_ITEM:
                     continue
                 let mut toks: List[u32] = []
-                for t in src.direct_tokens(ui):
+                for t in src.each_token(ui):
                     k := src.parse.tokens.kind[usize(t)]
                     if k == IDENT || k == RAW_IDENT:
                         toks.push(t)

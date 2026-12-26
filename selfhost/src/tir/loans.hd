@@ -863,14 +863,15 @@ tests:
             let (mut by_uses, given) = mixed(seed)
             let (mut by_walk, _) = mixed(seed)
             topo := topology(&by_uses)
-            match straight(&by_uses, &topo, &given):
+            ops := operand_table(&by_uses)
+            match straight(&by_uses, &topo, &ops, &given):
                 .Some(of) =>
                     for k in 0..given.sites.len():
                         if of.takes(k, given.sites[k].at):
                             taken += 1
                 .None => pass
-            near := place_by(&by_uses, &topo, &given, .Uses)
-            far := place_by(&by_walk, &topo, &given, .Walk)
+            near := place_by(&by_uses, &topo, &ops, &given, .Uses)
+            far := place_by(&by_walk, &topo, &ops, &given, .Walk)
             _ := near.apply(&mut by_uses, &topo).unwrap()
             _ := far.apply(&mut by_walk, &topo).unwrap()
             assert_equal(by_uses.tags, by_walk.tags, reason="seed $seed")
@@ -885,9 +886,10 @@ tests:
         for seed in 0..400u32:
             let (b, given) = branchy(seed)
             topo := topology(&b)
+            ops := operand_table(&b)
             let (mut some, mut all) = (b.clone(), b)
-            near := place_by(&some, &topo, &given, .Walk)
-            far := place_by(&all, &topo, &given, .Every)
+            near := place_by(&some, &topo, &ops, &given, .Walk)
+            far := place_by(&all, &topo, &ops, &given, .Every)
             _ := near.apply(&mut some, &topo).unwrap()
             _ := far.apply(&mut all, &topo).unwrap()
             assert_equal((some.tags, some.a, some.b), (all.tags, all.a, all.b), reason="seed $seed")
@@ -901,7 +903,7 @@ tests:
                 transfers: given.transfers,
             }
             let (mut walk, _) = walk_of(&b, &topo, &held, &[false])
-            walk.note(&b)
+            walk.note(&b, &operand_table(&b))
             met := walk.met[b.len()]
             assert(met < 8, reason="$met of ${b.len()}")
 

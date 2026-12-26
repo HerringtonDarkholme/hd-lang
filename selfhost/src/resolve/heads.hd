@@ -119,7 +119,7 @@ pub fn traitless_block(src: &Src, n: usize) -> bool:
     if types != 1:
         return false
     let mut words: List[string] = []
-    for t in src.direct_tokens(n):
+    for t in src.each_token(n):
         words.push(src.text(t))
     for i in 0..words.len():
         if words[i] == "by":
@@ -143,7 +143,7 @@ pub fn impl_segment(src: &Src, n: usize) -> string:
                 if d >= b:
                     break
             .None => pass
-        for t in src.direct_tokens(d):
+        for t in src.each_token(d):
             if t < stop:
                 toks.push((t, src.kind(d)))
     toks.sort_by_key(fn(p): p._0)

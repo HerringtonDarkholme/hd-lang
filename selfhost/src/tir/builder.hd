@@ -142,12 +142,15 @@ impl TirBuilder:
     ## The place word of `p`: a bare local as itself, else a new record.
     ## Instructions over one place may share the word.
     pub fn place(&mut self, p: &Place) -> u32:
-        match p.words():
-            .Some(words) => self.record(&words)
-            .None =>
-                match &p.root:
-                    .Local(l) => local_word(l)
-                    _ => panic("a place without a record is a bare local")
+        match &p.root:
+            .Local(l) if p.proj.is_empty() => return local_word(l)
+            _ => pass
+        extra := &mut self.body.extra
+        at := extra.len()
+        extra.push(0)
+        p.put(&mut *extra)
+        extra[at] = word(extra.len() - at - 1)
+        word(at)
 
     ## `Read mode [@def]`: top-level binding `def`, of type `ty`, whole.
     pub fn read_global(&mut self, def: u32, mode: u32, ty: u32, syn: u32) -> u32:
@@ -289,8 +292,17 @@ impl TirBuilder:
     pub fn close_block(&mut self, mark: usize, tail: u32, ty: u32, syn: u32) -> u32:
         assert_equal(mark, self.open.len())
         start := self.open.pop().unwrap_or(0)
-        list := self.scratch.split_off(start)
-        r := self.record(&self.in_places(list))
+        r := if self.kept.is_empty():
+            n := self.scratch.len()
+            at := word(self.body.extra.len())
+            self.body.extra.push(word(n - start))
+            for k in start..n:
+                self.body.extra.push(self.scratch[k])
+            self.scratch.truncate(start)
+            at
+        else:
+            list := self.scratch.split_off(start)
+            self.record(&self.in_places(list))
         self.emit(BLOCK, r, tail, ty, syn)
 
     ## Where a scope begins, for [`TirBuilder.close_scope`].

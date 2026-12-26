@@ -965,20 +965,20 @@ impl Checked:
             .Ok(b) => .Some(b)
             .Err(_) => self.taken.draft.as_ref()
 
-## What each of the arguments `given` of a call writes. A spread stays the node
+## What each of the arguments in the list `list` of a call writes. A spread stays the node
 ## it is, and only a vararg takes one.
-pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Declined]:
-    let mut args: List[usize] = List::with_capacity(given.len())
+pub fn given_args(src: &Src, list: usize) -> Result[List[usize], Declined]:
+    let mut args: List[usize] = []
     # A spread stays the node it is.
-    for c in given:
+    for c in src.each(list):
         # Only a call of a function takes a named one, as its own node: as an
         # expression it is declined.
-        if src.kind(*c) == NAMED_ARGUMENT:
-            args.push(*c)
+        if src.kind(c) == NAMED_ARGUMENT:
+            args.push(c)
             continue
-        if src.kind(*c) != ARGUMENT:
+        if src.kind(c) != ARGUMENT:
             return .Err("ruled out: form of an argument (the parser builds no other)")
-        match src.first_child(*c):
+        match src.first_child(c):
             .Some(e) => args.push(e)
             .None => return .Err("ruled out: empty argument (the parser builds none)")
     .Ok(args)
@@ -986,7 +986,7 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
 # The names that the pattern `p` writes before its fields, `Self` included
 # (`names.self-type.impl`).
 fn type_tokens(src: &Src, p: usize) -> List[u32]:
-    [for t in src.direct_tokens(p) if src.is_ident(t) || src.tkind(t) == .Some(KW_SELF_TYPE) => t]
+    [for t in src.each_token(p) if src.is_ident(t) || src.tkind(t) == .Some(KW_SELF_TYPE) => t]
 
 ## Checks every function and method body of a module, in source order.
 ##
@@ -3456,7 +3456,7 @@ impl Ck:
         for c in n..self.src.end(n):
             kind := self.src.kind(c)
             let l: u16 = 0
-            for t in self.src.direct_tokens(c):
+            for t in self.src.each_token(c):
                 if self.src.tkind(t) == LIFETIME:
                     if kind != REF_TYPE:
                         return .None
@@ -4120,9 +4120,10 @@ impl Ck:
             return self.call(n, .None, want)
         # `f(a): block` is the call `f(a)` with one more argument, and
         # `f: block` is itself the call (`fn.trailing.form`).
-        pair := self.parts(n)
-        head := if self.src.kind(pair[0]) == CALL_EXPR: pair[0] else: n
-        self.call(head, .Some(pair[1]), want)
+        let (.Some(called), .Some(block), _) = self.pair(n) else:
+            return .Err("ruled out: trailing block (the parser builds no other)")
+        head := if self.src.kind(called) == CALL_EXPR: called else: n
+        self.call(head, .Some(block), want)
 
     # `*e` at `n` for the value `v` of `e`.
     pub fn dereferenced(&mut self, n: usize, v: Value) -> Result[Value, Declined]:
@@ -5706,8 +5707,7 @@ impl Ck:
                 member_used(self, def, sym, name)
                 if !self.visible(def, f):
                     hidden_field(self, t, name, n)
-                types := self.names.pool.list_items(args)
-                .Ok((k, self.normal(self.names.pool.subst_owner(f.ty, def, &types))))
+                .Ok((k, self.normal(self.names.pool.subst_args(f.ty, def, args))))
             .Prim(_) if t != NEVER && t != VOID && t != POISON =>
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
@@ -6345,7 +6345,6 @@ impl Ck:
         list := second.filter(fn(c): !more && self.src.kind(*c) == ARGUMENT_LIST)
         if list.is_none() && block.is_none():
             return .Err("ruled out: call form (the parser builds no other)")
-        given := list.map(fn(c): self.src.children(c)).unwrap_or([])
         let path = head
         let mut written: List[u32] = []
         if self.src.kind(path) == TYPE_ARGS_EXPR:
@@ -6378,7 +6377,7 @@ impl Ck:
                     written = self.written_args(list)?
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
-        no_args := given.is_empty() && block.is_none()
+        no_args := block.is_none() && !list.is_some_and(fn(c): self.src.first_child(c).is_some())
         local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
         # `s!()` of a stored suspension; a name a member may have is looked
         # up first.
@@ -6397,7 +6396,9 @@ impl Ck:
             # A list of type arguments after one, or after a value.
             report(self, "argument-count", self.part(path, 1), NO_TYPES)
             return .Err(REPORTED)
-        let mut args = given_args(self.src, &given)?
+        let mut args: List[usize] = match list:
+            .Some(c) => given_args(self.src, c)?
+            .None => []
         # A trailing block supplies the last parameter, a function without
         # parameters (`fn.trailing.arguments`), which `closure` checks.
         match block:
@@ -6912,13 +6913,12 @@ impl Ck:
             .None => pass
         # The record of the call site follows the written arguments
         # (`fn.caller.site-argument`).
-        written := refs.len()
         if tracked:
             refs.push(site_arg(self, n, args, texts))
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
         if bang:
             self.b.body.tags[usize(v)] = AWAIT
-        self.lend(sig, &refs.slice(0, written), v)
+        self.lend(sig, &refs, v)
         if must_use:
             self.must_use = (v, c.def)
         if closes:
@@ -6965,7 +6965,8 @@ impl Ck:
     # The references that the call `v` of a function with the signature
     # `sig` takes.
     pub fn lend(&mut self, sig: &FnSig, refs: &List[u32], v: u32) -> void:
-        for k in 0..refs.len():
+        # The record of a call site follows the arguments.
+        for k in 0..min(refs.len(), sig.params.len()):
             match self.names.pool.get(sig.params[k]._1):
                 .Ref(_, excl, false) =>
                     receiver := sig.receiver && k == 0
@@ -7551,7 +7552,7 @@ impl Ck:
         let inclusive = false
         let negative = false
         let fits = true
-        for token in self.src.direct_tokens(p):
+        for token in self.src.each_token(p):
             kind := self.src.tkind(token).unwrap_or(0)
             if kind == MINUS:
                 negative = true
@@ -7589,7 +7590,7 @@ impl Ck:
         let mut held: List[u32] = []
         let below = P_GE
         let negative = false
-        for token in self.src.direct_tokens(p):
+        for token in self.src.each_token(p):
             kind := self.src.tkind(token).unwrap_or(0)
             if kind == MINUS:
                 negative = true

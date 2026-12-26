@@ -226,7 +226,7 @@ fn annotate_body(
             else if ck.src.kind(*e) == TYPE_ARGS_EXPR:
                 pattern(&mut ck, *e, *e)
         args := match ck.src.child(*e, ARGUMENT_LIST):
-            .Some(list) => given_args(ck.src, &ck.src.children(list))?
+            .Some(list) => given_args(ck.src, list)?
             .None => []
         callee := Member { def: annotate, written: written.clone() }
         _ := ck.call_member(&callee, .None, &args, *e, .None)?

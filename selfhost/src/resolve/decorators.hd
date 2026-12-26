@@ -1193,7 +1193,7 @@ fn check_impl(l: &mut Lower, n: usize) -> void:
                         target = .Some((d, it))
                 .None => pass
     let by = false
-    for t in l.src.direct_tokens(n):
+    for t in l.src.each_token(n):
         if l.src.text(t) == "by":
             by = true
     traitless := tys.len() == 1
