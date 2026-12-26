@@ -401,7 +401,6 @@ fn a_trace_names_each_task_and_the_serial_phases() {
     );
     for phase in [
         "load package",
-        "result key",
         "tasks",
         "records",
         "publish",

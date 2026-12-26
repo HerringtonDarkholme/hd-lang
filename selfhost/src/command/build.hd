@@ -311,7 +311,7 @@ tests:
         (
             "",
             [
-                "programs jobs=0 now=5 /work",
+                "programs jobs=0 /work",
                 "module 0 entry=src/main.hd node portable",
                 "write 7 /work/build/debug/shop.wasm",
             ],
@@ -319,7 +319,7 @@ tests:
         (
             "--release --jobs 3 --target wasm64",
             [
-                "programs target=wasm64 jobs=3 now=5 /work",
+                "programs target=wasm64 jobs=3 /work",
                 "module 0 entry=src/main.hd release node portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
@@ -327,7 +327,7 @@ tests:
         (
             "--release --engine wasmtime",
             [
-                "programs jobs=0 now=5 /work",
+                "programs jobs=0 /work",
                 "module 0 entry=src/main.hd release wasmtime own image there=/work/build/release/shop.cwasm",
                 "native 7 /work/build/release/shop.cwasm",
             ],
@@ -335,7 +335,7 @@ tests:
         (
             "--release --engine wasmtime --format wasm",
             [
-                "programs jobs=0 now=5 /work",
+                "programs jobs=0 /work",
                 "module 0 entry=src/main.hd release wasmtime portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
@@ -343,7 +343,7 @@ tests:
         (
             "--engine wasmtime src/a.hd",
             [
-                "programs jobs=0 now=5 /work",
+                "programs jobs=0 /work",
                 "module 0 entry=src/a.hd wasmtime portable",
                 "write 7 /work/build/debug/files/a.wasm",
             ],

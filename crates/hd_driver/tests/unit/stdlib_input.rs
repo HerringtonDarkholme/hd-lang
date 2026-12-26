@@ -16,8 +16,7 @@ impl SourceSet for Input {
         let mut entries = hd_testkit::std_library().list();
         entries.extend((0..self.extra).map(|i| SourceEntry {
             path: format!("unused_{i:04}.hd"),
-            size: 0,
-            stamp: Some(Hash128(0)),
+            stamp: Hash128(0),
         }));
         entries.sort_stable_by(|a, b| a.path.cmp(&b.path));
         entries

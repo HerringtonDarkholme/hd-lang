@@ -2,11 +2,12 @@
 //! The program `hd` finds and lists them (`selfhost/src/deps/program.hd`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use hd_base::{Hash128, HashMap, SliceSort as _};
+use hd_base::wire::Reader;
+use hd_base::{Hash128, HashMap, SliceSort as _, StableHasher};
 use hd_deps::Runnable;
-use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
+use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages, ResultKey};
 use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
 
 use crate::report::{Diag, Edit, Fix};
@@ -15,7 +16,7 @@ use crate::report::{Diag, Edit, Fix};
 /// compared with (`module.toolchain.graph-minimum`).
 pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 
-/// Every `.hd` file under a root, read on demand. Discovery knows the
+/// The `.hd` files under a root, read on demand. Discovery knows the
 /// source root as `src`; a package whose `[source] root` names another
 /// directory (`module.manifest.source-root`) has its files listed under
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
@@ -33,9 +34,12 @@ pub struct DiskSources {
     identity: Option<Hash128>,
     /// Whether `retain` left files out (`SourceSet::partial`).
     partial: bool,
-    /// The bytes read so far, by path: the driver's stamp step and its
-    /// texts read a file once per listing (`hd_driver::stamps`).
+    /// By path, what the program `hd` found in each file that a disk holds.
+    held: Arc<HashMap<String, Hash128>>,
+    /// The bytes read so far, by path.
     read: Arc<std::sync::Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// The first file that held something else when it was read here.
+    changed: Arc<OnceLock<String>>,
     /// Documentation-only views never replace compiler or reflection sources.
     docs: Arc<std::sync::Mutex<crate::doc_include::Cache>>,
 }
@@ -82,22 +86,23 @@ impl DiskSources {
                 .collect(),
             identity: self.identity,
             partial: true,
+            held: Arc::clone(&self.held),
             read: Arc::clone(&self.read),
+            changed: Arc::clone(&self.changed),
             docs: Arc::clone(&self.docs),
         }
     }
 
     /// Adds a file no disk holds, listed at `path` (a doc test's program,
     /// `crates/hd_tir/DESIGN.md` §4.13.9).
-    pub fn add_synthetic(&mut self, path: &str, text: &str) {
+    pub fn add_synthetic(&mut self, path: &str, text: impl AsRef<[u8]>) {
+        let text = text.as_ref();
         self.files.push(SourceEntry {
             path: path.to_owned(),
-            size: text.len() as u64,
-            stamp: Some(content_stamp(text.as_bytes())),
+            stamp: content_stamp(text),
         });
         self.files.sort_stable_by(|a, b| a.path.cmp(&b.path));
-        self.synthetic
-            .push((path.to_owned(), Arc::from(text.as_bytes())));
+        self.synthetic.push((path.to_owned(), Arc::from(text)));
     }
 
     /// Reads the listed file at `path` as `text` instead of from disk, as
@@ -108,8 +113,7 @@ impl DiskSources {
             docs.forget(path);
         }
         if let Some(e) = self.files.iter_mut().find(|e| e.path == path) {
-            e.size = text.len() as u64;
-            e.stamp = Some(content_stamp(text.as_bytes()));
+            e.stamp = content_stamp(text.as_bytes());
         }
         self.synthetic.retain(|(p, _)| p != path);
         self.synthetic
@@ -136,12 +140,10 @@ impl DiskSources {
         }
     }
 
-    /// The files `of` a package.
-    ///
-    /// cost: one `stat` per file.
-    fn of(of: &hd_deps::Files, now: std::time::SystemTime) -> DiskSources {
+    /// The files `of` a package, which hold what has the hashes `held`.
+    fn of(of: &hd_deps::Files, held: Option<&[Hash128]>) -> DiskSources {
         let src = &of.source_directory;
-        let mut identity = hd_base::StableHasher::new("disk-sources");
+        let mut identity = StableHasher::new("disk-sources");
         identity.str(&of.directory.to_string_lossy());
         identity.str(src);
         let mut sources = DiskSources {
@@ -150,25 +152,18 @@ impl DiskSources {
             identity: Some(identity.finish()),
             ..DiskSources::default()
         };
-        sources.files = (of.files.iter())
-            .map(|path| entry_of(&sources.disk_path(path), path.clone(), now))
+        sources.files = (0..)
+            .zip(&of.files)
+            .map(|(i, path)| SourceEntry {
+                path: path.clone(),
+                stamp: match held {
+                    Some(held) => held.get(i).copied().unwrap_or_default(),
+                    None => content_stamp(&sources.read(path).unwrap_or_default()),
+                },
+            })
             .collect();
-        sources
-    }
-
-    /// The same files, each with the stamp it has now, and none read.
-    ///
-    /// cost: one `stat` per file.
-    fn listed_again(&self) -> DiskSources {
-        let now = std::time::SystemTime::now();
-        let mut sources = self.clone();
-        sources.read = Arc::default();
-        sources.docs = Arc::default();
-        for file in &mut sources.files {
-            if !self.synthetic.iter().any(|(path, _)| *path == file.path) {
-                *file = entry_of(&self.disk_path(&file.path), file.path.clone(), now);
-            }
-        }
+        let held = sources.files.iter().map(|e| (e.path.clone(), e.stamp));
+        sources.held = Arc::new(held.collect());
         sources
     }
 
@@ -220,6 +215,9 @@ impl SourceSet for DiskSources {
             return Some(bytes);
         }
         let bytes: Arc<[u8]> = Arc::from(read_regular(&self.disk_path(path))?);
+        if (self.held.get(path)).is_some_and(|held| *held != content_stamp(&bytes)) {
+            let _ = self.changed.set(self.display(path));
+        }
         if let Ok(mut m) = self.read.lock() {
             m.insert(path.to_owned(), Arc::clone(&bytes));
         }
@@ -231,72 +229,17 @@ impl SourceSet for DiskSources {
     fn partial(&self) -> bool {
         self.partial
     }
-    /// A listed file's stamp is its metadata; an added text's is its
-    /// hash, so a set of added texts alone, as standard input's, has none.
-    fn metadata_stamps(&self) -> bool {
-        self.synthetic.len() < self.files.len()
+    fn has_read_errors(&self) -> bool {
+        self.changed.get().is_some()
+    }
+    fn read_error(&self) -> Option<String> {
+        let file = self.changed.get()?;
+        Some(format!(
+            "`{file}` changed while the command ran; run it again"
+        ))
     }
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
         Some(Arc::new(self.clone()))
-    }
-}
-
-/// How long before the listing a file's last change must lie for its
-/// stamp to be trusted: longer than the coarsest file-system timestamp
-/// (2 s, FAT) and the kernel's coarse-clock lag.
-#[cfg(unix)]
-pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// A file's change stamp (`SourceEntry::stamp`, `crates/hd_cache/DESIGN.md`
-/// §5.5): its size, modification and change times, inode and device. Any
-/// write moves the change time, which no tool can set back, and a
-/// replacement (an editor's save by rename, a `git checkout`) brings a new
-/// inode. `None` (read the file) when either time is not `SETTLE` before
-/// `now`, the time the listing began: a write in the same timestamp tick
-/// as the run's read would keep every field (git's racy-clean rule), and a
-/// write after `now` lands in a later tick than any trusted time. `None`
-/// off Unix, where the standard library gives no change time.
-pub(crate) fn stamp(meta: &std::fs::Metadata, now: std::time::SystemTime) -> Option<Hash128> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        let settled = now
-            .checked_sub(SETTLE)?
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
-        let settled = (
-            i64::try_from(settled.as_secs()).ok()?,
-            i64::from(settled.subsec_nanos()),
-        );
-        let mtime = (meta.mtime(), meta.mtime_nsec());
-        let ctime = (meta.ctime(), meta.ctime_nsec());
-        if mtime >= settled || ctime >= settled {
-            return None;
-        }
-        let mut h = hd_base::StableHasher::new("disk-stamp");
-        h.u64(meta.len());
-        for t in [mtime.0, mtime.1, ctime.0, ctime.1] {
-            h.u64(t.cast_unsigned());
-        }
-        h.u64(meta.ino());
-        h.u64(meta.dev());
-        Some(h.finish())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (meta, now);
-        None
-    }
-}
-
-/// The row of the file at `path`, listed as `listed`, when the listing began
-/// at `now`.
-fn entry_of(path: &Path, listed: String, now: std::time::SystemTime) -> SourceEntry {
-    let meta = std::fs::metadata(path).ok();
-    SourceEntry {
-        path: listed,
-        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
-        stamp: meta.and_then(|m| stamp(&m, now)),
     }
 }
 
@@ -322,6 +265,9 @@ pub type Libraries = HashMap<(u16, String), Result<PathBuf, hd_deps::Refusal>>;
 #[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
+    /// The hash of all it is made of but the root's files; none of what no
+    /// command keeps anything of, as a REPL's session.
+    pub inputs: Option<Hash128>,
     pub host_packages: Vec<hd_driver::HostPackage>,
     /// Its packages' C libraries.
     pub libraries: Libraries,
@@ -373,6 +319,7 @@ impl Program {
     fn base(std: &'static hd_driver::StandardLibrary) -> Program {
         Program {
             std,
+            inputs: None,
             host_packages: Vec::new(),
             libraries: Libraries::default(),
             c_tables: false,
@@ -418,15 +365,40 @@ impl Program {
         }
     }
 
-    /// The program with its files as they are now, for a build that comes
-    /// long after they were listed.
-    pub(crate) fn listed_again(&self) -> Program {
-        let mut program = self.clone();
-        program.sources = self.sources.listed_again();
-        for package in &mut program.deps {
-            package.sources = package.sources.listed_again();
+    /// The key of what a job makes of this program with the root's files
+    /// `sources`, `job` holding what else it depends on. None when the job must run: for `HD_VERIFY`, which asks
+    /// for its checks, and for `HD_WAT`, which asks for its text.
+    ///
+    /// cost: one step for each of the root's files.
+    pub(crate) fn key(&self, sources: &DiskSources, mut job: StableHasher) -> Option<ResultKey> {
+        if std::env::var_os("HD_VERIFY").is_some() || crate::wat::requested() {
+            return None;
         }
-        program
+        job.hash(self.inputs?);
+        job.str(&self.entry);
+        // The reports name a single file as the command line does
+        // (`cli.diagnostic.file`).
+        job.str(self.as_written.as_deref().unwrap_or(""));
+        job.u8(u8::from(self.c_tables));
+        job.len(sources.files.len());
+        for file in &sources.files {
+            job.str(&file.path);
+            job.hash(file.stamp);
+        }
+        Some(ResultKey::new(self.std, self.target(), job.finish()))
+    }
+
+    /// Whether a file of it held something else than when it was loaded.
+    pub(crate) fn changed(&self) -> bool {
+        let sources = std::iter::once(&self.sources).chain(self.deps.iter().map(|d| &d.sources));
+        sources.into_iter().any(SourceSet::has_read_errors)
+    }
+
+    /// `cli.target.select`: `--target`, else `[build] target`, else Wasm32.
+    fn target(&self) -> hd_driver::WasmTarget {
+        crate::target_flag()
+            .or(self.manifest_target)
+            .unwrap_or(hd_driver::WasmTarget::Wasm32)
     }
 
     /// The modules of its executables below `src`.
@@ -501,11 +473,7 @@ impl Program {
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
-            // `cli.target.select`: `--target`, else `[build] target`,
-            // else Wasm32.
-            wasm_target: crate::target_flag()
-                .or(self.manifest_target)
-                .unwrap_or(hd_driver::WasmTarget::Wasm32),
+            wasm_target: self.target(),
             features: None,
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
@@ -516,7 +484,6 @@ impl Program {
             check_output: hd_driver::CheckOutput::default(),
             session: None,
             reuse: None,
-            discovered: None,
             inputs_from: None,
             failed_inputs: &[],
             body_fuel: None,
@@ -524,20 +491,39 @@ impl Program {
     }
 }
 
-/// The programs of what `hd` listed from the time `now` on.
-///
-/// cost: one `stat` per listed file, metadata only. The stats are how an
-/// edit is seen at all without a file-system watcher (git's status does the
-/// same); their stamps spare the reads and hashes of every unchanged file
-/// (`crates/hd_cache/DESIGN.md` §5.5).
+/// What the files of a [`hd_deps::Loaded`] hold, by the hash of each, and what
+/// its programs are made of (`selfhost/src/command/contents.hd`).
+pub(crate) struct Contents {
+    /// For each of `files`, the hash of each of its files.
+    files: Vec<Vec<Hash128>>,
+    /// For each of `programs`, [`Program::inputs`].
+    inputs: Vec<Hash128>,
+}
+
+impl Contents {
+    pub(crate) fn read(r: &mut Reader<'_>) -> Contents {
+        let hashes = |r: &mut Reader<'_>| (0..r.count()).map(|_| r.hash()).collect();
+        Contents {
+            files: (0..r.count()).map(|_| hashes(r)).collect(),
+            inputs: hashes(r),
+        }
+    }
+}
+
+/// The programs of what the program `hd` loaded. Without what the files hold
+/// each is read now, and nothing is kept of the programs.
 pub(crate) fn programs(
     loaded: hd_deps::Loaded,
-    now: std::time::SystemTime,
+    contents: Option<&Contents>,
 ) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let std = crate::stdlib::library()?;
-    let mut files: Vec<(String, DiskSources)> = (loaded.files.iter())
-        .map(|f| (f.name.clone(), DiskSources::of(f, now)))
+    let mut files: Vec<(String, DiskSources)> = (0..)
+        .zip(&loaded.files)
+        .map(|(i, f)| {
+            let held = contents.and_then(|c| c.files.get(i));
+            (f.name.clone(), DiskSources::of(f, held.map(Vec::as_slice)))
+        })
         .collect();
     for d in loaded
         .programs
@@ -594,8 +580,15 @@ pub(crate) fn programs(
             ..Program::base(std)
         }
     };
-    let programs = loaded.programs.into_iter();
-    Ok(programs.map(|p| p.map(program)).collect())
+    let programs = (0..).zip(loaded.programs);
+    let programs = programs.map(|(i, p)| {
+        let inputs = contents.and_then(|c| c.inputs.get(i).copied());
+        Ok(Program {
+            inputs,
+            ..program(p?)
+        })
+    });
+    Ok(programs.collect())
 }
 
 /// A diagnostic of a package, as a command reports it.
@@ -621,10 +614,15 @@ fn diag(report: hd_deps::Report) -> Diag {
     out
 }
 
-/// FILE as a single-file program, whether or not a package holds it
-/// (`cli.file.run`): only FILE is a source, and it may use only std
-/// (`module.single-file.definition`).
-pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Program, String> {
+/// FILE as a single-file program that holds `bytes`, whether or not a package
+/// has it (`cli.file.run`): only FILE is a source, and it may use only std
+/// (`module.single-file.definition`). `inputs` is the hash of `found`.
+pub(crate) fn load_alone(
+    target: &Path,
+    bytes: &[u8],
+    found: hd_deps::FileIn,
+    inputs: Hash128,
+) -> Result<Program, String> {
     let single = found.single?;
     let root = target
         .parent()
@@ -635,23 +633,22 @@ pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Progra
         .ok_or("not a file")?
         .to_string_lossy()
         .into_owned();
-    // Taken before the file's metadata: a write after it is never trusted
-    // as settled (`stamp`).
-    let now = std::time::SystemTime::now();
     // The set's name across runs is the file's real path, in a domain of
     // its own: a package whose directory holds the file is another set.
     let identity = hd_run::canonicalize(target).ok().map(|real| {
-        let mut h = hd_base::StableHasher::new("disk-file");
+        let mut h = StableHasher::new("disk-file");
         h.str(&real.to_string_lossy());
         h.finish()
     });
+    let mut sources = DiskSources {
+        root: root.to_path_buf(),
+        identity,
+        ..DiskSources::default()
+    };
+    sources.add_synthetic(&name, bytes);
     Ok(Program {
-        sources: DiskSources {
-            root: root.to_path_buf(),
-            files: vec![entry_of(target, name.clone(), now)],
-            identity,
-            ..DiskSources::default()
-        },
+        sources,
+        inputs: Some(inputs),
         package: single.name,
         entry: module_below(&name),
         problems: single.problems.into_iter().map(diag).collect(),
@@ -664,23 +661,26 @@ pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Progra
 }
 
 /// A single-file program read from standard input (`cli.stdin.program`):
-/// the text as a synthetic `main.hd`, alone as a file with no `hd.toml`
+/// `bytes` as a synthetic `main.hd`, alone as a file with no `hd.toml`
 /// above it is: no package sources, requirements, or capabilities.
-pub(crate) fn load_text(text: &str, found: hd_deps::FileIn) -> Result<Program, String> {
+pub(crate) fn load_text(
+    bytes: &[u8],
+    found: hd_deps::FileIn,
+    inputs: Hash128,
+) -> Result<Program, String> {
     let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
     let found = found.single?;
-    // One name for every standard input: its one file's stamp is its
-    // text's hash (`add_synthetic`), so its last-run record and stored
-    // results are keyed by the text, and a new text replaces the record
-    // instead of adding one.
+    // One name for every standard input: a new text replaces its last-run
+    // record instead of adding one.
     let mut sources = DiskSources {
         root,
-        identity: Some(hd_base::StableHasher::new("disk-stdin").finish()),
+        identity: Some(StableHasher::new("disk-stdin").finish()),
         ..DiskSources::default()
     };
-    sources.add_synthetic("main.hd", text);
+    sources.add_synthetic("main.hd", bytes);
     Ok(Program {
         sources,
+        inputs: Some(inputs),
         package: found.name,
         entry: module_below("main.hd"),
         problems: found.problems.into_iter().map(diag).collect(),
@@ -727,16 +727,19 @@ impl Program {
 /// package stage's.
 #[cfg(test)]
 mod loads {
-    use super::{Path, Program, load_alone, programs};
+    use super::{Hash128, Path, Program, StableHasher, load_alone, programs};
 
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
-        // Taken before any file is listed, so a write after it is never
-        // trusted as settled (`stamp`).
-        let now = std::time::SystemTime::now();
         hd_testkit::install_packages();
-        let mut programs = programs(hd_deps::load(&[root])?, now)?;
-        programs.remove(0)
+        let mut program = programs(hd_deps::load(&[root])?, None)?.remove(0)?;
+        let mut inputs = StableHasher::new("test-inputs");
+        inputs.str(&std::fs::read_to_string(root.join("hd.toml")).map_err(|e| e.to_string())?);
+        for file in program.deps.iter().flat_map(|d| &d.sources.files) {
+            inputs.hash(file.stamp);
+        }
+        program.inputs = Some(inputs.finish());
+        Ok(program)
     }
 
     /// The file `target` alone.
@@ -744,7 +747,8 @@ mod loads {
         hd_testkit::install_packages();
         let path = std::path::absolute(target).map_err(|e| e.to_string())?;
         let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
-        load_alone(target, found)
+        let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
+        load_alone(target, &bytes, found, Hash128(1))
     }
 
     /// The scope of a REPL session that starts in `cwd`.
@@ -875,11 +879,11 @@ mod stamp_tests {
         (check, sources.reads.load(Ordering::Relaxed))
     }
 
-    /// Stamps from the disk listing: once settled, a warm check and a
-    /// test run's planning read no file of 1 + `n` modules, at ten times
-    /// the modules; one edit is one read.
+    /// The program `hd` says what each file holds: a warm check and a test
+    /// run's planning read no file of 1 + `n` modules, at ten times the
+    /// modules; one edit is one read.
     #[test]
-    fn a_settled_package_is_read_only_where_it_changed() {
+    fn a_package_is_read_only_where_it_changed() {
         let dir = Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "disk-stamps",
@@ -916,7 +920,6 @@ mod stamp_tests {
                 ),
             )
             .expect("test");
-            std::thread::sleep(SETTLE + std::time::Duration::from_millis(200));
             let files = n + 2;
             let (check, plan) = reads(&root, &store);
             assert_eq!(check, files, "cold, {n} modules");
@@ -929,11 +932,38 @@ mod stamp_tests {
                 ),
             )
             .expect("edit");
-            // A recent edit is not settled: read on every run until it is.
             assert_eq!(reads(&root, &store).0, 1, "one edit, {n} modules");
-            std::thread::sleep(SETTLE + std::time::Duration::from_millis(200));
-            assert_eq!(reads(&root, &store).0, 1, "settled edit, {n} modules");
             assert_eq!(reads(&root, &store), (0, 0), "warm again, {n} modules");
         }
+    }
+
+    /// A file that holds something else than the program `hd` found stops the
+    /// run, and nothing is kept of it.
+    #[test]
+    fn a_file_that_changed_since_the_load_is_an_error() {
+        let dir = Scratch::new(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "disk-changed",
+        );
+        std::fs::create_dir_all(dir.join("src")).expect("src");
+        std::fs::write(dir.join("hd.toml"), "[package]\nname = \"shop\"\n").expect("toml");
+        let file = dir.join("src/lib.hd");
+        std::fs::write(&file, "pub fn f() -> i32: 1\n").expect("write");
+        let mut program = load_package(&dir).expect("package");
+        // The program `hd` hands over no bytes of a package's files.
+        program.sources.read = Arc::default();
+        std::fs::write(&file, "pub fn f() -> i32: 2\n").expect("write");
+        assert!(!program.changed());
+        let store = hd_cache::MemoryStore::default();
+        let host = hd_testkit::serial_host(&program.sources, &store);
+        let packages = program.packages();
+        let out = build_packages(&host, &program.package, &packages, &Goal::Analyze);
+        assert!(out.render().contains("changed while the command ran"));
+        assert!(program.changed());
+        let key = program.key(&program.sources, StableHasher::new("test"));
+        assert!(key.is_some());
+        let none = crate::doc_include::Trace::default();
+        crate::kept::write(&program, key, &store, Some(&none), b"answer");
+        assert!(crate::kept::read(&program, key, &store).is_none());
     }
 }

@@ -14,7 +14,6 @@
 
 pub use crate::modules::{discover, listing};
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
-pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;
 

@@ -357,7 +357,11 @@ impl Shape {
     /// The cost at size `n`, or why its diagnostics are not the expected ones.
     fn cost(&self, warm: &Warm, n: usize) -> Result<Cost, String> {
         let src = (self.source)(n);
-        let text = src.list().iter().map(|file| file.size).sum();
+        let texts = src
+            .list()
+            .into_iter()
+            .filter_map(|file| src.read(&file.path));
+        let text = texts.map(|text| text.len() as u64).sum();
         let before = stage_fuel();
         let out = self.run(warm, &src);
         let fuel = stage_fuel() - before;

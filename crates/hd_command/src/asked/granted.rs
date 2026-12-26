@@ -2,7 +2,6 @@
 //! those (`cli.host.c.asset.*`), and the checker knows them.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use hd_base::wire::{Reader, Writer};
 use hd_driver::GrantedCProvider;
@@ -22,7 +21,7 @@ pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let mut out = Writer::default();
     let mut wanted = Writer::default();
     let mut count = 0;
-    for program in disk::programs(loaded, SystemTime::now())? {
+    for program in disk::programs(loaded, None)? {
         let program = program?;
         let providers = match providers(&program) {
             Ok(providers) => providers,

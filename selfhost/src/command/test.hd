@@ -559,7 +559,8 @@ tests:
             let mut r = reader(bytes)
             let mut w = writer()
             kind := r.str()
-            jobs.push(kind)
+            if kind != "kept":
+                jobs.push(kind)
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
             match kind:

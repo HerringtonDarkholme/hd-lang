@@ -34,12 +34,10 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Touched: `iface`, `parse`, `check` and `graph` entries. Dependency
 bodies are never parsed: interfaces come from syntax alone.
 
-A warm run reads only the source files whose stamps changed, through
-each source set's last-run record (crates/hd_cache/DESIGN.md §5.5). A
-warm run with no change replays its stored report instead: the
-key is `hd_driver::result_key` over the target's listed paths and
-stamps, with the scope, the FILE, the linter with its flags and the
-manifest's text; one lookup, no doc-test skim, source-allow parse, rendered docs
+A warm run reads only the source files that changed (§5.5 of
+crates/hd_cache/DESIGN.md). A warm run with no change replays its kept
+report instead: the key is `disk::Program::key`, all that the program is
+made of, with the scope, the FILE and the linter with its flags; one lookup, no doc-test skim, source-allow parse, rendered docs
 or build. A report holding an internal or command-line error is not
 stored.
 

@@ -1,0 +1,322 @@
+## What the files hold that a command has loaded, by the hash of each. Every
+## key of a build holds these, so a file that is saved again with the same text
+## changes nothing (`crates/hd_cache/DESIGN.md` §5.5).
+##
+## The cache has a table for each package directory: the change stamp
+## ([`pkg.disk.stamp`]) of each file, and the hash of what it held under that
+## stamp. A file that the table has under its stamp is not read. As in git's
+## index, a file that just changed gets no row, so the next run reads it again.
+##
+## Cost: one table for each directory, one step for each file, and one read of
+## each file that is new, changed or just written.
+use pkg.command.compile.{asked, job}
+use pkg.deps.program.{Files, Loaded, Program}
+use pkg.disk.stamp.change_stamp
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.mono.stable.{ZERO, stable}
+use pkg.types.wire.{Writer, reader, writer}
+use std.encoding.json.encode
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.task.map_join
+use std.time.Timestamp
+
+## How many files are read at once.
+let READS: usize = 32
+
+pub struct Contents:
+    ## For each of `Loaded.files`, the hash of each of its files. One that cannot
+    ## be read holds nothing.
+    pub hashes: List[List[Hash128]]
+    ## The tables that changed, by their keys in the cache.
+    pub tables: List[(Hash128, List[u8])]
+    ## For each program, the hash of all it is made of but its own files, which
+    ## a command may use in part.
+    pub inputs: List[Hash128]
+
+impl Contents:
+    ## Writes them as the job `programs` holds them.
+    pub fn put(&self, w: &mut Writer) -> void:
+        w.len(self.tables.len())
+        for (key, bytes) in &self.tables:
+            w.hash(key)
+            w.blob(bytes)
+        w.len(self.hashes.len())
+        for hashes in &self.hashes:
+            put_hashes(w, hashes)
+        put_hashes(w, &self.inputs)
+
+fn put_hashes(w: &mut Writer, hashes: &List[Hash128]) -> void:
+    w.len(hashes.len())
+    for hash in hashes:
+        w.hash(*hash)
+
+## The stamp of a file, and the hash of what it held under it.
+@derive(Eq)
+struct Row:
+    stamp: Hash128
+    held: Hash128
+
+## The files of one directory.
+struct Table:
+    key: Hash128
+    old: Map[string, Row]
+    new: Map[string, Row] = {}
+    # Whether every file of the directory was listed.
+    whole: bool = false
+
+impl Table:
+    ## The table as it is now, if it is another one.
+    fn changed(&mut self) -> List[u8]?:
+        if !self.whole:
+            # The other files are still there.
+            for (file, row) in &self.old:
+                _ := self.new.get_or_insert(*file, *row)
+        same := (
+            self.new.len() == self.old.len()
+            && self.new.iter().all(fn(row): self.old.get(row._0).copied() == .Some(*row._1))
+        )
+        if same:
+            return .None
+        let mut w = writer()
+        w.len(self.new.len())
+        for (file, row) in &self.new:
+            w.str(*file)
+            w.hash(row.stamp)
+            w.hash(row.held)
+        .Some(w.bytes)
+
+fn rows(bytes: List[u8]) -> Map[string, Row]:
+    let mut r = reader(bytes)
+    let mut out: Map[string, Row] = {}
+    for _ in 0..r.count():
+        file := r.str()
+        out[file] = Row { stamp: r.hash(), held: r.hash() }
+    if r.ok() && r.at_end(): out else: {}
+
+## The hash of a file that holds `bytes` (`hd_project::content_stamp`).
+pub fn content_hash(bytes: &List[u8]) -> Hash128:
+    let mut h = stable("source-content-stamp")
+    h.bytes(bytes, 0, bytes.len())
+    h.finish()
+
+fn file_hash!(path: Path) -> Hash128? $ FsRead:
+    read_bytes!(path).ok().map(fn(bytes): content_hash(&bytes))
+
+## A file to read: the place of its hash, and the read it takes.
+struct Unread:
+    files: usize
+    file: usize
+    stamp: Hash128?
+    read: usize
+
+## What the files of `loaded` hold, whose directories were listed from the time
+## `started` on.
+pub fn contents!(
+    loaded: &Loaded,
+    started: Timestamp,
+) -> Result[Contents, string] $ FsRead + Launcher:
+    let mut places: Map[Hash128, usize] = {}
+    let mut tables: List[Table] = []
+    # The table of each of `loaded.files`.
+    let mut table_of: List[usize] = []
+    for files in &loaded.files:
+        let mut h = stable("contents-of-directory")
+        h.str(files.directory)
+        h.str(files.source_directory)
+        key := h.finish()
+        at := *places.get_or_insert(key, tables.len())
+        if at == tables.len():
+            tables.push(Table { key, old: {} })
+        tables[at].whole = tables[at].whole || !files.library
+        table_of.push(at)
+    for (at, bytes) in kept!(tables.map(fn(table): table.key))?.into_iter().enumerate():
+        tables[at].old = bytes.map(rows).unwrap_or({})
+    let mut hashes: List[List[Hash128]] = []
+    nothing := content_hash(&[])
+    let mut unread: List[Unread] = []
+    let mut paths: List[Path] = []
+    let mut reads: Map[string, usize] = {}
+    for (i, files) in loaded.files.iter().enumerate():
+        table := &mut tables[table_of[i]]
+        let mut held: List[Hash128] = []
+        for (file, entry) in files.files.iter().zip(&files.entries):
+            stamp := change_stamp(entry, started)
+            match table.old.get(file).copied():
+                .Some(row) if stamp == .Some(row.stamp) =>
+                    table.new[*file] = row
+                    held.push(row.held)
+                _ =>
+                    # Two of a command's packages may have the same file.
+                    read := *reads.get_or_insert("${entry.path}", paths.len())
+                    if read == paths.len():
+                        paths.push(entry.path)
+                    unread.push(Unread { files: i, file: held.len(), stamp, read })
+                    held.push(nothing)
+        hashes.push(held)
+    found := map_join!(paths, READS, fn(path): file_hash(path))
+    for next in unread:
+        let .Some(held) = found[next.read] else:
+            continue
+        hashes[next.files][next.file] = held
+        for stamp in next.stamp:
+            file := loaded.files[next.files].files[next.file]
+            tables[table_of[next.files]].new[file] = Row { stamp, held }
+    let mut changed: List[(Hash128, List[u8])] = []
+    for i in 0..tables.len():
+        for bytes in tables[i].changed():
+            changed.push((tables[i].key, bytes))
+    inputs := inputs(loaded, &hashes)
+    .Ok(Contents { hashes, tables: changed, inputs })
+
+## What the cache has under each of `keys`, which a load before kept there.
+fn kept!(keys: List[Hash128]) -> Result[List[List[u8]?], string] $ Launcher:
+    let mut w = job("kept")
+    w.len(keys.len())
+    for key in &keys:
+        w.hash(*key)
+    asked!(w, fn(r):
+        let all: List[List[u8]?] = [for _ in 0..r.count() => if r.u8() == 1:
+            .Some(r.blob())
+        else:
+            .None]
+        all
+    )
+
+fn inputs(loaded: &Loaded, hashes: &List[List[Hash128]]) -> List[Hash128]:
+    let packages: List[Hash128] = [for (files, held) in loaded.files.iter()
+        .zip(hashes) => if files.library: package_hash(files, held) else: ZERO]
+    [for program in &loaded.programs => match program:
+        .Ok(program) => program_hash(program, &loaded.files[program.files], &packages)
+        .Err(_) => ZERO]
+
+fn package_hash(files: &Files, held: &List[Hash128]) -> Hash128:
+    let mut h = stable("package-contents")
+    for text in [files.directory, files.name, files.source_directory]:
+        h.str(text)
+    h.len(held.len())
+    for (file, held) in files.files.iter().zip(held):
+        h.str(*file)
+        h.hash(*held)
+    h.finish()
+
+fn program_hash(program: &Program, own: &Files, packages: &List[Hash128]) -> Hash128:
+    let mut h = stable("program-inputs")
+    for text in [own.directory, own.name, own.source_directory, program.manifest]:
+        h.str(text)
+    # Not where a list of this load has them.
+    let mut alike = Program { ...program.clone(), files: 0 }
+    for package in &mut alike.dependencies:
+        h.hash(packages[package.files])
+        package.files = 0
+    h.str(encode(alike).expect("no package holds a number that JSON cannot"))
+    h.finish()
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.Compiler
+    use pkg.deps.remote.Remote
+    use pkg.deps.testing.FakeMachine
+    use pkg.deps.machine.Machine
+    use pkg.deps.program.Loader
+    use std.fs.{Entry, FsError, MemoryFs}
+
+    ## A disk that says when a file changed, and counts its reads.
+    struct Disk:
+        files: *mut MemoryFs
+        read: *mut List[string] = box([])
+
+    fn dated(entry: Entry) -> Entry:
+        time := Timestamp::from_unix_milliseconds(1000)
+        Entry { ...entry, modified: .Some(time), changed: .Some(time) }
+
+    impl FsRead for Disk:
+        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+            self.read.push("$path")
+            self.files.read_bytes!(path)
+
+        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+            self.files.read_text!(path)
+
+        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+            self.files.list_dir!(path)
+                .map(fn(all):
+                    all.map(fn(e): dated(e.clone()))
+                )
+
+        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+            self.files.stat!(path).map(fn(found): found.map(dated))
+
+        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+            self.files.canonicalize!(path)
+
+    ## A disk of packages, and the cache that loads of them share.
+    struct Loads:
+        machine: *mut FakeMachine = FakeMachine::new()
+        compiler: *mut Compiler = box(Compiler {})
+
+    impl Loads:
+        ## Loads the packages in `directories`, long after they were written:
+        ## what they hold, and how many files were read for that.
+        fn load!(&self, directories: List[string], late: bool = true) -> (Contents, usize):
+            compiler := self.compiler
+            disk := box(Disk { files: self.machine.files })
+            $.with(
+                FsRead=disk,
+                Launcher=box(FakeLauncher { compiled: fn(job): compiler.answer(job) }),
+                Machine=self.machine,
+            ):
+                let mut loader = Loader::new("1.0.0", .None)
+                let mut remote = Remote::new("/cache")
+                for directory in directories:
+                    loader.add!(directory, &mut remote)
+                loaded := loader.finish()
+                time := if late: 4_000_000_000_000 else: 0
+                contents := contents!(&loaded, Timestamp::from_unix_milliseconds(time)).unwrap()
+                for (key, bytes) in &contents.tables:
+                    compiler.kept[key] = bytes.clone()
+                (contents, disk.read.len())
+
+    fn package!(loads: &Loads, name: string, needs: List[string], files: usize) -> string:
+        paths := needs.map(fn(p): "$p = { path = \"../$p\" }\n").join("")
+        text := "[package]\nname = \"$name\"\n[dependencies]\n$paths"
+        loads.machine.put!("/w/$name/hd.toml", text)
+        for i in 0..files:
+            loads.machine.put!("/w/$name/src/f$i.hd", "# $name $i")
+        loads.machine.put!("/w/$name/tests/t.hd", "# test")
+        "/w/$name"
+
+    it("a file is read once, and again only when it changed"):
+        for n in [4, 16]:
+            loads := Loads {}
+            app := package!(&loads, "app", ["base"], n)
+            base := package!(&loads, "base", [], n)
+            let (first, read) = loads.load!([app])
+            assert_equal(read, 2 * n + 1)
+            let (again, read) = loads.load!([app])
+            assert_equal((read, again.tables.len()), (0, 0))
+            assert(again.inputs == first.inputs && again.hashes == first.hashes)
+            loads.machine.put!("$app/src/f1.hd", "# another text")
+            let (edited, read) = loads.load!([app])
+            assert_equal((read, edited.tables.len()), (1, 1))
+            assert(edited.inputs == first.inputs && edited.hashes != first.hashes)
+            loads.machine.put!("$base/src/f1.hd", "# another text")
+            let (below, read) = loads.load!([app])
+            assert_equal((read, below.tables.len()), (1, 1))
+            assert(below.inputs != first.inputs)
+            # The tests of `base` are new to a load of itself, and stay in its table.
+            assert_equal(loads.load!([base])._1, 1)
+            assert_equal(loads.load!([app])._1, 0)
+            assert_equal(loads.load!([base])._1, 0)
+            assert_equal(loads.load!([app, base])._1, 0)
+
+    it("a file that was just written is read each time"):
+        loads := Loads {}
+        app := package!(&loads, "app", [], 3)
+        let (first, read) = loads.load!([app], late=false)
+        assert_equal((read, first.tables.len()), (4, 0))
+        assert_equal(loads.load!([app], late=false)._1, 4)
+
+    it("a hash of the same text is the compiler's"):
+        assert_equal(content_hash(&"contents".to_utf8()).hex(), "7871e9eb9c8a0df724a34f6b82b4fa53")

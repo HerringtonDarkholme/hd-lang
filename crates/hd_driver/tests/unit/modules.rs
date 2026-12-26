@@ -37,7 +37,7 @@ fn every_case_variant_folds_alike() {
         dev_requires: Vec::new(),
     }];
     let found = discover(&packages, &listing(&packages), &MemoryStore::default());
-    let table = found.unwrap().0;
+    let table = found.unwrap();
     assert_eq!(table.modules.len(), files.list().len());
     let duplicates = table.problems.iter();
     let duplicates = duplicates.filter(|(_, code, _)| *code == Code::DuplicateModuleName);

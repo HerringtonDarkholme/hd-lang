@@ -184,6 +184,7 @@ tests:
         assert_equal(
             jobs,
             [
+                "kept",
                 "programs",
                 "analyze package:/p src/new.hd",
                 "close package:/p",

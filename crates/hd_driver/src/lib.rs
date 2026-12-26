@@ -75,7 +75,6 @@ mod opt_answers;
 pub mod opt_stage;
 mod own;
 mod own_answers;
-mod package_result;
 pub use own::copy_report_label;
 mod positions;
 mod remote;
@@ -83,7 +82,6 @@ mod report;
 mod rows;
 pub mod selfhost;
 mod skims;
-mod stamps;
 mod starts;
 mod stdlib;
 mod table_stage;
@@ -1838,9 +1836,7 @@ pub struct Packages<'a> {
     pub entry_capabilities: bool,
     /// Expose the C table of each root-package host trait bound to a C
     /// provider, from its checked signatures (`Output::c_tables`), for the
-    /// header `hd build` writes (`cli.host.c.header`). A check that asks
-    /// for them takes no stored package result; an artifact build's caller
-    /// key still applies, since the header outlives the run.
+    /// header `hd build` writes (`cli.host.c.header`).
     pub c_tables: bool,
     /// Development tooling: emit instruction origins without changing module bytes.
     /// Mapped builds bypass the linked-byte cache; checked bodies may still be cached.
@@ -1919,10 +1915,6 @@ pub struct Packages<'a> {
     /// The unit interfaces an earlier build of the caller decoded or
     /// built ([`Reuse`]); an empty one is filled by this build.
     pub reuse: Option<&'a Reuse>,
-    /// Where [`result_key`] leaves its table for this build, which takes
-    /// it instead of discovering again: the caller passes one only to a
-    /// result key and a build over the same sources and packages.
-    pub discovered: Option<&'a Discovered>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1980,7 +1972,8 @@ impl Packages<'_> {
 
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
-    fn wasm_features(&self) -> HostTargets<WasmFeatures> {
+    #[must_use]
+    pub fn wasm_features(&self) -> HostTargets<WasmFeatures> {
         let Some(mut targets) = self.features else {
             return HostTargets::fixed(WasmFeatures::for_target(self.target));
         };
@@ -2047,21 +2040,9 @@ pub struct Session {
 #[derive(Default)]
 pub struct Reuse {
     snapshot: OnceLock<Reused>,
-    allow_package_result: bool,
 }
 
 impl Reuse {
-    /// A CLI check only needs the stored package result on a hit. Leave
-    /// the snapshot empty until a member actually needs a build. Callers
-    /// that require a full Output keep the default behavior.
-    #[must_use]
-    pub fn for_checks() -> Self {
-        Self {
-            allow_package_result: true,
-            ..Self::default()
-        }
-    }
-
     /// Give a workspace member a private slot for its library → test pair.
     /// The first member fills the shared snapshot directly. Later members
     /// share its interners and interfaces, retaining only their own root
@@ -2078,24 +2059,9 @@ impl Reuse {
                 ifaces: Arc::clone(&seed.ifaces),
                 member: Some(OnceLock::new()),
             }),
-            allow_package_result: self.allow_package_result,
         })
     }
-
-    /// Whether a run with this reuse may take a stored package result.
-    pub(crate) fn allows_package_result(&self) -> bool {
-        self.allow_package_result
-    }
 }
-
-/// The files [`result_key`] listed and stamped, with the texts the
-/// stamps were read from, so the build keys each file by the text it
-/// reads ([`Packages::discovered`]).
-#[derive(Default)]
-pub struct Discovered(Mutex<Option<Stamped>>);
-
-/// A stamped listing and, per file, its text if the stamping read it.
-type Stamped = (modules::Listing, Vec<Option<Arc<str>>>);
 
 /// What [`Reuse`] holds: the filling build's interners, which the reused
 /// interfaces' items name, and the interfaces by the key of their unit's source.
@@ -2502,57 +2468,9 @@ impl SourceSet for SessionView<'_> {
     fn partial(&self) -> bool {
         true
     }
-    fn metadata_stamps(&self) -> bool {
-        self.inner.metadata_stamps()
-    }
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
         self.inner.detach()
     }
-}
-
-/// The key of what a caller derives from a run of `goal` alone, such as
-/// the CLI's whole `hd check` report or `hd build`'s artifact (#1510): the
-/// run's inputs as its package-result key ([`package_result`]) holds them,
-/// or `None` when the run could not take one. It lists the packages and
-/// hashes each path and content stamp; it reads only the files its sets'
-/// stamp tables do not vouch for ([`stamps::resolve`]).
-#[must_use]
-pub fn result_key(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    goal: &Goal,
-) -> Option<ResultKey> {
-    if package == "std" {
-        return None;
-    }
-    let _span = phase("result key");
-    let e = host.std;
-    let ins = package_ins(host, package, packages, e);
-    let mut listing = modules::listing(&ins);
-    let toolchain = toolchain(
-        packages.wasm_target,
-        &format!("a1=bounded;std={:032x}", e.hash.0),
-    );
-    let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let texts = Texts::lazy(&listing.files, &sets);
-    stamps::resolve(
-        &mut listing,
-        &sets,
-        &texts,
-        host.store,
-        (toolchain, host.executor),
-    );
-    let key = package_result::key(
-        true, goal, package, packages, host, &ins, &listing, toolchain,
-    );
-    if let Some(d) = packages.discovered {
-        *lock(&d.0) = Some((listing, texts.read()));
-    }
-    Some(ResultKey {
-        toolchain,
-        key: key?,
-    })
 }
 
 /// `f` of each of `items`, in their order, on the run's threads (#1802):
@@ -2588,7 +2506,7 @@ fn phase(name: &'static str) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || name.to_owned())
 }
 
-/// See [`result_key`].
+/// The key of what is kept of a job, for one toolchain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResultKey {
     toolchain: Hash128,
@@ -2596,6 +2514,14 @@ pub struct ResultKey {
 }
 
 impl ResultKey {
+    /// That of a job whose inputs have the hash `key`, on this compiler with
+    /// `std` and `target`.
+    #[must_use]
+    pub fn new(std: &StandardLibrary, target: WasmTarget, key: Hash128) -> ResultKey {
+        let toolchain = toolchain(target, &format!("a1=bounded;std={:032x}", std.hash.0));
+        ResultKey { toolchain, key }
+    }
+
     /// The opaque build-input identity, including the caller's further inputs.
     #[must_use]
     pub fn entry(self, client: Hash128) -> Hash128 {
@@ -2666,40 +2592,23 @@ fn build_packages_inner(
         };
         ins[0].sources = &view;
     }
-    // The files its result key listed and stamped are taken as they are.
-    let taken = packages.discovered.and_then(|d| lock(&d.0).take());
-    let stamped = taken.is_some();
-    let (mut listing, read) = taken.unwrap_or_else(|| {
-        let _span = phase("list");
-        (modules::listing(&ins), Vec::new())
-    });
+    let listing = modules::listing(&ins);
     // Texts are read on first use: a warm run takes an unchanged file's
     // skim from its set's last-run record and reads no text it does not
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let listed = Texts::lazy(&listing.files, &sets).with_read(read);
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", std_hash.0),
     );
-    if !stamped {
-        let _span = phase("stamps");
-        stamps::resolve(
-            &mut listing,
-            &sets,
-            &listed,
-            host.store,
-            (toolchain, host.executor),
-        );
-    }
     let discover = phase("discover");
     let mut failed = None;
-    let (table, places) = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
+    let table = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
         failed = Some(why);
-        Default::default()
+        ModuleTable::default()
     });
-    let lazy = Texts::lazy(&table.sources, &sets).with_read(listed.read_at(&places));
+    let lazy = Texts::lazy(&table.sources, &sets);
     drop(discover);
     if failed.is_some() || host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
@@ -2707,42 +2616,9 @@ fn build_packages_inner(
             Some(why) => diags.internal_error(modules::NOWHERE, &why),
             None => std_source_error(host.std, &mut diags),
         }
-        let mut output = stored_output(
-            &table,
-            &lazy,
-            package_result::Stored {
-                entry_capabilities: Vec::new(),
-                diags,
-                analysis_diags: DiagBuf::default(),
-                uses: Vec::new(),
-            },
-            package,
-            packages,
-            toolchain,
-        );
-        output.counters.hits.clear();
+        let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
         return (output, Vec::new());
     }
-    // A warm `hd check` whose every listed file kept its stamp takes the
-    // stored package result: no record decode and no per-module lookup
-    // (#1510).
-    let stored = phase("package result");
-    let result_key = if consent.is_some() {
-        None
-    } else {
-        package_result::key(
-            false, goal, package, packages, host, &ins, &listing, toolchain,
-        )
-    };
-    if let Some(key) = result_key
-        && let Some(stored) = package_result::read(host.store, toolchain, key, table.modules.len())
-    {
-        return (
-            stored_output(&table, &lazy, stored, package, packages, toolchain),
-            Vec::new(),
-        );
-    }
-    drop(stored);
     let run = run_setup(
         (host, package, packages, goal),
         consent,
@@ -2774,13 +2650,10 @@ fn build_packages_inner(
         }
     }
     let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
-    (
-        run_output(run, host, packages, result_key, toolchain),
-        granted,
-    )
+    (run_output(run, host, packages), granted)
 }
 
-/// The run of a build whose package result is not stored: its tables,
+/// The run of a build: its tables,
 /// interners and settings, on the heap. A frame of its own, so its
 /// temporaries never sit under the run's tasks or its output on the
 /// caller's stack (#2423).
@@ -3167,13 +3040,7 @@ fn run_setup<'r>(
 /// never sit under the run's tasks, which check on the caller's stack
 /// (#2423).
 #[inline(never)]
-fn run_output(
-    mut run: Box<Run<'_>>,
-    host: &Host<'_>,
-    packages: &Packages<'_>,
-    result_key: Option<Hash128>,
-    toolchain: Hash128,
-) -> Output {
+fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
         let ifaces = std::mem::take(&mut *lock(left));
@@ -3429,63 +3296,32 @@ fn run_output(
             output.chunks = programs;
         }
     }
-    if let Some(key) = result_key
-        && !host.std.has_read_errors()
-        && package_result::storable(&output.diags)
-        && package_result::storable(&output.analysis_diags)
-    {
-        package_result::write(
-            host.store,
-            toolchain,
-            key,
-            &output,
-            packages.check_roots.as_deref(),
-        );
-    }
     output
 }
 
-/// The output of a run that took its stored package result
-/// ([`package_result`]): the stored check's diagnostics, findings, entry
-/// rows and FILE closure, with the table's files and lazy texts, and no
-/// file skimmed, parsed or checked this run. Each output left empty is one
-/// a run that takes a stored result does not want
-/// (`package_result::Wants::stored_result_satisfies`).
-fn stored_output(
+/// The output of a run that stopped before it checked anything: what stopped
+/// it, and the modules it had found.
+fn failed_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
-    stored: package_result::Stored,
+    diags: DiagBuf,
     package: &str,
     packages: &Packages<'_>,
     toolchain: Hash128,
 ) -> Output {
     let n = table.modules.len();
-    let mut counters = Counters::default();
-    counters.hits.insert("package", 1);
-    // The files the diagnostics are located in are read now, as the run
-    // that stored them read them: a set that cannot detach keeps only the
-    // texts read before the run returns. One read per such file; a clean
-    // run reads none.
-    let spans = [&stored.diags, &stored.analysis_diags]
-        .into_iter()
-        .flat_map(|d| d.primary.iter().chain(d.edits.iter().map(|e| &e.span)));
-    for span in spans {
-        if span.file.get().is_some() {
-            let _ = texts.get(span.file.idx());
-        }
-    }
     Output {
-        analysis_diags: stored.analysis_diags,
-        entry_capabilities: stored.entry_capabilities,
+        analysis_diags: DiagBuf::default(),
+        entry_capabilities: Vec::new(),
         c_tables: Vec::new(),
         wasm: None,
         chunks: Vec::new(),
         host_artifacts: None,
         instruction_origins: Vec::new(),
-        diags: stored.diags,
+        diags,
         files: table.files.clone(),
         texts: texts.detach(),
-        uses: stored.uses,
+        uses: vec![Vec::new(); n],
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
@@ -3497,7 +3333,7 @@ fn stored_output(
         printed: Vec::new(),
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),
-        counters,
+        counters: Counters::default(),
         report: PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -3726,7 +3562,7 @@ fn one_package(
     };
     let alone = [alone];
     let listing = modules::listing(&alone);
-    Ok(modules::discover(&alone, &listing, store)?.0)
+    modules::discover(&alone, &listing, store)
 }
 
 /// The skims of a one-package `table` over `sources`, through the set's
@@ -3930,11 +3766,17 @@ impl Run<'_> {
     /// A provider publishes its failed read before this flag. Healthy tasks
     /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
-        if !self.host.std.has_read_errors() {
+        let std = self.host.std.has_read_errors();
+        let changed = self.texts.changed();
+        if !std && changed.is_none() {
             return false;
         }
         self.source_error_reported.get_or_init(|| {
-            std_source_error(self.host.std, &mut lock(&self.diags));
+            let mut diags = lock(&self.diags);
+            match changed {
+                Some(why) if !std => diags.internal_error(modules::NOWHERE, why),
+                _ => std_source_error(self.host.std, &mut diags),
+            }
         });
         true
     }
