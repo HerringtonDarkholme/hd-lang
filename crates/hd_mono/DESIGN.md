@@ -422,7 +422,7 @@ pipeline runs the passes (§12.6).
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
-**Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
+**Budgets.** `pkg.inline.policy` prices each site's copy by the Wasm it
 lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy

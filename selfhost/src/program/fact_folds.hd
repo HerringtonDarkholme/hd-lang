@@ -32,6 +32,8 @@ pub trait Passes:
     ## The ownership passes over `b`, as `how`, the words of an ownership
     ## job, says.
     fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]
+    ## The instances whose bodies the calls of `b` run.
+    fn runs(&self, b: &Body) -> List[(u32, u32)]
     fn cx(&self) -> Cx
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
@@ -244,10 +246,19 @@ impl Folding:
 
     # `body`, its item's instance at `args`, after the ownership passes;
     # `declared` when its declared parameters and result are still its own.
+    # The driver owns what it calls first, whose summaries the passes read.
     fn owned(&self, body: Body, args: u32, declared: bool) -> Outcome[Body]:
-        fact := if body.kind == KIND_FACT: 1u32 else: 0
-        whole := if declared: 1u32 else: 0
-        let mut how = self.ask("c_settling", body.item, args, &[fact, whole])
+        build := &self.build
+        let mut tables = build.tables()
+        let mut nodes = [(body.item, args)]
+        nodes.append(&mut self.passes.runs(&body))
+        let mut words = [u32(nodes.len())]
+        for (def, args) in &nodes:
+            words.push(tables.def(&*build.paths, def))
+            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
+        words.push(if body.kind == KIND_FACT: 1 else: 0)
+        words.push(if declared: 1 else: 0)
+        let (mut how, _) = build.ask("c_settling", &tables, &words)
         sound(self.passes.own(body, &mut how))
 
     # `body` with each value whose dynamic type a lookup proved. A lookup at
