@@ -150,6 +150,15 @@ impl Ops {
 /// now when there is none.
 pub type File = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
+/// What a program runs from.
+pub struct Image {
+    pub program: Program,
+    pub file: File,
+    /// Whether its module is the one in this `hd`, which may have it as
+    /// machine code too. That of a stage which `HD_SELFHOST` builds is not.
+    pub held: bool,
+}
+
 /// Whether this `hd` holds `program` as its own machine code (`hd_native`), so
 /// that it reads no image of it.
 #[must_use]
@@ -166,7 +175,7 @@ pub fn holds(program: Program) -> bool {
 /// The stages' programs, each loaded and linked once for the process, by its
 /// first call: a command that links nothing takes no time for the code stage.
 pub struct Stages {
-    images: Vec<(Program, File)>,
+    images: Vec<Image>,
     unusable: fn(&str),
     /// Held while a program loads, so two threads do not both make its image.
     loading: Mutex<()>,
@@ -181,7 +190,7 @@ impl Stages {
     /// Runs the program of each file. `unusable` hears why one's image cannot
     /// be made or loaded.
     #[must_use]
-    pub fn new(images: Vec<(Program, File)>, unusable: fn(&str)) -> Stages {
+    pub fn new(images: Vec<Image>, unusable: fn(&str)) -> Stages {
         Stages {
             images,
             unusable,
@@ -204,9 +213,17 @@ impl Stages {
         ];
         let images = modules.map(|(program, module)| {
             let file = move || hd_run_wasmtime::kept_stage(dir, program.name(), module);
-            (program, Box::new(file) as File)
+            Image {
+                program,
+                file: Box::new(file),
+                held: true,
+            }
         });
         Stages::new(images.into(), |_| ())
+    }
+
+    fn image(&self, program: Program) -> Option<&Image> {
+        self.images.iter().find(|image| image.program == program)
     }
 
     /// What `held` holds, made of `program`'s image by the first call.
@@ -226,10 +243,10 @@ impl Stages {
             return Ok(loaded);
         }
         let name = program.name();
-        let Some((_, image)) = self.images.iter().find(|(held, _)| *held == program) else {
+        let Some(image) = self.image(program) else {
             return Err(format!("the `{name}` program is not loaded"));
         };
-        let program = image()
+        let program = (image.file)()
             .and_then(|path| load(name, &path))
             .and_then(|image| make(name, image))
             // A cache that takes no file is no bug of the compiler.
@@ -252,9 +269,11 @@ fn load(name: &str, path: &Path) -> Result<hd_run_wasmtime::Stage, String> {
 
 impl Stages {
     /// An instance of `program`, which waits for its first job: the machine
-    /// code that this `hd` holds, or else the image of its module.
+    /// code of the module that this `hd` holds, or else the module's image.
     fn start(&self, held: &OnceLock<FrontStage>, program: Program) -> Result<Running, String> {
-        front::native(program)
+        self.image(program)
+            .filter(|image| image.held)
+            .and_then(|image| front::native(image.program))
             .unwrap_or_else(|| self.loaded(held, program, FrontStage::new)?.start())
     }
 }

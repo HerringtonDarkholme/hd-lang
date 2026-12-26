@@ -2,10 +2,8 @@
 //! it, behind accessors that state each read with its answer in one call
 //! (#3303). The maps are private to this module: code in `own` reads an
 //! entry only through an accessor here, so a read that is not stated
-//! does not compile. Only [`super::reuse`], which stores and replays a
-//! component's own entries, reads them unstated ([`Recorded::wrote`]),
-//! and the program's last pass reads `lent` once no component is left
-//! ([`Recorded::lent_after_collection`]).
+//! does not compile. The program's last pass reads them unstated, once no
+//! component is left ([`Recorded::after_collection`]).
 //!
 //! An accessor hashes the answer from the value it returns, so a stated
 //! answer is the one the passes used, never a second lookup's.
@@ -168,13 +166,6 @@ impl Recorded {
     pub(super) fn after_collection(&self, node: Node) -> (Summary, bool) {
         let e = self.entry(node);
         (e.summary, e.memory.is_none_or(|w| !w.is_empty()))
-    }
-
-    /// What member `m`'s passes wrote, which the component's entry stores.
-    /// Unstated: the component's own work.
-    pub(super) fn wrote(&self, m: Node) -> (Summary, Option<Arc<Body>>) {
-        let e = self.entry(m);
-        (e.summary, e.copy)
     }
 
     /// The answer of query `kind` of `node`, as the entries hold it now:

@@ -121,6 +121,12 @@ impl Image {
             None => Ok(self.path.clone()),
         }
     }
+
+    /// Whether its module is in this `hd`, and no build of the package made it.
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn held(&self) -> bool {
+        self.module.is_some()
+    }
 }
 
 /// Where a release keeps the images of the programs that `hd` holds.
