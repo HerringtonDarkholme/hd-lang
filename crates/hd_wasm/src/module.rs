@@ -209,8 +209,8 @@ pub enum Part {
     /// outlive the frame (`ref_word::LENT`). Defined only for an instance
     /// whose frame counts such objects.
     Lent,
-    /// `(arguments, providers) -> results` with each parameter of
-    /// `crate::emit::indirect::params` as its address, and, for a result
+    /// `(arguments, providers) -> results` with each parameter that
+    /// `selfhost/src/emit/taken.hd` finds as its address, and, for a result
     /// passed by address, `(arguments, providers, block) -> ()`: the
     /// worker that direct calls make (#2031). The instance's own symbol is
     /// then its leaf-ABI wrapper.
@@ -536,9 +536,6 @@ pub struct Facts {
     /// its parameters (`crates/hd_wasm/DESIGN.md` §23.25). Emission reads
     /// it through [`Module::inst`], which records the read.
     inst_of: hd_base::HashMap<Hash128, hd_base::InstId>,
-    /// Per instance, what its worker takes or gives by address, once
-    /// (`emit/indirect.rs`).
-    pub(crate) indirect_params: Vec<Option<crate::emit::IndirectParams>>,
     /// The top-level bindings some reference refers to, by path hash:
     /// each lives in a static slot at this address, not in Wasm globals
     /// (`crates/hd_wasm/DESIGN.md` §23.20).
@@ -656,7 +653,6 @@ impl Module {
                 open_world: Default::default(),
                 runtime: *runtime,
                 inst_of: hd_base::HashMap::default(),
-                indirect_params: Vec::new(),
                 addressed: hd_base::HashMap::default(),
                 objects: hd_base::HashSet::default(),
                 binding_slots: hd_base::HashMap::default(),

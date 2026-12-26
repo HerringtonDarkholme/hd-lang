@@ -39,7 +39,7 @@ use hd_intern::{PathTable, ShardedInterner};
 use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind};
-use hd_tir::ir::{Body, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
+use hd_tir::ir::{Body, BodyKind, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
 use hd_tir::own::Pass;
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
@@ -86,13 +86,18 @@ pub mod flags {
     pub const READY: u32 = 1 << 5;
     /// It takes a context for its open row.
     pub const ROW_PARAMS: u32 = 1 << 6;
-    /// It takes or gives a value by address.
-    pub const INDIRECT: u32 = 1 << 7;
+    /// It is a function of its own that never waits, so its worker may
+    /// take values by address.
+    pub const WORKER: u32 = 1 << 7;
     /// A module initializer.
     pub const INIT: u32 = 1 << 8;
     pub const COLD: u32 = 1 << 9;
     /// A held poll flags its frame active.
     pub const HELD_ACTIVE: u32 = 1 << 10;
+    /// A worker's function that may give its result by address too: a
+    /// facts, handle or init body keeps its result in a cell, and a flag
+    /// method on a cycle returns early.
+    pub const GIVES: u32 = 1 << 11;
 }
 
 /// A callee instance, once per link.
@@ -108,7 +113,11 @@ struct Callee {
     row: Vec<Ty>,
     /// Its row parameters' keys at `args`, whose context it takes last.
     param_row: Keys,
-    by_address: ByAddress,
+    /// Its result.
+    ret: Ty,
+    /// What its body does with the parameters it may take by address
+    /// ([`Body::taken`]).
+    taken: Vec<u32>,
     /// For a suspending one, whether its cold call takes each declared
     /// parameter with its count (`ProgramEnv::cold_transfers`).
     transfers: Vec<bool>,
@@ -117,23 +126,6 @@ struct Callee {
 /// The keys of a row in key order, but its open row, and whether it lists
 /// the open row.
 type Keys = (Vec<Ty>, bool);
-
-/// What an instance's worker takes and gives by address
-/// (`emit/indirect.rs`): each parameter, then the result. Empty when it
-/// has the leaf ABI alone.
-#[derive(Default)]
-struct ByAddress(Vec<bool>);
-
-impl ByAddress {
-    fn of(m: &Module, id: Option<InstId>) -> Self {
-        let abi = id.and_then(|id| m.indirect_params[id.idx()].as_ref());
-        Self(abi.map_or_default(|abi| {
-            (abi.params.iter().map(Option::is_some))
-                .chain([abi.ret.is_some()])
-                .collect()
-        }))
-    }
-}
 
 /// What a body's calls do with counts and memory, which their callees'
 /// declarations and summaries say. The emitter decides what each value and
@@ -212,7 +204,6 @@ struct Inst {
     /// With origins: each argument's printed name.
     shown_args: Vec<String>,
     row: Vec<Ty>,
-    by_address: ByAddress,
     /// For a suspending function, whether its cold frame takes each
     /// declared parameter with its count, as [`Callee::transfers`].
     transfers: Vec<bool>,
@@ -716,7 +707,7 @@ impl<'a> Link<'a> {
             .chain(
                 link.callees
                     .iter()
-                    .flat_map(|(c, _)| c.params.iter().copied()),
+                    .flat_map(|(c, _)| c.params.iter().copied().chain([c.ret])),
             )
             .chain(link.asks().map(|i| i.ret))
             .chain(link.insts.iter().flat_map(|i| i.consts.iter().map(|c| c.1)))
@@ -763,13 +754,6 @@ impl<'a> Link<'a> {
             Sub::Adapter => None,
         };
         let at = groups.index(id);
-        let ret = hd_mono::subst(
-            input.pool,
-            input.env,
-            item,
-            args,
-            input.env.ret(item).unwrap_or(Ty::VOID),
-        );
         let mut inst = Inst {
             key,
             name: format!("{}#{}", (input.path)(item), sub.unwrap_or(0)),
@@ -777,11 +761,10 @@ impl<'a> Link<'a> {
             sub: sub.map_or(0, u32::from),
             flags: item_flags(input, m, id, key, item),
             lends: t.lent(id) | hd_mono::marks::promoted_mask(&t.defaults[id.idx()]),
-            ret,
+            ret: result(input, item, args),
             args: input.pool.list_items(args).to_vec(),
             shown_args: self.shown_args(input, args),
             row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
-            by_address: ByAddress::of(m, Some(id)),
             transfers: match sub {
                 Some(0) => cold_transfers(input, item, args),
                 _ => Vec::new(),
@@ -857,7 +840,6 @@ impl<'a> Link<'a> {
             args: of.args.clone(),
             shown_args: of.shown_args.clone(),
             row: of.row.clone(),
-            by_address: ByAddress::default(),
             transfers: Vec::new(),
             calls: vec![(call.at, target.clone())],
             dyns: Vec::new(),
@@ -958,7 +940,11 @@ impl<'a> Link<'a> {
                         hd_mono::row_param_keys(input.pool, input.env, ct.item, ct.args),
                         hd_mono::row_args_open(input.pool, input.env, ct.item, ct.args),
                     ),
-                    by_address: ByAddress::of(m, id),
+                    ret: result(input, ct.item, ct.args),
+                    taken: id
+                        .filter(|&id| works(input, id))
+                        .and_then(|id| (input.body)(id))
+                        .map_or_default(|b| b.taken.clone()),
                     transfers: cold_transfers(input, ct.item, ct.args),
                 }
             }));
@@ -1146,9 +1132,10 @@ impl<'a> Link<'a> {
             c.promoted.put(&mut o);
             c.args.put(&mut o);
             c.params.put(&mut o);
+            c.ret.put(&mut o);
             c.row.put(&mut o);
             put_row(&c.param_row, &mut o);
-            c.by_address.0.put(&mut o);
+            c.taken.put(&mut o);
             c.transfers.put(&mut o);
         }
         let started: hd_base::HashSet<Hash128> = (self.insts.iter())
@@ -1266,7 +1253,6 @@ impl<'a> Link<'a> {
         i.args.put(o);
         i.shown_args.put(o);
         i.row.put(o);
-        i.by_address.0.put(o);
         i.transfers.put(o);
         o.w.len_of(&i.calls);
         let mut dyns = i.dyns.iter();
@@ -1699,20 +1685,33 @@ fn asked(pool: &InternPool, ct: &hd_mono::CallTarget) -> Vec<Ty> {
     found
 }
 
+/// Whether instance `id` is a function of its own that never waits.
+fn works(input: &Input<'_>, id: InstId) -> bool {
+    let t = &input.collected.table;
+    t.sub[id.idx()] == Sub::Body(0) && !input.env.suspends(t.item[id.idx()])
+}
+
+/// The result of `item` at `args`.
+fn result(input: &Input<'_>, item: DefId, args: TyList) -> Ty {
+    let ret = input.env.ret(item).unwrap_or(Ty::VOID);
+    hd_mono::subst(input.pool, input.env, item, args, ret)
+}
+
 /// The flags of instance `id` of `item`.
 fn item_flags(input: &Input<'_>, m: &Module, id: InstId, key: Hash128, item: DefId) -> u32 {
+    let worker = works(input, id);
+    let kind = (input.body)(id).map(|b| b.kind);
+    let cyclic = input.collected.whole.cyclic.contains(&key);
     [
         (input.env.suspends(item), flags::SUSPENDS),
         (input.entry.root(item), flags::ROOT),
         (input.entry.held(item).is_some(), flags::HELD),
         (input.entry.held(item) == Some(true), flags::HELD_ACTIVE),
-        (
-            input.collected.whole.cyclic.contains(&key),
-            flags::COINDUCTIVE,
-        ),
+        (cyclic, flags::COINDUCTIVE),
         (input.collected.whole.ready.contains(&key), flags::READY),
         (hd_mono::has_row_params(input.env, item), flags::ROW_PARAMS),
-        (m.indirect_params[id.idx()].is_some(), flags::INDIRECT),
+        (worker, flags::WORKER),
+        (worker && kind == Some(BodyKind::Fn) && !cyclic, flags::GIVES),
         (m.init_insts.contains(&key), flags::INIT),
         (m.cold_insts.contains(&key), flags::COLD),
     ]

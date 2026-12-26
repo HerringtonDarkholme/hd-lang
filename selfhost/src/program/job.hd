@@ -13,8 +13,7 @@ use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
 use pkg.mono.whole.{bodies, whole}
-use pkg.mono.loans.{Linking, facts_of, find_missing, link_loans}
-use pkg.own.pointer.packed.packed
+use pkg.mono.loans.{Linking, find_missing, link_loans, note_facts}
 use pkg.program.loans.Shaping
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.{Knobs, Pipeline}
@@ -450,7 +449,7 @@ impl Stage:
                 .Err(.Broken(why)) => return self.refused(why)
                 .Err(.Refused(why)) => stopped = why
         if body.instance:
-            body.pointers = packed(&facts_of(box(Shaping { build: self.build.clone() }), &body))
+            note_facts(box(Shaping { build: self.build.clone() }), &mut body)
         let mut out = self.made(&body, .Ok(ZERO))
         if out[0] == MADE:
             out.append(&mut self.told(&owned, returns))

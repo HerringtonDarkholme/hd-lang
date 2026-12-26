@@ -80,6 +80,9 @@ pub struct Declared:
     pub receivers: Map[u32, bool] = {}
 
 impl Shapes for Declared:
+    fn large(&self, ty: u32) -> bool:
+        false
+
     fn reference(&self, ty: u32) -> Reference?:
         match self.cx.kind(ty):
             .Ref(target, fat, whole) =>

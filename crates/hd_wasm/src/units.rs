@@ -252,8 +252,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             runtime,
             // ruled out: Module::inst records keyed reads; numeric indices belong to this link.
             inst_of: _,
-            // ruled out: derived from hashed current/callee bodies and types, read via Module::inst.
-            indirect_params: _,
             addressed,
             objects,
             binding_slots,

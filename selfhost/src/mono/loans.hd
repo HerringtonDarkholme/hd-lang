@@ -3,6 +3,7 @@
 ## types and callees are, so the job that owns the body finds it; the
 ## program's part reads what collection resolved.
 use std.collections.Set
+use pkg.emit.taken.taken
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.BodyRef
 use pkg.mono.keys.Sub
@@ -36,6 +37,8 @@ pub trait Shapes:
     ## The type of field `k` of a tuple or a struct, and that of a variant's.
     fn field(&self, ty: u32, k: u32) -> u32?
     fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?
+    ## Whether a value of the type may live by address in some instance.
+    fn large(&self, ty: u32) -> bool
     ## The trait of a trait value's type.
     fn trait_of(&self, ty: u32) -> u32?
     ## For a method that takes `&self` or `&mut self`, whether it is `&mut`.
@@ -181,6 +184,11 @@ pub fn find_missing(c: &mut Collected, shapes: *dyn Shapes) -> void:
     for at in &supplied:
         c.supplied[*at] = with_facts(c.supplied[at], shapes, &mut done)
 
+## Leaves in an instance's owned body what the link and the emitter ask of it.
+pub fn note_facts(shapes: *dyn Shapes, b: &mut Body) -> void:
+    b.pointers = packed(&facts_of(shapes, b))
+    b.taken = taken(b, fn(ty: u32) -> bool: shapes.large(ty))
+
 fn with_facts(of: BodyRef, shapes: *dyn Shapes, done: &mut Map[u32, BodyRef]) -> BodyRef:
     if of.held != NONE && of.body.instance:
         return of
@@ -188,7 +196,7 @@ fn with_facts(of: BodyRef, shapes: *dyn Shapes, done: &mut Map[u32, BodyRef]) ->
         .Some(made) => return *made
         .None => pass
     let mut body = Body::clone(&*of.body)
-    body.pointers = packed(&facts_of(shapes, &body))
+    note_facts(shapes, &mut body)
     made := BodyRef { id: of.id, body: box(body) }
     done[of.id] = made
     made
@@ -410,6 +418,17 @@ tests:
             assert(run(fn(_k): .Call(target(7, .Instance)), writes))
             # The compiler lowers it.
             assert(!run(fn(k): .Call(target(k, .Builtin(0, .None))), writes))
+
+    it("a call of a value that the program did not resolve may do anything"):
+        let mut c = case()
+        b := lending(&c.types, fn(d):
+            f := number(d)
+            args := d.b.call_args_record(&[], &.None)
+            _ := d.b.emit(CALL_VALUE, f, args, NOTHING, 1)
+        )
+        c.add(b, {})
+        c.add(touching(&c.types, true), {})
+        assert_equal(c.kept(), [(0, 0)])
 
     it("a call of an adapter, which has no body, may do anything"):
         let mut c = case()

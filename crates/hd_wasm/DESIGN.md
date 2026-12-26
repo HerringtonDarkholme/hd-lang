@@ -3028,8 +3028,11 @@ stored makes no call.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.
-- **What stays in Rust**: which parameters pass by address
-  (`emit/indirect.rs`), and the choice of which vtables the link's request
+- **By address** (`taken.hd`): the job that owns a body leaves in it what
+  the body does with the parameters whose types may live by address
+  (`Body.taken`). Whoever emits the function, or a call of it, asks its own
+  layouts which of them do.
+- **What stays in Rust**: the choice of which vtables the link's request
   holds (`emit/dyn_value.rs`).
 
 The stage computes the range test of a checked operation with a constant

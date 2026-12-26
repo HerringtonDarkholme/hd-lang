@@ -390,6 +390,7 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     b.exit_empty.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
     # Its words name rows by distance; the last pass finds them.
     b.pointers = Pointers {}
+    b.taken = []
     # The side rows.
     b.fallback = firsts(new_of, &b.fallback)
     b.held_args = pairs(new_of, &b.held_args)

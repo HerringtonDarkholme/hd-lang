@@ -562,9 +562,11 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
     .Some(hashed)
 
 # The ownership passes' columns, left out when all are empty; each of the
-# last six is left out when it and the later ones are.
+# last seven is left out when it and the later ones are.
 fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void?:
-    tail := if !b.pointers.words.is_empty():
+    tail := if !b.taken.is_empty():
+        7
+    else if !b.pointers.words.is_empty():
         6
     else if !b.exit_empty.is_empty():
         5
@@ -619,6 +621,8 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void?:
         put_col(w, &b.pointers.words)
         put_col(w, &e.tys(&b.pointers.types)?)
         put_col(w, &[for d in &b.pointers.defs => e.t.def(e.paths, *d)])
+    if tail >= 7:
+        put_col(w, &b.taken)
     .Some(())
 
 # Whether instruction `i` is no coercion or its evidence has a wire form: a
@@ -885,6 +889,8 @@ fn read_owned(b: &mut Body, r: &mut Reader, t: &Tables) -> void?:
             types: [for row in &get_col(r, 1)? => t.ty(*row)?],
             defs: [for row in &get_col(r, 1)? => t.def(*row)?],
         }
+    if !r.at_end():
+        b.taken = get_col(r, 1)?
     .Some(())
 
 # The length of the hashed prefix a body's bytes begin with, past its word.

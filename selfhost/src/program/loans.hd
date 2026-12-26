@@ -4,6 +4,7 @@
 use pkg.mono.loans.Shapes
 use pkg.mono.subst.substitute_in
 use pkg.own.pointer.context.Reference
+use pkg.own.cx.Tri
 use pkg.program.build.Build
 use pkg.tir.body.Callee
 
@@ -31,6 +32,10 @@ impl Shapes for Shaping:
 
     fn trait_of(&self, ty: u32) -> u32?:
         self.build.pool.trait_value(self.strip(ty)).map(fn(t): t._0)
+
+    fn large(&self, ty: u32) -> bool:
+        let mut types = self.build.types()
+        types.by_address(ty) != .No
 
     fn receiver(&self, method: u32) -> bool?:
         item := self.build.item(method)

@@ -11,6 +11,7 @@ use std.mem.replace
 
 use pkg.emit.codec.{In, new_in, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
+use pkg.emit.taken.{Signature, by_address}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
@@ -48,11 +49,14 @@ pub let HELD: u32 = 8
 pub let COINDUCTIVE: u32 = 16
 pub let READY: u32 = 32
 pub let ROW_PARAMS: u32 = 64
-pub let INDIRECT: u32 = 128
+## It is a function of its own that never waits, so its worker may take
+## values by address, and with [`GIVES`] give its result so.
+pub let WORKER: u32 = 128
 pub let INIT: u32 = 256
 pub let COLD: u32 = 512
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
+pub let GIVES: u32 = 2048
 
 ## What a body's calls do with counts and memory (`hd_wasm::ported::BodyCalls`),
 ## each list in instruction order.
@@ -88,12 +92,15 @@ pub struct Callee:
     pub promoted: u64
     pub args: List[u32]
     pub params: List[u32]
+    pub ret: u32
     pub row: List[u32]
     ## The keys of its row parameters at `args`, whose context it takes.
     pub param_row: Row
     ## Whether its worker takes each parameter, then gives its result, by
     ## address; empty when it has the leaf ABI alone.
     pub by_address: List[bool]
+    # What its body does with its parameters (`Body.taken`).
+    taken: List[u32]
     ## For a suspending one, whether its cold call takes each declared
     ## parameter with its count.
     pub transfers: List[bool]
@@ -185,8 +192,7 @@ pub struct Inst:
     ## With [`ORIGINS`], each argument's printed name.
     pub shown_args: List[string]
     pub row: List[u32]
-    ## As [`Callee.by_address`] and [`Callee.transfers`].
-    pub by_address: List[bool]
+    ## As [`Callee.transfers`].
     pub transfers: List[bool]
     pub calls: Map[u32, Target]
     pub paths: Walks
@@ -279,7 +285,6 @@ impl Inst:
             args: [],
             shown_args: [],
             row: [],
-            by_address: [],
             transfers: [],
             calls: {},
             paths: {},
@@ -361,9 +366,10 @@ impl Asked:
         promoted := self.i.r.u64()
         args := self.tys()?
         params := self.tys()?
+        ret := self.i.ty()?
         row := self.tys()?
         param_row := self.row()?
-        by_address := self.flags()
+        let taken: List[u32] = read(&mut self.i)?
         transfers := self.flags()
         .Some(
             Callee {
@@ -373,9 +379,11 @@ impl Asked:
                 promoted,
                 args,
                 params,
+                ret,
                 row,
                 param_row,
-                by_address,
+                taken,
+                by_address: [],
                 transfers,
             },
         )
@@ -453,7 +461,6 @@ impl Asked:
         args := self.tys()?
         let shown_args: List[string] = read(&mut self.i)?
         row := self.tys()?
-        by_address := self.flags()
         transfers := self.flags()
         let mut calls: Map[u32, Target] = {}
         for _ in 0..self.i.r.count():
@@ -491,7 +498,6 @@ impl Asked:
                 args,
                 shown_args,
                 row,
-                by_address,
                 transfers,
                 calls,
                 paths,
@@ -626,7 +632,16 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         hook_at[hook] = (at, lends)
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
-    cx := new_cx(pool, env, options & WASM64 != 0)
+    let mut cx = new_cx(pool, env, options & WASM64 != 0)
+    for k in 0..callees.len():
+        c := &callees[k]
+        if c.flags & WORKER != 0:
+            signed := Signature {
+                params: c.params.clone(),
+                ret: c.ret,
+                gives: c.flags & GIVES != 0,
+            }
+            callees[k].by_address = by_address(&mut cx, &signed, &callees[k].taken)
     .Some(
         Link {
             options,

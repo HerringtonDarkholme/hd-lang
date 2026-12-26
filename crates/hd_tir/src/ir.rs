@@ -1446,6 +1446,10 @@ pub struct Body {
     /// What the owned body accesses and lends through counted pointers
     /// ([`Pointers`]); the wire's owned section.
     pub pointers: Pointers,
+    /// What it does with the parameters it may take by address, in the
+    /// emitter's words (`selfhost/src/emit/taken.hd`); the wire's owned
+    /// section.
+    pub taken: Vec<u32>,
 }
 
 /// What an instance's body accesses and lends through its `*T`s, which the
@@ -2830,6 +2834,7 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
         || !b.exits.is_empty()
         || !b.exit_empty.is_empty()
         || !b.pointers.words.is_empty()
+        || !b.taken.is_empty()
     {
         errs.push(VerifyError {
             invariant: 22,

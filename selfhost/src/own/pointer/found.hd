@@ -14,7 +14,17 @@ use pkg.own.pointer.facts.{
 }
 use pkg.own.pointer.loans.{Loan, loans}
 use pkg.tir.body.{Body, is_call, word}
-use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, LOAN_BEGIN, READ, REF, STORE}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    LOAN_BEGIN,
+    READ,
+    REF,
+    STORE,
+}
 use pkg.tir.topo.view
 
 ## How a body uses a top-level binding, a bit each. It writes it or a place in
@@ -42,8 +52,8 @@ pub struct Global:
 pub struct Found:
     pub accesses: List[Access] = []
     pub loans: List[Loan] = []
-    ## The calls of a declaration, which may do anything unless the program
-    ## resolved them, and the suspensions, which always may.
+    ## The calls, of a declaration or a value, which may do anything unless
+    ## the program resolved them, and the suspensions, which always may.
     pub calls: List[u32] = []
     pub waits: List[u32] = []
 
@@ -78,7 +88,7 @@ pub fn find(cx: *dyn PointerCx, b: &Body, work: &mut usize) -> Facts:
         let lends = false
         for i in &rows:
             tag := b.tags[usize(*i)]
-            if is_call(tag):
+            if is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL:
                 found.calls.push(*i)
             if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
                 found.waits.push(*i)

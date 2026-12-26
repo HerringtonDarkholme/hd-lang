@@ -23,6 +23,7 @@ pub use self.{
     request,
     rt,
     sym,
+    taken,
     unit,
     value,
     vector,

@@ -1072,6 +1072,7 @@ columns! {
         exits: Trailing<Col<(u32, u32)>>,
         exit_empty: Trailing<Col<(u32, LocalId)>>,
         pointers: Trailing<PointerRows>,
+        taken: Trailing<Col<u32>>,
     }
 }
 
@@ -1693,6 +1694,7 @@ mod tests {
         body.pointers.words = vec![1, 0, 0];
         body.pointers.types = vec![Ty::I32];
         body.pointers.defs = vec![g];
+        body.taken = vec![2, 0];
         body.anchors = vec![0, crate::ir::NONE, 2];
         body.inlined.frames = vec![[3, 2, g.raw(), 1]];
         body.inlined.origins = vec![[4, 1]];

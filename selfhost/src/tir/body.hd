@@ -374,6 +374,9 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## What it does with the parameters it may take by address, as
+    ## `pkg.emit.taken` writes it.
+    pub taken: List[u32] = []
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT

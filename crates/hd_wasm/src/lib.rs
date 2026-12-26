@@ -1058,7 +1058,6 @@ fn link_prepared(
         .units
         .filter(|_| session.is_none() && previous.is_none())
         .map(|store| units::Bases::new(input, store, &groups));
-    emit::prepare_indirect(input, &mut m);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
     let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));

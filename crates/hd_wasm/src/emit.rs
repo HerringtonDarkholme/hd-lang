@@ -13,14 +13,11 @@ use crate::module::Module;
 
 mod bodies;
 pub(crate) use bodies::BodyGroups;
-pub(crate) use indirect::prepare as prepare_indirect;
 pub(crate) mod ctx;
 pub(crate) use ctx::key_id;
 pub(crate) use ctx::slot_ctx;
 pub(crate) mod dyn_value;
 pub(crate) use dyn_value::slot_call;
-mod indirect;
-pub(crate) use indirect::Params as IndirectParams;
 
 /// Read a fact guaranteed by the named checked/collected producer.
 /// Typed accessors keep the producer proof beside the lookup; sharing this

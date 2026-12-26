@@ -166,6 +166,7 @@ impl['a] Verifier['a]:
             || !b.exits.is_empty()
             || !b.exit_empty.is_empty()
             || !b.pointers.words.is_empty()
+            || !b.taken.is_empty()
         ):
             self.err(
                 22,
