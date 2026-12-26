@@ -46,7 +46,6 @@ plant-quadratic = []
 [dependencies]
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
-hd_lsp = { workspace = true }
 hd_deps = { workspace = true }
 hd_diag = { workspace = true }
 hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
@@ -82,10 +81,7 @@ rustix = { version = "=1.1.6", default-features = false, features = ["process", 
 [target.'cfg(any(unix, windows))'.dependencies]
 # The Node process helper owns the child group or Job before it runs.
 process-wrap = { version = "=10.0.1", default-features = false, features = ["std", "tokio1", "job-object", "process-group"] }
-tokio = { version = "=1.53.2", default-features = false, features = ["io-std", "io-util", "net", "process", "rt", "sync", "macros"] }
-# `hd lsp`'s stdio transport (`lsp_cmd.rs`): JSON-RPC framing and dispatch
-# to the `hd_lsp` core, on the tokio runtime above (`io-std` for its pipes).
-tower-lsp-server = { version = "=0.23.0", default-features = false, features = ["runtime-tokio"] }
+tokio = { version = "=1.53.2", default-features = false, features = ["io-util", "net", "process", "rt", "sync", "macros"] }
 
 [lints]
 workspace = true

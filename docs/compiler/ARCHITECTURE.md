@@ -11,7 +11,7 @@ or the spec, the code and the spec win.
 
 `hd_driver` runs one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
-(`hd_syntax`). `hd_project` maps files to modules, units and packages.
+(`hd_syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, which
 `hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
@@ -47,8 +47,9 @@ Front half:
 - `hd_syntax`: the tokens, skims and green tree that the lexer, the skim
   and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
-- `hd_project`: a manifest's data, source discovery, modules, units and
-  the package graph. `selfhost/src/project` reads and edits the `hd.toml`
+- `hd_project`: a manifest's data, and the modules, units and package
+  graph as data, which `selfhost/src/modules` finds in the `lex` stage.
+  `selfhost/src/project` reads and edits the `hd.toml`
   text, in the package stage that `hd_deps` runs.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
@@ -117,8 +118,10 @@ Tools and front ends:
   files of the ABI model from it, and the generators of a package's
   JavaScript glue, Rust companion and C header, an hd program that
   `hd_stages` holds.
-- `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
-  [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
+- `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
+  language server behind `hd lsp` and the REPL's rules. The front stage
+  answers the questions; the rest is an hd program that `hd_stages` holds.
+  [language-server.md](language-server.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an
   in-memory store. [DESIGN.md](../../crates/hd_web/DESIGN.md)
 - `hd_wat`: the playground's lazily loaded WAT printer; independent of
@@ -172,6 +175,8 @@ Tools and front ends:
   the ownership passes and the inliner.
 - [ownership.md](ownership.md): counts per instance, pointer loans
   (model A) and raw buffers.
+- [language-server.md](language-server.md): `hd lsp`, what an editor asks
+  the compiler, the REPL's rules and the playground's editor.
 - [live-execution.md](live-execution.md): the REPL, the execution journal
   and replay.
 - [durable-runs.md](durable-runs.md): durable runs: the journal on disk,

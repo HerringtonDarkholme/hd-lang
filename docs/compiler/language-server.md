@@ -1,0 +1,97 @@
+# The Language Server And The REPL
+
+Part of the [compiler design](ARCHITECTURE.md). The rules are
+[`cli.lsp.*`](../../spec/cli/command-line.md#language-server) and
+[`cli.repl.*`](../../spec/cli/command-line.md#r-cli.repl.package.lib).
+
+`hd lsp` answers an editor from the compiler's own analysis: the driver's
+check goal over the warm cache, with the open documents' unsaved text laid
+over the disk. There is no second parser or checker, as tsserver, gopls and
+sourcekit-lsp sit on their compilers (rust-analyzer is the exception).
+
+`hd lsp` serves hover, go-to-definition, completion, find-references and
+formatting. The playground's editor serves hover and completion, and the
+REPL completion. The server publishes no diagnostics (`hd check` reports
+them), and there is no document outline and there are no code actions.
+
+## 1. Who Does What
+
+| Part | Does |
+| --- | --- |
+| `selfhost/src/ide` | the answers: what a name refers to, where else it is named, what may be written at a place. It runs in the front stage, with the checked modules at hand |
+| `selfhost/src/lsp` | the protocol, the documents, what an editor shows, and the REPL's rules. It runs in the editor's stage (`src/bin/lsp_stage.hd`), one instance for a session |
+| `crates/hd_driver/src/ide.rs` | which modules a question is about, and the entries that keep each module's names |
+| `crates/hd_command/src/editor.rs` | what the editor's stage asks of its host: the run that answers a question, the text of a module, where a file's project is |
+| `crates/hd_command/src/lsp_cmd.rs` | standard input and output, and the projects on disk |
+| `crates/hd_command/src/repl.rs` | the terminal and the runtime's session, which the REPL's rules drive |
+| `crates/hd_web/src/lsp.rs` | the same jobs for the playground, whose page speaks no JSON-RPC |
+
+The bytes of an answer pass from the front stage through the driver to the
+editor's stage unread (`selfhost/src/ide/wire.hd`).
+
+## 2. A Request
+
+```text
+ editor ─► hd lsp ─ bytes ─► the editor's stage: frames, documents, requests
+                              │ `analyze ROOT KIND FILE OFFSET`, open texts
+                              ▼
+            one run of the driver, Goal::CheckTests over an overlay
+                              │ the front stage's answer (pkg.ide)
+                              ▼
+          the editor's stage: Markdown, locations, items ─ `write` ─► editor
+```
+
+- **An edit** changes the document's text, in the session's position
+  encoding, and nothing else. A burst of keystrokes before a request costs
+  one analysis.
+- **The overlay.** An open document's text replaces its file, or adds a file
+  (`hd_project::Overlay`), as gopls overlays do. Every other file is a stamp
+  hit. The open files are the check's roots.
+- **The names of a module.** Its check gives a map of the names that it
+  writes and what each refers to (`pkg.ide.names`). The driver keeps the map
+  under the module's check key (`uses` entries). Hover, definition and
+  references read the maps, so a question about modules that did not change
+  checks nothing. A references query is one pass over the root package's
+  maps. A module with errors keeps the names that resolved.
+- **Completion** is answered by the check of the module that is being
+  written, which knows the type before a `.`. That module is checked again,
+  and the others are read from the cache. When no name is being written at the
+  offset, the text that is analyzed has a name there, so `p.` parses as a
+  field access.
+- **A line being typed.** A query's run checks the items of the queried
+  module whose parse errors left a whole tree (`Parse::whole`), which
+  `hd check` skips as broken: a delimiter still open closes where its scope
+  ends, and a `.` with no name after it stands alone. The run reports
+  nothing, and a module that does not parse is never cached.
+- **A completion's documentation** is read when the editor asks for one item
+  (`completionItem/resolve`), as rust-analyzer does. An item's `data` is the
+  number of its completion and its place in that. The server keeps the last
+  completion's run, so the request costs one parse of the declaring file. An
+  item of an earlier completion resolves to itself.
+- **Formatting** runs the formatter over the open text in the editor's stage
+  (`pkg.fmt`), and answers one edit of the whole document.
+
+A project's runs share its `Reuse` while it has an open document, so a
+request decodes no interface whose key holds. A run's cache entries are
+published on a thread after the response.
+
+## 3. The REPL
+
+The editor's stage holds the rules (`selfhost/src/lsp/repl.hd`): when an
+input is complete, what a command does, which inputs the session keeps, and
+what Tab offers. `hd` gives it a line, and it says what to read, build or run
+next. The Rust side keeps the sources of the inputs, builds each one through
+the driver and runs it in the engine's session
+([hd_command §7.8](../../crates/hd_command/DESIGN.md#78-the-repl)).
+
+Tab analyzes the line being edited as the next input, `repl#N`, with the
+kept inputs before it. `:doc EXPR` does the same with the expression and
+shows its last name's hover. Neither takes an input number.
+
+## 4. The Playground
+
+The page's one compiler module answers the editor's jobs too
+(`src/bin/page_stage.hd`, jobs that start with `lsp `). A hover and a
+completion are two jobs each: one turns the editor's position into the text
+to analyze and its offset, and after the run one gives what to show. The
+wire's goals 8 to 10 carry them ([hd_web](../../crates/hd_web/DESIGN.md)).

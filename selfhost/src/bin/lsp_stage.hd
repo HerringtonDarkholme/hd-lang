@@ -1,0 +1,20 @@
+# The editor's stage (#3384): the language server of `hd lsp`, and the rules of
+# the REPL. One instance serves a whole session.
+#
+# It asks for its next job, whose fields `pkg.lsp.job` has, and gives the
+# answer in column 1. An empty job ends it. A program is analyzed by the front
+# stage, never here: a job asks the compiler for that.
+#
+# Cost: each job's own work. The open documents stay between jobs.
+use pkg.host.Compiler
+use pkg.lsp.job.new_editor
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    let mut editor = new_editor(compiler)
+    while true:
+        let mut job = List.filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        compiler.bytes(1, &editor.answer(job))

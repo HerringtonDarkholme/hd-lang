@@ -1,12 +1,10 @@
 //! The documentation's stage (`selfhost/src/doc`), an hd program that this
-//! `hd` runs: for `hd doc`, for `hd lint`'s links, and for the hover of the
-//! language server and the REPL. This is the side that gives it its jobs
+//! `hd` runs: for `hd doc` and for `hd lint`'s links. This is the side that gives it its jobs
 //! (`selfhost/src/doc/job.hd`); it holds what the pages need besides: the
 //! templates, which are part of a job, and the files beside the pages.
 
 use std::sync::Arc;
 
-use hd_base::HashMap;
 use hd_iface::Named;
 use hd_stages::fields::{Answer, Job};
 
@@ -81,42 +79,35 @@ fn templates() -> Vec<(String, String)> {
         .collect()
 }
 
-/// A place in an example: a line of it, counted from 0, and a byte range of
-/// that line as the documentation writes it, a hidden line's `\` included.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Spot {
-    pub(crate) line: usize,
-    pub(crate) lo: usize,
-    pub(crate) hi: usize,
+/// One example's doc test, which was checked as module `module`.
+pub(crate) struct Checked {
+    pub(crate) module: String,
+    pub(crate) test: hd_stages::examples::DocTest,
 }
 
-/// What one identifier of an example names, as the checker says.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Fact {
-    /// An item or a member: its declaring module's full path and its name
-    /// below the module, a member under its owner (`List.push`).
-    Item { module: String, path: String },
-    /// A local binding: where it is declared, so a shadowing binding is
-    /// another one, its type as the checker prints it, and the place it
-    /// borrows from when the checker establishes exactly one.
-    Local {
-        binding: Spot,
-        ty: Option<String>,
-        borrows: Option<Spot>,
-    },
+/// The examples checked as the doc tests they are (`module.test.doc.block`),
+/// and what the front stage says of the names in them, unread.
+#[derive(Default)]
+pub(crate) struct Examples {
+    pub(crate) tests: Vec<Checked>,
+    pub(crate) facts: Vec<u8>,
 }
 
-/// The facts of every checked example, by its code as the documentation
-/// writes it between its fences, lines joined by `\n`. Two examples with
-/// the same code check alike, so they share facts.
-pub(crate) type Examples = HashMap<String, ExampleFacts>;
-
-#[derive(Default, Debug)]
-pub(crate) struct ExampleFacts {
-    pub(crate) tokens: Vec<(Spot, Fact)>,
-    /// The input that runs it in a browser, and the capabilities that it
-    /// needs. None means unknown.
-    pub(crate) repl: Option<(String, Vec<String>)>,
+impl Examples {
+    fn write(&self, job: &mut Job) {
+        job.list(&self.tests, |job, c| {
+            job.text(&c.module);
+            job.text(&c.test.program);
+            job.text(&c.test.code);
+            job.list(&c.test.lines, |job, line| {
+                job.number(line.at);
+                job.flag(line.shift < 0);
+                job.number(line.shift.unsigned_abs() as usize);
+            });
+            job.text(c.test.repl_input.as_deref().unwrap_or_default());
+        });
+        job.bytes(&self.facts);
+    }
 }
 
 /// The path of a module below its package, empty for the root module, and
@@ -265,10 +256,7 @@ impl Documentation {
         job.maybe(bar.repository.as_deref());
         job.pairs(&bar.links);
         job.pairs(&templates());
-        job.list(examples, |job, (code, facts)| {
-            job.text(code);
-            write_facts(job, facts);
-        });
+        examples.write(&mut job);
         let answer = self.run(job.finish(), p.include, &|_| None)?;
         let mut answer = Answer::new(&answer);
         Ok(Rendered {
@@ -322,41 +310,4 @@ impl Documentation {
         let answer = self.run(job.finish(), include, &|_| None)?;
         Answer::new(&answer).text().map(str::to_owned)
     }
-
-    /// What the language server's core asks (`hd_lsp::documentation`).
-    pub(crate) fn entries(mut self) -> hd_lsp::documentation::Stage {
-        Box::new(move |job| self.run(job, &|_| None, &|_| None))
-    }
-}
-
-fn write_facts(job: &mut Job, facts: &ExampleFacts) {
-    let spot = |job: &mut Job, s: &Spot| {
-        job.number(s.line);
-        job.number(s.lo);
-        job.number(s.hi);
-    };
-    job.list(&facts.tokens, |job, (at, fact)| {
-        spot(job, at);
-        match fact {
-            Fact::Item { module, path } => {
-                job.flag(true);
-                job.text(module);
-                job.text(path);
-            }
-            Fact::Local {
-                binding,
-                ty,
-                borrows,
-            } => {
-                job.flag(false);
-                spot(job, binding);
-                job.maybe(ty.as_deref());
-                job.list(borrows, spot);
-            }
-        }
-    });
-    job.list(&facts.repl, |job, (input, caps)| {
-        job.text(input);
-        job.list(caps, |job, cap| job.text(cap));
-    });
 }

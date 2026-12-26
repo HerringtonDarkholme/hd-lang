@@ -1,4 +1,5 @@
 pub use self.{
+    alone,
     body,
     bounds,
     caller,
@@ -15,7 +16,6 @@ pub use self.{
     facts,
     give,
     grow,
-    identified,
     joint,
     header,
     init,
@@ -24,6 +24,7 @@ pub use self.{
     plans,
     moved,
     moves,
+    offered,
     part,
     misuse,
     pipe,

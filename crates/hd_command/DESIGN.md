@@ -239,7 +239,9 @@ asks for it.
 
 `hd` with no arguments on a terminal opens the REPL (`repl.rs`). The
 terminal REPL runs on wasmtime; a scripted session (`hd --repl FILE`)
-takes `--engine` and also runs on Node (`cli.repl.script.engine`).
+takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
+rules are an hd program in the editor's stage (`selfhost/src/lsp/repl.hd`),
+which says what to read, build and run next; `repl.rs` does it.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -323,18 +325,18 @@ release does, so the compiler needs no spec decision. The full table:
 
 ### 7.11 `hd lsp`
 
-`lsp_cmd.rs` is the stdio transport of `hd_lsp`'s server
-([`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
+`lsp_cmd.rs` passes standard input to the editor's stage, an hd program,
+and writes what it answers
+([language-server.md](../../docs/compiler/language-server.md),
+[`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
 
-1. tower-lsp-server reads and writes the framed messages on a
-   current-thread tokio runtime, with its concurrency level 1, so each
-   message reaches the core in the order it came. A request that runs the
-   analysis runs on a blocking thread.
+1. One thread reads and serves the messages, so each is handled in the
+   order it came.
 2. A document's project is chosen as `hd check FILE` chooses it: the
    package that holds it under a root, else the file alone.
 3. A request loads the project from the disk, as `hd check` does, and
    runs `Goal::CheckTests` over an overlay of the open documents' text
-   (`hd_lsp::overlay`) with the open documents as check roots and the
+   (`hd_project::Overlay`) with the open documents as check roots and the
    request's position as the driver's query. Its store is the disk store
    behind a `DeferredStore`, published on a thread after the run. The
    project's `Reuse` lives across runs, so a request decodes no interface

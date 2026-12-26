@@ -83,7 +83,11 @@ impl StageRunner for Buggy {
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
-        unreachable!("the driver runs no `{}` program", program.name())
+        match program {
+            // What finds the build's modules.
+            Program::Lex => hd_stages::testing::embedded().runner.tool(program),
+            _ => unreachable!("the driver runs no `{}` program", program.name()),
+        }
     }
 }
 

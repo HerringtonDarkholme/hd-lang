@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_syntax::columns::Syntax;
-use hd_syntax::{Lexed, Lexer, Parse};
+use hd_syntax::{Lexed, Parse};
 
 use crate::examples::{self, DocTest, Documentation, IncludeError, Source, Wants};
 use crate::host_abi::{HostAbi, answer, block, number};
@@ -48,7 +48,8 @@ impl Embedded {
     }
 }
 
-/// The stages that every link of the driver runs, on Node.
+/// The stages that every build of the driver runs, on Node, and the `lex`
+/// stage, which finds its modules.
 ///
 /// # Panics
 /// The stage's file cannot be written.
@@ -61,11 +62,13 @@ pub fn embedded() -> &'static Embedded {
 fn start() -> Result<Embedded, String> {
     let (resolver, _) = written(Program::Front, crate::FRONT)?;
     let (optimizer, _) = written(Program::Opt, crate::OPT)?;
-    let (coder, dir) = written(Program::Code, crate::CODE)?;
+    let (coder, _) = written(Program::Code, crate::CODE)?;
+    let (lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
         (Program::Front, resolver.as_path()),
         (Program::Opt, optimizer.as_path()),
         (Program::Code, coder.as_path()),
+        (Program::Lex, lexer.as_path()),
     ];
     let runner = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
     Ok(Embedded::on(Arc::new(runner)))
@@ -187,21 +190,22 @@ fn length(rest: &mut &[u8]) -> usize {
     }
 }
 
-/// The documentation stage's answer to `job`, from an instance of its own.
+/// The editor's stage's answer to `job`, from an instance of its own, with
+/// `serve` for what it asks.
 ///
 /// # Errors
 /// The build holds no such stage, or it failed.
-pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
+pub fn editor(
+    job: Vec<u8>,
+    serve: &mut (dyn FnMut(&[u8]) -> Vec<u8> + '_),
+) -> Result<Vec<u8>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
     let stages = STAGE
-        .get_or_init(|| runner(Program::Doc, crate::DOC))
+        .get_or_init(|| runner(Program::Lsp, crate::LSP))
         .as_ref()
         .map_err(Clone::clone)?;
     let none = Given::Unit(Box::default());
-    match stages
-        .tool(Program::Doc)?
-        .run(job, none, &mut |_| Vec::new())?
-    {
+    match stages.tool(Program::Lsp)?.run(job, none, serve)? {
         Given::Unit(columns) => columns[0]
             .clone()
             .ok_or("the stage gave no answer".to_owned()),
@@ -225,12 +229,12 @@ fn written(program: Program, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> 
 
 static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
 
-/// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
-/// a test whose subject calls them.
+/// Gives `hd_syntax::parse` and `lex` the embedded stages, in a test whose
+/// subject calls them.
 pub fn install_parser() {
-    hd_syntax::install_lexer(Lexer {
+    hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
-        highlight: |line| TEXTS.highlight(line),
+        modules: |job, ask| TEXTS.modules(job, ask),
     });
     hd_syntax::install_parser(|text| {
         let syntax = texts().syntax(text)?;

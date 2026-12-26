@@ -1,0 +1,61 @@
+## The jobs of the playground's editor, whose page speaks no JSON-RPC: a hover
+## and a completion are two jobs each, with the page's compiler analyzing the
+## text between them. `crates/hd_web/src/lsp.rs` is the other side.
+use pkg.doc.fields.{Answer, Fields}
+use pkg.ide.wire.{FIELD, LOCAL, METHOD, MODULE, read_candidates, read_reference}
+use pkg.lsp.ask.Asker
+use pkg.lsp.show.{hover, offered}
+use pkg.lsp.text.{Encoding, Lines, with_name}
+
+## Answers the job `kind`, whose fields follow. False when it is another kind.
+pub fn answer_page(kind: string, f: &mut Fields, asker: *mut Asker, out: &mut Answer) -> bool:
+    match kind:
+        # The byte of a position, counted in UTF-16, and the text to analyze.
+        "place" =>
+            text := f.text()
+            line := f.number()
+            offset := Lines.new(text).offset(line, f.number(), &Encoding.Utf16)
+            out.text("$offset")
+            out.text(if f.flag(): with_name(text, offset) else: text)
+        # The Markdown at a name, none at no name.
+        "hover" =>
+            let mut shown: List[string] = []
+            for (of, _) in read_reference(f.field()):
+                for found in of:
+                    source := found.declared.as_ref().and_then(fn(d): asker.text_of(d.module))
+                    shown.push(hover(&found, source))
+            out.texts(&shown)
+        # Each name offered, its kind, a field's type, and whether `document`
+        # may have more about it.
+        "offers" =>
+            found := read_candidates(f.field()).unwrap_or([])
+            out.text("${found.len()}")
+            for c in found:
+                out.text(c.name)
+                out.text(kind_name(c.kind))
+                out.texts(&[for d in [c.detail] if !d.is_empty() => d])
+                out.text(if c.source.is_some(): "1" else: "0")
+        # The Markdown of one of those names, by its place.
+        "document" =>
+            k := f.number()
+            found := read_candidates(f.field()).unwrap_or([])
+            let mut shown: List[string] = []
+            for c in found.get(k):
+                for source in c.source.as_ref():
+                    for text in asker.text_of(source.module):
+                        shown.extend(offered(c.name, source, text))
+            out.texts(&shown)
+        _ => return false
+    true
+
+fn kind_name(kind: u8) -> string:
+    if kind == LOCAL:
+        "local"
+    else if kind == METHOD:
+        "method"
+    else if kind == FIELD:
+        "field"
+    else if kind == MODULE:
+        "module"
+    else:
+        "item"

@@ -585,7 +585,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   as Rust's `drop_in_place`). A reference to such a value is never
   promoted to its value (`layout::holds_drop`, §23.40), since that would
   bind it twice.
-- **Runtime modules are std's.** `hd_project::UseRoots` refuses a use of
+- **Runtime modules are std's.** The resolver (`resolve/use_roots.hd`) refuses a use of
   `std.rt` or a module under it from any package but std, as
   `std-only-use` (`module.rt.std-only.error`).
 - **The unit `std.rt`.** `lib/std/rt/`'s modules see only `std.core`'s
