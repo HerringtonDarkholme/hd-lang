@@ -348,7 +348,7 @@ impl SpanChildren:
 ## (`ModuleSpans`): the first anchor of each item and slot. Cost: one pass
 ## over the anchors, then a probe a position.
 pub struct Places:
-    src: *Src
+    pub src: *Src
     rows: Map[(u32, u32), Anchor] = {}
     # The file's declarations, and the members of each one asked for.
     decls: List[usize]
@@ -364,8 +364,8 @@ impl Places:
     fn anchor(&self, def: u32, slot: u32) -> Anchor?:
         self.rows.get(&(def, slot)).map(fn(a: &Anchor): a.clone())
 
-    # The bytes an anchor names in the file it was taken from.
-    fn resolve(&mut self, a: &Anchor) -> Span?:
+    ## The bytes an anchor names in the file it was taken from.
+    pub fn resolve(&mut self, a: &Anchor) -> Span?:
         if a.decl == RAW:
             return .Some(Span { file: self.src.file, lo: a.tok, hi: a.count })
         decl := self.decls.get(usize(a.decl))?
@@ -489,7 +489,6 @@ pub fn encode_diags(srcs: &List[*Src], diags: &Diags) -> List[u8]:
         index := indexes[&file]
         w.u32(u32(file))
         w.str(d.code)
-        w.u8(0)
         let (at, _) = index.of_span(d.span.lo, d.span.hi)
         at.encode(&mut w)
         w.str(d.message)
@@ -501,12 +500,10 @@ pub fn encode_diags(srcs: &List[*Src], diags: &Diags) -> List[u8]:
             for e in &f.edits:
                 # An empty edit is anchored by the byte after it.
                 let (place, base) = index.of_span(e.lo, if e.hi > e.lo: e.hi else: e.lo + 1)
-                w.u32(u32(file))
                 place.encode(&mut w)
                 w.u32(e.lo.wrapping_sub(base))
                 w.u32(e.hi.wrapping_sub(base))
                 w.str(e.text)
-        w.u32(0)
     w.bytes
 
 tests:

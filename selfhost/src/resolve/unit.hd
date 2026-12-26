@@ -43,7 +43,8 @@ use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
 use pkg.resolve.uses.{test_use_decls, tests_items}
-use pkg.resolve.world.{Store, UnitIn, read_job}
+use pkg.resolve.job.lone_module
+use pkg.resolve.world.{Store, UnitIn}
 use pkg.syntax.kind.{
     ASSOCIATED_TYPE_DECL,
     BLOCK,
@@ -273,9 +274,7 @@ fn note_library(u: *mut Unit, path: string) -> void:
 fn private_items(u: *mut Unit, path: string) -> List[*Item]:
     let .Some(live) = u.r.world.live else:
         return []
-    let (_, taken) = read_job(u.names, live, live.ask("module", path).to_utf8())
-    let mut unit = taken
-    unit.over = true
+    let mut unit = lone_module(live, path).expect("the library is a module of the run")
     let mut out: List[*Item] = []
     for items in &build_unit(&mut unit, u.store).modules:
         for it in items:
@@ -479,7 +478,8 @@ tests:
     use pkg.resolve.item.encode_items
     use pkg.resolve.names.Names
     use pkg.resolve.scope.item
-    use pkg.resolve.world.{Iface, decode_iface, new_store, read_bundle}
+    use pkg.resolve.texts.unit_of
+    use pkg.resolve.world.{Iface, Session, decode_iface, new_store}
 
     fn keys(rows: &Map[(string, string), bool]) -> List[(string, string)]:
         let mut out = [for (k, _) in rows => *k]
@@ -502,13 +502,9 @@ tests:
     # what resolving it took ([`Names.work`]).
     fn resolved(source: string) -> (UnitOut, usize):
         store := new_store()
-        bundle := "unit app\nmodule app 0 ${source.len()}\n$source\nroots app app app none 0\nask unit app app\nend\n"
-        match read_bundle(store.names, bundle.to_utf8()):
-            .Ok(units) =>
-                let mut unit = units[0].clone()
-                built := build_unit(&mut unit, store)
-                (built, store.names.work)
-            .Err(message) => panic(message)
+        let mut unit = unit_of("app", "app", &[("app", source)])
+        built := build_unit(&mut unit, store)
+        (built, store.names.work)
 
     # Tenfold the declarations take at most twelvefold the steps.
     fn linear(what: string, source: fn(usize) -> string, n: usize) -> void:
@@ -574,27 +570,27 @@ tests:
     # on of one session, each resolved after those before it.
     fn session_codes(inputs: &List[string]) -> List[List[string]]:
         store := new_store()
-        let mut nested: List[string] = []
+        let mut outer: List[(string, string, string)] = []
         let mut out: List[List[string]] = []
         for (k, source) in inputs.iter().enumerate():
             path := "repl.n${k + 1}"
-            let mut bundle = "unit $path\nmodule $path 0 ${source.len()}\n$source\nroots repl $path repl none 0\nsession"
-            for i in 0..k:
-                bundle += " repl.n${i + 1}"
-            bundle += "\n${nested.join("")}ask unit $path $path\n"
-            for i in 0..k:
-                bundle += "ask unit repl.n${i + 1} repl.n${i + 1}\nask iface repl.n${i + 1} 1\n"
+            let mut unit = unit_of(path, "repl", &[(path, *source)])
+            modules := [for (_, module, _) in &outer => module]
+            unit.mods[0].session = .Some(box(Session { modules, outer: outer.clone() }))
+            for (_, module, _) in &outer:
+                unit.answers.unit[module] = module
+                unit.answers.iface[module] = true
             for m in ["std.a", "std.b"]:
-                bundle += "ask unit $m $m\nask usable $m 1\nask test $m 0\nask published $m 1\nask iface $m 0\n"
-            units := match read_bundle(store.names, (bundle + "end\n").to_utf8()):
-                .Ok(units) => units
-                .Err(message) => panic(message)
-            let mut unit = units[0].clone()
+                unit.answers.unit[m] = m
+                unit.answers.usable[m] = true
+                unit.answers.test[m] = false
+                unit.answers.published[m] = 1
+                unit.answers.iface[m] = false
             built := build_unit(&mut unit, store)
             r := built.unit.r
             entry := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, unit_iface(&unit, &built, &entry))
-            nested.push("nest repl#${k + 1} $path $path\n")
+            outer.push(("repl#${k + 1}", path, path))
             let mut found: List[string] = []
             for d in [built.diags.rows..., built.use_diags.rows...]:
                 found.push("${d.code}: ${d.message}")
@@ -637,15 +633,9 @@ tests:
         # A std of one module, of whose prelude names it exports one, keeps
         # one private and lacks two.
         texts := [("std.cmp", "pub trait Eq\ntrait Ord\n"), ("app", "")]
-        let mut bundle = "unit app\n"
-        for (path, text) in &texts:
-            bundle += "module $path 0 ${text.len()}\n$text\nroots app app app none 0\n"
+        let mut unit = unit_of("app", "app", &texts)
         for (path, _) in &texts:
-            bundle += "ask unit $path app\nask usable $path 1\nask test $path 0\nask published $path 0\n"
-        units := match read_bundle(store.names, (bundle + "end\n").to_utf8()):
-            .Ok(units) => units
-            .Err(message) => panic(message)
-        let mut unit = units[0].clone()
+            unit.answers.published[path] = 0
         built := build_unit(&mut unit, store)
         assert_equal([for d in &built.diags.rows => d.message], [])
         scope := built.scopes[1].scope
@@ -691,15 +681,7 @@ fn private() -> void: pass
             ("std.meta.away", "@deprecated(\"gone\")\n\npub use std.meta.{Gone}\n"),
             ("std.meta.torn", "pub struct Torn(\n"),
         ]
-        let mut bundle = "unit std.meta\n"
-        for (path, text) in &texts:
-            bundle += "module $path 0 ${text.len()}\n$text\nroots std $path std none 0\n"
-        for (path, _) in &texts:
-            bundle += "ask unit $path std.meta\nask usable $path 1\nask published $path 1\n"
-        units := match read_bundle(names, (bundle + "end\n").to_utf8()):
-            .Ok(units) => units
-            .Err(message) => panic(message)
-        let mut unit = units[0].clone()
+        let mut unit = unit_of("std.meta", "std", &texts)
         built := build_unit(&mut unit, store)
         r := built.unit.r
         out := write_iface(&unit, &built, &mut r.world, store)

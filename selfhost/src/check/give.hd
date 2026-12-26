@@ -95,6 +95,7 @@ pub fn checked_bodies(
             []
         m_in := &unit.mods[k]
         errors := write_module(m_in, built, k, parts, m, checked, &found, &mut out)
+        out.u8(if m_in.lints: 1 else: 0)
         if m_in.lints:
             scope := built.scopes[k].scope
             rows := match lint:
@@ -102,6 +103,7 @@ pub fn checked_bodies(
                     findings(lint, m_in, built.unit, scope, &built.blocks[k], &facts[k])
                 _ => []
             out.take_blob(write_findings(names, m_in.src, &rows))
+        out.u8(if asked: 1 else: 0)
         if asked:
             out.take_blob(editor)
     out.bytes
@@ -189,7 +191,8 @@ tests:
     use pkg.resolve.module.parts_of
     use pkg.resolve.names.Names
     use pkg.resolve.unit.build_unit
-    use pkg.resolve.world.{new_store, read_bundle}
+    use pkg.resolve.texts.unit_of
+    use pkg.resolve.world.new_store
     use pkg.structure.cases.templates
     use pkg.tir.body.{KIND_DERIVE_INSTANCE, KIND_FACT}
     use pkg.tir.wire.read_body
@@ -206,6 +209,9 @@ tests:
         done: usize
         # The bodies that no entry has.
         apart: List[u8]?
+        # What the linter finds, and what an editor asked for.
+        findings: List[u8]?
+        editor: List[u8]?
         rest: Reader
 
     fn read_given(names: *mut Names, from: Reader) -> Given:
@@ -222,21 +228,37 @@ tests:
         if r.u8() == 1:
             apart = .Some(r.blob())
             _ := r.blob()
-        Given { names, sections, errors, open, broken, poison, done, apart, rest: r }
+        part := fn(r: &mut Reader) -> List[u8]?:
+            if r.u8() == 1: .Some(r.blob()) else: .None
+        let (findings, editor) = (part(&mut r), part(&mut r))
+        Given {
+            names,
+            sections,
+            errors,
+            open,
+            broken,
+            poison,
+            done,
+            apart,
+            findings,
+            editor,
+            rest: r,
+        }
 
-    # What a job gives of the modules `mods`, checked with `asked` among the
-    # lines of each.
+    # What a job gives of the modules `mods`, each with what the word
+    # `asked` asks for.
     fn given(mods: List[(string, string)], asked: string) -> Given:
         store := new_store()
-        let mut job = "unit app\n"
-        for (path, source) in &mods:
-            job += "module $path 0 ${source.len()}\n$source\n${asked}roots app app app none 0\n"
-        for (path, _) in &mods:
-            job += "ask unit $path app\nask usable $path 1\n"
-        units := match read_bundle(store.names, (job + "end\n").to_utf8()):
-            .Ok(units) => units
-            .Err(message) => panic(message)
-        let mut unit = units[0].clone()
+        let mut unit = unit_of("app", "app", &mods)
+        for m in &mut unit.mods:
+            match asked:
+                "whole" => m.whole = true
+                "verify" => m.verify = true
+                "lasting" => m.lasting = true
+                "names" =>
+                    m.facts = .Some(true)
+                    m.names = true
+                _ => pass
         built := build_unit(&mut unit, store)
         read_given(
             store.names,
@@ -274,7 +296,7 @@ tests:
             bodies(g.names, g.sections[3].clone()),
             ["app/init.init 1", "app/f 0", "app/f.a 4"],
         )
-        broken := of("fn g() -> i32: y\n\n" + source, "whole\n")
+        broken := of("fn g() -> i32: y\n\n" + source, "whole")
         assert_equal(code(&broken), .Some("unknown-name"))
         assert_equal((broken.errors, broken.done), (true, 3))
         assert_equal(bodies(broken.names, broken.sections[3].clone()), [])
@@ -327,7 +349,7 @@ tests:
 
     it("verifies the bodies of a module that asks for it, and gives the same entry"):
         source := "fn count(n: i32) -> i32:\n    if n > 1: count(n - 1) else: 1\n"
-        let (plain, held) = (of(source), of(source, "verify\n"))
+        let (plain, held) = (of(source), of(source, "verify"))
         assert_equal(held.broken, "")
         assert(plain.sections == held.sections)
 
@@ -350,16 +372,15 @@ tests:
     it("gives an editor the names of a module, one with an error too, when its job asks"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         size := fn(source: string, asked: string) -> usize:
-            let mut g = of(source, asked)
-            g.rest.left()
+            of(source, asked).editor.map_or(0, fn(map): map.len())
         assert_equal(size(source, ""), 0)
-        asks := "facts 1\nnames\n"
         for text in [source, "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"]:
-            assert(size(text, asks) > size("", asks), reason=text)
+            assert(size(text, "names") > size("", "names"), reason=text)
+        assert(of(source, "names").findings.is_none())
 
     it("has the bindings of a module that a session's later inputs see"):
         source := "a := 1\nlet b = 2\n"
-        let (g, plain) = (of(source, "lasting\n"), of(source))
+        let (g, plain) = (of(source, "lasting"), of(source))
         assert_equal((g.sections.len(), plain.sections.len()), (11, 10))
         assert_equal(g.errors, false)
         # A later input may store `b`, which nothing here does.

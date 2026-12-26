@@ -11,7 +11,8 @@
 use pkg.resolve.src.{Span, Src}
 use pkg.syntax.skim.code_line_starts
 use pkg.types.intern.NONE
-use pkg.types.wire.Writer
+use pkg.types.wire.{Reader, Writer, reader}
+use std.cmp.min
 
 pub struct CodeLines:
     # Where each code line starts, and each line that a `\n` ends or that is
@@ -56,6 +57,29 @@ impl CodeLines:
     # How many lines start up to the byte `at`.
     fn lines_to(&self, at: u32) -> usize:
         self.lines.partition_point(fn(s): *s <= at)
+
+## A file's code lines as the driver keeps them, by which the places that
+## [`CodeLines.write`] wrote are bytes again.
+pub struct KeptLines:
+    starts: List[u32]
+    # The file's length.
+    len: u32
+
+## Reads the file's length, a count and where each code line starts.
+pub fn kept_lines(bytes: List[u8]) -> KeptLines:
+    let mut r = reader(bytes)
+    KeptLines { len: r.u32(), starts: [for _ in 0..r.count() => r.u32()] }
+
+impl KeptLines:
+    ## The byte in this file. One past what its code line has stays before the
+    ## next code line, since an edit may have taken blank lines between.
+    pub fn read(&self, r: &mut Reader) -> u32:
+        k := r.u32()
+        off := r.u32()
+        let .Some(start) = self.starts.get(usize(k)) else:
+            return min(off, self.starts.get(0).unwrap_or(self.len))
+        next := self.starts.get(usize(k) + 1).unwrap_or(self.len)
+        min(start.saturating_add(off), next)
 
 tests:
     use std.testing.{assert, assert_equal}

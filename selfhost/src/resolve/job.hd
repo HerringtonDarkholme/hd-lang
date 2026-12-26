@@ -1,0 +1,199 @@
+## The jobs of a unit ([`read_line`]): a line that names the unit and its
+## modules by their places in the [`Project`], from which the rest of what
+## the front stage reads of them comes.
+use pkg.graph.project.{
+    ASKS_COMPLETION,
+    ASKS_NAMES,
+    ASKS_USES,
+    ENTERED,
+    ENTRY,
+    EXECUTABLE,
+    INTEGRATION,
+    LINTS,
+    Module,
+    PRINTED,
+    Project,
+    QUERIED,
+    TASK,
+    TEST,
+    USABLE,
+    VERIFY,
+    WASM64,
+}
+use pkg.resolve.src.Src
+use pkg.resolve.world.{Answers, Goal, MainSite, ModIn, Questions, Role, Session, UnitIn}
+
+# What the test runner binds for every test case
+# (`module.testing.runner-provider`).
+let RUNNER: (string, string) = ("std.testing", "TestRunner")
+
+fn goal_of(word: string) -> Goal:
+    match word:
+        "entry" => .Entry
+        "uses" => .Uses
+        "paths" => .Paths
+        "bodies" => .Bodies
+        "plans" => .Plans
+        "scope" => .Scope
+        _ => panic("expected a goal, found '$word'")
+
+## A job of a unit, by its places in the project.
+pub struct Job:
+    pub goal: Goal
+    pub unit: usize
+    ## Whether its modules have their `tests:` blocks.
+    pub tested: bool
+    pub modules: List[usize]
+
+impl Job:
+    ## Whether it reads what the check of a body does: the units that the
+    ## `tests:` blocks use, and those that every module reads.
+    pub fn checks(&self) -> bool:
+        [Goal.Bodies, .Plans, .Scope].contains(&self.goal)
+
+## The job `line`: `goal GOAL UNIT TESTS MODULE...`, where `TESTS` is `1` for
+## modules with their `tests:` blocks. The driver wrote it, so only a bug makes it malformed.
+pub fn read_line(line: string) -> Job:
+    words := [for w in line.trim().split(" ") => w]
+    places := [for w in words.iter().skip(2) => w.parse::[usize]().expect("a place")]
+    Job {
+        goal: goal_of(words[1]),
+        unit: places[0],
+        tested: places[1] == 1,
+        modules: places.slice(2, places.len()),
+    }
+
+## The unit that `job` is of, with the modules it names.
+pub fn unit_of_job(live: *mut dyn Questions, job: &Job) -> UnitIn:
+    project := live.project()
+    unit := &project.units[job.unit]
+    let mut given = unit_in(live, project, unit.path, &job.modules, job.tested)
+    if job.goal != .Bodies:
+        return given
+    given.whole = job.modules.len() == unit.modules.len()
+    for (k, m) in job.modules.iter().enumerate():
+        asked(project, *m, job.tested, &mut given.mods[k])
+        path := project.modules[*m].path
+        for names in project.declared.get(&path):
+            given.bounds.extend([for name in names => (path, *name)])
+    if !given.bounds.is_empty():
+        given.provided = project.provided.clone()
+    given
+
+## The module `path` alone, to lower over its unit's finished interface for
+## what no interface has; `.None` when the run has none.
+pub fn lone_module(live: *mut dyn Questions, path: string) -> UnitIn?:
+    project := live.project()
+    m := project.module(path)?
+    let mut unit = unit_in(live, project, project.units[project.modules[m].unit].path, &[m], false)
+    unit.over = true
+    .Some(unit)
+
+## Every module of std that is no test, as one unit.
+pub fn std_unit(live: *mut dyn Questions) -> UnitIn:
+    project := live.project()
+    std := project.packages.len() - 1
+    modules := [for (m, module) in project.modules.iter()
+        .enumerate() if module.package == std && !module.has(TEST) => m]
+    unit_in(live, project, "std", &modules, false)
+
+fn unit_in(
+    live: *mut dyn Questions,
+    project: &Project,
+    path: string,
+    modules: &List[usize],
+    tested: bool,
+) -> UnitIn:
+    let mut mods: List[ModIn] = []
+    for (k, m) in modules.iter().enumerate():
+        module := &project.modules[*m]
+        file := live.file(module.key(), module.path)
+        outer := match project.session(*m):
+            .Some(outer) => Option.Some(session(project, outer))
+            .None => .None
+        mods.push(
+            ModIn {
+                path: module.path,
+                with_tests: tested,
+                src: box(Src::of(k, file.parse, file.text, module.has(QUERIED))),
+                roots: project.roots(*m),
+                session: outer,
+                runs: module.has(ENTERED),
+                entry: module.has(ENTRY) && !module.has(TEST),
+                prints: module.prints,
+                file: module.shown,
+            },
+        )
+    let mut answers = Answers { live: .Some(live) }
+    if project.has(WASM64):
+        answers.usize_bits = 64
+    for steps in project.fuel:
+        for m in modules:
+            if project.modules[*m].package == 0:
+                answers.fuel = steps
+    host := if mods.any(fn(m): m.entry): project.host.clone() else: []
+    UnitIn { path, mods, answers, host }
+
+fn session(project: &Project, outer: List[(string, usize)]) -> *mut Session:
+    box(
+        Session {
+            modules: [for (_, m) in &outer => project.modules[m].path],
+            outer: [for (by, m) in &outer => (
+                by,
+                project.modules[m].path,
+                project.units[project.modules[m].unit].path,
+            )],
+        },
+    )
+
+# What the job for the bodies of module `m` asks of it, onto `to`.
+fn asked(project: &Project, m: usize, tested: bool, to: &mut ModIn) -> void:
+    module := &project.modules[m]
+    root := module.package == 0
+    queried := module.has(QUERIED)
+    if project.asks == ASKS_COMPLETION && queried:
+        to.facts = .Some(true)
+        to.complete = .Some(project.offset)
+    else if project.asks == ASKS_NAMES && queried || project.asks == ASKS_USES && (queried || root):
+        to.facts = .Some(true)
+        to.names = true
+    else if project.has(LINTS) && root:
+        to.facts = .Some(false)
+        to.lints = true
+        to.main = main_site(project, module)
+    # A test module registers its cases at its top level, checked with its
+    # tests or without.
+    if tested || module.has(TEST):
+        to.binds.push(RUNNER)
+        # An integration test gets the host's traits too
+        # (`module.testing.integration-row`, `module.testing.profile`).
+        if module.has(INTEGRATION):
+            to.binds.extend(project.host.slice(0, project.runtime))
+    to.verify = project.has(VERIFY)
+    to.whole = module.has(PRINTED)
+    # What an input declares is seen by the inputs after it, and `src/lib.hd`'s
+    # by every input whose session holds it (`cli.repl.package.lib`).
+    to.lasting = to.session.is_some() || m == project.library
+
+fn main_site(project: &Project, module: &Module) -> MainSite?:
+    let (lo, hi, public) = module.main?
+    role := if module.has(TEST):
+        Role.Test
+    else if module.has(EXECUTABLE):
+        .Exe
+    else if module.has(TASK):
+        .Task
+    else:
+        .Lib
+    .Some(
+        MainSite {
+            lo,
+            hi,
+            public,
+            entry_module: module.has(ENTRY),
+            make_public_exact: !project.public_main,
+            role,
+            entry: !module.has(USABLE),
+            source_root: module.shown.starts_with("src/"),
+        },
+    )

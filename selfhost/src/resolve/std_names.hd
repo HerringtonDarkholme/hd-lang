@@ -8,14 +8,14 @@ use pkg.resolve.known.{CORE_MODULE, runtime_module}
 use pkg.resolve.resolver.public_exports
 use pkg.resolve.uses.use_decls
 use pkg.resolve.visible.hidden_prefix
-use pkg.resolve.world.{Answers, Questions, Store, UnitIn, new_store, read_job}
+use pkg.resolve.job.std_unit
+use pkg.resolve.world.{Answers, Questions, Store, UnitIn, new_store}
 
 ## The index, built from the modules the driver names. The driver keeps
 ## its rows for later runs, so this happens once for one std.
 pub fn std_index(live: *mut dyn Questions) -> *ImportIndex:
     store := new_store()
-    let (_, taken) = read_job(store.names, live, live.ask("std", "names").to_utf8())
-    let mut unit = taken
+    let mut unit = std_unit(live)
     index := box(index_of(&mut unit, store))
     live.keep_index(index)
     index
@@ -65,18 +65,10 @@ pub fn index_of(unit: &mut UnitIn, store: *mut Store) -> ImportIndex:
     index
 
 tests:
-    use pkg.resolve.world.read_bundle
+    use pkg.resolve.texts.unit_of
 
     fn index(modules: &List[(string, string)]) -> ImportIndex:
-        store := new_store()
-        let mut bundle = "unit std\n"
-        for (path, text) in modules:
-            bundle += "module $path 0 ${text.len()}\n$text\nroots std $path std none 0\n"
-        match read_bundle(store.names, (bundle + "end\n").to_utf8()):
-            .Ok(units) =>
-                let mut unit = units[0].clone()
-                index_of(&mut unit, store)
-            .Err(message) => panic(message)
+        index_of(&mut unit_of("std", "std", modules), new_store())
 
     it("a hint names public paths only, and a declaration's own module first"):
         i := index(

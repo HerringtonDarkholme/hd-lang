@@ -75,7 +75,6 @@ counters! {
     StageFuel = "stage_fuel",
     StageParses = "stage_parses",
     StageInterfaces = "stage_interfaces",
-    StageKeyBytes = "stage_key_bytes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
