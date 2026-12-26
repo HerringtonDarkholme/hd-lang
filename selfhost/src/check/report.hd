@@ -92,7 +92,7 @@ use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.{BANG, NOT_EQ}
 use pkg.tir.body.{is_const, word, CONST_BIT}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG, UNREACHABLE}
-use pkg.types.canon.{TraitRef, numbering, unshared}
+use pkg.types.canon.{TraitRef, filling, numbering, unshared}
 use pkg.types.solver.variables
 use pkg.types.unify.{literal_default, FLOAT_LIT, GENERAL}
 use pkg.types.intern.NONE
@@ -211,16 +211,15 @@ fn lasting(ck: &mut Ck, t: u32) -> u32:
 ## The type `t` with the default type of each literal class that is open in
 ## it. Nothing is solved.
 pub fn defaulted(ck: &mut Ck, t: u32) -> u32:
-    mark := ck.infer.snapshot()
     found := ck.infer.resolve(&mut ck.names.pool, t)
+    let mut vars: List[u32] = []
+    let mut with: List[u32] = []
     for v in variables(&ck.names.pool, &[found]):
         part := ck.names.pool.intern_ty(&.Infer(v))
-        match literal_default(ck.class(part)):
-            .Some(as_) => _ := ck.infer.unify(&mut ck.names.pool, part, as_)
-            .None => pass
-    whole := ck.infer.resolve(&mut ck.names.pool, t)
-    ck.infer.rollback(mark)
-    whole
+        for as_ in literal_default(ck.class(part)):
+            vars.push(v)
+            with.push(as_)
+    filling(vars, with).ty(&mut ck.names.pool, found, &mut unshared()).unwrap_or(found)
 
 ## Two types that differ, in a message: with their rows, and then with the
 ## paths of their items, where the short forms are alike.

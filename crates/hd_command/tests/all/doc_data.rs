@@ -93,11 +93,42 @@ fn expect(out: &Path, group: &str, pages: &[&str]) {
             std::fs::write(&want, by_block(&got)).expect("write");
             continue;
         }
+        let approved = json(&want);
         assert!(
-            json(&want) == got,
-            "data/{page}.json differs from {}; rerun with HD_BLESS=1 and review the diff",
-            want.display()
+            approved == got,
+            "data/{page}.json differs from {}; rerun with HD_BLESS=1 and review the diff\n{}",
+            want.display(),
+            first_difference(&approved, &got)
         );
+    }
+}
+
+/// The first entry that two data files do not share, and how many differ.
+fn first_difference(approved: &Value, got: &Value) -> String {
+    let empty = Value::Null;
+    let mut differing = Vec::new();
+    for (name, value) in approved.as_object().expect("object") {
+        if name != "code" && got[name] != *value {
+            differing.push((name.as_str(), value, &got[name]));
+        }
+    }
+    let (a, b) = (&approved["code"], &got["code"]);
+    let (a, b) = (a.as_object().expect("code"), b.as_object().expect("code"));
+    for key in a.keys().chain(b.keys().filter(|k| !a.contains_key(*k))) {
+        if a.get(key) != b.get(key) {
+            differing.push((
+                key.as_str(),
+                a.get(key).unwrap_or(&empty),
+                b.get(key).unwrap_or(&empty),
+            ));
+        }
+    }
+    match differing.first() {
+        Some((key, want, got)) => format!(
+            "{} entries differ, first {key}\napproved: {want}\ngot:      {got}",
+            differing.len()
+        ),
+        None => "an entry that the approved file lacks".to_owned(),
     }
 }
 

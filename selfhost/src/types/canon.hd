@@ -5,7 +5,7 @@
 ## A goal's inference variables become placeholders `Canon(i)`, numbered
 ## by first occurrence, so goals that differ only in their variables
 ## share a key, as rustc's canonical queries do. [`Fold`] replaces the
-## leaves of one of three kinds, rebuilding each node from its folded
+## leaves of one of four kinds, rebuilding each node from its folded
 ## children:
 ##
 ## - numbering (`canonicalize`): each variable becomes `Canon(i)`, with a
@@ -15,7 +15,9 @@
 ##   variable becomes its placeholder, and one the goal does not number
 ##   fails the fold;
 ## - restoring (a stored answer in the asker's variables): each
-##   placeholder becomes its variable.
+##   placeholder becomes its variable;
+## - filling (a type as it would be with some variables solved, which are not):
+##   each of those variables becomes a type.
 ##
 ## Where the Rust fold recurses through `map_children`, this one walks on
 ## an explicit stack, in the order `map_children` visits the children,
@@ -77,6 +79,7 @@ enum Mode:
     Number
     Place
     Restore
+    Fill
 
 ## A fold of one kind, with its variables: for numbering, the variables
 ## numbered so far (`vars`, the goal's `CanonVars`); for placing and
@@ -85,6 +88,8 @@ pub struct Fold:
     mode: Mode
     ## The variables by placeholder number.
     pub vars: List[u32]
+    # For filling, the type of each.
+    with: List[u32]
     # Each variable's number.
     index: Few[u32, u32]
     # Each folded node with no leaf of its own, by id.
@@ -98,7 +103,7 @@ fn new_fold(mode: Mode, vars: List[u32]) -> Fold:
     if mode != .Restore:
         for i in 0..vars.len():
             _ := index.add(vars[i], u32(i))
-    Fold { mode, vars, index, memo: Few::new(), work: 0 }
+    Fold { mode, vars, with: [], index, memo: Few::new(), work: 0 }
 
 ## A fold that numbers variables ([`canonicalize`]).
 pub fn numbering() -> Fold:
@@ -111,6 +116,11 @@ pub fn placing(vars: List[u32]) -> Fold:
 ## A fold that restores each placeholder `i` to `vars[i]`.
 pub fn restoring(vars: List[u32]) -> Fold:
     new_fold(.Restore, vars)
+
+## A fold that puts `with[i]` in place of the variable `vars[i]`, and keeps every
+## other. A trial that binds them and is undone costs all that reads them.
+pub fn filling(vars: List[u32], with: List[u32]) -> Fold:
+    Fold { ...new_fold(.Fill, vars), with }
 
 # One step of a fold's walk.
 enum Step:
@@ -196,6 +206,8 @@ impl Fold:
                 match self.index.get(&v):
                     .Some(i) => .Some(.Some(pool.intern_ty(&.Canon(i))))
                     .None => .None
+            (.Infer(v), .Fill) =>
+                .Some(.Some(self.index.get(&v).map(fn(i): self.with[usize(i)]).unwrap_or(t)))
             (.Canon(i), .Restore) =>
                 if usize(i) < self.vars.len():
                     return .Some(.Some(pool.intern_ty(&.Infer(self.vars[usize(i)]))))
@@ -328,7 +340,7 @@ pub fn canonicalize(
     .Some((goal, f.vars))
 
 tests:
-    use pkg.types.intern.Paths
+    use pkg.types.intern.{NONE, Paths}
     use pkg.types.pool.{I32, new_pool}
 
     fn var(pool: &mut Pool, v: u32) -> u32:
@@ -381,6 +393,21 @@ tests:
         z := var(&mut pool, 99)
         wz := pool.applied(w, z)
         assert_equal(place.ty(&mut pool, wz, &mut none), .None)
+
+    it("fills some variables and keeps the others"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        w := paths.item("app", "m", "W")
+        a := var(&mut pool, 7)
+        b := var(&mut pool, 3)
+        pair := fn(pool: &mut Pool, x: u32, y: u32) -> u32:
+            inner := pool.applied(w, x)
+            items := pool.list(&[inner, y, x])
+            pool.product(items, NONE)
+        whole := pair(&mut pool, a, b)
+        found := filling([7], [u32(I32)]).ty(&mut pool, whole, &mut unshared())
+        assert_equal(found, .Some(pair(&mut pool, u32(I32), b)))
 
     it("keeps three hundred variables each its own placeholder"):
         let mut pool = new_pool()

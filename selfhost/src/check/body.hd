@@ -682,7 +682,7 @@ use pkg.tir.tag.{
     SWITCH_TAG,
 }
 use pkg.types.answer.NO_PROOF
-use pkg.types.canon.TraitRef
+use pkg.types.canon.{TraitRef, filling, unshared}
 use pkg.types.few.{Few, Seen}
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.ids.Ids
@@ -7369,12 +7369,13 @@ impl Ck:
     # Whether a value of the type `t` copies when each open part of it that no
     # literal decides is an `as_`.
     fn carries_with(&mut self, t: u32, as_: u32) -> Result[bool, Declined]:
-        mark := self.infer.snapshot()
-        for var in held_open(&self.names.pool, t):
-            of := literal_default(self.class(var)).unwrap_or(as_)
-            _ := self.infer.unify(&mut self.names.pool, var, of)
-        closed := self.infer.resolve(&mut self.names.pool, t)
-        self.infer.rollback(mark)
+        found := self.infer.resolve(&mut self.names.pool, t)
+        open := held_open(&self.names.pool, found)
+        vars := [for var in &open => self.names.pool.infer_var(*var).unwrap_or(NONE)]
+        with := [for var in &open => literal_default(self.class(*var)).unwrap_or(as_)]
+        closed := filling(vars, with)
+            .ty(&mut self.names.pool, found, &mut unshared())
+            .unwrap_or(found)
         # An open row takes no type: such a function is as `as_` is.
         if self.names.pool.has_infer(closed): .Ok(as_ == u32(I32)) else: self.carry(closed)
 
