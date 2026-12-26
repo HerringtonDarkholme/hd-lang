@@ -572,7 +572,7 @@ mod tests {
                 w.u32(0);
                 w.u32(0);
                 w.blob(b"");
-                w.blob(&[0; 24]);
+                w.blob(&[0; 28]);
             }
             for &(of, part, end) in ends {
                 w.u32(1);
