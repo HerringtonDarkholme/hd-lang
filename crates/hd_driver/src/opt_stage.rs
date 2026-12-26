@@ -40,7 +40,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{Expanded, Node, note_reads, reuse, walk};
+use super::own::walk::{self, Order};
+use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -52,10 +53,11 @@ pub(super) const VERIFY: u8 = 3;
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
-const MEMORY: u8 = 7;
+const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
+pub(super) const TABLES: u8 = 10;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -263,19 +265,28 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What each of the bodies `equations` writes, a callee among them named
-    /// by its place, and any other by what is recorded of it. Cost: linear
-    /// in the calls (`pkg.program.memory`).
-    pub(super) fn solved_writes(
-        &self,
-        equations: &[(Node, &walk::Equation)],
-    ) -> StageResult<Vec<Writes>> {
+    /// What each body of a release walk writes, and the order to own them
+    /// in. A body is named by its place in `walked`; one there with no body
+    /// may write anything, and calls nothing. A callee that is not there was
+    /// owned before. Cost: linear in the calls (`pkg.program.walk`).
+    pub(super) fn ordered(&self, walked: &[(Node, super::own::Walked)]) -> StageResult<Order> {
         let place: hd_base::HashMap<Node, u32> =
-            (0..).zip(equations).map(|(k, (n, _))| (*n, k)).collect();
+            (0..).zip(walked).map(|(k, (n, _))| (*n, k)).collect();
+        let facts = || {
+            (walked.iter()).map(|(_, made)| match made {
+                Ok(Some((.., facts))) => Some(facts),
+                _ => None,
+            })
+        };
         let ask = |w: &mut Message<'_>| {
-            w.u8(MEMORY);
-            w.len_of(equations);
-            for (_, equation) in equations {
+            w.u8(WALK);
+            w.len_of(walked);
+            for facts in facts() {
+                let Some(equation) = facts.and_then(|facts| facts.equation.as_ref()) else {
+                    walk::put_writes(w, Writes::EXTERNAL);
+                    w.u32(0);
+                    continue;
+                };
                 walk::put_writes(w, equation.direct);
                 w.len_of(&equation.calls);
                 for (callee, transfer) in &equation.calls {
@@ -290,11 +301,20 @@ impl Env<'_> {
                     }
                 }
             }
+            for facts in facts() {
+                let callees = facts.map_or(&[][..], |facts| &facts.callees);
+                let among: Vec<u32> = callees
+                    .iter()
+                    .filter_map(|n| place.get(n).copied())
+                    .collect();
+                w.len_of(&among);
+                for k in among {
+                    w.u32(k);
+                }
+            }
             Ok(())
         };
-        let read =
-            |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
-        self.plain_job("the writes of a walk", ask, read)
+        self.plain_job("the order of a walk", ask, |r| Order::read(r, walked.len()))
     }
 
     /// The instances whose bodies the calls of `bodies` run.
@@ -537,11 +557,10 @@ impl Env<'_> {
         open
     }
 
-    /// [`Self::opt_answer`] after the number of its note, or
-    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check.
-    /// The questions are of the program, of declarations or of a settled
-    /// callee, so what one body's answer read is what the next body's would;
-    /// an unsettled callee's answer is kept for its job only.
+    /// [`Self::opt_answer`] after its note ([`Self::noted`]). The questions
+    /// are of the program and of declarations, so what one body's answer read
+    /// is what the next body's would. Several summaries have a note each
+    /// ([`Self::summaries_answer`]).
     pub(super) fn noted_answer(
         &self,
         request: &str,
@@ -549,37 +568,47 @@ impl Env<'_> {
         told: &mut Told,
     ) -> Vec<u8> {
         crate::work::stage_ask();
-        reuse::open_frame();
+        if let Some(words) = request.strip_prefix("own_summaries ") {
+            let mut w = Writer::default();
+            w.u32(hd_tir::ir::NONE);
+            let answer = self.summaries_answer(words, notes, told);
+            w.bytes.extend(answer.unwrap_or_default());
+            return w.bytes;
+        }
         // A kept answer is the ownership view's, never a link's.
-        let answer = self.owning(|| self.opt_answer(request, told));
+        self.noted(notes, || {
+            let answer = self.owning(|| self.opt_answer(request, told));
+            (answer.unwrap_or_default(), true)
+        })
+    }
+
+    /// The answer `make` gives after the number of its note, or
+    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check, or
+    /// when `make` says that the stage does not keep it.
+    pub(super) fn noted(
+        &self,
+        notes: &mut Vec<Note>,
+        make: impl FnOnce() -> (Vec<u8>, bool),
+    ) -> Vec<u8> {
+        reuse::open_frame();
+        let (answer, kept) = make();
         let mut bodies = super::own::peek_reads();
         bodies.retain(|&def| !self.run.is_std_def(def));
         bodies.sort_stable_by_key(|def| def.raw());
         bodies.dedup();
         let asks = self.run.close_frame(self.p).map(Into::into);
-        // What an unsettled summary decides holds for its job alone, so it
-        // needs no note: the job's own frame took its reads in.
-        let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
-        let once = self.run.summarizes()
-            && match kind {
-                "own_summary" | "own_fields" => {
-                    answer.as_ref().is_none_or(|a| a.first() != Some(&1))
-                }
-                _ => false,
-            };
-        let none = once
-            || (bodies.is_empty()
-                && (asks.as_deref()).is_some_and(|r| Reader::new(r).count() == 0));
+        let read = || {
+            let asked = |r: &[u8]| Reader::new(r).count() != 0;
+            !bodies.is_empty() || asks.as_deref().is_none_or(asked)
+        };
         let mut w = Writer::default();
-        w.u32(if none {
-            hd_tir::ir::NONE
-        } else {
-            hd_tir::ir::u32_of(notes.len())
-        });
-        if !none {
+        if kept && read() {
+            w.u32(hd_tir::ir::u32_of(notes.len()));
             notes.push(Note { asks, bodies });
+        } else {
+            w.u32(hd_tir::ir::NONE);
         }
-        w.bytes.extend(answer.unwrap_or_default());
+        w.bytes.extend(answer);
         w.bytes
     }
 }

@@ -43,6 +43,10 @@ pub enum TargetKind:
     ## trait's compiler-supplied impl, at a concrete self type.
     Builtin(self_ty: u32, op: u32?)
 
+## The operation of a compiler-supplied `runtime_type`
+## (`hd_base::BuiltinOp`).
+pub let RUNTIME_TYPE: u32 = 22
+
 ## Where one call goes: the callee instance's key, its item, arguments and
 ## result type under its own arguments (an erased result is cast back at
 ## the caller).
@@ -218,6 +222,8 @@ pub struct Collected:
     pub step: (u32, Hash128)? = .None
     ## Whether the program starts threads, so its heap is shared.
     pub threads: bool = false
+    ## In a program that runs steps, each key a context can hold.
+    pub context_keys: Set[u32] = Set::new()
 
 impl Collected:
     ## The compiler-supplied body of an instance; `build_id`'s, which has

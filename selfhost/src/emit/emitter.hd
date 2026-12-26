@@ -444,7 +444,7 @@ pub fn new_em(link: Link) -> Em:
         locals: new_dense(),
         facts_of: {},
         facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
-        counts: new_counts(paths),
+        counts: new_counts(box(paths)),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
         cells: {},

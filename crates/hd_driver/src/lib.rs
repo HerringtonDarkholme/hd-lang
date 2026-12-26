@@ -92,6 +92,7 @@ pub mod selfhost;
 mod skims;
 mod stamps;
 mod stdlib;
+mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -13487,7 +13488,7 @@ impl Run<'_> {
                         identity.trait_path.clone(),
                         library.to_owned(),
                         hd_host_abi::c::Table {
-                            module: hd_wasm::package_module(&identity, handle),
+                            module: identity.module(handle),
                             ..table
                         },
                     ));
@@ -13818,7 +13819,7 @@ impl Run<'_> {
             out.insert(
                 d,
                 hd_host_abi::c::Table {
-                    module: hd_wasm::package_module(&identity, handle),
+                    module: identity.module(handle),
                     trait_name: name(d),
                     handle,
                     methods,
@@ -14250,8 +14251,6 @@ impl Run<'_> {
                 rem: float_key(hd_wasm::FLOAT_REM_F64),
                 pow_f32: float_key(hd_wasm::FLOAT_POW_F32),
             };
-            let package_trait = |d| self.package_trait_identity(d);
-            let package_host = |d| self.package_host_identity(d);
             // The root package is 0 and std the last (`HostPackage::package`).
             let packages = self.table.packages.len();
             let data_rank = |d| {
@@ -14265,13 +14264,10 @@ impl Run<'_> {
                     _ => DataRank::Toolchain,
                 }
             };
-            let package_trait = |d| package_trait(d).map(|(_, identity)| identity);
-            let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
-            let package_c = |d| c_tables.get(&d).cloned();
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
-            // Resolve bridges exactly as rt::root_provider does. One probe
+            // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
             // per row key, no work for fixed targets or host-free packages.
             let features = if self.host_contract_key.is_some()
                 && self.features != HostTargets::fixed(self.features.default)
@@ -14334,6 +14330,8 @@ impl Run<'_> {
             };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
+                env,
+                c_tables: &c_tables,
                 pool: &self.pool,
                 paths: &self.paths,
                 syms: &link_syms,
@@ -14345,10 +14343,6 @@ impl Run<'_> {
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
-                package_host: &package_host,
-                package_trait: &package_trait,
-                package_selectors: &package_selectors,
-                package_c: &package_c,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,

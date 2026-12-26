@@ -23,6 +23,7 @@ pub use self.{
     request,
     rt,
     sym,
+    tables,
     taken,
     unit,
     value,

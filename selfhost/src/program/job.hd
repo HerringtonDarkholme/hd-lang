@@ -9,7 +9,7 @@ use std.mem.replace
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.builds.{optimizes, verifies}
-use pkg.mono.asked.asked
+use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
@@ -32,7 +32,7 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
-use pkg.program.memory.{read_writes, solved}
+use pkg.program.memory.read_writes
 use pkg.program.calls.item_of
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.answer_sites
@@ -53,6 +53,8 @@ use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
+use pkg.tables.program.{read_asks, run as tables}
+use pkg.program.walk.walked
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
@@ -103,9 +105,10 @@ let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let EFFECTS: u8 = 6
-let MEMORY: u8 = 7
+let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
+let TABLES: u8 = 10
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -216,12 +219,14 @@ impl Stage:
             self.callees(&mut r)
         else if kind == COLLECT:
             self.collected(&mut r)
+        else if kind == TABLES:
+            self.tables(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
-        else if kind == MEMORY:
+        else if kind == WALK:
             let mut out = writer()
             out.u8(MADE)
-            solved(&mut r, &mut out)
+            walked(&mut r, &mut out)
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)
@@ -487,11 +492,7 @@ impl Stage:
         let .Some((roots, held, closed)) = self.roots(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
-        let .Some(program) = asked(
-            &self.build,
-            self.pipeline,
-            box(folding(&self.build, box(self.clone()))),
-        ) else:
+        let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
@@ -539,6 +540,27 @@ impl Stage:
                 ):
                     return flagged(DECLINED, "a program with no wire form")
             .Err(why) => self.stopped(&why, &mut out)
+        out.bytes
+
+    # The program as collection reads it.
+    fn program(&self) -> Asked?:
+        asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
+
+    # The tables of the program's link, or one step's frame
+    # (`pkg.tables.program`).
+    fn tables(&self, r: &mut Reader) -> List[u8]:
+        let .Some(asks) = read_asks(&self.build, r) else:
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        let .Some(program) = self.program() else:
+            return self.refused("the build says nothing of itself")
+        made := tables(&self.build, box(program), asks)
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        out.append(made)
         out.bytes
 
     fn roots(&self, r: &mut Reader) -> (Roots, u32, bool)?:
@@ -941,22 +963,12 @@ fn writing(_talk: &Talk) -> List[u8]:
         w.u32(0)
     w.bytes
 
-# A word or two of no bit.
-fn none(_talk: &Talk) -> List[u8]:
-    List::filled(4, 0u8)
-
 fn no_mask(_talk: &Talk) -> List[u8]:
     List::filled(8, 0u8)
 
 # What a driver says of a function that nothing copies.
 fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
-    {
-        "guards": unguarded,
-        "item": plain_item,
-        "lends": no_mask,
-        "retained": none,
-        "summaries": writing,
-    }
+    { "guards": unguarded, "item": plain_item, "lends": no_mask, "summaries": writing }
 
 # `n` calls of one function, each result's loan closed after it.
 fn guarded(talk: &Talk, n: usize) -> List[u8]:
@@ -1057,7 +1069,6 @@ tests:
                     "item": copied_item,
                     "body": fn(t): coded(t, &copied),
                     "lends": no_mask,
-                    "retained": none,
                     "summaries": writing,
                 },
                 noted: "body",

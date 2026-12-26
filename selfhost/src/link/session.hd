@@ -77,6 +77,31 @@ impl Coded for Session:
             },
         )
 
+impl Session:
+    ## What the session defines once the module that adds `self` follows those
+    ## that define `before`: an input defines nothing that an earlier one does.
+    pub fn after(self, before: Session) -> Session:
+        let mut all = before
+        all.modules = self.modules
+        all.table_len = self.table_len
+        all.functions.extend(self.functions)
+        all.globals.extend(self.globals)
+        all.slots.extend(self.slots)
+        all.kinds.extend(self.kinds)
+        all
+
+    ## The bindings an input can refer to, and those whose values lie in
+    ## globals, which the compiler asks of.
+    pub fn bindings(&self) -> (List[Hash128], List[Hash128]):
+        let mut places: List[Hash128] = []
+        let mut stored: List[Hash128] = []
+        for (g, _, _) in &self.globals:
+            match g:
+                .Binding(key) => places.push(key)
+                .Storage(key, _, _) => stored.push(key)
+                _ => pass
+        (places, stored)
+
 impl Coded for Epoch:
     fn put(&self, o: &mut Out) -> void:
         self.previous.put(o)
@@ -247,7 +272,11 @@ tests:
         assert_equal(parts[7]._1.clone(), [1, 0, 0x23, 0, 0x0B, 4, 5, 6, 7, 8])
         added := second.session.unwrap()
         assert_equal(added.modules, 2)
-        assert_equal([for (sym, _) in &added.functions => sym.clone()], [Sym.Inst(key(31))])
+        assert_equal(
+            [for (sym, _) in &added.functions => sym.clone()].last().unwrap(),
+            Sym.Inst(key(31)),
+        )
+        assert(added.functions.any(fn(f): f._0 == Sym.Inst(key(0))))
 
     it("an address in code is the data's place and an offset"):
         let mut l = made(&[(0, 0, "static 0 4; Drop; vtable 0; Drop")])

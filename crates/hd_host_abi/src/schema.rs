@@ -18,6 +18,22 @@ pub struct Identity {
     pub trait_path: String,
 }
 
+impl Identity {
+    /// The import module of the trait's host: its full nominal identity,
+    /// independent of dependency aliases, and whether it is a returned
+    /// handle's or a default provider's.
+    #[must_use]
+    pub fn module(&self, handle: bool) -> String {
+        let mut h = hd_base::StableHasher::new("package-host-wire");
+        h.u32(VERSION);
+        h.str(&self.package);
+        h.str(&self.version);
+        h.str(&self.trait_path);
+        h.u8(u8::from(handle));
+        format!("hd:pkg:{:032x}", h.finish().0)
+    }
+}
+
 /// `package@version/trait_path`, or `package/trait_path` for a local
 /// package, whose identity has no version
 /// (`module.host.package.local-identity`). The JS host's `identityName`

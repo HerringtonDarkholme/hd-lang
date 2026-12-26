@@ -18,7 +18,7 @@
 //!
 //! Where rustc differs: its queries record reads of other queries' results
 //! and mark them green bottom-up before reading. Here the walk still runs
-//! bottom-up in every build, inlining each body to find its callees, and
+//! callees first in every build, inlining each body to find its callees, and
 //! every callee's summary is final before its callers' components run, so
 //! each recorded answer is compared with the live one: no forcing, and the
 //! early cutoff is per answer, as rustc's on a query's result hash.
@@ -64,14 +64,14 @@ mod recorded;
 pub(super) use recorded::Recorded;
 
 /// What a recorded summary query asked: one map's entry of a node, by
-/// [`Run::stable_id`], and a parameter where the answer is per parameter.
+/// [`Run::stable_id`].
 /// Public for the test that leaves each kind out of the records
 /// (`testing::forget_reads`); the crate does not export it otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     /// `call_writes`'s `memory` entry.
     Memory,
-    /// `param_fields`'s row of parameter `k`.
+    /// The parameter fields of a summary, every row.
     Fields,
     /// The parameters an exclusive copy relies on.
     Exclusive,
@@ -79,7 +79,7 @@ pub enum Kind {
     Lent,
     /// `return_loan_layout`'s answer, a function of the declarations and
     /// the callee's checked body, read once per run behind its memos.
-    /// An item's own body is named by its path ([`OWN_BODY`]): a caller is
+    /// An item's own body is named by its path ([`Ask::own_body`]): a caller is
     /// inlined before the walk names its callees.
     ReturnLoan,
     /// A non-std checked body a link step read, by path hash, answered by
@@ -137,7 +137,9 @@ impl Kind {
 struct Ask {
     kind: Kind,
     id: Hash128,
-    k: u32,
+    /// Whether `id` is the path of an item, whose own body a
+    /// [`Kind::ReturnLoan`] is of.
+    own_body: bool,
 }
 
 /// The queries one component's passes made, each with its first answer.
@@ -156,20 +158,20 @@ thread_local! {
 /// Records query `kind` of `node` (`id`), which the summaries do not
 /// hold, with its `answer`.
 fn note_answer(kind: Kind, node: Node, id: Hash128, answer: Hash128) {
-    record(kind, node, id, 0, || answer);
+    record(kind, node, id, || answer);
 }
 
 /// Records query `kind` of the program, not of a node's summary
 /// ([`Kind::Constants`]), with its `answer`.
 fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
-    record_in(kind, None, id, 0, || answer);
+    record_in(kind, None, id, false, || answer);
 }
 
-/// Records query `kind` of `node` (`id`) and parameter `k` for the
-/// innermost component being recorded, with `answer`, computed only when
-/// one is ([`Recorded`]'s accessors).
-fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> Hash128) {
-    record_in(kind, Some(node), id, k, answer);
+/// Records query `kind` of `node` (`id`) for the innermost component being
+/// recorded, with `answer`, computed only when one is ([`Recorded`]'s
+/// accessors).
+fn record(kind: Kind, node: Node, id: Hash128, answer: impl FnOnce() -> Hash128) {
+    record_in(kind, Some(node), id, false, answer);
 }
 
 /// Records the declarations `rows` ([`Run::decl_rows`]) for the
@@ -201,7 +203,7 @@ fn record_in(
     kind: Kind,
     node: Option<Node>,
     id: Hash128,
-    k: u32,
+    own_body: bool,
     answer: impl FnOnce() -> Hash128,
 ) {
     LOGS.with_borrow_mut(|logs| {
@@ -212,7 +214,7 @@ fn record_in(
             return;
         }
         let answer = answer();
-        let first = *log.asks.entry(Ask { kind, id, k }).or_insert(answer);
+        let first = *log.asks.entry(Ask { kind, id, own_body }).or_insert(answer);
         log.unstable |= first != answer;
     });
 }
@@ -274,7 +276,7 @@ fn write_asks(run: &Run<'_>, w: &mut Writer, asks: &[(Ask, Hash128)]) {
     for (ask, answer) in asks {
         w.u8(ask.kind as u8);
         w.hash(ask.id);
-        w.u32(ask.k);
+        w.u8(u8::from(ask.own_body));
         w.hash(*answer);
     }
 }
@@ -286,7 +288,7 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
             let ask = Ask {
                 kind,
                 id: r.hash(),
-                k: r.u32(),
+                own_body: r.u8() != 0,
             };
             Some((ask, r.hash()))
         })
@@ -338,7 +340,7 @@ impl Env<'_> {
         if self.run.summaries.is_some() && node.1 == TyList::EMPTY {
             if !self.run.is_std_def(node.0) {
                 let id = self.run.names().path_hash(node.0);
-                record_in(Kind::ReturnLoan, None, id, OWN_BODY, || loan_answer(answer));
+                record_in(Kind::ReturnLoan, None, id, true, || loan_answer(answer));
             }
         } else if let Some(all) = &self.run.summaries {
             let id = self.run.stable_id(node);
@@ -485,7 +487,7 @@ fn unchanged(
             .and_then(|b| b.wire.as_ref())
             .and_then(|(m, ..)| env.run.module_constants(*m))
             .map(|(_, digest)| *digest),
-        Kind::ReturnLoan if ask.k == OWN_BODY => (p.bodies.all.get(&ask.id))
+        Kind::ReturnLoan if ask.own_body => (p.bodies.all.get(&ask.id))
             .and_then(|b| env.run.decode(b))
             .map(|(b, _)| loan_answer(env.return_loan_layout(b.item, TyList::EMPTY))),
         // The node is a walked callee, named before its summaries.
@@ -493,7 +495,7 @@ fn unchanged(
             let n = lock(&all.nodes).get(&ask.id).copied()?;
             Some(loan_answer(env.return_loan_layout(n.0, n.1)))
         }),
-        kind => all.map(|all| all.answer(kind, None, ask.id, ask.k)),
+        kind => all.map(|all| all.answer(kind, ask.id)),
     };
     now == Some(then)
 }
@@ -512,10 +514,6 @@ fn passes_loan(run: &Run<'_>, b: &LazyBody) -> bool {
 fn guard_answer(run: &Run<'_>, b: &LazyBody) -> Hash128 {
     optional(Some(u64::from(passes_loan(run, b))))
 }
-
-/// The parameter word of a [`Kind::ReturnLoan`] of an item's own body, whose
-/// id is the item's path.
-const OWN_BODY: u32 = 1;
 
 /// A `return_loan_layout` answer.
 fn loan_answer(p: Option<u8>) -> Hash128 {
@@ -542,7 +540,7 @@ fn recording<T>(
     let log = LOGS.with_borrow_mut(Vec::pop);
     let asks = log.filter(|l| !l.unstable).map(|l| {
         let mut asks: Vec<_> = l.asks.into_iter().collect();
-        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
+        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.own_body));
         asks
     });
     (out, asks)
@@ -565,12 +563,12 @@ pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
 }
 
 impl Summaries {
-    /// The answer of query `kind` of the node `id` names, `node` when
-    /// known, and parameter `k`, as the maps hold it now, inserting nothing.
-    fn answer(&self, kind: Kind, node: Option<Node>, id: Hash128, k: u32) -> Hash128 {
+    /// The answer of query `kind` of the node `id` names, as the maps hold
+    /// it now, inserting nothing.
+    fn answer(&self, kind: Kind, id: Hash128) -> Hash128 {
         // A node no map holds an entry of answers as absent.
-        let node = node.or_else(|| lock(&self.nodes).get(&id).copied());
-        self.recorded.answer(kind, node, k)
+        let node = lock(&self.nodes).get(&id).copied();
+        self.recorded.answer(kind, node)
     }
 }
 
@@ -888,11 +886,11 @@ impl Run<'_> {
                 let ask = Ask {
                     kind: Kind::Body,
                     id,
-                    k: 0,
+                    own_body: false,
                 };
                 (ask, then)
             }));
-            asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
+            asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.own_body));
             asks.dedup_by_key(|&mut (ask, _)| ask);
             let mut w = Writer::default();
             write_asks(self, &mut w, &asks);

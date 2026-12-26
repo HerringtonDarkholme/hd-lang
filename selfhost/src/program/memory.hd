@@ -59,8 +59,8 @@ fn read_transfer(r: &mut Reader) -> Transfer:
 
 ## The writes of each body of a job: a count, then for each what it writes
 ## itself and its calls. A call is the callee's place in the job, or
-## `ELSEWHERE` and what the callee writes; then its transfer.
-pub fn solved(r: &mut Reader, out: &mut Writer) -> void:
+## `ELSEWHERE` and what the callee writes; then its transfer. Gives the count.
+pub fn solved(r: &mut Reader, out: &mut Writer) -> usize:
     let mut work: usize = 0
     let mut all: List[Equation] = []
     for _ in 0..r.count():
@@ -76,6 +76,7 @@ pub fn solved(r: &mut Reader, out: &mut Writer) -> void:
         all.push(Equation { direct, calls })
     for w in &solve(&all, &mut work):
         write_writes(w, out)
+    all.len()
 
 tests:
     use std.testing.assert_equal
@@ -104,7 +105,7 @@ tests:
         write_transfer(&.Arguments([.Private]), &mut w)
         let mut r = reader(w.bytes)
         let mut out = writer()
-        solved(&mut r, &mut out)
+        assert_equal(solved(&mut r, &mut out), 3)
         assert(r.ok() && r.at_end())
         let mut got = reader(out.bytes)
         first := read_writes(&mut got)

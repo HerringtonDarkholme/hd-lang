@@ -1,0 +1,348 @@
+## How each type that crosses to or from a host is laid out for its codec
+## (`crates/hd_wasm/DESIGN.md` §23.23). The codecs
+## themselves are the linker's (`pkg.emit.rt.boundary`).
+##
+## Cost: one step per part of a type. A recursive type is described once for
+## each direction it crosses in.
+use pkg.emit.sym.{
+    Counted,
+    Elem,
+    LBuild,
+    LCodec,
+    LEnum,
+    LFill,
+    LHandle,
+    LObject,
+    LSeq,
+    LTable,
+    LTy,
+    LWalk,
+}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.program.{CallTarget, SeqCodec, TableCodec}
+use pkg.tables.cx.{Cx, Made, Stop}
+use pkg.tables.host.handles
+use pkg.types.pool.{CHAR, F32, F64, U8}
+
+## How a value crosses where a program's own trait meets its host, a runtime
+## profile's or a package's: a type with a private field as its std codec's
+## string (`module.boundary.serialize.exact`).
+@derive(Eq, Hash, Debug)
+pub struct Way:
+    ## Whether the value leaves hd.
+    pub out: bool = false
+    ## Whether the names are a package's.
+    pub package: bool = false
+
+# The data types being described, each with its number once a part of it
+# reaches it again.
+struct Walk:
+    way: Way?
+    open: Map[u32, u64?] = {}
+
+## How `t` crosses; by `way` at a boundary that is not std's own.
+pub fn crossing(cx: &mut Cx, t: u32, way: Way?) -> Made[LTy]:
+    of(cx, t, &mut Walk { way })
+
+fn of(cx: &mut Cx, t: u32, walk: &mut Walk) -> Made[LTy]:
+    s := cx.strip(t)
+    # A sequence or a map crosses through its traits, whatever its fields.
+    match cx.codecs(t):
+        .Some(codecs) =>
+            seq := codecs.seq.clone()
+            table := codecs.table.clone()
+            match (seq, table):
+                (.Some(seq), _) => return sequence(cx, s, &seq, walk)
+                (_, .Some(table)) => return map(cx, s, &table, walk)
+                _ => pass
+        .None => pass
+    match cx.pool.get(s):
+        .Prim(p) =>
+            match cx.int_bits(p):
+                .Some((bits, signed)) => return .Ok(.Int(bits, signed))
+                .None => pass
+            .Ok(
+                if p == CHAR: .Char else if p == F32: .F32 else if p == F64: .F64 else: .Str(cx.ptr)
+            )
+        .Adt(.Product(_), _) =>
+            fields := each(cx, &cx.fields(s), walk)?
+            # `void` is the empty tuple.
+            .Ok(if fields.is_empty(): .Void else: .Record(fields))
+        .Adt(.Sum, _) => variants(cx, s, walk)
+        .Adt(.Declared(def), _) =>
+            match walk.way:
+                .Some(way) if cx.env.has_private_field(def) => return codec(cx, t, s, way)
+                _ => pass
+            if cx.env.is_vector(def):
+                return .Err(.Vector)
+            data(cx, s, walk)
+        .Ref(inner, _, _) =>
+            behind := cx.strip(inner)
+            match cx.pool.get(behind):
+                .TraitValue(def, _, _) => handle(cx, t, def, walk.way)
+                _ => object(cx, inner, walk)
+        # The checker lets no other type cross
+        # (`module.boundary.not-safe.error`), and `never` only as a whole
+        # result.
+        _ => .Err(.Bug("a type that crosses no host boundary"))
+
+fn each(cx: &mut Cx, tys: &List[u32], walk: &mut Walk) -> Made[List[LTy]]:
+    let mut out: List[LTy] = []
+    for t in tys:
+        out.push(of(cx, *t, walk)?)
+    .Ok(out)
+
+fn variants(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
+    let .Some(payloads) = cx.variants(s) else:
+        return .Err(.Bug("an enum with no variants' types"))
+    let mut out: List[List[LTy]] = []
+    for payload in &*payloads:
+        out.push(each(cx, payload, walk)?)
+    .Ok(.Enum(box(LEnum { layout: cx.flat(s)?, variants: out })))
+
+# A struct or an enum. One that a part of it reaches again is recursive: that
+# part, and every later occurrence, names its one description by number.
+fn data(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
+    at := (s, walk.way.map(fn(w): (w.out, w.package)))
+    match cx.named_at.get(&at).copied():
+        .Some(id) => return .Ok(.Named(id, cx.vals(s)?))
+        .None => pass
+    match walk.open.get(&s).copied():
+        .Some(known) =>
+            id := match known:
+                .Some(id) => id
+                .None =>
+                    cx.named.push(.None)
+                    u64(cx.named.len() - 1)
+            walk.open[s] = .Some(id)
+            return .Ok(.Named(id, cx.vals(s)?))
+        .None => pass
+    walk.open[s] = .None
+    built := if cx.variants(s).is_some():
+        variants(cx, s, walk)?
+    else:
+        LTy.Record(each(cx, &cx.fields(s), walk)?)
+    let .Some(.Some(id)) = walk.open.remove(&s) else:
+        return .Ok(built)
+    cx.named[usize(id)] = .Some(built)
+    cx.named_at[at] = id
+    .Ok(.Named(id, cx.vals(s)?))
+
+# A type with a private field, as the string that its std codec makes when it
+# leaves hd, or reads when it enters.
+fn codec(cx: &mut Cx, t: u32, s: u32, way: Way) -> Made[LTy]:
+    let mut codec: Hash128? = .None
+    match cx.codecs(t):
+        .Some(c) =>
+            codec = match (way.out, way.package):
+                (true, true) => c.package_encode
+                (true, false) => c.encode
+                (false, true) => c.package_decode
+                (false, false) => c.decode
+        .None => pass
+    let .Some(codec) = codec else:
+        return .Err(.Bug("a private field's type crosses with no codec"))
+    held := cx.held(s)?
+    .Ok(.Codec(box(LCodec { vals: held.vals, size: held.size, leaves: held.leaves, codec })))
+
+# A counted reference crosses as what it refers to, and enters as a new
+# object (`module.boundary.tree`). The encoder marks an object that can be on
+# a cycle while it is on its path, so that a cycle is found in one step.
+fn object(cx: &mut Cx, target: u32, walk: &mut Walk) -> Made[LTy]:
+    m := cx.mem(target)?
+    counted := cx.counted(target)?
+    cycles := cx.cycles(target)
+    ty := of(cx, target, walk)?
+    .Ok(
+        .Object(
+            box(
+                LObject {
+                    ptr: cx.ptr,
+                    elem: Elem {
+                        size: m.size,
+                        leaves: m.leaves.clone(),
+                        counted,
+                        parts: [],
+                        cyclic: cycles.holding,
+                        leaf: false,
+                    },
+                    recursive: cycles.recursive,
+                    tracked: cycles.holding,
+                    ty,
+                },
+            ),
+        ),
+    )
+
+## A host handle: its number behind a trait value of `t`, a reference to one
+## of trait `def`.
+pub fn handle_of(cx: &mut Cx, t: u32, def: u32, way: Way?) -> Made[LHandle]:
+    let wrap: Hash128? = .None
+    match cx.out.boundary.get(&t):
+        .Some(codecs) => wrap = codecs.handle_ref
+        .None => pass
+    let .Some(wrap) = wrap else:
+        return .Err(.Bug("a host handle without its `host_provider` wrapper"))
+    let (vtable, release) = handles(cx, def, way)
+    .Ok(LHandle { ptr: cx.ptr, vtable, wrap, release })
+
+fn handle(cx: &mut Cx, t: u32, def: u32, way: Way?) -> Made[LTy]:
+    .Ok(.Handle(box(handle_of(cx, t, def, way)?)))
+
+# The collection's count of value parameter `k` that `target` only borrows,
+# which the codec gives back after the call.
+fn left(cx: &mut Cx, target: &CallTarget, k: usize) -> Made[Counted]:
+    t := cx.params(target)[k]
+    lent := (target.lends >> u64(k)) & 1 == 1
+    if lent && cx.owned(t): cx.counted(t) else: .Ok(.None)
+
+fn sequence(cx: &mut Cx, s: u32, seq: &SeqCodec, walk: &mut Walk) -> Made[LTy]:
+    m := cx.mem(seq.elem)?
+    # Bytes cross in one copy.
+    bytes := cx.strip(seq.elem) == u32(U8)
+    let ty: LTy? = if bytes: .None else: .Some(of(cx, seq.elem, walk)?)
+    let mut build: (*LBuild)? = .None
+    if seq.build.len() == 4:
+        b := &seq.build
+        build = .Some(
+            box(
+                LBuild {
+                    calls: (b[0].key, b[1].key, b[2].key, b[3].key),
+                    run: cx.vals(b[1].ret)?,
+                    left: left(cx, &b[3], 1)?,
+                },
+            ),
+        )
+    .Ok(
+        .Seq(
+            box(
+                LSeq {
+                    held: cx.held(s)?,
+                    size: m.size,
+                    align: m.align,
+                    leaves: m.leaves.clone(),
+                    ty,
+                    span: span(seq),
+                    build,
+                },
+            ),
+        ),
+    )
+
+## The calls that give a sequence's elements to its encoder or its host.
+pub fn span(seq: &SeqCodec) -> (Hash128, Hash128)?:
+    if seq.span.len() == 2: .Some((seq.span[0].key, seq.span[1].key)) else: .None
+
+fn map(cx: &mut Cx, s: u32, table: &TableCodec, walk: &mut Walk) -> Made[LTy]:
+    key := of(cx, table.key, walk)?
+    val := of(cx, table.value, walk)?
+    let mut steps: (*LWalk)? = .None
+    if table.walk.len() == 3:
+        w := &table.walk
+        payloads := cx.variants(cx.strip(table.next))
+        some := payloads.and_then(fn(vs):
+            vs.position(fn(v): !v.is_empty())
+        )
+        let .Some(some) = some else:
+            return .Err(.Bug("a map cursor whose `next` result is no optional"))
+        steps = .Some(
+            box(
+                LWalk {
+                    cursor: cx.held(table.cursor)?,
+                    calls: (w[0].key, w[1].key, w[2].key),
+                    next: cx.flat(table.next)?,
+                    some: u32(some),
+                    key_leaves: cx.leaves(table.key)?,
+                    val_leaves: cx.leaves(table.value)?,
+                    cursor_counted: cx.counted(table.cursor)?,
+                },
+            ),
+        )
+    let mut build: (*LFill)? = .None
+    if table.build.len() == 2:
+        b := &table.build
+        build = .Some(
+            box(
+                LFill {
+                    calls: (b[0].key, b[1].key),
+                    left: (left(cx, &b[1], 1)?, left(cx, &b[1], 2)?),
+                },
+            ),
+        )
+    .Ok(.Table(box(LTable { held: cx.held(s)?, key, val, walk: steps, build })))
+
+## Whether `ty`'s encoding is one or two variant numbers, which a host leaf
+## reads as bytes: an enum whose payloads are at most one enum of none each.
+pub fn is_tags(ty: &LTy) -> bool:
+    let .Enum(e) = ty else:
+        return false
+    direct := match &e.layout.disc:
+        .Cell(d) => d.enc == .Direct
+        _ => false
+    (
+        direct
+        && e.variants.len() < 128
+        && e.variants.all(fn(v):
+            match v.len():
+                0 => true
+                1 =>
+                    match &v[0]:
+                        .Void => true
+                        .Enum(p) =>
+                            p.variants.len() < 128 && p.variants.all(fn(q): q.is_empty())
+                        _ => false
+                _ => false
+        )
+    )
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.VAL_I32
+    use pkg.mono.program.Collected
+    use pkg.mono.table_env.{Tables, table_env}
+    use pkg.program.build.Build
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tables.cx.new_cx
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, VOID}
+    use pkg.types.intern.NONE
+
+    fn over(build: &Build, defs: &List[u32], tables: Tables) -> Cx:
+        new_cx(build, table_env(&*build.paths, defs, tables), Collected {})
+
+    it("describes a value by its parts"):
+        build := build_over(items())
+        let mut cx = over(&build, &[], Tables {})
+        let mut pool = build.pool
+        pair := pool.product(pool.list(&[u32(BOOL), u32(STRING), u32(I32)]), NONE)
+        want := LTy.Record([.Int(1, false), .Str(VAL_I32), .Int(32, true)])
+        assert_equal(crossing(&mut cx, pair, .None), .Ok(want))
+        assert_equal(crossing(&mut cx, u32(VOID), .None), .Ok(.Void))
+
+    # `struct List: next: *List?`, by its layout.
+    it("describes a recursive type once for each direction, and names it by number"):
+        build := build_over(items())
+        let mut pool = build.pool
+        let mut paths = build.paths
+        option := paths.item("std", "option", "Option")
+        chain := paths.item("app", "main", "Chain")
+        of := pool.intern_ty(&.Adt(.Declared(chain), EMPTY_LIST))
+        next := pool.intern_ty(
+            &.Adt(.Declared(option), pool.list(&[pool.reference(of, false, true)])),
+        )
+        let mut cx = over(
+            &build,
+            &[option, chain],
+            Tables {
+                option,
+                fields: { chain: [u32(I32), next] },
+                enums: { option: [[pool.reference(of, false, true)], []] },
+            },
+        )
+        first := crossing(&mut cx, of, .Some(Way { out: true }))
+        assert(first == .Ok(.Named(0, [VAL_I32, VAL_I32])))
+        assert_equal(crossing(&mut cx, of, .Some(Way { out: true })), first)
+        assert_equal(cx.named.len(), 1)
+        assert(crossing(&mut cx, of, .Some(Way {})) == .Ok(.Named(1, [VAL_I32, VAL_I32])))
+        match &cx.named[0]:
+            .Some(.Record(parts)) => assert(&parts[0] == &LTy.Int(32, true))
+            _ => panic("a chain is no record")
