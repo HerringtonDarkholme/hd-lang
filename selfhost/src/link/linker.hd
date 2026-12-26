@@ -29,7 +29,8 @@ use pkg.emit.unit.{
 }
 use pkg.emit.tables.Table
 use pkg.hash.xxh3.Hash128
-use pkg.link.data.{Data, TOOLCHAIN, no_data}
+use pkg.emit.tables.TOOLCHAIN
+use pkg.link.data.{Data, no_data}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module
@@ -68,6 +69,8 @@ pub struct Linker:
     ## path.
     pub labels: Map[DataAddr, string] = {}
     pub storage_names: Map[Hash128, string] = {}
+    ## The place of each binding that this input of a REPL session adds.
+    pub places: Map[Hash128, DataAddr] = {}
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the

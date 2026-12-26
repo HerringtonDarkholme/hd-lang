@@ -1,0 +1,7 @@
+pub fn main() -> void $ Console:
+    println("${sum(1)}")
+
+fn sum(from: i32) -> i32:
+    let mut total = from
+    total += total * 2
+    total

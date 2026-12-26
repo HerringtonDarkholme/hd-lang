@@ -1,5 +1,5 @@
 ## What each operand word of an instruction names: a port of
-## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
+## `hd_tir::slots`. One schema serves the wire form's readers, the
 ## verifier and the passes, as LLVM's `TableGen` operand tables do, so
 ## they agree on what a use is.
 use std.meta.inline

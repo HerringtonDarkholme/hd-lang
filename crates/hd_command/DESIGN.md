@@ -117,7 +117,7 @@ that reached them changes.
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
   runs its module initialization as the whole entry behavior
-  (`Roots::Script`, emitted as `hd_wasm`'s `Entry::Script`).
+  (`Goal.Script` of `selfhost/src/mono/starts.hd`).
 - **A FILE with no `hd.toml` above it is a one-file program**
   ([`cli.file.run`](../../spec/cli/command-line.md#r-cli.file.run)):
   only FILE is its source, not its siblings.

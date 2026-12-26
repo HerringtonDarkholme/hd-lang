@@ -1,5 +1,5 @@
 ## Bitset dataflow over the structured control flow: a port of
-## `hd_tir::ir::flow`. An analysis gives each instruction's transfer and
+## `hd_tir::flow`. An analysis gives each instruction's transfer and
 ## the walk gives the paths; a join is a union ("on any path"). The
 ## backward walk ([`backward`]) takes one pass where no path goes back, and
 ## solves a loop's generated/kept block transfers in ordered sweeps, as

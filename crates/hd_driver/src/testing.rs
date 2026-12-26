@@ -189,9 +189,9 @@ pub fn labels_round_trip(labels: &[Label]) -> (Vec<Label>, bool) {
         })
         .collect();
     let mut w = hd_base::wire::Writer::default();
-    crate::write_labels(&mut w, &labels);
+    crate::front::write_labels(&mut w, &labels);
     let mut r = hd_base::wire::Reader::new(&w.bytes);
-    let got = crate::read_labels(&mut r)
+    let got = crate::front::read_labels(&mut r)
         .into_iter()
         .map(|l| (l.module, l.anchor, l.message))
         .collect();

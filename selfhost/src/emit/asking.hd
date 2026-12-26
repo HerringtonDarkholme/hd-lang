@@ -3,8 +3,8 @@
 ## a type's row when its layout is first read, whether an object of it can be
 ## on a cycle, and how a function value takes one.
 ##
-## Cost: one question for each declaration that a type names, one for the
-## types that the program writes, and each type's own answers once.
+## Cost: one question for each declaration that a type names, and each type's
+## own answers once.
 use std.collections.Set
 use pkg.emit.layout.{
     Answers,
@@ -25,13 +25,15 @@ use pkg.mono.value.Defaults
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.settings.read_settings
-use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 use pkg.types.wire.reader
 
 pub struct Asking:
     pub build: Build
     pub env: *dyn ProgramEnv
+    ## The types whose existing objects the program writes; `.None` when any
+    ## may be. It is read when the first type's cycles are.
+    pub written: Set[u32]? = .None
     cycles: Cycles? = .None
 
 ## What answers for the build that `settings` describes
@@ -52,7 +54,7 @@ impl Answers for Asking:
 
     fn cycles(&mut self, t: u32) -> u32:
         if self.cycles.is_none():
-            self.cycles = .Some(cycles_of(&self.build))
+            self.cycles = .Some(cycles(self.written.clone()))
         let .Some(cycles) = &mut self.cycles else:
             return 0
         found := cycles.of(self.build.pool, self.env, t)
@@ -75,22 +77,6 @@ impl Answers for Asking:
         if types.input_thin(t):
             bits = bits | INPUT_THIN
         bits
-
-## The cycles of a link's types, whose written ones the compiler tells.
-pub fn cycles_of(build: &Build) -> Cycles:
-    let (mut r, _) = build.ask("e_written", &build.tables(), &[])
-    let written: Set[u32]? = .None
-    if r.u8() != 0:
-        let mut all: Set[u32] = Set::new()
-        match build.read(&mut r):
-            .Some(t) =>
-                for _ in 0..r.count():
-                    _ := all.insert(t.ty(r.u32()).unwrap_or(NONE))
-            .None => pass
-        written = .Some(all)
-    if !r.ok():
-        build.decline("the types that a program writes")
-    cycles(written)
 
 # The emitter makes no body, so it folds no fact into one.
 struct NoFolds:

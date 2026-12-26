@@ -1,0 +1,881 @@
+## Where a program starts: the module initializers that its roots need, in the
+## order they run (spec/lang/10-modules.md, "Initialization Order"), what else
+## its collection starts from, and, once it is collected, what its host runs.
+##
+## The driver says what the program's modules are and which functions the
+## build is for (`crates/hd_driver/src/starts.rs`).
+##
+## Cost: linear in the modules, their uses and the roots, and for the order a
+## heap of the module cycles.
+use std.cmp.Reverse
+use std.collections.{Heap, Set}
+
+use pkg.emit.entry.{Case as Running, Entry, Input, Tests}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.chunks.{Case, Split}
+use pkg.mono.collect.Roots
+use pkg.mono.env.{Outcome, ProgramEnv}
+use pkg.mono.origins.Item
+use pkg.mono.program.Collected
+use pkg.mono.stable.ZERO
+use pkg.resolve.scc.components
+use pkg.tir.body.word
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, NEVER, Pool, VOID}
+use pkg.types.wire.{Reader, Tables}
+
+## What a build runs.
+@derive(Eq, Debug, Clone)
+pub enum Goal:
+    ## Nothing: the definitions of its modules are kept.
+    Fixture
+    ## `main`.
+    Main
+    ## A module's top-level statements.
+    Script
+    ## A scenario's `main`.
+    Scenario
+    ## Each test case.
+    Tests
+    ## The inputs of a REPL session, each a script.
+    Inputs
+
+## A module, numbered by its path's place among all of them.
+pub struct Module:
+    pub path: u32
+    ## What runs its top-level statements, or `NONE` where no module of this
+    ## build does.
+    pub init: u32 = NONE
+    pub uses: List[u32] = []
+    ## What only its tests use, where they run.
+    pub tested: List[u32] = []
+
+## What turns a root's result into its exit status, by the result's type, and
+## what names those types.
+pub struct Status:
+    pub result: u32 = NONE
+    pub error: u32 = NONE
+    pub plain: u32 = NONE
+    pub of_result: u32 = NONE
+    pub of_dyn: u32 = NONE
+
+pub struct Plan:
+    pub goal: Goal
+    pub modules: List[Module] = []
+    ## The runs of each module cycle that splits an initializer
+    ## (`module.init.cycle.step`): each one's module and body.
+    pub runs: List[List[(u32, u32)]] = []
+    ## The modules of the runtime whose initializers run first: the one that
+    ## emitted code starts in, then those of the functions that it calls.
+    pub runtime: List[u32] = []
+    pub functions: List[u32] = []
+    ## The runtime's module, below which all its others are.
+    pub rt: u32 = NONE
+    ## Each function that the host runs, with its module, or a fixture's
+    ## definitions.
+    pub cases: List[(u32, u32)] = []
+    ## A session's inputs, each one's number and module, or the modules that a
+    ## fixture shows.
+    pub inputs: List[(u32, u32)] = []
+    ## The initializers that earlier modules of the session ran.
+    pub done: Set[Hash128] = Set::new()
+    ## What a scenario calls at its end.
+    pub cleanup: u32 = NONE
+    ## `.None` where no root's result is an exit status.
+    pub status: Status? = .None
+    ## Whether later inputs of a session extend the program.
+    pub open: bool = false
+    ## Whether this module is one of a session.
+    pub session: bool = false
+    ## What splitting the tests costs (`pkg.mono.chunks`), where they may be.
+    pub price: (u64, u64)? = .None
+
+fn column(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+## The plan `r` holds, whose rows are `t`'s; `.None` when it does not read.
+pub fn read_plan(r: &mut Reader, t: &Tables) -> Plan?:
+    let mut out = Plan {
+        goal: match r.u8():
+            0 => .Fixture
+            1 => .Main
+            2 => .Script
+            3 => .Scenario
+            4 => .Tests
+            5 => .Inputs
+            _ => return .None
+    }
+    for _ in 0..r.count():
+        out.modules.push(
+            Module {
+                path: t.def(r.u32())?,
+                init: t.def_or_none(r.u32())?,
+                uses: column(r),
+                tested: column(r),
+            },
+        )
+    for _ in 0..r.count():
+        out.runs.push(pairs(r, t)?)
+    out.runtime = column(r)
+    out.functions = [for _ in 0..r.count() => t.def(r.u32())?]
+    out.rt = t.def_or_none(r.u32())?
+    out.cases = pairs(r, t)?.iter().map(fn(p): (p._1, p._0)).collect()
+    out.inputs = [for _ in 0..r.count() => (r.u32(), r.u32())]
+    for _ in 0..r.count():
+        _ := out.done.insert(r.hash())
+    out.cleanup = t.def_or_none(r.u32())?
+    if r.u8() != 0:
+        out.status = .Some(
+            Status {
+                result: t.def_or_none(r.u32())?,
+                error: t.def_or_none(r.u32())?,
+                plain: t.def(r.u32())?,
+                of_result: t.def(r.u32())?,
+                of_dyn: t.def(r.u32())?,
+            },
+        )
+    out.open = r.u8() != 0
+    out.session = r.u8() != 0
+    if r.u8() != 0:
+        out.price = .Some((r.u64(), r.u64()))
+    if r.ok() && out.numbered(): .Some(out) else: .None
+
+# Modules, each with a declaration of it.
+fn pairs(r: &mut Reader, t: &Tables) -> List[(u32, u32)]?:
+    let mut out: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        module := r.u32()
+        out.push((module, t.def(r.u32())?))
+    .Some(out)
+
+impl Plan:
+    # Whether each module that it names is one of its modules.
+    fn numbered(&self) -> bool:
+        n := word(self.modules.len())
+        known := fn(all: &List[u32]) -> bool:
+            all.iter().all(fn(m): *m < n)
+        (
+            self.modules.iter().all(fn(m): known(&m.uses) && known(&m.tested))
+            && self.runs.iter()
+                .all(fn(runs):
+                    !runs.is_empty() && runs.iter().all(fn(r): r._0 < n)
+                )
+            && known(&self.runtime)
+            && self.cases.iter().all(fn(c): c._1 < n)
+            && self.inputs.iter().all(fn(i): i._1 < n)
+        )
+
+# The module cycles (`module.init.cycle`) in one initialization order: each
+# after those it uses (`module.init.cycle.once`), and of those that are ready
+# the one with the least module first (`module.init.cycle.ready-order`). The
+# order of the cycles that some roots reach is this one without the others:
+# a cycle that is ready there is ready here, since it uses only reached ones.
+struct Order:
+    # Each module's cycle.
+    cycle: List[u32]
+    # Each cycle's modules in order, and the cycles it uses, each once.
+    members: List[List[usize]]
+    uses: List[List[u32]]
+    # Each cycle's place in the order.
+    place: List[u32]
+    # The cycles that a root reached.
+    seen: List[bool]
+
+fn order(modules: &List[Module]) -> Order:
+    edges := [for m in modules => [for w in &m.uses => usize(*w)]]
+    members := components(&edges)
+    n := members.len()
+    let mut cycle: List[u32] = List::filled(modules.len(), 0)
+    for c in 0..n:
+        for m in &members[c]:
+            cycle[*m] = word(c)
+    let mut uses: List[List[u32]] = List::with_capacity(n)
+    let mut users: List[List[u32]] = [for _ in 0..n => []]
+    # The last cycle that was found to use each.
+    let mut last: List[u32] = List::filled(n, NONE)
+    for c in 0..n:
+        let mut own: List[u32] = []
+        for m in &members[c]:
+            for w in &edges[*m]:
+                d := cycle[*w]
+                if usize(d) != c && last[usize(d)] != word(c):
+                    last[usize(d)] = word(c)
+                    own.push(d)
+                    users[usize(d)].push(word(c))
+        uses.push(own)
+    let mut waits = [for u in &uses => u.len()]
+    let mut ready: Heap[Reverse[(usize, u32)]] = Heap::new()
+    for c in 0..n:
+        if waits[c] == 0:
+            ready.push(Reverse { value: (members[c][0], word(c)) })
+    let mut place: List[u32] = List::filled(n, 0)
+    let next: u32 = 0
+    while true:
+        let .Some(least) = ready.pop() else:
+            break
+        let (_, c) = least.value
+        place[usize(c)] = next
+        next += 1
+        for u in &users[usize(c)]:
+            waits[usize(*u)] -= 1
+            if waits[usize(*u)] == 0:
+                ready.push(Reverse { value: (members[usize(*u)][0], *u) })
+    Order { cycle, members, uses, place, seen: List::filled(n, false) }
+
+impl Order:
+    # The cycles that `modules` reach and no earlier call did, in order.
+    fn reach(&mut self, modules: &List[u32]) -> List[u32]:
+        let mut open: List[u32] = []
+        for m in modules:
+            self.visit(self.cycle[usize(*m)], &mut open)
+        let mut out: List[u32] = []
+        while true:
+            let .Some(c) = open.pop() else:
+                break
+            out.push(c)
+            for d in self.uses[usize(c)].clone():
+                self.visit(d, &mut open)
+        out.sort_by(fn(a, b): self.place[usize(*a)].cmp(&self.place[usize(*b)]))
+        out
+
+    fn visit(&mut self, c: u32, open: &mut List[u32]) -> void:
+        if !self.seen[usize(c)]:
+            self.seen[usize(c)] = true
+            open.push(c)
+
+# The roots of a collection beside its entry and its initializers, each once.
+struct Extra:
+    all: List[Item] = []
+    at: Map[Item, u32] = {}
+
+impl Extra:
+    # The place of `root` among the program's roots, whose first is the entry.
+    fn place(&mut self, root: Item) -> u32:
+        match self.at.get(&root):
+            .Some(at) => return *at
+            .None => pass
+        self.all.push(root)
+        self.at[root] = word(self.all.len())
+        word(self.all.len())
+
+## A program about to be collected.
+pub struct Started:
+    plan: Plan
+    pub roots: Roots
+    # The module of each of the roots' initializers, whose first `runtime` are
+    # the runtime's.
+    of: List[u32]
+    runtime: usize
+    # Of a test program, each module cycle that runs: its first initializer and
+    # the one after its last, and the cycles it uses, by their places here. And
+    # the modules of the cases, each with the cycles that its tests start from.
+    units: List[((usize, usize), List[u32])]
+    groups: List[(u32, List[u32])]
+    # Each case's body and the report of its result, `NONE` for none, and the
+    # other roots, all by their places among the program's.
+    cases: List[(u32, u32)]
+    cleanup: u32
+    providers: List[(u32, u32)]
+    functions: List[u32]
+
+## What a program's host runs, and what the link makes for it.
+pub struct Starts:
+    ## The functions whose rows the host's providers supply, as `entry` lists
+    ## them.
+    pub polled: List[u32] = []
+    ## Whether steps run in instances of their own.
+    pub steps: bool = false
+    ## The keys whose host's provider is put behind a new object, each with
+    ## the function that does it.
+    pub refs: List[(u32, Hash128)] = []
+    ## The traits of the values that the host gives the functions it runs, those
+    ## of a session's earlier inputs too.
+    pub traits: Set[u32] = Set::new()
+    pub entry: Entry = .Fixture([])
+
+# The function that turns a result of type `ret` into an exit status
+# (`module.entry.exit-report`): of a `Result` the form that prints the causes
+# of its error, which implements `Error`
+# (`module.entry.termination.result`). `.None` for no result.
+fn report(pool: *mut Pool, status: &Status, ret: u32) -> Item?:
+    let mut pool = pool
+    if ret == u32(VOID) || ret == u32(NEVER):
+        return .None
+    let .Adt(.Declared(def), args) = pool.get(ret) else:
+        return .Some((status.plain, pool.list(&[ret])))
+    if def != status.result:
+        return .Some((status.plain, pool.list(&[ret])))
+    behind := match pool.get(pool.list_at(args, 1)):
+        .Ref(inner, _, _) => pool.get(inner)
+        _ => .Never
+    match behind:
+        .TraitValue(def, _, _) if def == status.error =>
+            .Some((status.of_dyn, pool.list(&[pool.list_at(args, 0)])))
+        _ => .Some((status.of_result, args))
+
+impl Plan:
+    # The initializers of cycle `c`, in order, each with its module.
+    fn bodies(
+        &self,
+        order: &Order,
+        runs: &Map[u32, usize],
+        c: u32,
+        into: &mut List[(u32, u32)],
+    ) -> Outcome[void]:
+        members := &order.members[usize(c)]
+        having := [for m in members if self.modules[*m].init != NONE => *m]
+        if having.is_empty():
+            return .Ok(())
+        match runs.get(&c):
+            .Some(at) => into.extend(self.runs[*at].clone())
+            # A cycle of one module runs it whole, in source order
+            # (`module.init.source-order-single`).
+            .None if having.len() == 1 => into.push((word(having[0]), self.modules[having[0]].init))
+            .None => return .Err(.Unwritten("a module cycle without its init order"))
+        .Ok(())
+
+    ## What the program's collection starts from.
+    pub fn start(self, pool: *mut Pool, env: *dyn ProgramEnv) -> Outcome[Started]:
+        let mut order = order(&self.modules)
+        let mut runs: Map[u32, usize] = {}
+        for k in 0..self.runs.len():
+            runs[order.cycle[usize(self.runs[k][0]._0)]] = k
+        # The runtime's modules that no earlier one of them reaches: a test's
+        # group starts from these.
+        let mut cycles: List[u32] = []
+        let mut first: List[u32] = []
+        for m in &self.runtime:
+            reached := order.reach(&[*m])
+            if !reached.is_empty():
+                first.push(*m)
+                cycles.extend(reached)
+        cycles.sort_by(fn(a, b): order.place[usize(*a)].cmp(&order.place[usize(*b)]))
+        early := cycles.len()
+        groups := self.groups()
+        let mut asked: List[u32] = []
+        for (_, from) in &groups:
+            asked.extend(from.clone())
+        cycles.extend(order.reach(&asked))
+
+        let mut bodies: List[(u32, u32)] = []
+        let mut spans: List[(usize, usize)] = List::with_capacity(cycles.len())
+        for c in &cycles:
+            before := bodies.len()
+            self.bodies(&order, &runs, *c, &mut bodies)?
+            spans.push((before, bodies.len()))
+        runtime := if early < spans.len(): spans[early]._0 else: bodies.len()
+        let mut out = Started {
+            roots: Roots {
+                inits: [for (_, def) in &bodies => def],
+                joined_inputs: self.session,
+                open_world: self.open,
+            },
+            of: [for (m, _) in &bodies => m],
+            runtime,
+            units: [],
+            groups: [],
+            cases: [],
+            cleanup: NONE,
+            providers: [],
+            functions: [],
+            plan: self,
+        }
+        if out.plan.goal == .Tests:
+            out.unite(&order, &cycles, &spans, &first, &groups)
+        if out.plan.goal == .Inputs:
+            let starting: Set[u32] = out.of.iter().copied().collect()
+            for (_, module) in &out.plan.inputs:
+                if !starting.contains(&module):
+                    return .Err(.Unwritten("a joined REPL input without its own init"))
+        out.root(pool, env)
+        .Ok(out)
+
+    # The modules of the cases, or those that a fixture shows, each once, with
+    # those that its tests start from: itself, and what its tests use
+    # (`module.init.tests`), which makes no edge of the use graph
+    # (`module.cycle.test-code`).
+    fn groups(&self) -> List[(u32, List[u32])]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[(u32, List[u32])] = []
+        named := if self.goal == .Fixture: &self.inputs else: &self.cases
+        for (_, m) in named:
+            if seen.insert(m):
+                let mut from = [m]
+                from.extend(self.modules[usize(m)].tested.clone())
+                out.push((m, from))
+        out
+
+impl Started:
+    # Gives a test program its units and groups. A unit's cycle uses only
+    # earlier units, which what walks them needs.
+    fn unite(
+        &mut self,
+        order: &Order,
+        cycles: &List[u32],
+        spans: &List[(usize, usize)],
+        first: &List[u32],
+        groups: &List[(u32, List[u32])],
+    ) -> void:
+        let mut unit: List[u32] = List::filled(order.uses.len(), NONE)
+        for u in 0..cycles.len():
+            unit[usize(cycles[u])] = word(u)
+        for u in 0..cycles.len():
+            uses := &order.uses[usize(cycles[u])]
+            self.units.push((spans[u], [for d in uses => unit[usize(*d)]]))
+        for (module, from) in groups:
+            let mut starts: List[u32] = []
+            for all in [first, from]:
+                for m in all:
+                    starts.push(unit[usize(order.cycle[usize(*m)])])
+            starts.sort()
+            starts.dedup()
+            self.groups.push((module, starts))
+
+    # Chooses the entry and the other roots.
+    fn root(&mut self, pool: *mut Pool, env: *dyn ProgramEnv) -> void:
+        let mut pool = pool
+        let mut extra = Extra {}
+        plan := &self.plan
+        if plan.goal == .Fixture:
+            for (def, _) in &plan.cases:
+                _ := extra.place((def, EMPTY_LIST))
+            for def in &plan.functions:
+                _ := extra.place((*def, EMPTY_LIST))
+            self.roots.extra = extra.all
+            return
+        # A script's root is its first own body, and the rest run after it.
+        let (main, module) = plan.cases[0]
+        let root = main
+        if plan.goal == .Script || plan.goal == .Inputs:
+            match self.of.iter().position(fn(m): *m == module):
+                .Some(at) => root = self.roots.inits[at]
+                .None => pass
+        self.roots.entry = .Some(root)
+        let mut bodies: List[u32] = [0]
+        for (def, _) in plan.cases.slice(1, plan.cases.len()):
+            bodies.push(extra.place((def, EMPTY_LIST)))
+        if plan.cleanup != NONE:
+            self.cleanup = extra.place((plan.cleanup, EMPTY_LIST))
+        for k in 0..plan.cases.len():
+            def := if k == 0: root else: plan.cases[k]._0
+            told := match &plan.status:
+                .Some(status) => report(pool, &status, env.ret(def).unwrap_or(u32(VOID)))
+                .None => .None
+            place := match told:
+                .Some(told) => extra.place(told)
+                .None => NONE
+            self.cases.push((bodies[k], place))
+        # A host's provider of a key whose trait has a method that lends its
+        # receiver is put behind a new object (`req.ref.host.reference-values`):
+        # one instance for each such key of a root's row.
+        let mut keys: Set[u32] = Set::new()
+        let mut rooted = [root]
+        rooted.extend([for (def, _) in &plan.cases => def])
+        rooted.extend(self.roots.inits.clone())
+        for def in &rooted:
+            for key in env.row_keys(pool, *def, EMPTY_LIST):
+                if !trait_value(&*pool, key) || !keys.insert(key):
+                    continue
+                wrap := match env.host_bridge(key):
+                    .Some(bridge) => (bridge.adapter, pool.list(&[bridge.wire]))
+                    .None => (env.host_items().host_provider, pool.list(&[key]))
+                self.providers.push((key, extra.place(wrap)))
+        for def in &plan.functions:
+            self.functions.push(extra.place((*def, EMPTY_LIST)))
+        self.roots.extra = extra.all
+
+    ## How the tests split into programs; `.None` where they may not.
+    pub fn split(&self) -> Split?:
+        let (page, relink) = self.plan.price?
+        let mut group: Map[u32, u32] = {}
+        for (module, _) in &self.groups:
+            group[module] = word(group.len())
+        let mut out = Split { page, relink, base: self.functions.clone() }
+        for k in 0..self.cases.len():
+            let (body, report) = self.cases[k]
+            out.cases.push(Case { module: group[&self.plan.cases[k]._1], body, report })
+        for ((lo, hi), uses) in &self.units:
+            out.units.push(([for k in lo..hi => word(k)], uses.clone()))
+        out.groups = [for (_, starts) in &self.groups => starts.clone()]
+        out.base.extend([for (_, place) in &self.providers => place])
+        .Some(out)
+
+    ## What runs of `program`, which was collected from this one's roots. It
+    ## borrows `paths` only between the questions to `env`, whose answers may
+    ## add to it.
+    pub fn finish(
+        &self,
+        program: &Collected,
+        pool: *mut Pool,
+        paths: *Paths,
+        env: *dyn ProgramEnv,
+    ) -> Starts:
+        plan := &self.plan
+        n := program.inits.len()
+        let mut out = Starts {
+            refs: [for (k, place) in &self.providers => (k, at(program, place).unwrap_or(ZERO))],
+        }
+        if plan.goal == .Fixture:
+            out.entry = .Fixture(self.kept(program, &*paths))
+            return out
+        let (body, report) = self.cases[0]
+        root := at(program, body).unwrap_or(ZERO)
+        out.polled = [self.roots.entry.unwrap_or(NONE)]
+        match plan.goal:
+            .Main =>
+                for one in [program.worker, program.step]:
+                    match one:
+                        .Some((def, _)) => out.polled.push(def)
+                        .None => pass
+                out.steps = program.step.is_some()
+                worker := program.worker.map(fn(w): w._1)
+                step := program.step.map(fn(s): s._1)
+                out.entry = .Main(
+                    root,
+                    self.inits(program, 0, n),
+                    at(program, report),
+                    worker,
+                    step,
+                )
+            .Scenario =>
+                out.entry = .Scenario(
+                    root,
+                    self.inits(program, 0, n),
+                    at(program, report),
+                    at(program, self.cleanup),
+                )
+            .Script =>
+                from := program.inits.iter().position(fn(k): *k == root).unwrap_or(n)
+                after := if from < n: self.inits(program, from + 1, n) else: []
+                before := [for k in 0..from => (program.inits[k], true)]
+                out.entry = .Script(root, before, after, at(program, report))
+            .Tests =>
+                out.polled = [for (def, _) in &plan.cases => def]
+                match program.step:
+                    .Some((def, _)) => out.polled.push(def)
+                    .None => pass
+                out.steps = program.step.is_some()
+                cases := [for (body, report) in &self.cases => Running {
+                    key: at(program, body).unwrap_or(ZERO),
+                    report: at(program, report),
+                }]
+                out.entry = .Tests(box(self.suite(program, cases, &*paths)))
+            .Inputs =>
+                let (polled, inputs) = self.inputs(program)
+                self.supply(pool, env, &polled, &mut out.traits)
+                ran := [for i in &inputs => plan.done.contains(&i.key)]
+                out.polled = [for k in 0..ran.len() if !ran[k] => polled[k]]
+                out.entry = .Inputs([for i in inputs if !plan.done.contains(&i.key) => i])
+            .Fixture => pass
+        self.supply(pool, env, &out.polled.clone(), &mut out.traits)
+        out
+
+    # The initializers from place `lo` to `hi`, of which the entry module's own
+    # may suspend.
+    fn inits(&self, program: &Collected, lo: usize, hi: usize) -> List[(Hash128, bool)]:
+        let (_, entry) = self.plan.cases[0]
+        [for k in lo..hi => (program.inits[k], self.of[k] != entry)]
+
+    # Adds the traits of the values that the host gives `polled`.
+    fn supply(
+        &self,
+        pool: *mut Pool,
+        env: *dyn ProgramEnv,
+        polled: &List[u32],
+        traits: &mut Set[u32],
+    ) -> void:
+        for def in polled:
+            for key in env.row_keys(pool, *def, EMPTY_LIST):
+                wire := env.host_bridge(key).map_or(key, fn(b): b.wire)
+                match pool.get(wire):
+                    .TraitValue(def, _, _) => _ := traits.insert(def)
+                    _ => pass
+
+    # A test program's cases and units.
+    fn suite(&self, program: &Collected, cases: List[Running], paths: &Paths) -> Tests:
+        units := [for ((lo, hi), _) in &self.units => [for k in lo..hi => program.inits[k]]]
+        let mut runtime_inits: List[Hash128] = []
+        for k in 0..self.of.len():
+            let at = self.plan.modules[usize(self.of[k])].path
+            while at != NONE && at != self.plan.rt:
+                at = paths.parent(at)
+            if at != NONE:
+                runtime_inits.push(program.inits[k])
+        let (graph, unit_offsets) = self.graph()
+        Tests {
+            cases,
+            step: program.step.map(fn(s): s._1),
+            units,
+            graph,
+            unit_offsets,
+            runtime_inits,
+        }
+
+    # The words of a test program's graph, and where its units' offsets start:
+    # where each group's units start and those, then where the units that each
+    # unit uses start and those.
+    fn graph(&self) -> (List[u32], u32):
+        let mut words: List[u32] = []
+        let next = self.groups.len() + 1
+        for (_, starts) in &self.groups:
+            words.push(word(next))
+            next += starts.len()
+        words.push(word(next))
+        for (_, starts) in &self.groups:
+            words.extend(starts.clone())
+        units := words.len()
+        next = units + self.units.len() + 1
+        for (_, uses) in &self.units:
+            words.push(word(next))
+            next += uses.len()
+        words.push(word(next))
+        for (_, uses) in &self.units:
+            words.extend(uses.clone())
+        (words, word(units))
+
+    # A session's inputs, each with the initializer that the host polls. An
+    # initializer runs in the first input whose uses reach its module, so it runs
+    # when it did as the session ran its inputs one at a time
+    # (`module.init.cycle.once`), and the runtime's run in the first.
+    fn inputs(&self, program: &Collected) -> (List[u32], List[Input]):
+        plan := &self.plan
+        let mut owner: List[u32] = List::filled(plan.modules.len(), NONE)
+        for i in 0..plan.inputs.len():
+            let mut open = [plan.inputs[i]._1]
+            while true:
+                let .Some(m) = open.pop() else:
+                    break
+                if owner[usize(m)] == NONE:
+                    owner[usize(m)] = word(i)
+                    open.extend(plan.modules[usize(m)].uses.clone())
+        let mut places: List[List[usize]] = [for _ in &plan.inputs => []]
+        for k in 0..self.of.len():
+            i := if k < self.runtime: 0 else: owner[usize(self.of[k])]
+            if i != NONE:
+                places[usize(i)].push(k)
+        let mut polled: List[u32] = []
+        let mut out: List[Input] = []
+        for i in 0..plan.inputs.len():
+            let (number, module) = plan.inputs[i]
+            let main: usize? = .None
+            let mut input = Input { number, key: ZERO, before: [], after: [] }
+            for k in &places[i]:
+                own := self.of[*k] == module
+                key := program.inits[*k]
+                if own && main.is_none():
+                    main = .Some(*k)
+                    input.key = key
+                else if plan.done.contains(&key):
+                    continue
+                else if main.is_none():
+                    input.before.push((key, true))
+                else:
+                    input.after.push((key, !own))
+            polled.push(
+                match main:
+                    .Some(k) => self.roots.inits[k]
+                    .None => NONE
+            )
+            out.push(input)
+        (polled, out)
+
+    # The instances of a fixture's own modules.
+    fn kept(&self, program: &Collected, paths: &Paths) -> List[Hash128]:
+        let mut own: Set[u32] = Set::new()
+        for (_, m) in &self.plan.inputs:
+            _ := own.insert(self.plan.modules[usize(m)].path)
+        t := &program.table
+        [for k in 0..t.len() if own.contains(&paths.def_module(t.item[k])) => t.key[k]]
+
+# The instance of the root at `place`, the entry's first.
+fn at(program: &Collected, place: u32) -> Hash128?:
+    if place == 0:
+        program.table.key.get(0)
+    else if place == NONE:
+        .None
+    else:
+        program.extra.get(usize(place) - 1)
+
+fn trait_value(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+
+tests:
+    use pkg.mono.table_env.{Sig, Tables as Known, table_env}
+    use pkg.types.pool.{I32, new_pool}
+    use std.testing.{assert, assert_equal}
+
+    # Modules `m0`, `m1` and on, whose uses are `uses` and which all have an
+    # initializer, numbered from 100.
+    fn plan(goal: Goal, uses: List[List[u32]]) -> Plan:
+        let mut out = Plan { goal }
+        for own in uses:
+            k := word(out.modules.len())
+            out.modules.push(Module { path: NONE, init: 100 + k, uses: own })
+        out
+
+    # A program whose instances' keys are their declarations.
+    fn key(def: u32) -> Hash128:
+        Hash128 { lo: u64(def), hi: 1 }
+
+    fn keys(defs: &List[u32]) -> List[Hash128]:
+        [for d in defs => key(*d)]
+
+    fn names(keys: &List[(Hash128, bool)]) -> List[(u64, bool)]:
+        [for (k, still) in keys => (k.lo, still)]
+
+    # What starts, and what runs of a program that holds just its roots.
+    fn run(plan: Plan, known: Known) -> Outcome[(Started, Starts)]:
+        pool := box(new_pool())
+        paths := box(Paths::new())
+        let env: *dyn ProgramEnv = table_env(paths, &[], known)
+        started := plan.start(pool, env)?
+        let mut program = Collected {}
+        entry := started.roots.entry.unwrap_or(NONE)
+        program.table.key = [key(entry)]
+        program.table.item = [entry]
+        program.inits = keys(&started.roots.inits)
+        program.extra = [for (def, _) in &started.roots.extra => key(def)]
+        starts := started.finish(&program, pool, paths, env)
+        .Ok((started, starts))
+
+    it("runs each module after those it uses, and of the ready ones the least"):
+        # 3 uses 4 and 1, 1 uses 2, and nothing that starts uses 0.
+        let mut main = plan(.Main, [[], [2], [], [4, 1], []])
+        main.cases = [(50, 3)]
+        let (started, starts) = run(main, Known {}).unwrap()
+        assert_equal(started.roots.inits.clone(), [102, 101, 104, 103])
+        assert_equal(started.roots.entry, .Some(50))
+        let .Main(root, inits, .None, .None, .None) = &starts.entry else:
+            panic("not a main program's entry")
+        assert_equal(root, key(50))
+        # Only the entry module's own may suspend.
+        assert_equal(names(inits), [(102, true), (101, true), (104, true), (103, false)])
+        assert_equal((starts.polled.clone(), starts.steps), ([50], false))
+
+    it("keeps a fixture's definitions, and runs what its modules start from"):
+        let mut main = plan(.Fixture, [[], [0], []])
+        main.modules[1].init = NONE
+        main.inputs = [(0, 1)]
+        main.cases = [(50, 0)]
+        main.functions = [70]
+        let (started, starts) = run(main, Known {}).unwrap()
+        assert_equal(started.roots.inits.clone(), [100])
+        assert_equal(started.roots.extra.clone(), [(50, EMPTY_LIST), (70, EMPTY_LIST)])
+        assert(starts.polled.is_empty(), reason="its host runs nothing")
+
+    it("runs the runtime's modules first, and a module that does nothing never"):
+        let mut main = plan(.Main, [[1], [], [3], []])
+        main.modules[1].init = NONE
+        main.runtime = [2]
+        main.functions = [70]
+        main.cases = [(50, 0)]
+        main.cleanup = 60
+        let (started, _) = run(main, Known {}).unwrap()
+        assert_equal(started.roots.inits.clone(), [103, 102, 100])
+        assert_equal(started.roots.extra.clone(), [(60, EMPTY_LIST), (70, EMPTY_LIST)])
+
+    it("runs a module cycle by its runs, and none without them"):
+        cycle := fn(runs: List[List[(u32, u32)]]) -> Plan:
+            let mut main = plan(.Script, [[1], [0], [0]])
+            main.cases = [(102, 2)]
+            main.runs = runs
+            main
+        let (started, starts) = run(cycle([[(1, 80), (0, 100), (1, 81)]]), Known {}).unwrap()
+        assert_equal(started.roots.inits.clone(), [80, 100, 81, 102])
+        assert_equal(started.roots.entry, .Some(102))
+        let .Script(root, before, after, .None) = &starts.entry else:
+            panic("not a script's entry")
+        assert_equal((root, after.len()), (key(102), 0))
+        assert_equal(names(before), [(80, true), (100, true), (81, true)])
+        assert(run(cycle([]), Known {}).is_err())
+
+    it("reports a result by its type"):
+        status := Status { result: 90, error: 91, plain: 71, of_result: 72, of_dyn: 73 }
+        pool := box(new_pool())
+        let mut types = pool
+        args := types.list(&[u32(I32), u32(I32)])
+        result := types.intern_ty(&.Adt(.Declared(90), args))
+        error := types.intern_ty(
+            &.Ref(types.intern_ty(&.TraitValue(91, EMPTY_LIST, [])), false, true),
+        )
+        dynamic := types.list(&[u32(I32), error])
+        thrown := types.intern_ty(&.Adt(.Declared(90), dynamic))
+        assert(
+            report(pool, &status, u32(VOID)).is_none()
+            && report(pool, &status, u32(NEVER)).is_none(),
+        )
+        only := types.list(&[u32(I32)])
+        assert_equal(report(pool, &status, u32(I32)), .Some((71, only)))
+        assert_equal(report(pool, &status, result), .Some((72, args)))
+        assert_equal(report(pool, &status, thrown), .Some((73, only)))
+
+    it("gives each module's tests the units that they start from"):
+        # The tests of 2 use 1 too, and both use 0; 3 is the runtime's.
+        let mut suite = plan(.Tests, [[], [0], [0], []])
+        suite.modules[2].tested = [1]
+        suite.modules[3].path = 3
+        suite.rt = 3
+        suite.runtime = [3]
+        suite.cases = [(50, 1), (51, 2), (52, 2)]
+        suite.status = .Some(Status { plain: 71 })
+        suite.price = .Some((9, 1))
+        let mut known = Known {}
+        known.sigs[51] = Sig { ret: u32(I32) }
+        let (started, starts) = run(suite, known).unwrap()
+        assert_equal(started.roots.inits.clone(), [103, 100, 101, 102])
+        let .Tests(made) = &starts.entry else:
+            panic("not a test program's entry")
+        assert_equal(
+            [for c in &made.cases => (c.key.lo, c.report.is_some())],
+            [(50, false), (51, true), (52, false)],
+        )
+        assert_equal(made.units.clone(), [for d in [103u32, 100, 101, 102] => [key(d)]])
+        assert_equal(made.runtime_inits.clone(), [key(103)])
+        # Two groups, whose units start at 3 and 5; then four units, of which
+        # the last two use unit 1.
+        assert_equal(made.unit_offsets, 8)
+        assert_equal(made.graph.clone(), [3, 5, 8, 0, 2, 0, 2, 3, 13, 13, 13, 14, 15, 1, 1])
+        split := started.split().unwrap()
+        assert_equal(
+            [for c in &split.cases => (c.module, c.body, c.report)],
+            [(0, 0, NONE), (1, 1, 3), (1, 2, NONE)],
+        )
+        assert_equal(split.units.clone(), [([0], []), ([1], []), ([2], [1]), ([3], [1])])
+
+    it("runs an initializer in the first input that needs it, and once a session"):
+        # Inputs 3 and 4; 3 uses 0, 4 uses 3 and 1; 2 is the runtime's.
+        joined := fn(done: List[u32]) -> Plan:
+            let mut out = plan(.Inputs, [[], [], [], [0], [3, 1, 2]])
+            out.runtime = [2]
+            out.cases = [(104, 4)]
+            out.inputs = [(1, 3), (2, 4)]
+            for def in &done:
+                _ := out.done.insert(key(*def))
+            out
+        let (started, starts) = run(joined([]), Known {}).unwrap()
+        assert_equal(started.roots.entry, .Some(104))
+        assert_equal(starts.polled.clone(), [103, 104])
+        let .Inputs(all) = &starts.entry else:
+            panic("not a session's entry")
+        assert_equal(
+            [for i in all => (i.number, i.key.lo, names(&i.before))],
+            [(1, 103, [(102, true), (100, true)]), (2, 104, [(101, true)])],
+        )
+        let (_, later) = run(joined([102, 100, 103]), Known {}).unwrap()
+        assert_equal(later.polled.clone(), [104])
+        let mut lost = joined([])
+        lost.modules[3].init = NONE
+        assert(run(lost, Known {}).is_err())
+
+    it("orders a long chain of modules, and its tests, in one walk"):
+        n := 20_000u32
+        let mut suite = plan(.Tests, [for k in 0..n => if k > 0: [k - 1] else: []])
+        suite.cases = [for k in 0..n => (n * 2 + k, k)]
+        let (started, starts) = run(suite, Known {}).unwrap()
+        assert_equal(started.roots.inits.len(), usize(n))
+        let .Tests(made) = &starts.entry else:
+            panic("not a test program's entry")
+        # A start for each group, and a use for each unit but the first.
+        assert_equal(made.graph.len(), 4 * usize(n) + 1)

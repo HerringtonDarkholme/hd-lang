@@ -10,7 +10,7 @@ use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, I64, V128, vector_half}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
-use pkg.emit.layout.{COUNTED, Cx, Disc, Enc, Flat, Leaf}
+use pkg.emit.layout.{COUNTED, Cx, Disc, Enc, Flat, HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.count.Lies
 use pkg.emit.own
@@ -21,9 +21,6 @@ use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
-
-## The bytes before an object's payload (`module::HEADER`).
-pub let HEADER: u32 = 8
 
 ## An enum on a part's way whose niche a move may break: its cell's place
 ## among the root's values, its type, the variant, the cell's place among

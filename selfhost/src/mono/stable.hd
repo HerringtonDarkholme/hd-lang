@@ -47,3 +47,15 @@ impl Stable:
 ## The order of hashes as 128-bit numbers.
 pub fn hash_order(a: &Hash128, b: &Hash128) -> Ordering:
     if a.hi == b.hi: a.lo.cmp(&b.lo) else: a.hi.cmp(&b.hi)
+
+## Hashes `set` into `h` in content order, each once.
+pub fn hash_set(h: &mut Stable, set: &List[Hash128]) -> void:
+    let mut sorted = set.clone()
+    sorted.sort_by(fn(a, b): hash_order(a, b))
+    let mut distinct: List[Hash128] = []
+    for x in &sorted:
+        if distinct.last() != .Some(*x):
+            distinct.push(*x)
+    h.len(distinct.len())
+    for x in &distinct:
+        h.hash(*x)

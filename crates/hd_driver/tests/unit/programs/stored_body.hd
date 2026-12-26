@@ -1,0 +1,11 @@
+pub fn main() -> void $ Console:
+    println("${counted([1, 2], 3)}")
+
+fn counted(items: List[i32], step: i32) -> usize:
+    let mut total = 0
+    let mut add = fn(k: usize) -> usize:
+        total += k
+        total + usize(step)
+    let spare = 0
+    _ := spare - 1
+    add(items.len())

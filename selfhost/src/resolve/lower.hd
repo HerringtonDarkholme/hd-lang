@@ -114,6 +114,7 @@ use pkg.types.pool.{
     is_float,
     sum,
 }
+use pkg.types.vectors.{lane_count_message, lanes_allowed}
 use std.mem.replace
 
 let ONLY_THROUGH: string = "a local impl names an enclosing parameter only through its local target or trait"
@@ -562,13 +563,9 @@ pub fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
         return
     match l.names.pool.get(t):
         .Const(.Int(_, lanes)) =>
-            if lanes == 0 || lanes > 64 || (lanes & (lanes - 1)) != 0:
-                shown := l.src.node_text(n)
-                l.error(
-                    "simd-lane-count",
-                    l.src.span(a),
-                    "`$shown` has $lanes lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64",
-                )
+            if !lanes_allowed(lanes):
+                message := lane_count_message(l.src.node_text(n), lanes)
+                l.error("simd-lane-count", l.src.span(a), message)
         _ => pass
 
 ## An argument in a const slot of declared type `want`

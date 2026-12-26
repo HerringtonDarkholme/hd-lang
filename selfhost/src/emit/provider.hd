@@ -262,7 +262,7 @@ fn fill(em: &mut Em, c: u32, j: u32, k: u32, at: (u32, u32), copy: Reason?) -> v
         .Some(why) =>
             was := because(em, why)
             em.code.get(d)
-            count_address(&mut em.code, em.link.retain, false, true)
+            count_address(&mut em.code, em.link.runtime.retain, false, true)
             again(em, was)
         .None => pass
 

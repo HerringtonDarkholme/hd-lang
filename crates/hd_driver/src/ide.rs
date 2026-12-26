@@ -1193,11 +1193,15 @@ impl Run<'_> {
     fn identified(&self, m: usize, name: &str) -> Option<Identified> {
         let entry = self.check[m].get()?.as_ref()?.entry.clone()?;
         let module = &self.table.modules[m];
-        let index = body_index(&entry)?;
+        // A refused body has no bytes, and names nothing.
+        let bodies: Vec<_> = (body_index(&entry)?.into_iter())
+            .map(|(_, at)| at)
+            .filter(|at| !at.is_empty())
+            .collect();
         let mut asked = Writer::default();
         asked.str(name);
-        asked.len_of(&index);
-        for (_, at) in index {
+        asked.len_of(&bodies);
+        for at in bodies {
             asked.blob(&entry[at]);
         }
         let mut job = format!("names {} {}\n", module.path, self.file_key(m)).into_bytes();

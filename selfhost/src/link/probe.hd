@@ -3,11 +3,11 @@
 ## body as `pkg.wasm_opt.case` writes one.
 use pkg.emit.rt.probe.{key, runtime}
 use pkg.emit.rt.program.Program
-use pkg.emit.rt.start.Asked
+use pkg.emit.entry.Entry
 use pkg.emit.code.I32
 use pkg.emit.sym.{DataAddr, Import, Sym}
 use pkg.emit.unit.{LOCAL, Static, Unit}
-use pkg.link.data.TOOLCHAIN
+use pkg.emit.tables.{Settled, TOOLCHAIN}
 use pkg.link.input.{Input, Inst}
 use pkg.link.link.link
 use pkg.link.linker.{Linker, new_linker}
@@ -60,18 +60,12 @@ pub fn unit(name: string, names: List[Sym], statics: List[Static], text: string)
 pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
     let mut insts: List[Inst] = []
     for unit in units:
-        insts.push(Inst { key: key(u64(insts.len())), unit })
+        insts.push(Inst { key: key(u64(insts.len())), row: u32(insts.len()), unit })
     Input {
         optimized,
+        settled: Settled { marks: List::filled(insts.len(), 0), runtime: .Some(runtime(false)) },
         insts,
-        asked: Asked {
-            shims: [],
-            runtime: runtime(false),
-            acyclic: (key(30), key(31)),
-            audits: .None,
-            kinds: false,
-            entry: .Fixture([for k in 0..roots => key(u64(k))]),
-        },
+        entry: .Fixture([for k in 0..roots => key(u64(k))]),
     }
 
 # std's allocator and what else a session's first module keeps.
@@ -83,7 +77,7 @@ fn std() -> List[Unit]:
 pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
     let mut first = request(std(), 0, false)
     first.open = true
-    first.session = .Some(Epoch { previous: .None, bindings: [], kept: [] })
+    first.session = .Some(Epoch { previous: .None })
     earlier := link(first).expect("an empty input links").session
 
     let mut own = unit
@@ -91,16 +85,11 @@ pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
     own.globals = [for k in &keys => .Binding(*k)]
     let mut input = request([own], 0, optimized)
     input.insts[0].key = key(100)
-    input.asked.entry = .Fixture([key(100)])
+    input.entry = .Fixture([key(100)])
     input.open = true
-    input.slots = List::filled(n, (4, 4))
-    input.session = .Some(
-        Epoch {
-            previous: earlier,
-            bindings: [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })],
-            kept: [],
-        },
-    )
+    input.settled.slots = List::filled(n, (4, 4))
+    input.settled.bindings = [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })]
+    input.session = .Some(Epoch { previous: earlier })
     input
 
 ## The sections of module `bytes`, in order: each one's number, or a custom

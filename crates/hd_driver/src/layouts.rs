@@ -1,6 +1,5 @@
 //! The layouts of types, which the optimizer's stage says (`Stage.layouts` of
-//! `selfhost/src/program/job.hd`): what a link needs of a static slot, and
-//! what a development view shows of a struct.
+//! `selfhost/src/program/job.hd`), for a development view of a struct.
 //!
 //! Cost: one job for all the types of one ask.
 
@@ -57,16 +56,9 @@ pub struct FieldLayout {
 }
 
 impl Env<'_> {
-    /// The size and alignment of a value of each of `types`; `None` for one
-    /// that is too large for a value.
-    pub(super) fn sizes(&self, types: &[Ty]) -> StageResult<Vec<Option<(u32, u32)>>> {
-        self.layouts(types, false, |r| (r.u32(), r.u32()))
-    }
-
     /// The whole layout of each of `types`.
-    #[cfg(feature = "fixtures")]
     pub(super) fn type_layouts(&self, types: &[Ty]) -> StageResult<Vec<TypeLayout>> {
-        let layouts = self.layouts(types, true, |r| TypeLayout {
+        let layouts = self.layouts(types, |r| TypeLayout {
             cycle_capable: r.u8() != 0,
             name: r.str().to_owned(),
             at: place(r),
@@ -79,32 +71,29 @@ impl Env<'_> {
                 })
                 .collect(),
         })?;
-        let shown = |ty| hd_mono::shown_type(&self.run.pool, self, ty);
-        (types.iter().zip(layouts))
-            .map(|(&ty, layout)| layout.ok_or_else(|| hd_mono::too_large(&shown(ty))))
+        let too_large = |why| NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, why);
+        (layouts.into_iter())
+            .map(|layout| layout.map_err(too_large))
             .collect()
     }
 
-    /// What `read` reads of each of `types`.
+    /// What `read` reads of each of `types`, or why it has no layout.
     fn layouts<T>(
         &self,
         types: &[Ty],
-        whole: bool,
         read: impl Fn(&mut Reader<'_>) -> T,
-    ) -> StageResult<Vec<Option<T>>> {
+    ) -> StageResult<Vec<Result<T, String>>> {
         if types.is_empty() {
             return Ok(Vec::new());
         }
         let link = OfLink {
-            written: None,
-            units: None,
+            callee: None,
             c: &HashMap::default(),
             given: RefCell::<Given>::default(),
         };
         let made = self.talk(
             |w| {
                 w.u8(LAYOUTS);
-                w.u8(u8::from(whole));
                 let named = self.rows(w, |rows| {
                     rows.count(types.len());
                     types.iter().try_for_each(|&t| rows.ty(t))
@@ -116,7 +105,10 @@ impl Env<'_> {
                 Some(
                     types
                         .iter()
-                        .map(|_| (r.u8() != 0).then(|| read(r)))
+                        .map(|_| match r.u8() {
+                            0 => Err(r.str().to_owned()),
+                            _ => Ok(read(r)),
+                        })
                         .collect(),
                 )
             },
@@ -131,7 +123,6 @@ impl Env<'_> {
     }
 }
 
-#[cfg(feature = "fixtures")]
 fn place(r: &mut Reader<'_>) -> Place {
     Place {
         size: r.u32(),

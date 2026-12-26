@@ -39,12 +39,9 @@ pub struct Session:
     pub kinds: List[(Sym, u8, u32)] = []
 
 ## What a link of one input is given: what the earlier ones define, or
-## `.None` for the first; the static slot of each new binding; and the
-## runtime's functions, which the first module keeps for the later ones.
+## `.None` for the first.
 pub struct Epoch:
     pub previous: Session?
-    pub bindings: List[(Hash128, DataAddr)]
-    pub kept: List[Hash128]
 
 impl Coded for Exported:
     fn put(&self, o: &mut Out) -> void:
@@ -105,11 +102,9 @@ impl Session:
 impl Coded for Epoch:
     fn put(&self, o: &mut Out) -> void:
         self.previous.put(o)
-        self.bindings.put(o)
-        self.kept.put(o)
 
     fn get(i: &mut In) -> Epoch?:
-        .Some(Epoch { previous: read(i)?, bindings: read(i)?, kept: read(i)? })
+        .Some(Epoch { previous: read(i)? })
 
 impl Exported:
     ## The function as a later module imports it.
@@ -239,13 +234,15 @@ tests:
         let mut input = request([shared], 0, false)
         input.open = true
         input.tools = true
-        input.insts.push(Inst { key: key(n), unit: own })
-        input.asked.entry = .Fixture([key(n)])
+        input.insts.push(Inst { key: key(n), row: 0, unit: own })
+        input.entry = .Fixture([key(n)])
         # What the first module keeps: std's allocator, for the later ones.
         for k in 1u64..22:
             if k != n && previous.is_none():
-                input.insts.push(Inst { key: key(k), unit: unit("std$k", [], [], "Unreachable") })
-        input.session = .Some(Epoch { previous, bindings: [], kept: [] })
+                input.insts.push(
+                    Inst { key: key(k), row: 0, unit: unit("std$k", [], [], "Unreachable") },
+                )
+        input.session = .Some(Epoch { previous })
         input
 
     fn words(content: &List[u8]) -> List[u32]:

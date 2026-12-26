@@ -2,14 +2,14 @@
 == @build: v8 release
 (module
   (func $erase (param $callback i32) (result i32)
-    ;; (no span)
+    ;; 7 |     callback
     local.get $callback
   )
 )
 == @build: wasmtime release
 (module
   (func $erase (param $callback i32) (result i32)
-    ;; (no span)
+    ;; 7 |     callback
     local.get $callback
   )
 )

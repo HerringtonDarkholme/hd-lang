@@ -1,81 +1,19 @@
-## How a program starts: the program's section of a link's request, and what
-## the host finds in the module because of it, its exports.
+## How a program starts: what the host finds in the module because of its entry
+## (`pkg.emit.entry`), its exports.
 ##
-## The request (`crates/hd_wasm/src/rt/asked.rs`) says what the host runs, and
-## the program's tables (`pkg.emit.tables`) list each root and each key of
-## their rows once; a key names its provider's vtable among them.
+## The program's tables (`pkg.emit.tables`) list each root and each key of their
+## rows once; a key names its provider's vtable among them.
 ##
 ## Cost: linear in the section, and for a root in its own row.
 use std.collections.Set
 
 use pkg.emit.code.{I32, I64}
-use pkg.emit.codec.{Coded, In, Out, read}
-use pkg.emit.rt.program.{Checked, Program, Runtime}
+use pkg.emit.entry.{Entry, Inits, Input, Tests}
+use pkg.emit.rt.program.Program
 use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph, with_parts}
 use pkg.emit.tables.ProgramTables
-use pkg.emit.unit.{LOCAL, ShimRequest, Static}
+use pkg.emit.unit.{LOCAL, Static}
 use pkg.hash.xxh3.Hash128
-
-type Inits = List[(Hash128, bool)]
-
-## A test: its instance and what reports its result.
-@derive(Eq, Debug)
-pub struct Case:
-    pub key: Hash128
-    pub report: Hash128?
-
-## An input of a REPL session.
-@derive(Eq, Debug)
-pub struct Input:
-    pub number: u32
-    pub key: Hash128
-    pub before: Inits
-    pub after: Inits
-
-## A test program's units: each one's inits, in run order, and the graph of
-## what each module's tests need.
-@derive(Eq, Debug)
-pub struct Tests:
-    pub cases: List[Case]
-    pub step: Hash128?
-    pub units: List[List[Hash128]]
-    pub graph: List[u32]
-    pub unit_offsets: u32
-    ## The inits that a checked run never runs again after a case.
-    pub runtime_inits: List[Hash128]
-
-@derive(Eq, Debug)
-pub enum Entry:
-    ## Instances to keep, with nothing to run.
-    Fixture(List[Hash128])
-    Main(key: Hash128, inits: Inits, report: Hash128?, worker: Hash128?, step: Hash128?)
-    Scenario(key: Hash128, inits: Inits, report: Hash128?, cleanup: Hash128?)
-    Script(key: Hash128, before: Inits, after: Inits, report: Hash128?)
-    Tests(*Tests)
-    Inputs(List[Input])
-
-## The functions only a checked build exports: its totals, and its report.
-@derive(Eq, Debug)
-pub struct Audits:
-    pub retained: Hash128
-    pub released: Hash128
-    pub uniques: Hash128
-    pub no_ops: Hash128
-    pub skipped: Hash128
-    ## The cycles' and the pairs' pointer and length.
-    pub report: List[Hash128]?
-
-## The program's section.
-pub struct Asked:
-    pub shims: List[ShimRequest]
-    pub runtime: Runtime
-    ## The runtime's functions without collector hooks: `release` and
-    ## `release_known`.
-    pub acyclic: (Hash128, Hash128)
-    pub audits: Audits?
-    ## Allocations report their kinds.
-    pub kinds: bool
-    pub entry: Entry
 
 ## What the link adds for the entry.
 pub struct Start:
@@ -85,229 +23,8 @@ pub struct Start:
     pub retained: List[Hash128] = []
     pub statics: List[Static] = []
 
-impl Coded for Case:
-    fn put(&self, o: &mut Out) -> void:
-        self.key.put(o)
-        self.report.put(o)
-
-    fn get(i: &mut In) -> Case?:
-        let key: Hash128 = read(i)?
-        let report: Hash128? = read(i)?
-        .Some(Case { key, report })
-
-impl Coded for Input:
-    fn put(&self, o: &mut Out) -> void:
-        self.number.put(o)
-        self.key.put(o)
-        self.before.put(o)
-        self.after.put(o)
-
-    fn get(i: &mut In) -> Input?:
-        let number: u32 = read(i)?
-        let key: Hash128 = read(i)?
-        let before: Inits = read(i)?
-        let after: Inits = read(i)?
-        .Some(Input { number, key, before, after })
-
-impl Coded for Tests:
-    fn put(&self, o: &mut Out) -> void:
-        self.cases.put(o)
-        self.step.put(o)
-        self.units.put(o)
-        self.graph.put(o)
-        self.unit_offsets.put(o)
-        self.runtime_inits.put(o)
-
-    fn get(i: &mut In) -> Tests?:
-        let cases: List[Case] = read(i)?
-        let step: Hash128? = read(i)?
-        let units: List[List[Hash128]] = read(i)?
-        let graph: List[u32] = read(i)?
-        let unit_offsets: u32 = read(i)?
-        let runtime_inits: List[Hash128] = read(i)?
-        .Some(Tests { cases, step, units, graph, unit_offsets, runtime_inits })
-
-impl Coded for Entry:
-    fn put(&self, o: &mut Out) -> void:
-        match self:
-            .Fixture(roots) =>
-                o.w.u8(0)
-                roots.put(o)
-            .Main(key, inits, report, worker, step) =>
-                o.w.u8(1)
-                key.put(o)
-                inits.put(o)
-                report.put(o)
-                worker.put(o)
-                step.put(o)
-            .Scenario(key, inits, report, cleanup) =>
-                o.w.u8(2)
-                key.put(o)
-                inits.put(o)
-                report.put(o)
-                cleanup.put(o)
-            .Script(key, before, after, report) =>
-                o.w.u8(3)
-                key.put(o)
-                before.put(o)
-                after.put(o)
-                report.put(o)
-            .Tests(suite) =>
-                o.w.u8(4)
-                suite.put(o)
-            .Inputs(inputs) =>
-                o.w.u8(5)
-                inputs.put(o)
-
-    fn get(i: &mut In) -> Entry?:
-        match i.r.u8():
-            0 => .Some(.Fixture(read(i)?))
-            1 => .Some(.Main(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
-            2 => .Some(.Scenario(read(i)?, read(i)?, read(i)?, read(i)?))
-            3 => .Some(.Script(read(i)?, read(i)?, read(i)?, read(i)?))
-            4 => .Some(.Tests(read(i)?))
-            5 => .Some(.Inputs(read(i)?))
-            _ => .None
-
-fn put_keys(keys: &List[Hash128], o: &mut Out) -> void:
-    for key in keys:
-        key.put(o)
-
-fn read_keys(i: &mut In, n: usize) -> List[Hash128]:
-    [for _ in 0..n => i.r.hash()]
-
-fn put_runtime(asked: &Asked, o: &mut Out) -> void:
-    r := &asked.runtime
-    let (release, release_known) = asked.acyclic
-    put_keys(
-        &[
-            r.alloc,
-            r.free,
-            r.retain,
-            r.release,
-            r.retain_known,
-            r.release_known,
-            r.block_of,
-            r.block_bytes,
-            r.collect,
-            r.adopt_deferred,
-            r.due,
-            r.opaque,
-            r.visit,
-            r.cycle_release,
-            r.raw_free,
-            release,
-            release_known,
-            r.small_metadata,
-            r.small_alloc,
-        ],
-        o,
-    )
-    match (&r.checked, &asked.audits):
-        (.Some(c), .Some(a)) =>
-            o.w.u8(1)
-            put_keys(
-                &[
-                    c.audit,
-                    c.observe_unique,
-                    c.drain_quarantine,
-                    a.retained,
-                    a.released,
-                    a.uniques,
-                    a.no_ops,
-                    a.skipped,
-                ],
-                o,
-            )
-            match (&c.collected, &a.report):
-                (.Some(collected), .Some(report)) =>
-                    o.w.u8(1)
-                    collected.put(o)
-                    put_keys(report, o)
-                _ => o.w.u8(0)
-        _ => o.w.u8(0)
-
-type Audited = (Checked, Audits)
-
-fn read_checked(i: &mut In) -> Audited??:
-    let on: bool = read(i)?
-    if !on:
-        return .Some(.None)
-    k := read_keys(i, 8)
-    let mut collected: Hash128? = .None
-    let mut report: List[Hash128]? = .None
-    let reports: bool = read(i)?
-    if reports:
-        collected = .Some(i.r.hash())
-        report = .Some(read_keys(i, 4))
-    checked := Checked { audit: k[0], observe_unique: k[1], drain_quarantine: k[2], collected }
-    audits := Audits {
-        retained: k[3],
-        released: k[4],
-        uniques: k[5],
-        no_ops: k[6],
-        skipped: k[7],
-        report,
-    }
-    .Some(.Some((checked, audits)))
-
-impl Coded for Asked:
-    fn put(&self, o: &mut Out) -> void:
-        self.shims.put(o)
-        put_runtime(self, o)
-        self.kinds.put(o)
-        self.entry.put(o)
-
-    fn get(i: &mut In) -> Asked?:
-        let shims: List[ShimRequest] = read(i)?
-        k := read_keys(i, 19)
-        let mut checked: Checked? = .None
-        let mut audits: Audits? = .None
-        match read_checked(i)?:
-            .Some((c, a)) =>
-                checked = .Some(c)
-                audits = .Some(a)
-            .None => pass
-        runtime := Runtime {
-            alloc: k[0],
-            free: k[1],
-            retain: k[2],
-            release: k[3],
-            retain_known: k[4],
-            release_known: k[5],
-            block_of: k[6],
-            block_bytes: k[7],
-            collect: k[8],
-            adopt_deferred: k[9],
-            due: k[10],
-            opaque: k[11],
-            visit: k[12],
-            cycle_release: k[13],
-            raw_free: k[14],
-            small_metadata: k[17],
-            small_alloc: k[18],
-            checked,
-        }
-        let kinds: bool = read(i)?
-        let entry: Entry = read(i)?
-        if !i.r.ok():
-            return .None
-        .Some(Asked { shims, runtime, acyclic: (k[15], k[16]), audits, kinds, entry })
-
-impl Asked:
-    ## How many functions the entry polls (`ProgramTables.roots`).
-    pub fn roots(&self) -> usize:
-        match &self.entry:
-            .Fixture(_) => 0
-            .Main(_, _, _, worker, step) =>
-                1 + (if worker.is_some(): 1 else: 0) + (if step.is_some(): 1 else: 0)
-            .Tests(t) =>
-                t.cases.len() + (if t.step.is_some(): 1 else: 0)
-            .Inputs(inputs) => inputs.len()
-            _ => 1
-
 struct Making['a]:
-    asked: &'a Asked
+    entry: &'a Entry
     made: &'a ProgramTables
     p: &'a Program
     start: Start
@@ -375,16 +92,14 @@ impl['a] Making['a]:
             self.run("hd.abandon", .EntryCancel(true))
 
     fn reports(&mut self) -> void:
-        report := match &self.asked.audits:
-            .Some(a) => a.report.clone()
-            .None => .None
-        match report:
-            .Some(keys) =>
-                self.export("hd.cycles.pointer", .Inst(keys[0]))
-                self.export("hd.cycles.length", .Inst(keys[1]))
-                self.export("hd.count.pairs.pointer", .Inst(keys[2]))
-                self.export("hd.count.pairs.length", .Inst(keys[3]))
-            .None => pass
+        let .Some(checked) = &self.p.runtime.checked else:
+            return
+        let .Some(report) = &checked.report else:
+            return
+        self.export("hd.cycles.pointer", .Inst(report.cycles._0))
+        self.export("hd.cycles.length", .Inst(report.cycles._1))
+        self.export("hd.count.pairs.pointer", .Inst(report.pairs._0))
+        self.export("hd.count.pairs.length", .Inst(report.pairs._1))
 
     ## `hd.init` and `hd.poll` of the program's one root, with the audit at
     ## its end where a checked build has one.
@@ -403,8 +118,7 @@ impl['a] Making['a]:
             .Some(c) => with_parts(.CheckedPoll(box(poll), c.audit))
             .None => collecting(poll)
         self.run("hd.poll", ended)
-        asked := self.asked
-        match &asked.audits:
+        match &self.p.runtime.checked:
             .Some(a) =>
                 self.export("hd.retained", .Inst(a.retained))
                 self.export("hd.released", .Inst(a.released))
@@ -498,13 +212,13 @@ impl['a] Making['a]:
 fn collecting(poll: Helper) -> Helper:
     .CollectPoll(box(poll))
 
-## What the link adds for `asked`'s entry. `p` knows which instances have a
+## What the link adds for `entry`. `p` knows which instances have a
 ## frame, so every unit is made before.
-pub fn start(p: &Program, asked: &Asked, made: &ProgramTables) -> Start:
-    let mut m = Making { asked, made, p, start: Start {} }
+pub fn start(p: &Program, entry: &Entry, made: &ProgramTables) -> Start:
+    let mut m = Making { entry, made, p, start: Start {} }
     if p.threads:
         m.run("hd.thread", .ThreadStart)
-    match &asked.entry:
+    match entry:
         .Fixture(roots) => m.start.retained = roots.clone()
         .Main(key, inits, report, worker, step) =>
             m.serve(worker, step)
@@ -522,30 +236,11 @@ pub fn start(p: &Program, asked: &Asked, made: &ProgramTables) -> Start:
     m.start
 
 tests:
-    use pkg.emit.codec.{new_in, new_out}
+    use pkg.emit.entry.Case
     use pkg.emit.rt.probe.{key, runtime}
     use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes, Shaped}
     use pkg.emit.tables.{Key, Root}
     use std.testing.{assert, assert_equal}
-
-    fn asked(entry: Entry) -> Asked:
-        Asked {
-            shims: [],
-            runtime: runtime(true),
-            acyclic: (key(30), key(31)),
-            audits: .Some(
-                Audits {
-                    retained: key(32),
-                    released: key(33),
-                    uniques: key(34),
-                    no_ops: key(35),
-                    skipped: key(36),
-                    report: .Some([key(37), key(38), key(39), key(40)]),
-                },
-            ),
-            kinds: true,
-            entry,
-        }
 
     # `roots` roots with a key each, over a trait with a parent; key `k`
     # supplies 100 too.
@@ -593,36 +288,13 @@ tests:
             out = if out.is_empty(): name.clone() else: "$out, $name"
         out
 
-    fn bytes_of(a: &Asked) -> List[u8]:
-        let mut o = new_out()
-        a.put(&mut o)
-        o.w.bytes.clone()
-
     fn parts(s: &Sym) -> Shaped:
         let .Helper(.Shaped(of)) = s else:
             panic("no helper of parts")
         (*of).clone()
 
-    it("reads each entry's section as it was written, and no part of one"):
-        let entries: List[(Entry, usize)] = [
-            (.Fixture([key(1)]), 0),
-            (main_entry(), 3),
-            (.Scenario(key(50), [], .None, .Some(key(57))), 1),
-            (.Script(key(50), [(key(51), false)], [(key(52), true)], .None), 1),
-            (suite(), 3),
-            (.Inputs([Input { number: 4, key: key(50), before: [], after: [] }]), 1),
-        ]
-        for (entry, roots) in &entries:
-            assert_equal(asked(entry.clone()).roots(), roots)
-            bytes := bytes_of(&asked(entry.clone()))
-            let read_back: Asked? = Asked::get(&mut new_in(bytes.clone(), []))
-            assert_equal(bytes_of(&read_back.unwrap()), bytes.clone())
-            for n in 0..bytes.len():
-                let part: Asked? = Asked::get(&mut new_in([for k in 0..n => bytes[k]], []))
-                assert(part.is_none())
-
     it("exports what the host of a program calls"):
-        a := asked(main_entry())
+        a := main_entry()
         still := start(&program(false), &a, &made(3))
         assert_equal(
             names(&still),
@@ -645,7 +317,7 @@ tests:
             _ => assert(false)
 
     it("gives each key of a root one provider"):
-        a := asked(main_entry())
+        a := main_entry()
         s := start(&program(false), &a, &made(3))
         match &s.exports[1]._1:
             .Helper(.CollectPoll(poll)) =>
@@ -661,7 +333,7 @@ tests:
             _ => assert(false)
 
     it("runs a test program's units by its graph"):
-        s := start(&program(true), &asked(suite()), &made(3))
+        s := start(&program(true), &suite(), &made(3))
         assert_equal(
             names(&s),
             "hd.test.init, hd.test.step, hd.test, hd.wake, hd.cycles.pointer, "

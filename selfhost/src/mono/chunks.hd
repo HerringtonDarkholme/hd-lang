@@ -1,0 +1,259 @@
+## How a package's running test cases are split into programs, each of whose
+## defined functions are close to what its own cases reach (#2035,
+## `docs/compiler/engines-and-test-runner.md` §19.1).
+##
+## On V8 each case's fresh instance allocates arrays sized by its program's
+## defined functions, so one program of K cases and F functions does O(K x F)
+## work. A chunk bounds the F that a case pays for, and costs a collection, a
+## link and an engine compile of its own copy of the code its cases share.
+##
+## Cost: the graph is linear in the program, and made only when the cases times
+## the instances can pay for a chunk. Each chunk's walk visits each node it
+## reaches once, and a case is walked at most twice, once more when its module
+## moves to the next chunk: linear in the chunks' reach, never in the cases
+## times the program.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.program.Collected
+use pkg.tir.body.word
+use pkg.tir.topo.csr
+use pkg.types.intern.NONE
+
+## A case: the number of its module's group, and its body and the report of its
+## result, or `NONE`, by their places among the program's roots, the entry first.
+pub struct Case:
+    pub module: u32
+    pub body: u32
+    pub report: u32 = NONE
+
+## What a chunk is worth, and what the cases reach beside what their code calls.
+pub struct Split:
+    ## In defined functions of one case's instance: a chunk's fixed cost, and that
+    ## of each function which it links again.
+    pub page: u64
+    pub relink: u64
+    ## In content order.
+    pub cases: List[Case] = []
+    ## Each init unit: its bodies, by their places among the program's inits, and
+    ## the units it depends on.
+    pub units: List[(List[u32], List[u32])] = []
+    ## Each module's units.
+    pub groups: List[List[u32]] = []
+    ## The roots that every chunk holds: the runtime and the host's providers.
+    pub base: List[u32] = []
+
+# What leads to what: the program's instances, which a chunk defines, then its
+# tables, its init units and its groups, which only lead to them. Node `n`'s
+# successors are `to[at[n]..at[n + 1]]`, and `functions` nodes are instances.
+struct Graph:
+    at: List[u32]
+    to: List[u32]
+    functions: u32
+
+# `from` leads to the instance of `key`, if the program has it.
+fn lead(pairs: &mut List[(u32, u32)], from: u32, row: &Map[Hash128, u32], key: Hash128?) -> void:
+    let .Some(key) = key else:
+        return
+    match row.get(&key):
+        .Some(to) => pairs.push((from, *to))
+        .None => pass
+
+# An instance leads to each one its code calls, makes a closure of or makes a
+# table of, and to each that it first requested, which covers what collection
+# reaches beside calls: drop glue, the host's codecs. A table leads to its
+# slots' targets and its parents, a unit to its bodies and the units it depends
+# on, a group to its units.
+fn graph(out: &Collected, split: &Split, row: &Map[Hash128, u32]) -> Graph:
+    n := word(out.table.len())
+    units := n + word(out.vtables.len())
+    groups := units + word(split.units.len())
+    let mut pairs: List[(u32, u32)] = []
+    for k in 0..out.table.len():
+        parent := out.table.parent[k]
+        if parent != NONE:
+            pairs.push((parent, word(k)))
+        for (_, target) in &out.calls[k]:
+            match target:
+                .VTable(id) => pairs.push((word(k), n + id))
+                _ => lead(&mut pairs, word(k), row, target.key())
+    for v in 0..out.vtables.len():
+        for slot in &out.vtables[v].slots:
+            match slot:
+                .Some(c) => lead(&mut pairs, n + word(v), row, .Some(c.key))
+                .None => pass
+        for parent in &out.vtables[v].parents:
+            pairs.push((n + word(v), n + *parent))
+    for u in 0..split.units.len():
+        let (bodies, deps) = &split.units[u]
+        for body in bodies:
+            lead(&mut pairs, units + word(u), row, out.inits.get(usize(*body)))
+        for dep in deps:
+            pairs.push((units + word(u), units + *dep))
+    for g in 0..split.groups.len():
+        for unit in &split.groups[g]:
+            pairs.push((groups + word(g), units + *unit))
+    let (at, to) = csr(usize(groups) + split.groups.len(), &pairs)
+    Graph { at, to, functions: n }
+
+# A walk that marks each node with the chunk that reached it, so that a node is
+# visited once a chunk however many cases reach it.
+struct Walk:
+    mark: List[u32]
+    chunk: u32 = 1
+    stack: List[u32] = []
+
+impl Walk:
+    # How many functions `roots` reach that the chunk had not reached.
+    fn visit(&mut self, g: &Graph, roots: &List[u32]) -> u64:
+        let new = 0u64
+        for root in roots:
+            self.reach(*root)
+        while !self.stack.is_empty():
+            node := self.stack.pop().unwrap()
+            if node < g.functions:
+                new += 1
+            for k in g.at[usize(node)]..g.at[usize(node) + 1]:
+                self.reach(g.to[usize(k)])
+        new
+
+    fn reach(&mut self, node: u32) -> void:
+        if self.mark[usize(node)] != self.chunk:
+            self.mark[usize(node)] = self.chunk
+            self.stack.push(node)
+
+# The first case of each chunk after the first; none for one program. `cases`
+# are each case's module and roots, and `base` what every chunk holds.
+#
+# The cases are walked in content order. A chunk of k cases that reach F
+# functions, of which its first case alone reaches S (the code every chunk
+# shares, which a new chunk links again), costs each case F, and the chunk
+# `page + relink x S`. The rule closes the chunk once k x (F - S) reaches that
+# cost: per case, b x (F - S) + cost / k is least where the two terms are equal
+# when F grows linearly in k, the page-size balance. A chunk ends before the
+# module of the case that closes it, so a module's cases stay together, unless
+# that module began the chunk: then the module is split after that case.
+fn partition(
+    g: &Graph,
+    base: &List[u32],
+    cases: &List[(u32, List[u32])],
+    page: u64,
+    relink: u64,
+) -> List[u32]:
+    let mut walk = Walk { mark: List::filled(g.at.len() - 1, 0) }
+    let mut cuts: List[u32] = []
+    let (first, module_first, i) = (0usize, 0usize, 0usize)
+    let (reached, shared, k) = (0u64, 0u64, 0u64)
+    while i < cases.len():
+        if k == 0:
+            reached = walk.visit(g, base)
+        if i == first || cases[i]._0 != cases[i - 1]._0:
+            module_first = i
+        reached += walk.visit(g, &cases[i]._1)
+        k += 1
+        if k == 1:
+            shared = reached
+        worth := page.saturating_add(relink.saturating_mul(shared))
+        if k > 1 && k.saturating_mul(reached - shared) >= worth && i + 1 < cases.len():
+            cut := if module_first > first: module_first else: i + 1
+            cuts.push(word(cut))
+            first = cut
+            i = cut
+            k = 0
+            walk.chunk += 1
+            continue
+        i += 1
+    cuts
+
+# The rows of the instances at `places` among the roots, the entry's first.
+fn instances(out: &Collected, row: &Map[Hash128, u32], places: &List[u32]) -> List[u32]:
+    let mut found: List[(u32, u32)] = []
+    for place in places:
+        key := if *place == 0: out.table.key.get(0) else: out.extra.get(usize(*place) - 1)
+        lead(&mut found, 0, row, key)
+    [for (_, to) in found => to]
+
+impl Split:
+    ## The first case of each chunk after the first; none when the cases stay one
+    ## program, as they do unless each paying for every function costs more than
+    ## one more chunk.
+    pub fn cuts(&self, out: &Collected) -> List[u32]:
+        n := out.table.len()
+        if u64(self.cases.len()).saturating_mul(u64(n)) < self.page:
+            return []
+        let mut row: Map[Hash128, u32] = {}
+        for k in 0..n:
+            row[out.table.key[k]] = word(k)
+        groups := word(n + out.vtables.len() + self.units.len())
+        let mut cases: List[(u32, List[u32])] = List::with_capacity(self.cases.len())
+        for case in &self.cases:
+            let mut roots = instances(out, &row, &[case.body])
+            if case.report != NONE:
+                roots.extend(instances(out, &row, &[case.report]))
+            roots.push(groups + case.module)
+            cases.push((case.module, roots))
+        base := instances(out, &row, &self.base)
+        partition(&graph(out, self, &row), &base, &cases, self.page, self.relink)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    # `modules` test modules of `per` cases: one function that every case calls,
+    # node 0, and a body for each case, its root, which calls that one.
+    fn program(modules: u32, per: u32) -> (Graph, List[(u32, List[u32])]):
+        n := modules * per
+        pairs := [for body in 1..=n => (body, 0u32)]
+        let (at, to) = csr(usize(n) + 1, &pairs)
+        (Graph { at, to, functions: n + 1 }, [for c in 0..n => (c / per, [c + 1])])
+
+    fn cut(modules: u32, per: u32, relink: u64) -> List[u32]:
+        let (g, cases) = program(modules, per)
+        partition(&g, &[], &cases, 10000, relink)
+
+    it("a small suite is one program"):
+        assert(cut(10, 5, 0).is_empty())
+
+    it("chunks are whole modules of a size that the price sets, not the suite"):
+        small := cut(100, 20, 0)
+        large := cut(1000, 20, 0)
+        assert(small.all(fn(c): *c % 20 == 0) && large.all(fn(c): *c % 20 == 0))
+        # k x (F - S) = k x (k - 1) reaches 10,000 at k = 101: a chunk of five
+        # modules closes on the sixth, which starts the next.
+        assert_equal(small.slice(0, 3), [100, 200, 300])
+        assert_equal((small.len(), large.len()), (19, 199))
+
+    it("a module larger than a chunk is split, and shared code raises the chunk"):
+        assert_equal(cut(1, 1000, 0).slice(0, 2), [101, 202])
+        # A new chunk links the shared code again: with S = 2, the body and the
+        # shared function, k x (k - 1) >= 30,000.
+        assert_equal(cut(1, 1000, 10000)[0], 174)
+
+    it("a case walks only what its chunk had not reached"):
+        let (g, cases) = program(1, 50)
+        let mut walk = Walk { mark: List::filled(51, 0) }
+        let reached = 0u64
+        for (_, roots) in &cases:
+            reached += walk.visit(&g, roots)
+        assert_equal(reached, 51)
+        assert(partition(&g, &[], &cases, 0xFFFF_FFFF_FFFF, 0).is_empty())
+
+    it("a program is cut where its cases' own code outweighs one more program"):
+        let mut out = Collected {}
+        # The entry and three more cases, each calling nothing, and an init that
+        # their two modules' units run.
+        for k in 0u32..5:
+            out.table.item.push(k)
+            out.table.parent.push(NONE)
+            out.table.key.push(Hash128 { lo: u64(k), hi: 1 })
+            out.calls.push({})
+        out.extra = [for k in 1u32..4 => out.table.key[k]]
+        out.inits = [out.table.key[4]]
+        let mut split = Split {
+            page: 4,
+            relink: 0,
+            cases: [for k in 0u32..4 => Case { module: k / 2, body: k }],
+            units: [([0], []), ([], [0])],
+            groups: [[0], [1]],
+        }
+        # The second module's first case is the third to add a function.
+        assert_equal(split.cuts(&out), [2])
+        # Four cases of five instances cannot pay for more than 20.
+        split.page = 21
+        assert(split.cuts(&out).is_empty())

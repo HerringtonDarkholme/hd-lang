@@ -785,6 +785,8 @@ fn answer(
     mut job: Vec<u8>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
 ) -> Result<Vec<u8>, String> {
+    // A request of 80 MB would grow to 160.
+    job.reserve_exact(1);
     job.push(asked as u8);
     let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
         return Err("a unit's job gave a file".to_owned());
@@ -993,7 +995,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
     /// `HD_WORK`'s `stage_units` counts the units.
     fn emit(
         &self,
-        link: &hd_wasm::ported::Link<'_>,
+        link: &hd_wasm::ported::Link<'_, '_>,
     ) -> hd_base::StageResult<Vec<hd_wasm::ported::Answer>> {
         let bug = |why: String| {
             NotImplemented::bug(
@@ -1003,13 +1005,11 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         };
         let (settings, mut told) = (self.env.opt_settings())
             .ok_or_else(|| bug("its settings have no wire form".to_owned()))?;
-        let mut request = link.encode(&settings, self.pool, self.paths, self.syms)?;
-        let bytes = std::mem::take(&mut request.bytes);
+        let bytes = link.encode(&settings, self.pool, self.paths, self.syms)?;
         #[cfg(feature = "testing")]
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {
-            written: link.written(),
-            units: Some(link),
+            callee: Some(&|row| link.callee_body(row)),
             c: self.c_tables,
             given: std::cell::RefCell::default(),
         };
@@ -1031,9 +1031,8 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             let read = run.record_link(p, &mut || of.iter().for_each(|note| note.read()));
             Some(read.map(Into::into))
         };
-        let mut units =
+        let units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms, &reads)?;
-        request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }
@@ -1043,10 +1042,6 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         asks: &hd_wasm::ported::TableAsks<'_>,
     ) -> hd_base::StageResult<hd_wasm::ported::Program> {
         self.env.program_tables(asks, self.c_tables)
-    }
-
-    fn sizes(&self, tys: &[hd_types::Ty]) -> hd_base::StageResult<Vec<Option<(u32, u32)>>> {
-        self.env.sizes(tys)
     }
 
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {

@@ -1291,7 +1291,7 @@ fn count_ref(em: &mut Em, i: u32, part: u32, c: u32, retain: bool) -> Result[voi
 ## One count more on the address in local `x`, which may be 0.
 pub fn retain_ref(em: &mut Em, x: u32) -> void:
     em.code.get(x)
-    count_address(&mut em.code, em.link.retain, false, true)
+    count_address(&mut em.code, em.link.runtime.retain, false, true)
 
 ## One count less on the address on the stack, which may be 0.
 pub fn release_ref(em: &mut Em) -> void:

@@ -294,7 +294,7 @@ Interfaces carry no template bodies or their hidden-helper closure;
 template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
-(`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
+(`template_hashes`, `crates/hd_driver/src/front/checks.rs`). That hash
 (`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body

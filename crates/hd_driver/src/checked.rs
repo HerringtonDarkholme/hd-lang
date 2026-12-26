@@ -165,8 +165,9 @@ impl Run<'_> {
         };
         for b in bodies {
             let path = names.path(b.item);
-            if self.renders_tir(&path) {
-                let text = tir_view::text(&names, b.bytes.to_vec(), &field_names);
+            // A body with an error has none.
+            if self.renders_tir(&path) && !b.bytes.is_empty() {
+                let text = tir_view::text(&names, &b.bytes, &[], &field_names);
                 lock(&self.tir_text).insert(path, text);
             }
         }

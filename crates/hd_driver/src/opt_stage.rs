@@ -33,12 +33,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
-use hd_opt::inline::CopyReads;
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
+use super::Runtime;
 use super::own::walk;
 use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
@@ -62,12 +62,10 @@ const OPEN: u8 = 1;
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
 pub(super) const WRITE: u8 = 11;
+#[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
-const TYPES: u8 = 13;
-
-/// Of each declaration asked about, the keys that its row requires; and each
-/// type asked about, closed ([`Env::told_types`]).
-type TypeAnswers = (Vec<Vec<Ty>>, Vec<Option<Ty>>);
+const KEYS: u8 = 13;
+const RUNTIME: u8 = 14;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -164,7 +162,7 @@ type Answer<'a> = dyn FnMut(&str, &mut Vec<Arc<Note>>, &mut Told) -> Vec<u8> + '
 /// it all again, as the one that asked did.
 pub(super) struct Note {
     /// The queries, each with its answer (`own::reuse`).
-    asks: CopyReads,
+    asks: Option<Arc<[u8]>>,
     /// The items outside std whose bodies it looked up, which a dev build
     /// records by themselves (`super::own::reading`).
     bodies: Vec<hd_base::DefId>,
@@ -213,7 +211,7 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 
 impl Env<'_> {
     /// The folds and inlining a body takes before the ownership passes, for
-    /// an item's own body and for one instance's (`ProgramEnv::instance_body`)
+    /// an item's own body and for one instance's (`Env::instance_body`)
     /// alike, in the order `pkg.opt.stage` gives. The stage makes the
     /// instance too, from `start`.
     /// The result's hash: the fold is a function of the bodies it reads, whose
@@ -245,7 +243,7 @@ impl Env<'_> {
         let read = |r: &mut Reader<'_>, told: &mut Told| {
             let (pool, paths, syms) = self.tables();
             let hash = r.hash();
-            let made = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let made = Body::read_told(r, (pool, paths, syms), told)?;
             let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
@@ -347,29 +345,42 @@ impl Env<'_> {
             .collect())
     }
 
-    /// The keys that `defs`' rows require, and each of `types` with its
-    /// projections and hidden types replaced; `None` for one the program does
-    /// not settle (`pkg.program.job.Stage.type_answers`).
-    pub(super) fn told_types(&self, defs: &[DefId], types: &[Ty]) -> StageResult<TypeAnswers> {
+    /// The runtime's functions that a program of this build holds.
+    pub(super) fn told_runtime(&self) -> StageResult<Runtime> {
         let ask = |w: &mut Message<'_>| {
-            w.u8(TYPES);
+            w.u8(RUNTIME);
+            w.u8(u8::from(self.run.checked()));
+            w.u8(u8::from(self.run.report()));
+            Ok(())
+        };
+        self.plain_job("the functions of the runtime", ask, |r| {
+            let init = r.str().to_owned();
+            let functions = (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                .collect();
+            Some(Runtime { init, functions })
+        })
+    }
+
+    /// The keys that each of `defs`' rows requires
+    /// (`pkg.program.job.Stage.required`).
+    pub(super) fn told_keys(&self, defs: &[DefId]) -> StageResult<Vec<Vec<Ty>>> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(KEYS);
             let named = self.rows(w, |rows| {
                 rows.count(defs.len());
                 for &def in defs {
                     rows.def(def);
                 }
-                rows.count(types.len());
-                types.iter().try_for_each(|&t| rows.ty(t))
+                Some(())
             });
-            named.ok_or_else(|| "a type has no wire form".to_owned())
+            named.ok_or_else(|| "an item has no wire form".to_owned())
         };
-        self.told_job("the types of a program", ask, |r, told| {
+        self.told_job("the keys of an item", ask, |r, told| {
             let t = self.read_told(r, told)?;
-            let keys = defs
-                .iter()
+            defs.iter()
                 .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
-                .collect::<Option<_>>()?;
-            Some((keys, types.iter().map(|_| t.ty(r.u32())).collect()))
+                .collect()
         })
     }
 
@@ -398,8 +409,7 @@ impl Env<'_> {
 
     /// Writes `body` into a message.
     pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) -> Result<(), String> {
-        let (pool, paths, syms) = self.tables();
-        hd_tir::wire::tell_body(body, pool, paths, syms, w.told, &mut w.words)
+        body.tell(self.tables(), w.told, &mut w.words)
             .map_err(|why| format!("its body has no wire form: {why}"))
     }
 
@@ -564,14 +574,14 @@ impl Env<'_> {
         crate::work::stage_ask();
         if let Some(words) = request.strip_prefix("own_summaries ") {
             let mut w = Writer::default();
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
             let answer = self.summaries_answer(words, which, notes, told);
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }
         if let Some(words) = request.strip_prefix("item ") {
             let mut w = Writer::default();
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
             let answer = self.items_answer(words, notes, told);
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
@@ -583,7 +593,7 @@ impl Env<'_> {
     }
 
     /// The answer `make` gives after the number of its note, or
-    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check, or
+    /// [`hd_tir::NONE`] when it read nothing a later build must check, or
     /// when `make` says that the stage does not keep it.
     pub(super) fn noted(
         &self,
@@ -603,10 +613,10 @@ impl Env<'_> {
         };
         let mut w = Writer::default();
         if kept && read() {
-            w.u32(hd_tir::ir::u32_of(notes.len()));
+            w.u32(hd_tir::u32_of(notes.len()));
             notes.push(Arc::new(Note { asks, bodies }));
         } else {
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
         }
         w.bytes.extend(answer);
         w.bytes
