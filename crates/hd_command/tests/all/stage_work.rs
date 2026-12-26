@@ -181,6 +181,7 @@ fn moves_and_matches_take_linear_work() {
         &[
             shape("fn-items", fn_items, 100),
             shape("closure-items", closure_items, 100),
+            shape("local-instances", local_instances, 100),
             nested(shape("reference-match-nest", reference_match_nest, 32)),
             shape("forwarded-copies", forwarded_copies, 500),
             shape("wide-tuple-comparison", wide_tuple_comparison, 512),
@@ -213,6 +214,21 @@ fn generated_walks_take_linear_work() {
             above(32, shape("handle-lookups", |n| walk(HANDLE_LOOKUPS, n), 24)),
         ],
     );
+}
+
+/// A generic local function called twice at each of `n` types.
+fn local_instances(n: usize) -> String {
+    let mut types = String::new();
+    let mut main = String::from(
+        "pub fn main() -> void $ Console:\n    fn tag[S](s: S, k: i32) -> i32:\n        k\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(types, "struct S{i}:\n    v: i32");
+        for _ in 0..2 {
+            let _ = writeln!(main, "    println(tag(S{i} {{ v: {i} }}, {i}))");
+        }
+    }
+    types + &main
 }
 
 macro_rules! template {
