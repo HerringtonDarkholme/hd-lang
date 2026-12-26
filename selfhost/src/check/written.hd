@@ -403,7 +403,8 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
         .Adt(_, _) => pass
         .Assoc(_, _, _, _) => pass
         _ => return
-    if !h.instances.insert(t):
+    # Nothing that a type met before holds leads back to itself.
+    if h.whole.contains(&t) || !h.instances.insert(t):
         return
     # Each type entered with whether an associated type led to it, and the
     # path to it.

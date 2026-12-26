@@ -615,6 +615,7 @@ The driver's jobs, each the answer to `next`:
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
 path, file key and use roots, and what a REPL input's session is made of

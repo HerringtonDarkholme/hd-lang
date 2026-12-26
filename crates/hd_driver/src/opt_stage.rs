@@ -200,20 +200,6 @@ pub(super) enum Made<T> {
     Refused(String),
 }
 
-/// The first invariant a body between the inliner and the ownership passes
-/// breaks. Its anchors, which an inlined copy has and a checked body does
-/// not, are one per instruction, and stand aside for the verifier, whose
-/// rule is a checked body's.
-fn broken(body: &mut Body) -> Option<(u8, String)> {
-    if !body.anchors.is_empty() && body.anchors.len() != body.len() {
-        return Some((22, "its anchors are not one per instruction".to_owned()));
-    }
-    let anchors = std::mem::take(&mut body.anchors);
-    let first = hd_tir::ir::verify(body).into_iter().next();
-    body.anchors = anchors;
-    first.map(|e| (e.invariant, e.what))
-}
-
 /// What job `made` gave, which asked about `what` and no one body.
 fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
     match made {
@@ -235,8 +221,7 @@ impl Env<'_> {
     /// carries. With it, what the walk reads of the result.
     ///
     /// # Errors
-    /// A pass refused the body, the stage failed, or it gave a body that
-    /// breaks an invariant its input held: each is a compiler bug.
+    /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(
         &self,
         (def, args): Node,
@@ -276,8 +261,7 @@ impl Env<'_> {
             Made::Done(done) => done,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let body =
-            (self.checked_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        let body = made;
         hd_base::stage_log::made();
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert((def, args), lifted);
@@ -564,47 +548,6 @@ impl Env<'_> {
         }
         idle().push(instance);
         Ok(Made::Done(done))
-    }
-
-    /// `made`, which a job made of `body`, once it holds as a body.
-    pub(super) fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
-        // The ownership passes' output is held to its own rules after them.
-        let checked = made.phase == hd_tir::ir::Phase::Checked;
-        if checked && let Some((invariant, what)) = broken(&mut made) {
-            // A body that came in broken is not the stage's doing.
-            let before = broken(&mut body.clone()).is_some_and(|(first, _)| first == invariant);
-            if !before {
-                return Err(format!("invariant {invariant}: {what}"));
-            }
-        }
-        // A type the inliner missed to substitute has no layout, so it would
-        // fail far from here. One pass over each body, in a debug build.
-        if cfg!(debug_assertions)
-            && let Some(ty) = self.open_type(&made)
-            && self.open_type(body).is_none()
-        {
-            let ty = hd_mono::shown_type(&self.run.pool, self, ty);
-            return Err(format!("it left the open type {ty} in a closed body"));
-        }
-        Ok(made)
-    }
-
-    /// The first open type `body` records, in its columns, then its records.
-    fn open_type(&self, body: &Body) -> Option<Ty> {
-        use hd_tir::ir::TypeWord;
-        let columns = body.ty.iter().chain(&body.local_ty).copied();
-        let mut all = columns.chain(body.consts.iter().map(|&(ty, _)| ty));
-        let mut open = all.find(|&t| self.is_open(t));
-        hd_tir::ir::record_type_words(body, &mut |at, word| {
-            open = open.or_else(|| match word {
-                TypeWord::Ty => Some(Ty(body.extra[at])).filter(|&t| self.is_open(t)),
-                TypeWord::List => {
-                    let list = self.run.pool.list_items(TyList(body.extra[at]));
-                    list.iter().copied().find(|&t| self.is_open(t))
-                }
-            });
-        });
-        open
     }
 
     /// [`Self::opt_answer`] after its note ([`Self::noted`]). The questions

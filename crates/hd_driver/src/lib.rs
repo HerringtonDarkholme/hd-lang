@@ -90,6 +90,7 @@ mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
+mod tir_view;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
 pub mod work;
@@ -365,7 +366,8 @@ pub struct Host<'a> {
     /// passes ([`Output::own_text`]); a path ending in `*` renders every
     /// body whose path starts with what precedes it (`app/*`, the stage
     /// fixtures of `hd_testkit::stages`).
-    /// Rendering is available with the default-enabled `fixtures` feature.
+    /// Only a test build with the `fixtures` feature prints bodies
+    /// (`src/tir_view.rs`).
     pub render_tir: &'a [&'a str],
     pub sources: &'a dyn SourceSet,
     pub store: &'a dyn CacheStore,
@@ -646,7 +648,7 @@ pub fn joined_test_programs(
 
 /// A body as collection reads it, after the ownership passes
 /// (`docs/compiler/tir-v2.md`, "Where and when the passes run"): its
-/// readable text (`hd_check::render`) and each instruction's syntax node,
+/// readable text (`src/tir_view.rs`) and each instruction's syntax node,
 /// which the `own` fixture view places it by.
 #[derive(Clone, Debug)]
 pub struct OwnText {
@@ -4713,7 +4715,7 @@ impl Run<'_> {
     /// ([`Host::render_tir`]): a listed path, or one that starts with a
     /// listed prefix ending in `*`.
     fn renders_tir(&self, path: &str) -> bool {
-        cfg!(feature = "fixtures")
+        tir_view::PRINTS
             && self
                 .host
                 .render_tir
@@ -4727,7 +4729,7 @@ impl Run<'_> {
     /// Whether the output renders a body of module `m`. An item's path is its
     /// module's, with `/` after the package, then `/` and the item.
     fn renders_module(&self, m: usize) -> bool {
-        if !cfg!(feature = "fixtures") || self.host.render_tir.is_empty() {
+        if !tir_view::PRINTS || self.host.render_tir.is_empty() {
             return false;
         }
         let dir = format!("{}/", self.table.modules[m].path.replacen('.', "/", 1));
@@ -8467,6 +8469,7 @@ impl Run<'_> {
             file: FileId::from_raw(u32_of(m)),
             notes: self.stage_notes(m),
             binds,
+            verify: self.verify_tir,
         }
     }
 
@@ -9419,7 +9422,8 @@ impl Run<'_> {
             });
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
-        let text = hd_check::render(&names, body, &fields);
+        let bytes = hd_tir::wire::write_body(body, &self.pool, &self.paths, &self.syms);
+        let text = tir_view::text(&names, bytes.unwrap_or_default(), &fields);
         // The function values each call may keep (`Env::kept_args`).
         let mut kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();

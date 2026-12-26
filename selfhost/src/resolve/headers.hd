@@ -276,7 +276,7 @@ pub fn members(
     let mut assoc: List[AssocDecl] = []
     let .Some(b) = block else:
         return (methods, assoc)
-    for f in l.src.children(b):
+    for f in l.src.each(b):
         k := l.src.kind(f)
         if k != FN_DECL && k != ASSOCIATED_TYPE_DECL:
             continue
@@ -326,7 +326,7 @@ pub fn members(
 # The method and associated type nodes of a block.
 fn member_nodes(l: &Lower, block: usize?) -> List[usize]:
     match block:
-        .Some(b) => [for c in l.src.children(b) if is_member(l.src.kind(c)) => c]
+        .Some(b) => [for c in l.src.each(b) if is_member(l.src.kind(c)) => c]
         .None => []
 
 fn is_member(k: u16) -> bool:

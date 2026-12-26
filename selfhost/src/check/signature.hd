@@ -129,7 +129,7 @@ pub fn result_paths(h: &mut Heads, src: &Src, node: usize, sig: &FnSig, public: 
     for n in node..src.end(node):
         if src.kind(n) == REF_TYPE && src.direct_token(n, DOT).is_some():
             let mut text = ""
-            for t in src.direct_tokens(n):
+            for t in src.each_token(n):
                 if src.tkind(t) != .Some(AMP) && src.tkind(t) != .Some(KW_MUT):
                     text += src.text(t)
             _ := written.get_or_insert(text, n)

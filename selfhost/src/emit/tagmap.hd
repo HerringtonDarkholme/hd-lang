@@ -1,5 +1,5 @@
 ## Matches that map a tag to a constant: a port of `TagMap`
-## (`crates/hd_tir/src/ir/tag_map.rs`), of the plan a match left for emission
+## (`selfhost/src/tir/tag_map.hd`), of the plan a match left for emission
 ## gets, and its lowering. As in LLVM's `SimplifyCFG` (`SwitchToLookupTable`),
 ## the plan is the cheapest of a constant, a `select`, a line, a bitmap and a
 ## table, in that order.

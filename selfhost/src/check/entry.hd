@@ -73,7 +73,7 @@ pub fn entry_point(h: &mut Heads, src: &Src, node: usize, it: &Item, host: &Set[
 # written under another name.
 fn key_span(src: &Src, node: usize, name: string) -> Span?:
     row := src.child(node, REQUIREMENT_ROW)?
-    for k in src.children(row):
+    for k in src.each(row):
         if !is_type(src.kind(k)):
             continue
         let last: string? = .None

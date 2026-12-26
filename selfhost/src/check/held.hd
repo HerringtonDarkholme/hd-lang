@@ -233,7 +233,7 @@ fn facts_written(
             .Facts(list) if src.kind(list) == LIST_EXPR =>
                 from := owner(list)
                 target := target_at(m, place, from, data)
-                for e in src.children(list):
+                for e in src.each(list):
                     if src.kind(e) != SPREAD_EXPR:
                         out.push(
                             Written {

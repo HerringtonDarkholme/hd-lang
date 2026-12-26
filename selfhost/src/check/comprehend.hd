@@ -270,7 +270,7 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
     map := ck.src.tkind(ck.first(n)) == .Some(L_BRACE)
     let mut clauses: List[usize] = []
     let element: usize? = .None
-    for c in ck.src.children(n):
+    for c in ck.src.each(n):
         kind := ck.src.kind(c)
         if kind == COMPREHENSION_FOR || kind == COMPREHENSION_IF:
             clauses.push(c)

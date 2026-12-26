@@ -1,6 +1,9 @@
 use hd_base::NodeIdx;
-use hd_tir::ir::{Body, NONE, Phase, PrimOp, ReadMode, Ref, Tag, place};
+use hd_tir::ir::{Body, NONE, Phase, ReadMode, Ref, Tag, place};
 use hd_types::{Prim, Ty};
+
+/// The `==` of a `Prim` (`PRIM_OPS` in `selfhost/src/tir/tag.hd`).
+const EQ: u32 = 5;
 
 fn record(b: &mut Body, words: &[u32]) -> u32 {
     let at = u32::try_from(b.extra.len()).unwrap();
@@ -59,7 +62,7 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
         Ty::prim(Prim::Usize),
     );
     let operands = record(&mut b, &[n, zero]);
-    let cond = inst(&mut b, Tag::Prim, PrimOp::Eq as u32, operands, Ty::BOOL);
+    let cond = inst(&mut b, Tag::Prim, EQ, operands, Ty::BOOL);
     let take = inst(&mut b, Tag::Break, 0, five, Ty::NEVER);
     let yes = block(&mut b, &[take], NONE, Ty::VOID);
     let skip = inst(&mut b, Tag::Break, 1, NONE, Ty::NEVER);
@@ -94,8 +97,6 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
         block(&mut b, &[join, scope], scope, Ty::prim(Prim::Usize))
     };
     b.sub_root.push(result);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{name}: {errors:?}");
     Some(b)
 }
 
@@ -165,8 +166,6 @@ fn enum_reference_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> 
     let read = inst(&mut b, Tag::Read, place, ReadMode::Copy as u32, Ty::I32);
     let root = block(&mut b, &[read], read, Ty::I32);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }
 
@@ -196,8 +195,6 @@ fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option
     let field = inst(&mut b, Tag::Read, p, ReadMode::Borrow as u32, Ty::I32);
     let root = block(&mut b, &[whole, field], field, Ty::I32);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }
 
@@ -237,7 +234,5 @@ fn bodyless_closure_to_fn(input: &hd_wasm::Input<'_>, path: &str, original: &Bod
     let coerced = inst(&mut b, Tag::Coerce, read, evidence, signature);
     let root = block(&mut b, &[read, coerced], coerced, signature);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }

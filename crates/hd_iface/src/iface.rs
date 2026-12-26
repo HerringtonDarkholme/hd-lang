@@ -112,7 +112,7 @@ impl Names<'_> {
     /// A declared parameter as its user writes it (`T`), or by position
     /// where no declaration was recorded.
     #[must_use]
-    pub(crate) fn param_name(&self, owner: DefId, index: u16) -> String {
+    pub fn param_name(&self, owner: DefId, index: u16) -> String {
         let shown = SHOWN_ALIAS.with(std::cell::Cell::get);
         let owner = if owner == self.known.alias_params && shown != DefId::NONE {
             shown
@@ -2880,14 +2880,6 @@ pub fn show_ty_full(names: &Names<'_>, t: Ty) -> String {
         u32::MAX,
     )
     .show(t)
-}
-
-/// [`show_ty`] cut at `bytes` only: a dump, which prints one type for each
-/// row and must stay linear in the rows, though a type's whole text can be
-/// exponential in its depth.
-#[must_use]
-pub fn show_ty_within(names: &Names<'_>, t: Ty, bytes: usize) -> String {
-    Shower::new(names, names.pool.types(), (false, false), bytes, u32::MAX).show(t)
 }
 
 /// [`show_ty`] for a type that may live in a body's local pool.

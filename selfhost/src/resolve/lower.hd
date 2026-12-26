@@ -128,7 +128,7 @@ pub type Segs = List[(string, u32)]
 
 pub fn segments(l: &Lower, n: usize) -> Segs:
     let mut out: Segs = []
-    for t in l.src.direct_tokens(n):
+    for t in l.src.each_token(n):
         match l.src.tkind(t):
             .Some(k) =>
                 if k == IDENT || k == RAW_IDENT || k == KW_SELF_TYPE:
@@ -486,7 +486,7 @@ pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
         return out
     let .Some(al) = l.src.child(n, TYPE_ARGUMENT_LIST) else:
         return out
-    for a in l.src.children(al):
+    for a in l.src.each(al):
         position := out.tys.len()
         k := l.src.kind(a)
         if k == ASSOCIATED_TYPE_BINDING:
@@ -1039,7 +1039,7 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
         return EMPTY_ROW
     let mut data = RowData { keys: [], params: [] }
     let poisoned = false
-    for c in l.src.children(n):
+    for c in l.src.each(n):
         if l.src.kind(c) != NAMED_TYPE:
             continue
         segs := segments(l, c)
@@ -1812,7 +1812,7 @@ pub fn lifetime(l: &mut Lower, n: usize) -> u16:
 # `p` and its fields, which the checker resolves; its slot elides.
 fn result_path(l: &mut Lower, n: usize, t: u32) -> void:
     let mut fields: List[u32] = []
-    for k in l.src.direct_tokens(n):
+    for k in l.src.each_token(n):
         kind := l.src.tkind(k)
         if kind == .Some(IDENT) || kind == .Some(RAW_IDENT):
             fields.push(l.sym(k))
@@ -1864,7 +1864,7 @@ pub fn lifetime_args(l: &mut Lower, n: usize, def: u32, kind: u8) -> List[u16]:
     let mut ids: List[u16] = []
     match l.src.child(n, TYPE_ARGUMENT_LIST):
         .Some(al) =>
-            for t in l.src.direct_tokens(al):
+            for t in l.src.each_token(al):
                 if l.src.tkind(t) == .Some(LIFETIME):
                     ids.push(lifetime_of(l, t))
         .None => pass
@@ -2350,7 +2350,7 @@ pub fn prelude_shadow(l: &mut Lower, node: usize, name: string) -> void:
 ## The generic parameters among `gl`'s children.
 pub fn parameter_nodes(l: &Lower, gl: usize) -> List[usize]:
     let mut out: List[usize] = []
-    for c in l.src.children(gl):
+    for c in l.src.each(gl):
         k := l.src.kind(c)
         if k == GENERIC_PARAMETER || k == CONST_PARAMETER:
             out.push(c)
@@ -2496,7 +2496,7 @@ fn finish(l: &mut Lower, d: Declared, takes_default: bool) -> Generic:
                 written.push(slots)
             # `T < 'static` (`ref.generic.static`), or one declared lifetime
             # (`F < Fn() -> void & 'a`, `ref.generic.outlives`).
-            for t in l.src.direct_tokens(bl):
+            for t in l.src.each_token(bl):
                 if l.src.tkind(t) != .Some(LIFETIME):
                     continue
                 if l.src.text(t) == "'static":

@@ -142,7 +142,7 @@ pub fn label(names: &Names, f: &Field) -> string:
 ## `${...}` expression.
 pub fn interpolated(src: &Src, msg: usize) -> List[string]:
     let mut out: List[string] = []
-    for t in src.direct_tokens(msg):
+    for t in src.each_token(msg):
         k := src.tkind(t)
         if (
             k == .Some(STRING)

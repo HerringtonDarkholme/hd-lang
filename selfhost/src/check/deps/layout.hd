@@ -57,9 +57,9 @@ impl SlotCounts:
                 return if counted: 0 else: 1
             .Opaque(_, _, borrows, _, _) =>
                 return if borrows: 1 else: 0
-            .TraitValue(_, args, _) => out.extend(pool.list_items(args))
+            .TraitValue(_, args, _) => pool.list_onto(args, out)
             .Adt(d, args) =>
-                out.extend(pool.list_items(args))
+                pool.list_onto(args, out)
                 match d:
                     .Declared(def) if def == self.suspend => return 1
                     _ => pass
@@ -155,6 +155,8 @@ pub struct Layouts:
     # Each layout found, and which of them a type has.
     all: List[*Layout] = []
     at: ByType[u32] = by_type(NONE)
+    # How many regions a value of each type has (`Layouts.regions`).
+    widths: ByType[u32] = by_type(NONE)
     # The types whose walk pushed no slot.
     slotless: Set[u32] = Set::new()
     # Whether each part met holds a projection of a trait with lifetimes.
@@ -355,9 +357,23 @@ impl Layouts:
         self.sound.set(t, true)
         true
 
-    ## Whether a value of type `t` may have origins.
+    ## How many regions a value of type `t` has: one for each slot, or one for
+    ## a type that may hold origins and has no slot. Cost: one read, once `t`
+    ## is laid out.
+    pub fn regions(&mut self, t: u32) -> usize:
+        known := self.widths.get(t)
+        if known != NONE:
+            return usize(known)
+        l := self.of(t)
+        n := l.slots.len()
+        width := if n == 0 && l.width > 0: 1 else: n
+        self.widths.set(t, u32(width))
+        width
+
+    ## Whether a value of type `t` may have origins. Its first slot is a top
+    ## one, so it may where it has a region.
     pub fn holds(&mut self, t: u32) -> bool:
-        self.of(t).width > 0
+        self.regions(t) > 0
 
     ## How many slots `t` has.
     pub fn count(&mut self, t: u32) -> usize:
@@ -612,14 +628,13 @@ impl Layouts:
         if self.count(d) == 0 && self.count(t) == 0: .Some(next) else: .None
 
     fn pairs(&self, a: u32, b: u32, next: usize, stack: &mut List[Step]) -> usize?:
-        xs := self.u.names.pool.list_items(a)
-        ys := self.u.names.pool.list_items(b)
-        if xs.len() != ys.len():
+        pool := &self.u.names.pool
+        let k = pool.list_len(a)
+        if k != pool.list_len(b):
             return .None
-        let k = xs.len()
         while k > 0:
             k -= 1
-            stack.push(.Pair(xs[k], ys[k]))
+            stack.push(.Pair(pool.list_at(a, k), pool.list_at(b, k)))
         .Some(next)
 
     # The whole slot of each side's referent: the declared one, or what a

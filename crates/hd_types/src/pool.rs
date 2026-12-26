@@ -944,11 +944,6 @@ impl<'a> Types<'a> {
 }
 
 impl Ty {
-    /// Whether this index is in a body-local pool.
-    #[must_use]
-    pub const fn is_local(self) -> bool {
-        self.0 & LOCAL != 0
-    }
     #[must_use]
     pub const fn prim(p: Prim) -> Ty {
         Ty(p as u32)
@@ -1956,18 +1951,6 @@ impl<'a> Types<'a> {
         }))
     }
 
-    /// A trait value's trait and argument-list identity, without allocating
-    /// associated bindings. `trait_value_bindings` borrows the bindings.
-    #[must_use]
-    pub fn trait_value(self, t: Ty) -> Option<(DefId, TyList)> {
-        let (c, i) = self.at(t.0);
-        if c.tag[i] != PoolTag::TraitValue {
-            return None;
-        }
-        let off = c.data[i];
-        Some((DefId::from_raw(c.extra[off]), TyList(c.extra[off + 1])))
-    }
-
     /// The trait and argument-list identity of a type its producer made a
     /// trait value.
     #[must_use]
@@ -2952,12 +2935,10 @@ mod tests {
             ] {
                 let t = p.intern_ty(&form);
                 assert_eq!(p.adt(t), None);
-                assert_eq!(p.trait_value(t), None);
             }
         }
         for t in [Ty::I32, Ty::NEVER, Ty::POISON, Ty::VOID] {
             assert_eq!(p.adt(t), None);
-            assert_eq!(p.trait_value(t), None);
         }
     }
 

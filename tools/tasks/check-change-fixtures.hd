@@ -279,6 +279,26 @@ fn case_8!() -> void $ FsWrite + Process:
         assert_equal(report.stderr.contains("other-case"), own_program)
         assert(!report.stderr.contains("new-case"))
 
+# An edit of a line that names `Code::Unsupported` adds none, and one line for
+# it does not cover a second.
+fn case_9!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    was := "fn a() {\n    push(Code::Unsupported, None);\n}\n"
+    edited := was.replace(", None", "")
+    initialize!(root, was)
+    git!(root, ["checkout", "-qb", "lane"])
+    source!(root, edited)
+    commit!(root, "lane edits it", ["crates/hd_wasm/src/a.rs"])
+    assert_equal(check!(root).status, 0)
+    source!(root, edited.replace("}", "    push(Code::Unsupported, 2);\n}"))
+    commit!(root, "lane adds one", ["crates/hd_wasm/src/a.rs"])
+    report := check!(root)
+    assert_equal(report.status, 1)
+    assert(report.stderr.contains("UNSUPPORTED IS BANNED"))
+    assert(report.stderr.contains("push(Code::Unsupported, 2)"))
+    assert(!report.stderr.contains("push(Code::Unsupported);"))
+
 pub fn main!() -> void $ FsWrite + Process + Console:
     case_0!()
     case_1!()
@@ -289,4 +309,5 @@ pub fn main!() -> void $ FsWrite + Process + Console:
     case_6!()
     case_7!()
     case_8!()
-    println("check-change Git fixtures: 9 passed")
+    case_9!()
+    println("check-change Git fixtures: 10 passed")
