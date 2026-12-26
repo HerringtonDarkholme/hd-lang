@@ -104,7 +104,7 @@ fn lane_op(key: string) -> u32?:
         _ => .None
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.check.alone.with_std
 
     # The lines of the text of the function `f` of `source` that hold `part`,
@@ -134,6 +134,22 @@ tests:
             lines("${head}fn f[T](p: Ptr[T]) -> void:\n    _ := p.read()\n", "ptr"),
             "Read move [ptr %0] : f#0",
         )
+
+    it("moves and stores through a pointer in a value of its method too"):
+        # `fn.ref.bound.capture`: a value runs what a call runs.
+        head := "use std.rt.memory.Ptr\n\n"
+        assert_equal(
+            lines(
+                "${head}fn f(p: Ptr[i32]) -> i32:\n    take := p::read\n    take()\n",
+                "Read move [ptr",
+            ),
+            "Read move [ptr %2] : i32",
+        )
+        text := with_std(
+            "${head}fn f(p: Ptr[i32]) -> void:\n    put := p::write\n    put(1)\n",
+            home="std.probe",
+        )[&"std/probe/f 0"]
+        assert(text.contains("Store [ptr"), reason=text)
 
     it("stores through a pointer"):
         # `module.rt.ptr.write`.
