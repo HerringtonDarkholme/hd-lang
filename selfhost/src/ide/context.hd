@@ -1,0 +1,64 @@
+## Where in a module a completion is asked for: after the `.` of a value or a
+## module, in a `use` path, or anywhere else (`cli.lsp.completion`).
+use pkg.ide.declared.token_at
+use pkg.resolve.src.Src
+use pkg.syntax.kind.FIELD_EXPR
+use pkg.syntax.token.{DOT, IDENT}
+
+@derive(Eq, Debug)
+pub enum Context:
+    ## After `.`: the expression before it.
+    Member(receiver: usize)
+    ## In a `use` path: what is written before its last name.
+    UsePath(prefix: string)
+    Scope
+
+fn is_path(text: string) -> bool:
+    text.chars().all(fn(c): c == '_' || c == '.' || c.is_alphanumeric())
+
+## What is asked for at the byte `offset`, or in the name that ends there.
+## Cost: the line, and one step a node when a `.` is before it.
+pub fn context_at(src: &Src, offset: usize) -> Context:
+    before := src.text.slice(0, offset)
+    start := before.rfind("\n").map(fn(k): k + 1).unwrap_or(0)
+    let line = before.slice(start, offset).trim_start()
+    line = line.strip_prefix("pub ").unwrap_or(line)
+    for path in line.strip_prefix("use "):
+        if is_path(path):
+            return .UsePath(path.rfind(".").map(fn(k): path.slice(0, k)).unwrap_or(""))
+    let at = token_at(src, u32(offset))
+    # The name being written counts as after the place.
+    if at > 0 && src.tkind(at - 1) == .Some(IDENT) && usize(src.token_span(at - 1).hi) >= offset:
+        at -= 1
+    if at == 0 || src.tkind(at - 1) != .Some(DOT):
+        return .Scope
+    for n in 0..src.end(0):
+        if src.kind(n) == FIELD_EXPR && src.direct_token(n, DOT) == .Some(at - 1):
+            for receiver in src.first_child(n):
+                return .Member(receiver)
+    .Scope
+
+tests:
+    use std.testing.assert_equal
+
+    # What is asked for at the `|` of `text`.
+    fn asked(text: string) -> Context:
+        at := text.find("|").expect("a place")
+        context_at(&Src::new(0, text.replace("|", "").to_utf8()), at)
+
+    it("knows a member, a use path and a name"):
+        assert_equal(asked("use std.te|"), .UsePath("std"))
+        assert_equal(asked("pub use |"), .UsePath(""))
+        assert_equal(
+            asked("fn f(p: P):\n    g(p.na|)\n"),
+            .Member(receiver_of("fn f(p: P):\n    g(p.na)\n")),
+        )
+        assert_equal(asked("fn f(p: P):\n    p|\n"), .Scope)
+        assert_equal(asked("fn f():\n    use_it|\n"), .Scope)
+
+    fn receiver_of(text: string) -> usize:
+        src := Src::new(0, text.to_utf8())
+        for n in 0..src.end(0):
+            if src.kind(n) == FIELD_EXPR:
+                return n + 1
+        0

@@ -73,7 +73,7 @@ impl Run<'_> {
         // CI must not reuse an unchecked result from an ordinary compiler run.
         key.u8(u8::from(self.verify_tir));
         // A body path may name a module another module's text publishes.
-        self.hash_publication(m, &mut key);
+        key.hash(self.skim_of(m).names.publication);
         if let Some(read) = self
             .host_reads
             .boundaries
@@ -288,8 +288,7 @@ impl Run<'_> {
         let row = self
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
-            .flatten()
-            .filter(|_| !self.queried(mi));
+            .flatten();
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -308,36 +307,27 @@ impl Run<'_> {
             None
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
-        // Uses is independent of the check entry. Parse errors can
-        // depend on trivia that the check key omits, so never cache them.
-        if parses
-            && self.records_uses(mi)
+        // The map of a module's names is independent of the check entry.
+        // Parse errors can depend on trivia that the check key omits, so
+        // never cache them.
+        let maps = parses && self.asked_of(mi) == Some(unit_stage::Notes::Names);
+        if maps
             && let Some(parts) = self.lookup(EntryKind::Uses, key)
-            && let [bytes] = &parts[..]
-            && let Some(index) = self.read_uses(mi, bytes)
+            && let [map] = &parts[..]
         {
-            let _ = self.written[mi].set(index);
+            let _ = self.told[mi].set(map.to_vec());
         }
-        let index_uses = self.records_uses(mi);
-        let fresh_facts = self.probing(mi) || self.annotates(mi) || index_uses;
-        let (cached, _owed) =
-            if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
-                (None, None)
-            } else if let Some(sections) = row {
-                (Some((sections, CheckInput::Row)), None)
-            } else {
-                match self.lookup_owed(EntryKind::Check, key) {
-                    // An entry with errors holds no bodies, which a hover or
-                    // references query reads: checked again.
-                    Ok(sections)
-                        if self.rechecks_queried(mi) && self.entry_has_errors(mi, &sections) =>
-                    {
-                        (None, None)
-                    }
-                    Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
-                    Err(owed) => (None, Some(owed)),
-                }
-            };
+        let asked = self.asked_of(mi).is_some();
+        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) || asked {
+            (None, None)
+        } else if let Some(sections) = row {
+            (Some((sections, CheckInput::Row)), None)
+        } else {
+            match self.lookup_owed(EntryKind::Check, key) {
+                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                Err(owed) => (None, Some(owed)),
+            }
+        };
         if let Some((sections, entry)) = cached {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
@@ -361,11 +351,11 @@ impl Run<'_> {
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
         let given = self.check_module(mi);
-        if index_uses
-            && parses
-            && let Some(index) = self.written[mi].get()
+        if maps
+            && asked
+            && let Some(map) = self.told[mi].get()
         {
-            self.put(EntryKind::Uses, key, &[&self.write_uses(mi, index)]);
+            self.put(EntryKind::Uses, key, &[map]);
         }
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
@@ -642,7 +632,7 @@ impl Run<'_> {
             notes: self.stage_notes(m),
             binds,
             verify: self.verify_tir,
-            whole: self.rechecks_queried(m) || self.renders_module(m),
+            whole: self.renders_module(m),
             // `src/lib.hd`'s are seen by every input whose session holds it
             // (`cli.repl.package.lib`).
             lasting: self.repl_number(m).is_some() || self.lib_module() == Some(m),
@@ -672,11 +662,8 @@ impl Run<'_> {
     /// The facts of module `m` that its check stage notes.
     fn stage_notes(&self, m: usize) -> unit_stage::Notes {
         use unit_stage::Notes;
-        if self.probing(m) {
-            let receiver = self.probe_node(m);
-            Notes::Completion { receiver }
-        } else if self.records_uses(m) || self.rechecks_queried(m) {
-            Notes::Names
+        if let Some(asked) = self.asked_of(m) {
+            asked
         } else if self.collect_checked_facts(m) {
             Notes::Lints
         } else {
@@ -700,9 +687,8 @@ impl Run<'_> {
         if let Some(path) = unexplained {
             lock(&self.unexplained_poison).get_or_insert(path);
         }
-        let mut sections = given.sections;
         if parses {
-            let parts: Vec<&[u8]> = sections.iter().map(Vec::as_slice).collect();
+            let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
             self.put(EntryKind::Check, key, &parts);
             self.lint_store(m, key, &self.lines(m));
         }
@@ -710,28 +696,12 @@ impl Run<'_> {
             .modules_checked
             .push(self.table.modules[m].path.clone());
         self.report_lock().ok(Stage::ModuleFinish);
-        // A hover or references run reads the queried module's bodies,
-        // which an entry with errors leaves out: this run's copy holds
-        // them, poison and all, while the stored entry stays as it is.
-        let input = match given.whole.filter(|_| self.rechecks_queried(m)) {
-            Some([bodies, frames]) => {
-                sections[3] = bodies;
-                sections[7] = frames;
-                CheckInput::Full
-            }
-            None if parses => CheckInput::Fresh(key),
-            None => CheckInput::Full,
+        let input = if parses {
+            CheckInput::Fresh(key)
+        } else {
+            CheckInput::Full
         };
-        self.read_check(m, &sections, input);
-    }
-
-    /// Whether the diagnostics of module `m`'s `check` entry `sections`
-    /// hold an error. Cost: one decode of that section.
-    fn entry_has_errors(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> bool {
-        sections.first().is_some_and(|d| {
-            self.check_rows(m, d.as_ref())
-                .is_none_or(|d| d.has_errors())
-        })
+        self.read_check(m, &given.sections, input);
     }
 
     /// The diagnostics of module `m`'s `check` entry (`Rows` of
@@ -902,7 +872,6 @@ impl Run<'_> {
                 let row = self.record_row(m, key, sections);
                 !row || matches!(input, CheckInput::Fetched(_))
                     || self.check_output == CheckOutput::DiagnosticsAndPositions
-                    || self.queried(m)
             }
         };
         let _ = self.check[m].set(Some(CheckOut {

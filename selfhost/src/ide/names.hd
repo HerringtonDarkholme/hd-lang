@@ -1,0 +1,451 @@
+## What the names that one module writes refer to: the map that an editor's
+## questions read (`pkg.ide.answer`).
+##
+## The check of a module gives it when the driver asks (`names` in the job of
+## its bodies, `pkg.resolve.world`), and the driver keeps its bytes beside the
+## module's other entries, unread. So a hover, a definition and a search of
+## references in modules that did not change read the maps and check nothing.
+##
+## scip and Kythe store the same: an occurrence a name, and the symbol that it
+## names. The key of an entry leaves out comments and blank lines, so a place
+## is a token's number, which such an edit does not move.
+##
+## Cost: one step a name, and a sort.
+use pkg.check.body.{Checked, Module}
+use pkg.host_abi.table.{BRIDGES, TABLE}
+use pkg.ide.declared.{Declarations, declarations, token_at}
+use pkg.ide.lent.borrows
+use pkg.ide.wire.{FIELD, ITEM, LOCAL, METHOD, MODULE}
+use pkg.lint.facts.{SourceFacts, WrittenUse}
+use pkg.resolve.anchor.AnchorRow
+use pkg.resolve.item.ItemData
+use pkg.resolve.module.Parts
+use pkg.resolve.names.Names
+use pkg.resolve.resolver.ModScopes
+use pkg.resolve.scope.{ITEM as TO_ITEM, MODULE as TO_MODULE, ModuleScope, PRELUDE}
+use pkg.resolve.src.Src
+use pkg.resolve.uses.tests_block
+use pkg.syntax.kind.USE_DECL
+use pkg.syntax.token.DOT
+use pkg.types.intern.{MEMBER, MODULE as MODULE_PATH, NONE, PACKAGE, VARIANT}
+use pkg.types.pool.TyData
+use pkg.types.wire.{Reader, read_tables, reader, table_writer, writer}
+
+## A name that the module writes.
+@derive(Eq, Clone, Debug)
+pub struct Name:
+    pub token: u32
+    pub kind: u8
+    ## What it names, or `NONE` for a local.
+    pub def: u32 = NONE
+    ## For a local the token that declares it, or `NONE`.
+    pub declared: u32 = NONE
+    ## A local's type, as an error prints it.
+    pub ty: string = ""
+    ## Whether the name declares what it names.
+    pub declares: bool = false
+    ## Whether only the module's scope says so: no check read the name.
+    pub guessed: bool = false
+
+pub struct NameMap:
+    ## In the order of the tokens. A token may have several: `x` of `P { x }` is
+    ## a local first, then a field.
+    pub names: List[Name] = []
+    ## The token of each local that borrows from one source, with the first and
+    ## the last token of that source.
+    pub borrows: List[(u32, u32, u32)] = []
+    ## The host capabilities that the module's test cases use, by their keys, or
+    ## their paths where they have none: `.None` for a module without a case or
+    ## with an error.
+    pub needs: List[string]? = .None
+
+impl NameMap:
+    ## The names at the token `token`, the first the nearest.
+    pub fn at(&self, token: u32) -> List[&Name]:
+        let k = self.names.partition_point(fn(n): n.token < token)
+        let mut out: List[&Name] = []
+        while k < self.names.len() && self.names[k].token == token:
+            out.push(&self.names[k])
+            k += 1
+        out
+
+## The definition of the use `use_` and what kind it is. Its member is a field,
+## a variant, or a variant's field.
+fn target(names: *mut Names, use_: &WrittenUse) -> (u32, u8):
+    def := use_.def
+    match use_.member.len():
+        0 => (def, kind_of(names, def))
+        1 =>
+            name := use_.member[0]
+            match names.paths.find(def, VARIANT, name):
+                .Some(variant) => (variant, ITEM)
+                .None => (names.child(def, MEMBER, name), FIELD)
+        _ =>
+            variant := names.child(def, VARIANT, use_.member[0])
+            (names.child(variant, MEMBER, use_.member[1]), FIELD)
+
+fn kind_of(names: &Names, def: u32) -> u8:
+    kind := names.paths.kind(def)
+    if kind == MODULE_PATH || kind == PACKAGE: MODULE else if kind == MEMBER: METHOD else: ITEM
+
+## The map of the module `m`, whose bodies `checked` gave `facts`, whose items
+## are at `anchors`, and of whose headers and uses the build recorded `parts`.
+## `broken` says whether its declarations have an error.
+pub fn name_map(
+    m: *Module,
+    checked: &List[Checked],
+    facts: &SourceFacts,
+    anchors: &List[AnchorRow],
+    scopes: &ModScopes,
+    parts: &Parts,
+    broken: bool,
+) -> NameMap:
+    src := m.src
+    names := m.u.names
+    let mut out = NameMap {}
+    # A local whose declaring syntax does not hold its name, as a closure's, is
+    # declared where it is first named.
+    let mut first: Map[(usize, u32), u32] = {}
+    for x in &facts.mentions:
+        for token in src.first_ident(x.node):
+            named := *first.get_or_insert((x.declared, x.local), token)
+            declared := named_in(src, x.declared, src.text(token)).unwrap_or(named)
+            out.names.push(
+                Name { token, kind: LOCAL, declared, ty: x.ty, declares: declared == token },
+            )
+    for use_ in &facts.uses:
+        for token in token_of(src, use_.lo, use_.hi):
+            let (def, kind) = target(names, use_)
+            out.names.push(Name { token, kind, def })
+    for rows in [parts.written_in(src.file), parts.imported_in(src.file)]:
+        for w in &rows:
+            for token in token_of(src, w.span.lo, w.span.hi):
+                out.names.push(Name { token, kind: kind_of(names, w.def), def: w.def })
+    let mut defs = [for a in anchors if a.slot == 0 => a.def]
+    defs.dedup()
+    let mut at = declarations(src, anchors)
+    for (def, token, field) in at.all(names, &defs):
+        kind := if field: FIELD else: kind_of(names, def)
+        out.names.push(Name { token, kind, def, declares: true })
+    for (text, node) in &m.tops:
+        for token in named_in(src, *node, *text):
+            def := names.item(m.path, *text)
+            out.names.push(Name { token, kind: ITEM, def, declares: true })
+    out.names.extend(guesses(m, scopes, &out.names))
+    # A name that several sources tell once, the nearest first. One that
+    # declares stands before the same that does not.
+    out.names.sort_by_key(fn(n: &Name):
+        (n.token, n.kind, n.def, u8(if n.declares: 0 else: 1))
+    )
+    out.names.dedup_by_key(fn(n: &Name): (n.token, n.kind, n.def, n.declared))
+    for c in checked:
+        for body in c.whole():
+            for (node, first, last) in borrows(src, body):
+                for token in src.first_ident(node):
+                    out.borrows.push((token, first, last))
+    out.borrows.sort()
+    if !broken:
+        out.needs = needs_of(m, checked)
+    out
+
+# The identifier that the bytes `lo..hi` are, or the last of a path.
+fn token_of(src: &Src, lo: u32, hi: u32) -> u32?:
+    let t = token_at(src, lo)
+    let found: u32? = .None
+    while src.tkind(t).is_some() && src.token_span(t).hi <= hi:
+        if src.is_ident(t):
+            found = .Some(t)
+        t += 1
+    found
+
+# The first token `text` of the syntax that declares a local.
+fn named_in(src: &Src, node: usize, text: string) -> u32?:
+    let (lo, hi) = src.span_tokens(node)
+    if lo == NONE || hi == NONE:
+        return .None
+    for t in lo..hi + 1:
+        if src.is_ident(t) && src.text(t) == text:
+            return .Some(t)
+    .None
+
+# What the module's scope says of the names that no check read, as in a body
+# that is left for an error before them. Never of a member, whose type is
+# unknown.
+fn guesses(m: *Module, scopes: &ModScopes, known: &List[Name]) -> List[Name]:
+    src := m.src
+    names := m.u.names
+    let mut read: List[bool] = List::filled(src.parse.tokens.len(), false)
+    for n in known:
+        read[usize(n.token)] = true
+    let mut in_use: List[bool] = List::filled(read.len(), false)
+    for u in src.children_of(0, USE_DECL):
+        for t in src.tokens(u):
+            in_use[usize(t)] = true
+    block := tests_block(src)
+    let mut out: List[Name] = []
+    for k in 0..read.len():
+        token := u32(k)
+        if read[k] || !src.is_ident(token):
+            continue
+        if k > 0 && src.tkind(token - 1) == .Some(DOT) && !in_use[k]:
+            continue
+        lo := src.token_span(token).lo
+        in_tests := block.as_ref().is_some_and(fn(t): t.lo <= lo && lo < t.hi)
+        scope := if in_tests: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
+        text := src.text(token)
+        for (kind, def) in bound(names, scope, text):
+            out.push(Name { token, kind, def, guessed: true })
+        if m.tops.contains_key(&text):
+            out.push(Name { token, kind: ITEM, def: names.item(m.path, text), guessed: true })
+    out
+
+## What the scope binds the name `text` to: its kind and definition.
+pub fn bound(names: *mut Names, scope: &ModuleScope, text: string) -> (u8, u32)?:
+    row := scope.row(text)?
+    b := &scope.binding[usize(row)]
+    if b.kind == TO_ITEM || b.kind == PRELUDE:
+        return .Some((kind_of(names, b.value), b.value))
+    if b.kind != TO_MODULE:
+        return .None
+    .Some((MODULE, names.module(scope.module_at(row)?)))
+
+# The capabilities that the module's test cases use ([`NameMap.needs`]).
+fn needs_of(m: *Module, checked: &List[Checked]) -> List[string]?:
+    cases := &*m.cases
+    if cases.found.is_empty() || !cases.errors.rows.is_empty():
+        return .None
+    if checked.any(fn(c): !c.refusal.is_none() || c.body.is_err()):
+        return .None
+    names := m.u.names
+    let mut out: List[string] = []
+    for item in &cases.items:
+        let .Fn(sig, _) = &item.data else:
+            return .None
+        for key in names.pool.row_data(sig.row).keys:
+            let .TraitValue(def, _, _) = names.pool.get(key) else:
+                return .None
+            path := names.path(def).replace("/", ".")
+            wire := BRIDGES.iter().find(fn(b): b.public_path == path).map(fn(b): b.wire_path)
+            host := TABLE.traits.iter().find(fn(t): t.std_path == wire.unwrap_or(path))
+            out.push(host.map(fn(t): t.key).unwrap_or(path))
+    out.sort()
+    out.dedup()
+    .Some(out)
+
+# --- The bytes ---
+
+let DECLARES: u8 = 1
+let GUESSED: u8 = 2
+
+## The bytes of `map`, which hold their own tables. Cost: its names.
+pub fn write_map(map: &NameMap, names: &Names) -> List[u8]:
+    let mut tables = table_writer()
+    let mut texts: List[string] = [""]
+    let mut text_at: Map[string, u32] = { "": 0 }
+    let mut w = writer()
+    w.len(map.names.len())
+    let last: u32 = 0
+    for n in &map.names:
+        w.small(u64(n.token - last))
+        last = n.token
+        w.u8(n.kind)
+        w.u8((if n.declares: DECLARES else: 0) | (if n.guessed: GUESSED else: 0))
+        if n.kind == LOCAL:
+            w.u32(n.declared)
+            if !text_at.contains_key(&n.ty):
+                text_at[n.ty] = u32(texts.len())
+                texts.push(n.ty)
+            w.small(u64(text_at[&n.ty]))
+        else:
+            w.small(u64(tables.def(&names.paths, n.def)))
+    w.len(map.borrows.len())
+    for (token, first, end) in &map.borrows:
+        w.u32(token)
+        w.u32(first)
+        w.u32(end)
+    w.u8(if map.needs.is_some(): 1 else: 0)
+    for needs in map.needs.as_ref():
+        w.len(needs.len())
+        for key in needs:
+            w.str(*key)
+    let mut out = writer()
+    tables.write(&names.paths, &mut out)
+    out.len(texts.len())
+    for text in &texts:
+        out.str(*text)
+    out.append(w.bytes)
+    out.bytes
+
+## Whether the map in `bytes` has a name of `def`, which its tables say. Cost:
+## its definitions.
+pub fn names_def(bytes: List[u8], names: *mut Names, def: u32) -> bool:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])
+    tables.is_some_and(fn(t): t.paths.contains(&def))
+
+## The map in `bytes`, or `.None` when [`write_map`] did not write them.
+pub fn read_map(bytes: List[u8], names: *mut Names) -> NameMap?:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])?
+    texts := [for _ in 0..r.count() => r.str()]
+    let mut map = NameMap {}
+    let last: u32 = 0
+    for _ in 0..r.count():
+        last = last.checked_add(u32(r.small()))?
+        let (kind, flags) = (r.u8(), r.u8())
+        let mut n = Name {
+            token: last,
+            kind,
+            declares: flags & DECLARES != 0,
+            guessed: flags & GUESSED != 0,
+        }
+        if kind == LOCAL:
+            n.declared = r.u32()
+            n.ty = texts.get(usize(r.small()))?
+        else:
+            n.def = tables.def(u32(r.small()))?
+        map.names.push(n)
+    for _ in 0..r.count():
+        map.borrows.push((r.u32(), r.u32(), r.u32()))
+    if r.u8() == 1:
+        map.needs = .Some([for _ in 0..r.count() => r.str()])
+    if r.ok() && r.at_end(): .Some(map) else: .None
+
+tests:
+    use pkg.check.alone.named_module
+    use pkg.resolve.module.parts_of
+    use std.testing.assert_equal
+
+    # The map of the module `source`, after it went through its bytes.
+    fn mapped(source: string) -> (NameMap, *Src, *mut Names):
+        let (unit, built, m, checked) = named_module(source)
+        k := unit.mods.len() - 1
+        let mut facts = SourceFacts {}
+        for c in &checked:
+            facts.extend(&c.taken.facts)
+        parts := parts_of(&built)
+        names := built.unit.names
+        map := name_map(m, &checked, &facts, &built.anchors[k], &built.scopes[k], &parts, false)
+        back := read_map(write_map(&map, names), names).expect("the map reads")
+        assert_equal(&back.names, &map.names)
+        for n in &map.names:
+            assert(n.kind == LOCAL || names_def(write_map(&map, names), names, n.def))
+        assert(!names_def(write_map(&NameMap {}, names), names, names.known.error))
+        assert_equal(&back.borrows, &map.borrows)
+        assert_equal(&back.needs, &map.needs)
+        (back, unit.mods[k].src, names)
+
+    # Each name of `source`, on its line: what it is, its definition or its
+    # type, and where a local is declared.
+    fn told(source: string) -> List[string]:
+        let (map, src, names) = mapped(source)
+        line := fn(t: u32) -> usize:
+            src.text.slice(0, usize(src.token_span(t).lo)).split("\n").count()
+        let mut out: List[string] = []
+        for n in &map.names:
+            what := ["local", "item", "method", "field", "module"][usize(n.kind)]
+            let mut text = "${line(n.token)} ${src.text(n.token)} $what"
+            if n.kind == LOCAL:
+                from := if n.declared == NONE: "nowhere" else: line(n.declared).to_string()
+                text += " ${n.ty} from $from"
+            else:
+                text += " ${names.path(n.def)}"
+            if n.declares:
+                text += " declared"
+            if n.guessed:
+                text += " guessed"
+            out.push(text)
+        out
+
+    it("maps the declarations of a module, their members and the names of its bodies"):
+        assert_equal(
+            told(
+                "struct P:\n    x: i32\n    y: i32\n\nimpl P:\n    fn sum(&self) -> i32: self.x + self.y\n\nfn made(x: i32) -> P: P { x, y: x }\n\nfn total(p: P) -> i32:\n    mine := p\n    mine.sum() + p.x\n",
+            ),
+            [
+                "1 P item app/P declared",
+                "2 x field app/P.x declared",
+                "3 y field app/P.y declared",
+                "5 P item app/P",
+                "6 sum method app/impl P.sum declared",
+                "6 x field app/P.x",
+                "6 y field app/P.y",
+                "8 made item app/made declared",
+                "8 x local i32 from 8 declared",
+                "8 P item app/P",
+                "8 P item app/P",
+                "8 x local i32 from 8",
+                "8 x field app/P.x",
+                "8 y field app/P.y",
+                "8 x local i32 from 8",
+                "10 total item app/total declared",
+                "10 p local P from 10 declared",
+                "10 P item app/P",
+                "11 mine local P from 11 declared",
+                "11 p local P from 10",
+                "12 mine local P from 11",
+                "12 sum method app/impl P.sum",
+                "12 p local P from 10",
+                "12 x field app/P.x",
+            ],
+        )
+
+    it("maps variants and their fields, in declarations, values and patterns"):
+        assert_equal(
+            told(
+                "enum Shade(code: i32):\n    Red -> Shade(1)\n    Rgb(r: i32) -> Shade(2)\n\nfn f(s: Shade) -> i32:\n    match s:\n        .Red => s.code\n        .Rgb(r) => r\n\nfn g() -> Shade: .Rgb(r=3)\n",
+            ),
+            [
+                "1 Shade item app/Shade declared",
+                "1 code field app/Shade.code declared",
+                "2 Red item app/Shade.Red declared",
+                "2 Shade item app/Shade guessed",
+                "3 Rgb item app/Shade.Rgb declared",
+                "3 r field app/Shade.Rgb.r declared",
+                "3 Shade item app/Shade guessed",
+                "5 f item app/f declared",
+                "5 s local Shade from 5 declared",
+                "5 Shade item app/Shade",
+                "6 s local Shade from 5",
+                "7 Red item app/Shade.Red",
+                "7 s local Shade from 5",
+                "7 code field app/Shade.code",
+                "8 Rgb item app/Shade.Rgb",
+                "8 r local i32 from 8 declared",
+                "8 r local i32 from 8",
+                "10 g item app/g declared",
+                "10 Shade item app/Shade",
+                "10 Rgb item app/Shade.Rgb",
+                "10 r field app/Shade.Rgb.r",
+            ],
+        )
+
+    it("maps a constant, a closure and what a body with an error writes"):
+        assert_equal(
+            told(
+                "let LIMIT: i32 = 3\n\nfn other() -> i32: LIMIT\n\nfn f(a: i32) -> i32:\n    g := fn(b: i32) -> i32: a + b\n    missing(g(LIMIT)) + other()\n",
+            ),
+            [
+                "1 LIMIT item app/LIMIT declared",
+                "3 other item app/other declared",
+                "3 LIMIT item app/LIMIT",
+                "5 f item app/f declared",
+                "5 a local i32 from 5 declared",
+                "6 g local closure fn(i32) -> i32 from 6 declared",
+                "6 b local i32 from 6 declared",
+                "6 a local i32 from 5",
+                "6 b local i32 from 6",
+                "7 LIMIT item app/LIMIT guessed",
+                "7 other item app/other",
+            ],
+        )
+
+    it("tells what a local borrows from only where the check establishes one place"):
+        source := "struct P:\n    points: i32\n\nimpl P:\n    fn first['a](&'a self) -> &'a i32: &self.points\n\nfn pick['a](a: &'a i32, b: &'a i32) -> &'a i32:\n    if *a > *b: a else: b\n\nfn f(path: P) -> i32:\n    first := path.first()\n    whole := &path\n    let mut held = &path\n    x := 1\n    larger := pick(&x, &path.points)\n    *first + whole.points + held.points + *larger\n"
+        let (map, src, _) = mapped(source)
+        told := [for (
+            at,
+            lo,
+            hi,
+        ) in &map.borrows => "${src.text(at)} ${src.text.slice(usize(src.token_span(lo).lo), usize(src.token_span(hi).hi))}"]
+        assert_equal(told, ["first path", "whole path", "held path"])

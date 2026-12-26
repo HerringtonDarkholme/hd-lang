@@ -1,0 +1,41 @@
+## The std names every module sees (`module.prelude.*`), as
+## `crates/hd_iface/src/known.rs` has them.
+pub let CORE_MODULE: string = "std.core"
+pub let TESTING_MODULE: string = "std.testing"
+pub let RUNTIME_MODULE: string = "std.rt"
+
+## The prelude (`known::PRELUDE`): each module and the names it gives.
+pub let PRELUDE: List[(string, List[string])] = [
+    (
+        "std.core",
+        [
+            "never", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32",
+            "f64", "char", "string", "void", "Any", "AnyVal", "AnyRef", "Option", "Result", "panic",
+            "box",
+        ],
+    ),
+    ("std.collections", ["List", "Map"]),
+    ("std.format", ["Display", "Debug", "debug", "dbg"]),
+    ("std.cmp", ["Eq", "PartialOrd", "Ord", "Ordering"]),
+    ("std.hash", ["Hash"]),
+    ("std.iter", ["Iterator", "Iterable", "DoubleEndedIterator", "ExactSizeIterator"]),
+    ("std.console", ["Console", "ConsoleError", "println"]),
+    ("std.task", ["Suspend"]),
+    ("std.ops", ["Copy", "Clone"]),
+]
+
+## The prelude of test code (`known::TEST_PRELUDE`).
+pub let TEST_PRELUDE: List[(string, List[string])] = [
+    ("std.testing", ["it", "assert", "assert_equal"]),
+]
+
+## Whether `module` is `std.rt` or under it (`module.rt.std-only`).
+pub fn runtime_module(module: string) -> bool:
+    module == RUNTIME_MODULE || module.starts_with(RUNTIME_MODULE + ".")
+
+## The prelude rows `module` sees: `std.core` and runtime modules see only
+## `std.core`'s names.
+pub fn prelude_rows(module: string) -> List[(string, List[string])]:
+    if module == CORE_MODULE || runtime_module(module):
+        return [PRELUDE[0].clone()]
+    PRELUDE.clone()

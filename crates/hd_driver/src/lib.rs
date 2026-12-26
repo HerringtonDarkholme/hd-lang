@@ -19,7 +19,6 @@ use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::joint::Joint;
@@ -76,6 +75,7 @@ pub mod ide;
 mod joint;
 #[cfg(feature = "fixtures")]
 mod layouts;
+mod modules;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -561,12 +561,32 @@ pub fn test_programs(
     store: &dyn CacheStore,
 ) -> Vec<TestProgram> {
     let paths: Vec<String> = sources.list().into_iter().map(|e| e.path).collect();
+    let alone: Vec<&str> = (paths.iter())
+        .filter(|&p| match only {
+            Some(f) if integration_test_file(f) => p == f,
+            Some(_) => doc(p),
+            None => integration_test_file(p),
+        })
+        .map(String::as_str)
+        .collect();
+    let unit = only.filter(|f| !integration_test_file(f));
+    let linked: Vec<Vec<&str>> = unit.iter().chain(&alone).map(|&f| vec![f]).collect();
+    let mut linked = use_closures(package, sources, &linked, store).into_iter();
+    let mut keep = |file: &str| {
+        let set = linked.next().unwrap_or_default();
+        // A file that is not in the package.
+        if set.is_empty() {
+            vec![file.to_owned()]
+        } else {
+            set
+        }
+    };
     let mut out = Vec::new();
     if !only.is_some_and(integration_test_file) {
         out.push(TestProgram {
             file: None,
             keep: match only {
-                Some(f) => use_closure(package, sources, f, store),
+                Some(f) => keep(f),
                 None => paths
                     .iter()
                     .filter(|p| !p.starts_with("tests/"))
@@ -576,19 +596,12 @@ pub fn test_programs(
             module: only.map(|f| hd_project::module_path(package, f)),
         });
     }
-    for p in &paths {
-        let wanted = match only {
-            Some(f) if integration_test_file(f) => p == f,
-            Some(_) => doc(p),
-            None => integration_test_file(p),
-        };
-        if wanted {
-            out.push(TestProgram {
-                file: Some(p.clone()),
-                keep: use_closure(package, sources, p, store),
-                module: Some(hd_project::module_path(package, p)),
-            });
-        }
+    for p in alone {
+        out.push(TestProgram {
+            file: Some(p.to_owned()),
+            keep: keep(p),
+            module: Some(hd_project::module_path(package, p)),
+        });
     }
     out
 }
@@ -621,24 +634,23 @@ pub fn joined_test_programs(
         }
     }
     // Without helpers every possible file is already included. Otherwise
-    // seed a single worklist with all integration roots (rustc_passes'
-    // reachable). Walk through source modules as well, but append only
-    // reached helpers. Cost: one discovery, one visit per reached module
-    // and use, regardless of how many integration files share them.
-    if integration && nested {
-        let table = one_package(package, sources);
-        let roots = table
-            .files
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| integration_test_file(p) && !doc(p))
-            .map(|(i, _)| i)
-            .collect();
-        walk_uses(&table, sources, store, roots, |path| {
-            if path.starts_with("tests/") && !integration_test_file(path) {
-                keep.push(path.to_owned());
-            }
-        });
+    // one walk starts at all integration roots (rustc_passes' reachable). It
+    // goes through source modules as well, but only reached helpers are
+    // kept. Cost: one discovery, one visit per reached module and use,
+    // regardless of how many integration files share them.
+    let roots: Vec<&str> = (keep.iter().map(String::as_str))
+        .filter(|p| integration && nested && integration_test_file(p))
+        .collect();
+    let joined = usize::from(!roots.is_empty());
+    let mut programs = vec![roots];
+    programs.truncate(joined);
+    programs.extend(separate.iter().map(|p| vec![p.as_str()]));
+    let mut linked = use_closures(package, sources, &programs, store).into_iter();
+    if joined == 1 {
+        let helpers = linked.next().unwrap_or_default();
+        keep.extend(
+            (helpers.into_iter()).filter(|p| p.starts_with("tests/") && !integration_test_file(p)),
+        );
         keep.sort_stable();
     }
     let mut out = vec![TestProgram {
@@ -646,9 +658,9 @@ pub fn joined_test_programs(
         keep,
         module: None,
     }];
-    for path in separate {
+    for (path, keep) in separate.into_iter().zip(linked) {
         out.push(TestProgram {
-            keep: use_closure(package, sources, &path, store),
+            keep,
             module: Some(hd_project::module_path(package, &path)),
             file: Some(path),
         });
@@ -784,19 +796,9 @@ pub struct Output {
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
     pub scopes: Vec<(String, Vec<(String, hd_iface::Named)>)>,
-    /// With [`Packages::query`], what the name there refers to.
-    pub reference: Option<ide::Reference>,
-    /// With a completion [`Packages::query`], the names that may be
-    /// written there.
-    pub completion: Option<Vec<ide::Candidate>>,
-    /// With a uses [`Packages::query`], every place the root package's
-    /// checked modules name what the name there refers to, its
-    /// declaration among them, each as an output file index and a byte
-    /// span, in file and offset order.
-    pub name_uses: Option<Vec<(usize, u32, u32)>>,
-    /// With an annotate [`Packages::query`], what each identifier of the
-    /// queried modules refers to ([`ide::Ask::Annotate`]).
-    pub annotations: Option<Vec<ide::Annotated>>,
+    /// With a [`Packages::query`], the front stage's answer to it, as
+    /// `selfhost/src/ide/wire.hd` reads it.
+    pub editor: Option<Vec<u8>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -899,21 +901,11 @@ impl Output {
     }
 }
 
+/// A module's file, and what its uses name.
 struct SkimOut {
     /// The text's own skim.
     file: Arc<skims::FileSkim>,
-    /// The module paths its library code uses: its unit edges and
-    /// `closure(m)`.
-    uses: Vec<String>,
-    /// The module paths only its `tests:` block uses, which make no unit
-    /// edge (`module.cycle.test-code`) and widen only the test role's
-    /// closure ([`Run::module_closure`]).
-    test_uses: Vec<String>,
-    /// Its library uses as the module graph reads them: the written ones,
-    /// then the implicit ones (`hd_project::UseRef`).
-    refs: Vec<hd_project::UseRef>,
-    /// Structural use-root failures, already found while forming edges.
-    root_errors: Vec<(u32, hd_project::UseRootError)>,
+    names: modules::Named,
 }
 
 /// A unit's stage-A diagnostics, with the module each belongs to, the
@@ -1400,77 +1392,6 @@ struct CollectOut {
     host_refs: Vec<(Ty, Hash128)>,
 }
 
-/// Module `m`'s skim: its text's skim `file`, with the module paths it
-/// uses, `session` among them, the session modules of a REPL input
-/// ([`session_uses`]), and apart the paths its `tests:` block uses.
-fn skim_module(
-    table: &ModuleTable,
-    m: usize,
-    file: Arc<skims::FileSkim>,
-    session: Vec<String>,
-) -> SkimOut {
-    let module = &table.modules[m].path;
-    let roots = table.use_roots(ModuleId::from_raw(u32_of(m)));
-    let (mut refs, root_errors) = written_refs(&file, &roots);
-    let mut uses: Vec<String> = refs.iter().map(|r| r.path.clone()).collect();
-    // A `tests:` block's uses, of this package or another, such as a dev
-    // dependency (`module.test.dev-dependency.in-tests`): the block is
-    // test code, so they make no unit edge (`module.cycle.test-code`).
-    // The block is checked with its module in the test role, whose
-    // closure they join.
-    let mut test_uses = written_test_uses(&file.test_uses, &roots);
-    // Test code has the prelude's `std.testing` row
-    // (`module.prelude.test-assertions`), and its test cases run bodies of
-    // `std.testing` (`case_timeout` for a `timeout`), so that unit
-    // joins its closure; std's own test code makes no such edge. A test
-    // module is test code as a whole, in a unit no library code uses;
-    // a `tests:` block is test code only in the test role.
-    let package = table.modules[m].package;
-    let testing_elsewhere = table
-        .module_of_use(hd_iface::known::TESTING_MODULE)
-        .is_some_and(|t| table.modules[t.idx()].package != package);
-    if testing_elsewhere {
-        if table.modules[m].role == hd_project::Role::Test {
-            uses.push(hd_iface::known::TESTING_MODULE.to_owned());
-            refs.push(namespace_ref(hd_iface::known::TESTING_MODULE));
-        } else if file.has_tests_block {
-            test_uses.push(hd_iface::known::TESTING_MODULE.to_owned());
-        }
-    }
-    // A REPL input sees `src/lib.hd`, once its session holds it, and the
-    // earlier inputs through its session scope, so their units join its
-    // closure. It uses the library and the input just before it: that
-    // input uses the one before, so the closure, and every key and order
-    // over it, is the same as with a use of each earlier input, at one
-    // edge per input instead of one per pair of inputs.
-    refs.extend(session.iter().map(|s| namespace_ref(s)));
-    uses.extend(session);
-    // The prelude's fixed uses (`module.prelude.fixed-uses`): each row is
-    // a grouped use of its names.
-    if module != hd_iface::known::CORE_MODULE {
-        for (row, names) in hd_iface::known::prelude_rows(module) {
-            uses.push((*row).to_owned());
-            refs.push(hd_project::UseRef {
-                path: (*row).to_owned(),
-                grouped: true,
-                public: false,
-                names: names
-                    .iter()
-                    .map(|n| ((*n).to_owned(), (*n).to_owned()))
-                    .collect(),
-                line: None,
-            });
-        }
-    }
-    SkimOut {
-        file,
-        uses,
-        test_uses,
-        refs,
-        root_errors,
-    }
-}
-
 /// The fixed language providers: prelude declarations, compiler-known
 /// items and built-in inherent homes. These are checking prerequisites,
 /// not source `use` edges, so they create no artificial module cycles.
@@ -1487,45 +1408,6 @@ fn language_modules(table: &ModuleTable) -> Vec<usize> {
     modules.sort_stable();
     modules.dedup();
     modules
-}
-
-/// An implicit use of module `path` as a namespace.
-fn namespace_ref(path: &str) -> hd_project::UseRef {
-    hd_project::UseRef {
-        path: path.to_owned(),
-        ..hd_project::UseRef::default()
-    }
-}
-
-/// A file's written library uses as the module graph reads them, their
-/// roots replaced by the module paths they name. A path whose root names
-/// nothing makes no edge; resolution reports it.
-fn written_refs(
-    file: &skims::FileSkim,
-    roots: &hd_project::UseRoots,
-) -> (
-    Vec<hd_project::UseRef>,
-    Vec<(u32, hd_project::UseRootError)>,
-) {
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    for (line, (path, shape)) in (0u32..).zip(file.use_paths.iter().zip(&file.use_shapes)) {
-        if path.is_empty() {
-            continue;
-        }
-        let segs: Vec<&str> = path.split('.').collect();
-        match roots.absolute(&segs) {
-            Ok(abs) => out.push(hd_project::UseRef {
-                path: abs.join("."),
-                grouped: shape.grouped,
-                public: shape.public,
-                names: shape.names.clone(),
-                line: Some(line),
-            }),
-            Err(error) => errors.push((line, error)),
-        }
-    }
-    (out, errors)
 }
 
 /// The roots a program's exports poll.
@@ -1778,95 +1660,6 @@ fn names_any(text: &str, names: &HashSet<String>) -> bool {
     })
 }
 
-/// The nearest module above module `m`, whose `pub use` lines decide
-/// whether `m` is visible (`module.vis.parent`, `module.vis.parent.root`): a
-/// walk that reads `m` reads it too. A directory without `mod.hd` is
-/// passed over. Cost: O(depth) path lookups.
-fn module_above(table: &ModuleTable, m: usize) -> Option<ModuleId> {
-    let mut path = table.modules[m].path.as_str();
-    while let Some((parent, _)) = path.rsplit_once('.') {
-        if let Some(id) = table.module(parent) {
-            return Some(id);
-        }
-        path = parent;
-    }
-    None
-}
-
-/// The module texts of a REPL input's build: the modules the input
-/// reaches from its own module, through its uses and its session's
-/// (`cli.repl.package.lib`, `cli.repl.uses.other`), and from `std.rt.entry`,
-/// which the compiler roots after an entry, and each module of
-/// another package's unit it reaches. Every other text is empty and
-/// never read, so a root-package unit the input reaches holds only its
-/// reached modules for the run ([`Run::builds_module`]): an implementation
-/// in a module that no reached module uses is not in the session, as one
-/// in a unit outside the input's closure is not. Each reached module's
-/// ancestors are read too, whose `pub use` lines decide its visibility.
-/// Also each reached module's skim, which the walk computes anyway.
-/// `None` when the run
-/// builds no input of `repl`.
-#[inline(never)]
-fn repl_texts<'a>(
-    table: &ModuleTable,
-    session: Option<&Session>,
-    repl: &ReplInputs,
-    texts: &Texts<'a>,
-    files: &skims::FileSkims<'_>,
-) -> Option<ModuleTexts<'a>> {
-    let start = repl.input?;
-    let n = table.modules.len();
-    let mut skims: Vec<Option<SkimOut>> = (0..n).map(|_| None).collect();
-    let mut stack = vec![start];
-    // The compiler roots `std.rt.entry` and the runtime after an entry, a
-    // REPL input's too (`RT_SOURCE`).
-    stack.extend(rt_roots(table, false, false).map(ModuleId::idx));
-    // Fixed implicit providers, closed through their real uses below.
-    stack.extend(language_modules(table));
-    while let Some(m) = stack.pop() {
-        if skims[m].is_some() {
-            continue;
-        }
-        let file = files.get(table, m, || Arc::clone(&texts[m]));
-        let mut uses = session_uses(table, repl, m);
-        // A retained binding needs its type's impls even if the import
-        // that introduced the type is outside this input's name closure.
-        // cost: one lookup per reached input, one edge per provider.
-        if let Some(entries) = repl.numbers[m].and_then(|n| session?.inputs.get(&n)) {
-            uses.extend(entries.providers.iter().cloned());
-        }
-        let s = skim_module(table, m, file, uses);
-        for u in &s.uses {
-            if let Some(id) = table.module_of_use(u) {
-                stack.push(id.idx());
-            }
-        }
-        // The walk follows every module a use names, `pub use` lines
-        // included, so it reaches every module the reached ones depend on:
-        // each unit it reaches is whole, as in a full build.
-        skims[m] = Some(s);
-        // And the nearest module above it, whose `pub use` lines decide
-        // whether it is visible: so every ancestor's text is read.
-        stack.extend(module_above(table, m).map(ModuleId::idx));
-    }
-    let reached = Some(skims.iter().map(Option::is_some).collect());
-    Some(ModuleTexts {
-        texts: texts.clone(),
-        skims,
-        reached,
-    })
-}
-
-/// The module texts of a run, each read on first use. A REPL input reads
-/// those it reaches; std's import index reads the rest of std.
-struct ModuleTexts<'a> {
-    texts: Texts<'a>,
-    /// The skims computed while reading, by module.
-    skims: Vec<Option<SkimOut>>,
-    /// Per module, whether it was read; `None` when every module was.
-    reached: Option<Vec<bool>>,
-}
-
 /// The modules REPL input `m` uses for its session scope: `src/lib.hd`,
 /// when its session holds it, and the input just before it. None for any
 /// other module.
@@ -2055,11 +1848,9 @@ struct Run<'a> {
     check_output: CheckOutput,
     /// [`Packages::query`].
     query: Option<ide::Query>,
-    /// Only a references query allocates per-module resolution records.
-    written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
-    /// For a query of what names refer to, per module: what the check of
-    /// a queried one told of the names in it.
-    told: Vec<OnceLock<ide::Told>>,
+    /// Per module, for a run with a query: what its check gave an editor
+    /// ([`Run::asked_of`]), which only the front stage reads.
+    told: Vec<OnceLock<Vec<u8>>>,
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<u8>>>,
@@ -2130,10 +1921,6 @@ struct RunCaches {
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
-    /// For a completion query, the members of the probed receiver's type
-    /// and the queried module's bindings, from its fresh check.
-    probed: OnceLock<Vec<crate::check::comparison::Member>>,
-    bindings: OnceLock<Vec<crate::check::comparison::Binding>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2579,14 +2366,14 @@ impl Reuse {
     }
 }
 
-/// A table [`result_key`] discovered and stamped, with the texts the
+/// The files [`result_key`] listed and stamped, with the texts the
 /// stamps were read from, so the build keys each file by the text it
 /// reads ([`Packages::discovered`]).
 #[derive(Default)]
 pub struct Discovered(Mutex<Option<Stamped>>);
 
-/// A stamped table and, per module, its text if the stamping read it.
-type Stamped = (ModuleTable, Vec<Option<Arc<str>>>);
+/// A stamped listing and, per file, its text if the stamping read it.
+type Stamped = (modules::Listing, Vec<Option<Arc<str>>>);
 
 /// What [`Reuse`] holds: the filling build's interners, which the reused
 /// interfaces' items name, and the interfaces by their unit's `reads_key`.
@@ -2706,19 +2493,6 @@ impl Session {
         Session {
             linked: Some(hd_wasm::Session::default()),
             ..Session::default()
-        }
-    }
-
-    /// The session's entries without its linking ABI: what a build that
-    /// checks the next input and links nothing reads, such as the REPL's
-    /// completion ([`Packages::query`]).
-    #[must_use]
-    pub fn unlinked(&self) -> Session {
-        Session {
-            inputs: self.inputs.clone(),
-            names: self.names.clone(),
-            impls: self.impls.clone(),
-            linked: None,
         }
     }
 
@@ -3047,25 +2821,25 @@ pub fn result_key(
     let _span = phase("result key");
     let e = host.std;
     let ins = package_ins(host, package, packages, e);
-    let mut table = ModuleTable::discover_all(&ins);
+    let mut listing = modules::listing(&ins);
     let toolchain = toolchain(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", e.hash.0),
     );
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let texts = Texts::lazy(&table.sources, &sets);
+    let texts = Texts::lazy(&listing.files, &sets);
     stamps::resolve(
-        &mut table,
+        &mut listing,
         &sets,
         &texts,
         host.store,
         (toolchain, host.executor),
     );
     let key = package_result::key(
-        true, goal, package, packages, host, None, &ins, &table, toolchain,
+        true, goal, package, packages, host, None, &ins, &listing, toolchain,
     );
     if let Some(d) = packages.discovered {
-        *lock(&d.0) = Some((table, texts.read()));
+        *lock(&d.0) = Some((listing, texts.read()));
     }
     Some(ResultKey {
         toolchain,
@@ -3185,18 +2959,18 @@ fn build_packages_inner(
         };
         ins[0].sources = &view;
     }
-    // A table its result key discovered and stamped is taken as it is.
+    // The files its result key listed and stamped are taken as they are.
     let taken = packages.discovered.and_then(|d| lock(&d.0).take());
     let stamped = taken.is_some();
-    let (mut table, read) = taken.unwrap_or_else(|| {
-        let _span = phase("discover");
-        (ModuleTable::discover_all(&ins), Vec::new())
+    let (mut listing, read) = taken.unwrap_or_else(|| {
+        let _span = phase("list");
+        (modules::listing(&ins), Vec::new())
     });
     // Texts are read on first use: a warm run takes an unchanged file's
     // skim from its set's last-run record and reads no text it does not
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let lazy = Texts::lazy(&table.sources, &sets).with_read(read);
+    let listed = Texts::lazy(&listing.files, &sets).with_read(read);
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(
         packages.wasm_target,
@@ -3205,16 +2979,27 @@ fn build_packages_inner(
     if !stamped {
         let _span = phase("stamps");
         stamps::resolve(
-            &mut table,
+            &mut listing,
             &sets,
-            &lazy,
+            &listed,
             host.store,
             (toolchain, host.executor),
         );
     }
-    if host.std.has_read_errors() {
+    let discover = phase("discover");
+    let mut failed = None;
+    let (table, places) = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
+        failed = Some(why);
+        Default::default()
+    });
+    let lazy = Texts::lazy(&table.sources, &sets).with_read(listed.read_at(&places));
+    drop(discover);
+    if failed.is_some() || host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
-        std_source_error(host.std, &mut diags);
+        match failed {
+            Some(why) => diags.internal_error(modules::NOWHERE, &why),
+            None => std_source_error(host.std, &mut diags),
+        }
         let mut output = stored_output(
             &table,
             &lazy,
@@ -3246,7 +3031,7 @@ fn build_packages_inner(
             host,
             analysis.as_ref(),
             &ins,
-            &table,
+            &listing,
             toolchain,
         )
     };
@@ -3358,30 +3143,18 @@ fn run_setup<'r>(
         ),
         &mut text,
     );
-    // A REPL input reads only the modules it reaches; every other run reads
-    // them all.
-    let ModuleTexts {
-        texts,
-        skims,
-        reached,
-    } = repl_texts(&table, packages.session, &repl_inputs, lazy, &files).unwrap_or_else(|| {
-        let n = table.modules.len();
-        ModuleTexts {
-            texts: lazy.clone(),
-            skims: (0..n).map(|_| None).collect(),
-            reached: None,
-        }
-    });
     let graph_phase = phase("module graph");
-    let (graph, skims, module_cycles) = module_graph(
+    let (graph, skims, misused) = module_graph(
         &mut table,
-        &texts,
+        host.store,
+        lazy,
         &files,
-        &repl_inputs,
-        skims,
-        reached.as_deref(),
+        (&repl_inputs, packages.session),
         host.executor,
     );
+    let texts = lazy.clone();
+    let reached =
+        (repl_inputs.input.is_some()).then(|| skims.iter().map(|s| s.names.reached).collect());
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
@@ -3668,18 +3441,9 @@ fn run_setup<'r>(
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
-        told: if matches!(
-            &packages.query,
-            Some(q) if matches!(q.ask, ide::Ask::Refers | ide::Ask::Annotate | ide::Ask::Uses)
-        ) {
-            (0..n).map(|_| OnceLock::new()).collect()
-        } else {
-            Vec::new()
-        },
-        written: if matches!(&packages.query, Some(q) if q.ask == ide::Ask::Uses) {
-            (0..n).map(|_| OnceLock::new()).collect()
-        } else {
-            Vec::new()
+        told: match &packages.query {
+            Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
+            None => Vec::new(),
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3706,25 +3470,9 @@ fn run_setup<'r>(
             )),
         );
     }
-    for (span, message) in &module_cycles {
-        lock(&run.diags).error(Code::ModuleCycle, *span, message);
-    }
-    for cycle in run.table.package_cycles() {
-        let names: Vec<&str> = cycle
-            .iter()
-            .chain(cycle.first())
-            .map(|p| run.table.packages[usize::from(*p)].as_str())
-            .collect();
-        let span = Span {
-            file: FileId::from_raw(u32::MAX),
-            lo: 0,
-            hi: 0,
-        };
-        lock(&run.diags).error(
-            Code::PackageCycle,
-            span,
-            &format!("packages depend on each other: {}", names.join(" -> ")),
-        );
+    lock(&run.diags).append(&misused);
+    for message in &run.table.package_cycles {
+        lock(&run.diags).error(Code::PackageCycle, modules::NOWHERE, message);
     }
     for (file, code, message) in &run.table.problems {
         let span = Span {
@@ -3811,6 +3559,7 @@ fn run_output(
     counters.iface_records -= records;
     counters.iface_other_records -= other;
     counters.sort();
+    let editor = run.editor();
     let report = std::mem::take(&mut *lock(&run.report));
     let mut diags = std::mem::take(&mut *lock(&run.diags));
     // Tasks report independently: one item's header check and body each
@@ -3871,11 +3620,8 @@ fn run_output(
         .skim
         .iter()
         .map(|s| {
-            s.uses
-                .iter()
-                .chain(&s.test_uses)
-                .filter_map(|u| run.table.module_of_use(u))
-                .flat_map(|m| [Some(m), module_above(&run.table, m.idx())])
+            (s.names.library.iter().chain(&s.names.tests))
+                .flat_map(|m| [Some(*m), run.skim[m.idx()].names.above])
                 .flatten()
                 .map(|m| run.table.modules[m.idx()].file.idx())
                 .collect()
@@ -3923,7 +3669,7 @@ fn run_output(
             .map(|m| run.frame_module(&m.path))
             .collect(),
         test_bodies: run.test_bodies(),
-        shown_roots: run.table.shown_roots(),
+        shown_roots: run.table.shown_roots.clone(),
         counters,
         report,
         ifaces,
@@ -3932,31 +3678,16 @@ fn run_output(
             .as_ref()
             .map_or_else(Vec::new, |(t, _)| std::mem::take(&mut *lock(t))),
         doc_pages: if packages.doc_scopes {
-            // Reuse the analyzed graph, including grouped child exports.
-            // An empty importer is outside every named package. Cost:
-            // one visibility query per documentable module.
-            run.table
-                .modules
-                .iter()
+            (run.table.modules.iter())
                 .filter(|m| m.package == 0 || run.table.packages[usize::from(m.package)] != "std")
-                .filter(|m| {
-                    hd_project::hidden_prefix(
-                        "",
-                        &m.path.split('.').collect::<Vec<_>>(),
-                        |prefix| run.table.published(prefix),
-                    )
-                    .is_none()
-                })
+                .filter(|m| run.skim_of(m.id.idx()).names.open)
                 .map(|m| m.path.clone())
                 .collect()
         } else {
             Vec::new()
         },
         scopes,
-        reference: run.reference(),
-        completion: run.completion(),
-        name_uses: run.uses(),
-        annotations: run.annotations(),
+        editor,
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4099,7 +3830,7 @@ fn stored_output(
         },
         printed: Vec::new(),
         test_bodies: Vec::new(),
-        shown_roots: table.shown_roots(),
+        shown_roots: table.shown_roots.clone(),
         counters,
         report: PipelineReport {
             package: package.to_owned(),
@@ -4109,10 +3840,7 @@ fn stored_output(
         resolve_traces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
-        reference: None,
-        completion: None,
-        name_uses: None,
-        annotations: None,
+        editor: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -4130,251 +3858,133 @@ fn stored_output(
     }
 }
 
-/// The module graph of the run (`hd_project::ModuleGraph`): each module's
-/// skim, read and made on the run's threads, its uses, the units it
-/// groups `table` into, and the `module-cycle` diagnostic of each loop the
-/// sibling rule forbids (`module.cycle.diagnostic.*`). A module a REPL
-/// input's build does not reach (`reached`, [`repl_texts`]) holds
-/// placeholder text and makes no edge. It is not skimmed through `files`,
-/// which would keep the placeholder's skim as the file's in its source
-/// set's record, and a later run that reaches the file would read it.
-/// Cost: one skim per module, then `ModuleGraph::build`, linear in the
-/// modules and uses.
+/// The module graph of the run (`selfhost/src/modules/graph.hd`): each
+/// module's skim, read and made on the run's threads, what its uses name,
+/// the units it groups `table` into, and what is wrong: the `module-cycle`
+/// diagnostic of each loop the sibling rule forbids
+/// (`module.cycle.diagnostic.*`).
+///
+/// A REPL input's build reads only the modules that the input reaches: from
+/// its own module, through its uses and its session's (`cli.repl.package.lib`,
+/// `cli.repl.uses.other`), and from what the compiler roots in every
+/// program. Every other module makes no edge and its text is never read, so
+/// a root-package unit the input reaches holds only its reached modules for
+/// the run ([`Run::builds_module`]): an implementation in a module that no
+/// reached module uses is not in the session, as one in a unit outside the
+/// input's closure is not.
+/// Cost: one skim per module, then a job linear in the modules and uses.
 #[inline(never)]
 fn module_graph(
     table: &mut ModuleTable,
+    store: &dyn CacheStore,
     texts: &Texts<'_>,
     files: &skims::FileSkims<'_>,
-    repl: &ReplInputs,
-    known: Vec<Option<SkimOut>>,
-    reached: Option<&[bool]>,
+    (repl, session): (&ReplInputs, Option<&Session>),
     executor: Executor,
-) -> (ModuleGraph, Vec<SkimOut>, Vec<(Span, String)>) {
-    let modules: Vec<usize> = (0..table.modules.len()).collect();
-    let mut known = known;
-    let skims: Vec<SkimOut> = {
-        let t = &*table;
-        let empty = std::sync::OnceLock::new();
-        let skim = |m: usize| {
-            let file = if reached.is_some_and(|r| !r[m]) {
-                Arc::clone(empty.get_or_init(|| Arc::new(skims::FileSkim::empty())))
-            } else {
-                files.get(t, m, || Arc::clone(&texts[m]))
-            };
-            skim_module(t, m, file, session_uses(t, repl, m))
-        };
-        let made = par_files(executor, &modules, |m| {
-            known.get(m).is_none_or(Option::is_none).then(|| skim(m))
-        });
-        // Each module skipped above takes its known skim; one with neither
-        // is skimmed here, so every module has a skim whatever `known` holds.
-        made.into_iter()
-            .enumerate()
-            .map(|(m, made)| {
-                made.or_else(|| known.get_mut(m).and_then(Option::take))
-                    .unwrap_or_else(|| skim(m))
-            })
+) -> (ModuleGraph, Vec<SkimOut>, DiagBuf) {
+    let mut found = DiagBuf::default();
+    let starts: Option<Vec<usize>> = repl.input.map(|input| {
+        // The compiler roots `std.rt.entry` and the runtime after an entry,
+        // a REPL input's too (`RT_SOURCE`).
+        let rooted = rt_roots(table, false, false).map(ModuleId::idx);
+        (std::iter::once(input).chain(rooted))
+            // Fixed implicit providers, closed through their real uses.
+            .chain(language_modules(table))
             .collect()
+    });
+    let from = match &starts {
+        Some(starts) => modules::From::Modules(starts),
+        None => modules::From::All,
     };
-    let unread = |m: usize| reached.is_some_and(|r| !r[m]);
-    let refs: Vec<Vec<hd_project::UseRef>> = skims
-        .iter()
-        .enumerate()
-        .map(|(m, s)| {
-            if unread(m) {
-                Vec::new()
+    let discovered = &*table;
+    let skims = |wanted: &[usize]| {
+        par_files(executor, wanted, |m| {
+            files.get(discovered, m, || Arc::clone(&texts[m]))
+        })
+    };
+    let session = |m: usize| {
+        let mut uses = session_uses(discovered, repl, m);
+        // A retained binding needs its type's impls even if the import
+        // that introduced the type is outside this input's name closure.
+        // cost: one lookup per reached input, one edge per provider.
+        if let Some(entries) = repl.numbers[m].and_then(|n| session?.inputs.get(&n)) {
+            uses.extend(entries.providers.iter().cloned());
+        }
+        uses
+    };
+    let made = modules::graph(discovered, store, &from, &skims, &session, &|m| {
+        Arc::clone(&texts[m])
+    });
+    let made = made.unwrap_or_else(|why| {
+        found.internal_error(modules::NOWHERE, &why);
+        modules::no_graph(discovered)
+    });
+    for (span, message) in &made.loops {
+        found.error(Code::ModuleCycle, *span, message);
+    }
+    // A module that the run reads nothing of has no skim of its own: `files`
+    // would keep one as the file's in its source set's record, and a later
+    // run that reaches the file would read it.
+    let read: Vec<usize> = (0..made.named.len())
+        .filter(|&m| repl.input.is_none() || made.named[m].reached)
+        .collect();
+    let mut read = skims(&read).into_iter();
+    let empty = Arc::new(skims::FileSkim::empty());
+    let skims = (made.named.into_iter())
+        .map(|names| SkimOut {
+            file: if repl.input.is_none() || names.reached {
+                read.next().unwrap_or_else(|| Arc::clone(&empty))
             } else {
-                s.refs.clone()
-            }
+                Arc::clone(&empty)
+            },
+            names,
         })
         .collect();
-    let declares: Vec<bool> = skims
-        .iter()
-        .enumerate()
-        .map(|(m, s)| !unread(m) && !s.file.only_uses)
-        .collect();
-    let graph = ModuleGraph::build(table, &refs, &declares);
-    let cycles = graph
-        .loops
-        .iter()
-        .map(|l| describe_loop(table, texts, &skims, l))
-        .collect();
-    (graph, skims, cycles)
+    made.units.apply(table);
+    (made.graph, skims, found)
 }
 
-/// A forbidden loop's diagnostic (`module.cycle.diagnostic.*`): its span,
-/// the reported edge's `use` line, and its message: each edge shown with
-/// its `use` line, the group's size and the declarations to move.
-fn describe_loop(
-    table: &ModuleTable,
-    texts: &Texts<'_>,
-    skims: &[SkimOut],
-    l: &hd_project::ModuleLoop,
-) -> (Span, String) {
-    // The whole `use` line, `pub` included.
-    let line_of = |m: ModuleId, line: u32| {
-        let text = &texts[m.idx()];
-        let (lo, hi) = skims[m.idx()]
-            .file
-            .use_lines
-            .get(line as usize)
-            .copied()
-            .unwrap_or((0, 0));
-        let lo = text[..lo as usize].rfind('\n').map_or(0, |i| i + 1);
-        (u32_of(lo), hi)
-    };
-    let mut message = "modules that are not siblings use each other".to_owned();
-    for &(from, line, _) in &l.walk {
-        let (lo, hi) = line_of(from, line);
-        let text = &texts[from.idx()];
-        let decl = text.get(lo as usize..hi as usize).unwrap_or("").trim();
-        let (row, col) = line_col(text, lo);
-        let file = &table.files[from.idx()];
-        let _ = write!(message, "\n  {file}:{row}:{col}: {decl}");
-    }
-    let _ = write!(
-        message,
-        "\nloop of {} modules; only sibling modules may use each other in a loop",
-        l.modules
-    );
-    let (module, names) = &l.help;
-    let shown = {
-        let m = &table.modules[module.idx()];
-        let root = &table.roots[usize::from(m.package)];
-        m.path
-            .strip_prefix(root.as_str())
-            .and_then(|p| p.strip_prefix('.'))
-            .unwrap_or("pkg")
-            .to_owned()
-    };
-    if names.is_empty() {
-        let _ = write!(
-            message,
-            "\nhelp: move what the loop uses of `{shown}` into a module both use"
-        );
-    } else {
-        let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-        let _ = write!(
-            message,
-            "\nhelp: move {} out of `{shown}`, into a module both use",
-            names.join(", ")
-        );
-    }
-    let span = l.walk.last().map_or(
-        Span {
-            file: FileId::from_raw(u32::MAX),
-            lo: 0,
-            hi: 0,
-        },
-        |&(from, line, _)| {
-            let (lo, hi) = line_of(from, line);
-            Span {
-                file: table.modules[from.idx()].file,
-                lo,
-                hi,
-            }
-        },
-    );
-    (span, message)
-}
-
-/// The module paths a `tests:` block's `use` lines name (`test_uses`, as
-/// written), their roots replaced as test code resolves them, dev
-/// dependencies included.
-fn written_test_uses(paths: &[String], roots: &hd_project::UseRoots) -> Vec<String> {
-    paths
-        .iter()
-        .filter_map(|path| {
-            let segs: Vec<&str> = path.split('.').collect();
-            roots.absolute_in_tests(&segs).ok().map(|abs| abs.join("."))
-        })
-        .collect()
-}
-
-/// The 1-based line and character column of byte `at` in `text`.
-fn line_col(text: &str, at: u32) -> (usize, usize) {
-    let at = (at as usize).min(text.len());
-    let line = text[..at].bytes().filter(|b| *b == b'\n').count() + 1;
-    let col = text[..at]
-        .rsplit('\n')
-        .next()
-        .map_or(0, |s| s.chars().count())
-        + 1;
-    (line, col)
-}
-
-/// The files of a package that the module of `file` reaches through its
-/// `use` lines, deeply, `file` first: the part of the package that
-/// `hd test FILE` and `hd check FILE` link with FILE's module
+/// For each of `files`, the files of a package that its module reaches
+/// through its `use` lines, deeply, itself first: the part of the package
+/// that `hd test FILE` and `hd check FILE` link with FILE's module
 /// (`cli.package.file`), and that `hd test --affected` maps an edit back
 /// through. A `tests:` block's uses count, though they make no unit
 /// edge: its cases read those modules. Only discovery and skims run, no
-/// check.
-#[must_use]
-pub fn use_closure(
+/// check. `files` may take together the files that one program links.
+fn use_closures(
     package: &str,
     sources: &dyn SourceSet,
-    file: &str,
+    programs: &[Vec<&str>],
     store: &dyn CacheStore,
-) -> Vec<String> {
-    let table = one_package(package, sources);
-    let Some(start) = table.files.iter().position(|f| f == file) else {
-        return vec![file.to_owned()];
-    };
-    let mut order = Vec::new();
-    walk_uses(&table, sources, store, vec![start], |path| {
-        order.push(path.to_owned());
-    });
-    order
-}
-
-fn walk_uses(
-    table: &ModuleTable,
-    sources: &dyn SourceSet,
-    store: &dyn CacheStore,
-    mut stack: Vec<usize>,
-    mut visit: impl FnMut(&str),
-) {
-    let files = package_skims(store, sources, table);
-    let mut seen = vec![false; table.modules.len()];
-    while let Some(m) = stack.pop() {
-        if std::mem::replace(&mut seen[m], true) {
-            continue;
-        }
-        visit(&table.files[m]);
-        let roots = table.use_roots(ModuleId::from_raw(u32_of(m)));
-        let file = files.get(table, m, || read_text(sources, &table.sources[m].1));
-        let uses = written_refs(&file, &roots).0;
-        let mut child = String::new();
-        for r in &uses {
-            if let Some(id) = table.module_of_use(&r.path) {
-                stack.push(id.idx());
-            }
-            // A grouped name may be a module: `pub use pkg.{tax}` publishes
-            // the child `pkg.tax` (`module.use.facade.module`), and any
-            // other `M.{child}` is resolved, and refused, knowing `M.child`
-            // is a module. Either way resolution reads that the module
-            // exists, so the closure keeps it, as the whole-package build
-            // does.
-            for (name, _) in r.names.iter().filter(|_| r.grouped) {
-                child.clear();
-                child.push_str(&r.path);
-                child.push('.');
-                child.push_str(name);
-                if let Some(id) = table.module(&child) {
-                    stack.push(id.idx());
-                }
-            }
-        }
-        for u in &written_test_uses(&file.test_uses, &roots) {
-            if let Some(id) = table.module_of_use(u) {
-                stack.push(id.idx());
-            }
-        }
-        // The module above decides whether this one is visible.
-        stack.extend(module_above(table, m).map(ModuleId::idx));
+) -> Vec<Vec<String>> {
+    if programs.is_empty() {
+        return Vec::new();
     }
-    files.finish(table);
+    let linked = one_package(package, sources, store).and_then(|table| {
+        let at: HashMap<&str, usize> = (table.files.iter().enumerate())
+            .map(|(m, file)| (file.as_str(), m))
+            .collect();
+        let starts: Vec<Vec<usize>> = programs
+            .iter()
+            .map(|files| files.iter().filter_map(|f| at.get(f).copied()).collect())
+            .collect();
+        let files = package_skims(store, sources, &table);
+        let sets = modules::closures(&table, store, &starts, &|wanted| {
+            let text = |m: usize| read_text(sources, &table.sources[m].1);
+            wanted
+                .iter()
+                .map(|&m| files.get(&table, m, || text(m)))
+                .collect()
+        })?;
+        files.finish(&table);
+        let paths = |set: &Vec<usize>| set.iter().map(|&m| table.files[m].clone()).collect();
+        Ok(sets.iter().map(paths).collect())
+    });
+    // The build of the program itself reports why.
+    linked.unwrap_or_else(|_| {
+        let all: Vec<String> = sources.list().into_iter().map(|e| e.path).collect();
+        programs.iter().map(|_| all.clone()).collect()
+    })
 }
 
 /// What a tool asks of a source file before it builds: whether the text
@@ -4397,7 +4007,10 @@ pub fn source_flags(
     sources: &dyn SourceSet,
     store: &dyn CacheStore,
 ) -> Vec<SourceFlags> {
-    let table = one_package(package, sources);
+    // The build itself reports why there is no table.
+    let Ok(table) = one_package(package, sources, store) else {
+        return Vec::new();
+    };
     let files = package_skims(store, sources, &table);
     let out = (0..table.modules.len())
         .map(|m| {
@@ -4414,9 +4027,30 @@ pub fn source_flags(
     out
 }
 
+/// What is wrong with the places of the files of `sources`, as package
+/// `package`'s: each a file, the code and the message.
+#[must_use]
+pub fn layout_problems(
+    package: &str,
+    sources: &dyn SourceSet,
+    store: &dyn CacheStore,
+) -> Vec<(String, Code, String)> {
+    // The build itself reports why there is no table.
+    let Ok(table) = one_package(package, sources, store) else {
+        return Vec::new();
+    };
+    (table.problems.into_iter())
+        .map(|(file, code, message)| (table.files[file.idx()].clone(), code, message))
+        .collect()
+}
+
 /// The module table of `sources` alone, as package `package`.
-fn one_package(package: &str, sources: &dyn SourceSet) -> ModuleTable {
-    ModuleTable::discover_all(&[PackageIn {
+fn one_package(
+    package: &str,
+    sources: &dyn SourceSet,
+    store: &dyn CacheStore,
+) -> Result<ModuleTable, String> {
+    let alone = PackageIn {
         name: package,
         identity: package,
         sources,
@@ -4424,7 +4058,10 @@ fn one_package(package: &str, sources: &dyn SourceSet) -> ModuleTable {
         requires: Vec::new(),
         entries: Vec::new(),
         dev_requires: Vec::new(),
-    }])
+    };
+    let alone = [alone];
+    let listing = modules::listing(&alone);
+    Ok(modules::discover(&alone, &listing, store)?.0)
 }
 
 /// The skims of a one-package `table` over `sources`, through the set's
@@ -6531,13 +6168,7 @@ impl Run<'_> {
             }
         }
         if matches!(self.goal, Goal::Tests { .. }) && self.role(m) == "test" {
-            roots.extend(
-                self.skim_of(m)
-                    .test_uses
-                    .iter()
-                    .filter_map(|u| self.table.module_of_use(u))
-                    .map(ModuleId::idx),
-            );
+            roots.extend(self.skim_of(m).names.tests.iter().map(|t| t.idx()));
         }
         roots
     }

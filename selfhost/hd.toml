@@ -144,17 +144,27 @@ module = "bin.wasm_opt"
 name = "format"
 module = "bin.format"
 
+# The program `hd`: its commands (#3384), which `crates/hd_command` runs.
+[[executable]]
+name = "hd"
+module = "bin.hd"
+
 [host]
 "host.Compiler" = "provider.ts"
+"host.Launcher" = "provider.ts"
 "host.Page" = "provider.ts"
 
 [capabilities]
 Args = true
 Clock = true
 Console = true
+Env = true
 FsRead = true
 FsWrite = true
+Process = true
+Sys = true
 "pkg.host.Compiler" = true
+"pkg.host.Launcher" = true
 "pkg.host.Page" = true
 
 [dev-capabilities]

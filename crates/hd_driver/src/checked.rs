@@ -1,7 +1,7 @@
 //! `Body(m)` (`crates/hd_tir/DESIGN.md` §4.13.1 "The Check Stage Frame"): what
 //! hd's checker gave of a module, whose entry it made, and what the run reads
-//! of it beside that entry: the facts of a query and of the linter, and the
-//! text of the bodies that it prints.
+//! of it beside that entry: the facts of the linter, what an editor asks, and
+//! the text of the bodies that it prints.
 
 use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
@@ -14,8 +14,8 @@ use crate::{Run, lock, positions, tir_view, u32_of};
 
 impl Run<'_> {
     /// What the check of module `m` gave, or `None` where it stopped, which is
-    /// reported. A query, the linter and a view of the bodies read the module's
-    /// own names, one more job.
+    /// reported. The linter and a view of the bodies read the module's own
+    /// names, one more job.
     pub(crate) fn check_module(&self, m: usize) -> Option<CheckedModule> {
         let given = match self.given(m).and_then(|given| self.settled(m, given)) {
             Err(e) if !e.bug && !e.out_of_fuel && e.limit.is_none() => {
@@ -28,21 +28,14 @@ impl Run<'_> {
         self.report_lock().body_ok += given.bodies as usize;
         add(Counter::StageBodies, u64::from(given.bodies));
         stage_log::made(u64::from(given.bodies));
-        if self.probing(m)
-            && let Some(facts) = &given.facts
-        {
-            let _ = self.probed.set(facts.members.clone());
-            let _ = self.bindings.set(facts.bindings.clone());
+        if let Some(told) = &given.told {
+            let _ = self.told[m].set(told.clone());
         }
         let renders = self.renders_module(m);
         let lints = !given.has_errors && self.lint_runs(m);
-        let queried = self.records_uses(m) || self.rechecks_queried(m);
-        if (renders || lints || queried)
+        if (renders || lints)
             && let Some(lowered) = self.lower_module(m, &mut DiagBuf::default())
         {
-            if let Some(facts) = &given.facts {
-                self.keep_written(m, facts, &lowered);
-            }
             self.with_lookup(m, &lowered, |lookup| {
                 if renders {
                     self.note_tir(lookup, &given);

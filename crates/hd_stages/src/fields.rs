@@ -76,7 +76,7 @@ impl<'a> Answer<'a> {
 
     /// # Errors
     /// The answer has no such field.
-    pub fn text(&mut self) -> Result<&'a str, String> {
+    pub fn bytes(&mut self) -> Result<&'a [u8], String> {
         let wrong = || "the stage's answer is cut short".to_owned();
         let end = self.0.iter().position(|b| *b == b'\n').ok_or_else(wrong)?;
         let len: usize = std::str::from_utf8(&self.0[..end])
@@ -85,7 +85,22 @@ impl<'a> Answer<'a> {
             .ok_or_else(wrong)?;
         let (field, rest) = self.0[end + 1..].split_at_checked(len).ok_or_else(wrong)?;
         self.0 = rest;
-        std::str::from_utf8(field).map_err(|e| format!("the stage's answer is not UTF-8: {e}"))
+        Ok(field)
+    }
+
+    /// # Errors
+    /// The answer has no such field.
+    pub fn text(&mut self) -> Result<&'a str, String> {
+        std::str::from_utf8(self.bytes()?)
+            .map_err(|e| format!("the stage's answer is not UTF-8: {e}"))
+    }
+
+    /// # Errors
+    /// The answer has no such field.
+    pub fn number<T: std::str::FromStr<Err: std::fmt::Display>>(&mut self) -> Result<T, String> {
+        self.text()?
+            .parse()
+            .map_err(|e| format!("the stage's answer has no number: {e}"))
     }
 
     /// # Errors
@@ -102,10 +117,7 @@ impl<'a> Answer<'a> {
         &mut self,
         mut one: impl FnMut(&mut Self) -> Result<T, String>,
     ) -> Result<Vec<T>, String> {
-        let n: usize = self
-            .text()?
-            .parse()
-            .map_err(|e| format!("the stage's answer has a list of no length: {e}"))?;
+        let n: usize = self.number()?;
         (0..n).map(|_| one(self)).collect()
     }
 

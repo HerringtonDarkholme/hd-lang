@@ -1,0 +1,4 @@
+## The modules of the packages of a build, and what their uses make of them:
+## the units, their order and the loops that are forbidden
+## (spec/lang/10-modules.md, `crates/hd_iface/DESIGN.md` §4.7 and §4.8).
+pub use self.{graph, job, loops, packages, paths, reach, refs, table}

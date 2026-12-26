@@ -14,7 +14,7 @@ use hd_cache::{CacheStore, DeferredStore};
 use hd_diag::Code;
 use hd_driver::{Goal, Host, Output};
 
-use hd_project::{ModuleTable, Role, SourceSet, role_of};
+use hd_project::{Role, SourceSet, role_of};
 
 use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag, Summary};
@@ -195,7 +195,7 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
         return Err((t.program.problems, 0));
     }
     let lint = o.lint.clone();
-    let (tests, left_out) = scope(&mut t, o);
+    let (tests, left_out) = scope(&mut t, o, store);
     // A warm run whose inputs are unchanged replays the report a run over
     // them stored (#1510), before the doc tests' skims or any build. A
     // plain check's build takes the table its key discovered.
@@ -788,7 +788,7 @@ fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
 /// FILE of test code or a task brings in its kind. A single-file program is
 /// its one file. The layout errors of the files left out, such as
 /// `cli.task.beside-directory`, hold whatever the scope, so they are returned.
-fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
+fn scope(t: &mut Target, o: &Options, store: &dyn CacheStore) -> (bool, Vec<Diag>) {
     let only = t.only.as_deref().map(role_of);
     let tests = o.tests || o.all || only == Some(Role::Test);
     let tasks = o.all || only == Some(Role::Task);
@@ -806,12 +806,12 @@ fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
     let root = |path: &str| hd_project::Root::of(path).0;
     let left = t.program.sources.only(|path| !keep(path));
     let roots: Vec<_> = left.list().iter().map(|e| root(&e.path)).collect();
+    if roots.is_empty() {
+        return (tests, Vec::new());
+    }
     let listed = t.program.sources.only(|path| roots.contains(&root(path)));
-    let layout = ModuleTable::discover(&t.program.package, &listed);
-    let left_out = layout
-        .problems
+    let left_out = hd_driver::layout_problems(&t.program.package, &listed, store)
         .iter()
-        .map(|(file, code, message)| (&layout.files[file.idx()], code, message))
         .filter(|(path, _, _)| !keep(path))
         .map(|(path, code, message)| Diag::error(Some(*code), message).at(path, Some(1)))
         .collect();

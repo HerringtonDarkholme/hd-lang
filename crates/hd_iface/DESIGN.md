@@ -10,9 +10,13 @@ the driver and the tools share. It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
-`hd_project` maps the file list to modules from paths only:
+The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
+paths only. `hd_driver`'s `src/modules.rs` lists the files, answers what the
+stage asks, and keeps its answers under their jobs; `hd_project` holds the
+tables as data. The stage's work:
 
-1. Walk the source root, the test root and `tasks` through `SourceSet`.
+1. Take the files under the source root, the test root and `tasks`, which
+   the driver listed through `SourceSet`.
 2. Apply the module rules: `mod.hd`, `lib.hd`, `main.hd`, `_test.hd`,
    `tests/` programs and shared modules
    ([Path-Inferred Modules](../../spec/lang/10-modules.md#path-inferred-modules),
@@ -22,8 +26,9 @@ the driver and the tools share. It goes when those stages run in hd (#3384).
 4. Start each module as its own compile unit; the module graph groups
    them (§4.8).
 
-**Use roots.** `hd_project` owns one mapping, `module_path` (with
-`module_below` for the path below the root): the package identifier
+**Use roots.** One mapping, `module_path` (with `module_below` for the path
+below the root; `modules/paths.hd`, and the same in `hd_project` for a
+command that names one file): the package identifier
 (each `-` as `_`, e.g. `acme-shop` → `acme_shop`), then the path below
 the source root. `src/lib.hd` is the root module itself, `src/x/mod.hd`
 is `x`, and a flat `main.hd` is `main`. Integration test programs,
@@ -48,9 +53,9 @@ package, and a manifest loop is `package-cycle`. A package with `src/`
 takes files only from `src`, `tests` and `tasks`.
 
 Module privacy (`module.vis.parent`) is a fact of the module table:
-`ModuleGraph::build` marks each module whose parent writes
+the module graph (`modules/graph.hd`) marks each module whose parent writes
 `pub use PARENT.{child}`, and the resolver asks the world `published(path)`
-for each segment of a use path past the second (`hd_project::hidden_prefix`),
+for each segment of a use path past the second (`resolve/visible.hd`),
 O(segments) per use. That fact lives in the parent's text, which the user's
 unit may not depend on, so a unit's reads key hashes the facts its uses read
 (`Run::hash_publication`), and a lowering's read answers hash them too. A
@@ -62,8 +67,10 @@ deleted file is never served from the cache (Gleam #4320).
 
 ### 4.8 Module Graph And Units
 
-`ModuleGraph::build` (`crates/hd_project/src/lib.rs`) runs before the task
-graph, on every module's skim (`hd_driver`'s `module_graph`). Each `use`
+`selfhost/src/modules/graph.hd` runs in the `lex` stage before the task
+graph, on every module's skim (`hd_driver`'s `module_graph`). Its answer is
+kept under the modules and their uses, so an edit that changes no use starts
+no stage. Each `use`
 line names a module: the module of a grouped path, the module a single
 path names, or the module holding the declaration it names. The graph has
 module dependencies, interface prerequisites, and cycle-policy edges:
@@ -299,7 +306,9 @@ text hash of each user template module in the closure
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
-private function's omitted row. A check key takes a derivation
+private function's omitted row. A module where no implementation has a
+`by` has no template, so its skim gives the source's hash there and saves
+the walk. A check key takes a derivation
 template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is

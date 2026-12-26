@@ -46,7 +46,7 @@ const ALWAYS: [Ported; 2] = [Ported::Opt, Ported::Code];
 pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
-        highlight: |line| TEXTS.highlight(line),
+        modules: |job, ask| TEXTS.modules(job, ask),
     });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
@@ -154,6 +154,11 @@ fn program_of(stage: Ported) -> Program {
 /// Starts the formatter.
 pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     start_tool(Program::Format, hd_stages::FMT)
+}
+
+/// Starts the language server's and the REPL's program.
+pub(crate) fn start_editor() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Lsp, hd_stages::LSP)
 }
 
 /// Starts the linter.

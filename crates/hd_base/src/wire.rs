@@ -69,6 +69,10 @@ impl<'a> Reader<'a> {
         self.take(N).try_into().unwrap_or([0; N])
     }
     /// Moves past `n` bytes unread.
+    /// Every byte not yet read.
+    pub fn rest(&mut self) -> &'a [u8] {
+        self.take(self.bytes.len().saturating_sub(self.pos))
+    }
     pub fn skip(&mut self, n: usize) {
         self.take(n);
     }

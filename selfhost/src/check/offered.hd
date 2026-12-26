@@ -63,8 +63,8 @@ fn offers(ck: &mut Ck, t0: u32) -> List[Offered]:
         out.push(Offered { name, method: true, deprecated, detail: "", def })
     out
 
-# Whether a `@deprecated` line marks the item, or its member `member`.
-fn is_deprecated(item: &Item, member: u32?) -> bool:
+## Whether a `@deprecated` line marks the item, or its member `member`.
+pub fn is_deprecated(item: &Item, member: u32?) -> bool:
     item.marks.iter()
         .any(fn(m): !m.experimental && m.member.first() == member && m.member.len() < 2)
 

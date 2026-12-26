@@ -1,0 +1,30 @@
+## The program that runs a stage, as an editor's stage asks it: a question and
+## its reply are each a list of fields (`pkg.doc.fields`), a question's first
+## its kind.
+use pkg.doc.fields.{Answer, Fields}
+use pkg.host.Compiler
+
+pub struct Asker:
+    compiler: *mut dyn Compiler
+
+pub fn new_asker(compiler: *mut dyn Compiler) -> Asker:
+    Asker { compiler }
+
+pub fn question(kind: string, texts: &List[string]) -> Answer:
+    let mut q = Answer {}
+    q.text(kind)
+    for t in texts:
+        q.text(*t)
+    q
+
+impl Asker:
+    pub fn ask(&mut self, q: Answer) -> Fields:
+        let mut reply = List.filled(self.compiler.ask(&q.bytes), u8(0))
+        if !reply.is_empty():
+            self.compiler.answer(&mut reply)
+        Fields.new(reply)
+
+    ## The text of the module `module` in the last run about an editor's
+    ## question.
+    pub fn text_of(&mut self, module: string) -> string?:
+        self.ask(question("text", &[module])).maybe()

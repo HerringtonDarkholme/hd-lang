@@ -1,6 +1,6 @@
 // The worker side of the editor's hover and completion: one request to the
-// compiler wasm (goals 8 to 10, crates/hd_web/src/wire.rs), answered by the
-// language server `hd lsp` runs (crates/hd_web/src/lsp.rs). Positions are
+// compiler wasm (goals 8 to 10, crates/hd_web/src/wire.rs), which answers what
+// `hd lsp` shows (crates/hd_web/src/lsp.rs). Positions are
 // UTF-16 code units, the protocol's default encoding and CodeMirror's.
 
 import {
@@ -35,7 +35,6 @@ export interface PositionRequest {
 export interface ResolveRequest {
   readonly kind: "resolve";
   readonly id: number;
-  readonly label: string;
   readonly key: readonly number[];
 }
 
@@ -47,9 +46,9 @@ export type PositionMessage =
 /** What a resolve request answers: no build, no files. */
 export async function resolved(
   compiler: Promise<CompilerExports>,
-  { id, label, key }: ResolveRequest,
+  { id, key }: ResolveRequest,
 ): Promise<PositionMessage> {
-  const { json } = compileRequest(await compiler, encodeResolve(label, key));
+  const { json } = compileRequest(await compiler, encodeResolve(key));
   return { kind: "resolve", id, markdown: json.documentation ?? null };
 }
 

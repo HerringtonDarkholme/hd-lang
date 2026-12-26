@@ -1,0 +1,173 @@
+## Where the declarations of one module write their names, for an editor's
+## go to definition and references (`cli.lsp.definition`).
+##
+## An item's place is its anchor (`pkg.resolve.anchor`), which its unit's
+## interface holds, so nothing is resolved again. A field, a variant and a
+## variant's field have no anchor: each is found in the syntax of the type
+## that declares it.
+##
+## rust-analyzer finds the same from an `AstPtr` into the item tree. Cost: one
+## pass over the file's nodes, then for each name the header, or the members of
+## its type.
+use pkg.resolve.anchor.{AnchorRow, Places, places}
+use pkg.resolve.heads.decl_kind
+use pkg.resolve.names.{ITEM, MEMBER, Names, VARIANT}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    BLOCK,
+    DATA_FIELD,
+    EMBEDDED_FIELD,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    PARAMETER,
+    PARAMETER_LIST,
+    STRUCT_DECL,
+}
+use pkg.syntax.token.{KW_ENUM, KW_FN, KW_LET, KW_MUT, KW_STRUCT, KW_TRAIT, KW_TYPE}
+use pkg.types.intern.NONE
+
+## The declarations of a file, whose items `places` has.
+pub struct Declarations:
+    pub src: *Src
+    places: Places
+    # Each declaration's node by its first token.
+    nodes: Map[u32, usize]
+
+pub fn declarations(src: *Src, anchors: &List[AnchorRow]) -> Declarations:
+    let mut nodes: Map[u32, usize] = {}
+    for n in 0..src.end(0):
+        if decl_kind(src, n).is_some():
+            let (first, _) = src.span_tokens(n)
+            _ := nodes.get_or_insert(first, n)
+    Declarations { src, places: places(src, anchors), nodes }
+
+## The token that starts at or after the byte `at`.
+pub fn token_at(src: &Src, at: u32) -> u32:
+    u32(src.parse.tokens.start.partition_point(fn(s): *s < at))
+
+fn declares(kind: u8?) -> bool:
+    [KW_FN, KW_STRUCT, KW_ENUM, KW_TRAIT, KW_TYPE, KW_LET, KW_MUT].contains(&kind.unwrap_or(0))
+
+impl Declarations:
+    ## The token that names `def` where it is declared: `.None` when it is not
+    ## declared here, or by no name, as an implementation is.
+    pub fn name(&mut self, names: &Names, def: u32) -> u32?:
+        paths := &names.paths
+        text := paths.segment(def)
+        for at in self.places.at(def, 0):
+            from := token_at(self.src, at.lo)
+            return self.in_header(text, from, at.hi)
+        # The names below the type that declares it.
+        owner := paths.parent(def)
+        if owner == NONE:
+            return .None
+        if paths.kind(owner) == VARIANT:
+            v := self.variant(names, owner)?
+            return self.field(v, text)
+        if paths.kind(owner) != ITEM:
+            return .None
+        if paths.kind(def) == VARIANT:
+            v := self.variant(names, def)?
+            return self.src.name(v)
+        node := self.node(owner)?
+        self.field(node, text)
+
+    ## The byte where the header of the item `def` starts.
+    pub fn start(&mut self, def: u32) -> u32?:
+        self.places.at(def, 0).map(fn(s): s.lo)
+
+    ## The name of the field `text` of the type `def`.
+    pub fn member(&mut self, def: u32, text: string) -> u32?:
+        node := self.node(def)?
+        self.field(node, text)
+
+    # The node that declares the item `def`.
+    fn node(&mut self, def: u32) -> usize?:
+        at := self.places.at(def, 0)?
+        self.nodes.get(&token_at(self.src, at.lo)).copied()
+
+    # The node of the variant `def`.
+    fn variant(&mut self, names: &Names, def: u32) -> usize?:
+        owner := self.node(names.paths.parent(def))?
+        text := names.paths.segment(def)
+        for (name, node) in variants(self.src, owner):
+            if self.src.text(name) == text:
+                return .Some(node)
+        .None
+
+    # The name of the field `text` that the type or variant at `node` declares.
+    fn field(&self, node: usize, text: string) -> u32?:
+        fields(self.src, node).iter().copied().find(fn(t: &u32): self.src.text(*t) == text)
+
+    ## Each declaration of `defs` that has a name here, and each field, variant
+    ## and variant's field below one: its definition, the token that names it
+    ## and whether it is a field. Cost: one step a member.
+    pub fn all(&mut self, names: *mut Names, defs: &List[u32]) -> List[(u32, u32, bool)]:
+        src := self.src
+        let mut out: List[(u32, u32, bool)] = []
+        for def in defs:
+            for token in self.name(names, *def):
+                out.push((*def, token, false))
+            let .Some(node) = self.node(*def) else:
+                continue
+            if names.paths.kind(*def) != ITEM:
+                continue
+            for token in fields(src, node):
+                out.push((names.child(*def, MEMBER, src.text(token)), token, true))
+            for (token, at) in variants(src, node):
+                variant := names.child(*def, VARIANT, src.text(token))
+                out.push((variant, token, false))
+                for field in fields(src, at):
+                    out.push((names.child(variant, MEMBER, src.text(field)), field, true))
+        out
+
+    # The name `text` in the header from the token `from` to the byte `hi`:
+    # after the word that declares it, or the first so written.
+    fn in_header(&self, text: string, from: u32, hi: u32) -> u32?:
+        src := self.src
+        let first: u32? = .None
+        let t = from
+        while src.tkind(t).is_some() && src.token_span(t).lo < hi:
+            if src.is_ident(t) && src.text(t) == text:
+                if t > 0 && declares(src.tkind(t - 1)):
+                    return .Some(t)
+                if first.is_none():
+                    first = .Some(t)
+            t += 1
+        first
+
+# The names of the fields that the type or variant at `node` declares; none for
+# another declaration.
+fn fields(src: &Src, node: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    if ![STRUCT_DECL, ENUM_DECL, ENUM_VARIANT].contains(&src.kind(node)):
+        return out
+    for holder in [PARAMETER_LIST, BLOCK]:
+        let .Some(list) = src.child(node, holder) else:
+            continue
+        for f in src.children(list):
+            kind := src.kind(f)
+            # An embedded field has the last name of its type.
+            name := if kind == EMBEDDED_FIELD:
+                last_name(src, f)
+            else if kind == DATA_FIELD || kind == PARAMETER:
+                src.name(f)
+            else:
+                .None
+            out.extend(name)
+    out
+
+# The names and the nodes of the variants that the type at `node` declares.
+fn variants(src: &Src, node: usize) -> List[(u32, usize)]:
+    let .Some(block) = src.child(node, BLOCK) else:
+        return []
+    let mut out: List[(u32, usize)] = []
+    for v in src.children_of(block, ENUM_VARIANT):
+        for name in src.name(v):
+            out.push((name, v))
+    out
+
+# The last name of the type that the embedded field `f` writes, before its
+# arguments.
+fn last_name(src: &Src, f: usize) -> u32?:
+    src.idents(src.type_child(f)?).last()

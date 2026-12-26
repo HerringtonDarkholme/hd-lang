@@ -375,6 +375,9 @@ impl Run<'_> {
                 None
             }
         };
+        if let Some(answer) = self.editor_answer(question, key) {
+            return answer;
+        }
         let answer = match question {
             // The bundle named the module's file by its key, so the text
             // is not hashed again to find it.
@@ -499,7 +502,7 @@ impl Run<'_> {
     }
 
     /// [`Self::answering`] in the instance unit `fi` belongs to.
-    fn serving<R>(
+    pub(crate) fn serving<R>(
         &self,
         (fi, reads): (usize, Reads),
         seen: &mut dyn FnMut(&str, &[u8]),
@@ -664,22 +667,6 @@ impl Run<'_> {
         self.host
             .std
             .keep_import_index(hd_iface::iface::ImportIndex::default());
-    }
-
-    /// The module a use names that does not exist. `None` for a single use
-    /// of a name with no parent, which only its interface can judge.
-    pub(crate) fn missing_module<'a>(&self, r: &'a hd_project::UseRef) -> Option<&'a str> {
-        let gone = |path: &str| self.table.module(path).is_none();
-        r.line?;
-        if !gone(&r.path) {
-            return None;
-        }
-        let missing = if r.grouped {
-            r.path.as_str()
-        } else {
-            r.path.rsplit_once('.')?.0
-        };
-        gone(missing).then_some(missing)
     }
 
     /// What the uses of unit `fi` report when they name nothing, for an
@@ -983,63 +970,9 @@ impl Run<'_> {
                 k.u8(u8::from(*back));
             }
             k.u8(r.access as u8);
-            self.hash_publication(m.idx(), &mut k);
+            k.hash(self.skim_of(m.idx()).names.publication);
         }
         k.finish()
-    }
-
-    /// Hashes the publication facts module `m`'s uses read
-    /// (`module.vis.parent`): for each module of three or more segments
-    /// that a use path passes through, or a grouped use names, whether its
-    /// parent re-exports it. They decide `private-module`, and no
-    /// interface hash holds them: the parent's own text does. Cost:
-    /// O(segments) table lookups per use.
-    pub(crate) fn hash_publication(&self, m: usize, k: &mut hd_base::StableHasher) {
-        let skim = self.skim_of(m);
-        let mut fact = |path: &str| {
-            if let Some(published) = self.table.published(path) {
-                k.str(path);
-                k.u8(u8::from(published));
-            }
-        };
-        let paths = skim.refs.iter().map(|r| r.path.as_str());
-        for path in paths.chain(skim.test_uses.iter().map(String::as_str)) {
-            let ends = path.match_indices('.').map(|(i, _)| i).skip(1);
-            for end in ends.chain([path.len()]) {
-                fact(&path[..end]);
-            }
-        }
-        // A use of another package's root binds a name through which a body
-        // path reaches that package's top-level modules
-        // (`module.vis.parent`): each one's fact, O(the package's
-        // modules) per such use.
-        for r in skim
-            .refs
-            .iter()
-            .filter(|r| !r.grouped && !r.path.contains('.'))
-        {
-            let Some(root) = self.table.module(&r.path) else {
-                continue;
-            };
-            if self.table.modules[root.idx()].package == self.table.modules[m].package {
-                continue;
-            }
-            for below in self.table.modules_below(&r.path) {
-                if !below[r.path.len() + 1..].contains('.') {
-                    fact(below);
-                }
-            }
-        }
-        let mut child = String::new();
-        for r in skim.refs.iter().filter(|r| r.grouped) {
-            for (name, _) in &r.names {
-                child.clear();
-                child.push_str(&r.path);
-                child.push('.');
-                child.push_str(name);
-                fact(&child);
-            }
-        }
     }
 
     /// Sets unit `fi`'s interface from the sections of its `iface`
@@ -1293,19 +1226,9 @@ impl Run<'_> {
             {
                 continue;
             }
-            let s = self.skim_of(m);
-            let tests = if program.is_some() {
-                &[][..]
-            } else {
-                &s.test_uses[..]
-            };
-            stack.extend(
-                s.uses
-                    .iter()
-                    .chain(tests)
-                    .filter_map(|u| self.table.module_of_use(u))
-                    .map(ModuleId::idx),
-            );
+            let names = &self.skim_of(m).names;
+            let tests = names.tests.iter().filter(|_| program.is_none());
+            stack.extend(names.library.iter().chain(tests).map(|m| m.idx()));
         }
         let starts: Vec<UnitId> = (0..n)
             .filter(|&m| reach[m])

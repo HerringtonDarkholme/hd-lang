@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::check::comparison::SourceFacts;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
+use hd_base::{DefId, FileId, HashMap, ModuleId};
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
@@ -215,11 +215,8 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
                 Notes::None => {}
                 Notes::Lints => head.push_str("facts 0\n"),
                 Notes::Names => head.push_str("facts 1\nnames\n"),
-                Notes::Completion { receiver } => {
-                    head.push_str("facts 1\n");
-                    if let Some(node) = receiver {
-                        let _ = writeln!(head, "receiver {}", node.raw());
-                    }
+                Notes::Completion { offset } => {
+                    let _ = writeln!(head, "facts 1\ncomplete {offset}");
                 }
             }
             for (module, name) in &check.binds {
@@ -390,13 +387,13 @@ pub(crate) enum Notes {
     None,
     /// Those that a lint reads, of its bodies without errors.
     Lints,
-    /// Those of every body, and each name that one writes, for a search of
-    /// references.
+    /// Those of every body, and the map of the names the module writes
+    /// (`selfhost/src/ide/names.hd`).
     Names,
-    /// Those of every body, and the members of the value `receiver`, which
-    /// stands before the `.` of a completion.
+    /// Those of every body, and what may be written at the byte `offset`
+    /// (`selfhost/src/ide/complete.hd`).
     Completion {
-        receiver: Option<NodeIdx>,
+        offset: u32,
     },
 }
 
@@ -412,7 +409,7 @@ pub(crate) struct Checking {
     /// (`pkg.tir.verify`).
     pub verify: bool,
     /// Whether the job gives the bodies of the module when it has an error
-    /// too, for a query or a view that reads them.
+    /// too, for a view of them.
     pub whole: bool,
     /// Whether later inputs of a session see its bindings.
     pub lasting: bool,
@@ -435,8 +432,11 @@ pub(crate) struct CheckedModule {
     /// For a module with an error, the sections of its bodies and of their
     /// frames as they are with the bodies, when the job asks for them.
     pub whole: Option<[Vec<u8>; 2]>,
-    /// What the linter or a query reads of it, when the job asks for it.
+    /// What the linter reads of it, when the job asks for it.
     pub facts: Option<SourceFacts>,
+    /// What it gives an editor, when its job asks (`selfhost/src/ide`): bytes
+    /// that only the front stage reads.
+    pub told: Option<Vec<u8>>,
 }
 
 /// A question that the checker left open, a bug of it.
@@ -475,11 +475,15 @@ pub(crate) fn bodies(
             bodies: r.u32(),
             whole: (r.u8() == 1).then(|| [r.blob().to_vec(), r.blob().to_vec()]),
             facts: None,
+            told: None,
         };
         if m.notes != Notes::None {
             let mut facts = Reader::new(r.blob());
             let tables = Tables::read(&mut facts, names.pool, names.paths, names.syms)?;
             module.facts = Some(SourceFacts::read(&mut facts, &tables, names.syms, m.file)?);
+        }
+        if matches!(m.notes, Notes::Names | Notes::Completion { .. }) {
+            module.told = Some(r.blob().to_vec());
         }
         out.push(module);
     }
