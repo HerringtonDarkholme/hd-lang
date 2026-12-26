@@ -144,6 +144,8 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
     let trace = std::fs::read_to_string(&trace).unwrap();
     for call in [
         "selfhost code image key",
+        // An `hd` that has the stage as machine code runs the built one too.
+        "selfhost code load",
         "link: emit batch",
         "link: finish",
     ] {
