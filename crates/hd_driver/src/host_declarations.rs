@@ -105,13 +105,18 @@ impl Run<'_> {
             .copied()
     }
 
-    /// The answer to a question of the job `hosts`: the text of a module, the
-    /// paths of a package's sources, or the text of one of them.
+    /// The answer to a question of the job `hosts` or `needs`: the text of a
+    /// module or of the root's manifest, the paths of a package's sources, or
+    /// the text of one of them.
     pub(crate) fn hosts_answer(&self, question: &str, key: &str) -> Option<Vec<u8>> {
         Some(match question {
             "text" => {
                 let m = key.parse().ok().filter(|m| *m < self.table.modules.len());
                 m.map_or_default(|m: usize| self.texts[m].as_bytes().to_vec())
+            }
+            "manifest" => {
+                let text = self.host.sources.read("hd.toml");
+                text.map_or_default(|bytes| bytes.to_vec())
             }
             "sources" => {
                 let mut w = Writer::default();

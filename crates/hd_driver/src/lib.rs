@@ -58,6 +58,7 @@ pub use chunks::ChunkPrice;
 mod collect_stage;
 pub mod diagnostics;
 mod entries;
+pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
 use front::{
@@ -660,31 +661,16 @@ pub fn host_artifacts(wasm: &[u8]) -> Result<Option<HostArtifacts>, &'static str
     Ok(contract.map(|contract| HostArtifacts { contract, c_tables }))
 }
 
-/// The root entry whose checked requirement row needs a capability.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CapabilityEntry {
-    Main,
-    Task,
-    Test(String),
-}
-
-/// One capability in a checked root entry's requirement row.
-/// Selectors are equivalent manifest spellings for the same nominal trait.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntryCapability {
-    pub span: Span,
-    pub selectors: Vec<String>,
-    pub entry: CapabilityEntry,
-    /// Whether the span is a written requirement row rather than an entry point.
-    pub written_row: bool,
-}
-
 /// The result of a run.
 pub struct Output {
     /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
-    /// Checked entry rows, including capabilities unused by the linked code.
-    pub entry_capabilities: Vec<EntryCapability>,
+    /// With [`Packages::grants`]: the report of each capability that an entry
+    /// point needs and the manifest does not list, used by the linked code or
+    /// not (`cli.cap.total.needs`).
+    pub ungranted: Vec<diagnostics::Diag>,
+    /// And each need of a test case.
+    pub case_needs: Vec<CaseNeed>,
     /// With [`Packages::c_tables`]: what the packages say of their host
     /// traits, with the C table of each that a C library provides
     /// (`selfhost/src/graph/owners.hd`). A trait whose check failed has none.
@@ -1825,9 +1811,10 @@ pub struct Packages<'a> {
     /// paths. A test program may otherwise contain only the modules its
     /// entry reaches.
     pub host_declaration_sources: Vec<&'a dyn SourceSet>,
-    /// Expose checked root entry rows for manifest validation. This
-    /// off-band metadata does not change modules or their cache keys.
-    pub entry_capabilities: bool,
+    /// The keys of the `[capabilities]` and of the `[dev-capabilities]` of the
+    /// root's manifest, for a run that says what its entry points need beside
+    /// them ([`Output::ungranted`]). No cache key has them.
+    pub grants: Option<[Vec<String>; 2]>,
     /// Expose the C table of each root-package host trait bound to a C
     /// provider, from its checked signatures (`Output::c_tables`), for the
     /// header `hd build` writes (`cli.host.c.header`).
@@ -3062,11 +3049,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         }
     }
     run.check_host_declarations();
-    let entry_capabilities = if packages.entry_capabilities {
-        run.entry_capabilities()
-    } else {
-        Vec::new()
-    };
+    let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
     let c_tables = if packages.c_tables {
         run.host_owners().to_vec()
     } else {
@@ -3189,7 +3172,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         } else {
             run.lint_findings()
         },
-        entry_capabilities,
+        ungranted,
+        case_needs,
         c_tables,
         tests: plan.into_iter().map(|p| p.case).collect(),
         wasm,
@@ -3325,7 +3309,8 @@ fn failed_output(
     let n = table.modules.len();
     Output {
         analysis_diags: DiagBuf::default(),
-        entry_capabilities: Vec::new(),
+        ungranted: Vec::new(),
+        case_needs: Vec::new(),
         c_tables: Vec::new(),
         wasm: None,
         chunks: Vec::new(),

@@ -756,6 +756,16 @@ mod package_host_reexport_tests {
 mod main_capability_tests {
     use super::*;
 
+    /// The place and the start of each report of a missing grant.
+    fn ungranted(out: &Output) -> Vec<String> {
+        let told = out.ungranted.iter().map(|d| {
+            let (file, line) = (d.file.as_deref().unwrap_or_default(), d.line.unwrap_or(0));
+            let needs = d.message.split(", but").next().unwrap_or_default();
+            format!("{file}:{line}:{}: {needs}", d.column.unwrap_or(0))
+        });
+        told.collect()
+    }
+
     #[test]
     fn unused_entry_capabilities_are_available_on_cold_and_warm_checks() {
         let source = include_str!("programs/lib/process_main.hd");
@@ -764,17 +774,17 @@ mod main_capability_tests {
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             entries: vec!["main".to_owned()],
             ..Packages::default()
         };
         for warm in [false, true] {
             let out = build_packages(&host, "app", &packages, &Goal::Analyze);
             assert!(!out.diags.has_errors(), "{}", out.render());
-            assert_eq!(out.entry_capabilities.len(), 1);
-            let need = &out.entry_capabilities[0];
-            assert_eq!(need.selectors, ["Process"]);
-            assert!(source[need.span.lo as usize..need.span.hi as usize].contains("Process"));
+            assert_eq!(
+                ungranted(&out),
+                ["src/main.hd:2:23: `main` requires `Process` in `$ Process`"]
+            );
             if warm {
                 assert!(out.counters.modules_checked.is_empty());
             }
@@ -791,7 +801,7 @@ mod main_capability_tests {
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 check_output,
-                entry_capabilities: true,
+                grants: Some(Default::default()),
                 ..Packages::default()
             };
             build_packages(&host, "app", &packages, &Goal::CheckTests)
@@ -800,7 +810,8 @@ mod main_capability_tests {
         let diagnostics = check(CheckOutput::Diagnostics);
         assert!(!full.diags.has_errors(), "{}", full.render());
         assert_eq!(full.render(), diagnostics.render());
-        assert_eq!(diagnostics.entry_capabilities.len(), 1);
+        assert_eq!(ungranted(&diagnostics).len(), 1);
+        assert_eq!(ungranted(&full), ungranted(&diagnostics));
         assert_eq!(full.files, diagnostics.files);
         for file in ["src/lib.hd", "tests/one.hd"] {
             let Some(m) = full.files.iter().position(|path| path == file) else {
@@ -822,27 +833,18 @@ mod main_capability_tests {
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             ..Packages::default()
         };
         for _ in 0..2 {
             let out = build_packages(&host, "app", &packages, &Goal::CheckTests);
             assert!(!out.diags.has_errors(), "{}", out.render());
             assert_eq!(
-                out.entry_capabilities.len(),
-                1,
-                "{:?}",
-                out.entry_capabilities
+                ungranted(&out),
+                ["tests/one.hd:1:1: test `needs console` requires `Console`"]
             );
-            let need = &out.entry_capabilities[0];
-            assert_eq!(need.selectors, ["Console"]);
-            assert_eq!(need.entry, CapabilityEntry::Test("needs console".into()));
-            assert!(!need.written_row);
-            assert_eq!(out.files[need.span.file.idx()], "tests/one.hd");
-            assert_eq!(
-                &out.texts[need.span.file.idx()][need.span.lo as usize..need.span.hi as usize],
-                "it"
-            );
+            let need = ("tests/one.hd".to_owned(), vec!["Console".to_owned()]);
+            assert_eq!(out.case_needs, [need]);
         }
     }
 
@@ -853,7 +855,7 @@ mod main_capability_tests {
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             ..Packages::default()
         };
         let out = build_packages(
@@ -866,13 +868,9 @@ mod main_capability_tests {
         );
         assert!(!out.diags.has_errors(), "{}", out.render());
         assert_eq!(
-            out.entry_capabilities.len(),
-            1,
-            "{:?}",
-            out.entry_capabilities
+            ungranted(&out),
+            ["tasks/report.hd:1:1: the task requires `Console`"]
         );
-        assert_eq!(out.entry_capabilities[0].selectors, ["Console"]);
-        assert_eq!(out.entry_capabilities[0].entry, CapabilityEntry::Task);
     }
 
     #[test]
@@ -884,7 +882,7 @@ mod main_capability_tests {
             let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
-                entry_capabilities: true,
+                grants: Some(Default::default()),
                 ..Packages::default()
             };
             for warm in [false, true] {
@@ -900,17 +898,9 @@ mod main_capability_tests {
                 }
                 assert!(!out.diags.has_errors(), "{}", out.render());
                 assert_eq!(
-                    out.entry_capabilities.len(),
-                    1,
-                    "{:?}",
-                    out.entry_capabilities
+                    ungranted(&out),
+                    ["tasks/probe.hd:1:1: the task requires `Console`"]
                 );
-                let need = &out.entry_capabilities[0];
-                assert_eq!(need.selectors, ["Console"]);
-                assert_eq!(need.entry, CapabilityEntry::Task);
-                assert!(!need.written_row);
-                assert_eq!(need.span.lo, 0);
-                assert_eq!(out.files[need.span.file.idx()], "tasks/probe.hd");
                 if warm {
                     assert!(out.counters.modules_checked.is_empty());
                 }
@@ -944,21 +934,19 @@ mod main_capability_tests {
             let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
-                entry_capabilities: true,
+                grants: Some(Default::default()),
                 ..Packages::default()
             };
             for _ in 0..2 {
                 let out = build_packages(&host, "app", &packages, &Goal::Analyze);
                 assert!(!out.diags.has_errors(), "{}", out.render());
-                assert_eq!(
-                    out.entry_capabilities.len(),
-                    usize::from(wants_clock),
-                    "{source}: {:?}",
-                    out.entry_capabilities
+                let found = ungranted(&out);
+                assert_eq!(found.len(), usize::from(wants_clock), "{source}: {found:?}");
+                assert!(
+                    found
+                        .iter()
+                        .all(|need| need.ends_with("the task requires `Clock`"))
                 );
-                if wants_clock {
-                    assert_eq!(out.entry_capabilities[0].selectors, ["Clock"]);
-                }
             }
         }
     }
@@ -970,15 +958,17 @@ mod main_capability_tests {
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             entries: vec!["main".to_owned()],
             ..Packages::default()
         };
         for _ in 0..2 {
             let out = build_packages(&host, "app", &packages, &Goal::Analyze);
             assert!(!out.diags.has_errors(), "{}", out.render());
-            assert_eq!(out.entry_capabilities.len(), 1);
-            assert_eq!(out.entry_capabilities[0].selectors, ["Process"]);
+            assert_eq!(
+                ungranted(&out),
+                ["src/main.hd:2:19: `main` requires `Process` in `$ Process`"]
+            );
         }
     }
 
@@ -994,7 +984,7 @@ mod main_capability_tests {
         let declarations =
             hd_testkit::manifest("[host]\n\"main.Process\" = \"provider.mjs\"\n").host;
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             entries: vec!["main".to_owned()],
             host_packages: vec![HostPackage {
                 package: 0,
@@ -1007,8 +997,10 @@ mod main_capability_tests {
         };
         let out = build_packages(&host, "app", &packages, &Goal::Analyze);
         assert!(!out.diags.has_errors(), "{}", out.render());
-        assert_eq!(out.entry_capabilities.len(), 1);
-        assert_eq!(out.entry_capabilities[0].selectors, ["pkg.main.Process"]);
+        assert_eq!(
+            ungranted(&out),
+            ["src/main.hd:4:23: `main` requires `pkg.main.Process` in `$ Process`"]
+        );
     }
 
     #[test]
@@ -1018,12 +1010,12 @@ mod main_capability_tests {
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
-            entry_capabilities: true,
+            grants: Some(Default::default()),
             ..Packages::default()
         };
         let out = build_packages(&host, "app", &packages, &Goal::Analyze);
         assert!(!out.diags.has_errors(), "{}", out.render());
-        assert!(out.entry_capabilities.is_empty());
+        assert_eq!(ungranted(&out), [""; 0]);
     }
 }
 

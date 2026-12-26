@@ -346,6 +346,20 @@ pub(crate) fn disk_store() -> work::Store {
     }))
 }
 
+/// The store of a job that a command asks for before its build. The build's
+/// store holds the cap for both as the command ends: a collection that starts
+/// here would miss what the build writes, and make it compute what it is about
+/// to read. The run record is the build's too.
+pub(crate) fn early_store() -> work::Store {
+    work::Store::new(hd_base::work::uncounted(|| {
+        set_cache_file_budget();
+        DiskStore::new(cache_dir())
+            .with_cap(u64::MAX)
+            .on_write_failure(|root, error| warn_cache_write(root, error))
+            .with_claims()
+    }))
+}
+
 /// The name of this command's run record (`DiskStore::with_record`,
 /// #3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
@@ -675,7 +689,7 @@ fn output_of(
     }
     let out = build_output(program, goal, settings, store);
     let mut found = report::from_output(&out, program.as_written.as_deref());
-    found.extend(caps::required(program, &out));
+    found.extend(out.ungranted.iter().cloned());
     report::relocate(&mut found, |f| program.sources.display(f));
     let failed = found.iter().any(report::Diag::is_error);
     diags.extend(found);

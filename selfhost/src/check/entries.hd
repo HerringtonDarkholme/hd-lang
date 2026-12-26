@@ -11,6 +11,8 @@
 ## (`pkg.graph.hosts`).
 use pkg.check.code_lines.kept_lines
 use pkg.check.starts.{Case, Need, read_starts}
+use pkg.check.ungranted.{Entry, Row, read_tables, ungranted}
+use pkg.diag.record.write_reports
 use pkg.graph.hosts.named
 use pkg.graph.project.TASK
 use pkg.resolve.world.{Questions, Store}
@@ -133,40 +135,26 @@ fn write_text(text: string?, w: &mut Writer) -> void:
     for t in text:
         w.str(t)
 
-# A capability that an entry point needs.
-struct Row:
-    module: usize
-    lo: u32
-    hi: u32
-    # How a manifest names it.
-    selectors: List[string]
-    entry: u8
-    # The test case.
-    test: string = ""
-    # Whether the row of `main` names it.
-    written: bool = false
-
-# The entry points, as an answer has them.
-let MAIN: u8 = 0
-let TASK_START: u8 = 1
-let TEST_CASE: u8 = 2
-
-## The capabilities that the entry points of `asked` need, in the order of their
-## places: a count, and for each its module's place, its bytes there, a count and
-## how a manifest names it, whose entry point it is, the test case's name when it
-## is one, and whether the row of a `main` names it.
+## What the entry points of `asked` need of the host. `asked` has the keys of
+## the manifest's tables ([`read_tables`]), and the modules.
+##
+## The answer is the bytes of the report of each need that no table lists, in the
+## order of their places; then a count, and for each need of a test case its module's
+## place, a count and how a manifest names it.
 pub fn needed(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
     project := live.project()
     let mut named = named(live, store)
-    found := read_entries(&mut reader(asked), live)
+    let mut r = reader(asked)
+    tables := read_tables(&mut r)
+    found := read_entries(&mut r, live)
     let mut rows: List[Row] = []
     for of in &found:
         module := of.module
-        entry := if project.modules[module].has(TASK): TASK_START else: MAIN
+        entry := if project.modules[module].has(TASK): Entry.Task else: Entry.Main
         for need in &of.needs:
             for key in &need.needs:
                 # A script that is no task writes no row, so no error names one.
-                if !need.main && entry == MAIN:
+                if !need.main && entry == .Main:
                     continue
                 selectors := named.selectors(key)
                 let (lo, hi, written) = (need.lo, need.hi, need.written)
@@ -175,27 +163,36 @@ pub fn needed(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> L
             for key in &case.needs:
                 selectors := named.selectors(key)
                 hi := case.at + u32(case.kind.len())
-                rows.push(
-                    Row { module, lo: case.at, hi, selectors, entry: TEST_CASE, test: case.name },
-                )
+                rows.push(Row { module, lo: case.at, hi, selectors, entry: .Test, test: case.name })
     rows.retain(fn(row): !row.selectors.is_empty())
     rows.sort_by_key(fn(row): (row.module, row.lo, row.selectors.clone()))
+    reports := tables.map_or([], fn(tables):
+        ungranted(
+            &rows,
+            &tables,
+            fn(m): (project.modules[m].shown, told(live, "text", "$m")),
+            fn(): told(live, "manifest", "")
+        )
+    )
+    let mut said = writer()
+    write_reports(&mut said, &reports)
     let mut w = writer()
-    w.len(rows.len())
-    for row in &rows:
+    w.blob(&said.bytes)
+    of_tests := [for row in &rows if row.entry == .Test => row]
+    w.len(of_tests.len())
+    for row in of_tests:
         w.len(row.module)
-        w.u32(row.lo)
-        w.u32(row.hi)
         w.len(row.selectors.len())
         for s in &row.selectors:
             w.str(*s)
-        w.u8(row.entry)
-        w.str(row.test)
-        w.u8(if row.written: 1 else: 0)
     w.bytes
+
+fn told(live: *mut dyn Questions, question: string, key: string) -> string:
+    string::from_utf8_lossy(live.give(question, key))
 
 tests:
     use std.testing.assert_equal
+    use pkg.diag.record.{Report, read_reports}
     use pkg.graph.project.{Module, Owner, Package, Unit, new_project}
     use pkg.graph.project.Project
     use pkg.resolve.world.{Place, new_store}
@@ -209,7 +206,8 @@ tests:
 
     impl Questions for Known:
         fn give(&mut self, question: string, _key: string) -> List[u8]:
-            assert_equal(question, "lines")
+            if question != "lines":
+                return "main of 9".to_utf8()
             let mut w = writer()
             w.u32(99)
             w.len(0)
@@ -227,7 +225,7 @@ tests:
 
     fn known() -> *mut Known:
         module := fn(path: string, package: usize, flags: u32) -> Module:
-            Module { path, file: "", shown: "", package, unit: 0, flags, base: "", floor: "" }
+            Module { path, file: "", shown: path, package, unit: 0, flags, base: "", floor: "" }
         owner := Owner {
             identity: "app",
             source: .None,
@@ -335,26 +333,45 @@ tests:
         assert_equal(plan(.Some("app.a"), .Some("each[3]"), []), ["0:3 each 0 0 0"])
         assert_equal(plan(.None, .Some("one[3]"), []), [])
 
-    # Each need: its module, its place, its names, whose it is and its test.
-    fn needs(sections: List[List[u8]]) -> List[string]:
-        let mut r = reader(needed(asked(&mut writer(), sections), known(), new_store()))
-        [for _ in 0..r.count() => shown_need(&mut r)]
+    # Each need that is not `granted`: its place and whose it is; and then the
+    # module and the names of each need of a test case.
+    fn needs(sections: List[List[u8]], granted: List[string]) -> List[string]:
+        let mut w = writer()
+        w.u8(1)
+        for table in [granted, []]:
+            w.len(table.len())
+            for key in table:
+                w.str(key)
+        let mut r = reader(needed(asked(&mut w, sections), known(), new_store()))
+        let mut out = [for report in read_reports(&mut reader(r.blob())) => shown_report(report)]
+        for _ in 0..r.count():
+            module := r.u32()
+            out.push("$module ${[for _ in 0..r.count() => r.str()].join(",")}")
+        assert(r.ok() && r.at_end())
+        out
 
-    fn shown_need(r: &mut Reader) -> string:
-        place := "${r.u32()}:${r.u32()}..${r.u32()}"
-        names := [for _ in 0..r.count() => r.str()].join(",")
-        let (entry, test, _) = (r.u8(), r.str(), r.u8())
-        "$place $names $entry$test"
+    fn shown_report(report: Report) -> string:
+        let .Some((who, _)) = report.message.split_once(", but") else:
+            panic(report.message)
+        columns := "${report.place.column.unwrap()}..${report.place.end_column.unwrap()}"
+        "${report.place.file.unwrap()}:$columns $who"
 
     it("names what a manifest must grant (cli.cap.total.needs)"):
         file := [("std.fs", "FsRead")]
         lamp := [("app.a", "Lamp")]
         case := [("one", "it", false)]
         assert_equal(
-            needs([section(case.clone(), [true], file.clone()), section([], [false], lamp)]),
-            ["0:0..2 FsRead 2one", "0:3..7 FsRead 0", "1:3..7 pkg.a.Lamp 1"],
+            needs([section(case.clone(), [true], file.clone()), section([], [false], lamp)], []),
+            [
+                "app.a:1..3 test `one` requires `FsRead`",
+                "app.a:4..8 `main` requires `FsRead`",
+                "app.b:4..8 the task requires `pkg.a.Lamp`",
+                "0 FsRead",
+            ],
         )
+        # What the manifest grants is needed all the same.
+        assert_equal(needs([section(case.clone(), [true], file.clone())], ["FsRead"]), ["0 FsRead"])
         # A script that is no task, a trait of no host, and one that the table
         # does not list.
         others := [("std.fs", "File"), ("app.a", "Other")]
-        assert_equal(needs([section([], [false], file), section(case, [], others)]), [])
+        assert_equal(needs([section([], [false], file), section(case, [], others)], []), [])

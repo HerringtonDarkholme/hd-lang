@@ -598,7 +598,7 @@ fn scope(t: &mut Target, o: &Options, store: &dyn CacheStore) -> (bool, Vec<Diag
 fn shown(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Vec<Diag> {
     let as_written = t.program.as_written.as_deref();
     let mut all = report::from_output(out, as_written);
-    all.extend(crate::caps::required(&t.program, out));
+    all.extend(out.ungranted.iter().cloned());
     let Some(reached) = reached_files(out, t, docs) else {
         return all;
     };

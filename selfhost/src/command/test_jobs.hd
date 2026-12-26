@@ -44,14 +44,15 @@ pub struct Unit:
     ## Whether FILE is a single-file program (`FileIn.alone`), whose root is
     ## its directory.
     pub alone: bool = false
+    ## The grants of its tests and its tasks: its production and development
+    ## tables.
+    pub grants: List[(string, Grant)] = []
 
 ## What a build of a package's tests gives.
 pub struct Plan:
     ## The package's directory, or that of a single file.
     pub root: string
     pub single_file: bool
-    ## The grants of its tests: its production and development tables.
-    pub grants: List[(string, Grant)]
     ## Its source files, below `root`; none for a single file.
     pub sources: List[string]
     ## The hash of what builds and runs the tests, besides the package.
@@ -232,6 +233,9 @@ pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[void, string] 
         put_text(&mut w, unit.file)
         put_text(&mut w, unit.member)
         put_flag(&mut w, unit.alone)
+        w.len(unit.grants.len())
+        for (key, grant) in &unit.grants:
+            put_grant(&mut w, key, grant)
     asked!(w, fn(_r): ())
 
 ## The reports of the tests of the package `unit`, and what they are.
@@ -247,21 +251,12 @@ pub fn build!(unit: u32) -> Result[(List[Report], Plan?), string] $ FsRead + Lau
 fn plan(r: &mut Reader) -> Plan:
     root := r.str()
     single_file := flag(r)
-    grants := [for _ in 0..r.count() => grant(r)]
     sources := texts(r)
     toolchain := r.hash()
     programs := [for _ in 0..r.count() => program(r)]
     cases := [for _ in 0..r.count() => case(r)]
     records := [for _ in 0..r.count() => record(r)]
-    Plan { root, single_file, grants, sources, toolchain, programs, cases, records }
-
-fn grant(r: &mut Reader) -> (string, Grant):
-    key := r.str()
-    value := match r.u8():
-        0 => Grant.Deny
-        1 => Grant.All
-        _ => Grant.Scopes(texts(r))
-    (key, value)
+    Plan { root, single_file, sources, toolchain, programs, cases, records }
 
 fn put_grant(w: &mut Writer, key: string, grant: &Grant) -> void:
     w.str(key)

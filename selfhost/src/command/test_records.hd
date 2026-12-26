@@ -336,7 +336,6 @@ tests:
         Plan {
             root: "/w/app",
             single_file: false,
-            grants: [],
             sources,
             toolchain: hash_of([1]),
             programs: [],

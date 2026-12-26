@@ -432,6 +432,14 @@ impl Program {
         Some(&self.deps.get(usize::from(package) - 1)?.name)
     }
 
+    /// The keys of its manifest's two tables of grants; none for a file that no
+    /// manifest is about.
+    fn granted_keys(&self) -> Option<[Vec<String>; 2]> {
+        let keys = |table: &[(String, Grant)]| table.iter().map(|(key, _)| key.clone()).collect();
+        (!self.single_file && self.package_dir.is_some())
+            .then(|| [keys(&self.capabilities), keys(&self.dev_capabilities)])
+    }
+
     /// The packages around the root, as the driver takes them.
     pub fn packages(&self) -> Packages<'_> {
         Packages {
@@ -443,7 +451,7 @@ impl Program {
                         .map(|dependency| &dependency.sources as &dyn SourceSet),
                 )
                 .collect(),
-            entry_capabilities: true,
+            grants: self.granted_keys(),
             // Only `hd build` of a package with a C provider asks for them.
             c_tables: self.c_tables,
             // `HD_WAT` names every function of the module's text.
@@ -708,21 +716,6 @@ pub(crate) fn no_package(cwd: &Path) -> Result<Program, String> {
 /// files of no folder, so the name never meets a directory's.
 const SESSION_PACKAGE: &str = "repl";
 
-impl Program {
-    pub fn execution_capabilities(&self) -> Vec<(String, Grant)> {
-        if self.entry == "$tasks" || self.entry.starts_with("$tasks.") {
-            self.test_capabilities()
-        } else {
-            self.capabilities.clone()
-        }
-    }
-
-    /// Tests share production and development grants, with deny winning.
-    pub fn test_capabilities(&self) -> Vec<(String, Grant)> {
-        crate::caps::development_grants(&self.capabilities, &self.dev_capabilities)
-    }
-}
-
 /// The loads of a unit test, which has no program `hd` to load for it: the
 /// package stage's.
 #[cfg(test)]
@@ -872,7 +865,6 @@ mod stamp_tests {
         let host = hd_testkit::serial_host(&sources, store);
         let out = build_packages(&host, &package, &packages, &Goal::Analyze);
         assert!(out.diags.is_empty(), "{}", out.render());
-        assert!(!out.entry_capabilities.is_empty(), "main's `Console` row");
         let check = sources.reads.swap(0, Ordering::Relaxed);
         let _ = hd_driver::source_flags(&package, &sources, store);
         let _ = hd_driver::test_programs(&package, &sources, None, &|_| false, store);
