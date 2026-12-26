@@ -408,12 +408,22 @@ pub(crate) fn package_store() -> work::Store {
     }))
 }
 
+/// The run record's name that `hd --launcher` was given.
+pub(crate) static RUN_RECORD: std::sync::OnceLock<hd_base::Hash128> = std::sync::OnceLock::new();
+
 /// The name of this command's run record (`DiskStore::with_record`,
 /// #3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
 /// left. Another toolchain's run in the same place names the same record
 /// and finds none of its keys there; the index answers them.
-fn run_record_name() -> hd_base::Hash128 {
+///
+/// `hd --launcher` compiles for a command that runs on Node, and its own
+/// command line names a file of that one run, so the command gives it the
+/// name ([`RUN_RECORD`]).
+pub(crate) fn run_record_name() -> hd_base::Hash128 {
+    if let Some(&name) = RUN_RECORD.get() {
+        return name;
+    }
     let mut h = hd_base::StableHasher::new("run-record");
     let cwd = std::env::current_dir().unwrap_or_default();
     h.str(&cwd.to_string_lossy());
@@ -431,10 +441,20 @@ fn run_record_name() -> hd_base::Hash128 {
 /// of its work is counted.
 pub(crate) fn open_disk_store() -> DiskStore {
     set_cache_file_budget();
-    DiskStore::new(cache_dir())
+    let store = DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
         .on_write_failure(|root, error| warn_cache_write(root, error))
-        .on_collection_due(spawn_collection)
+        .on_collection_due(spawn_collection);
+    // A path that is no text names no compiler: its builds' entries stay
+    // until the cap takes them.
+    match std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::to_str)
+    {
+        Some(path) => store.with_compiler(path, hd_driver::build_identity()),
+        None => store,
+    }
 }
 
 /// Gives the stores of this process a quarter of its open-file limit for

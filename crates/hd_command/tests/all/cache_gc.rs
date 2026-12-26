@@ -446,11 +446,15 @@ fn evicted_and_vanished_entries_read_as_misses() {
             .to_owned()
     };
     assert_eq!(summary(&first), summary(&second));
-    // An entry cut short is a miss too.
-    let packs = entries(&obj)
+    // An entry cut short is a miss too. A row whose pack went stays when the
+    // second check had no need of its entry.
+    let packs = DiskStore::new(obj)
+        .index_entries()
         .into_iter()
+        .filter(|e| e.pack_len.is_some())
         .map(|e| e.pack)
         .collect::<BTreeSet<_>>();
+    assert!(!packs.is_empty());
     for pack in packs {
         let bytes = std::fs::read(&pack).expect("entry");
         std::fs::write(pack, &bytes[..bytes.len() / 2]).expect("truncate");
@@ -797,6 +801,60 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
     assert!(
         DiskStore::new(obj).last_collection_cap().is_none(),
         "no check asked for a collection"
+    );
+}
+
+/// The cache holds the live program and the edited bodies, not a program per
+/// edit (#3396). Each edit changes one function's body and builds. So the
+/// linked modules are those of the last two builds, the records of the
+/// source set are the last ones, and what the later edits add is the entries
+/// of the edited bodies and their module, and the small packs that wait for
+/// their merge.
+#[test]
+fn body_edits_leave_the_live_program_and_the_edited_bodies() {
+    let pkg = package("body-edits");
+    let cache = pkg.cache();
+    let obj = cache.join("obj");
+    let build = |edit: usize| {
+        let tax = GROWTH_TAX.replacen("x * 1000", &format!("x * {}", 2000 + edit), 1);
+        assert_ne!(tax, GROWTH_TAX);
+        std::fs::write(pkg.join("src/tax.hd"), tax).expect("write");
+        let r = hd(&pkg, &cache, None, &["build"]);
+        assert_eq!(r.code, Some(0), "{}", r.err);
+    };
+    // The live bytes of the kinds that hold a whole program or source set,
+    // those of the others, and the count of the linked modules.
+    let live = || {
+        let entries = DiskStore::new(obj.clone()).index_entries();
+        let bytes = |whole: bool| -> u64 {
+            (entries.iter())
+                .filter(|e| matches!(e.kind, EntryKind::Link | EntryKind::Depfiles) == whole)
+                .map(|e| e.len)
+                .sum()
+        };
+        let links = entries.iter().filter(|e| e.kind == EntryKind::Link);
+        (bytes(true), bytes(false), links.count())
+    };
+    (0..8).for_each(build);
+    let (whole, bodies, links) = live();
+    let disk = tree(&obj);
+    (8..24).for_each(build);
+    let (whole_after, bodies_after, links_after) = live();
+    let disk_after = tree(&obj);
+    assert_eq!(
+        (links, links_after),
+        (4, 4),
+        "a module and its artifact, twice"
+    );
+    // The record of the files' stamps, some 200 bytes, holds those of the
+    // files saved two seconds before, so its length depends on the machine.
+    let added = whole_after.saturating_sub(whole);
+    assert!(added < whole / 100, "{added} over {whole}");
+    let grown = disk_after.saturating_sub(disk);
+    let edited = bodies_after - bodies;
+    assert!(
+        grown < edited + 2 * whole,
+        "{grown} over {edited} and twice {whole}"
     );
 }
 

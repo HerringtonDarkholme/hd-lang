@@ -58,6 +58,10 @@ pub fn run_graph(
     let mut r = reader(job)
     r.seek(TOLD.len())
     ended := [for _ in 0..r.count() => read_ended(&mut r)]
+    # A list that one side writes and the other reads differently goes wrong
+    # only when several jobs end at once, so it stops here each time.
+    if !r.ok() || !r.at_end():
+        panic("the list of what ended does not read")
     steps(&run.told(ended), &mut w)
     (run, w.bytes)
 
