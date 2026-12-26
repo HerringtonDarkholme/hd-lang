@@ -1187,8 +1187,8 @@ tests:
             assert_equal(made.len(), n + 1)
         assert(!table.asked.is_empty())
         for (kind, asked) in &table.asked:
-            # Two items: the caller and the one it calls.
-            assert_equal(*asked, if kind == "item": 2 else: 1, *kind)
+            # The one item it calls, and nothing of the caller itself.
+            assert_equal(*asked, 1, *kind)
 
     it("gives the same body whatever the instance took before"):
         let mut made: List[(Hash128, List[u8])] = []

@@ -4197,11 +4197,19 @@ mod packed {
                 return Ok(());
             }
             self.used.store(1, Ordering::Relaxed);
-            if batch.iter().any(|(kind, _, bytes)| {
-                *kind == EntryKind::Clpack
-                    || u64::try_from(bytes.len()).map_or(true, |n| n > MAX_ENTRY)
-            }) {
-                return Err(invalid("cache entry exceeds its size limit or is private"));
+            if (batch.iter()).any(|(kind, _, _)| *kind == EntryKind::Clpack) {
+                return Err(invalid("a private cache entry in a shared pack"));
+            }
+            // An entry too large to keep is left out, a miss for its next
+            // reader. The rest are kept: the linked image of a large program
+            // once lost all that its build had compiled.
+            let fits = |bytes: &[u8]| u64::try_from(bytes.len()).is_ok_and(|n| n <= MAX_ENTRY);
+            if batch.iter().any(|(_, _, bytes)| !fits(bytes)) {
+                let kept: Vec<_> = (batch.iter())
+                    .filter(|(_, _, bytes)| fits(bytes))
+                    .cloned()
+                    .collect();
+                return self.publish(&kept);
             }
             if self.crowded.load(Ordering::Relaxed) {
                 return self.append(batch);
@@ -6293,6 +6301,25 @@ mod packed {
             shard.header.total = None;
             shard.write_header().unwrap();
             store.adopt(&shard);
+        }
+
+        #[test]
+        fn an_entry_too_large_to_keep_loses_only_itself() {
+            let root = scratch("too-large");
+            let store = Store::new(&root);
+            let large = vec![7; usize::try_from(MAX_ENTRY).unwrap() + 1];
+            store
+                .publish(&[item(1, b"before"), item(2, &large), item(3, b"after")])
+                .unwrap();
+            store.publish(&[item(4, b"later")]).unwrap();
+            store.publish(&[item(5, &large)]).unwrap();
+            let store = Store::new(&root);
+            let get = |key| store.get(EntryKind::Check, &Hash128(key));
+            assert_eq!(get(1).as_deref(), Some(b"before".as_slice()));
+            assert_eq!(get(2), None);
+            assert_eq!(get(3).as_deref(), Some(b"after".as_slice()));
+            assert_eq!(get(4).as_deref(), Some(b"later".as_slice()));
+            assert_eq!(get(5), None);
         }
 
         #[test]

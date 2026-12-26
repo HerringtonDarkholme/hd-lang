@@ -161,6 +161,10 @@ impl Reader:
         at := self.take(n)?
         .Some((&self.bytes, at))
 
+    ## Gives the bytes away, for a reader that keeps places in them.
+    pub fn give(&mut self) -> List[u8]:
+        replace(&mut self.bytes, [])
+
     ## Moves past a blob unread.
     pub fn skip_blob(&mut self) -> void:
         n := usize(self.u32())

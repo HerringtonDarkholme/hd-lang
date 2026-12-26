@@ -890,8 +890,8 @@ fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
         return .None
     .Some(b)
 
-# What a column reader has: the bytes, the tables their rows name, and the
-# form.
+# What a column reader has: the bytes and where a stored body's end, the
+# tables their rows name, and the form.
 struct Dec['a]:
     r: &'a mut Reader
     # Where a stored body ends.

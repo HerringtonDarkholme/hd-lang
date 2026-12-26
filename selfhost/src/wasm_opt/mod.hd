@@ -148,6 +148,7 @@ pub use self.{
     forward,
     frame,
     inits,
+    last,
     ins,
     live,
     live_rules,

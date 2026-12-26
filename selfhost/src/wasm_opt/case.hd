@@ -10,7 +10,9 @@
 use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, BR_TABLE, OP_NAMES, Op}
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Count, Func, Ins, Of, Site}
+use pkg.types.wire.reader
 use pkg.wasm_opt.ins
+use pkg.wasm_opt.parts.{Crew, Worker, new_worker}
 
 let SHORT: List[(string, string)] = [
     ("get", "LocalGet"),
@@ -111,3 +113,29 @@ fn one(i: &Ins) -> string:
 ## `f`'s body as text.
 pub fn text(f: &Func) -> string:
     [for i in &f.body => one(i)].join("; ")
+
+# A crew inside this program.
+struct Here:
+    workers: List[Worker]
+    request: List[u8]
+
+impl Crew for Here:
+    fn run(&mut self, jobs: List[u8]) -> List[u8]:
+        let mut r = reader(jobs)
+        let mut answers: List[u8] = []
+        for k in 0..r.count():
+            blob := r.blob()
+            let mut job: List[u8] = []
+            let at: usize = 0
+            for _ in 0..r.count():
+                let (hole, from, len) = (usize(r.u32()), usize(r.u32()), usize(r.u32()))
+                job.extend(blob.slice(at, hole))
+                job.extend(self.request.slice(from, from + len))
+                at = hole
+            job.extend(blob.slice(at, blob.len()))
+            answers.extend(self.workers[k].run(job))
+        answers
+
+## A crew of `size` instances inside this program, for the link of `request`.
+pub fn crew(size: usize, request: List[u8]) -> *mut dyn Crew:
+    box(Here { workers: [for _ in 0..size => new_worker()], request })
