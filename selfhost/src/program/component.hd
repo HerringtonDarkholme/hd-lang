@@ -27,10 +27,11 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
-use pkg.program.build.Build
+use pkg.program.build.{Build, bit}
 use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_member}
 use pkg.program.loans.Shaping
 use pkg.program.passes.Copies
+use pkg.program.sound.{left_open, open_type}
 use pkg.tir.body.{Body, Callee, KIND_DERIVE_INSTANCE, KIND_FN, S_EXCLUSIVE, is_const, word}
 use pkg.tir.facts.params
 use pkg.tir.owned.verify.verify_owned
@@ -53,10 +54,11 @@ let ALL: u64 = 0xffff_ffff_ffff_ffff
 
 ## What the driver decided of a body before its ownership passes: whether it
 ## is an instance body (`MARKED` and the one after it), and whether its
-## result is borrowed.
+## parameters and result are still those its item declares, so its result may
+## be borrowed.
 pub struct Settling:
     instance: u8
-    lent: bool
+    declared: bool
     # Whether the walk before found that it writes nothing a caller reaches,
     # which the passes must keep so.
     silent: bool
@@ -67,8 +69,8 @@ pub fn owned_job(r: &mut Reader) -> (Job, Settling):
     checked := r.u8() != 0
     entry := r.u8() != 0
     instance := r.u8()
-    lent := r.u8() != 0
-    settling := Settling { instance, lent, silent: r.u8() != 0 }
+    declared := r.u8() != 0
+    settling := Settling { instance, declared, silent: r.u8() != 0 }
     (Job { summarizes, checked, entry }, settling)
 
 ## A body to own: the instance `node`.
@@ -128,9 +130,6 @@ fn names_param(pool: &Pool, b: &Body) -> bool:
             if pool.has_param(*t):
                 return true
     b.consts.iter().any(fn(c): pool.has_param(c._0))
-
-fn bit(k: usize) -> u64:
-    1 << u64(k)
 
 # The parameters a member may lend to begin with: each it would own whose
 # type may hold a count. None of one that suspends, whose frame keeps them.
@@ -232,18 +231,24 @@ impl Passing:
         cx := box(owning_member(&self.build, &self.types, members, input.job.clone()))
         runs := if input.job.summarizes: self.types.calls.runs(&input.body) else: []
         cx.read_callees(runs.clone())
-        returns := self.settle(&mut input.body, &input.how, cx)
+        returns := self.settle(&mut input.body, input.node, &input.how, cx)
         Task { input, cx, returns, runs }
 
     # Makes of `b` what the ownership passes take, and gives the parameter
     # every result of it is, where the job has summaries. Its rows name
     # themselves until the passes renumber them, so the line table's anchors
     # stay the checked body's.
-    fn settle(&self, b: &mut Body, how: &Settling, cx: *dyn OwnCx) -> Result[u32, string]:
+    fn settle(
+        &self,
+        b: &mut Body,
+        node: (u32, u32),
+        how: &Settling,
+        cx: *dyn OwnCx,
+    ) -> Result[u32, string]:
         pool := self.build.pool
         if how.instance == MARKED || how.instance == MARKED_CLOSED && !names_param(pool, b):
             self.copies.mark_instance(pool, b)
-        if how.lent:
+        if how.declared && self.build.loan(node._0, node._1).is_some():
             prepare(b)
         if b.anchors.is_empty():
             b.anchors = [for i in 0..b.len() => word(i)]
@@ -316,13 +321,15 @@ impl Passing:
             return .Ok(out)
         gates := &*self.gates
         pool := self.build.pool
+        checks := verifies() && gates.runs(VERIFY_OWNED)
+        open := !checks || open_type(&out.body, &*pool).is_some()
         after_own(&mut out.body, cx, gates)?
-        if verifies() && gates.runs(VERIFY_OWNED):
+        if checks:
             match finding("the ownership passes' output", &verify_owned(&out.body, cx, pool)):
                 .Some(why) => return .Err(why)
                 .None => pass
         elaborate(&mut out.body, cx)?
-        if verifies() && silent && gates.runs(VERIFY_OWNED):
+        if checks && silent:
             if self.types.effects.writes_in(&out.body, fn(c: &Callee): OwnCx.call_writes(&*cx, c)):
                 return .Err("writes after the passes")
         match lowering(&mut out.body, cx, pool, self.build.known.types.vectors, gates):
@@ -331,6 +338,11 @@ impl Passing:
             .Err(.Refused(why)) => out.stopped = why
         if out.body.instance:
             note_facts(box(Shaping { build: self.build }), &mut out.body)
+        if checks:
+            whose := "the ownership passes' output"
+            match left_open(whose, &out.body, open, pool, &*self.build.paths):
+                .Some(why) => return .Err(why)
+                .None => pass
         .Ok(out)
 
     # Member `t` owned, from `half` where the passes ran already, with what
@@ -411,7 +423,7 @@ tests:
         end := b.close_block(root, value, ty, 0)
         Input {
             job: Job { summarizes: true },
-            how: Settling { instance: 0, lent: false, silent: false },
+            how: Settling { instance: 0, declared: true, silent: false },
             told: true,
             glue: false,
             node: (def, EMPTY_LIST),

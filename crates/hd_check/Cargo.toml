@@ -25,6 +25,7 @@ hd_tir = { workspace = true }
 hd_types = { workspace = true }
 
 [dev-dependencies]
+hd_tir = { path = "../hd_tir", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
 
 [lints]

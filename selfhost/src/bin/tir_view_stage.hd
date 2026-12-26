@@ -1,0 +1,194 @@
+# The program that prints a body for the tests' `tir` and `own` views (#3384),
+# which only `hd_stages::testing::tir_view` runs.
+#
+# A job is one body's wire form (`pkg.tir.wire`), and column 1 has its text
+# (`pkg.tir.render`). A field and a type parameter print by their names, which
+# their declarations have, so the program asks for the fields that the text wants
+# and the parameters that its types name: tables, a count, then a type and a
+# field's number each, a count, then an owner and a parameter's number each. The
+# answer is tables, then for each field in that order whether its type names it,
+# its name and its type, then each parameter's name. An empty job ends the
+# program.
+#
+# Cost: one text of the body for each step of its deepest place, since a field's
+# type says what the next step names.
+use pkg.host.Compiler
+use pkg.tir.render.{TYPE_BYTES, render}
+use pkg.tir.wire.read_body
+use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
+use pkg.types.pool.{Pool, new_pool}
+use pkg.types.show.within
+use pkg.types.wire.{read_tables, reader, table_writer, writer}
+
+# Field `k` of the type `t`.
+type Key = (u32, u32)
+# A field's name and type.
+type Named = (string, u32)
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        text := shown(job, fn(asked):
+            let mut told = List::filled(compiler.ask(asked), u8(0))
+            compiler.answer(&mut told)
+            told
+        )
+        compiler.bytes(1, &text.to_utf8())
+
+fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let .Some(body) = read_body(job, &mut pool, &mut paths) else:
+        panic("the body does not read")
+    std_root := paths.intern(NONE, PACKAGE, "std")
+    core := paths.intern(std_root, MODULE, "core")
+    option := paths.intern(core, ITEM, "Option")
+    let known: *mut Map[Key, Named?] = box({})
+    let from: u32 = 0
+    while true:
+        params := pool.params_from(from)
+        from = pool.item_count()
+        let wanted: *mut List[Key] = box([])
+        let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
+        text := render(&body, &mut types, fn(t: u32, k: u32) -> Named?:
+            match known.get(&(t, k)):
+                .Some(field) => *field
+                .None =>
+                    wanted.push((t, k))
+                    .None
+        )
+        if wanted.is_empty() && params.is_empty():
+            return text
+        let mut new: List[Key] = []
+        for key in &*wanted:
+            if !known.contains_key(key):
+                known[*key] = .None
+                new.push(*key)
+        fields := named(&new, &params, &mut pool, &mut paths, ask)
+        for (i, key) in new.iter().enumerate():
+            known[*key] = fields[i]
+
+# What `ask` says of each field of `keys`. `paths` takes the names of `params`.
+fn named(
+    keys: &List[Key],
+    params: &List[(u32, u16)],
+    pool: &mut Pool,
+    paths: &mut Paths,
+    ask: fn(&List[u8]) -> List[u8],
+) -> List[Named?]:
+    let mut tables = table_writer()
+    let mut rows = writer()
+    rows.len(keys.len())
+    for (t, k) in keys:
+        rows.u32(tables.ty(pool, paths, t).expect("a body's type is written"))
+        rows.u32(k)
+    rows.len(params.len())
+    for (owner, index) in params:
+        rows.u32(tables.def(paths, owner))
+        rows.u32(u32(index))
+    let mut asked = writer()
+    tables.write(paths, &mut asked)
+    asked.append(rows.bytes)
+    let mut r = reader(ask(&asked.bytes))
+    told := read_tables(&mut r, pool, paths, &[]).expect("the answer's tables read")
+    let fields: List[Named?] = [for _ in keys => (if r.u8() == 0:
+        .None
+    else:
+        name := r.str()
+        .Some((name, told.ty(r.u32()).expect("a field's type is a row")))
+    )]
+    for (owner, index) in params:
+        paths.set_param_name(owner, index, r.str())
+    fields
+
+tests:
+    use std.testing.assert_equal
+    use pkg.tir.body.{Body, KIND_FN, L_PARAM, Place, Proj, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.{INTRINSIC, ITEM_REF, I_CELL_FLAG, PROVIDER_GET, READ}
+    use pkg.tir.wire.write_body
+    use pkg.types.pool.{BOOL, I32, STRING, VOID}
+
+    # A body of `f` with a `$0: Outer` that reads `$0 .inner .size` and the
+    # same place's second field, and then instructions whose records hold a
+    # place, a key type and an item: they print what they name, never the
+    # record's position, which the wire form changes.
+    fn sample() -> List[u8]:
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        module := paths.intern(paths.intern(NONE, PACKAGE, "app"), MODULE, "main")
+        outer := pool.intern_ty(
+            &.Adt(.Declared(paths.intern(module, ITEM, "Outer")), pool.list(&[])),
+        )
+        f := paths.intern(module, ITEM, "f")
+        let mut t = builder(f, KIND_FN)
+        block := t.open_block()
+        param := pool.generic_param(f, 0, false)
+        _ := t.local(param, paths.symbols.intern("y"), L_PARAM, 0)
+        x := t.local(outer, paths.symbols.intern("x"), L_PARAM, 0)
+        # A record that nothing reaches: the wire form drops it.
+        _ := t.record(&[7, 7, 7])
+        for k in [0u32, 1]:
+            at := t.place(&Place { root: .Local(x), proj: [.Field(0), .Field(k)] })
+            _ := t.emit(READ, at, READ_COPY, u32(I32), 0)
+        at := t.place(&Place { root: .Local(x), proj: [.Deref, .Field(1)] })
+        word := t.const_value(u32(I32), u64(at))
+        _ := t.emit(INTRINSIC, I_CELL_FLAG, t.record(&[word]), u32(BOOL), 0)
+        _ := t.emit(PROVIDER_GET, t.record(&[u32(STRING)]), NONE, u32(STRING), 0)
+        item := t.record(&[paths.intern(module, ITEM, "g")])
+        _ := t.emit(ITEM_REF, item, t.record(&[pool.list(&[u32(I32)])]), u32(I32), 0)
+        root := t.close_block(block, NONE, VOID, 0)
+        write_body(&t.close(root, &[]), &pool, &paths).expect("a body that is written")
+
+    # The driver's side: `Outer` has `inner: Inner`, and `Inner` `size: i32`.
+    fn declared(asked: &List[u8]) -> List[u8]:
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        let mut r = reader(asked.clone())
+        tables := read_tables(&mut r, &mut pool, &mut paths, &[]).expect("tables")
+        let mut told = table_writer()
+        let mut rows = writer()
+        for _ in 0..r.count():
+            t := tables.ty(r.u32()).expect("a type's row")
+            k := r.u32()
+            let (def, args) = pool.adt_parts(t)
+            module := paths.parent(def)
+            match (paths.display(def), k):
+                ("app/main/Outer", 0) =>
+                    inner := pool.intern_ty(
+                        &.Adt(.Declared(paths.intern(module, ITEM, "Inner")), args),
+                    )
+                    rows.u8(1)
+                    rows.str("inner")
+                    rows.u32(told.ty(&pool, &paths, inner).expect("a row"))
+                ("app/main/Inner", 0) =>
+                    rows.u8(1)
+                    rows.str("size")
+                    rows.u32(told.ty(&pool, &paths, u32(I32)).expect("a row"))
+                _ => rows.u8(0)
+        for _ in 0..r.count():
+            of := paths.display(tables.def(r.u32()).expect("an owner's row"))
+            rows.str("$of's ${r.u32()}")
+        let mut out = writer()
+        told.write(&paths, &mut out)
+        out.append(rows.bytes)
+        out.bytes
+
+    it("names fields and type parameters by their declarations, and records by what they hold"):
+        assert_equal(
+            shown(sample(), declared),
+            """app/main/f (Fn)
+  local \$0 y: app/main/f's 0 [param]
+  local \$1 x: Outer [param]
+  %0 = Read copy [\$1 .inner .size] : i32
+  %1 = Read copy [\$1 .inner .1] : i32
+  %2 = Intrinsic CellFlag [*\$1 .1] : bool
+  %3 = ProviderGet string : string
+  %4 = ItemRef app/main/g [i32] : i32
+  %5 = Block - : ()
+""",
+        )

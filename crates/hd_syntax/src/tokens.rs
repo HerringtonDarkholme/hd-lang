@@ -151,7 +151,6 @@ pub enum CommentKind {
 pub struct LineFlags(pub u8);
 
 impl LineFlags {
-    pub const NON_ASCII: u8 = 1;
     pub const HAS_TAB: u8 = 2;
     pub const CONTINUES_STRING: u8 = 4;
 }
@@ -250,14 +249,6 @@ impl TokenBuf {
     pub fn text<'s>(&self, token: TokenIdx, source: &'s str) -> &'s str {
         let (start, end) = self.span(token);
         &source[start as usize..end as usize]
-    }
-
-    #[must_use]
-    pub fn is_line_first(&self, token: TokenIdx) -> bool {
-        let raw = token.raw() as usize;
-        self.line_first
-            .get(raw / 32)
-            .is_some_and(|word| word & (1 << (raw % 32)) != 0)
     }
 
     /// The number of tokens of the module's lifecycle line

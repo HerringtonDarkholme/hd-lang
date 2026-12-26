@@ -91,7 +91,13 @@ impl Env<'_> {
     ) -> Vec<u8> {
         let of_link = request.starts_with("t_") || request.starts_with("e_");
         if !of_link && !request.starts_with("c_") {
-            return self.noted_answer(request, Notes::Kept, notes, told);
+            // A unit names what it read, and a program's tables do not.
+            let which = if link.units.is_some() {
+                Notes::All
+            } else {
+                Notes::Kept
+            };
+            return self.noted_answer(request, which, notes, told);
         }
         crate::work::stage_ask();
         let mut w = Writer::default();
@@ -193,7 +199,7 @@ impl Env<'_> {
             "t_lent" => {
                 while !r.at_end() {
                     let (item, args) = target(r, &t)?;
-                    w.u64(self.decided_lent_mask(self.node(item, args)));
+                    w.u64(self.program_lent(self.node(item, args)));
                 }
             }
             _ => return None,

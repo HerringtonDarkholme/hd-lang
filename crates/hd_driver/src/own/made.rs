@@ -49,7 +49,7 @@ impl Env<'_> {
         let [body] = bodies;
         let settling = Settling {
             marking,
-            lent: false,
+            declared: false,
             silent: false,
         };
         let member = Member {

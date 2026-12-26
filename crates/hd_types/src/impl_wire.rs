@@ -6,12 +6,11 @@
 use hd_base::DefId;
 use hd_base::wire::Writer;
 
-use crate::solver::{ImplOrigin, ImplTable, MemberOn, MemberStep, PlanStep};
+use crate::impls::{ImplOrigin, ImplTable, MemberOn, MemberStep, PlanStep};
 use crate::wire::TableWriter;
 use crate::{Ty, TyList};
 
-/// One row of a table, without its rank: a reader has the rows in their
-/// order.
+/// One row of a table.
 #[derive(Clone, Debug)]
 pub struct ImplRow {
     pub trait_: DefId,
@@ -36,8 +35,8 @@ impl ImplRow {
             n_params: t.n_params[i],
             head_self: t.head_self[i],
             head_args: t.head_args[i],
-            head_outlives: t.head_outlives.get(i).copied().unwrap_or(false),
-            self_head_params: t.self_head_params.get(i).copied().unwrap_or(false),
+            head_outlives: t.head_outlives[i],
+            self_head_params: t.self_head_params[i],
             plan: t.plan[i].clone(),
             assoc: t.assoc[i].clone(),
             origin: t.origin[i],
@@ -68,7 +67,7 @@ impl ImplRow {
 }
 
 /// Writes where a row comes from.
-pub fn write_origin(origin: ImplOrigin, tables: &mut TableWriter<'_>, w: &mut Writer) {
+pub(crate) fn write_origin(origin: ImplOrigin, tables: &mut TableWriter<'_>, w: &mut Writer) {
     match origin {
         ImplOrigin::Written => w.u8(0),
         ImplOrigin::Derived { template } => {

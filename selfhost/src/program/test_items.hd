@@ -16,7 +16,7 @@ use pkg.resolve.item.{
     TraitData,
 }
 use pkg.resolve.names.{Known, Names}
-use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, VOID, new_pool}
 use pkg.types.wire.{
@@ -45,7 +45,8 @@ pub struct Decl:
     pub bounded: List[bool] = []
     pub lifetimes: List[u32] = []
 
-## Writes `items`, each after its byte, as the driver answers "item", over
+## Writes `items`, each after its note and its byte, as the driver answers
+## "item", over
 ## the types and paths a test shares with the build.
 pub struct Declaring:
     names: *mut Names
@@ -61,7 +62,7 @@ impl Declaring:
         pool: *mut Pool,
         paths: *mut Paths,
         told: *mut Told,
-        items: &List[(u8, Item)],
+        items: &List[(u32, u8, Item)],
         out: &mut Writer,
     ) -> void:
         let mut names = self.names
@@ -72,7 +73,8 @@ impl Declaring:
         swap(&mut names.pool, &mut *pool)
         let mut w = ItemWriter::new(names)
         w.tables = table_telling(told)
-        for (flags, item) in items:
+        for (note, flags, item) in items:
+            w.out.u32(note)
             w.out.u8(flags)
             w.item(item)
         w.tables.tell(&names.paths, &mut *told, out)
@@ -83,8 +85,8 @@ impl Declaring:
 ## What the passes left of an item's one instance.
 pub struct Left:
     pub settled: bool = true
-    pub loan: u8? = .None
-    pub lent: u64 = 0
+    ## The parameter that every result of its checked body is.
+    pub loan: u32? = .None
     pub lends: u64 = 0
     pub relies: u64 = 0
 
@@ -113,6 +115,8 @@ pub struct Items:
     ## How often it was asked of each kind, and in all.
     pub kinds: Map[string, usize] = {}
     pub asked: usize = 0
+    # The number of the next note.
+    notes: u32 = 0
     ## Whether each answer has a note, numbered from 0.
     pub noted: bool = false
 
@@ -176,24 +180,6 @@ impl Items:
     pub fn tables(&self) -> TableWriter:
         table_telling(self.told)
 
-    ## The words of `c`, its ids as rows of `tables`: 0, the item and its
-    ## arguments; or 1, the trait, method, self type, arguments and choice.
-    pub fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
-        pool := &*self.pool
-        paths := &*self.paths
-        match c:
-            .Item(def, targs) =>
-                item := tables.def(paths, def)
-                .Some([0, item, tables.list(pool, paths, targs)?])
-            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
-                owner := tables.def(paths, trait_)
-                item := tables.def(paths, method)
-                target := tables.ty(pool, paths, self_ty)?
-                args := tables.list(pool, paths, targs)?
-                named := choice == CHOICE_IMPL || choice == CHOICE_TRAIT_VALUE
-                last := if named: tables.def(paths, value) else: value
-                .Some([1, owner, item, target, args, choice, last])
-
     ## Ends `tables` into `out`.
     pub fn tell(&self, tables: &TableWriter, out: &mut Writer) -> void:
         let mut told = self.told
@@ -210,8 +196,15 @@ impl Items:
     fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
         # ruled out: a test asks about what it declared.
         defs := [for _ in 0..r.u32() => t.def(r.u32()).unwrap()]
-        items := [for d in defs => (self.byte(d), self.item(d))]
+        items := [for d in defs => (self.note(), self.byte(d), self.item(d))]
         self.declaring.write(self.pool, self.paths, self.told, &items, out)
+
+    # A number for the next note, or none when the test takes none.
+    fn note(&mut self) -> u32:
+        if !self.noted:
+            return NONE
+        self.notes += 1
+        self.notes - 1
 
     fn byte(&self, def: u32) -> u8:
         HAS_ITEM | (if self.decls.get(&def).unwrap().has_body: BODY else: 0)
@@ -307,15 +300,15 @@ impl Asker for Items:
         let mut r = reader(request.clone())
         t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
         let mut w = writer()
-        note := if self.noted: u32(self.asked) - 1 else: NONE
-        # Each of several summaries has a note of its own.
-        w.u32(if kind == "own_summaries": NONE else: note)
+        # Each of several items or summaries has a note of its own.
+        note := self.note()
+        w.u32(if kind == "own_summaries" || kind == "item": NONE else: note)
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes
-        # No parameter has a bound.
-        if kind == "copies":
-            w.u8(2)
+        if kind == "loan":
+            def := t.def(r.u32()).unwrap()
+            w.u32(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(NONE))
             return w.bytes
         if kind == "impls":
             self.units(&mut r, &t, &mut w)
@@ -328,12 +321,6 @@ impl Asker for Items:
             left := self.left.get(&t.def(def).unwrap()).unwrap_or(&plain)
             w.u32(note)
             w.u8(if left.settled: 1 else: 0)
-            match left.loan:
-                .Some(at) =>
-                    w.u8(1)
-                    w.u8(at)
-                .None => w.u8(0)
-            w.u64(left.lent)
             # No walk recorded what it writes.
             w.u8(0)
             # Nor the fields it reaches.

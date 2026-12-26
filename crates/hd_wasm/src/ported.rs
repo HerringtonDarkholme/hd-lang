@@ -48,54 +48,54 @@ use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 14;
+pub(crate) const VERSION: u32 = 15;
 
 /// The bits of a link's options word.
-pub mod options {
-    pub const WASM64: u32 = 1;
-    pub const RELEASE: u32 = 1 << 1;
-    pub const OPTIMIZED: u32 = 1 << 2;
-    pub const CHECKED: u32 = 1 << 3;
-    pub const THREADS: u32 = 1 << 4;
-    pub const PROMOTE_ARGS: u32 = 1 << 5;
-    pub const MUL_DIVIDE: u32 = 1 << 6;
-    pub const OPEN_WORLD: u32 = 1 << 7;
-    pub const WIDE_ARITHMETIC: u32 = 1 << 8;
+pub(crate) mod options {
+    pub(crate) const WASM64: u32 = 1;
+    pub(crate) const RELEASE: u32 = 1 << 1;
+    pub(crate) const OPTIMIZED: u32 = 1 << 2;
+    pub(crate) const CHECKED: u32 = 1 << 3;
+    pub(crate) const THREADS: u32 = 1 << 4;
+    pub(crate) const PROMOTE_ARGS: u32 = 1 << 5;
+    pub(crate) const MUL_DIVIDE: u32 = 1 << 6;
+    pub(crate) const OPEN_WORLD: u32 = 1 << 7;
+    pub(crate) const WIDE_ARITHMETIC: u32 = 1 << 8;
     /// Some pointer loan is kept, so accesses check a borrow state.
-    pub const LENDS: u32 = 1 << 9;
+    pub(crate) const LENDS: u32 = 1 << 9;
     /// A kept loan can leave the function that takes it.
-    pub const RETURNED_LOANS: u32 = 1 << 10;
+    pub(crate) const RETURNED_LOANS: u32 = 1 << 10;
     /// Each instruction's place in the source, and what counts and locals
     /// are called, for development tools.
-    pub const ORIGINS: u32 = 1 << 11;
+    pub(crate) const ORIGINS: u32 = 1 << 11;
 }
 
 /// The bits of an instance's or a callee's flags word.
-pub mod flags {
+pub(crate) mod flags {
     /// A function value's adapter: it has no body.
-    pub const ADAPTER: u32 = 1;
-    pub const SUSPENDS: u32 = 1 << 1;
+    pub(crate) const ADAPTER: u32 = 1;
+    pub(crate) const SUSPENDS: u32 = 1 << 1;
     /// An entry root, and one a scenario holds.
-    pub const ROOT: u32 = 1 << 2;
-    pub const HELD: u32 = 1 << 3;
+    pub(crate) const ROOT: u32 = 1 << 2;
+    pub(crate) const HELD: u32 = 1 << 3;
     /// A flag method on a call cycle.
-    pub const COINDUCTIVE: u32 = 1 << 4;
+    pub(crate) const COINDUCTIVE: u32 = 1 << 4;
     /// A suspending instance that completes at once.
-    pub const READY: u32 = 1 << 5;
+    pub(crate) const READY: u32 = 1 << 5;
     /// It takes a context for its open row.
-    pub const ROW_PARAMS: u32 = 1 << 6;
+    pub(crate) const ROW_PARAMS: u32 = 1 << 6;
     /// It is a function of its own that never waits, so its worker may
     /// take values by address.
-    pub const WORKER: u32 = 1 << 7;
+    pub(crate) const WORKER: u32 = 1 << 7;
     /// A module initializer.
-    pub const INIT: u32 = 1 << 8;
-    pub const COLD: u32 = 1 << 9;
+    pub(crate) const INIT: u32 = 1 << 8;
+    pub(crate) const COLD: u32 = 1 << 9;
     /// A held poll flags its frame active.
-    pub const HELD_ACTIVE: u32 = 1 << 10;
+    pub(crate) const HELD_ACTIVE: u32 = 1 << 10;
     /// A worker's function that may give its result by address too: a
     /// facts, handle or init body keeps its result in a cell, and a flag
     /// method on a cycle returns early.
-    pub const GIVES: u32 = 1 << 11;
+    pub(crate) const GIVES: u32 = 1 << 11;
 }
 
 /// A callee instance, once per link.
@@ -190,10 +190,9 @@ pub struct Link<'a> {
     /// ([`hd_mono::Whole`]).
     written: Option<Arc<HashSet<Ty>>>,
     collected: &'a hd_mono::Collected,
+    /// Whether a store keeps the units, with what emitting each read.
+    stored: bool,
     bodies: Vec<&'a Body>,
-    /// What each body's calls do with counts and memory, with what answering
-    /// it read, which every instance of the body reads.
-    body_calls: Vec<(crate::BodyCalls, crate::SummaryReads)>,
     /// Each with what making its row read, which every caller's part reads.
     callees: Vec<(Callee, crate::SummaryReads)>,
     callee_at: HashMap<(Hash128, TyList), u32>,
@@ -268,6 +267,10 @@ impl Making<'_, '_> {
 
 /// One unit's stored bytes and the types they name.
 pub type Unit = (Vec<u8>, Vec<Ty>);
+
+/// What the emitter gives for one unit: it, and what emitting it read of
+/// other bodies, `None` where no store keeps it.
+pub type Answer = Result<(Unit, crate::SummaryReads), Refused>;
 
 /// What a link asks of the program's tables (`pkg.tables.program`).
 pub struct TableAsks<'a> {
@@ -351,7 +354,7 @@ pub enum Broken {
 pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
-    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, Refused>>>;
+    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Answer>>;
     /// The program's tables that `asks` asks for, or the host leaf of a
     /// step's call.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
@@ -366,15 +369,12 @@ pub trait Emitter: Sync {
 impl<'a> Link<'a> {
     /// What the link of `input`, prepared in `m`, asks of instances `ids`.
     /// `groups` numbers its distinct bodies.
-    ///
-    /// # Errors
-    /// What the program answers of a body's calls ([`Input::body_calls`]).
     pub(crate) fn new(
         input: &Input<'a>,
         m: &Module,
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
-    ) -> StageResult<Self> {
+    ) -> Self {
         let mut link = Self::empty(input, m);
         let mut making = Making {
             input,
@@ -382,7 +382,7 @@ impl<'a> Link<'a> {
             groups,
             bodies: HashMap::default(),
         };
-        link.ask_calls(&mut making, ids)?;
+        link.number_bodies(&mut making, ids);
         for &id in ids {
             let mut insts = Vec::new();
             let (inst, summaries) = crate::recorded(input, || {
@@ -393,7 +393,7 @@ impl<'a> Link<'a> {
             link.reads_of.push(Reads { insts, summaries });
         }
         link.lent = lent(input, ids, &distinct(&link.bodies));
-        Ok(link)
+        link
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
@@ -468,9 +468,7 @@ impl<'a> Link<'a> {
     /// hook of each newtype layer of its type and of the base. A part with
     /// a hook has a shim of its own.
     pub(crate) fn shim_reads(&self, input: &Input<'_>, ask: &ShimRequest) -> Reads {
-        let mut layers = Vec::new();
-        hd_mono::held::newtype_layers(input.pool, input.env, ask.0, &mut |t| layers.push(t));
-        layers.push(hd_mono::layout::strip_newtype(input.pool, input.env, ask.0));
+        let layers = hd_mono::layout::newtype_layers(input.pool, input.env, ask.ty);
         let of = |t: &Ty| self.hook_at.get(t).map(|&at| &self.callees[at as usize]);
         let (insts, summaries) = crate::recorded(input, || {
             (layers.iter().filter_map(of))
@@ -509,8 +507,8 @@ impl<'a> Link<'a> {
             retain: input.runtime.retain,
             written: input.collected.whole.written.clone(),
             collected: input.collected,
+            stored: input.units.is_some(),
             bodies: Vec::new(),
-            body_calls: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
             reads: HashMap::default(),
@@ -570,20 +568,17 @@ impl<'a> Link<'a> {
             let target = &calls[&0];
             inst.calls = vec![(0, target.clone())];
             self.callees(input, m, &inst.calls, reads);
-            let (borrowed_result, call) = if let Some(ct) = crate::emit::forwards(input, target) {
-                let borrows = input.env.return_loan_parameter(ct.item, ct.args).is_some();
-                (borrows, None)
-            } else {
-                (false, Some(self.call_body(making, id, &inst, target)))
-            };
+            // Collection made a body for one that does not forward its call.
+            let call = (input.collected.instance_bodies.contains_key(&id))
+                .then(|| Self::call_body(making, id, &inst, target));
             inst.adapts = Some(Box::new(Adapts {
-                borrowed_result,
+                borrowed_result: input.collected.borrowing.contains(&id),
                 call,
             }));
             return inst;
         }
         let Some(at) = at else { return inst };
-        inst.body = Some(self.body(making, at));
+        inst.body = Some(making.bodies[&at]);
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
@@ -594,13 +589,7 @@ impl<'a> Link<'a> {
     /// The function that makes the one call of adapter `of`, instance `id`
     /// (`selfhost/src/emit/dyn_value.hd`): a plain function whatever its item, so it takes
     /// nothing of the adapter's own.
-    fn call_body(
-        &mut self,
-        making: &mut Making<'_, 'a>,
-        id: InstId,
-        of: &Inst,
-        target: &Target,
-    ) -> Inst {
+    fn call_body(making: &mut Making<'_, 'a>, id: InstId, of: &Inst, target: &Target) -> Inst {
         let (input, groups) = (making.input, making.groups);
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
@@ -611,7 +600,7 @@ impl<'a> Link<'a> {
             key,
             item,
             name: format!("{}#0", (input.path)(item)),
-            body: Some(self.body(making, at)),
+            body: Some(making.bodies[&at]),
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
@@ -627,20 +616,18 @@ impl<'a> Link<'a> {
         inst
     }
 
-    /// Numbers the bodies of instances `ids`, each once, and asks what their
-    /// calls do, all together: they name mostly the same callees.
+    /// Numbers the bodies of instances `ids`, each once.
     ///
     /// Cost: one look at each instance.
-    fn ask_calls(&mut self, making: &mut Making<'_, 'a>, ids: &[InstId]) -> StageResult<()> {
+    fn number_bodies(&mut self, making: &mut Making<'_, 'a>, ids: &[InstId]) {
         let input = making.input;
         for &id in ids {
             let Some(at) = making.groups.index(id) else {
                 continue;
             };
             // An adapter that forwards to its target runs no body.
-            let calls = &input.collected.calls[id.idx()];
             let adapter = matches!(input.collected.table.sub[id.idx()], Sub::Adapter);
-            if adapter && crate::emit::forwards(input, &calls[&0]).is_some() {
+            if adapter && !input.collected.instance_bodies.contains_key(&id) {
                 continue;
             }
             if let Entry::Vacant(new) = making.bodies.entry(at) {
@@ -649,20 +636,7 @@ impl<'a> Link<'a> {
                 self.bodies.push(b);
             }
         }
-        let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
-        let out = &mut self.body_calls;
-        (input.body_calls)(&self.bodies, named, &mut |make| {
-            crate::work::body_calls();
-            out.push(crate::recorded(input, &mut *make));
-        })
-    }
-
-    /// The number of the link's distinct body `at`. The part being made
-    /// reads what the program answered of the body's calls.
-    fn body(&self, making: &Making<'_, 'a>, at: usize) -> u32 {
-        let number = making.bodies[&at];
-        crate::absorb(making.input, &self.body_calls[number as usize].1);
-        number
+        crate::work::link_bodies(self.bodies.len());
     }
 
     /// Adds what `calls` reach to the link's tables.
@@ -722,20 +696,23 @@ impl<'a> Link<'a> {
         crate::absorb(input, &self.callees[at as usize].1);
     }
 
-    /// What instance `k`'s part was made from.
-    pub(crate) fn reads_of(&self, k: usize) -> &Reads {
-        &self.reads_of[k]
-    }
-
-    /// How many instances it asks for.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.insts.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.insts.is_empty()
+    /// What the unit of instance `k` was made from: its part, and what
+    /// `emitted` says that the emitter read.
+    pub(crate) fn reads_of(
+        &self,
+        input: &Input<'_>,
+        k: usize,
+        emitted: &crate::SummaryReads,
+    ) -> Reads {
+        let part = &self.reads_of[k];
+        let ((), summaries) = crate::recorded(input, || {
+            crate::absorb(input, &part.summaries);
+            crate::absorb(input, emitted);
+        });
+        Reads {
+            insts: part.insts.clone(),
+            summaries,
+        }
     }
 
     /// The request's bytes: the version, the build's `settings`, the type
@@ -779,11 +756,6 @@ impl<'a> Link<'a> {
         // names.
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
         let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
-        for (calls, _) in &self.body_calls {
-            calls.owned.put(&mut o);
-            calls.kept.put(&mut o);
-            calls.quiet.put(&mut o);
-        }
         o.w.len_of(&self.callees);
         for (c, _) in &self.callees {
             c.key.put(&mut o);
@@ -1000,6 +972,7 @@ impl<'a> Link<'a> {
 /// ([`hd_mono::Loans`]), which every unit's key holds. Cost: one look at each of
 /// their `types`, and each type named once.
 fn lent(input: &Input<'_>, ids: &[InstId], types: &[Ty]) -> Vec<Lent> {
+    use hd_mono::layout::strip_newtype;
     let loans = &input.collected.loans;
     if loans.types.is_empty() {
         return Vec::new();
@@ -1017,7 +990,8 @@ fn lent(input: &Input<'_>, ids: &[InstId], types: &[Ty]) -> Vec<Lent> {
         }
     };
     for &t in types {
-        if let hd_mono::held::Kind::Ref { target, .. } = hd_mono::held::kind(pool, env, t)
+        if let TyData::Ref { inner, .. } = pool.get(strip_newtype(pool, env, t))
+            && let target = strip_newtype(pool, env, inner)
             && let Some(&exclusive) = loans.types.get(&target)
         {
             add(target, false, exclusive);
@@ -1092,7 +1066,7 @@ pub struct Request {
 impl Request {
     /// Gives each instance this request could not ask for its own reason, in
     /// place of what the stage says of the empty body it was sent.
-    pub fn settle(&self, units: &mut [Result<Unit, Refused>]) {
+    pub fn settle(&self, units: &mut [Answer]) {
         for (k, why) in &self.refused {
             units[*k] = Err(Refused {
                 why: why.clone(),
@@ -1132,7 +1106,8 @@ const CAPTURES: u8 = 3;
 const LANES: u8 = 4;
 
 /// Reads the stage's answer: the steps it took, then the units `link` asks
-/// for, with why it refused each other.
+/// for, with why it refused each other. `reads` makes the reads of the notes
+/// that a unit names, or `None` when one is no note of the link's.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -1142,7 +1117,8 @@ pub fn read_units(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-) -> StageResult<Vec<Result<Unit, Refused>>> {
+    reads: &dyn Fn(&[u32]) -> Option<crate::SummaryReads>,
+) -> StageResult<Vec<Answer>> {
     let bug = |why: &str| {
         NotImplemented::bug(
             Stage::Emit,
@@ -1167,7 +1143,9 @@ pub fn read_units(
                 let tys = (0..r.count())
                     .map(|_| tables.ty(r.u32()))
                     .collect::<Option<Vec<_>>>()?;
-                out.push(Ok((r.blob().to_vec(), tys)));
+                let notes: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                let read = if link.stored { reads(&notes)? } else { None };
+                out.push(Ok(((r.blob().to_vec(), tys), read)));
                 continue;
             }
             let ty = r.u32();
@@ -1188,7 +1166,7 @@ pub fn read_units(
 
 #[cfg(test)]
 mod tests {
-    use super::{Refused, Request, Unit, put_bodies};
+    use super::{Answer, Refused, Request, put_bodies};
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
@@ -1215,7 +1193,7 @@ mod tests {
             b.body_mut().extra.extend(coercion);
             let made = b.emit(Tag::Coerce, value.0, record, Ty::I32, node);
             let root = b.close_block(block, Some(made), Ty::I32, node);
-            b.finish(root, &[]).expect("a coercion's body")
+            b.finish(root)
         };
         let (first, none, last) = (body("first", NONE), body("none", 1), body("last", NONE));
         let mut w = Writer::default();
@@ -1230,8 +1208,8 @@ mod tests {
         assert_eq!(refused[&1], why);
 
         // The stage refuses the empty body in its own words.
-        let made = |n: u8| -> Result<Unit, Refused> { Ok((vec![n], Vec::new())) };
-        let refusal = |why: &str| -> Result<Unit, Refused> {
+        let made = |n: u8| -> Answer { Ok(((vec![n], Vec::new()), None)) };
+        let refusal = |why: &str| -> Answer {
             Err(Refused {
                 why: why.to_owned(),
                 limit: None,

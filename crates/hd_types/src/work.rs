@@ -17,7 +17,7 @@ pub fn count_type_nodes<R>(run: impl FnOnce() -> R) -> (R, u64) {
 }
 
 /// One type node walked.
-pub fn type_node() {
+pub(crate) fn type_node() {
     hd_base::work::add(hd_base::work::Counter::TypeNodes, 1);
     hd_base::work::tally(&TYPE_NODES, 1);
 }

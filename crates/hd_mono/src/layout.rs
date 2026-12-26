@@ -18,13 +18,6 @@ pub enum A1Class {
     Ref,
 }
 
-/// The std types the backend gives a built-in shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StdKind {
-    Suspend,
-    Other,
-}
-
 /// Follows nominal newtypes to their bases, substituting arguments: a
 /// newtype erases to its base at run time (`types.newtype.construct-ref`,
 /// `types.newtype.construct-value`), so value layouts see the base. Type
@@ -60,40 +53,23 @@ pub fn strip_newtype(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Ty {
     }
 }
 
-/// Declared or anonymous enum payloads (`types.union.representation`).
+/// The newtype layers of `t`, outermost first, then the base
+/// [`strip_newtype`] returns. Each step is `strip_newtype`'s, so the walk
+/// ends where it does: O(layers).
 #[must_use]
-pub fn enum_variants(
-    pool: &InternPool,
-    env: &dyn LayoutEnv,
-    id: AdtId,
-    args: TyList,
-) -> Option<Vec<Vec<Ty>>> {
-    match id {
-        AdtId::Sum => Some(pool.list_items(args).iter().map(|&t| vec![t]).collect()),
-        AdtId::Declared(def) => env.enum_variants(def, args),
-        AdtId::Product { .. } => None,
+pub fn newtype_layers(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Vec<Ty> {
+    let base = strip_newtype(pool, env, t);
+    let mut out = Vec::new();
+    let mut layer = t;
+    while layer != base
+        && let Some((def, args)) = pool.adt(layer)
+        && let Some(inner) = env.newtype_base(def)
+    {
+        out.push(layer);
+        layer = pool.subst_owner(inner, def, pool.list_items(args));
     }
-}
-
-/// Product fields, substituted for a declaration and already concrete for
-/// an anonymous product. Sums have variants rather than product fields.
-#[must_use]
-pub fn product_fields(
-    pool: &InternPool,
-    env: &dyn crate::ProgramEnv,
-    id: AdtId,
-    args: TyList,
-) -> Vec<Ty> {
-    match id {
-        AdtId::Product { .. } => pool.list_items(args).to_vec(),
-        AdtId::Declared(def) => env
-            .data_fields(def)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|f| crate::subst(pool, env, def, args, f))
-            .collect(),
-        AdtId::Sum => Vec::new(),
-    }
+    out.push(base);
+    out
 }
 
 /// What layouts need to know about declared types (enum shapes).
@@ -110,23 +86,11 @@ pub enum Vector {
 }
 
 pub trait LayoutEnv {
-    /// Variant payload types of an enum, or `None` for a data type.
-    fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>>;
-    /// An enum's variant payload types as declared, over its own
-    /// parameters; `None` for any other item.
-    fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>>;
-    /// Which built-in std type `def` is, if any. Required: a default of
-    /// `Other` would lay out `List`, `Map` and `Suspend` as plain data.
-    fn std_kind(&self, def: DefId) -> StdKind;
     /// Which `std.simd` vector type `def` is, if any.
     fn vector(&self, def: DefId) -> Option<Vector> {
         let _ = def;
         None
     }
-    /// Whether `def` implements `std.rt.Drop`, so that releasing one of
-    /// its values has work even when it holds no counted reference
-    /// (`module.rt.drop.glue`).
-    fn has_drop(&self, def: DefId) -> bool;
     /// The base type a nominal newtype erases to at run time, over its
     /// own parameters (`types.newtype.construct-ref`,
     /// `types.newtype.construct-value`); `None` for any other item.
@@ -406,7 +370,7 @@ pub enum Sub {
 impl Sub {
     /// The kind, then the body index: an adapter never shares a key or a
     /// code-entry hash with a body.
-    pub fn hash_into(self, h: &mut StableHasher) {
+    pub(crate) fn hash_into(self, h: &mut StableHasher) {
         match self {
             Sub::Body(k) => {
                 h.u8(0);
@@ -449,7 +413,7 @@ pub fn instance_key(
 /// A2): per parameter index the instance's caller always passes one closure
 /// literal for, that literal's code instance key, sorted by index. Empty
 /// for every other instance.
-pub type Known = Box<[(u32, Hash128)]>;
+pub(crate) type Known = Box<[(u32, Hash128)]>;
 
 /// The per-program instance table (`docs/compiler/data-structures.md` §3.22),
 /// in the collector's order (`selfhost/src/mono/instances.hd`).
@@ -499,12 +463,8 @@ impl InstanceTable {
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.item.len()
-    }
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.item.is_empty()
     }
     /// Content order: by instance key (§6.5), never by id.
     #[must_use]
@@ -518,28 +478,12 @@ impl InstanceTable {
 
 #[cfg(test)]
 mod tests {
-    use super::{A1Class, CanonMemo, KeyArg, LayoutEnv, StdKind, Sub, instance_key, strip_newtype};
+    use super::{A1Class, CanonMemo, KeyArg, LayoutEnv, Sub, instance_key, strip_newtype};
     use hd_base::{DefId, Hash128};
     use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
     struct Env;
     impl LayoutEnv for Env {
-        fn has_drop(&self, _def: DefId) -> bool {
-            false
-        }
-        fn enum_variants(&self, def: DefId, _: TyList) -> Option<Vec<Vec<Ty>>> {
-            match def.raw() {
-                1 => Some(vec![vec![], vec![]]),
-                2 => Some(vec![vec![Ty::I32], vec![Ty::STRING]]),
-                _ => None,
-            }
-        }
-        fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
-            self.enum_variants(def, TyList::EMPTY)
-        }
-        fn std_kind(&self, _: DefId) -> StdKind {
-            StdKind::Other
-        }
         fn newtype_base(&self, _: DefId) -> Option<Ty> {
             None
         }
@@ -550,18 +494,6 @@ mod tests {
 
     struct Newtypes(Vec<(DefId, Ty)>);
     impl LayoutEnv for Newtypes {
-        fn has_drop(&self, _def: DefId) -> bool {
-            false
-        }
-        fn enum_variants(&self, _: DefId, _: TyList) -> Option<Vec<Vec<Ty>>> {
-            None
-        }
-        fn enum_declared(&self, _: DefId) -> Option<Vec<Vec<Ty>>> {
-            None
-        }
-        fn std_kind(&self, _: DefId) -> StdKind {
-            StdKind::Other
-        }
         fn newtype_base(&self, def: DefId) -> Option<Ty> {
             self.0.iter().find(|(d, _)| *d == def).map(|(_, t)| *t)
         }

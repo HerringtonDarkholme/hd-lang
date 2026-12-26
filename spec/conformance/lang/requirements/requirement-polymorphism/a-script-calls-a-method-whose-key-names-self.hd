@@ -1,0 +1,26 @@
+# test: a script calls a trait method whose key names Self
+# Spec 11 Requirement Keys: req.key.binding.identity, module.init.script-profile.
+# expect-stdout: shelf: 7
+use std.console.println
+
+trait Store[T]:
+    fn put(&self, value: T) -> string
+
+trait Saves:
+    fn save(self) -> string $ Store[Self]
+
+impl Saves for i64:
+    fn save(self) -> string $ Store[i64]:
+        $.use(Store[i64]).put(self)
+
+struct Shelf:
+    label: string
+
+impl Store[i64] for Shelf:
+    fn put(&self, value: i64) -> string:
+        "${self.label}: $value"
+
+let n: i64 = 7
+kept := $.with(Store[i64]=Shelf { label: "shelf" }):
+    n.save()
+println(kept)
