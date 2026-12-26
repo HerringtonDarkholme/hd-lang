@@ -200,7 +200,7 @@ would move it. Dev is not a performance target.
 
 **Defaults.** A default expression reads the earlier arguments as shared
 borrows (`fn.default.earlier-borrows`). Its call lends each argument that
-does not copy, in every build (`Env::default_borrows`), and the default
+does not copy, in every build, and the default
 body leaves those parameters unowned. The call consumes its arguments as
 any call does: a default takes no count of an earlier argument.
 

@@ -190,11 +190,11 @@ pub struct FakeLauncher:
     pub native: bool = true
     ## What `granted!` answers.
     pub libraries: List[u8] = []
-    ## What the compiler answers to a job.
-    pub compiled: fn(List[u8]) -> Result[List[u8], string] = no_compiler
     ## What another `hd` does before it lets go of each lock file that is
     ## there; no lock file is there without it.
     pub holder: (fn!(string) -> void)? = .None
+    ## What the compiler answers to a job.
+    pub compiled: fn(List[u8]) -> Result[List[u8], string] = no_compiler
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None

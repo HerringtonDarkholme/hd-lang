@@ -156,8 +156,7 @@ An `i32` argument is unsigned on both hosts: a length, an address, a
 count, a port or a handle number, a wasm32 `usize` past 2 GiB too. The
 wasmtime host reads each with `usize_arg`, and the Node host with
 `usize` (`host/core.ts`). Only `fact(len)`'s -1 is signed. No std host
-method takes a signed 32-bit integer; `hd_host_abi`'s
-`no_std_host_method_takes_a_signed_scalar` checks this.
+method takes a signed 32-bit integer.
 
 `hash_seed()` returns the 64-bit run seed. The instance asks once and
 keeps the answer in runtime globals shared by a session's inputs.

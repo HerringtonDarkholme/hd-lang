@@ -65,7 +65,7 @@ owns what each task does.
   asks computes each unit's reach once, as a persistent set that starts
   from its deepest dependency's and shares its structure. Each solving
   context (a module's bodies, a `HeaderCheck`) interns the units of
-  its closure that carry argument-owned impls into one `ImplUniverseId`
+  its closure that carry argument-owned impls into one impl universe
   ([docs/compiler/type-checking.md (trait solver) §3.2](../../docs/compiler/type-checking.md#32-owner-units)).
   - Equal lists get one id, so most modules of a package share one.
   - The id is a run ID. It keys the solver memo and never reaches a

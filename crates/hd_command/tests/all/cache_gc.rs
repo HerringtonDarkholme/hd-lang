@@ -204,6 +204,7 @@ fn a_collection_keeps_an_entry_of_every_kind() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn gc_reports_an_unreadable_inventory_without_printing_partial_sizes() -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -746,6 +747,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
+    // The first command starts a collection.
     files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
     let packs = |files: &mut Vec<String>| {
