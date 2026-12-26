@@ -2,7 +2,7 @@
 # @build: dev | checked
 # A value that holds a `Drop` hook (a `List`, its newtype, a struct
 # of them with a string) releases through its type's release shim
-# (`hd_layout::shims`): the shim stores its parameter in a frame slot,
+# (`pkg.layout.shims`): the shim stores its parameter in a frame slot,
 # calls each layer's hook on it, outermost first, then releases the
 # fields (`module.rt.drop.glue`). The checked build's audit finds no
 # leaked block: each list's buffer is freed once.

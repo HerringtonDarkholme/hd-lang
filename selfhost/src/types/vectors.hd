@@ -1,5 +1,5 @@
 ## The lanes of `std.simd`'s vector types, which the optimizer legalizes and
-## the emitter lays out (`hd_layout::vector_shape`).
+## the emitter lays out.
 use pkg.types.intern.NONE
 use pkg.types.pool.{F32, F64, I16, I32, I64, I8, Pool, U16, U64, U8, USIZE, is_integer}
 

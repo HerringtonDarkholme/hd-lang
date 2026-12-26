@@ -124,7 +124,40 @@ impl std::ops::Add<u32> for DataAddr {
     }
 }
 
-pub use hd_layout::Val;
+/// A scalar value class (rustc's `Primitive`). An address is an `i32` on
+/// Wasm32 and an `i64` on Wasm64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Val {
+    I32,
+    I64,
+    F32,
+    F64,
+    /// A Wasm `v128`: up to 16 bytes of a `std.simd` vector's lanes.
+    V128,
+}
+
+/// Which count a shim, the retain or the release of a value of one type,
+/// states (`selfhost/src/layout/shims.hd`, `selfhost/src/emit/count.hd`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shim {
+    Retain,
+    Release,
+    /// The release of a value in a cell, under the drop slots after it
+    /// (`selfhost/src/own/elaborate.hd`).
+    CellDrop,
+}
+
+/// Which of a value's counted parts a shim counts. A function value's
+/// input whose `Drop` ownership the callee takes splits them: the thin
+/// counted references, lent (`Thin`), and every other part, hooks included,
+/// transferred (`Rest`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Portion {
+    #[default]
+    All,
+    Thin,
+    Rest,
+}
 
 /// An explicit storage address. A binding keeps its original cell when a
 /// later input first takes a reference to it.
@@ -191,13 +224,7 @@ impl Session {
 
 /// A count shim emission request: its type, kind, portion, whether it
 /// takes its value by value, and its function key ([`Module::shim_key`]).
-pub type ShimRequest = (
-    hd_types::Ty,
-    hd_layout::shims::Shim,
-    hd_layout::shims::Portion,
-    bool,
-    Hash128,
-);
+pub type ShimRequest = (hd_types::Ty, Shim, Portion, bool, Hash128);
 
 /// The vtable instruction `at` of the unit's instance gives a value of type
 /// `from`. Collection's number for it is this link's, so the unit names the
@@ -320,7 +347,7 @@ pub struct Module {
     /// Each count shim emission asked for (`emit::shims`), by shape and
     /// kind: its key. Types of one shape share it; each is queued once, the
     /// first type of its shape, so the drain ends.
-    pub shims: hd_base::HashMap<(Hash128, hd_layout::shims::Shim, bool), Hash128>,
+    pub shims: hd_base::HashMap<(Hash128, Shim, bool), Hash128>,
     pub shim_queue: Vec<ShimRequest>,
     /// With origins: what each static data address holds, for
     /// development tools ([`crate::StaticData`]).

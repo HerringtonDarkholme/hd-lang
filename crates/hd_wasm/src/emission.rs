@@ -92,7 +92,7 @@ pub(crate) fn instances<'a>(
     let answered = hd_sched::par_map(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        let link = hd_layout::cached_for_run(layouts, || {
+        let link = hd_mono::held::cached_for_run(layouts, || {
             Link::new(input, m, groups, &ids[ids_of.clone()])
         })?;
         let answers = input.ported.emit(&link)?;
@@ -186,14 +186,14 @@ pub(crate) fn put_shim_sym(
     width: u32,
     o: &mut Out,
 ) {
-    use hd_layout::shims::{Portion, Shim};
+    use crate::module::{Portion, Shim};
     if kind == Shim::CellDrop {
         o.w.u8(2);
         return key.put(o);
     }
     let hooked = kind == Shim::Release
         && portion != Portion::Thin
-        && hd_layout::holds_drop(input.pool, input.env, t);
+        && hd_mono::held::holds_drop(input.pool, input.env, t);
     o.w.u8(1);
     (key, kind == Shim::Retain, width, hooked).put(o);
 }
@@ -359,9 +359,9 @@ fn refused(input: &Input<'_>, id: InstId, why: &Refused) -> NotImplemented {
 fn broken(input: &Input<'_>, limit: Broken) -> Option<NotImplemented> {
     let (pool, env) = (input.pool, input.env);
     match limit {
-        Broken::TooLarge(t) => Some(hd_layout::too_large(&hd_mono::shown_type(pool, env, t))),
-        Broken::Captures => Some(hd_layout::too_large("a closure's captures")),
-        Broken::Lanes(t) => hd_layout::vector_shape(pool, env, t)?.err(),
+        Broken::TooLarge(t) => Some(hd_mono::held::too_large(&hd_mono::shown_type(pool, env, t))),
+        Broken::Captures => Some(hd_mono::held::too_large("a closure's captures")),
+        Broken::Lanes(t) => hd_mono::held::lane_count_error(pool, env, t),
     }
 }
 

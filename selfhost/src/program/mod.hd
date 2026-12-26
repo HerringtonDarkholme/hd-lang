@@ -18,6 +18,7 @@ pub use self.{
     memory,
     owning,
     passes,
+    promoted,
     reads,
     settings,
     removal,

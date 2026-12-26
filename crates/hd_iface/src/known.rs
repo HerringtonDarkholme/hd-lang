@@ -319,7 +319,7 @@ pub struct KnownItems {
     pub room: DefId,
     pub alloc: DefId,
     /// `std.rt.alloc.retain_value` and `release_value`: a count shim is
-    /// one of these at its type (`hd_layout::shims`).
+    /// one of these at its type (`selfhost/src/layout/shims.hd`).
     pub retain_value: DefId,
     pub release_value: DefId,
     pub checked_allocate: DefId,

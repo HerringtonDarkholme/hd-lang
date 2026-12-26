@@ -315,6 +315,18 @@ impl Types:
             .No => (.None, counted, rooted.or(lent))
             .Maybe => (.None, counted, rooted)
 
+    ## Whether a promoted copy may take the referent of `t` by value, and
+    ## whether that referent has a counted part.
+    pub fn by_value(&mut self, t: u32) -> (bool, bool):
+        stripped := self.strip(t)
+        match self.pool.get(stripped):
+            .Ref(inner, _, _) => _ := self.lay(inner)
+            _ => return (false, false)
+        cx := &mut self.cx
+        match lent_referent(cx, t):
+            .Some(r) => (true, cx.holds(r, TRACKED))
+            .None => (false, false)
+
     ## Whether a value of `t` copies, with a `&mut` read as reborrowed: the
     ## checker holds its moves. A part that never copies decides before one
     ## that only an instance does (`ref.copy.structure`).

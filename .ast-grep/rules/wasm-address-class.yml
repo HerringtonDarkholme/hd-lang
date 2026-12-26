@@ -15,7 +15,6 @@ severity: error
 message: "a 32-bit constant or class test bypasses the target's pointer class; use addr_const/addr_len or Val::pointer(target), or state why the width is 32 bits with `ruled out:`"
 files:
   - crates/hd_wasm/src/**/*.rs
-  - crates/hd_layout/src/**/*.rs
   - crates/hd_run_wasmtime/src/**/*.rs
   - crates/hd_node/src/**/*.rs
 ignores:

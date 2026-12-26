@@ -252,13 +252,13 @@ pub(crate) fn observe_link_layouts<'b>(
     if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
         return;
     }
-    let changed: Vec<String> = hd_layout::cached(|| {
+    let changed: Vec<String> = hd_mono::held::cached(|| {
         bodies()
             .into_iter()
             .filter(|(_, body)| {
-                let before = hd_layout::cached_answers();
+                let before = hd_mono::held::cached_answers();
                 let _ = price(env, body);
-                hd_layout::cached_answers() != before
+                hd_mono::held::cached_answers() != before
             })
             .map(|(name, _)| name)
             .collect()

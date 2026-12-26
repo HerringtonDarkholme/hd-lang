@@ -178,7 +178,8 @@ macro_rules! fact_program {
 fn a_fact_context_is_made_for_each_shape_a_lookup_reads() {
     // No body reads the facts it is given, so no call gets a body of its
     // own for them; one lookup per shape gets each one body, whether the
-    // fact is there or not.
+    // fact is there or not. All of them call the one promoted copy of a
+    // callee.
     let none = context_bodies(fact_program!("fact_no_find_10"));
     assert_eq!(none, context_bodies(fact_program!("fact_no_find_40")));
     for (small, large) in [
@@ -191,8 +192,8 @@ fn a_fact_context_is_made_for_each_shape_a_lookup_reads() {
             fact_program!("fact_present_40"),
         ),
     ] {
-        assert_eq!(context_bodies(small), none + 10);
-        assert_eq!(context_bodies(large), none + 40);
+        let made = [small, large].map(|source| context_bodies(source) - none);
+        assert_eq!(made, [10 + 1, 40 + 1]);
     }
 }
 
