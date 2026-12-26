@@ -91,7 +91,7 @@ pub(crate) fn instances<'a>(
     let answered = threads.each(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        let link = Link::new(input, m, groups, &ids[ids_of]);
+        let link = Link::new(input, m, groups, &ids[ids_of])?;
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });
