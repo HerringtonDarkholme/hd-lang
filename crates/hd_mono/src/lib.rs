@@ -461,8 +461,8 @@ pub struct Collected {
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
     pub extra: Vec<Hash128>,
-    /// The compiler-supplied methods' bodies (`ProgramEnv::supplied_body`)
-    /// the program reaches, by `(trait method, self type)`.
+    /// The bodies the compiler writes for an intrinsic at one type that the
+    /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
@@ -497,10 +497,10 @@ pub struct Collected {
 }
 
 impl Collected {
-    /// The TIR of an instance whose item has no body of its own: the
-    /// compiler-supplied method's, at the instance's self type.
+    /// The TIR of an instance whose item is an intrinsic that the compiler
+    /// writes a body for, at the instance's type. `build_id`'s, which has no
+    /// type argument, is keyed at `void`.
     #[must_use]
-    /// `build_id`'s, which has no type argument, is keyed at `void`.
     pub fn supplied_body(&self, pool: &InternPool, item: DefId, args: TyList) -> Option<&Body> {
         let self_ty = (pool.list_items(args).first().copied())
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;

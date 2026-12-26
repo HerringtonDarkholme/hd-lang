@@ -994,10 +994,11 @@ mod packed {
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
+    /// | `scans` | its reader checks what the owned form it stands beside was made from, and the bodies it recorded |
     /// | `loans` | its reader checks every answer an entry read |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 10] = [
+    const RECORDED: [EntryKind; 11] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -1008,6 +1009,7 @@ mod packed {
         EntryKind::Owned,
         EntryKind::Unit,
         EntryKind::Loans,
+        EntryKind::Scans,
     ];
 
     fn recorded(kind: u16) -> bool {

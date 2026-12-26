@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, HashMap, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::Step;
@@ -28,6 +28,7 @@ use hd_types::{Ty, TyData, TyList};
 
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
+use super::own::scans::Scans;
 use super::own::{Node, Settling};
 use super::{Env, lock};
 
@@ -52,6 +53,14 @@ pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
     memo: BodyMemo,
+}
+
+impl Given {
+    /// The number of `body` in the job's list.
+    fn hold(&mut self, body: Arc<Body>) -> u32 {
+        self.held.push(body);
+        u32_of(self.held.len() - 1)
+    }
 }
 
 /// What a collection's result says after its status (`pkg.program.job`).
@@ -216,8 +225,12 @@ impl Env<'_> {
         let status = r.u8();
         if status == COLLECTED {
             let stores = hd_mono::told::Stores { pool, paths, syms };
-            let (program, made) =
-                hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            let hd_mono::told::Given {
+                program,
+                made,
+                traces,
+            } = hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            self.run.keep_scans(self.p, &program.table, traces);
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
@@ -292,7 +305,13 @@ impl Env<'_> {
             let (pool, paths, syms) = self.tables();
             let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
             let mut w = Message::new(told);
-            self.give(self.own_generated(body), given, &mut w)?;
+            match self.own_generated(body) {
+                Ok(body) => {
+                    w.u8(1);
+                    w.u32(given.hold(Arc::new(body)));
+                }
+                Err(error) => Self::give_error(error, given, &mut w),
+            }
             return Some(w.finish());
         }
         let t = self.read_told(r, told)?;
@@ -329,10 +348,21 @@ impl Env<'_> {
                     asked.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
+                let next = asked.get(..bodies)?;
+                let mut left: Vec<Node> = next.to_vec();
                 if scanned {
-                    self.give_begun(&asked, &items, w)?;
+                    self.own_together(&asked);
+                    let kept = self.kept_scans(next);
+                    self.give_begun(&asked, &items, &kept, given, w)?;
+                    left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
                 }
-                self.give_nodes(asked.get(..bodies)?, given, w)
+                self.give_nodes(&left, given, w)
+            }
+            "c_sent" => {
+                let body = given.held.get(r.u32() as usize)?.clone();
+                w.u8(1);
+                w.u32(1);
+                self.give_body(Some(&body), &body, given, w)
             }
             "c_shape" => {
                 let body = self.shape_body(t.def(r.u32())?);
@@ -524,11 +554,32 @@ impl Env<'_> {
     ) -> Option<()> {
         let item = t.def(r.u32())?;
         let made = match kind {
-            "c_supplied" => self.supplied_body(item, t.ty(r.u32())?),
+            "c_supplied" => match self.supplied_family(item, t.ty(r.u32())?) {
+                Ok(Some(family)) => {
+                    w.u8(1);
+                    return self.rows(w, |rows| {
+                        rows.defs(&family);
+                        Some(())
+                    });
+                }
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
+            },
             "c_written" => {
                 let (ty, holds) = (t.ty(r.u32())?, r.u32() != 0);
                 let key = ProgramEnv::intrinsic(self, item)?;
-                (self.dbg_body(item, &key, ty, holds)).map(|body| Some(vec![body]))
+                let made = self.dbg_body(item, &key, ty, holds);
+                let n = self.node(item, self.run.pool.list(&[ty]));
+                // Its number alone where an earlier build's scan of it
+                // stands.
+                match made {
+                    Ok(body) if !self.kept_scans(&[n]).is_empty() => {
+                        w.u8(3);
+                        w.u32(given.hold(Arc::new(body)));
+                        return Some(());
+                    }
+                    made => made.map(|body| Some(vec![body])),
+                }
             }
             "c_crossing" => {
                 (self.crossing_run_body(item, &arms(r, t)?)).map(|body| Some(vec![body]))
@@ -550,21 +601,6 @@ impl Env<'_> {
         Some(())
     }
 
-    /// A byte that is 1, then the body; or an error.
-    fn give(&self, made: StageResult<Body>, given: &mut Given, w: &mut Message<'_>) -> Option<()> {
-        match made {
-            Ok(body) => {
-                w.u8(1);
-                let body = Arc::new(body);
-                self.give_body(Some(&body), &body, given, w)
-            }
-            Err(error) => {
-                Self::give_error(error, given, w);
-                Some(())
-            }
-        }
-    }
-
     /// A byte that is 2, then the error's number.
     fn give_error(error: NotImplemented, given: &mut Given, w: &mut Message<'_>) {
         w.u8(2);
@@ -581,13 +617,8 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        w.u32(match held {
-            Some(held) => {
-                given.held.push(held.clone());
-                u32_of(given.held.len() - 1)
-            }
-            None => NONE,
-        });
+        lock(&self.run.counters).collected_bodies += 1;
+        w.u32(held.map_or(NONE, |held| given.hold(held.clone())));
         self.tell_body(body, w).ok()
     }
 
@@ -612,22 +643,83 @@ impl Env<'_> {
         self.run.owned_bottom_up(self.p, &roots);
     }
 
+    /// The scans an earlier build kept of each of the owned `nodes`, while
+    /// what they read is as it was. A build that rechecks what it reuses
+    /// scans each again.
+    fn kept_scans(&self, nodes: &[Node]) -> HashMap<Node, Arc<Scans>> {
+        let mut out = HashMap::default();
+        if self.run.verifies_cache_hits() {
+            return out;
+        }
+        for &(def, args) in nodes {
+            let n = self.node(def, args);
+            let scans = lock(&self.p.scans).get(&n).cloned();
+            out.extend(scans.filter(|s| s.kept.is_some()).map(|s| (n, s)));
+        }
+        let kept = || out.values().filter_map(|s| s.kept.as_ref());
+        let mut reads: Vec<Node> = kept()
+            .flat_map(|kept| kept.reads.iter().map(|&(def, _)| (def, TyList::EMPTY)))
+            .collect();
+        reads.sort_stable_by_key(|n| n.0.raw());
+        reads.dedup();
+        self.own_together(&reads);
+        out.retain(|_, s| (s.kept.as_ref()).is_some_and(|kept| self.run.unread(self.p, kept)));
+        out
+    }
+
     /// What the scans of `nodes` start with: the parameter whose loan each
     /// one's result carries, 255 for none, and the types that the source
-    /// body of each of `items` writes.
+    /// body of each of `items` writes; then for those whose scans are
+    /// `kept`, their place in `nodes`, their body's number, and what each
+    /// scan asked for.
     fn give_begun(
         &self,
-        nodes: &[(DefId, TyList)],
+        nodes: &[Node],
         items: &[DefId],
+        kept: &HashMap<Node, Arc<Scans>>,
+        given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        self.own_together(nodes);
+        let mut scanned = hd_base::HashSet::default();
+        let mut whole = Vec::new();
+        for (k, &(def, args)) in nodes.iter().enumerate() {
+            match kept
+                .get(&self.node(def, args))
+                .and_then(|s| s.kept.as_ref())
+            {
+                Some(scans) => whole.push((k, scans)),
+                None => {
+                    scanned.insert(def);
+                }
+            }
+        }
         self.rows(w, |rows| {
             for &(def, args) in nodes {
                 let loan = self.return_loan_parameter(def, args);
                 rows.words.u8(loan.unwrap_or(u8::MAX));
             }
-            (items.iter()).try_for_each(|&def| rows.types(&self.closed_types(def)))
+            for &def in items {
+                if opt(scanned.contains(&def).then_some(()), &mut rows.words).is_some() {
+                    rows.types(&self.closed_types(def))?;
+                }
+            }
+            rows.count(whole.len());
+            for (k, scans) in whole {
+                let (def, args) = nodes[k];
+                // An item's own body is named by the item.
+                let body = match args {
+                    TyList::EMPTY => None,
+                    args => self.instance_body(def, args).ok()?,
+                };
+                rows.count(k);
+                rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
+                rows.count(scans.subs.len());
+                for (&sub, trace) in &scans.subs {
+                    rows.words.u32(sub);
+                    trace.write(&mut rows.tables, &mut rows.words)?;
+                }
+            }
+            Some(())
         })
     }
 

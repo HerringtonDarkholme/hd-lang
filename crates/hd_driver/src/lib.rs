@@ -1075,6 +1075,9 @@ struct ProgramTables {
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
     /// each node probed or walked, and the probes no walk has taken yet.
     probes: Mutex<own::Probes>,
+    /// Where the scans of each instance owned in dev are kept
+    /// ([`own::scans`]).
+    scans: Mutex<HashMap<own::Node, Arc<own::scans::Scans>>>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     /// In shards by address, so the link's threads read it without
@@ -11704,6 +11707,7 @@ impl Run<'_> {
             drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
             probes: Mutex::default(),
+            scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
@@ -16489,26 +16493,23 @@ impl Env<'_> {
         self.p.impl_rows.get(&impl_).copied()
     }
 
-    /// The body of a compiler-supplied impl's method at a concrete self
-    /// type, when the compiler generates one in TIR (a tuple's
-    /// `Structure`, `crates/hd_mono/DESIGN.md` §13.6): its signature is the trait
-    /// method's with `Self` replaced, so its instance's arguments are the
-    /// self type, then the trait's and the method's own. `None` when
-    /// emission lowers the method itself (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
-    /// The requested body first, followed by the cached helper bodies it calls.
-    pub(crate) fn supplied_body(
+    /// The methods and factories whose instances at `self_ty` run a body the
+    /// compiler writes, `method`'s first, then the cached helpers it calls
+    /// (a tuple's `Structure`, `crates/hd_mono/DESIGN.md` §13.6). Each
+    /// signature is the trait method's with `Self` replaced, so an
+    /// instance's arguments are the self type, then the trait's and the
+    /// method's own; its body is an instance's ([`Env::instance_body`]).
+    /// `None` when emission lowers the method itself
+    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    pub(crate) fn supplied_family(
         &self,
         method: DefId,
         self_ty: Ty,
-    ) -> StageResult<Option<Vec<Body>>> {
-        let Some(family) = self.raw_supplied_family(method, self_ty)? else {
-            return Ok(None);
-        };
-        if !family.index.contains_key(&method) {
-            return Ok(None);
-        }
-        self.owned_family(family.bodies.clone(), own::Marking::Template)
-            .map(Some)
+    ) -> StageResult<Option<Vec<DefId>>> {
+        let family = self.raw_supplied_family(method, self_ty)?;
+        Ok(family
+            .filter(|family| family.index.contains_key(&method))
+            .map(|family| family.bodies.iter().map(|body| body.item).collect()))
     }
 
     /// The body of one of the selection functions the compiler supplies per
@@ -16581,14 +16582,14 @@ impl Env<'_> {
         } else {
             own::Marking::Instance
         };
-        self.owned_generated(body, marking)
+        self.owned_generated(body, self.run.pool.list(&[ty]), marking)
     }
 
     /// `body`, which collection built (a function reference's call body,
     /// [`adapter_call_body`]), after the ownership passes, as the driver
     /// runs them over every body it supplies.
     pub(crate) fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
@@ -16616,7 +16617,7 @@ impl Env<'_> {
             stage: Stage::Collect,
         };
         let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
@@ -16638,7 +16639,7 @@ impl Env<'_> {
             stage: Stage::Collect,
         };
         let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// The private `by Structure` templates (`DbgStructural`,

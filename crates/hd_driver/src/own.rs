@@ -57,8 +57,10 @@ pub(crate) enum GeneratedHandle {
 }
 
 mod facts;
+mod made;
 mod program;
 pub(crate) mod reuse;
+pub(super) mod scans;
 mod sites;
 pub(super) mod walk;
 
@@ -793,58 +795,6 @@ impl Env<'_> {
             })))
         })
         .clone()
-    }
-
-    /// A body collection generates (a supplied method's, a `dbg` body),
-    /// after the ownership passes. Its places are rooted at their locals
-    /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
-    pub(super) fn owned_generated(&self, body: Body, marking: Marking) -> StageResult<Body> {
-        let mut owned = self.owned_family(vec![body], marking)?;
-        owned.pop().ok_or_else(no_body)
-    }
-
-    /// [`Env::owned_generated`] of each of `bodies`, which do not call each
-    /// other through a summary: no call names one by an instance.
-    pub(super) fn owned_family(
-        &self,
-        mut bodies: Vec<Body>,
-        marking: Marking,
-    ) -> StageResult<Vec<Body>> {
-        for body in &mut bodies {
-            // A generated body is built at its concrete type and gets no
-            // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
-            // as a list literal's builder calls, is chosen at its closed
-            // receiver here, as `fold_and_inline` chooses a plain body's.
-            hd_tir::inline::rechoose(body, &|t, s, a| Env::select_choice(self, t, s, a));
-            Self::root(body);
-        }
-        // The passes read what a callee's summary lends, so it is owned
-        // before them, as the walk owns every other body's callees.
-        if self.run.summarizes() {
-            self.own_callees(&self.callees_of(&bodies)?);
-        }
-        let settling = Settling {
-            marking,
-            lent: false,
-            silent: false,
-        };
-        lock(&self.run.counters).uncached_owned += bodies.len();
-        let own = |member: &Member| {
-            self.run.with_env(self.p, |env| {
-                let made = env.own_passes(std::slice::from_ref(member), false)?;
-                one(made).map(|made| made.body)
-            })
-        };
-        let members = (bodies.into_iter())
-            .map(|body| Member {
-                body,
-                args: TyList::EMPTY,
-                settling,
-                told: false,
-            })
-            .collect::<Vec<_>>();
-        // The bodies are independent.
-        (hd_sched::par_map(&members, own).into_iter()).collect()
     }
 
     /// Owns the instances `nodes`, whose summaries the passes over a body
@@ -2575,17 +2525,14 @@ impl Run<'_> {
         Some(k.finish())
     }
 
-    /// The owned form an `owned` entry's sections hold, while the bodies
-    /// it read are unchanged.
-    fn owned_from(
+    /// `Some` while what an owned form was made from is as its entry says:
+    /// each body read by its TIR hash, each declaration by its deep hash,
+    /// and each body's declarations by their digest.
+    fn reads_unchanged(
         &self,
         p: &ProgramTables,
-        sections: &[super::CacheSection],
-        args: TyList,
-    ) -> Option<Stored> {
-        let [hash, wire, reads, decls, bodies, facts] = sections else {
-            return None;
-        };
+        [reads, decls, bodies]: [&super::CacheSection; 3],
+    ) -> Option<()> {
         for (path, then) in hash_rows(reads)? {
             if p.bodies.all.get(&path)?.tir_hash()? != then {
                 return None;
@@ -2600,6 +2547,23 @@ impl Run<'_> {
                 return None;
             }
         }
+        Some(())
+    }
+
+    /// The owned form an `owned` entry's sections hold, while the bodies
+    /// it read are unchanged.
+    fn owned_from(
+        &self,
+        p: &ProgramTables,
+        key: Hash128,
+        sections: &[super::CacheSection],
+        args: TyList,
+    ) -> Option<Stored> {
+        let [hash, wire, reads, decls, bodies, facts] = sections else {
+            return None;
+        };
+        let made = [&**hash, &**reads, &**decls, &**bodies];
+        self.reads_unchanged(p, [reads, decls, bodies])?;
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
         let (body, names) = hd_tir::wire::read_body_knowing(
             wire,
@@ -2615,7 +2579,42 @@ impl Run<'_> {
             hash,
             named: named(wire, &names, args),
             callees: self.read_facts(facts)?.callees,
+            scans: self.stored_scans(key, made),
         })
+    }
+
+    /// The bodies `reads` that a step over item `def`'s body read, other
+    /// than std's, which the toolchain hash covers, and `def`'s own, as
+    /// rows of a path hash and a TIR hash. `reads` is left sorted, each once.
+    fn read_rows(&self, p: &ProgramTables, def: DefId, reads: &mut Vec<DefId>) -> Vec<u8> {
+        let std = self.table.packages.len() - 1;
+        reads.sort_stable_by_key(|d| d.raw());
+        reads.dedup();
+        let mut rows = Vec::with_capacity(reads.len() * 32);
+        let mut sorted = Vec::with_capacity(reads.len());
+        for &read in &*reads {
+            // A bodyless callee is a declaration, among the decls below.
+            let Some(lazy) = self.lazy_body(p, read) else {
+                continue;
+            };
+            let wire = lazy.wire.as_ref();
+            if read == def
+                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
+            {
+                continue;
+            }
+            // A body built in this run has no bytes, and no later build
+            // finds its zero hash.
+            let then = lazy.tir_hash().unwrap_or_default();
+            sorted.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
+        }
+        // Path order, so equal reads give equal bytes in any run.
+        sorted.sort_stable_by_key(|&(path, _)| path.0);
+        for (path, then) in sorted {
+            rows.extend_from_slice(&path.0.to_le_bytes());
+            rows.extend_from_slice(&then.0.to_le_bytes());
+        }
+        rows
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
@@ -2638,34 +2637,7 @@ impl Run<'_> {
             mut reads,
             callees,
         } = store;
-        let def = n.0;
-        let std = self.table.packages.len() - 1;
-        reads.sort_stable_by_key(|d| d.raw());
-        reads.dedup();
-        let mut rows = Vec::with_capacity(reads.len() * 32);
-        let mut sorted = Vec::with_capacity(reads.len());
-        for &read in &reads {
-            // A bodyless callee is a declaration, among the decls below.
-            let Some(lazy) = self.lazy_body(p, read) else {
-                continue;
-            };
-            let wire = lazy.wire.as_ref();
-            if read == def
-                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
-            {
-                continue;
-            }
-            // A body built in this run has no bytes, and no later build
-            // finds its zero hash.
-            let then = lazy.tir_hash().unwrap_or_default();
-            sorted.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
-        }
-        // Path order, so equal reads give equal bytes in any run.
-        sorted.sort_stable_by_key(|&(path, _)| path.0);
-        for (path, then) in sorted {
-            rows.extend_from_slice(&path.0.to_le_bytes());
-            rows.extend_from_slice(&then.0.to_le_bytes());
-        }
+        let rows = self.read_rows(p, n.0, &mut reads);
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
@@ -2684,11 +2656,11 @@ impl Run<'_> {
             callees,
             equation: None,
         })?;
-        self.put(
-            hd_cache::EntryKind::Owned,
-            key,
-            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies, &facts],
-        );
+        let hash = hash.0.to_le_bytes();
+        let sections: [&[u8]; 6] = [&hash, &wire, &rows, &decls, &bodies, &facts];
+        self.put(hd_cache::EntryKind::Owned, key, &sections);
+        let scans = Self::scans_at(key, [&hash, &rows, &decls, &bodies]);
+        lock(&p.scans).insert(n, scans.into());
         Some(named(&wire, &names, n.1))
     }
 
@@ -2814,7 +2786,7 @@ impl Run<'_> {
         Some(OwnedProbe {
             key: Some(key),
             hit: Some(sections.is_some()),
-            stored: sections.and_then(|s| self.owned_from(env.p, &s, n.1)),
+            stored: sections.and_then(|s| self.owned_from(env.p, key, &s, n.1)),
         })
     }
 
@@ -3118,8 +3090,13 @@ impl Run<'_> {
     /// for collection, an item's own in its lazy body.
     fn take_stored(&self, p: &ProgramTables, n: Node, stored: Stored) {
         let Stored {
-            body, hash, named, ..
+            body,
+            hash,
+            named,
+            scans,
+            ..
         } = stored;
+        lock(&p.scans).insert(n, scans.into());
         #[cfg(feature = "testing")]
         let armed = test_hooks::verify_stored(self, p, &body);
         #[cfg(not(feature = "testing"))]
@@ -3129,15 +3106,7 @@ impl Run<'_> {
         // would (#2861); `Collect` fails with the first finding.
         let verify = self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(n.0));
         if armed || verify {
-            let found = match self.with_env(p, |env| env.verify_elaborated(&body)) {
-                Ok(found) => found,
-                Err(e) => Some(e.what),
-            };
-            if let Some(found) = found {
-                let path = self.names().path(body.item);
-                lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
-            }
-            lock(&self.counters).stored_verified += 1;
+            self.verify_taken(p, &body);
         }
         if n.1 != TyList::EMPTY {
             let body = std::sync::Arc::new(body);
@@ -3149,6 +3118,20 @@ impl Run<'_> {
         {
             keep_wire(p, body, None, named);
         }
+    }
+
+    /// Verifies `body`, taken from the store, for `Collect` to fail with what
+    /// the verifier finds first.
+    fn verify_taken(&self, p: &ProgramTables, body: &Body) {
+        let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
+            Ok(found) => found,
+            Err(e) => Some(e.what),
+        };
+        if let Some(found) = found {
+            let path = self.names().path(body.item);
+            lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
+        }
+        lock(&self.counters).stored_verified += 1;
     }
 
     /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
@@ -3290,6 +3273,7 @@ pub(super) struct Stored {
     /// Those its inlined body calls ([`walk::Facts`]), which the walk probes
     /// next.
     callees: Vec<Node>,
+    scans: scans::Scans,
 }
 
 /// Where a dev build stores an owned form: its key, the bodies its inlining
