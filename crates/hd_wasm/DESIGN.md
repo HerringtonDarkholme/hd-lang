@@ -795,14 +795,14 @@ shims of the parts that have their own. A heap object's release glue
   suspension frames follow the same ownership model.
 - **Every body is the passes' output.** The driver runs the passes over
   each body, the ones collection generates included (a function
-  reference's call body, `hd_mono::adapter_call_body`, among them); the
+  reference's call body, `pkg.mono.program.adapter_call_body`, among them); the
   backend runs none. A body with a `use` read, which no pass decided, is
   refused as unsupported.
 - **Reads, drops, stores.** A `Read` copies (a count of its own), moves
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`hd_tir::own::consumers`, `Em::take`,
+  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`,
   `Em::take_from`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
@@ -1089,7 +1089,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   nothing either: the trait value it is made of borrows its
   source, whether a local reference converts (`RefToTraitValue`), a
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
-  `$.use` lends the caller-held provider (`hd_tir::own::dyn_view`,
+  `$.use` lends the caller-held provider (`pkg.own.shape.dyn_view`,
   `provider_view`). One that takes a count anyway, a `*dyn` call result or
   a copy, owns that trait value and releases it at its end
   (`Em::own_dyn_value`).
@@ -1250,7 +1250,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   A closure checks an access through a `*T` it captured against its
   creator's own loans through it (E.2): a TIR pass gives each pointer
   local that a closure captures, and that its creator takes a loan
-  through, an `i32` counter local (`hd_tir::own::loans::share_counters`);
+  through, an `i32` counter local (`pkg.own.share_counters`);
   each capturing closure captures it shared, so it lives in a cell, and
   the loan statements name it.
   A `*dyn` or `*mut dyn` receiver lends the object at the pointer's data
@@ -2324,7 +2324,7 @@ is below.
   each relied-on argument is `&` or `&mut` of a part of a local no
   closure captures, or of what one of the caller's relied-on parameters
   refers to, with no other dereference, element or top-level binding,
-  in a body with no suspension point (`hd_tir::own::exclusive_call`):
+  in a body with no suspension point (`pkg.mono.exclusive.exclusive_call`):
   exclusivity then lets nothing else write it during the call. A trait
   table's slot of a `&mut self` method runs the copy when the copy relies
   on its receiver alone and every dynamic call of the method passes a
@@ -2354,7 +2354,7 @@ store.
   An `if` whose condition is an `i32` constant becomes a `block` of the
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
-  of its local (`opt/constant.rs`).
+  of its local (`selfhost/src/wasm_opt/constant.hd`).
   For the wasmtime pipeline (`flags::DOUBLE_ADD`), the same walk writes
   a float times 2.0 of a local's value, on either side, as that value
   plus itself, as LLVM's `DAGCombiner` does: exact in IEEE 754 for every
@@ -2722,7 +2722,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   through it (`hd_opt/src/inline.rs`, `by_value`), at a call whose
   argument for each is a `Ref` as above (`promotable_args_in`). The copy is
   promoted, and the caller's `Ref` becomes a `Read` of its place
-  (`hd_tir::inline::Site::by_value`), so the copy's parameter binds the
+  (`pkg.inline.policy`), so the copy's parameter binds the
   value: no reference lives in a local, which keeps the reason such
   callees stay calls away. The inliner runs before the passes, so
   a counted referent's read is theirs to decide: a temporary's count

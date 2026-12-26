@@ -65,7 +65,7 @@ from types and use sites. The ownership passes keep those marks
   `Env::fold_and_inline`), then the passes, so `OwnCx::counted` answers
   on concrete types. Dev and release builds run these stages in the same
   order. A generic local function is lifted to its own instance
-  (`hd_tir/src/ir/lift.rs`), so no instance body holds a generic
+  (`selfhost/src/tir/lift.hd`), so no instance body holds a generic
   sub-body.
 - **One job per body.** The driver sends the inlined body to the optimizer
   stage (`selfhost/src/program/job.hd`), which runs the passes, the proofs,
@@ -206,7 +206,7 @@ The passes write these; the checker writes none but the pointer loans.
 | --- | --- | --- |
 | `Drop` | a: place | releases the value at the place and leaves it empty. A drop of an empty place does nothing |
 | `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.hd`) |
-| `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
+| `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`selfhost/src/own/drop_flags.hd`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
 | `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`own/loans.rs`; docs/compiler/ownership.md) |
 | `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/loan_ends.hd`) |
