@@ -399,6 +399,7 @@ mod host_declaration_tests {
 
     #[test]
     fn a_package_named_std_is_not_the_compiler_owned_standard_library() {
+        hd_testkit::install_parser();
         let files = sources(include_str!("programs/lib/marked_server.hd"));
         let table = ModuleTable::discover_all(&[PackageIn {
             name: "std",
