@@ -1,0 +1,453 @@
+## The runner on a suite in memory, whose builds and runs say what a test asks.
+use pkg.conformance.case.{Case, Phase, fixture}
+use pkg.conformance.judge.{Ran, run_case}
+use pkg.conformance.run.{Item, Part, Plan, Report, finish, plan, run}
+use pkg.conformance.settings.{Given, Settings}
+use pkg.conformance.suite.{
+    Build,
+    Built,
+    Diagnostic,
+    Done,
+    Gap,
+    Goal,
+    Module,
+    Run,
+    Suite,
+    TestCase,
+    Work,
+}
+use std.testing.it_each
+
+struct Fake:
+    files: Map[string, string] = {}
+    built: fn(Build) -> Result[Built, string] = linked
+    did: fn(Run) -> Result[Done, string] = passes
+    builds: List[Build] = []
+    runs: List[Run] = []
+    lines: List[string] = []
+    asked: usize = 0
+
+impl Suite for Fake:
+    fn read!(&self, path: string) -> Result[string?, string]:
+        .Ok(self.files.get(&path).copied())
+
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        let mut names: Map[string, bool] = {}
+        for (file, _) in &self.files:
+            match file.strip_prefix(if path.ends_with("/"): path else: "$path/"):
+                .Some(rest) =>
+                    match rest.split_once("/"):
+                        .Some((folder, _)) => names[folder] = true
+                        .None => names[rest] = false
+                .None => pass
+        .Ok(if names.is_empty(): .None else: .Some(names.entries()))
+
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]:
+        self.files[path] = text
+        .Ok(())
+
+    fn build!(&mut self, build: Build) -> Result[Built, string]:
+        self.asked += 1
+        self.builds.push(build.clone())
+        (self.built)(build)
+
+    fn run!(&mut self, run: Run) -> Result[Done, string]:
+        self.asked += 1
+        self.runs.push(run.clone())
+        (self.did)(run)
+
+    fn warm!(&mut self) -> void:
+        pass
+
+    fn log!(&mut self, line: string) -> void:
+        self.lines.push(line)
+
+    fn clock!(&self) -> f64:
+        0.5
+
+    fn code_cache!(&self) -> string:
+        "code cache: none"
+
+# A build that checks, and has a module when its goal makes one: 1 for V8 and 2
+# for Wasmtime.
+fn linked(build: Build) -> Result[Built, string]:
+    let number: usize = if build.engine == "v8": 1 else: 2
+    case := TestCase { file: "main.hd", kind: "it", run: .Some((0, 0)) }
+    let module: Module? = match build.goal:
+        .Check => .None
+        _ => .Some(Module { number, digest: "${build.engine} $number" })
+    .Ok(Built { module, cases: [case] })
+
+fn passes(run: Run) -> Result[Done, string]:
+    match run.work:
+        .Entry(_) => .Ok(Done {})
+        .Tests(_) => .Ok(Done { stdout: "{\"test\":0,\"status\":0,\"us\":5}\n" })
+
+fn given(vars: Map[string, string] = {}) -> Given:
+    let mut env: Map[string, string] = { "CI": "true" }
+    for (name, value) in vars:
+        env[name] = value
+    Given { env, wasmtime: true, jobs: 2 }
+
+fn case(path: string, expectation: string = "accept", phase: Phase = .Runtime) -> Case:
+    Case { path, phase, expectation, specification: "lang/01-a.md#r-a.b" }
+
+# What the case of `source` does.
+fn ran!(
+    suite: *mut Fake,
+    source: string,
+    expectation: string = "accept",
+    phase: Phase = .Runtime,
+    vars: Map[string, string] = {},
+) -> Ran:
+    suite.files["spec/conformance/lang/a.hd"] = source
+    settings := Settings::read(&given(vars)).expect("settings")
+    $.with(Suite=suite):
+        run_case!(settings, case("lang/a.hd", expectation, phase))
+
+fn verdict(ran: &Ran) -> string:
+    ran.bucket.unwrap_or("pass")
+
+fn error(code: string, lo: usize = 0) -> Diagnostic:
+    Diagnostic { code, message: "why", error: true, file: .Some("main.hd"), lo }
+
+it("each engine runs a build made for it, and both are compared"):
+    main := "pub fn main() -> void: pass\n"
+    builds := fn(suite: *mut Fake) -> string:
+        suite.builds.map(fn(b): "${b.engine}/${b.threads}/${b.again.unwrap_or(0)}").join(" ")
+    runs := fn(suite: *mut Fake) -> string:
+        suite.runs.map(fn(r): "${r.engine}:${r.module}").join(" ")
+    node := box(Fake {})
+    assert_equal(verdict(&ran!(node, main)), "pass")
+    assert_equal((builds(node), runs(node)), ("v8/1/0 v8/1/0", "node:1"))
+    both := box(Fake {})
+    let did = ran!(both, main, vars={ "HD_CONFORMANCE_ENGINE": "wasmtime" })
+    assert_equal(builds(both), "wasmtime/1/0 wasmtime/1/0 v8/1/0")
+    assert_equal(runs(both), "node:1 wasmtime:2")
+    assert_equal((did.counts.node_entries, did.counts.matches, did.differences.len()), (1, 1, 0))
+    only := box(Fake {})
+    did = ran!(only, main, vars={ "HD_CONFORMANCE_ENGINE": "wasmtime-only" })
+    assert_equal((builds(only), runs(only)), ("wasmtime/1/0 wasmtime/1/0", "wasmtime:2"))
+    # The build again is of what the judge runs, and each build of its case
+    # audits the cache.
+    again := box(Fake {})
+    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime", "HD_CONFORMANCE_DETERMINISM": "warm" }
+    _ := ran!(again, main, vars=vars)
+    assert_equal(builds(again), "wasmtime/1/0 wasmtime/1/1 v8/1/0")
+    assert(again.builds.all(fn(b): b.audit))
+
+it("the engines must do the same, but for the time"):
+    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    unlike := fn(run: Run) -> Result[Done, string]: .Ok(Done { digest: run.engine, stdout: "" })
+    let did = ran!(box(Fake { did: unlike }), "", vars=vars.clone())
+    assert_equal(verdict(&did), "pass")
+    assert_equal(
+        did.differences,
+        ["lang/a.hd\n  node     status 0 out \"\" err \"\"\n  wasmtime status 0 out \"\" err \"\""],
+    )
+    timed := fn(run: Run) -> Result[Done, string]:
+        us := if run.engine == "node": "1,\"frames\":[[1,2]]" else: "2"
+        .Ok(Done { digest: run.engine, stdout: "{\"test\":0,\"status\":0,\"us\":$us}\n" })
+    did = ran!(box(Fake { did: timed }), "tests:\n", vars=vars.clone())
+    assert_equal((did.differences.len(), did.counts.same_outcomes, did.counts.outcomes), (0, 1, 1))
+    output := fn(run: Run) -> Result[Done, string]:
+        .Ok(Done { stdout: "{\"test\":0,\"status\":0,\"stdout\":\"${run.engine}\",\"us\":1}\n" })
+    did = ran!(box(Fake { did: output }), "tests:\n", vars=vars)
+    assert_equal((did.differences.len(), did.counts.same_outcomes), (1, 0))
+    assert(did.differences[0].starts_with("lang/a.hd test outcomes (timing excluded)"))
+
+it("an engine or a compiler that fails is a crash, and never another run"):
+    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    broken := fn(run: Run) -> Result[Done, string]:
+        if run.engine == "node": .Ok(Done {}) else: .Err("wasmtime: refused")
+    let did = ran!(box(Fake { did: broken }), "", vars=vars.clone())
+    assert_equal((verdict(&did), did.detail), ("crash:wasmtime: refused", "wasmtime: refused"))
+    panicked := fn(_build: Build) -> Result[Built, string]: .Err("index out of range")
+    assert_equal(verdict(&ran!(box(Fake { built: panicked }), "")), "crash:index out of range")
+    # A V8 build that makes nothing is the compiler's fault, and not the case's.
+    lost := fn(build: Build) -> Result[Built, string]:
+        if build.engine == "v8": .Ok(Built {}) else: linked(build)
+    assert(
+        verdict(&ran!(box(Fake { built: lost }), "", vars=vars))
+            .starts_with("crash:the V8 build made no module"),
+    )
+
+it_each("a type case has its one error on the marked line", [
+    ("reject", [error("a-b", 2)], "pass"),
+    ("reject", [error("a-b", 0)], "fail:a-b"),
+    ("reject", [error("a-c", 2)], "fail:a-c"),
+    ("reject", [error("a-b", 2), error("a-c", 2)], "fail:a-b"),
+    ("reject", [Diagnostic { ...error("a-b", 2), file: .Some("other.hd") }], "fail:a-b"),
+    # A warning is no reason, and a stage's gap is not the program's fault.
+    ("reject", [Diagnostic { ...error("lint"), error: false }, error("a-b", 2)], "pass"),
+    ("reject", [error("unsupported")], "fail:no-diagnostic"),
+    ("reject", [], "fail:no-diagnostic"),
+    ("accept", [], "pass"),
+    ("accept", [error("a-c")], "fail:a-c"),
+    # An internal error fails a case that also has its diagnostic.
+    (
+        "reject",
+        [error("a-b", 2), Diagnostic { ...error("unsupported"), internal: true }],
+        "fail:internal-error",
+    ),
+], body=fn!(row: (string, List[Diagnostic], string)):
+    diagnostics := row._1.clone()
+    said := fn(_build: Build) -> Result[Built, string]:
+        .Ok(Built { diagnostics: diagnostics.clone() })
+    text := if row._0 == "reject": "x\ny # diagnostic: a-b\n" else: "x\ny\n"
+    did := ran!(box(Fake { built: said }), text, row._0, .Type)
+    assert_equal(verdict(&did), row._2)
+)
+
+it("a stage's gap makes a case unsupported, and the back half's only in a build"):
+    gap := fn(stage: string, why: string) -> fn(Build) -> Result[Built, string]:
+        fn(build: Build) -> Result[Built, string]:
+            diagnostics := if build.goal == .Check: [] else: [error("unsupported")]
+            .Ok(Built { diagnostics, gaps: [Gap { stage, why }] })
+    assert_equal(verdict(&ran!(box(Fake { built: gap("Body", "") }), "")), "unsupported:Body")
+    linear := gap("Collect", "a thing in the linear backend")
+    assert_equal(verdict(&ran!(box(Fake { built: linear }), "")), "unsupported:Collect: a thing")
+    # The package check leaves a gap behind for the back half to report.
+    assert_equal(
+        verdict(&ran!(box(Fake { built: gap("Collect", "") }), "", "accept", .Type)),
+        "pass",
+    )
+
+it_each("the lines of the test cases decide", [
+    # The second case expects the panic `overflow`.
+    ("0 0", "accept", "pass"),
+    ("0 -", "accept", "fail:runtime-exit"),
+    ("1 0", "accept", "fail:runtime-exit"),
+    ("0 1", "accept", "fail:runtime-exit"),
+    ("overflow 0", "accept", "fail:runtime-exit"),
+    ("overflow 0", "panic", "pass"),
+    ("other 0", "panic", "fail:runtime-exit"),
+    ("0 other", "accept", "fail:runtime-exit"),
+    ("0 skipped", "accept", "pass"),
+    ("empty 0", "accept", "pass"),
+    ("0 broken", "accept", "fail:runtime-exit"),
+], body=fn!(row: (string, string, string)):
+    let mut lines = ""
+    let at: usize = 0
+    for word in row._0.split(" "):
+        expects := at == 1
+        lines += match word:
+            "0" if expects =>
+                "{\"test\":1,\"status\":3,\"trapped\":true,\"category\":\"overflow\",\"message\":\"m\"}\n"
+            "0" => "{\"test\":0,\"status\":0}\n"
+            "1" if expects => "{\"test\":1,\"status\":0}\n"
+            "1" => "{\"test\":0,\"status\":1}\n"
+            "-" => ""
+            "empty" => "{\"test\":$at,\"row\":0,\"rows\":0}\n"
+            "skipped" => "{\"test\":$at,\"status\":0,\"skipped\":\"why\"}\n"
+            "broken" => "Error: no line\n"
+            _ =>
+                "{\"test\":$at,\"status\":3,\"trapped\":true,\"category\":\"$word\",\"message\":\"m\"}\n"
+        at += 1
+    let mut fake = Fake {}
+    fake.built = fn(build: Build) -> Result[Built, string]:
+        one := TestCase { file: "main.hd", kind: "it", run: .Some((0, 0)) }
+        two := TestCase { ...one, run: .Some((1, 0)), expect_panic: .Some("overflow") }
+        ignored := TestCase { ...one, run: .Some((2, 0)), ignored: true }
+        .Ok(Built { ...linked(build)?, cases: [one, two, ignored] })
+    fake.did = fn(_run: Run) -> Result[Done, string]: .Ok(Done { stdout: lines })
+    did := ran!(box(fake), "tests: # panic: overflow\n", row._1)
+    assert_equal(verdict(&did), row._2)
+)
+
+it("an entry is judged by its status, its panic and its output"):
+    ended := fn(status: i32, stdout: string, stderr: string) -> *mut Fake:
+        box(
+            Fake {
+                did: fn(_run: Run) -> Result[Done, string]: .Ok(Done { status, stdout, stderr })
+            }
+        )
+    expects := "# expect-stdout: a\n"
+    assert_equal(verdict(&ran!(ended(0, "a\n", ""), expects)), "pass")
+    assert_equal(verdict(&ran!(ended(0, "b\n", ""), expects)), "fail:stdout")
+    did := ran!(ended(3, "", "\npanic: overflow: x\n  at main\nmore\n"), expects)
+    assert_equal((verdict(&did), did.detail), ("fail:runtime-exit", "panic: overflow: x | at main"))
+    marked := "f() # panic: overflow\n"
+    for (status, text, expected) in [
+        (3, "panic: overflow: x", "pass"),
+        (3, "panic: other: x", "fail:runtime-exit"),
+        (0, "panic: overflow: x", "fail:runtime-exit"),
+    ]:
+        assert_equal(verdict(&ran!(ended(status, "", text), marked, "panic")), expected)
+
+it("a package tree's file takes its place there, with its doc tests"):
+    suite := box(Fake {})
+    suite.files["spec/conformance/lang/trees/shop/src/lib.hd"] = "old"
+    suite.files["spec/conformance/lang/trees/shop/src/a/b.hd"] = "b"
+    suite.files["spec/conformance/lang/trees/shop/notes.md"] = "no source"
+    suite.files["spec/conformance/std/trees/shop/src/c.hd"] = "another tier"
+    text := "# fixture-package-tree: shop/src/lib.hd\n## A doc.\n##\n## ```hd\n## x := 1\n## ```\npub fn f() -> void: pass\n"
+    assert_equal(verdict(&ran!(suite, text)), "pass")
+    files := suite.builds.map(fn(b):
+        b.files.map(fn(f): f._0).join(" ")
+    )
+    assert_equal(
+        files,
+        ["src/a/b.hd src/lib.hd tests/\$doc0.hd", "src/a/b.hd src/lib.hd tests/\$doc0.hd"],
+    )
+    assert_equal(suite.builds[0].files[1], ("src/lib.hd", text))
+    assert_equal(suite.builds[1].goal, .Tests("fixture.\$tests.\$doc0"))
+
+it("a role's fixture requires each package of its tier"):
+    suite := box(Fake {})
+    suite.files["spec/conformance/lang/packages/b/lib.hd"] = "b"
+    suite.files["spec/conformance/lang/packages/a/package-root.txt"] = "../../../../../lib/a\n"
+    suite.files["lib/a/hd.toml"] = "manifest"
+    suite.files["lib/a/src/lib.hd"] = "a"
+    suite.files["lib/a/tests/t.hd"] = "no source"
+    $.with(Suite=suite):
+        text := "# fixture-package-role: root-application\n"
+        found := fixture!(&case("lang/x/one.hd"), text, false).expect("a fixture")
+        assert_equal(found.primary, "src/main.hd")
+        assert_equal(
+            found.deps,
+            [("a", [("src/lib.hd", "a"), ("hd.toml", "manifest")]), ("b", [("src/lib.hd", "b")])],
+        )
+        std := fixture!(&case("std/x/one.hd"), "# fixture-package-role: standard-library\n", false)
+        assert_equal(std.map(fn(f): (f.package, f.primary)), .Ok(("std", "conformance/one.hd")))
+        layout := fixture!(&case("std/x/one.hd"), "# fixture-test-layout: integration\n", false)
+        assert_equal(layout.map(fn(f): f.primary), .Ok("tests/one.hd"))
+        unknown := fixture!(&case("std/x/one.hd"), "# fixture-test-layout: y\n", false)
+        assert_equal(unknown.err(), .Some("unsupported:Discover"))
+
+# A suite of `cases`, each a path, a phase and a text, with `known` as its known
+# failures.
+fn indexed(cases: List[(string, string, string)], known: string = "") -> *mut Fake:
+    let index = "path\tphase\texpectation\tspecification\n"
+    let mut files: Map[string, string] = {}
+    for (path, phase, text) in cases:
+        index += "$path\t$phase\taccept\tlang/01-a.md#r-a.b\n"
+        files["spec/conformance/$path"] = text
+    files["spec/conformance/cases.tsv"] = index
+    files["KNOWN_FAILURES.tsv"] = "path\tissue\tengine\treason\n$known"
+    box(Fake { files })
+
+fn paths(plan: &Plan) -> List[string]:
+    [for i in &plan.order => match &plan.items[*i]:
+        .Case(case) => case.path
+        _ => ""]
+
+# The report of a run of all of `suite`.
+fn report!(suite: *mut Fake, vars: Map[string, string] = {}) -> Result[Report, string]:
+    given := given(vars)
+    $.with(Suite=suite):
+        chosen := plan!(.Cases, &given)?
+        let mut ran: List[Ran] = []
+        for item in chosen.items.clone():
+            ran.push(run!(&given, item))
+        finish!(.Cases, &given, chosen, ran, 1.5)
+
+it("a plan starts the programs first, the longest of them before"):
+    suite := indexed(
+        [
+            ("lang/parse.hd", "parse", "a long text of a case"),
+            ("lang/short.hd", "runtime", "x"),
+            ("lang/64.hd", "runtime", "# fixture-target: wasm64\n"),
+            ("lang/long.hd", "runtime", "xxx"),
+            ("lang/same.hd", "runtime", "yyy"),
+        ],
+    )
+    $.with(Suite=suite):
+        chosen := plan!(.Cases, &given()).expect("a plan")
+        assert_equal(chosen.items.len(), 4)
+        assert_equal(
+            paths(&chosen),
+            ["lang/long.hd", "lang/same.hd", "lang/short.hd", "lang/parse.hd"],
+        )
+        # The shard is of the cases that the other variables leave.
+        vars := { "HD_CONFORMANCE_SHARD": "1/3", "HD_CONFORMANCE_PHASE": "runtime" }
+        part := plan!(.Cases, &given(vars)).expect("a plan")
+        assert_equal(paths(&part), ["lang/long.hd"])
+        assert_equal(part.notes, ["conformance case shard 1/3: 1 of 3 selected cases"])
+        suite.files["spec/conformance/lang/short.hd"] = "# fixture-target: wasm16\n"
+        assert_equal(
+            plan!(.Cases, &given()).err(),
+            .Some("lang/short.hd: unknown fixture target `wasm16`"),
+        )
+        local := Given { env: {}, wasmtime: false }
+        assert(plan!(.Cases, &local).err().expect("refused").contains("runs on CI only"))
+
+it("a run passes when only the known failures fail"):
+    cases := [("lang/a.hd", "runtime", ""), ("lang/b.hd", "runtime", "# expect-stdout: x\n")]
+    got := report!(indexed(cases.clone(), "lang/b.hd\t#1\t\twhy\n")).expect("a report")
+    assert_equal(&got.failures, &[])
+    assert(
+        got.text.contains(
+            "conformance slowest runtime cases (wall seconds):\n  0.500000\tlang/a.hd\n",
+        ),
+    )
+    assert(
+        got.text.ends_with(
+            "driver conformance on node, dev pipeline: pass 1, known 1, fail 0, unsupported 0, total 2\n  fail:stdout (1):\n    lang/b.hd (known, #1)\n",
+        ),
+    )
+    unlisted := report!(indexed(cases.clone())).expect("a report")
+    assert_equal(unlisted.failures.len(), 1)
+    assert(unlisted.failures[0].contains("lang/b.hd: fail:stdout"))
+    named := report!(indexed(cases), { "HD_CONFORMANCE_ONLY": "b.hd" }).expect("a report")
+    assert_equal(
+        named.notes,
+        [
+            "fail:stdout\tlang/b.hd\taccept\t",
+            "    1 fail:stdout",
+            "lang/01-a.md: pass 0 fail 1 unsupported 0",
+        ],
+    )
+
+it("only a known failure of one build hides a crash, and any an engines' difference"):
+    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    crashing := fn(known: string) -> *mut Fake:
+        let mut fake = indexed([("lang/a.hd", "runtime", "")], known)
+        fake.built = fn(_build: Build) -> Result[Built, string]: .Err("boom")
+        fake
+    pinned := report!(crashing("lang/a.hd\t#1\t@dev\twhy\n")).expect("a report")
+    assert_equal(&pinned.failures, &[])
+    each := report!(crashing("lang/a.hd\t#1\t\twhy\n")).expect("a report")
+    assert_equal(each.failures, ["compiler crashes:\nlang/a.hd: crash:boom"])
+    differing := fn(known: string) -> *mut Fake:
+        let mut fake = indexed([("lang/a.hd", "runtime", "# expect-stdout: x\n")], known)
+        fake.did = fn(run: Run) -> Result[Done, string]:
+            .Ok(Done { stdout: if run.engine == "node": "" else: "x\n", digest: run.engine })
+        fake
+    unlisted := report!(differing(""), vars.clone()).expect("a report")
+    assert_equal(unlisted.failures.len(), 1)
+    assert(unlisted.failures[0].starts_with("the engines differ on cases no known failure lists:"))
+    listed := report!(differing("lang/a.hd\t#1\tnode\twhy\n"), vars).expect("a report")
+    assert_equal(&listed.failures, &[])
+
+it("the hashes of the modules are kept, then compared"):
+    suite := indexed([("lang/b.hd", "runtime", "tests:\n"), ("lang/a.hd", "runtime", "")])
+    file := "target/conformance-wasm-digests-v8-dev.tsv"
+    check := { "HD_CONFORMANCE_WASM_DIGEST": "check" }
+    assert_equal(report!(suite, check.clone()).err(), .Some("record $file first"))
+    assert(report!(suite, { "HD_CONFORMANCE_WASM_DIGEST": "record" }).is_ok())
+    assert_equal(
+        suite.files.get(&file).copied(),
+        .Some("lang/a.hd\t-\tv8 1\nlang/b.hd\ttests\tv8 1\n"),
+    )
+    assert_equal(report!(suite, check.clone()).expect("a report").failures, [])
+    suite.files[file] = "lang/a.hd\t-\tv8 2\nlang/b.hd\ttests\tv8 1\n"
+    assert_equal(
+        report!(suite, check).expect("a report").failures,
+        ["Wasm digests differ from $file:\nlang/a.hd\t-\tv8 1\nlang/a.hd\t-\tv8 2"],
+    )
+
+it("the slowest cases are ten of each phase, and ties keep their order"):
+    cases := [for i in 0..12 => ("lang/$i.hd", "runtime", "")]
+    text := report!(indexed(cases)).expect("a report").text
+    let .Some((_, rows)) = text.split_once("runtime cases (wall seconds):\n") else:
+        panic("no list of the slowest")
+    listed := rows.lines().take_while(fn(l): !l.is_empty()).collect::[List[string]]()
+    assert_equal(listed, [for i in 0..10 => "  0.500000\tlang/$i.hd"])
+
+it("a run asks for each case the same, however many there are"):
+    asked := fn!(n: usize) -> usize:
+        suite := indexed([for i in 0..n => ("lang/$i.hd", "runtime", "tests:\n")])
+        _ := report!(suite).expect("a report")
+        suite.asked
+    assert_equal(asked!(32), 4 * asked!(8))

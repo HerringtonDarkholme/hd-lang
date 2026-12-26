@@ -1,8 +1,8 @@
 //! The root `KNOWN_FAILURES.tsv`: the conformance cases the Rust compiler
-//! may fail. Every indexed case of the driver tier
-//! (`hd_driver/tests/conformance.rs`) and the CLI tier
-//! (`hd_command/tests/cli_conformance.rs`) must pass unless a row lists it,
-//! and a listed case that passes is an error too, so the list stays exact.
+//! may fail, for the CLI tier (`hd_command/tests/cli_conformance.rs`): each
+//! of its cases must pass unless a row lists it, and a listed case that
+//! passes is an error too, so the list stays exact. The driver tier has the
+//! same rule in hd (`selfhost/src/known_failures.hd`).
 //!
 //! The file is tab-separated with the columns `path`, `issue`, `engine`,
 //! `reason`.

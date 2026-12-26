@@ -1,0 +1,2 @@
+## What the repository's other hd packages take from the compiler's.
+pub use self.{known_failures}

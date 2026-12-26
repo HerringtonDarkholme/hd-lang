@@ -826,6 +826,8 @@ dependencies = [
  "hd_types",
  "hd_wasm",
  "rayon",
+ "serde",
+ "serde_json",
  "wasmparser 0.261.0",
 ]
 

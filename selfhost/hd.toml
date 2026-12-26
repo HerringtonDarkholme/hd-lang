@@ -102,6 +102,11 @@ module = "bin.tir_view_stage"
 name = "cases-stage"
 module = "bin.cases_stage"
 
+# Runs the conformance suite (`crates/hd_driver/tests/conformance.rs`).
+[[executable]]
+name = "conformance-stage"
+module = "bin.conformance_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

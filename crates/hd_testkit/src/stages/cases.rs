@@ -6,16 +6,15 @@
 //! cost: one instance per case, about 1 ms, on one Node process per thread,
 //! and one request per baseline and per view.
 
-use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
 
+use hd_stages::testing::CASES;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Build, Case, Program, Views, inspection};
+use crate::runner;
 
 #[derive(Serialize)]
 enum Job<'a> {
@@ -43,22 +42,9 @@ enum Job<'a> {
     },
 }
 
-/// What the program asks while a job runs: a line of JSON, which the text of
-/// a write follows.
+/// What the program asks beside files while a job runs.
 #[derive(Deserialize)]
 enum Ask {
-    Read {
-        path: String,
-    },
-    List {
-        path: String,
-    },
-    Write {
-        path: String,
-    },
-    Remove {
-        path: String,
-    },
     View {
         name: String,
         build: Build,
@@ -66,21 +52,10 @@ enum Ask {
     },
 }
 
-/// What was asked for, or nothing of that name, or why it failed.
-type Answer = Result<Option<Vec<u8>>, String>;
-
-fn job<T: DeserializeOwned>(
-    job: &Job<'_>,
-    serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-) -> Result<T, String> {
-    let job = serde_json::to_vec(job).map_err(|e| e.to_string())?;
-    let answer = hd_stages::testing::cases(job, serve)?;
-    serde_json::from_slice(&answer).map_err(|e| e.to_string())
-}
-
 /// A job that asks for nothing.
 fn alone<T: DeserializeOwned>(asked: &Job<'_>) -> Result<T, String> {
-    job(asked, &mut |_| unreachable!("ruled out: it reads no suite"))
+    let ask = &mut |_: &[u8]| unreachable!("ruled out: it reads no suite");
+    runner::job(&CASES, asked, ask)
 }
 
 /// The case that `text` writes. `selfhost/src/cases/case.hd` says what its
@@ -126,38 +101,21 @@ pub fn run_dir(tests: &Path, views: &Views<'_>) {
 /// no case has.
 fn run(tests: &Path, views: &Views<'_>, bless: bool, only: Option<&str>) -> Result<String, String> {
     let ask = |asked: &Job<'_>| {
-        job::<Result<Value, String>>(asked, &mut |request| serve(tests, views, request))?
+        runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| {
+            serve(tests, views, request)
+        })?
     };
     let paths: Vec<String> =
         serde_json::from_value(ask(&Job::Plan { only })?).map_err(|e| e.to_string())?;
-    // The machine is shared, and `RUST_TEST_THREADS` limits only libtest's
-    // own threads.
-    let threads = std::env::var("HD_TEST_JOBS")
-        .ok()
-        .and_then(|jobs| jobs.parse().ok())
-        .filter(|&jobs: &usize| jobs >= 1)
-        .or_else(|| Some(std::thread::available_parallelism().ok()?.get()))
-        .unwrap_or(4)
-        .min(paths.len());
-    let next = AtomicUsize::new(0);
-    let ran = Mutex::new(vec![Ok(Value::Null); paths.len()]);
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                loop {
-                    let at = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(path) = paths.get(at) else { break };
-                    let did = job(&Job::Run { path, bless }, &mut |request| {
-                        serve(tests, views, request)
-                    });
-                    inspection::forget();
-                    ran.lock().unwrap_or_else(PoisonError::into_inner)[at] =
-                        did.map_err(|why| format!("{path}: {why}"));
-                }
-            });
-        }
+    let threads = runner::threads(usize::MAX);
+    let order: Vec<usize> = (0..paths.len()).collect();
+    let ran = runner::beside(threads, None, &order, |at| {
+        let path = &paths[at];
+        let job = Job::Run { path, bless };
+        let did = runner::job(&CASES, &job, &mut |request| serve(tests, views, request));
+        inspection::forget();
+        did.map_err(|why| format!("{path}: {why}"))
     });
-    let ran = ran.into_inner().unwrap_or_else(PoisonError::into_inner);
     let finish = Job::Finish {
         ran: ran.into_iter().collect::<Result<_, _>>()?,
         whole: only.is_none(),
@@ -166,76 +124,18 @@ fn run(tests: &Path, views: &Views<'_>, bless: bool, only: Option<&str>) -> Resu
     serde_json::from_value(ask(&finish)?).map_err(|e| e.to_string())
 }
 
-/// The answer to `request`, after a byte that says which kind it is.
+/// The answer to `request`: a file below `tests`, or a view. One that panics
+/// fails its case, by name, and the run goes on.
 fn serve(tests: &Path, views: &Views<'_>, request: &[u8]) -> Vec<u8> {
-    let (kind, bytes) = match answer(tests, views, request) {
-        Ok(Some(given)) => (1, given),
-        Ok(None) => (0, Vec::new()),
-        Err(why) => (2, why.into_bytes()),
-    };
-    let mut out = Vec::with_capacity(bytes.len() + 1);
-    out.push(kind);
-    out.extend(bytes);
-    out
-}
-
-fn answer(tests: &Path, views: &Views<'_>, request: &[u8]) -> Answer {
-    // JSON writes a newline in a text as an escape.
-    let end = request.iter().position(|b| *b == b'\n');
-    let (asked, text) = request.split_at(end.ok_or("a request ends its line")?);
-    match serde_json::from_slice(asked).map_err(|e| e.to_string())? {
-        Ask::Read { path } => found(std::fs::read(tests.join(path))),
-        Ask::List { path } => {
-            let entries = found(std::fs::read_dir(tests.join(path)))?;
-            let names = entries.map(|entries| {
-                entries
-                    .map(|entry| {
-                        let entry = entry.map_err(|e| e.to_string())?;
-                        // A link to a folder is one.
-                        let folder = entry.path().is_dir();
-                        Ok((entry.file_name().to_string_lossy().into_owned(), folder))
-                    })
-                    .collect::<Result<Vec<_>, String>>()
-            });
-            let names = names.transpose()?;
-            Ok(names.map(|names| serde_json::to_vec(&names).expect("names are JSON")))
-        }
-        Ask::Write { path } => {
-            let path = tests.join(path);
-            let folder = path.parent().expect("a file below `tests`");
-            std::fs::create_dir_all(folder)
-                .and_then(|()| std::fs::write(&path, &text[1..]))
-                .map_err(|e| e.to_string())?;
-            Ok(Some(Vec::new()))
-        }
-        Ask::Remove { path } => {
-            Ok(found(std::fs::remove_file(tests.join(path)))?.map(|()| Vec::new()))
-        }
-        Ask::View {
+    runner::serve(tests, request, &mut |ask| {
+        let Ask::View {
             name,
             build,
             program,
-        } => {
-            // A view that panics fails its case, by name, and the run goes on.
-            let shown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                views(&name, build, &program)
-            }));
-            match shown {
-                Ok(shown) => Ok(shown.map(String::into_bytes)),
-                Err(panic) => Err((panic.downcast_ref::<String>().cloned())
-                    .or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()))
-                    .unwrap_or_else(|| "a panic".to_owned())),
-            }
-        }
-    }
-}
-
-fn found<T>(done: std::io::Result<T>) -> Result<Option<T>, String> {
-    match done {
-        Ok(given) => Ok(Some(given)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+        } = ask;
+        let shown = runner::caught(|| views(&name, build, &program))?;
+        Ok(shown.map(String::into_bytes))
+    })
 }
 
 #[cfg(test)]

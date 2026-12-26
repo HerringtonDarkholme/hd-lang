@@ -46,7 +46,10 @@ gets, entry by entry.
   runs every indexed case through the compiler. Every case must pass
   except a row of the root `KNOWN_FAILURES.tsv` (`path`, `issue`,
   `engine`, `reason`); a listed case that passes fails too, so the list
-  is the exact spec sync.
+  is the exact spec sync. The runner is hd (`selfhost/src/conformance`):
+  it chooses the cases, reads their headers, judges what they do, compares
+  the engines and reports. The Rust test is its host, which reads the
+  repository's files, builds a program and runs a built one.
 - **CLI tier against the binary.** The CLI cases
   (`spec/conformance/cli-cases.tsv`) run in
   `crates/hd_command/tests/cli_conformance.rs` against the built `hd` binary,

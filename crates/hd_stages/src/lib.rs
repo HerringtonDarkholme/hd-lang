@@ -64,6 +64,9 @@ pub enum Program {
     TirView,
     /// The runner of the stage cases, an instance per case ([`testing`]).
     Cases,
+    /// The runner of the conformance suite, an instance per case
+    /// ([`testing`]).
+    Conformance,
     /// The program `hd`, which `hd` starts for the commands that it has. It
     /// is no stage: the ordinary runner runs it, with std's traits
     /// (`crates/hd_command/src/launcher.rs`).
@@ -90,6 +93,7 @@ impl Program {
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",
+            Program::Conformance => "conformance",
             Program::Hd => "hd",
         }
     }
@@ -111,7 +115,7 @@ impl Program {
             Program::Lsp => Some(LSP),
             Program::HostAbi => Some(HOST_ABI),
             Program::Hd => Some(HD),
-            Program::AbiModel | Program::TirView | Program::Cases => None,
+            Program::AbiModel | Program::TirView | Program::Cases | Program::Conformance => None,
         }
     }
 }

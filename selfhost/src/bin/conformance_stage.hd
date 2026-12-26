@@ -1,0 +1,132 @@
+# The runner of the specification's conformance suite (#3384), which only
+# `crates/hd_driver/tests/conformance.rs` runs, an instance per job. No build of
+# `hd` holds it.
+#
+# It asks for its next job, a JSON [`Job`], and gives the answer in column 1,
+# JSON too. An empty job ends it. While one runs it asks for what it needs: a
+# JSON [`Ask`], and for a write a newline and the text. An answer starts with a
+# byte, 1 for what was asked, 0 for nothing of that name and 2 for a failure,
+# whose message follows.
+#
+# Cost: a job is one case, so it takes what the case's builds and runs do, and
+# about ten requests. The first job reads the index and each case that it names,
+# and the last has a record of each.
+use pkg.conformance.judge.Ran
+use pkg.conformance.run.{Item, Part, Plan, finish, plan, run}
+use pkg.conformance.settings.Given
+use pkg.conformance.suite.{Build, Built, Done, Run, Suite}
+use pkg.host.Compiler
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+
+@derive(Deserialize)
+enum Job:
+    ## What to run of a part: a `Result`, of a [`Plan`].
+    Plan(part: Part, given: Given)
+    ## Runs an item of the plan: a [`Ran`].
+    Run(item: Item, given: Given)
+    ## What the items did, in the order of the plan, and the seconds that they
+    ## took: a `Result`, of a `Report`.
+    Finish(part: Part, given: Given, plan: Plan, ran: List[Ran], seconds: f64)
+
+@derive(Serialize)
+enum Ask:
+    Read(path: string)
+    ## The JSON of each name in a folder and whether it is a folder.
+    List(path: string)
+    Write(path: string)
+    ## The JSON of a `Built`.
+    Build(build: Build)
+    ## The JSON of a `Done`.
+    Run(run: Run)
+    Warm
+    Log(line: string)
+    Clock
+    CodeCache
+
+struct Host:
+    compiler: *mut dyn Compiler
+
+enum Answer:
+    Given(bytes: List[u8])
+    Nothing
+    Failed(why: string)
+
+impl Host:
+    fn ask(&self, asked: Ask, text: string = "") -> Answer:
+        let mut request = json(asked)
+        request.push(10)
+        request.extend(text.to_utf8())
+        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
+        self.compiler.answer(&mut answer)
+        rest := answer.slice(1, answer.len())
+        match answer[0]:
+            1 => .Given(rest)
+            0 => .Nothing
+            _ => .Failed(string::from_utf8_lossy(rest))
+
+    # An answer that there always is.
+    fn given(&self, asked: Ask, text: string = "") -> Result[List[u8], string]:
+        match self.ask(asked, text):
+            .Given(bytes) => .Ok(bytes)
+            .Nothing => .Err("no such file")
+            .Failed(why) => .Err(why)
+
+impl Suite for Host:
+    fn read!(&self, path: string) -> Result[string?, string]:
+        match self.ask(.Read(path)):
+            .Given(bytes) =>
+                match string::from_utf8(bytes):
+                    .Ok(text) => .Ok(.Some(text))
+                    .Err(_) => .Err("it is not UTF-8")
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        match self.ask(.List(path)):
+            .Given(bytes) => .Ok(.Some(read(bytes)))
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]:
+        self.given(.Write(path), text).map(fn(_bytes): pass)
+
+    fn build!(&mut self, build: Build) -> Result[Built, string]:
+        .Ok(read(self.given(.Build(build))?))
+
+    fn run!(&mut self, run: Run) -> Result[Done, string]:
+        .Ok(read(self.given(.Run(run))?))
+
+    fn warm!(&mut self) -> void:
+        _ := self.given(.Warm)
+
+    fn log!(&mut self, line: string) -> void:
+        _ := self.given(.Log(line))
+
+    fn clock!(&self) -> f64:
+        read(self.given(.Clock).expect("the host has a clock"))
+
+    fn code_cache!(&self) -> string:
+        self.given(.CodeCache).map(fn(b): string::from_utf8_lossy(b)).unwrap_or("")
+
+fn json[T < Serialize](value: T) -> List[u8]:
+    encode(value).expect("no job holds a number JSON cannot").to_utf8()
+
+fn read[T < Deserialize](bytes: List[u8]) -> T:
+    decode(string::from_utf8_lossy(bytes)).expect("the harness writes what the runner reads")
+
+fn answer!(job: Job) -> List[u8] $ Suite:
+    match job:
+        .Plan(part, given) => json(plan!(part, &given))
+        .Run(item, given) => json(run!(&given, item))
+        .Finish(part, given, plan, ran, seconds) => json(finish!(part, &given, plan, ran, seconds))
+
+pub fn main!() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        $.with(Suite=box(Host { compiler })):
+            compiler.bytes(1, &answer!(read(job)))

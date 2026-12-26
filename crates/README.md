@@ -236,7 +236,10 @@ check keys, so it cannot reuse an unchecked result.
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
   `engine`, `reason`), and a listed case that passes fails too. Both
   tiers (`hd_driver/tests/conformance.rs`, `hd_command/tests/cli_conformance.rs`)
-  print their counts.
+  print their counts. The driver tier's runner is hd
+  (`../selfhost/src/conformance`): the Rust test runs an instance of it per
+  case and does what it asks, a build or a run. The test's module
+  documentation lists the variables that both read.
   Both build with the linear backend, the default.
   `HD_CONFORMANCE_CHECKED=1 cargo test -p hd_driver --test
   conformance` builds every case in checked mode instead, so a leak or a

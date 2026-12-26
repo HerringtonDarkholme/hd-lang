@@ -14,7 +14,6 @@
 ## both engines' optimized builds, checked or not, and
 ## `node@optimized+checked` only Node's checked optimized ones. `reason`
 ## explains the failure.
-use pkg.doc_files.ToolError
 use std.collections.Set
 use std.fs.{FsRead, read_text}
 use std.path.Path
@@ -57,8 +56,8 @@ impl KnownFailure:
             && traits.split("+").all(fn(name): name.is_empty() || build.has(*name))
         )
 
-fn refused[T](message: string) -> Result[T, ToolError]:
-    .Err(.Host("KNOWN_FAILURES.tsv $message"))
+fn refused[T](message: string) -> Result[T, string]:
+    .Err("KNOWN_FAILURES.tsv $message")
 
 fn engine_is_valid(column: string) -> bool:
     let .Some((name, suffix)) = column.split_once("@") else:
@@ -78,7 +77,7 @@ fn engine_is_valid(column: string) -> bool:
 ## Fails on a wrong header, a row without four columns, an issue that is not
 ## `#N`, an unknown engine, an empty path or reason, or a repeated path and
 ## engine.
-pub fn parse(text: string) -> Result[List[KnownFailure], ToolError]:
+pub fn parse(text: string) -> Result[List[KnownFailure], string]:
     let mut rows: List[KnownFailure] = []
     let mut seen: Set[(string, string)] = Set::new()
     let first = true
@@ -111,8 +110,8 @@ pub fn parse(text: string) -> Result[List[KnownFailure], ToolError]:
     .Ok(rows)
 
 ## Reads and parses `KNOWN_FAILURES.tsv` at the repository's root.
-pub fn load!(root: Path) -> Result[List[KnownFailure], ToolError] $ FsRead:
-    parse(read_text!(root.join("KNOWN_FAILURES.tsv")).map_err(fn(error): ToolError.Host("$error"))?)
+pub fn load!(root: Path) -> Result[List[KnownFailure], string] $ FsRead:
+    parse(read_text!(root.join("KNOWN_FAILURES.tsv")).map_err(fn(error): "$error")?)
 
 ## One case's result: its path and, unless it passed, its bucket, which is
 ## the reason of the failure. A bucket of a case that the implementation does
@@ -257,13 +256,13 @@ tests:
         ("a.hd\t#9\t\t", "a path and a reason"),
         ("a.hd\t#9\t\twhy\na.hd\t#9\t\twhy", "repeats a row"),
     ], body=fn!(row: (string, string)):
-        error := parse("$HEADER\n${row._0}\n").err().expect("refused").to_string()
+        error := parse("$HEADER\n${row._0}\n").err().expect("refused")
         assert(error.contains(row._1), reason=error)
     )
 
     it("a wrong or missing header is refused"):
         for text in ["", "path\texpected\n"]:
-            assert(parse(text).err().expect("refused").to_string().contains("header"))
+            assert(parse(text).err().expect("refused").contains("header"))
 
     it("pipeline pins are exact and cannot hide a new pass"):
         rows := known("a.hd\t#2199\t@optimized\tsplicer crash\n")
