@@ -1460,14 +1460,14 @@ fn try_run(
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        return Ok(crate::node::run_batch(
+        return crate::node::run_batch(
             &batch,
             options.jobs,
             root,
             &mut |program, position, case| {
                 finish(program, running[program][position], &case);
             },
-        )?);
+        );
     }
     let level = crate::level_of(options.release);
     let session = TestSession::new(
@@ -1586,7 +1586,7 @@ fn try_run(
             }
         }
     });
-    Ok(error.map_or(Ok(()), Err)?)
+    error.map_or(Ok(()), Err)
 }
 
 const NOT_BUILT: &str = "internal: a test program was not built";

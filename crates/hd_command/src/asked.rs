@@ -192,7 +192,7 @@ pub(crate) fn loaded(at: usize) -> Result<disk::Program, String> {
 /// The number of a program that no job loaded.
 #[cfg(test)]
 pub(crate) fn keep(program: disk::Program) -> usize {
-    build::kept().keep(program) as usize
+    usize::try_from(build::kept().keep(program)).expect("a number of a program")
 }
 
 /// Forgets a program, whose number then names nothing.

@@ -32,6 +32,10 @@ pub struct HostProvider {
 /// The library of one C-bound root trait, selected from its declaring
 /// package's `native/<target-triple>/` folder (`cli.host.c.file`).
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    not(feature = "wasmtime"),
+    expect(dead_code, reason = "only that engine opens a library")
+)]
 pub struct CLibrary {
     pub module: String,
     pub path: PathBuf,
