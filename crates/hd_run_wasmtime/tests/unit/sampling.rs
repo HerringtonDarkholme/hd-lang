@@ -40,6 +40,7 @@ fn spinning_start() -> Vec<u8> {
     wasm.extend(hd_run::frames::positions_section(
         &[(0, "main.hd".into(), "hot_named_start".into(), vec![])],
         &[],
+        &[],
     ));
     wasm
 }

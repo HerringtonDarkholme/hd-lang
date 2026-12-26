@@ -67,6 +67,10 @@ impl FsRead for Counted:
         self.asked.push("stat $path")
         self.files.stat!(path)
 
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.asked.push("lstat $path")
+        self.files.lstat!(path)
+
     fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         self.asked.push("canonicalize $path")
         self.files.canonicalize!(path)

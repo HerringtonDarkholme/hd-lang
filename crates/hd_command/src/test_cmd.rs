@@ -20,7 +20,6 @@ use hd_project::{Grant, SourceSet as _};
 use hd_stages::examples::{DocTest, Line, Wants};
 
 use crate::affected;
-use crate::caps::CapFlag;
 use crate::engine::{
     CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
 };
@@ -658,17 +657,6 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
-    /// The frames of a program that is no doc test and no workspace
-    /// member's: `hd FILE` and `hd run` (`flow.panic.report`).
-    pub(crate) fn new(positions: hd_driver::Positions) -> Self {
-        Self {
-            positions: std::sync::Arc::new(positions),
-            table: std::sync::OnceLock::new(),
-            doc: None,
-            member: None,
-        }
-    }
-
     /// A trap's frames as `FILE:LINE FUNCTION` lines, panic site first,
     /// each function named as hd names it. A frame outside compiled hd
     /// code, or in a body the run did not check, is left out, and repeated
@@ -736,53 +724,9 @@ impl Frames {
     }
 }
 
-impl Frames {
-    /// The `hd.positions` section of a module `hd build` writes: each row
-    /// of its line table resolved to the file, line and function name a
-    /// frame prints, so the written module stands alone
-    /// (`crates/hd_mono/DESIGN.md` "Positions"). A function the run did
-    /// not check, or a `@track_caller` function's (`fn.caller.frames`), is
-    /// left out, and a row it cannot resolve has line 0.
-    pub(crate) fn positions_section(&self, wasm: &[u8], src: &disk::DiskSources) -> Vec<u8> {
-        let Ok(table) = hd_run::frames::LineTable::parse(wasm) else {
-            return Vec::new();
-        };
-        let (mut funcs, mut inlined) = (Vec::new(), Vec::new());
-        for (f, item, rows) in table.functions() {
-            // The function's body, found once for all of its rows.
-            let body = self.positions.body(&item);
-            if body.as_ref().is_some_and(hd_driver::BodyAt::hidden) {
-                continue;
-            }
-            // A row's own frame is its last; an inlined copy's come first.
-            let at: Vec<Option<(&str, u32)>> = rows
-                .iter()
-                .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
-                .collect();
-            let Some(&(file, _)) = at.iter().flatten().next() else {
-                continue;
-            };
-            for (k, row) in rows.iter().enumerate().filter(|(_, r)| r.len() > 1) {
-                let frames = row[..row.len() - 1].iter().map(|a| {
-                    // Line 0 leaves an inlined `@track_caller` frame out.
-                    let (file, line) = (!self.positions.hidden(&a.item))
-                        .then(|| self.positions.line(&a.item, a.inst))
-                        .flatten()
-                        .unwrap_or(("", 0));
-                    (src.display(file), self.positions.name(&a.item), line)
-                });
-                inlined.push(((f, u32::try_from(k).unwrap_or(u32::MAX)), frames.collect()));
-            }
-            let lines = at.iter().map(|x| x.map_or(0, |(_, l)| l)).collect();
-            funcs.push((f, src.display(file), self.positions.name(&item), lines));
-        }
-        hd_run::frames::positions_section(&funcs, &inlined)
-    }
-}
-
 /// `flow.panic.report.fallback` and `.fix`: the panic site's integer type
 /// is a literal's `usize` default; `local` is the binding it reads.
-fn fallback_note(local: Option<&str>) -> String {
+pub(crate) fn fallback_note(local: Option<&str>) -> String {
     match local {
         Some(name) => format!(
             "note: `{name}` fell back to `usize` (no signed literal); write a signed literal such as `+1`, or annotate its type as in `let {name}: i32 = ...`"
@@ -1427,7 +1371,7 @@ struct Run {
     #[cfg(feature = "wasmtime")]
     durable: bool,
     table: Vec<(String, Grant)>,
-    flags: Vec<CapFlag>,
+    flags: Vec<(String, Grant)>,
 }
 
 /// `test run`: starts to run the chosen cases, whose results [`tested`]
@@ -1442,19 +1386,11 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     })?;
     let (update, shrink_fresh) = (flag(r), flag(r));
     let durable = flag(r);
-    if durable && let Some(why) = crate::durable_cmd::refusal(package.shared.options.engine, false)
-    {
-        return Err(why);
-    }
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
     let flags = (0..r.count())
-        .map(|_| CapFlag {
-            key: r.str().to_owned(),
-            grant: grant(r),
-            text: String::new(),
-        })
+        .map(|_| (r.str().to_owned(), grant(r)))
         .collect();
     let root = package.unit.root.clone();
     let cases = (0..r.count())
@@ -1916,17 +1852,17 @@ fn put_origin(w: &mut Writer, frames: Option<&Frames>) {
     }
 }
 
-/// The jobs of `hd test FILE` with `flags`, on this thread, which counts the
+/// The jobs of `hd test FILE` for `engine`, on this thread, which counts the
 /// builds (`crate::take_built`): its first program is built, and one case of
 /// it runs, or stops at a program that it could start.
 #[cfg(test)]
-pub(crate) fn build_and_run(file: &str, flags: &[&str]) {
+pub(crate) fn build_and_run(file: &str, engine: &str, release: bool) {
     let mut job = Writer::default();
     put_text(&mut job, Some(file));
     job.u32(0);
     put_text(&mut job, None);
-    job.str(flags[1]);
-    job.u8(u8::from(flags.contains(&"--release")));
+    job.str(engine);
+    job.u8(u8::from(release));
     put_text(&mut job, None);
     job.u64(0);
     load(&mut Reader::new(&job.bytes)).expect("loads");

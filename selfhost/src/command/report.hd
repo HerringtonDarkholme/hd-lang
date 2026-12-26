@@ -30,17 +30,28 @@ pub fn error_at(code: string?, message: string, file: string, line: u32?) -> Rep
         }
     }
 
+## An error with a code and no place.
+pub fn coded(code: string, message: string) -> Report:
+    Report { code: .Some(code), message }
+
 pub struct Reporter:
     pub json: bool
-    errors: u64 = 0
-    warnings: u64 = 0
+    pub errors: u64 = 0
+    pub warnings: u64 = 0
+    # Whether standard output is the user's program's.
+    runs: bool = false
 
 impl Reporter:
     pub fn new(json: bool) -> Reporter:
         Reporter { json }
 
+    ## The reporter of a command that runs a program, whose JSON lines go to
+    ## standard error (`cli.json.run`, `cli.json.run.program`).
+    pub fn beside_program(json: bool) -> Reporter:
+        Reporter { json, runs: true }
+
     fn write(&self, text: string) -> void $ Console:
-        if self.json:
+        if self.json && !self.runs:
             print(text)
         else:
             eprint(text)

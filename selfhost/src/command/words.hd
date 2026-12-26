@@ -23,6 +23,17 @@ impl Words:
         self.at += 1
         .Some(word)
 
+    ## Moves past the next word if it is `word`, and says whether it was.
+    pub fn take(&mut self, word: string) -> bool:
+        found := self.list.get(self.at).is_some_and(fn(next): next == word)
+        if found:
+            self.at += 1
+        found
+
+    ## The words that are left.
+    pub fn rest(&self) -> List[string]:
+        self.list.slice(self.at, self.list.len())
+
     ## The value of the option `name` when `word`, the last one read, is
     ## it: the rest of `NAME=VALUE`, or the next word after `NAME`. Without
     ## one it is the error `missing`.
@@ -168,7 +179,7 @@ fn time_limit(words: &mut Words, word: string) -> Result[u64?, string]:
 ## Whole milliseconds, seconds, minutes or hours (`cli.limit.forms`), in
 ## milliseconds.
 fn duration(text: string) -> u64?:
-    let mut end: usize = 0
+    let end: usize = 0
     for byte in text.to_utf8():
         if byte < 48 || byte > 57:
             break
@@ -290,6 +301,8 @@ tests:
             ("--time-limit 30s", "false  0 30000 ms"),
             ("--time-limit=2min b", "false  0 b,120000 ms"),
             ("--time-limit=5ms --time-limit 1h", "false  0 3600000 ms"),
+            ("--time-limit=0001s", "false  0 1000 ms"),
+            ("--time-limit=18446744073709551615ms", "false  0 18446744073709551615 ms"),
             ("--time-limit", "`--time-limit` needs a value"),
             (
                 "--time-limit 30",
@@ -330,4 +343,29 @@ tests:
         ],
         body=fn!(row: (string, string)):
             assert_equal(format_after_command(row._0.split(" ").collect()).join(" "), row._1)
+    )
+
+    it_each(
+        "a duration is ASCII digits and a unit, with no overflow",
+        [
+            "",
+            "0",
+            "ms",
+            "+1s",
+            "-1s",
+            " 1s",
+            "1 s",
+            "1.0s",
+            "1MS",
+            "1m",
+            "1d",
+            "1mins",
+            "1K",
+            "１s",
+            "18446744073709551616ms",
+            "18446744073709552s",
+            "307445734561826min",
+            "5124095576031h",
+        ],
+        body=fn!(text: string): assert_equal(duration(text), .None)
     )

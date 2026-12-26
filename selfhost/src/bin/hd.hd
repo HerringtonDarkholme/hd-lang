@@ -4,6 +4,7 @@
 ##
 ## Cost: its command's.
 use pkg.command.add
+use pkg.command.build
 use pkg.command.cache
 use pkg.command.check
 use pkg.command.clean
@@ -11,10 +12,13 @@ use pkg.command.crew.{Work, answered, serve}
 use pkg.command.fetch
 use pkg.command.fmt
 use pkg.command.help
+use pkg.command.install
 use pkg.command.machine.host_machine
 use pkg.command.new
 use pkg.command.release
 use pkg.command.remove
+use pkg.command.resume
+use pkg.command.run
 use pkg.command.test
 use pkg.command.update
 use pkg.command.words.format_after_command
@@ -54,6 +58,7 @@ fn named!(
     let rest: List[string] = list.iter().skip(1).copied().collect()
     match list.first():
         .Some("add") => add.run!(rest)
+        .Some("build") => build.run!(rest)
         .Some("cache") => cache.run!(rest)
         .Some("check") => check.run!("check", rest)
         .Some("clean") => clean.run!(rest)
@@ -61,17 +66,25 @@ fn named!(
         .Some("fmt") => fmt.run!(rest)
         .Some("help") => help.run!(rest)
         .Some("--help") => help.run!(rest)
+        .Some("install") => install.run!(rest)
         .Some("lint") => check.run!("lint", rest)
         .Some("new") => new.run!(rest)
         .Some("release") => release.run!(rest)
         .Some("remove") => remove.run!(rest)
+        .Some("resume") => resume.run!(rest)
+        .Some("run") => run.run!(rest)
         .Some("test") => test.run!(rest)
+        .Some("uninstall") => install.uninstall!(rest)
         .Some("update") => update.run!(rest)
         # The launcher starts a worker so; a user's `--worker` is no command.
         .Some("--worker") =>
             serve!(work)
             0
-        _ => help.usage()
+        # The launcher of an installed program starts it so.
+        .Some("--installed") => install.launched!(rest)
+        # The launcher's word for no command line, and no terminal to type at.
+        .Some("--stdin") => run.stdin!()
+        _ => run.file!(list.clone())
 
 ## A worker's answer to a job.
 fn work(name: Work, i: &mut In) -> List[u8]?:
@@ -99,13 +112,23 @@ tests:
         (["release", "--help"], "0 usage: hd release "),
         (["release"], "101 hd release: "),
         (["add"], "101 hd add: "),
+        (["build", "-x"], "101 error: `hd build` has no option `-x`"),
+        (["run", "a", "b"], "101 error: `hd run` takes at most one NAME"),
+        (["a.hd", "b.hd"], "101 error: `hd FILE` takes one FILE; put"),
+        (["a.wasm", "--release"], "101 error: --release does not apply to FILE.wasm;"),
+        (["a.CWASM", "--durable"], "101 error: `--durable` runs a source FILE"),
+        (["x", "--", "a.hd"], "101 usage: hd COMMAND"),
         (["clean", "x"], "101 error: `hd clean` "),
         (["check", "--bad"], "101 error: `hd check` has no option `--bad`"),
         (["lint", "--fix", "a.hd"], "101 error: `hd lint --fix` works on"),
+        (["install"], "101 error: hd install needs one source"),
+        (["uninstall"], "101 error: hd uninstall needs one executable name"),
+        (["--installed"], "101 error: invalid installed launcher arguments"),
         (["fetch", "x"], "101 error: `hd fetch` "),
         (["new"], "101 error: `hd new` "),
         (["remove"], "101 hd remove: "),
         (["test", "a.txt"], "101 error: `a.txt` is not an .hd file"),
+        (["resume", "--list", "x"], "101 error: `hd resume --list` takes no run ID"),
         (["update", "x"], "101 hd update: "),
         (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),
     ], body=fn!(row: (List[string], string)):

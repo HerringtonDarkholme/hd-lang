@@ -25,16 +25,14 @@ use hd_cache::LockFile;
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, GrantValue, Grants, HostSetup, Limits, RunEnd};
 
+use crate::asked::run::Next;
 use crate::{HD_FAILURE, disk, fail};
 
 #[cfg(feature = "wasmtime")]
 mod native;
 
-/// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 14] = [
-    "help", "--help", "add", "cache", "check", "clean", "fetch", "fmt", "lint", "new", "release",
-    "remove", "test", "update",
-];
+/// The commands that are still in Rust. The program has every other one.
+pub(crate) const IN_RUST: [&str; 5] = ["--repl", "--version", "doc", "fix", "lsp"];
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -44,19 +42,21 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     match run(args) {
+        // The program has made the user's program ready, and that runs last.
+        Ok((_, Some(next))) => next.run(),
         // `hd` itself failed (`cli.exit.hd-failure`).
-        Ok(end @ RunEnd::Panic { .. }) => {
+        Ok((end @ RunEnd::Panic { .. }, _)) => {
             let _ = end.report(|text| eprint!("{text}"));
             ExitCode::from(HD_FAILURE)
         }
-        Ok(end) => end
+        Ok((end, _)) => end
             .report(|text| eprint!("{text}"))
             .map_or_else(|error| fail(&error), ExitCode::from),
         Err(error) => fail(&error),
     }
 }
 
-fn run(args: Vec<String>) -> Result<RunEnd, String> {
+fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     if args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache") {
         crate::selfhost::keep_apart();
     }
@@ -82,20 +82,24 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
 }
 
 #[cfg(feature = "wasmtime")]
-fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
+fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<(RunEnd, Option<Next>), String> {
     let image = crate::selfhost::program_image()?;
-    native::command(&image, contract, host, hd_run_wasmtime::HostIo::process())
+    let end = native::command(&image, contract, host, hd_run_wasmtime::HostIo::process())?;
+    Ok((end, crate::asked::run::next()))
 }
 
 #[cfg(not(feature = "wasmtime"))]
-fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
+fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<(RunEnd, Option<Next>), String> {
     let root = contract
         .interfaces
         .iter()
         .find(|i| !i.handle)
         .ok_or("the program `hd` has no host trait")?;
     let glue = crate::selfhost::program_glue()?;
-    crate::node::run_program(hd_stages::HD, host, root, &glue)
+    // What the user's program is, which `hd --launcher` writes.
+    let handed = std::env::temp_dir().join(format!("hd-next-{}", std::process::id()));
+    let end = crate::node::run_program(hd_stages::HD, host, root, &glue, &handed)?;
+    Ok((end, crate::asked::run::Handed::next(&handed)?))
 }
 
 /// What the program asks of the launcher or of one of its lock files. An
@@ -339,8 +343,12 @@ enum Said {
 /// ends.
 ///
 /// With `--cache-warned` the command has said already that its cache cannot
-/// be written.
+/// be written. The flag before that is the file for what the command runs
+/// last.
 pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
+    if let Some(file) = flags.next() {
+        crate::asked::run::hand_over(file.into());
+    }
     if flags.any(|flag| flag == "--cache-warned") {
         crate::CACHE_WARNED.call_once(|| {});
     }

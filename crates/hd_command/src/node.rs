@@ -153,18 +153,6 @@ pub struct CLibrary {
 /// The target triple this `hd` runs on, whose folder holds a C provider.
 pub(crate) const TARGET_TRIPLE: &str = env!("HD_TARGET_TRIPLE");
 
-/// The file name of the C library `name` on this target: `libNAME.so`,
-/// `libNAME.dylib` or `NAME.dll` (`cli.host.c.file`).
-pub(crate) fn c_file(name: &str) -> String {
-    if cfg!(windows) {
-        format!("{name}.dll")
-    } else if cfg!(target_vendor = "apple") {
-        format!("lib{name}.dylib")
-    } else {
-        format!("lib{name}.so")
-    }
-}
-
 /// The libraries of the module's C-bound root traits, selected after the
 /// root manifest's consent, from each declaring package's
 /// `native/<target-triple>/` folder (`cli.host.c.file`). A missing file
@@ -442,21 +430,22 @@ pub(crate) fn run(
 }
 
 /// Runs the program `hd`, whose one host trait `root` is the launcher's
-/// (`host/launcher.ts`), through its `glue`.
+/// (`host/launcher.ts`), through its `glue`. `handed` is the file for what the
+/// command runs last.
 #[cfg(not(feature = "wasmtime"))]
 pub(crate) fn run_program(
     wasm: &[u8],
     host: &HostSetup,
     root: &Interface,
     glue: &str,
+    handed: &Path,
 ) -> Result<RunEnd, String> {
     let dir = Scratch::with_glue(wasm, Some(glue))?;
     let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
-    let flags = if crate::CACHE_WARNED.is_completed() {
-        "\"--cache-warned\""
-    } else {
-        ""
-    };
+    let mut flags = quote(&handed.to_string_lossy());
+    if crate::CACHE_WARNED.is_completed() {
+        flags.push_str(", \"--cache-warned\"");
+    }
     let provider = format!(
         "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {}, [{flags}]);\n",
         quote(&hd.to_string_lossy()),
@@ -1725,31 +1714,24 @@ mod tests {
                 },
             );
             assert!(!reporter.diags(&crate::report::from_output(&out, None)));
-            let built = crate::Compiled {
-                wasm: out.wasm.ok_or("compiled fixture")?,
-                native: None,
-                frames: None,
-                stored: None,
+            let setup = crate::asked::run::Setup {
+                program: "main.hd".to_owned(),
+                args: Vec::new(),
+                engine: crate::engine::EngineKind::Node,
+                optimized: level == OptLevel::Optimized,
+                table: program.capabilities.clone(),
+                directory: program.package_dir.clone(),
+                flags: Vec::new(),
+                limits: crate::engine::ProgramLimits {
+                    wall_ms: Some(2000),
+                },
+                profile: None,
+                reporter,
             };
-            let code = crate::execute(
-                &built,
-                "main.hd",
-                &program.capabilities,
-                program.package_dir.as_deref(),
-                &[],
-                crate::node::ProviderSource::Package(Some(&program)),
-                &[],
-                (
-                    crate::engine::Choice::named(crate::engine::EngineKind::Node),
-                    level,
-                    crate::engine::ProgramLimits {
-                        wall_ms: Some(2000),
-                    },
-                    None,
-                    None,
-                ),
-                &mut reporter,
-            );
+            let module = crate::asked::build::Module::wasm(out.wasm.ok_or("compiled fixture")?);
+            let source = crate::node::ProviderSource::Package(Some(&program));
+            let ready = crate::asked::run::ready(setup, module, source)?;
+            let code = ready.map_err(|refusal| refusal.message)?.run();
             assert_eq!(
                 code,
                 std::process::ExitCode::SUCCESS,

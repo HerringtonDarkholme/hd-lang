@@ -16,6 +16,10 @@ use crate::check_cmd::{self, Options};
 use crate::linter::{Level, Linter};
 use crate::{disk, stdlib, test_cmd};
 
+pub(crate) mod build;
+mod durable;
+pub(crate) mod run;
+
 /// The answer to `job`, or why it has none.
 pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
@@ -32,6 +36,20 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
         "test run" => test_cmd::run(&mut r),
         "tested" => test_cmd::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
+        "programs" => build::programs(&mut r),
+        "single" => build::single(&mut r),
+        "module" => build::module(&mut r),
+        "package" => build::package(&mut r),
+        "write" => build::write(&mut r),
+        "native" => build::native(&mut r),
+        "prebuilt" => build::prebuilt(&mut r),
+        "libraries" => build::libraries(&mut r),
+        "digest" => build::digest(&mut r),
+        "exec" => run::exec(&mut r),
+        "runs" => durable::list(&mut r),
+        "cancel" => durable::cancel(&mut r),
+        "providers" => durable::providers(&mut r),
+        "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.
@@ -186,8 +204,15 @@ fn fixed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     whole(r)?;
     let lint = linter(levels)?;
     let root = disk::targets(&[])?.package.ok_or("the package is gone")?;
-    let diags = match disk::load_package_with(&root, &texts) {
-        Ok(program) => check_cmd::fix_package(program, lint),
+    // What the package grants and requires is of the manifest as fixed.
+    let manifest = texts.iter().find(|(listed, _)| *listed == "hd.toml");
+    let diags = match disk::load_package_with(&root, manifest.map(|&(_, text)| text)) {
+        Ok(mut program) => {
+            for (listed, text) in &texts {
+                program.sources.set_text(listed, text);
+            }
+            check_cmd::fix_package(program, lint)
+        }
         Err(e) => vec![Diag::error(None, &e)],
     };
     Ok(encode(&diags))
