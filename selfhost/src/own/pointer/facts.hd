@@ -5,10 +5,20 @@
 use std.collections.Set
 use pkg.own.pointer.context.{CallLoans, PointerCx, Reference}
 use pkg.own.pointer.owners.{Owners, owners_of}
-use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, READ_MOVE, word}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOAN_ACTIVATE,
+    LOAN_EXCL,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_MOVE,
+    ROOT_GLOBAL,
+    word,
+}
 use pkg.tir.facts.{direct_value, recursive_bindings, shares, stored_local}
-use pkg.tir.tag.{CLOSURE, LOAN_BEGIN, READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, Root, Topology, csr, topology, view}
+use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE, LOAN_BEGIN, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, Root, Topology, csr, view}
 use pkg.types.intern.NONE
 
 ## The step number of a place's root object: the cell of a variable that a
@@ -63,21 +73,51 @@ pub fn access_at(accesses: &List[Access], at: u32) -> usize?:
     k := accesses.partition_point(fn(a): a.at < at)
     if k < accesses.len() && accesses[k].at == at: .Some(k) else: .None
 
-## What every instance of a body reads of it.
+## What every instance of a body reads of it. Most bodies have one sub-body,
+## share no variable, name no top-level binding and begin no loan, so what
+## only the others need is left empty.
 pub struct Prepared:
+    ## Empty for one sub-body without a loan.
     pub topo: Topology
-    # Where each read's value is stored.
+    # Where each read's value is stored; empty when no such storage is an
+    # object.
     storage: List[Root]
-    # The locals that a closure shares, each in a cell.
+    # The locals that a closure shares, each in a cell; empty for none.
     shared: List[bool]
     pub owners: Owners
     # The instructions of each sub-body.
     from: List[u32]
     rows: List[u32]
+    ## Whether a place's root is a top-level binding, and whether a loan
+    ## begins.
+    pub globals: bool
+    pub lends: bool
 
 ## Cost: linear in the body.
 pub fn prepare(b: &Body) -> Prepared:
-    topo := topology(b)
+    let globals = false
+    let lends = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            globals = globals || names_global(b, b.a[i])
+        else if tag == LOAN_BEGIN:
+            lends = true
+    subs := b.sub_root.len()
+    let mut topo = Topology {}
+    if subs > 1 || lends:
+        topo.build(b)
+    let (from, rows) = if subs > 1:
+        csr(subs, &[for i in 0..b.len() => (topo.sub[i], word(i))])
+    else:
+        ([0, word(b.len())], [for i in 0..b.len() => word(i)])
+    shared := shared_locals(b)
+    let storage: List[Root] = if globals || !shared.is_empty(): storage_roots(b) else: []
+    Prepared { topo, storage, shared, owners: owners_of(b), from, rows, globals, lends }
+
+fn shared_locals(b: &Body) -> List[bool]:
+    if b.cap_local.is_empty():
+        return []
     let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
     recursive := recursive_bindings(b)
     for i in 0..b.len():
@@ -91,8 +131,10 @@ pub fn prepare(b: &Body) -> Prepared:
                 shared[usize(l)] = true
     for (_, c) in &b.inlined.shared:
         shared[usize(b.cap_local[usize(c)])] = true
-    let (from, rows) = csr(b.sub_root.len(), &[for i in 0..b.len() => (topo.sub[i], word(i))])
-    Prepared { topo, storage: storage_roots(b), shared, owners: owners_of(b), from, rows }
+    shared
+
+fn names_global(b: &Body, w: u32) -> bool:
+    w & BARE_LOCAL == 0 && b.extra[usize(w) + 1] == ROOT_GLOBAL
 
 impl Prepared:
     pub fn instructions(&self, sub: u32) -> List[u32]:
@@ -103,8 +145,28 @@ impl Prepared:
     ## from.
     pub fn stored(&self, root: &Root) -> Root:
         match root:
-            .Value(v) => self.storage[usize(v)]
+            .Value(v) =>
+                if self.storage.is_empty(): .Other else: self.storage[usize(v)]
             _ => *root
+
+    fn is_shared(&self, l: u32) -> bool:
+        !self.shared.is_empty() && self.shared[usize(l)]
+
+    # Whether place `w` in a local crosses no object: it is in no cell, and no
+    # step of it is a dereference. Most places are such.
+    fn crosses_none(&self, b: &Body, w: u32) -> bool:
+        if w & BARE_LOCAL != 0:
+            return !self.is_shared(w & ~BARE_LOCAL)
+        p := view(b, w)
+        match p.root:
+            .Local(l) =>
+                if self.is_shared(l):
+                    return false
+                for k in p.from..p.to:
+                    if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                        return false
+                true
+            _ => false
 
 # Where each read's value is stored: the root of its chain of reads. A move
 # takes the value out, and the local may then be dropped, so a place at a
@@ -185,7 +247,7 @@ pub fn place_crossings(
         return out
     match pre.stored(&p.root):
         .Local(l) =>
-            if pre.shared[usize(l)]:
+            if pre.is_shared(l):
                 out.root = .Local(l)
                 out.steps.push((ROOT_STEP, b.local_ty[usize(l)]))
         .Global(def, object) =>
@@ -228,9 +290,10 @@ pub fn accesses(
 ) -> List[Access]:
     # The sites whose shared loan becomes exclusive at their call.
     let mut activated: Set[u32] = Set::new()
-    for i in rows:
-        if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
-            _ := activated.insert(b.a[usize(*i)])
+    if pre.lends:
+        for i in rows:
+            if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
+                _ := activated.insert(b.a[usize(*i)])
     let mut out: List[Access] = []
     # What a call or a loan takes from an earlier read.
     let mut lends: List[(u32, bool, Object)] = []
@@ -250,13 +313,17 @@ pub fn accesses(
                         lends.push((site, unique, .Of(object)))
                     .None => pass
         else if tag == STORE || tag == REF || tag == READ:
-            crossed := place_access(cx, b, pre, pointers, *at)
+            if pre.crosses_none(b, b.a[i]):
+                continue
+            p := view(b, b.a[i])
+            crossed := place_access(cx, b, pre, pointers, *at, &p)
             if !crossed.crossed.steps.is_empty() || crossed.erased.is_some():
                 out.push(crossed)
-        match cx.call_loans(b, *at):
-            .Nothing => pass
-            .Args => lent_arguments(cx, b, i, .None, &mut lends)
-            .Receiver(m) => lent_arguments(cx, b, i, .Some(m), &mut lends)
+        else if tag == CALL || tag == CALL_VALUE:
+            match cx.call_loans(b, *at):
+                .Nothing => pass
+                .Args => lent_arguments(cx, b, i, .None, &mut lends)
+                .Receiver(m) => lent_arguments(cx, b, i, .Some(m), &mut lends)
     with_lends(b, out, lends)
 
 # The access through the place of `Store`, `Ref` or `Read` `at`.
@@ -266,16 +333,16 @@ fn place_access(
     pre: &Prepared,
     pointers: &Set[u32],
     at: u32,
+    p: &PlaceView,
 ) -> Access:
     i := usize(at)
-    p := view(b, b.a[i])
     Access {
         at,
         node: b.syn[i],
-        crossed: place_crossings(cx, b, pre, pointers, &p),
+        crossed: place_crossings(cx, b, pre, pointers, p),
         writes: b.tags[i] == STORE || b.tags[i] == REF && mutable(cx, b.ty[i]),
-        label: pre.owners.label(b, &p),
-        erased: if b.tags[i] == REF: cx.dyn_receiver(b, at) else: .None
+        label: pre.owners.label(b, p),
+        erased: if b.tags[i] == REF: erased_at(cx, b, at) else: .None
     }
 
 # The objects that call `i` takes a loan on through a pointer: that of a
@@ -316,10 +383,22 @@ fn lent_arguments(
             .None =>
                 match lent:
                     .Some(m) =>
-                        match cx.dyn_receiver(b, word(v)):
+                        match erased_at(cx, b, word(v)):
                             .Some(def) => lends.push((word(v), m, .Behind(def)))
                             .None => pass
                     .None => pass
+
+## The trait of the `*dyn` that value `v` reads or refers through. Few places
+## end at a dereference, and only their types are asked.
+pub fn erased_at(cx: *dyn PointerCx, b: &Body, v: u32) -> u32?:
+    tag := b.tags[usize(v)]
+    w := b.a[usize(v)]
+    if tag != READ && tag != REF || w & BARE_LOCAL != 0:
+        return .None
+    p := view(b, w)
+    if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_DEREF:
+        return .None
+    cx.dyn_receiver(b, v)
 
 ## The read of a whole pointer that call `i` takes `&self` or `&mut self`
 ## of.
@@ -330,7 +409,7 @@ pub fn lent_receiver(cx: *dyn PointerCx, b: &Body, i: usize) -> u32?:
     v := direct_value(b, b.call_args(i).first()?)?
     if b.tags[v] != READ:
         return .None
-    lent := whole_pointer(cx, b.ty[v]).is_some() || cx.dyn_receiver(b, word(v)).is_some()
+    lent := whole_pointer(cx, b.ty[v]).is_some() || erased_at(cx, b, word(v)).is_some()
     if lent: .Some(word(v)) else: .None
 
 fn lend_order(lend: &(u32, bool, Object)) -> (u32, u32, u32, u32):
