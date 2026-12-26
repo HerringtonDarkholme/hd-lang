@@ -205,14 +205,15 @@
         local.set $t8
       end
       local.get $t5
-      if (result i32)
+      if
         i32.const 222 ;; &"\\"
+        local.set $t1
         i32.const 1
         local.set $t9
       else
         i32.const 16 ;; &""
+        local.set $t1
       end
-      local.set $t1
       local.get $t2
       local.get $t9
       i32.add
@@ -257,9 +258,9 @@
               call $rt:release_ref
             end
             i32.const 224 ;; &"."
+            local.set $t7
             i32.const 1
             local.set $t3
-            local.set $t7
             br 2
           end
         end
@@ -712,7 +713,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
     i32.const 223 ;; &"/"
     i32.load8_u $heap
     local.tee $t4
@@ -722,6 +722,7 @@
     i64.and
     i32.wrap_i64
     local.set $t4
+    drop
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
@@ -731,7 +732,6 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=68
-    i32.store8 $heap offset=32
     local.get $t0
     local.get $t4
     i32.store $heap offset=32
@@ -988,8 +988,9 @@
     else
       local.get $t2
       i32.eqz
-      if (result i32)
+      if
         i32.const 224 ;; &"."
+        local.set $t4
         i32.const 1
         local.set $t3
       else
@@ -998,7 +999,9 @@
         local.set $t1
         local.get $t2
         local.set $t3
+        local.set $t4
       end
+      local.get $t4
     end
     local.get $t1
     global.get $heap_floor
@@ -1226,14 +1229,15 @@
         local.set $t8
       end
       local.get $t5
-      if (result i32)
+      if
         i32.const 222 ;; &"\\"
+        local.set $t1
         i32.const 1
         local.set $t9
       else
         i32.const 16 ;; &""
+        local.set $t1
       end
-      local.set $t1
       local.get $t2
       local.get $t9
       i32.add
@@ -1278,9 +1282,9 @@
               call $rt:release_ref
             end
             i32.const 224 ;; &"."
+            local.set $t7
             i32.const 1
             local.set $t3
-            local.set $t7
             br 2
           end
         end
@@ -1733,7 +1737,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
     i32.const 223 ;; &"/"
     i32.load8_u $heap
     local.tee $t4
@@ -1743,6 +1746,7 @@
     i64.and
     i32.wrap_i64
     local.set $t4
+    drop
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
@@ -1752,7 +1756,6 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=68
-    i32.store8 $heap offset=32
     local.get $t0
     local.get $t4
     i32.store $heap offset=32
@@ -2009,8 +2012,9 @@
     else
       local.get $t2
       i32.eqz
-      if (result i32)
+      if
         i32.const 224 ;; &"."
+        local.set $t4
         i32.const 1
         local.set $t3
       else
@@ -2019,7 +2023,9 @@
         local.set $t1
         local.get $t2
         local.set $t3
+        local.set $t4
       end
+      local.get $t4
     end
     local.get $t1
     global.get $heap_floor

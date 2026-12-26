@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -21,7 +21,7 @@ fn sources() -> MemorySources {
     s
 }
 
-fn run(store: &MemoryStore, src: &MemorySources, executor: Executor) -> Output {
+fn run(store: &dyn CacheStore, src: &MemorySources, executor: Executor) -> Output {
     let host = Host {
         executor,
         ..hd_testkit::serial_host(src, store)
@@ -40,7 +40,7 @@ fn run(store: &MemoryStore, src: &MemorySources, executor: Executor) -> Output {
 #[test]
 fn exit_program_collects_std_and_runs_warm() {
     let src = sources();
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run(&store, &src, Executor::Serial(SerialOrder::Priority));
     let wasm = cold.wasm.clone().expect("wasm");
     assert_eq!(&wasm[..4], b"\0asm");
@@ -66,13 +66,13 @@ fn exit_program_collects_std_and_runs_warm() {
 fn exit_program_bytes_match_across_executors() {
     let src = sources();
     let serial = run(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         &src,
         Executor::Serial(SerialOrder::Fifo),
     );
-    let pool = run(&MemoryStore::default(), &src, Executor::Pool(4));
+    let pool = run(&hd_testkit::warm_std_store(), &src, Executor::Pool(4));
     let lifo = run(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         &src,
         Executor::Serial(SerialOrder::Priority),
     );

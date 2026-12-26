@@ -726,8 +726,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $t0 i32)
     ;; 38 |     for i in 0..rounds:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -769,8 +767,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $t0 i32)
     ;; 38 |     for i in 0..rounds:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

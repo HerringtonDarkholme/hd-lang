@@ -15,8 +15,5 @@ hd_syntax = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 unicode-ident = "1.0"
 
-[dev-dependencies]
-hd_stages = { path = "../hd_stages", features = ["testing"] }
-
 [lints]
 workspace = true

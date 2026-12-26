@@ -1,11 +1,11 @@
-## Documentation text (`crates/hd_syntax/src/docs.rs`): the `##` lines
+## Documentation text: the `##` lines
 ## attached to a declaration or member, without their markers. Comments
 ## are no tokens, so none of this reaches an interface hash.
 use pkg.syntax.lexer.TokenBuf
 use pkg.syntax.parser.{Parse, attached_above, column_of}
 
-# One comment's text: past `##` and one space.
-fn line_text(text: string, toks: &TokenBuf, comment: usize) -> string:
+## One comment's text: past `##` and one space.
+pub fn line_text(text: string, toks: &TokenBuf, comment: usize) -> string:
     let line = text.slice(usize(toks.com_start[comment]), usize(toks.com_end[comment]))
     if line.starts_with("##"):
         line = line.slice(2, line.len())
@@ -15,6 +15,31 @@ fn line_text(text: string, toks: &TokenBuf, comment: usize) -> string:
         line = line.slice(0, line.len() - 1)
     line
 
+## The path that a documentation line includes (`cli.doc.include`), when
+## `line`, without its markers, is one that does.
+pub fn include_path(line: string) -> string?:
+    line.strip_prefix("@include(\"")?.strip_suffix("\")")
+
+## The path that an include line writes, below the root it is relative to,
+## without its `.` and inner `..` parts (`cli.doc.include.path`); `.None`
+## when it leaves the root. Cost: one pass over its parts.
+pub fn below_root(path: string) -> string?:
+    if path.starts_with("/"):
+        return .None
+    let mut parts: List[string] = []
+    for part in path.split("/"):
+        if part == "..":
+            _ := parts.pop()?
+        else if part != "" && part != ".":
+            parts.push(part)
+    .Some(parts.join("/"))
+
+## The `##` comments attached to the token `token` of the file `source`
+## (`lex.doc.attach`): their index range. Cost: the attached lines.
+pub fn attached_to(source: &List[u8], toks: &TokenBuf, token: u32) -> (usize, usize):
+    start := toks.start[usize(token)]
+    attached_above(source, toks, start, column_of(source, toks, start))
+
 ## The documentation of the declaration or member whose first token is
 ## `token`, one line per `##` line; empty when it has none
 ## (`lex.doc.attach`). Cost: the attached lines.
@@ -22,12 +47,57 @@ pub fn doc_text(parsed: &Parse, text: string, token: u32) -> string:
     toks := &parsed.tokens
     if usize(token) >= toks.len():
         return ""
-    start := toks.start[usize(token)]
-    column := column_of(&parsed.source, toks, start)
-    let (lo, hi) = attached_above(&parsed.source, toks, start, column)
+    let (lo, hi) = attached_to(&parsed.source, toks, token)
     let out = ""
     for c in lo..hi:
         if c > lo:
             out += "\n"
         out += line_text(text, toks, c)
     out
+
+tests:
+    use pkg.syntax.parser.parse
+
+    # The documentation of each declaration of `text`.
+    fn documented(text: string) -> List[string]:
+        parsed := parse(text.to_utf8())
+        assert(parsed.diagnostics.is_empty(), reason=text)
+        [for item in &parsed.items => doc_text(&parsed, text, parsed.tree.first_token[*item])]
+
+    it("reads the lines above a declaration without their markers"):
+        text := "## The module.\n\n## Adds one.\n##\n##    indented\npub fn f(x: i32) -> i32: x\n\n# plain\nfn g() -> i32: 1\n"
+        assert_equal(documented(text), ["Adds one.\n\n   indented", ""])
+        assert_equal(documented(text.replace("\n", "\r\n")), ["Adds one.\n\n   indented", ""])
+
+    it("keeps the spaces of a hard break"):
+        assert_equal(
+            documented("## First.  \n## Second.\nfn f() -> i32: 1\n"),
+            ["First.  \nSecond."],
+        )
+
+    it("attaches no documentation across declarations"):
+        docs := documented(
+            "## First.\nfn first() -> i32: 1\n" + "fn next() -> i32: 1\n".repeat(2000),
+        )
+        assert_equal(docs.len(), 2001)
+        assert_equal(docs[0], "First.")
+        assert(docs.slice(1, 2001).all(fn(d): d.is_empty()))
+
+    it("has none for a token that is not there"):
+        for text in ["", "## Module only.\n\n", "## F.\nfn f() -> i32: 1\n"]:
+            assert_equal(doc_text(&parse(text.to_utf8()), text, 4294967294), "")
+
+    it("reads the path of an include line"):
+        assert_equal(include_path("@include(\"a.md\")"), .Some("a.md"))
+        for none in [
+            "@include(\")",
+            "@include(a.md)",
+            " @include(\"a.md\")",
+            "@include(\"a.md\") x",
+        ]:
+            assert_equal(include_path(none), .None, reason=none)
+
+    it("folds a path inside its root and never leaves it"):
+        assert_equal(below_root("./a/../b/c.md"), .Some("b/c.md"))
+        for escaping in ["../a.md", "a/../../b.md", "/abs.md"]:
+            assert_equal(below_root(escaping), .None, reason=escaping)

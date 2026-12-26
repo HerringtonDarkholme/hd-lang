@@ -60,7 +60,7 @@ a decision must be known while collection runs, and collection is the only
 place instances are made. `ValueFlow` reads only the body's own TIR, so it
 runs once per body, not once per instance.
 
-Scalar replacement, `sroa` (`sroa.rs`), runs on each instance body right after the inliner, before the
+Scalar replacement, `sroa` (`selfhost/src/opt/sroa.hd`), runs on each instance body right after the inliner, before the
 ownership passes. It forwards a reference bound once to a local's field
 path to that path, spills such a local around a cold call that keeps its
 address, and deletes the bindings left unused, so the storage pass gives

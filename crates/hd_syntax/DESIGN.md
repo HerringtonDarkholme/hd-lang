@@ -108,22 +108,21 @@ open same-line suites.
 ### 4.3 Skim Mode And The Header Pass
 
 The skim (`selfhost/src/syntax/skim.hd`) scans the logical lines of a
-file's tokens for body ranges and use lines without building a tree. The
-syntax stage skims the tokens it parses, and gives the skeleton as one of its
-columns (§4.7).
+file's tokens for body ranges and use lines without building a tree, and
+`selfhost/src/syntax/file_skim.hd` makes from them what the driver keeps of the
+file, its `FileSkim` (`src/skim.rs`): source, api-text, template-text,
+code-line and documentation hashes; code-line starts; the path and names of
+each `use` line; and what says that a later pass has something to read in it.
+The syntax stage skims the tokens it parses, and gives the skim as one of its
+columns (§4.7), in the form that the driver's record and std's manifest hold.
+The full parse reports syntax errors when the module is checked.
+`selfhost/tests/skim.hd` checks the scanner against full parsing on std, dogfood
+and example files.
 
-A build script runs no stage, and `hd_driver`'s needs the tokens and the
-skeletons of std's files: for the skims in std's manifest, for the documents
-its doc comments include, and for the browser's bundle. `scripts/build-stages.sh`
-writes both with the last release's build of `selfhost/src/bin/columns.hd`,
-and `columns::read_files` reads them.
-
-A skeleton is a `HeaderSkeleton` (`src/skim.rs`): source, api-text, template-text and code-line
-hashes; code-line starts; body ranges; ordinary and test-only use ranges;
-and a `broken` flag for lexical diagnostics. The full parse reports syntax
-errors when the module is checked.
-`skim_and_full_parse_agree_on_skeletons` checks the scanner against full
-parsing on std, dogfood and example files.
+A build script runs no stage, and `hd_driver`'s needs std's manifest, which
+holds the skim of each file, and the browser's bundle.
+`scripts/build-stages.sh` writes both with the last release's build of
+`selfhost/src/bin/std_files.hd`.
 
 ### 4.4 Parser And Green Tree
 
@@ -230,7 +229,7 @@ pub struct NodeRef<'t> { tree: &'t GreenTree, index: NodeIdx }
 
 ### 4.5 Header Extraction And The API Text Hash
 
-Each skeleton carries an **api text hash**, a cache key input: the hash
+Each skim carries an **api text hash**, a cache key input: the hash
 of the token kinds and texts, and the layout tokens, of everything that
 can change its unit's interface:
 
@@ -295,7 +294,7 @@ hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
 the call (`module.host.package.native-references`, the provider is
-`hd_command`'s `engine/wasmtime/stage.rs`). The trait is
+[`hd_stages_wasmtime`](../hd_stages_wasmtime/src/lib.rs)). The trait is
 `selfhost/src/host.hd`'s `Compiler`, and the stage is the `selfhost`
 package's executable `syntax-stage`:
 
@@ -315,8 +314,8 @@ The tags are `columns::Tag`, numbered from 1: the token columns of
 `ComStart`, `ComEnd` u32, `ComKind` u8, `Resync` u32) and
 `LexDiagnostics`; then the tree columns of `GreenTree` (`NodeKind` u16,
 `NodeFirst`, `NodeLast`, `NodeLen` u32), `ParseDiagnostics`, `Broken`
-and `Whole`; then `Skeleton` u32, the file's `HeaderSkeleton` in one list
-(`skeleton_words` in `selfhost/src/syntax/columns.hd`). A diagnostic list is bytes: a count, then per record the
+and `Whole`; then `Skim` u8, the file's skim as `FileSkim::read` takes it
+(§4.3). A diagnostic list is bytes: a count, then per record the
 code's name (so a stage never depends on `Code`'s numbering), severity,
 span, message and fixes, each string a little-endian `u32` length and
 UTF-8 bytes (`columns::encode_diagnostics`).
@@ -337,4 +336,6 @@ A text that no file's parse covers, as a signature or a line of the REPL,
 is lexed or highlighted by the `lex` stage
 (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
-(`Columns::finish_tokens`).
+(`Columns::finish_tokens`). The same stage reads the include lines and
+the doc tests of source files (`hd_stages::examples`), one job for all of
+a command's files.

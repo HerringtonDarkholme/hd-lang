@@ -34,6 +34,7 @@ std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/string_from_bytes#0
@@ -54,6 +55,7 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/scalar_value#0
 std/io/Read.read_to_end#0 [std.fs.File]
 std/io/Read.read_to_end#0.poll
@@ -134,6 +136,7 @@ std/rt.bytes/string_from_buffer#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
+std/rt.alloc/crowded#0
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -319,6 +322,7 @@ std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
+std/rt.alloc/settle#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.bytes/string_from_bytes#0
@@ -341,6 +345,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
 std/io/Read.read_to_end#0 [std.fs.File]
@@ -442,6 +447,7 @@ std/rt.bytes/string_from_buffer#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
+std/rt.alloc/crowded#0
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -603,6 +609,7 @@ std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]

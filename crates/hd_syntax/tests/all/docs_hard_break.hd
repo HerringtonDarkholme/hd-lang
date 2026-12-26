@@ -1,3 +1,0 @@
-## First line.  
-## Second line.
-pub fn answer() -> i32: +42

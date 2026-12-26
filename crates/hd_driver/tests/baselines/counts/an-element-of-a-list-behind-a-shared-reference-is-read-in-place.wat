@@ -174,12 +174,12 @@
     i32.load8_u $heap
     if (result i32)
       i32.const 593 ;; &"true"
-      i32.const 4
       local.set $block'2
+      i32.const 4
     else
       i32.const 597 ;; &"false"
-      i32.const 5
       local.set $block'2
+      i32.const 5
     end
     local.set $value.buffer.capacity
     i32.const 0
@@ -201,12 +201,12 @@
     i32.load8_u $heap
     if (result i32)
       i32.const 593 ;; &"true"
-      i32.const 4
       local.set $value.buffer.ptr
+      i32.const 4
     else
       i32.const 597 ;; &"false"
-      i32.const 5
       local.set $value.buffer.ptr
+      i32.const 5
     end
     local.set $t1
     i32.const 0
@@ -232,25 +232,25 @@
     call $rt:release_spilled
     if (result i32)
       i32.const 593 ;; &"true"
-      i32.const 4
       local.set $block'1
+      i32.const 4
     else
       i32.const 597 ;; &"false"
-      i32.const 5
       local.set $block'1
+      i32.const 5
     end
     local.set $t2
-    local.get $block'2
+    local.get $value.buffer.capacity
     i32.const 1
     i32.add
     local.tee $t3
-    local.get $value.buffer.ptr
+    local.get $t1
     i32.add
     local.tee $t4
     i32.const 1
     i32.add
     local.tee $t5
-    local.get $block'1
+    local.get $t2
     i32.add
     local.tee $t6
     i32.const 16
@@ -262,19 +262,19 @@
     end
     local.get $t7
     local.tee $t8
-    local.get $value.buffer.capacity
     local.get $block'2
+    local.get $value.buffer.capacity
     call $rt:memory_copy/0/0
     local.get $t8
-    local.get $block'2
+    local.get $value.buffer.capacity
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t8
     local.get $t3
     i32.add
-    local.get $t1
     local.get $value.buffer.ptr
+    local.get $t1
     call $rt:memory_copy/0/0
     local.get $t8
     local.get $t4
@@ -284,8 +284,8 @@
     local.get $t8
     local.get $t5
     i32.add
-    local.get $t2
     local.get $block'1
+    local.get $t2
     call $rt:memory_copy/0/0
     local.get $t7
     local.get $t6
@@ -395,30 +395,30 @@
     ;; 44 |     println("$before_swap $before_store")
     if (result i32)
       i32.const 593 ;; &"true"
-      i32.const 4
       local.set $block'2
+      i32.const 4
     else
       i32.const 597 ;; &"false"
-      i32.const 5
       local.set $block'2
+      i32.const 5
     end
     local.set $value.buffer.capacity
     local.get $block'1
     if (result i32)
       i32.const 593 ;; &"true"
-      i32.const 4
       local.set $block'1
+      i32.const 4
     else
       i32.const 597 ;; &"false"
-      i32.const 5
       local.set $block'1
+      i32.const 5
     end
     local.set $value.buffer.ptr
-    local.get $block'2
+    local.get $value.buffer.capacity
     i32.const 1
     i32.add
     local.tee $t1
-    local.get $block'1
+    local.get $value.buffer.ptr
     i32.add
     local.tee $t2
     i32.const 16
@@ -430,19 +430,19 @@
     end
     local.get $t3
     local.tee $t4
-    local.get $value.buffer.capacity
     local.get $block'2
+    local.get $value.buffer.capacity
     call $rt:memory_copy/0/0
     local.get $t4
-    local.get $block'2
+    local.get $value.buffer.capacity
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t4
     local.get $t1
     i32.add
-    local.get $value.buffer.ptr
     local.get $block'1
+    local.get $value.buffer.ptr
     call $rt:memory_copy/0/0
     local.get $t3
     local.get $t2

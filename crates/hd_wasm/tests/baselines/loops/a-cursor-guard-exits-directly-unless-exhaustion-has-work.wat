@@ -35,26 +35,24 @@
     ;; 26 |         old := self.current
     local.get $t0
   )
-  (func $observed (param $limit i32) (param $exhausted i32) (result i32) (local $result i32) (local $pos.limit i32) (local $old i32)
+  (func $observed (param $limit i32) (param $exhausted i32) (result i32) (local $result i32) (local $pos.current i32) (local $old i32)
     ;; 38 |     let mut pos = Position { limit: limit, current: 1 }
-    local.get $limit
     i32.const 1
-    local.set $limit
-    local.set $pos.limit
+    local.set $pos.current
     ;; 39 |     while true:
     loop
     ;; 40 |         let .Some(item) = pos.next() else:
       block
         block
+          local.get $pos.current
           local.get $limit
-          local.get $pos.limit
           i32.ge_u
           br_if 0
-          local.get $limit
+          local.get $pos.current
           local.tee $old
           i32.const 1
           i32.add
-          local.set $limit
+          local.set $pos.current
           br 1
         end
         block
@@ -83,21 +81,19 @@
   )
   (func $sum (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:
-    local.get $limit
     i32.const 1
-    local.set $limit
     local.set $t0
     block
       loop
-        local.get $limit
         local.get $t0
+        local.get $limit
         i32.ge_u
         br_if 1
-        local.get $limit
+        local.get $t0
         local.tee $old
         i32.const 1
         i32.add
-        local.set $limit
+        local.set $t0
     ;; 33 |         result += item
         local.get $result
         local.get $old

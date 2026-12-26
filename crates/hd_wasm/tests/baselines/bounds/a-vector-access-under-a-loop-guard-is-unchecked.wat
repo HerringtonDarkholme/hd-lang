@@ -139,6 +139,11 @@
   (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 45 |     for k in 0..n:
     block
+      i32.const 0
+      local.set $t0
+      br 0
+    end
+    block
       loop
         block
           block

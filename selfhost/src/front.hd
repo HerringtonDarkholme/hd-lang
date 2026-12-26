@@ -127,7 +127,7 @@ impl Front:
         match file_key(&job):
             .Some(key) =>
                 file := self.driver.file(key, "-")
-                give(self.compiler, file.parse, &file.diagnostics, &file.skeleton)
+                give(self.compiler, file.parse, &file.diagnostics, &file.skim)
             .None => resolve(self, job)
 
 # The key of a file's job, `.None` for a unit's.

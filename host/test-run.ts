@@ -252,6 +252,8 @@ if (workerData?.hdTestRun === true) {
   // The run arrives once the supervisor takes this worker (`takeWorker`).
   const run: Dynamic = await new Promise((resolve) => parentPort!.once("message", resolve));
   const releaseSignals = connectSignals(run.signals, run.signalFlag);
+  // A conformance fixture's runtime profile; `hd` never names one.
+  const profile = run.config.profile ? await import("./profiles.ts") : null;
   await runCases(
     {
       module: run.module,
@@ -263,6 +265,9 @@ if (workerData?.hdTestRun === true) {
         env.module = run.module;
         if (run.config.nativeExecutable !== undefined) {
           env.nativeExecutable = run.config.nativeExecutable;
+        }
+        if (profile !== null) {
+          env.providers = (io: DynamicRecord) => profile.providers(run.config.profile, io);
         }
         return createHost(sink, env);
       },

@@ -29,31 +29,31 @@
     i64.const 1
     i64.add
   )
-  (func $"each[scale#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i64) (result i64) (local $total i64) (local $t0 i32)
+  (func $"each[scale#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i64) (result i64) (local $total i64) (local $self i32)
     ;; 19 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $f.0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.set $xs
+    local.set $f.0
     block
       loop
-        local.get $t0
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $f.0
-        local.tee $xs
+        local.tee $self
         i32.const 8
         i32.add
         local.set $f.0
-        local.get $t0
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $xs
     ;; 20 |         total += f(*x)
         local.get $total
-        local.get $xs
+        local.get $self
         i64.load $heap
         local.get $f.1
         i64.mul
@@ -68,7 +68,7 @@
     ;; 21 |     total
     local.get $total
   )
-  (func $"lengths[label#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1.0 i32) (param $f.1.1 i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $"lengths[label#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1.0 i32) (param $f.1.1 i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32) (local $t1 i64)
     ;; 33 |     let mut total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -87,28 +87,28 @@
     ;; 34 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $xs
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $xs
+        local.tee $front
         i32.const 8
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $xs
     ;; 35 |         total += f(*x)
-        local.get $xs
+        local.get $front
         i64.load $heap
-        local.set $t2
+        local.set $t1
         local.get $f.0
         local.get $f.1.0
         i32.store $heap offset=12
@@ -119,7 +119,7 @@
         local.get $f.0
         i32.const 8
         i32.add
-        local.get $t2
+        local.get $t1
         i32.const 0
         call $label#1
         i32.add
@@ -184,31 +184,31 @@
     local.get $k
     call $"each[scale#closure1]"
   )
-  (func $"each[tally#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32)
+  (func $"each[tally#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $index i32)
     ;; 19 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $f.0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.set $xs
+    local.set $f.0
     block
       loop
-        local.get $t0
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $f.0
-        local.tee $xs
+        local.tee $index
         i32.const 8
         i32.add
         local.set $f.0
-        local.get $t0
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $xs
     ;; 20 |         total += f(*x)
         local.get $total
-        local.get $xs
+        local.get $index
         i64.load $heap
         local.get $f.1
         local.get $f.1
@@ -264,32 +264,32 @@
     local.get $k
     call $"once[bump#closure1]"
   )
-  (func $"keep[odd#closure1]" (param $xs i32) (param $f i32) (result i64) (local $count i64) (local $t0 i32)
+  (func $"keep[odd#closure1]" (param $xs i32) (param $f i32) (result i64) (local $count i64) (local $self i32)
     ;; 26 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $f
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.set $xs
+    local.set $f
     block
       loop
-        local.get $t0
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $f
-        local.tee $xs
+        local.tee $self
         i32.const 8
         i32.add
         local.set $f
-        local.get $t0
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $xs
     ;; 28 |             count += 1
         local.get $count
     ;; 27 |         if f(*x):
-        local.get $xs
+        local.get $self
         i64.load $heap
         i64.const 2
         i64.rem_s

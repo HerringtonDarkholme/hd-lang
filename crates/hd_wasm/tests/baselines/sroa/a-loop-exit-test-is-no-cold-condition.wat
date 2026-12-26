@@ -35,8 +35,6 @@
     i64.const 0
     i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
-    i64.const 0
-    local.set $t1
     block
       loop
         local.get $t1
@@ -200,7 +198,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.buffer.ptr i32) (local $x i64)
+  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.at i32) (local $x i64)
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -225,27 +223,20 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 45 |     let mut it = xs.into_iter()
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $it.buffer.ptr
     ;; 46 |     while true:
     block
       loop
     ;; 47 |         match it.next():
-        local.get $xs.buffer.ptr
+        local.get $it.at
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $it.buffer.ptr
         local.get $xs.buffer.ptr
-        local.get $xs.buffer.ptr
+        local.get $it.at
+        local.get $it.at
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $it.at
         i32.const 8
         i32.mul
         i32.add
@@ -269,9 +260,9 @@
       end
     end
     ;; 52 |     c.total()
-    local.get $it.buffer.ptr
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $it.at
     local.get $xs.len
     call $rt:release_spilled
     local.get $t0

@@ -216,14 +216,8 @@
             local.get $value.buffer.ptr
             i32.store $heap offset=36
             local.get $text.0
-            local.get $value.buffer.capacity
-            i32.store $heap offset=40
-            local.get $text.0
             local.get $t0
             i64.store $heap offset=40
-            local.get $text.0
-            local.get $block
-            i32.store $heap offset=44
             br 2
           end
         end

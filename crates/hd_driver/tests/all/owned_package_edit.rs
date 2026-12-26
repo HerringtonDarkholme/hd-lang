@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -51,7 +51,7 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
 /// Makes a dev build copy the function after it into its callers.
 const INLINED: &str = "use std.meta.inline\n\n@inline(.Always)\n";
 
-fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
+fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -71,14 +71,14 @@ fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
 /// module shows at any `k`; #2028's 100 modules proved nothing more
 /// (3.5 s). Its module is the cold build's.
 fn edit_owns_only_the_edit(k: usize) {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &program(k, 1));
     assert!(cold.counters.bodies_owned.len() > 21 * k);
     let again = build(&store, &program(k, 1));
     assert_eq!(again.counters.bodies_owned, Vec::<String>::new());
     let edited = program(k, 2);
     let warm = build(&store, &edited);
-    let fresh = build(&MemoryStore::default(), &edited);
+    let fresh = build(&hd_testkit::warm_std_store(), &edited);
     assert_eq!(warm.wasm, fresh.wasm);
     assert_eq!(warm.counters.bodies_owned, ["own/m0/run"], "k = {k}");
 }
@@ -105,7 +105,7 @@ fn a_declaration_edit_in_another_module_owns_the_bodies_that_read_it() {
             ("main.hd".to_owned(), main.to_owned()),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let inner = "pub struct Inner:\n    pub n: i32\n";
     build(
         &store,
@@ -117,7 +117,7 @@ fn a_declaration_edit_in_another_module_owns_the_bodies_that_read_it() {
         "{inner}    pub s: List[i32]\n\npub fn make() -> Inner:\n    Inner {{ n: 1, s: [] }}\n"
     ));
     let warm = build(&store, &edited);
-    let fresh = build(&MemoryStore::default(), &edited);
+    let fresh = build(&hd_testkit::warm_std_store(), &edited);
     assert_eq!(warm.wasm, fresh.wasm);
     let owned = &warm.counters.bodies_owned;
     assert!(owned.iter().any(|b| b == "own/m0/keep"), "{owned:?}");
@@ -138,10 +138,10 @@ fn an_edit_to_an_inlined_package_callee_owns_its_caller() {
             ("main.hd".to_owned(), main.to_owned()),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files("x + 1"));
     let warm = build(&store, &files("x + 2"));
-    let fresh = build(&MemoryStore::default(), &files("x + 2"));
+    let fresh = build(&hd_testkit::warm_std_store(), &files("x + 2"));
     assert_eq!(warm.wasm, fresh.wasm);
     assert_eq!(warm.counters.bodies_owned, ["own/main/main"]);
 }
@@ -164,10 +164,10 @@ fn an_edit_to_a_generic_package_callee_owns_each_caller() {
             ("main.hd".to_owned(), main.to_owned()),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files("a"));
     let warm = build(&store, &files("b"));
-    let fresh = build(&MemoryStore::default(), &files("b"));
+    let fresh = build(&hd_testkit::warm_std_store(), &files("b"));
     assert_eq!(warm.wasm, fresh.wasm);
     let owned = &warm.counters.bodies_owned;
     for body in ["own/main/main", "own/m0/use_pick"] {

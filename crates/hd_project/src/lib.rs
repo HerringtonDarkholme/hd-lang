@@ -6,9 +6,6 @@
 //! No file system access here (§2.2 rule 3): sources come through
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
 
-mod doc_include;
-mod doctest;
-pub mod file_skim;
 mod manifest;
 pub mod std_bundle;
 
@@ -19,22 +16,10 @@ use std::sync::Arc;
 use hd_base::{FileId, Hash128, HashMap, ModuleId, Span, UnitId};
 use hd_diag::Code;
 
-pub use doc_include::{
-    DocExpansion, DocInclude, DocLine, doc_include_at, doc_include_path, doc_include_relative,
-    doc_include_text_path, doc_includes, expand_doc_includes,
-};
-pub use doctest::{BODY_INDENT, DocTest, doc_tests, example_lines, hidden_line};
 pub use manifest::{
     CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
     HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
 };
-
-/// The tokens of a short text, or of a file no stage has read yet.
-fn lex(source: &[u8]) -> hd_syntax::Lexed {
-    #[cfg(test)]
-    hd_stages::testing::install_parser();
-    hd_syntax::lex(source)
-}
 
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,7 +51,7 @@ pub trait SourceSet: Sync {
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
     /// Build-generated file facts for immutable source distributions.
-    fn precomputed_skim(&self, _path: &str) -> Option<Arc<file_skim::FileSkim>> {
+    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
         None
     }
     /// UTF-8 text, cached by source providers that already own decoded text.

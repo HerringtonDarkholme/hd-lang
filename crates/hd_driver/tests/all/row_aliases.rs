@@ -7,7 +7,7 @@
 //! two spellings of one row give one interface; and a missing key names
 //! the row as written and its expanded keys.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
@@ -20,7 +20,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
     s
 }
 
-fn run(store: &MemoryStore, src: &MemorySources, goal: &Goal) -> Output {
+fn run(store: &dyn CacheStore, src: &MemorySources, goal: &Goal) -> Output {
     let host = hd_testkit::serial_host(src, store);
     build(&host, "app", goal)
 }
@@ -35,7 +35,7 @@ fn two_spellings_of_one_row_share_the_interface() {
     let goal = Goal::Program {
         entry: "main".into(),
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run(
         &store,
         &sources(&[("geo/shapes.hd", geo), ("main.hd", main)]),

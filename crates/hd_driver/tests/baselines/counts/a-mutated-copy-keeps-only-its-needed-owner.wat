@@ -322,7 +322,7 @@
     i32.add
     global.set $stack
   )
-  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
+  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $self.0 i32)
     ;; 28 |     let t = a
     local.get $a.0
     local.get $a.1
@@ -332,18 +332,19 @@
     call $rt:str_append
     local.set $a.0
     ;; 31 |     n + t.len()
-    local.tee $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
+    local.set $self.0
     ;; 29 |     n := a.len()
     local.get $a.1
     ;; 30 |     t += "x"
     local.get $a.0
     ;; 31 |     n + t.len()
+    local.get $self.0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $self.0
+      call $rt:release_ref
+    end
     i32.add
   )
   (func $only_copy (param $a.0 i32) (param $a.1 i32) (result i32)

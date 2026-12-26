@@ -91,7 +91,7 @@
     i32.load $heap offset=4
     i32.eq
   )
-  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $front i32)
+  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $front i32)
     ;; 30 |     total(&groups[0], tape)
     i32.const 0
     local.get $groups.len
@@ -107,24 +107,24 @@
     end
     local.get $groups.buffer.ptr
     i32.load $heap
-    local.set $t0
     local.get $groups.buffer.ptr
     i32.load $heap offset=8
+    local.set $t0
     local.set $t1
     block
       loop
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $front
         i32.const 8
         i32.add
-        local.set $t0
-        local.get $t1
+        local.set $t1
+        local.get $t0
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $t0
         local.get $sum
         local.get $tape
         i32.load $heap
@@ -149,28 +149,28 @@
     call $rt:release_spilled
     local.get $sum
   )
-  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32)
+  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $front i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap
-    local.set $t0
     local.get $items
     i32.load $heap offset=8
-    local.set $t1
+    local.set $items
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $items
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $items
+        local.tee $front
         i32.const 8
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $items
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $items
     ;; 22 |             sum += 1
         local.get $sum
     ;; 21 |         if tape.full():
@@ -186,7 +186,7 @@
         local.get $tape
         local.get $tape
         i32.load $heap
-        local.get $items
+        local.get $front
         i32.load $heap offset=4
         i32.add
         i32.store $heap

@@ -2,24 +2,22 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $uniq_after_guard (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t2 i32)
+  (func $uniq_after_guard (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
     ;; 38 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     block
-      local.get $t0
+      local.get $t1
       local.get $n
       i32.ge_u
       br_if 0
     ;; 39 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
       local.get $head
-      local.get $t1
+      local.get $t0
       i32.ge_u
       if
         i32.const 159 ;; &"index-out-of-bounds"
@@ -32,11 +30,11 @@
       end
     ;; 38 |     for i in 0..n:
       loop
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 39 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
         local.get $xs
         local.get $head
@@ -45,7 +43,7 @@
         i32.add
         i32.load $heap
         local.set $t2
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.sub
         local.get $head
@@ -53,7 +51,7 @@
         i32.add
         i32.and
         local.tee $value
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"
@@ -76,7 +74,7 @@
         i32.add
         local.set $sum
     ;; 38 |     for i in 0..n:
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.lt_u
         br_if 0
@@ -96,8 +94,6 @@
     i32.eqz
     if
     ;; 58 |         for i in 0..n:
-      i32.const 0
-      local.set $t1
       local.get $xs
       i32.load $heap
       local.set $xs
@@ -150,41 +146,39 @@
     ;; 60 |     sum
     local.get $sum
   )
-  (func $uniq_after_break (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $uniq_after_break (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 64 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 65 |         if xs.len() == 0:
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 1
     ;; 67 |         sum += xs[(head + i) & (xs.len() - 1)]
         local.get $head
         local.get $value
         i32.add
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.sub
         i32.and
         local.tee $value
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"
@@ -220,8 +214,6 @@
     i32.ne
     if
     ;; 32 |         for i in 0..n:
-      i32.const 0
-      local.set $t1
       local.get $xs
       i32.load $heap
       local.set $xs
@@ -274,26 +266,26 @@
     ;; 34 |     sum
     local.get $sum
   )
-  (func $uniq_loop_test (param $xs i32) (param $head i32) (result i32) (local $sum i32) (local $t0 i32) (local $self.end i32) (local $t1 i32) (local $value i32)
+  (func $uniq_loop_test (param $xs i32) (param $head i32) (result i32) (local $sum i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32)
     ;; 44 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
-    local.set $self.end
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
+        local.get $t2
         local.get $t1
-        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 45 |         sum += xs[(head + i) & (xs.len() - 1)]
         local.get $head
         local.get $value
@@ -339,8 +331,6 @@
     i32.ge_u
     if
     ;; 51 |         for i in 0..n:
-      i32.const 0
-      local.set $t1
       local.get $xs
       i32.load $heap
       local.set $xs
@@ -411,8 +401,6 @@
     i32.sub
     local.set $mask
     ;; 25 |     for i in 0..n:
-    i32.const 0
-    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -468,8 +456,6 @@
     local.tee $t0
     if
     ;; 16 |         for i in 0..n:
-      i32.const 0
-      local.set $t1
       local.get $xs
       i32.load $heap
       local.set $xs

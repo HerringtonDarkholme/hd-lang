@@ -82,7 +82,10 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
 ## frame, in their stored form; and the shims. A stop states its words.
 pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let mut collected = asks.collected
-    decide_lending(build, &mut collected)
+    # A step's frame holds no slot, so its instance reads no decision that
+    # only the whole program makes.
+    if asks.step.is_none():
+        decide_lending(build, &mut collected)
     let mut cx = new_cx(build, env, collected)
     cx.driven = asks.driven
     cx.result = asks.result

@@ -500,10 +500,9 @@
   (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_changed (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
+  (func $probe_changed (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t1 i32)
     ;; ...
     ;; 15 |     for i in 0..n:
-    local.set $capacity
     block
       local.get $t0
       i32.const 16 ;; &"heap-exhausted"
@@ -520,20 +519,20 @@
         if
           block
             loop
-              local.get $capacity
+              local.get $t1
               local.get $n
               i32.ge_u
               br_if 1
-              local.get $capacity
-              local.tee $t1
+              local.get $t1
+              local.tee $t2
               i32.const 1
               i32.add
-              local.set $capacity
+              local.set $t1
     ;; 16 |         sum += xs[i]
               local.get $sum
               local.get $t0
               i32.load $heap offset=8
-              local.get $t1
+              local.get $t2
               i32.const 4
               i32.mul
               i32.add
@@ -551,17 +550,17 @@
       end
       block
         loop
-          local.get $capacity
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $capacity
-          local.tee $t1
+          local.get $t1
+          local.tee $t2
           i32.const 1
           i32.add
-          local.set $capacity
+          local.set $t1
     ;; 16 |         sum += xs[i]
-          local.get $t1
+          local.get $t2
           local.get $t0
           i32.load $heap offset=16
           i32.ge_u
@@ -577,7 +576,7 @@
           local.get $sum
           local.get $t0
           i32.load $heap offset=8
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add

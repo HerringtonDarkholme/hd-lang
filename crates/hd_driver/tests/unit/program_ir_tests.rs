@@ -4,7 +4,6 @@ use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
 use hd_types::{InternPool, Ty};
 
-use crate::support::warm_std_store;
 use hd_base::{PathId, SliceSort};
 use hd_driver::*;
 use hd_tir::ir::{Body, BodyKind, Providers, Ref, Tag, TirBuilder, u32_of};
@@ -25,7 +24,7 @@ fn checked(name: &str) -> Checked {
 fn checked_module(source: &str) -> std::sync::Arc<[u8]> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = warm_std_store();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(&host, "ir_program", &Packages::default(), &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());

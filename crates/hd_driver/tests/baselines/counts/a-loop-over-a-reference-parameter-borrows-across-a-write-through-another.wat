@@ -80,31 +80,31 @@
     i32.add
     i32.store $heap
   )
-  (func $total (param $items i32) (param $count i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32)
+  (func $total (param $items i32) (param $count i32) (result i32) (local $sum i32) (local $t0 i32) (local $front i32)
     ;; 18 |     for item in items:
     local.get $items
     i32.load $heap
-    local.set $t0
     local.get $items
     i32.load $heap offset=8
-    local.set $t1
+    local.set $items
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $items
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $items
+        local.tee $front
         i32.const 8
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $items
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $items
     ;; 19 |         sum += item.len()
         local.get $sum
-        local.get $items
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $sum

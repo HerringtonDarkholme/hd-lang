@@ -79,8 +79,6 @@
     local.get $t1
     i32.store $heap offset=40
     ;; 22 |     for _ in 0..steps:
-    i64.const 0
-    local.set $t2
     block
       loop
         local.get $t2

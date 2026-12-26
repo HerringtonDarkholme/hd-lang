@@ -1,9 +1,9 @@
 //! A cached body is keyed by every gate input of the pipeline's steps
 //! (#3300, `hd_opt::steps`): two builds that share one store and differ
 //! in one gate never share an owned body, and the second build's module
-//! is the one a build with an empty store makes.
+//! is the one a build with a store of its own makes.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, Output, Packages, build_packages};
 use hd_opt::passes::{OPTIMIZED_WASMTIME, Pipeline};
 use hd_project::MemorySources;
@@ -15,7 +15,7 @@ struct Gate {
     checked: bool,
 }
 
-fn build(store: &MemoryStore, gate: Gate) -> Output {
+fn build(store: &dyn CacheStore, gate: Gate) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", include_str!("gate_flip.hd"));
     let host = hd_testkit::serial_host(&src, store);
@@ -39,7 +39,7 @@ fn build(store: &MemoryStore, gate: Gate) -> Output {
 /// emits.
 #[test]
 fn each_gate_flip_misses_the_shared_store() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let base = Gate {
         pipeline: &OPTIMIZED_WASMTIME,
         profile: BuildProfile::Checked,
@@ -76,7 +76,7 @@ fn each_gate_flip_misses_the_shared_store() {
             !warm.counters.bodies_owned.is_empty(),
             "{name}: a hit on another gate's bodies"
         );
-        let fresh = build(&MemoryStore::default(), gate);
+        let fresh = build(&hd_testkit::warm_std_store(), gate);
         assert!(warm.wasm == fresh.wasm, "{name}: not a cold build's module");
     }
 }

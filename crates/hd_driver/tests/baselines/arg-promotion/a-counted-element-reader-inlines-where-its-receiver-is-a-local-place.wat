@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.at i32) (local $tape.names.buffer.ptr i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.at i32) (local $tape.names.buffer.ptr i32) (local $total i32) (local $t2 i32) (local $key i32) (local $t1 i32)
     ;; 25 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -155,23 +155,21 @@
     local.set $tape.names.buffer.ptr
     local.set $tape.at
     ;; 27 |     for i in 0..n:
-    i32.const 0
-    local.set $t1
     block
       local.get $tape.names.buffer.ptr
       i32.const 4
       i32.add
-      local.set $t2
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $tape.at
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 28 |         tape.at = i % 2
         local.get $tape.at
         i32.const 1
@@ -191,7 +189,7 @@
           unreachable
         end
         local.get $total
-        local.get $t2
+        local.get $t1
         local.get $key
         i32.const 8
         i32.mul
@@ -218,8 +216,6 @@
   )
   (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 34 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -308,8 +304,6 @@
   )
   (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 19 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -370,7 +364,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $key i32) (local $tape.at i32) (local $total i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -398,41 +392,37 @@
     i32.const 8
     i32.add
     local.tee $block
-    local.tee $tape.at
+    local.tee $key
     i32.const 341 ;; &"a"
     i32.store $heap
-    local.get $tape.at
+    local.get $key
     i32.const 1
     i32.store $heap offset=4
     local.get $block
     i32.const 8
     i32.add
-    local.tee $tape.at
+    local.tee $key
     i32.const 392 ;; &"bc"
     i32.store $heap
-    local.get $tape.at
+    local.get $key
     i32.const 2
     i32.store $heap offset=4
-    i32.const 0
-    local.set $tape.at
     ;; 27 |     for i in 0..n:
-    i32.const 0
-    local.set $t1
     block
       local.get $block
       i32.const 4
       i32.add
-      local.set $t2
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $tape.at
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 28 |         tape.at = i % 2
         local.get $tape.at
         i32.const 1
@@ -452,7 +442,7 @@
           unreachable
         end
         local.get $total
-        local.get $t2
+        local.get $t1
         local.get $key
         i32.const 8
         i32.mul
@@ -479,8 +469,6 @@
   )
   (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 34 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -569,8 +557,6 @@
   )
   (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 19 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

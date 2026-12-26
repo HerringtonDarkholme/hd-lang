@@ -27,8 +27,8 @@ function instance() {
   return {
     exports: {
       "hd.heap": new WebAssembly.Memory({ initial: 1 }),
-      "hd.cycles.pointer": () => 8,
-      "hd.cycles.length": () => 3,
+      "hd.cycles.pointer": (): number | bigint => 8,
+      "hd.cycles.length": (): number | bigint => 3,
     },
   };
 }
@@ -42,6 +42,18 @@ test("descriptor aliases retain distinct kinds and full-width totals", () => {
     cycleReport(module, value),
     "cycles freed: 1152921504606846976 closure envs, 3 local cells, 0 frames, 0 waker/all nodes, 0 list/map buffers, 0 list/map headers, 0 objects\n",
   );
+});
+test("a Wasm64 program answers its counters' place as BigInts", () => {
+  const value = instance();
+  value.exports["hd.cycles.pointer"] = () => 8n;
+  value.exports["hd.cycles.length"] = () => 3n;
+  new DataView(value.exports["hd.heap"].buffer).setBigUint64(16, 5n, true);
+  assert.match(
+    cycleReport(moduleWith([1, 1, 0, 0, 0, 1]), value) ?? "",
+    /^cycles freed: 5 closure envs,/,
+  );
+  value.exports["hd.cycles.pointer"] = () => 1n << 33n;
+  assert.equal(cycleReport(moduleWith([1, 1, 0, 0, 0, 1]), value), null);
 });
 test("absent or malformed metadata is ignored", () => {
   assert.equal(cycleReport(null, instance()), null);

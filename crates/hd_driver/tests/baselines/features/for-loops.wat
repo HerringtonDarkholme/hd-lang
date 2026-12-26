@@ -13,31 +13,31 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $over_ref (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
+  (func $over_ref (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $front i32)
     ;; 15 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $xs
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $xs
+        local.tee $front
         i32.const 8
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $xs
     ;; 16 |         n += x.len()
         local.get $n
-        local.get $xs
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $n
@@ -177,58 +177,58 @@
     i32.add
     global.set $stack
   )
-  (func $over_mut (param $xs i32) (local $front i32) (local $remaining i32) (local $t1 i32) (local $t0 i32)
+  (func $over_mut (param $xs i32) (local $t0 i32) (local $front i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     for x in &mut *xs:
     local.get $xs
     i32.load $heap
-    local.set $front
     local.get $xs
     i32.load $heap offset=8
-    local.set $remaining
+    local.set $xs
+    local.set $t0
     loop
       block
         block
-          local.get $remaining
+          local.get $xs
           i32.eqz
           br_if 0
-          local.get $front
-          local.tee $xs
+          local.get $t0
+          local.tee $front
           i32.const 8
           i32.add
-          local.set $front
-          local.get $remaining
+          local.set $t0
+          local.get $xs
           i32.const 1
           i32.sub
-          local.set $remaining
+          local.set $xs
     ;; 21 |         *x += "!"
-          local.get $xs
+          local.get $front
           i32.load $heap
-          local.get $xs
+          local.get $front
           i32.const 0
           i32.store $heap
-          local.get $xs
+          local.get $front
           i32.load $heap offset=4
-          local.get $xs
+          local.get $front
           i32.const 0
           i32.store $heap offset=4
           i32.const 474 ;; &"!"
           i32.const 1
           call $rt:str_append
-          local.set $t0
           local.set $t1
-          local.get $xs
+          local.set $t2
+          local.get $front
           i32.load $heap
-          local.get $xs
-          local.get $t1
+          local.get $front
+          local.get $t2
           i32.store $heap
-          local.get $xs
-          local.get $t0
+          local.get $front
+          local.get $t1
           i32.store $heap offset=4
-          local.tee $xs
+          local.tee $front
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $xs
+            local.get $front
             call $rt:release_ref
           end
     ;; 20 |     for x in &mut *xs:

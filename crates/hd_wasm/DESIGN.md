@@ -669,9 +669,10 @@ lowers their instructions.
   pair. Variants share a value where they have the same leaf at the same
   offset. A value the taken variant does not use holds the bytes that
   variant puts there, as a load from memory gives it
-  (`layout::variant_steps`), so the values store in any order and a load,
-  a store or a copy is one per value, with no branch on the tag. Every
-  counted address is a whole value.
+  (`layout::variant_steps`), so the values store in any order with no branch
+  on the tag, and a store writes only those whose bytes no wider one holds
+  (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
+  address is a whole value.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
@@ -796,14 +797,14 @@ shims of the parts that have their own. A heap object's release glue
   suspension frames follow the same ownership model.
 - **Every body is the passes' output.** The driver runs the passes over
   each body, the ones collection generates included (a function
-  reference's call body, `hd_mono::adapter_call_body`, among them); the
+  reference's call body, `pkg.mono.program.adapter_call_body`, among them); the
   backend runs none. A body with a `use` read, which no pass decided, is
   refused as unsupported.
 - **Reads, drops, stores.** A `Read` copies (a count of its own), moves
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`hd_tir::own::consumers`, `Em::take`,
+  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`,
   `Em::take_from`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
@@ -1090,7 +1091,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   nothing either: the trait value it is made of borrows its
   source, whether a local reference converts (`RefToTraitValue`), a
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
-  `$.use` lends the caller-held provider (`hd_tir::own::dyn_view`,
+  `$.use` lends the caller-held provider (`pkg.own.shape.dyn_view`,
   `provider_view`). One that takes a count anyway, a `*dyn` call result or
   a copy, owns that trait value and releases it at its end
   (`Em::own_dyn_value`).
@@ -1257,7 +1258,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   A closure checks an access through a `*T` it captured against its
   creator's own loans through it (E.2): a TIR pass gives each pointer
   local that a closure captures, and that its creator takes a loan
-  through, an `i32` counter local (`hd_tir::own::loans::share_counters`);
+  through, an `i32` counter local (`pkg.own.share_counters`);
   each capturing closure captures it shared, so it lives in a cell, and
   the loan statements name it.
   A `*dyn` or `*mut dyn` receiver lends the object at the pointer's data
@@ -1995,11 +1996,17 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   at least the threshold's live candidates (those with a count): 10,000 at first, halved back
   toward 10,000 after a collection that frees at least half of what it
   marked gray, doubled after one that frees less. An allocation is never reached from release glue, so a
-  collection never interrupts one. The entry's poll collects whenever it
-  answers (`Helper::CollectPoll`): at idle when the answer is Pending, and
-  at the end. Checked mode's poll collects after the teardown releases the
+  collection never interrupts one. The entry's poll (`Helper::CollectPoll`)
+  asks `due` too when it answers that the entry waits: a collection walks
+  all that its candidates reach, so one at every wait cost a server its
+  live heap a request. It first takes over the candidates that ended
+  workers left. When the entry ends it collects whatever `due` says.
+  Checked mode's poll collects after the teardown releases the
   bindings and before the leak audit, so a handle leaked inside a cycle
-  is still reported. `due` also answers when at least 64 candidates have
+  is still reported. `due` also answers, with any candidate at all, once
+  the pages in use are twice what the last collection for that reason left
+  and 4 MiB at least, as Go's collector has it by default: one dropped
+  ring can hold any amount of memory. And it answers when at least 64 candidates have
   no count left and they are at least half the buffer; that collection
   only frees them (a sweep). A sweep walks the buffer once, so waiting
   for as many dead candidates as live ones makes each cost a bounded
@@ -2329,7 +2336,7 @@ is below.
   each relied-on argument is `&` or `&mut` of a part of a local no
   closure captures, or of what one of the caller's relied-on parameters
   refers to, with no other dereference, element or top-level binding,
-  in a body with no suspension point (`hd_tir::own::exclusive_call`):
+  in a body with no suspension point (`pkg.mono.exclusive.exclusive_call`):
   exclusivity then lets nothing else write it during the call. A trait
   table's slot of a `&mut self` method runs the copy when the copy relies
   on its receiver alone and every dynamic call of the method passes a
@@ -2359,7 +2366,7 @@ store.
   An `if` whose condition is an `i32` constant becomes a `block` of the
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
-  of its local (`opt/constant.rs`).
+  of its local (`selfhost/src/wasm_opt/constant.hd`).
   For the wasmtime pipeline (`flags::DOUBLE_ADD`), the same walk writes
   a float times 2.0 of a local's value, on either side, as that value
   plus itself, as LLVM's `DAGCombiner` does: exact in IEEE 754 for every
@@ -2728,7 +2735,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   through it (`hd_opt/src/inline.rs`, `by_value`), at a call whose
   argument for each is a `Ref` as above (`promotable_args`). The copy is
   promoted, and the caller's `Ref` becomes a `Read` of its place
-  (`hd_tir::inline::Site::by_value`), so the copy's parameter binds the
+  (`pkg.inline.policy`), so the copy's parameter binds the
   value: no reference lives in a local, which keeps the reason such
   callees stay calls away. The inliner runs before the passes, so
   a counted referent's read is theirs to decide: a temporary's count
@@ -2985,14 +2992,17 @@ two. A request's last byte says what it asks.
 the stage frame of `crates/hd_syntax/DESIGN.md` §4.7. A small link or one
 thread makes one request. A larger one makes two a thread, each to an
 instance of its own, for runs of neighbours of about equal length: a unit
-does not depend on what is asked with it. Once the units ask for count
-shims, it asks for those in one request. So a link makes no host call per
+does not depend on what is asked with it. The count shims that the units ask
+for go the same way. The threads make those alone, and what they ask for in
+turn that the link lacks is one last request, so a nest of types is not one
+request for each level. So a link makes no host call per
 function, a rebuild sends what the edit reaches, and one whose units are all
 stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
-  bodies: the build's settings, the bodies in their wire form, their
+  bodies: the build's settings, the bodies as columns of whole words
+  (`hd_tir::wire::write_body_in`), since each is read once and never stored, their
   ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.

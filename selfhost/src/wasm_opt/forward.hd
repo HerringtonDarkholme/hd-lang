@@ -35,17 +35,18 @@ use pkg.wasm_opt.ins.{
 }
 
 ## Rules 1 to 3: a `local.set` and a `local.get` of one local that follow
-## each other, and writes of a local no instruction reads. `uses` is the
-## body's [`counts`].
+## each other, and writes of a local no instruction reads; first, moves of
+## several values keep only copies of locals. `uses` is the body's [`counts`].
 pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
     np := u32(f.params.len())
     reads := &uses._0
+    moved := moves(f, reads)
     if !has_pair(&f.body, reads):
-        return false
+        return moved
     let mut origins = remap(f)
     body := take_body(f)
     let mut out: List[Ins] = List::with_capacity(body.len())
-    let changed = false
+    let changed = moved
     let k: usize = 0
     while k < body.len():
         c := code(&body[k])
@@ -88,6 +89,87 @@ pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
     f.body = out
     origins.finish(f)
     changed
+
+# Tidies the moves of several values, `push a; push b; set y; set x`, where
+# each `set` or `drop` of the second run takes the push as far back in the
+# first: a value that is dropped, or set in a local that nothing reads, goes
+# with its push, and a literal goes with its set after the run, unless a branch
+# out ends it, which may return those values ([`exits`]). What stays is
+# a copy of locals, which the coalescer sees whole
+# (`pkg.wasm_opt.coalesce.copy_sources`), and each literal is next to its set,
+# where the other rules look for it.
+#
+# Cost: one walk, and two more for a body with such a value.
+fn moves(f: &mut Func, reads: &List[u32]) -> bool:
+    # Each such value's push and what takes it, by the place of the latter.
+    let mut gone: List[(usize, usize)] = []
+    let mut late: List[(usize, usize)] = []
+    let pushes: usize = 0
+    let takes: usize = 0
+    for at in 0..f.body.len():
+        c := code(&f.body[at])
+        if takes_value(c):
+            takes += 1
+            # A lone pair is the other rules'.
+            if pushes < 2 || takes > pushes:
+                continue
+            push := at + 1 - 2 * takes
+            if c == op.DROP || reads[arg(&f.body[at])] == 0:
+                gone.push((push, at))
+            else if (
+                number_const(code(&f.body[push]))
+                && (takes > 1 || takes_value(code_at(&f.body, at + 1)))
+            ):
+                late.push((push, at))
+            continue
+        if takes > 0:
+            takes = 0
+            pushes = 0
+        pushes = if copies(c): pushes + 1 else: 0
+    if gone.is_empty() && late.is_empty():
+        return false
+    b := &f.body
+    let mut skip: List[bool] = List::filled(b.len(), false)
+    for (push, at) in &gone:
+        skip[push] = true
+        skip[at] = true
+    # A literal stays where a later set of the run writes the same local.
+    let mut last_set: List[usize] = List::filled(reads.len(), 0)
+    let mut kept: List[(usize, usize)] = []
+    let seen: usize = 0
+    for (push, at) in &late:
+        seen = if seen > at: seen else: at
+        while takes_value(code_at(b, seen)):
+            if code(&b[seen]) == op.LOCAL_SET:
+                last_set[arg(&b[seen])] = seen
+            seen += 1
+        if last_set[arg(&b[at])] == at && code_at(b, seen) != op.BR:
+            kept.push((push, at))
+            skip[push] = true
+            skip[at] = true
+    if gone.is_empty() && kept.is_empty():
+        return false
+    let mut origins = remap(f)
+    let mut out: List[Ins] = List::with_capacity(f.body.len())
+    let next: usize = 0
+    for at in 0..=f.body.len():
+        if !takes_value(code_at(&f.body, at)):
+            while next < kept.len() && kept[next]._1 < at:
+                let (push, set_at) = kept[next]
+                out.push(f.body[push])
+                out.push(f.body[set_at])
+                origins.copy(push, push + 1)
+                origins.copy(set_at, set_at + 1)
+                next += 1
+        if at < f.body.len() && !skip[at]:
+            out.push(f.body[at])
+            origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+    true
+
+fn takes_value(c: u8) -> bool:
+    c == op.LOCAL_SET || c == op.DROP
 
 # Whether a write is of a local that nothing reads, or a set comes just before
 # a read of its local.
@@ -363,6 +445,34 @@ tests:
 
     it("a copy moves to its one read"):
         assert_equal(ran(1, 2, "get 0; set 1; i32 3; Drop; get 1"), "get 0")
+
+    it("a move of several values keeps only its copies of locals"):
+        tidied := fn(body: string) -> string:
+            let mut f = case(3, 3, body)
+            uses := counts(&f)
+            if moves(&mut f, &uses._0): text(&f) else: "stays"
+        # Local 4 is never read.
+        assert_equal(
+            tidied("get 0; get 1; get 2; set 5; set 4; set 3; get 3; get 5"),
+            "get 0; get 2; set 5; set 3; get 3; get 5",
+        )
+        assert_equal(
+            tidied("get 0; get 1; get 2; set 5; Drop; set 3; get 3; get 5"),
+            "get 0; get 2; set 5; set 3; get 3; get 5",
+        )
+        assert_equal(
+            tidied("i32 7; get 1; i32 8; set 5; set 4; set 3; get 3; get 4; get 5"),
+            "get 1; set 4; i32 8; set 5; i32 7; set 3; get 3; get 4; get 5",
+        )
+        assert_equal(tidied("Block; get 0; i32 7; set 4; set 3; Br 0; End; get 3; get 4"), "stays")
+        # The later set of local 3 wins.
+        assert_equal(tidied("get 0; i32 7; get 2; set 5; set 3; set 3; get 3; get 5"), "stays")
+        # A value from before the pushes.
+        assert_equal(
+            tidied("get 0; I32Eqz; get 1; get 2; set 5; set 4; Drop; get 4; get 5"),
+            "stays",
+        )
+        assert_equal(tidied("get 0; get 2; set 5; set 3; get 3; get 5"), "stays")
 
     it("a copy stays when its source is written first"):
         assert_equal(

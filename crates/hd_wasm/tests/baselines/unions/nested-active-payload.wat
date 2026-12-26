@@ -110,8 +110,6 @@
 (module
   (func $nested_length (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (result i32) (local $text.1 i32)
     ;; 10 |     match value:
-    local.get $value.0
-    local.set $value.0
     block
     ;; 11 |         ._0(inner) =>
       local.get $value.0

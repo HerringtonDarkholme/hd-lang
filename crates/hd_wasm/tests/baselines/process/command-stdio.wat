@@ -2,7 +2,7 @@
 (module
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Command.stderr" (param $t0 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i64) (param $t10 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
+  (func $"impl Command.stderr" (param $t0 i32) (param $t6 i32) (param $t7 i32) (param $t1 i32) (param $t8 i64) (param $t9 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=40
@@ -27,12 +27,9 @@
     i32.store $heap offset=44
     local.get $t0
     local.get $t8
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $t9
     i64.store $heap offset=48
     local.get $t0
-    local.get $t10
+    local.get $t9
     i32.store $heap offset=56
     i32.const 2
     i32.sub
@@ -48,7 +45,7 @@
     end
     local.get $t0
   )
-  (func $"impl Command.stdout" (param $t0 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i64) (param $t10 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
+  (func $"impl Command.stdout" (param $t0 i32) (param $t6 i32) (param $t7 i32) (param $t1 i32) (param $t8 i64) (param $t9 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=16
@@ -73,12 +70,9 @@
     i32.store $heap offset=20
     local.get $t0
     local.get $t8
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t9
     i64.store $heap offset=24
     local.get $t0
-    local.get $t10
+    local.get $t9
     i32.store $heap offset=32
     i32.const 2
     i32.sub

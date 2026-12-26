@@ -67,6 +67,7 @@ std/rt.checked/known_payload#0
 std/url/error Display for UrlError.to_string#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [string, usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0

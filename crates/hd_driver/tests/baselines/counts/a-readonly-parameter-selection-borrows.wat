@@ -20,27 +20,30 @@
     block
       block
         block
-          block
     ;; 17 |         0 => a
-            local.get $k
-            i64.eqz
-            br_if 3
+          local.get $k
+          i64.eqz
+          br_if 0
     ;; 18 |         1 => b
-            local.get $k
-            i64.const 1
-            i64.eq
-            i32.eqz
-            br_if 2
-            br 1
+          local.get $k
+          i64.const 1
+          i64.eq
+          i32.eqz
+          br_if 2
+          br 1
     ;; 16 |     selected := match k:
-          end
         end
-    ;; 18 |         1 => b
-        local.get $b.1
+    ;; 17 |         0 => a
+        local.get $a.1
     ;; 16 |     selected := match k:
         return
       end
+    ;; 18 |         1 => b
+      local.get $b.1
+    ;; 16 |     selected := match k:
+      return
     end
+    ;; 19 |         _ => a
     local.get $a.1
   )
   (func $closure#1 (param $env i32) (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $ctx i32) (result i32)
@@ -209,15 +212,16 @@
       local.get $d.1
       local.set $b.1
     end
-    local.tee $c
+    local.set $c
     ;; 29 |     kept := keep(d)
     local.get $d.0
     local.get $d.1
     call $keep
     local.set $b.0
     local.set $d.0
-    local.set $d.1
+    local.tee $d.1
     ;; 30 |     x.len() + y.len() + kept[0].len()
+    local.get $a.1
     local.get $a.0
     global.get $heap_floor
     i32.ge_u
@@ -225,7 +229,9 @@
       local.get $a.0
       call $rt:release_ref
     end
-    drop
+    ;; 28 |     y := if c: b else: d
+    local.get $b.1
+    ;; 30 |     x.len() + y.len() + kept[0].len()
     local.get $c
     global.get $heap_floor
     i32.ge_u
@@ -233,11 +239,8 @@
       local.get $c
       call $rt:release_ref
     end
-    local.get $a.1
-    ;; 28 |     y := if c: b else: d
-    local.get $b.1
-    ;; 30 |     x.len() + y.len() + kept[0].len()
     i32.add
+    local.set $c
     i32.const 0
     local.get $b.0
     i32.ge_u
@@ -250,7 +253,9 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $d.1
+    local.set $a.0
+    local.get $c
+    local.get $a.0
     i32.load $heap offset=4
     local.get $d.1
     local.get $d.0
@@ -275,9 +280,7 @@
     else
       local.get $e.0
     end
-    ;; 13 |     selected.len()
     drop
-    ;; 12 |     selected := if c: (if d: a else: b) else: e
     local.get $e.1
   )
   (func $returned (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)

@@ -78,8 +78,6 @@
     local.get $t1
     i32.store $heap offset=40
     ;; 21 |     for _ in 0..steps:
-    i64.const 0
-    local.set $t2
     block
       loop
         local.get $t2
@@ -127,33 +125,33 @@
     i32.add
     global.set $stack
   )
-  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $self.end i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t3 f64) (local $t1 i32)
+  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t4 f64) (local $t5 i32) (local $t2 i32)
     ;; 13 |     n := bodies.len()
     local.get $bodies
     i32.load $heap offset=8
     local.tee $n
     ;; 14 |     for i in 0..n:
-    local.set $self.end
+    local.set $t0
     local.get $bodies
     i32.load $heap
-    local.set $t0
+    local.set $t1
     block
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.add
-      local.set $t1
+      local.set $t2
       loop
-        local.get $t2
-        local.get $self.end
+        local.get $t3
+        local.get $t0
         i32.ge_u
         br_if 1
-        local.get $t2
+        local.get $t3
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 15 |         bodies[i].v = bodies[i].v + dt
-        local.get $t1
+        local.get $t2
         local.get $value
         i32.const 16
         i32.mul
@@ -161,42 +159,40 @@
         f64.load $heap
         local.get $dt
         f64.add
-        local.set $t3
-        local.get $t1
+        local.set $t4
+        local.get $t2
         local.get $value
         i32.const 16
         i32.mul
         i32.add
-        local.get $t3
+        local.get $t4
         f64.store $heap
     ;; 14 |     for i in 0..n:
         br 0
       end
     end
     ;; 16 |     for i in 0..n:
-    i32.const 0
-    local.set $self.end
     local.get $bodies
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t3
     local.get $bodies
     i32.load $heap
     local.set $bodies
     loop
       block
         block
-          local.get $self.end
+          local.get $t5
           local.get $n
           i32.ge_u
           br_if 0
-          local.get $self.end
+          local.get $t5
           local.tee $t0
           i32.const 1
           i32.add
-          local.set $self.end
+          local.set $t5
     ;; 17 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
           local.get $t0
-          local.get $t2
+          local.get $t3
           i32.ge_u
           if
             i32.const 391 ;; &"index-out-of-bounds"
@@ -222,13 +218,13 @@
           f64.load $heap offset=8
           f64.mul
           f64.add
-          local.set $t3
+          local.set $t4
           local.get $bodies
           local.get $t0
           i32.const 16
           i32.mul
           i32.add
-          local.get $t3
+          local.get $t4
           f64.store $heap
     ;; 16 |     for i in 0..n:
           br 1

@@ -60,7 +60,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u

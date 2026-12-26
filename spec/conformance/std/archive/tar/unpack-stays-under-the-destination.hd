@@ -1,5 +1,4 @@
 # test: unpack! writes files, directories, links and long names under the destination, and refuses names and link targets that leave it
-# fixture-target: wasm32
 # Spec std Archive, Tar: std-archive.tar.unpack, std-archive.tar.unpack.names,
 # std-archive.tar.unpack.links, std-archive.tar.unpack.modes, std-archive.tar.pax,
 # std-archive.tar.gnu-long.

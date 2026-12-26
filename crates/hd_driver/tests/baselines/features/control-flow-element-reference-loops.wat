@@ -111,26 +111,26 @@
     ;; 22 |     for p in &mut out:
     local.get $t0
     i32.load $heap offset=8
-    local.set $prices.buffer.ptr
     local.get $t0
     i32.load $heap offset=16
+    local.set $prices.buffer.ptr
     local.set $prices.buffer.capacity
     block
       loop
         block
           block
-            local.get $prices.buffer.capacity
+            local.get $prices.buffer.ptr
             i32.eqz
             br_if 3
-            local.get $prices.buffer.ptr
+            local.get $prices.buffer.capacity
             local.tee $prices.len
             i32.const 8
             i32.add
-            local.set $prices.buffer.ptr
-            local.get $prices.buffer.capacity
+            local.set $prices.buffer.capacity
+            local.get $prices.buffer.ptr
             i32.const 1
             i32.sub
-            local.set $prices.buffer.capacity
+            local.set $prices.buffer.ptr
     ;; 23 |         *p = *p + "!"
             local.get $prices.len
             i32.load $heap
@@ -182,31 +182,31 @@
     i32.add
     global.set $stack
   )
-  (func $through_ref (param $r i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
+  (func $through_ref (param $r i32) (result i32) (local $n i32) (local $t0 i32) (local $front i32)
     ;; 16 |     for p in r:
     local.get $r
     i32.load $heap
-    local.set $t0
     local.get $r
     i32.load $heap offset=8
-    local.set $t1
+    local.set $r
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $r
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $r
+        local.tee $front
         i32.const 8
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $r
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $r
     ;; 17 |         n += p.len()
         local.get $n
-        local.get $r
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $n

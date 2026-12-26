@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $item.1 i32) (local $item.2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |     row := Row { items: [7] }
     global.get $stack
     global.get $stack_limit
@@ -109,15 +109,14 @@
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Row]"
     local.set $block
-    local.get $t0
-    i32.load $heap offset=32
     local.set $t1
-    local.get $t0
-    i32.load $heap offset=36
     local.set $t2
     local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.get $t0
     i32.load $heap offset=40
-    local.set $t3
     local.get $t0
     i32.const 56
     i32.add
@@ -126,23 +125,24 @@
     i32.const 0
     i32.const 0
     call $"impl[T] List[T].push[Choice]"
-    local.set $item.2
-    local.set $item.1
     local.get $t0
     i32.const 56
     i32.add
     i32.const 1
-    local.get $item.1
-    local.get $item.2
+    local.get $t2
+    local.get $t1
     local.get $block
     call $"impl[T] List[T].push[Choice]"
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $t0
     i32.const 56
     i32.add
     i32.const 2
-    local.get $t1
     local.get $t2
-    local.get $t3
+    local.get $t1
+    local.get $block
     call $"impl[T] List[T].push[Choice]"
     ;; 26 |     row := Row { items: [7] }
     local.get $t0
@@ -212,10 +212,12 @@
         i32.const 104
         i32.add
         call $"impl[T] Clone for T by Structure.clone[Wrap]"
+        local.set $block
         local.get $t0
         i32.const 104
         i32.add
         call $"release_value[Choice]"
+        local.get $block
         call $read
         local.get $provider0
         local.get $provider0.vtable

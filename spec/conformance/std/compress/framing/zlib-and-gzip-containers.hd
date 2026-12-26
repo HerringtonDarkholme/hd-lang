@@ -1,5 +1,4 @@
 # test: zlib and gzip streams decode with their headers and checksums checked, gzip members in sequence, and every cut header is an unexpected end
-# fixture-target: wasm32
 # Spec std Compress, Formats: std-compress.format, std-compress.zlib, std-compress.gzip,
 # std-compress.gzip.members, std-compress.checksum, std-compress.header.invalid,
 # std-compress.decompress.end.

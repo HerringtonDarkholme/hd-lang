@@ -568,8 +568,6 @@
     i64.load $heap
     local.set $s
     ;; 59 |     for _ in 0..n:
-    i32.const 0
-    local.set $t1
     block
       loop
         local.get $t1

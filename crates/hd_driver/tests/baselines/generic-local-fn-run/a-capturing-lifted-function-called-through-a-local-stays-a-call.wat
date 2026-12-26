@@ -182,7 +182,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $x i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32)
     ;; 12 |     let f = shift::[i32]
     i32.const 8
     i32.const 0
@@ -194,34 +194,28 @@
     local.get $offset
     i32.store $heap offset=4
     ;; 14 |     for x in xs:
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $offset
     block
       loop
-        local.get $xs.buffer.ptr
+        local.get $t0
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $offset
         local.get $xs.buffer.ptr
-        local.get $xs.buffer.ptr
+        local.get $t0
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $t0
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $x
+        local.set $offset
     ;; 16 |         sum += a + b
         local.get $sum
     ;; 15 |         let (a, b) = f(x)
         local.get $f
-        local.get $x
+        local.get $offset
         i32.const 0
         call $"total#1[i32]"
     ;; 16 |         sum += a + b
@@ -232,9 +226,9 @@
         br 0
       end
     end
-    local.get $offset
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $t0
     local.get $xs.len
     call $rt:release_spilled
     local.get $f

@@ -1,7 +1,0 @@
-## The package.
-
-pub use pkg.{a,
-    b}
-
-## A value.
-pub fn d() -> i32: 1

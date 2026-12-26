@@ -61,6 +61,7 @@ fn prepare_and_check!(
     hd: &HdCommand,
     catalog: &mut Catalog,
     root: Path,
+    check_cache: Path,
 ) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
     help := root.join("help")
     create_dir_all!(help).map_err(fn(error): ToolError.Host("$error"))?
@@ -95,8 +96,6 @@ fn prepare_and_check!(
                 "no dependency to check: no dependency cache: hd add fetched a version and wrote nothing under HD_CACHE",
             ),
         )
-    check_cache := root.join("check-cache")
-    create_dir_all!(check_cache).map_err(fn(error): ToolError.Host("$error"))?
     let mut check_env = env
     check_env.push(("HD_CACHE", string(check_cache)))
     checked := invoke!(hd, &["check", "--tests", "--format", "json"], dependent, &check_env)?
@@ -106,11 +105,12 @@ pub fn dependent_check!(
     hd: &HdCommand,
     catalog: &mut Catalog,
     cwd: Path,
+    cache: Path,
 ) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
     if !has_git!(cwd):
         return .Ok(.None)
     using! directory = temp_dir!("hd-metrics-dependent-")
         .map_err(fn(error): ToolError.Host("$error"))?
-    result := prepare_and_check!(hd, catalog, directory.path)
+    result := prepare_and_check!(hd, catalog, directory.path, cache)
     writable!(directory.path)?
     result

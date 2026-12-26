@@ -62,6 +62,10 @@ use std.rt.memory.{
 }
 
 PAGE := 65536
+# The fewest used pages that make a heap crowded (`crowded`): 4 MiB.
+FIRST_CROWD := 64
+## The fewest candidates without counts that make a sweep due (`std.rt.cycle`).
+pub let SWEEP: usize = 64
 
 # The metadata's parts, in address words: each class's freed list's
 # address is at `freed_lists() + word() * class`, a page's entry at
@@ -143,6 +147,17 @@ let miss_end: usize = 0
 # table's first page, set by the first allocation (0 before it, when no
 # address is in a block).
 let heap: usize = 0
+# The pages that hold this instance's blocks. A heap adopted from an ended
+# thread starts it at 0, so a free takes off at most what is there.
+let used: usize = 0
+# How many used pages past FIRST_CROWD make the heap crowded: twice what
+# the last settled collection left, and no fewer than FIRST_CROWD, as Go's
+# collector has it by default (GOGC=100 and its minimum heap). This global
+# and the next start at 0, so that the module needs no initializer.
+let crowd_past: usize = 0
+# What `due` adds to the candidates: 0, or SWEEP - 1 once the heap was
+# crowded, since one candidate can hold any amount of garbage.
+let head_start: usize = 0
 
 ## Allocates a block of at least `size` bytes and gives its address, which is a multiple of 16; its bytes are not zeroed.
 @allocator(.Fresh)
@@ -262,6 +277,7 @@ pub fn free_block(address: usize) -> void:
     kind := entry / small()
     if kind == 2:
         fill(entry_at(table, page_number), 0, word() * low(entry))
+        returned(low(entry))
         lower_hint(page_number)
     else if kind == 1 && entry != small():
         class := low(entry)
@@ -278,6 +294,7 @@ pub fn free_block(address: usize) -> void:
             if !was_full:
                 unlink(page, class)
             fill(entry_at(table, page_number), 0, word() * span_pages(class))
+            returned(span_pages(class))
             lower_hint(page_number)
         else if was_full:
             next := head(class)
@@ -304,6 +321,25 @@ pub fn free_sized(address: usize, size: usize) -> void:
     # The classes up to 128 bytes are 16 apart (`class_of`); class 0 is
     # `free_class`'s unknown class, freed by its page.
     free_class(address, if size <= 128: (size + 15) / 16 else: 0)
+
+## Whether `candidates` are enough for a collection to be due: `SWEEP` of them, or one once the heap was crowded.
+@inline(.Always)
+pub fn enough(candidates: usize) -> bool:
+    candidates.wrapping_add(head_start) >= SWEEP
+
+## Whether the heap holds twice the pages that the last settled collection left; one that no longer does goes back to asking for `SWEEP` candidates.
+pub fn crowded() -> bool:
+    if used >= FIRST_CROWD + crowd_past:
+        return true
+    head_start = 0
+    false
+
+# cost: a pass over the blocks freed since the last `reclaim`, each once.
+## Sets what makes the heap crowded next, after a collection of a crowded one. The freed blocks go back to their pages first, so only pages in use count.
+pub fn settle() -> void:
+    reclaim()
+    crowd_past = if used < FIRST_CROWD / 2: 0 else: 2 * used - FIRST_CROWD
+    head_start = 0
 
 ## Gives every block on the classes' freed lists back to its span, which returns to the pool when that was its last live block; only small classes cache an empty head page.
 pub fn reclaim() -> void:
@@ -542,6 +578,9 @@ fn set_head(class: usize, page: usize) -> void:
 fn set(page_number: usize, entry: usize) -> void:
     store_usize(entry_at(table, page_number), entry)
 
+fn returned(count: usize) -> void:
+    used = if used > count: used - count else: 0
+
 fn lower_hint(page_number: usize) -> void:
     miss_size = 0
     if page_number < hint:
@@ -571,6 +610,9 @@ fn start() -> void:
 # The first of `count` free pages next to each other, first fit; the heap
 # grows when none fit. The caller sets their entries.
 fn take(count: usize) -> usize:
+    used = used + count
+    if used >= FIRST_CROWD + crowd_past:
+        head_start = SWEEP - 1
     let first = hint
     if miss_size != 0 && count >= miss_size && miss_end > first:
         first = miss_end
@@ -668,15 +710,16 @@ fn panic_with(category: string, message: string) -> never:
 # page, and holds one record per heap: its state (0 unused, 1 in use, 2
 # retired), its table, the blocks other threads freed, then the rest of
 # its storage while it is retired; record 0 holds how many heaps exist,
-# then `shared_held`, the orphan candidates and `shared_live_bytes`. A block that another thread frees goes
+# then `shared_held`, the orphan candidates, `shared_live_bytes` and
+# `shared_cycle_counts`. A block that another thread frees goes
 # on its owner's list, and the owner gives it back before it takes pages.
 # A thread that ends retires its heap, and the next thread to start adopts
 # it, so no heap is lost to a thread's end.
 # The registry's records and words are address words too: a record is
 # its 32-bit state, then its table, the blocks other threads freed, and
 # the rest of its storage, one word each; record 0's words after its
-# 32-bit count are `shared_held`, the orphan candidates and
-# `shared_live_bytes`. On Wasm32 a record is 32 bytes.
+# 32-bit count are `shared_held`, the orphan candidates,
+# `shared_live_bytes` and `shared_cycle_counts`. On Wasm32 a record is 32 bytes.
 RECORDS := 1024
 
 # The heap word below static data that holds the registry's address, 1
@@ -739,6 +782,10 @@ pub fn shared_held() -> usize:
 ## The registry's word that `std.rt.checked` counts the bytes of the program's held blocks in, beside `shared_held`.
 pub fn shared_live_bytes() -> usize:
     registry() + 3 * word()
+
+## The registry's word that `std.rt.checked_report` lists the threads' tables of collected objects at, 0 for none.
+pub fn shared_cycle_counts() -> usize:
+    registry() + 4 * word()
 
 # The record of heap `id`.
 fn record(id: usize) -> usize:

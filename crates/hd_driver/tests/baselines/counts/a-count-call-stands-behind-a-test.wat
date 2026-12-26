@@ -136,10 +136,9 @@
     ;; 16 |     ys := known(xs)
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
     ;; 18 |     ys.len() + t.len()
+    local.get $xs.len
     call $rt:release_spilled'2
-    ;; 16 |     ys := known(xs)
     local.get $xs.len
     ;; 17 |     t := other(s)
     local.get $s.1

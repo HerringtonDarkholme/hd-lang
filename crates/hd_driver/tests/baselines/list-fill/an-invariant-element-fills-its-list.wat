@@ -44,8 +44,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -261,8 +259,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -804,8 +800,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -977,12 +971,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $t1
     local.get $xs.len
     i32.const 0
     i32.sub
@@ -1030,14 +1018,14 @@
     end
     block
       loop
-        local.get $xs.buffer.ptr
+        local.get $t1
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $xs.buffer.ptr
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $t1
         local.get $capacity'1
         local.get $t2
         i32.le_u
@@ -1093,9 +1081,9 @@
         br 0
       end
     end
-    local.get $t1
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $t1
     local.get $xs.len
     call $rt:release_spilled'6
     local.get $alignment
@@ -1122,8 +1110,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -1295,8 +1281,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -1457,8 +1441,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -1625,8 +1607,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -1838,12 +1818,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $t1
     local.get $xs.len
     i32.const 0
     i32.sub
@@ -1858,7 +1832,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1889,14 +1865,14 @@
     end
     block
       loop
-        local.get $xs.buffer.ptr
+        local.get $t1
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $xs.buffer.ptr
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $t1
         local.get $s.0
         global.get $heap_floor
         i32.ge_u
@@ -1966,9 +1942,9 @@
         br 0
       end
     end
-    local.get $t1
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $t1
     local.get $xs.len
     call $rt:release_spilled'6
     local.get $s.0
@@ -2175,8 +2151,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0

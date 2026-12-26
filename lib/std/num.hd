@@ -1637,6 +1637,10 @@ impl usize:
     ## ```
     @inline(.Always)
     pub fn widening_mul(self, other: usize) -> (usize, usize):
+        # A usize has 64 bits on Wasm64 (types.usize.width.wasm64).
+        if usize::max_value() > 4294967295:
+            let (low, high) = u64(self).widening_mul(u64(other))
+            return (usize(low), usize(high))
         # Both inputs fit 32 bits, so the product fits u64 exactly.
         product := u64(self).wrapping_mul(u64(other))
         (usize(product), usize(product >> 32))

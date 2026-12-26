@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $sieve (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $count i32)
+  (func $sieve (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $count i32) (local $t3 i32)
     ;; 14 |     let mut flags = [for _ in 0..n => true]
     global.get $stack
     global.get $stack_limit
@@ -328,31 +328,25 @@
       end
     end
     ;; 24 |     for flag in flags:
-    local.get $alignment
-    local.get $capacity'1
-    i32.const 0
-    local.set $n
-    local.set $capacity'1
-    local.set $t1
     block
       loop
-        local.get $n
+        local.get $t3
         local.get $t2
         i32.ge_u
         br_if 1
-        local.get $t1
-        local.get $n
-        local.get $n
+        local.get $alignment
+        local.get $t3
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $n
+        local.set $t3
         i32.add
         i32.load8_u $heap
-        local.set $capacity'2
+        local.set $n
     ;; 26 |             count += 1
         local.get $count
     ;; 25 |         if flag:
-        local.get $capacity'2
+        local.get $n
     ;; 26 |             count += 1
         i32.add
         local.set $count
@@ -360,9 +354,9 @@
         br 0
       end
     end
-    local.get $t1
+    local.get $alignment
     local.get $capacity'1
-    local.get $n
+    local.get $t3
     local.get $t2
     call $rt:release_spilled'1
     ;; 27 |     count - 2
@@ -597,7 +591,7 @@
     i32.add
     global.set $stack
   )
-  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $self.end i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $s i32)
+  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $t2 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t3 i32) (local $t0 i32) (local $s i32) (local $t4 i32)
     ;; 30 |     n := posts.len()
     global.get $stack
     global.get $stack_limit
@@ -615,17 +609,17 @@
     global.set $stack
     local.get $posts.len
     ;; 31 |     let mut counts = [for _ in 0..n => 1]
-    local.set $self.end
+    local.set $t1
     block
       block
         i32.const 0
-        local.get $self.end
+        local.get $t1
         i32.ge_u
         i32.eqz
         br_if 0
         br 1
       end
-      local.get $self.end
+      local.get $t1
       i64.extend_i32_u
       i64.const 0
       i64.sub
@@ -687,21 +681,21 @@
     end
     block
       loop
+        local.get $t2
         local.get $t1
-        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         local.get $capacity'1
-        local.get $t2
+        local.get $t3
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t2
+          local.get $t3
           i32.sub
           i32.gt_u
           if
@@ -713,7 +707,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t2
+          local.get $t3
           i32.const 1
           i32.add
           local.set $capacity'2
@@ -724,7 +718,7 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
+          local.get $t3
           i32.store $heap offset=8
           local.get $t0
           local.get $capacity'2
@@ -737,58 +731,56 @@
           local.set $alignment
         end
         local.get $alignment
-        local.get $t2
+        local.get $t3
         i32.const 4
         i32.mul
         i32.add
         i32.const 1
         i32.store $heap
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
         br 0
       end
     end
     ;; 33 |     for j in 0..n:
-    i32.const 0
-    local.set $self.end
     local.get $posts.len
-    local.get $t2
+    local.get $t3
     i32.le_u
     if
       block
         loop
-          local.get $self.end
+          local.get $t4
           local.get $posts.len
           i32.ge_u
           br_if 1
-          local.get $self.end
-          local.tee $t1
+          local.get $t4
+          local.tee $t2
           i32.const 1
           i32.add
-          local.set $self.end
+          local.set $t4
     ;; 34 |         c := counts[j]
           local.get $alignment
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
     ;; 35 |         counts[j] = 0
           local.get $alignment
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
           i32.const 0
           i32.store $heap
     ;; 36 |         s += c + posts[j]
-          local.set $capacity'2
+          local.set $t1
           local.get $s
-          local.get $capacity'2
-          local.get $posts.buffer.ptr
           local.get $t1
+          local.get $posts.buffer.ptr
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
@@ -803,18 +795,18 @@
     else
       block
         loop
-          local.get $self.end
+          local.get $t4
           local.get $posts.len
           i32.ge_u
           br_if 1
-          local.get $self.end
-          local.tee $t1
+          local.get $t4
+          local.tee $t2
           i32.const 1
           i32.add
-          local.set $self.end
+          local.set $t4
     ;; 34 |         c := counts[j]
-          local.get $t1
           local.get $t2
+          local.get $t3
           i32.ge_u
           if
             i32.const 501 ;; &"index-out-of-bounds"
@@ -826,22 +818,22 @@
             unreachable
           end
           local.get $alignment
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
     ;; 35 |         counts[j] = 0
           local.get $alignment
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
           i32.const 0
           i32.store $heap
     ;; 36 |         s += c + posts[j]
-          local.set $capacity'2
-          local.get $t1
+          local.set $t1
+          local.get $t2
           local.get $posts.len
           i32.ge_u
           if
@@ -854,9 +846,9 @@
             unreachable
           end
           local.get $s
-          local.get $capacity'2
-          local.get $posts.buffer.ptr
           local.get $t1
+          local.get $posts.buffer.ptr
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
@@ -871,7 +863,7 @@
     end
     local.get $alignment
     local.get $capacity'1
-    local.get $t2
+    local.get $t3
     call $rt:release_spilled'2
     ;; 30 |     n := posts.len()
     local.get $posts.buffer.ptr

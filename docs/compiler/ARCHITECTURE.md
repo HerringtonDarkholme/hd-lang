@@ -44,7 +44,7 @@ Shared base:
 
 Front half:
 
-- `hd_syntax`: the tokens, skeletons and green tree that the lexer, the skim
+- `hd_syntax`: the tokens, skims and green tree that the lexer, the skim
   and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: a manifest's data, source discovery, modules, units and
@@ -87,6 +87,8 @@ Services, driver and runtime:
   test runner core and the live-execution journal and durable runs.
 - `hd_run_wasmtime`: the wasmtime engine and its host providers; outside the
   default members. [DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md)
+- `hd_stages_wasmtime`: the runner of `hd_stages`' programs on it, in
+  process, for `hd` and for the driver's tests.
 
 Tools and front ends:
 
@@ -144,7 +146,8 @@ Tools and front ends:
   the wasm exports of `hd_web` and `hd_wat`, and in `hd_web` the borrow
   that a running stage's questions are answered from; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
   allocator (`work.rs`), the load average and the Wasmtime run; in
-  `hd_stages`, the Node process's owner (`node/job.rs`); and in `hd_run_wasmtime`, running
+  `hd_stages`, the Node process's owner (`node/job.rs`); in
+  `hd_stages_wasmtime`, mapping a stage's image and lending a job's answers; and in `hd_run_wasmtime`, running
   compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs

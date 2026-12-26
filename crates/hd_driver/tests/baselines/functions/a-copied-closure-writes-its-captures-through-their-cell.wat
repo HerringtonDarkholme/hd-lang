@@ -882,23 +882,17 @@
     i32.const 0
     i32.sub
     local.set $t0
-    local.get $xs
-    local.get $self.end
-    i32.const 0
-    local.set $xs
-    local.set $self.end
-    local.set $t1
     block
       loop
-        local.get $xs
+        local.get $t1
         local.get $t0
         i32.ge_u
         br_if 1
-        local.get $xs
-        local.get $xs
+        local.get $t1
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $xs
+        local.set $t1
         local.tee $index
         local.get $self.end
         i32.const 0
@@ -906,7 +900,7 @@
         i32.ge_u
         br_if 1
         local.get $index
-        local.get $t1
+        local.get $xs
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -918,7 +912,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t1
+        local.get $xs
         i32.load $heap
         local.get $index
         i32.const 8
@@ -958,23 +952,17 @@
     i32.const 0
     i32.sub
     local.set $t0
-    local.get $xs
-    local.get $f.0
-    i32.const 0
-    local.set $xs
-    local.set $f.0
-    local.set $t1
     block
       loop
-        local.get $xs
+        local.get $t1
         local.get $t0
         i32.ge_u
         br_if 1
-        local.get $xs
-        local.get $xs
+        local.get $t1
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $xs
+        local.set $t1
         local.tee $self
         local.get $f.0
         i32.const 0
@@ -982,7 +970,7 @@
         i32.ge_u
         br_if 1
         local.get $self
-        local.get $t1
+        local.get $xs
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -997,7 +985,7 @@
     ;; 61 |         total += f(v)
         local.get $total
     ;; 60 |     for v in xs.span().iter():
-        local.get $t1
+        local.get $xs
         i32.load $heap
         local.get $self
         i32.const 8

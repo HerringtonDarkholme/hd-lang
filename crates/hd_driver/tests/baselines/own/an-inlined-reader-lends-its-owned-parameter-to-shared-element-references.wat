@@ -2007,14 +2007,12 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $self.end
-      i32.const 0
-      i32.sub
-      local.set $t1
       local.get $self.end
       i32.const 0
+      i32.sub
       local.set $self.end
-      local.set $t2
-      local.tee $t3
+      local.set $t1
+      local.tee $t2
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -2022,24 +2020,24 @@
       memory.size $heap
       i32.lt_u
       if
-        local.get $t1
-        local.get $t3
+        local.get $self.end
+        local.get $t2
         i32.load $heap offset=8
         i32.le_u
         if
           block
             loop
+              local.get $t3
               local.get $self.end
-              local.get $t1
               i32.ge_u
               br_if 1
-              local.get $self.end
-              local.get $self.end
+              local.get $t3
+              local.get $t3
               i32.const 1
               i32.add
-              local.set $self.end
+              local.set $t3
               local.tee $index
-              local.get $t2
+              local.get $t1
               i32.const 0
               i32.sub
               i32.ge_u
@@ -2047,7 +2045,7 @@
     ;; 61 |         n += x.len() * 2
               local.get $n
     ;; 60 |     for x in xs.walk():
-              local.get $t3
+              local.get $t2
               i32.load $heap
               local.get $index
               i32.const 8
@@ -2070,23 +2068,23 @@
       end
       block
         loop
+          local.get $t3
           local.get $self.end
-          local.get $t1
           i32.ge_u
           br_if 1
-          local.get $self.end
-          local.get $self.end
+          local.get $t3
+          local.get $t3
           i32.const 1
           i32.add
-          local.set $self.end
+          local.set $t3
           local.tee $index
-          local.get $t2
+          local.get $t1
           i32.const 0
           i32.sub
           i32.ge_u
           br_if 1
           local.get $index
-          local.get $t3
+          local.get $t2
           i32.load $heap offset=8
           i32.ge_u
           if
@@ -2101,7 +2099,7 @@
     ;; 61 |         n += x.len() * 2
           local.get $n
     ;; 60 |     for x in xs.walk():
-          local.get $t3
+          local.get $t2
           i32.load $heap
           local.get $index
           i32.const 8
@@ -2131,7 +2129,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $cursor.source.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $cursor.source.view.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2154,7 +2152,7 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $cursor.source.end
+    local.get $cursor.source.view.end
     i32.store $heap offset=12
     local.get $t0
     local.get $cursor.source.view.items
@@ -2165,11 +2163,11 @@
     local.get $t0
     i32.load $heap offset=16
     local.tee $self.end
+    local.get $self.end
     i32.const 0
     i32.sub
-    local.set $cursor.source.end
-    local.get $self.end
     local.set $self.end
+    local.set $cursor.source.view.end
     local.set $cursor.source.view.items
     ;; 53 |     match cursor.next():
     block
@@ -2177,17 +2175,17 @@
         block
           block
             i32.const 0
-            local.get $cursor.source.end
+            local.get $self.end
             i32.ge_u
             br_if 0
             i32.const 0
-            local.tee $cursor.source.end
-            local.get $self.end
+            local.tee $self.end
+            local.get $cursor.source.view.end
             i32.const 0
             i32.sub
             i32.ge_u
             br_if 0
-            local.get $cursor.source.end
+            local.get $self.end
             local.get $cursor.source.view.items
             i32.load $heap offset=8
             i32.ge_u
@@ -2270,8 +2268,6 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.get $self.end
-    local.set $self.end
     local.set $cursor.view.items
     ;; 70 |     match cursor.next():
     block
@@ -2700,14 +2696,12 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $self.end
-      i32.const 0
-      i32.sub
-      local.set $t1
       local.get $self.end
       i32.const 0
+      i32.sub
       local.set $self.end
-      local.set $t2
-      local.tee $t3
+      local.set $t1
+      local.tee $t2
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -2715,24 +2709,24 @@
       memory.size $heap
       i32.lt_u
       if
-        local.get $t1
-        local.get $t3
+        local.get $self.end
+        local.get $t2
         i32.load $heap offset=8
         i32.le_u
         if
           block
             loop
+              local.get $t3
               local.get $self.end
-              local.get $t1
               i32.ge_u
               br_if 1
-              local.get $self.end
-              local.get $self.end
+              local.get $t3
+              local.get $t3
               i32.const 1
               i32.add
-              local.set $self.end
+              local.set $t3
               local.tee $index
-              local.get $t2
+              local.get $t1
               i32.const 0
               i32.sub
               i32.ge_u
@@ -2740,7 +2734,7 @@
     ;; 61 |         n += x.len() * 2
               local.get $n
     ;; 60 |     for x in xs.walk():
-              local.get $t3
+              local.get $t2
               i32.load $heap
               local.get $index
               i32.const 8
@@ -2763,23 +2757,23 @@
       end
       block
         loop
+          local.get $t3
           local.get $self.end
-          local.get $t1
           i32.ge_u
           br_if 1
-          local.get $self.end
-          local.get $self.end
+          local.get $t3
+          local.get $t3
           i32.const 1
           i32.add
-          local.set $self.end
+          local.set $t3
           local.tee $index
-          local.get $t2
+          local.get $t1
           i32.const 0
           i32.sub
           i32.ge_u
           br_if 1
           local.get $index
-          local.get $t3
+          local.get $t2
           i32.load $heap offset=8
           i32.ge_u
           if
@@ -2794,7 +2788,7 @@
     ;; 61 |         n += x.len() * 2
           local.get $n
     ;; 60 |     for x in xs.walk():
-          local.get $t3
+          local.get $t2
           i32.load $heap
           local.get $index
           i32.const 8
@@ -2824,7 +2818,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $cursor.source.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $cursor.source.view.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2847,7 +2841,7 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $cursor.source.end
+    local.get $cursor.source.view.end
     i32.store $heap offset=12
     local.get $t0
     local.get $cursor.source.view.items
@@ -2858,11 +2852,11 @@
     local.get $t0
     i32.load $heap offset=16
     local.tee $self.end
+    local.get $self.end
     i32.const 0
     i32.sub
-    local.set $cursor.source.end
-    local.get $self.end
     local.set $self.end
+    local.set $cursor.source.view.end
     local.set $cursor.source.view.items
     ;; 53 |     match cursor.next():
     block
@@ -2870,17 +2864,17 @@
         block
           block
             i32.const 0
-            local.get $cursor.source.end
+            local.get $self.end
             i32.ge_u
             br_if 0
             i32.const 0
-            local.tee $cursor.source.end
-            local.get $self.end
+            local.tee $self.end
+            local.get $cursor.source.view.end
             i32.const 0
             i32.sub
             i32.ge_u
             br_if 0
-            local.get $cursor.source.end
+            local.get $self.end
             local.get $cursor.source.view.items
             i32.load $heap offset=8
             i32.ge_u
@@ -2963,8 +2957,6 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.get $self.end
-    local.set $self.end
     local.set $cursor.view.items
     ;; 70 |     match cursor.next():
     block

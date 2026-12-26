@@ -276,7 +276,7 @@ jobs:
           enableCrossOsArchive: true
           path: &stage-paths |
             target/stages/*.wasm
-            target/stages/*.columns
+            target/stages/*.files
             target/stages/*.inputs
 
       # What stage0 compiled for them, 380 MB: with it, an edit that several
@@ -1489,9 +1489,9 @@ jobs:
     needs: [dedupe, build, lint]
     env:
       HD_VERIFY: "1"
-      # The limit is for a hung binary. `checked optimized` takes 535 to 546 s
-      # on a usual runner and over 600 s on a slow one (run 51847176743).
-      CI_TEST_LIMIT: "900"
+      # The limit is for a hung binary. `checked optimized` takes 580 to 970 s,
+      # by the runner, and was stopped at 900 s on a slow one (run 51899475051).
+      CI_TEST_LIMIT: "1300"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
     if: github.event_name != 'schedule' && needs.dedupe.outputs.conformance != 'false'
     runs-on: ubuntu-latest
@@ -1608,3 +1608,23 @@ jobs:
         env:
           HD_CONFORMANCE_CHECKED: "1"
         run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
+
+      # Wasm64 (#3385), whose addresses and `usize` are 64 bits, in about 40 s:
+      # one runtime case in 25 on Node, then on both engines the cases that
+      # name Wasm64 and the thread cases, whose checked runtime reads another
+      # heap's page table. Checked, because the checked runtime and the host's
+      # reports take addresses too. A type case whose verdict depends on the
+      # target names it, so the sample leaves out the other type cases.
+      - name: Wasm64 sample (checked)
+        if: ${{ !cancelled() && matrix.mode == 'checked' && matrix.partition == '1/2' }}
+        env:
+          HD_CONFORMANCE_TARGET: wasm64
+          HD_CONFORMANCE_CHECKED: "1"
+        run: |
+          status=0
+          suite=specification_conformance_passes_except_known_failures
+          HD_CONFORMANCE_SHARD=0/25 HD_CONFORMANCE_PHASE=runtime \
+            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+          HD_CONFORMANCE_ONLY=wasm64,std/thread/ HD_CONFORMANCE_ENGINE=wasmtime \
+            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+          exit "$status"

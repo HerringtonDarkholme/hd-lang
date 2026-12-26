@@ -434,7 +434,8 @@ fn emit_each[F < FnMut(Result[Unit, string]) -> void](link: Link, mut take: F) -
                 em.drop_body(*at)
         k += 1
     shims := replace(&mut em.link.shims, [])
-    for unit in shim.units(&mut em, shims):
+    had := replace(&mut em.link.shims_had, .None)
+    for unit in shim.units(&mut em, shims, had):
         take(unit)
     (em.link, em.steps)
 

@@ -4,8 +4,6 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t0 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     loop
       block
         block

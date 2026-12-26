@@ -3,12 +3,12 @@
 //! value. A decorator before a data declaration is a type-level fact and stays
 //! clean, and a decorator that is already an error does not also warn.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_diag::{Code, Severity};
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
-fn build_with(src: &MemorySources, store: &MemoryStore) -> Output {
+fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
     let host = hd_testkit::serial_host(src, store);
     build(&host, "app", &Goal::Analyze)
 }
@@ -51,7 +51,7 @@ impl Loud by Structure:
     );
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &src);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     for _ in 0..2 {
         let out = build_with(&sources, &store);
         assert!(errors(&out).is_empty(), "{}", out.render());
