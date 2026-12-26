@@ -161,11 +161,26 @@ pub enum Callee:
     TraitMethod(trait_: u32, method: u32, self_ty: u32, targs: u32, choice: u32, value: u32)
 
 impl Callee:
-    pub fn words(&self) -> List[u32]:
+    ## Writes [`Callee.words`] at the end of `out`.
+    pub fn put(&self, out: &mut List[u32]) -> void:
         match self:
-            .Item(def, targs) => [0, def, targs]
+            .Item(def, targs) =>
+                out.push(0)
+                out.push(def)
+                out.push(targs)
             .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
-                [1, trait_, method, self_ty, targs, choice, value]
+                out.push(1)
+                out.push(trait_)
+                out.push(method)
+                out.push(self_ty)
+                out.push(targs)
+                out.push(choice)
+                out.push(value)
+
+    pub fn words(&self) -> List[u32]:
+        let mut out: List[u32] = List::with_capacity(7)
+        self.put(&mut out)
+        out
 
 ## The providers of a call: none, a range of `(key, provider)` pairs in
 ## `extra`, or a context value.
@@ -176,11 +191,11 @@ pub enum Providers:
 
 impl Providers:
     ## The three footer words.
-    pub fn footer(&self) -> List[u32]:
+    pub fn footer(&self) -> (u32, u32, u32):
         match self:
-            .None => [0, 0, 0]
-            .Pairs(start, len) => [1, start, len]
-            .Context(value) => [2, value, 0]
+            .None => (0, 0, 0)
+            .Pairs(start, len) => (1, start, len)
+            .Context(value) => (2, value, 0)
 
 ## Where a place starts.
 pub enum PlaceRoot:
@@ -212,13 +227,25 @@ fn value_text(v: u32) -> string:
     if is_const(v): "%c${v & ~CONST_BIT}" else: "%$v"
 
 impl PlaceRoot:
-    ## The root's words in a place record: its kind, then what it names.
+    ## The root's words in a place record.
     pub fn words(&self) -> List[u32]:
+        let mut out: List[u32] = []
+        self.put(&mut out)
+        out
+
+    ## Appends the root's words in a place record: its kind, then what it
+    ## names.
+    fn put(&self, out: &mut List[u32]) -> void:
+        let (kind, named) = match self:
+            .Local(l) => (ROOT_LOCAL, l)
+            .Global(d, _) => (ROOT_GLOBAL, d)
+            .Value(v) => (ROOT_VALUE, v)
+            .Ptr(v) => (ROOT_PTR, v)
+        out.push(kind)
+        out.push(named)
         match self:
-            .Local(l) => [ROOT_LOCAL, l]
-            .Global(d, t) => [ROOT_GLOBAL, d, t]
-            .Value(v) => [ROOT_VALUE, v]
-            .Ptr(v) => [ROOT_PTR, v]
+            .Global(_, t) => out.push(t)
+            _ => pass
 
 impl Proj:
     ## The step's word in a place record.
@@ -232,14 +259,17 @@ impl Place:
     ## The record's words after its length; `.None` for a bare local.
     pub fn words(&self) -> List[u32]?:
         match &self.root:
-            .Local(_) =>
-                if self.proj.is_empty():
-                    return .None
+            .Local(_) if self.proj.is_empty() => return .None
             _ => pass
-        let mut w = self.root.words()
+        let mut out: List[u32] = List::with_capacity(3 + self.proj.len())
+        self.put(&mut out)
+        .Some(out)
+
+    ## Appends the record's words after its length.
+    pub fn put(&self, out: &mut List[u32]) -> void:
+        self.root.put(out)
         for p in &self.proj:
-            w.push(p.word())
-        .Some(w)
+            out.push(p.word())
 
     ## Whether a `Store` or a mutable `Ref` may reach the place: a local or
     ## global root, a pointer's target, or a dereference on the way.

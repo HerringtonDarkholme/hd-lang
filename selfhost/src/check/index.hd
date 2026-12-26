@@ -24,8 +24,7 @@ let LAST: u64 = 0xffff_ffff
 ## place is for `use_`. A write to a part of an element that is a writable
 ## reference changes what it refers to, so `Index` lends it.
 pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bool), Declined]:
-    kids := ck.parts(n)
-    if kids.len() != 2:
+    let (.Some(base), .Some(key), false) = ck.pair(n) else:
         return .Err("ruled out: index of several keys (the parser builds no other)")
     mutable := match use_:
         .Read => false
@@ -38,16 +37,16 @@ pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bo
                         .Ref(_, m, _) => !m
                         _ => true
                 .None => true
-    let .Some(found) = ck.receiver_place_ty(kids[0])? else:
-        return .Ok((kids[0], .None, mutable))
+    let .Some(found) = ck.receiver_place_ty(base)? else:
+        return .Ok((base, .None, mutable))
     if ck.ref_inner(found).is_some():
-        return .Ok((kids[0], .None, mutable))
+        return .Ok((base, .None, mutable))
     t := ck.infer.resolve(&mut ck.names.pool, found)
     if spoiled(ck, t):
         return .Err(REPORTED)
     # A byte is read from the string's value.
-    byte := t == u32(STRING) && ck.src.kind(kids[1]) != RANGE_EXPR
-    .Ok((kids[0], if byte: .None else: .Some(t), mutable))
+    byte := t == u32(STRING) && ck.src.kind(key) != RANGE_EXPR
+    .Ok((base, if byte: .None else: .Some(t), mutable))
 
 ## The element `e[k]` at `n` of the base `b`, as [`indexed`] tells: the place
 ## that `Index` or `IndexMut` lends, or the value of a string's byte.

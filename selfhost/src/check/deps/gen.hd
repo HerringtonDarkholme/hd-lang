@@ -53,7 +53,7 @@ use pkg.tir.body.{
     calls_signature,
     word,
 }
-use pkg.tir.slots.{Operand, slots, taken}
+use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -68,6 +68,7 @@ use pkg.tir.tag.{
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
+    OPS_A,
     PROVIDER_GET,
     READ,
     REF,
@@ -262,6 +263,28 @@ pub struct Gen['a]:
     ## the nodes of the closure (`fn.closure.lifetime.call`).
     pub bound: Map[(u32, usize), (u32, u32)] = {}
 
+# Whether an instruction of each tag may keep a value where no region of its
+# own says so ([`Gen.escapes`]).
+let KEEPS: List[bool] = [for tag in 0..OPS_A.len() => [
+    REF,
+    STORE,
+    NEW_STRUCT,
+    COPY_STRUCT,
+    NEW_VARIANT,
+    NEW_TUPLE,
+    WITH,
+    CONTEXT_NEW,
+].contains(&u8(tag))]
+
+# Whether an instruction of each tag relates its operands though its own value
+# has no region ([`Gen.step`]).
+let RELATES: List[bool] = [for tag in 0..OPS_A.len() => (
+    calls_signature(u8(tag))
+    || [STORE, BREAK, REF, CLOSURE, DEFAULT_CALL, NEW_STRUCT, NEW_VARIANT, NEW_TUPLE].contains(
+        &u8(tag),
+    )
+)]
+
 # The variables that `links` make one with those of `from`, `from` included.
 fn linked(links: &List[Link], from: List[Var]) -> Seen[Var]:
     let mut out: Seen[Var] = Seen::new()
@@ -306,9 +329,9 @@ impl['a] Gen['a]:
         locals := word(f.b.local_ty.len())
         let mut g = Gen { f, ls, locals, lying: box({}) }
         for l in 0..g.f.b.local_ty.len():
-            g.t.push(g.width(g.f.b.local_ty[l]))
+            g.t.push(ls.regions(g.f.b.local_ty[l]))
         for i in 0..g.f.b.len():
-            n := g.width(g.f.b.ty[i])
+            n := ls.regions(g.f.b.ty[i])
             g.t.push(if n == 0 && g.f.b.tags[i] == REF: 1 else: n)
         g.stat = g.t.fresh(1)
         g
@@ -430,6 +453,11 @@ impl['a] Gen['a]:
         ty := self.f.ty(v)?
         .Some(View { r: self.regions(usize(self.locals) + usize(v)), ty })
 
+    ## Whether value `v` has no region: a constant, or a value whose type holds
+    ## no origin. Most are such, and a relation with one adds nothing.
+    pub fn bare(&self, v: u32) -> bool:
+        is_const(v) || self.t.is_empty(usize(self.locals) + usize(v))
+
     ## The regions of local `l`.
     pub fn local(&self, l: u32) -> View:
         View { r: self.regions(usize(l)), ty: self.f.b.local_ty[usize(l)] }
@@ -440,11 +468,6 @@ impl['a] Gen['a]:
             return .None
         let (start, end) = self.t.slots(usize(self.locals) + usize(v))
         if start == end: .None else: .Some(start)
-
-    fn width(&self, t: u32) -> usize:
-        l := self.ls.of(t)
-        n := l.slots.len()
-        if n == 0 && l.width > 0: 1 else: n
 
     fn split(&self, v: &View) -> Split:
         l := self.ls.of(v.ty)
@@ -514,7 +537,7 @@ impl['a] Gen['a]:
         way: &Way,
     ) -> View:
         lc := self.ls.of(ty)
-        n := self.width(ty)
+        n := self.ls.regions(ty)
         if v.r.len() == 1 && self.ls.count(v.ty) == 0:
             return View { r: .Of(List::filled(n, v.r.at(0))), ty }
         let mut slots: List[usize]? = .None
@@ -857,7 +880,7 @@ impl['a] Gen['a]:
     # holds, and its lifetime arguments nothing.
     fn dyn_arg(&mut self, a: u32, held: &Regions, at: u32) -> (View, bool):
         b := self.f.b
-        n := self.width(at)
+        n := self.ls.regions(at)
         let lent = false
         if b.tags[usize(a)] == READ:
             p := view(b, b.a[usize(a)])
@@ -1137,11 +1160,15 @@ impl['a] Gen['a]:
 
     # Each argument that is a loan's own site gives its value the loan.
     fn call_loans(&mut self) -> void:
+        let mut ops: List[Operand] = []
         for c in 0..self.f.b.len():
             if !calls_signature(self.f.b.tags[c]):
                 continue
-            for v in taken(self.f.b, c):
-                if self.f.places.loan[usize(v)]._0 == NONE:
+            slots(self.f.b, c, &mut ops)
+            for op in &ops:
+                v := op.value
+                # Those of `taken`.
+                if usize(v) >= c || self.f.places.loan[usize(v)]._0 == NONE:
                     continue
                 match self.top(v):
                     .Some(r) => self.seed(r, .Site(v))
@@ -1259,6 +1286,14 @@ impl['a] Gen['a]:
     fn escapes(&mut self, i: usize) -> void:
         b := self.f.b
         tag := b.tags[i]
+        if !KEEPS[usize(tag)]:
+            return
+        # A value with no region holds neither.
+        if (
+            tag == STORE && self.bare(b.b[i])
+            || tag == NEW_STRUCT && b.record(b.b[i]).all(fn(v): self.bare(*v))
+        ):
+            return
         let mut kept: List[Kept] = []
         if tag == REF:
             if self.f.boxes.contains(&word(i)) && is_counted(&self.ls.u.names.pool, b.ty[i]):
@@ -1266,7 +1301,7 @@ impl['a] Gen['a]:
                     .Some(p) => self.keep(&p, BOXED, true, self.here())
                     .None => pass
         else if tag == STORE:
-            if !is_const(b.b[i]) && !self.local_target(b.a[i]):
+            if !self.local_target(b.a[i]):
                 held := self.field_drops_held(b.a[i])
                 kept.push(Kept { value: b.b[i], cat: FIELD_CAPTURE, held })
         else if tag == NEW_STRUCT:
@@ -1276,7 +1311,8 @@ impl['a] Gen['a]:
             slots(b, i, &mut ops)
             for op in &ops:
                 match op.slot:
-                    .Consume => kept.push(Kept { value: op.value, cat: FIELD_CAPTURE, held: false })
+                    .Consume if !self.bare(op.value) =>
+                        kept.push(Kept { value: op.value, cat: FIELD_CAPTURE, held: false })
                     _ => pass
         else if tag == WITH || tag == CONTEXT_NEW:
             let mut ops: List[Operand] = []
@@ -1347,18 +1383,16 @@ impl['a] Gen['a]:
     fn step(&mut self, i: usize) -> void:
         b := self.f.b
         at := word(i)
-        let .Some(me) = self.val(at) else:
-            return
         tag := b.tags[i]
         a := b.a[i]
+        # Only these relate more than their operands with their own value.
+        if self.bare(at) && !RELATES[usize(tag)] || tag == STORE && self.bare(b.b[i]):
+            return
+        let .Some(me) = self.val(at) else:
+            return
         pool := self.ls
         if !me.r.is_empty():
-            passes := self.f.places.is_reborrow(
-                b,
-                &pool.u.names.pool,
-                self.f.reborrows.contains(&at),
-                i,
-            )
+            passes := self.f.places.is_reborrow(b, &pool.u.names.pool, &self.f.reborrows, i)
             if passes:
                 self.seed(me.r.at(0), .Site(at))
         if tag == REF && !self.pinned.is_empty() && is_mut(&pool.u.names.pool, me.ty):
@@ -1465,6 +1499,8 @@ impl['a] Gen['a]:
 
     # Value `v` becomes part `j` of the construction `me`.
     fn part(&mut self, me: &View, variant: u32, j: u32, v: u32) -> void:
+        if self.bare(v):
+            return
         let .Some(from) = self.val(v) else:
             return
         match self.ls.field(me.ty, variant, j):
@@ -1511,7 +1547,7 @@ impl['a] Gen['a]:
             .On(.Hidden(x)) if x == h =>
                 match held:
                     .Some(p) =>
-                        n := self.width(inner.ty)
+                        n := self.ls.regions(inner.ty)
                         first := self.t.fresh(n)
                         part := View { r: .Run(first, first + word(n)), ty: inner.ty }
                         self.relate(&p, &part, false, false)
