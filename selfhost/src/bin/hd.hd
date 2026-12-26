@@ -4,6 +4,7 @@
 ##
 ## Cost: its command's.
 use pkg.command.add
+use pkg.command.cache
 use pkg.command.clean
 use pkg.command.crew.{Work, answered, serve}
 use pkg.command.fetch
@@ -24,15 +25,16 @@ use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
 use std.http.Http
 use std.process.{ExitCode, Process}
+use std.random.Random
 use std.time.Clock
 
 pub fn main!(
-) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Random + Sys:
     ExitCode(command!(format_after_command(args())))
 
 fn command!(
     list: List[string],
-) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Random + Sys:
     match help.asked(&list):
         .Some(text) =>
             print(text)
@@ -46,10 +48,11 @@ fn command!(
 
 fn named!(
     list: &List[string],
-) -> u8 $ Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Random + Sys:
     let rest: List[string] = list.iter().skip(1).copied().collect()
     match list.first():
         .Some("add") => add.run!(rest)
+        .Some("cache") => cache.run!(rest)
         .Some("clean") => clean.run!(rest)
         .Some("fetch") => fetch.run!(rest)
         .Some("fmt") => fmt.run!(rest)
@@ -79,6 +82,7 @@ tests:
     use std.host.{ScriptedEnv, ScriptedSys}
     use std.http.ScriptedHttp
     use std.process.ScriptedProcess
+    use std.random.SeededRandom
     use std.testing.it_each
     use std.time.{ManualClock, Timestamp}
 
@@ -109,6 +113,7 @@ tests:
             Http=ScriptedHttp::new(),
             Launcher=box(FakeLauncher {}),
             Process=ScriptedProcess::new(),
+            Random=SeededRandom::new(1),
             Sys=ScriptedSys::new({ "current_dir": "/w" }),
         ):
             command!(row._0)

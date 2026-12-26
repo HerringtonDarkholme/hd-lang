@@ -7,7 +7,7 @@ use std.task.join
 use std.time.{Clock, Duration, sleep}
 
 pub fn main!() -> void $ Args + Clock + Console + Launcher:
-    launcher := $.use(Launcher)
+    let launcher: *mut dyn Launcher = $.use(Launcher)
     path := args()[0]
     if path == "--worker":
         return work!(launcher)

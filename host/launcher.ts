@@ -5,19 +5,21 @@
 // when this process ends.
 //
 // Its workers are `worker_threads` threads, each with an instance of the
-// program (`Crew`).
+// program (`Crew`, `launcher-worker.ts`).
 //
 // cost: one process for a program that locks a file, and a line each way per
 // call; one thread and one instance per worker, one compilation for all of
 // them, and a message each way per job.
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { MessagePort } from "node:worker_threads";
-import { type RunConfig, runHere } from "./run-here.ts";
+import type { RunConfig } from "./run-here.ts";
 
 const { spawn } = process.getBuiltinModule("node:child_process");
 const { createInterface } = process.getBuiltinModule("node:readline");
 const { readFileSync } = process.getBuiltinModule("node:fs");
-const { Worker, MessageChannel, workerData } = process.getBuiltinModule("node:worker_threads");
+const { Worker, MessageChannel, isMainThread, workerData } =
+  process.getBuiltinModule("node:worker_threads");
+const { pathToFileURL } = process.getBuiltinModule("node:url");
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string };
 type Reply = { id: number; value?: unknown; error?: string };
@@ -136,8 +138,9 @@ class Crew {
     const { grants, hostProviders, program: name }: RunConfig = JSON.parse(
       readFileSync(config, "utf8"),
     );
-    const thread = new Worker(new URL(import.meta.url), {
-      workerData: { hdCrew: { module, port: port2, config: { grants, hostProviders, program: name } } },
+    // Beside `run.js`, where the program's glue is.
+    const thread = new Worker(new URL("./launcher-worker.js", pathToFileURL(process.argv[1])), {
+      workerData: { module, port: port2, config: { grants, hostProviders, program: name } },
       transferList: [port2],
     });
     thread.unref();
@@ -204,26 +207,11 @@ class Jobs {
   }
 }
 
-const jobs: Jobs | undefined = workerData?.hdCrew && new Jobs(workerData.hdCrew.port);
-
-if (workerData?.hdCrew) {
-  const { module, config } = workerData.hdCrew;
-  void runHere({
-    module,
-    config,
-    args: ["--worker"],
-    sink: {
-      out: (text: string) => void process.stdout.write(text),
-      err: (text: string) => void process.stderr.write(text),
-    },
-    // Its end tells the command.
-  }).finally(() => process.exit());
-}
-
 /** The program's `Launcher`, of the `hd` at `path`, its version and its thread count. */
 export function launcher(path: string, version: string, threads: number) {
   const files = new LockFiles(path);
   const crew = new Crew();
+  const jobs = isMainThread ? null : new Jobs(workerData.port);
   return {
     version: () => version,
     default_jobs: () => threads,

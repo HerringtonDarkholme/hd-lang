@@ -276,11 +276,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
         Value::Nothing(()) => (),
         Value::Bool(value) => out.bool(*value),
         Value::Bytes(bytes) => out.bytes(bytes),
-        Value::Count(_)
-        | Value::Text(_)
-        | Value::Known(_)
-        | Value::File(_)
-        | Value::Maybe(_) => {
+        Value::Count(_) | Value::Text(_) | Value::Known(_) | Value::File(_) | Value::Maybe(_) => {
             return Err(HostError(
                 "the launcher gave an answer of another type".into(),
             ));

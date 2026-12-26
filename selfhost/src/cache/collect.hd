@@ -1,0 +1,684 @@
+## The collection of the compile cache, the only work that grows with what
+## the cache holds: `hd cache gc`, and at most once an hour a command that
+## runs in the background.
+##
+## It lists and reads everything with no lock. Then it removes, shard by
+## shard, the entries of compilers that nobody ran for a month and the
+## entries used least recently, until the cache is 90% of its cap; the packs
+## that no row names; the dead bytes of the others; and what crashed writers
+## left. Every commit looks again at each row that it removes or moves, so
+## another `hd` may read and write all the while.
+use pkg.cache.entry.{HEADER_LEN, toolchain_of}
+use pkg.cache.files.{
+    CacheError,
+    Disk,
+    Done,
+    exists,
+    is_directory,
+    older_than,
+    read_range,
+    read_small,
+    remove,
+    unix_seconds,
+}
+use pkg.cache.format.{
+    Changes,
+    Entries,
+    FOOT_ROW,
+    Frame,
+    HEADER,
+    HEAD_LEN,
+    LOAD,
+    LOG_HEADER,
+    Location,
+    SLOTS,
+    Segment,
+    TABLE_ROW,
+    gc_decode,
+    gc_encode,
+    page_len,
+    page_name,
+    segment_decode,
+    segment_name,
+}
+use pkg.cache.key.{Key, key_order, parse_hash, shard_of}
+use pkg.cache.locks.{Lock, Locks, open_lock}
+use pkg.cache.pack.{Source, leased, open_pack, read_footer}
+use pkg.cache.store.{Store, by_shard}
+use pkg.cache.view.{SHARDS, read_page}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.hash_order
+use std.cmp.{max, min}
+use std.collections.Set
+use std.fs.{Entry, EntryKind, FsRead, FsWrite, list_dir, lstat, stat}
+use std.path.Path
+use std.time.Clock
+
+let DAY: u64 = 86_400
+
+## At most one automatic collection starts in this many seconds, as cargo's
+## `gc.auto.frequency`; a smaller cap than the last one collects sooner.
+pub let GC_INTERVAL: u64 = 3600
+
+# A record that no run used for this long goes.
+let RECORD_AGE: u64 = 7 * DAY
+
+## The entries of a compiler that no run used for this long go.
+pub let RETENTION: u64 = 30 * DAY
+
+# The entries of native code have 256 directories, by the top byte of a key.
+let LOOSE_SHARDS: usize = 256
+
+## What a collection found and what it left, in bytes.
+@derive(Eq, Debug)
+pub struct Collected:
+    pub before: u64
+    pub after: u64
+
+# What a shard has beside its log.
+struct Listed:
+    # The page files, by their bucket, and their bytes.
+    pages: List[u64] = []
+    page_bytes: u64 = 0
+    # The segments. One that the log does not name is that of a writer that
+    # crashed.
+    segments: List[Hash128] = []
+    # The temporary files of writers that crashed.
+    temporary: List[string] = []
+    # The bytes of its directory.
+    index: u64 = 0
+    # The bytes of the runs' records that it counts.
+    records: u64 = 0
+
+# A file that may go, with its shard and its length.
+struct Stale:
+    shard: usize
+    path: string
+    len: u64
+
+struct Inventory:
+    packs: Map[Hash128, u64] = {}
+    shards: List[Listed] = [for _ in 0..SHARDS => Listed {}]
+    # The markers and the unfinished payloads of writers, live or crashed.
+    pending: List[(Hash128, string)] = []
+    # The markers that a writer made and never locked.
+    abandoned: List[string] = []
+    claims: List[string] = []
+    records: List[Stale] = []
+    total: u64 = 0
+
+# The entries of `path`; none when it is no directory.
+fn listed!(path: string) -> Result[List[Entry], CacheError] $ FsRead:
+    match lstat!(Path(path))?:
+        .Some(entry) if entry.kind == .Directory => .Ok(list_dir!(Path(path))?)
+        _ => .Ok([])
+
+fn hash_before(name: string, suffix: string) -> Hash128?:
+    parse_hash(name.strip_suffix(suffix)?)
+
+# The bucket that a page file is named by.
+fn bucket_of(name: string) -> u64?:
+    if name.len() != 16: .None else: .Some(parse_hash("0000000000000000$name")?.lo)
+
+# Whether `name` is that of a temporary file of the index.
+fn is_temporary(name: string) -> bool:
+    let .Some(rest) = name.strip_suffix(".tmp") else:
+        return false
+    match rest.rsplit_once("."):
+        .Some((base, id)) => parse_hash(id).is_some() && is_index(base)
+        .None => false
+
+# The shard whose new log the temporary file `name` was to become.
+fn shard_of_log(name: string) -> usize?:
+    let (base, id) = name.strip_suffix(".tmp")?.rsplit_once(".")?
+    _ := parse_hash(id)?
+    (0..SHARDS).into_iter().find(fn(shard): base == "${shard:x}.log")
+
+fn is_index(name: string) -> bool:
+    name == "head" || name == "packs" || bucket_of(name).is_some()
+
+# Lists the cache with no lock. It follows no link, and counts no file whose
+# name the cache does not write.
+fn walk!(store: *mut Store) -> Result[Inventory, CacheError] $ FsRead + Clock:
+    let mut found = Inventory {}
+    places := store.places
+    for entry in listed!(places.root)?:
+        if entry.kind != .File:
+            continue
+        name := entry.name
+        path := "${places.root}/$name"
+        match hash_before(name, ".pack"):
+            .Some(pack) =>
+                found.packs[pack] = entry.size
+                found.total += entry.size
+                continue
+            .None => pass
+        match hash_before(name, ".pending").or(hash_before(name, ".data")):
+            .Some(pack) => found.pending.push((pack, path))
+            # A live writer locks and renames its marker at once.
+            .None if hash_before(name, ".new").is_some() && older_than(&entry, GC_INTERVAL) =>
+                found.abandoned.push(path)
+            .None => pass
+    for entry in listed!("${places.root}/runs")?:
+        name := entry.name
+        match parse_hash(name):
+            .Some(id) if entry.kind == .File =>
+                shard := shard_of(id)
+                found.total += entry.size
+                found.shards[shard].records += entry.size
+                if older_than(&entry, RECORD_AGE):
+                    found.records.push(
+                        Stale { shard, path: "${places.root}/runs/$name", len: entry.size },
+                    )
+            _ => pass
+    for entry in listed!("${places.root}/claims")?:
+        if entry.kind == .File:
+            found.claims.push("${places.root}/claims/${entry.name}")
+    # The logs that writers crashed in the middle of.
+    for entry in listed!(places.index())?:
+        match shard_of_log(entry.name):
+            .Some(id) if entry.kind == .File =>
+                found.shards[id].temporary.push("${places.index()}/${entry.name}")
+            _ => pass
+    for id in 0..SHARDS:
+        directory := places.shard(id)
+        for entry in listed!(directory)?:
+            if entry.kind != .File:
+                continue
+            name := entry.name
+            shard := &mut found.shards[id]
+            if is_temporary(name):
+                shard.temporary.push("$directory/$name")
+                continue
+            segment := hash_before(name, ".seg")
+            if segment.is_none() && !is_index(name):
+                continue
+            shard.index += entry.size
+            found.total += entry.size
+            match segment:
+                .Some(segment) => shard.segments.push(segment)
+                .None => pass
+            match bucket_of(name):
+                .Some(bucket) =>
+                    shard.pages.push(bucket)
+                    shard.page_bytes += entry.size
+                .None => pass
+    .Ok(found)
+
+# The rows of shard `id`, read with no lock, and whether they are all: no
+# fold came between, which could move a row past the read. Cost: the log,
+# every segment and every page.
+fn read_shard!(store: *mut Store, id: usize) -> Result[(Entries, bool), CacheError] $ FsRead:
+    view := store.reader.read_view!(id)
+    directory := store.places.shard(id)
+    let mut rows: Entries = {}
+    let mut newer: Set[Key] = Set::new()
+    match view.head:
+        .Some(head) =>
+            for bucket in 0..head.buckets():
+                match read_page!(directory, bucket):
+                    .Ok(.Some(page)) =>
+                        for (key, place) in page.entries().unwrap_or({}):
+                            if page.epoch > view.epoch:
+                                newer.insert(key)
+                            if head.bucket(key.hash) == bucket:
+                                rows[key] = place
+                    # Its keys are misses for every reader. When a merge took
+                    # it away, the epoch below tells.
+                    .Ok(.None) => pass
+                    .Err(e) if e.invalid() || e.gone() => pass
+                    .Err(e) => return .Err(e)
+        .None => pass
+    let mut changes: Changes = {}
+    let whole = true
+    for segment in &view.overlay.segments:
+        match read_whole_segment!(directory, *segment)?:
+            .Some(more) => changes.extend(more)
+            .None => whole = false
+    changes.extend(view.overlay.rows.clone())
+    for (key, change) in changes:
+        # The page has this change, or a later one.
+        if newer.contains(&key):
+            continue
+        match change:
+            .Set(place) => rows[key] = place
+            .Removed => _ := rows.remove(&key)
+    .Ok((rows, whole && store.reader.read_view!(id).epoch == view.epoch))
+
+# `.None` when a spill or a fold took it away; no change when it is damaged.
+fn read_whole_segment!(
+    directory: string,
+    segment: Segment,
+) -> Result[Changes?, CacheError] $ FsRead:
+    match read_small!("$directory/${segment_name(segment.id)}"):
+        .Ok(.Some(bytes)) => .Ok(.Some(segment_decode(segment, &bytes).unwrap_or({})))
+        .Ok(.None) => .Ok(.None)
+        .Err(e) if e.invalid() => .Ok(.Some({}))
+        .Err(e) if e.gone() => .Ok(.None)
+        .Err(e) => .Err(e)
+
+# Every row of the cache, and whether none is missing. A shard that another
+# `hd` folds meanwhile is read up to three times.
+fn read_all!(store: *mut Store) -> Result[(Entries, bool), CacheError] $ FsRead:
+    let mut all: Entries = {}
+    let whole = true
+    for id in 0..SHARDS:
+        if !store.logged!(id):
+            continue
+        let mut last: (Entries, bool) = ({}, true)
+        for _ in 0..3:
+            last = read_shard!(store, id)?
+            if last._1:
+                break
+        let (rows, complete) = last
+        all.extend(rows)
+        whole = whole && complete
+    .Ok((all, whole))
+
+# The rows of `entries` in the order of their packs, and of their offsets
+# there.
+fn by_place(entries: &Entries) -> List[(Key, Location)]:
+    let mut rows = entries.entries()
+    rows.sort_by(fn(a, b): hash_order(&a._1.pack, &b._1.pack).then(a._1.offset.cmp(&b._1.offset)))
+    rows
+
+# The entries of each compiler that no entry was used of since [`RETENTION`]:
+# as cargo's collection keeps a crate with its registry, one entry in use
+# keeps its whole compiler. An entry's header names its compiler. Cost: when
+# any row is old, one read of 64 bytes for each row.
+fn expired!(store: *mut Store, entries: &Entries) -> List[(Key, Location)] $ FsRead + Clock:
+    cutoff := unix_seconds().saturating_sub(RETENTION)
+    if entries.values().all(fn(place): place.used >= cutoff):
+        return []
+    let mut live: Set[Hash128] = Set::new()
+    let mut old: List[(Hash128, Key, Location)] = []
+    rows := by_place(entries)
+    let at = 0
+    while at < rows.len():
+        pack := rows[at]._1.pack
+        # When one cannot be read, nobody knows which compilers are in use.
+        let .Ok((file, _)) = open_pack!(store.places, pack) else:
+            return []
+        using! file = file
+        while at < rows.len() && rows[at]._1.pack == pack:
+            let (key, place) = rows[at]
+            at += 1
+            if place.len < u64(HEADER_LEN):
+                continue
+            let .Ok(header) = read_range!(&*file, place.offset, HEADER_LEN) else:
+                return []
+            match toolchain_of(&header, key):
+                .Some(toolchain) if place.used >= cutoff => _ := live.insert(toolchain)
+                .Some(toolchain) => old.push((toolchain, key, place))
+                .None => pass
+    [for (toolchain, key, place) in old if !live.contains(&toolchain) => (key, place)]
+
+# What the cache keeps of a set of entries: their bytes with a footer row
+# each, the end and the table row of each pack, and for each shard with a row
+# its head and the pages that a fold leaves. That is a page for each bucket,
+# at most a bucket for each half load, and no more pages than there are.
+struct Kept:
+    bytes: u64 = 0
+    packs: Map[Hash128, usize] = {}
+    shards: List[usize] = List::filled(SHARDS, 0)
+
+impl Kept:
+    fn add(&mut self, key: &Key, place: &Location) -> void:
+        self.bytes += place.len + u64(FOOT_ROW)
+        *self.packs.get_or_insert(place.pack, 0) += 1
+        self.shards[key.shard()] += 1
+
+    fn take(&mut self, key: &Key, place: &Location) -> void:
+        self.bytes -= place.len + u64(FOOT_ROW)
+        self.shards[key.shard()] -= 1
+        left := self.packs[&place.pack] - 1
+        if left == 0:
+            _ := self.packs.remove(&place.pack)
+        else:
+            self.packs[place.pack] = left
+
+    fn total(&self, pages: &List[u64]) -> u64:
+        let total = self.bytes + u64(self.packs.len() * (TABLE_ROW + HEADER))
+        for (id, rows) in self.shards.iter().enumerate():
+            if *rows == 0:
+                continue
+            fold := u64(rows.div_ceil(SLOTS) * page_len(0))
+            most := u64(rows.div_ceil(usize(LOAD / 2)) * page_len(0))
+            total += u64(HEAD_LEN) + min(max(pages[id], fold), most)
+        total
+
+# The entries to remove, the least recently used first, so that the others
+# need at most 90% of `cap`; none when all fit in `cap`. Dead bytes never
+# remove a live entry. `pages` has the bytes of each shard's pages. Cost:
+# O(n log n) for n entries.
+fn least_used(entries: &Entries, cap: u64, pages: &List[u64]) -> List[(Key, Location)]:
+    let mut kept = Kept {}
+    for (key, place) in entries:
+        kept.add(key, place)
+    if kept.total(pages) <= cap:
+        return []
+    let mut rows = entries.entries()
+    rows.sort_by(fn(a, b): a._1.used.cmp(&b._1.used).then(key_order(&a._0, &b._0)))
+    low := cap.saturating_mul(9) / 10
+    let mut victims: List[(Key, Location)] = []
+    for (key, place) in rows:
+        if kept.total(pages) <= low:
+            break
+        kept.take(&key, &place)
+        victims.push((key, place))
+    victims
+
+# A pack that no row named, with the keys whose rows may name it since:
+# `.None` when they are not known.
+struct Dead:
+    pack: Hash128
+    keys: List[Key]?
+
+# What the read of the rows found to remove.
+struct Doomed:
+    # The rows whose pack the listing did not have, or not in full.
+    suspects: List[(Key, Location)]
+    victims: List[(Key, Location)]
+    packs: List[Dead]
+
+# Whether the entry at `place` is not in its pack.
+fn is_lost!(store: *mut Store, place: Location) -> bool $ FsRead:
+    match lstat!(Path(store.places.pack(place.pack))):
+        .Ok(.Some(entry)) => entry.kind != .File || place.offset + place.len > entry.size
+        _ => true
+
+# Commits the removal of what `doomed` has, one shard at a time, and removes
+# what crashed writers left. Gives the packs that nothing names, whose files
+# are the caller's to remove. Cost: the pages of those rows and keys.
+fn evict!(
+    store: *mut Store,
+    found: &Inventory,
+    doomed: Doomed,
+) -> Result[List[Hash128], CacheError] $ Disk:
+    let mut named: Set[Hash128] = Set::new()
+    let mut keys: List[(Hash128, Key)] = []
+    for dead in &doomed.packs:
+        # A run that still holds the pack commits rows to it. Of any other
+        # pack every row is committed, so the look below sees them all.
+        if leased!(store.places, dead.pack):
+            named.insert(dead.pack)
+            continue
+        match &dead.keys:
+            .Some(list) =>
+                for key in list:
+                    keys.push((dead.pack, *key))
+            .None => named.insert(dead.pack)
+    let mut suspects = by_shard(doomed.suspects, fn(r): r._0.shard())
+    let mut victims = by_shard(doomed.victims, fn(r): r._0.shard())
+    let mut keys = by_shard(keys, fn(k): k._1.shard())
+    for id in 0..SHARDS:
+        if !store.logged!(id) && !is_directory!(store.places.shard(id)):
+            continue
+        using! shard = store.shard!(id)?
+        for (key, place) in suspects.remove(&id).unwrap_or([]):
+            if shard.get!(key)? == .Some(place) && is_lost!(store, place):
+                shard.remove!(key)?
+        for (key, place) in victims.remove(&id).unwrap_or([]):
+            # A row that was used or replaced since the read stays.
+            if shard.get!(key)? == .Some(place):
+                shard.remove!(key)?
+        for (pack, key) in keys.remove(&id).unwrap_or([]):
+            if shard.get!(key)?.is_some_and(fn(place): place.pack == pack):
+                named.insert(pack)
+        for pack in shard.table!()?.keys():
+            if !found.packs.contains_key(pack) && !exists!(store.places.pack(*pack))?:
+                shard.untrack(*pack)
+        shard.commit!()?
+        # Their writers would hold this lock.
+        for path in &found.shards[id].temporary:
+            _ := remove!(*path)
+        buckets := shard.buckets!()?
+        for bucket in &found.shards[id].pages:
+            if *bucket >= buckets:
+                _ := remove!("${store.places.shard(id)}/${page_name(*bucket)}")
+        shard.publish!()
+    gone := [for dead in &doomed.packs if !named.contains(&dead.pack) => dead.pack]
+    for (id, packs) in by_shard(gone.clone(), fn(p): shard_of(*p)):
+        using! shard = store.shard!(id)?
+        for pack in packs:
+            shard.untrack(pack)
+        shard.commit!()?
+        shard.publish!()
+    for (pack, path) in &found.pending:
+        if !leased!(store.places, pack):
+            _ := remove!(path)
+    for path in &found.abandoned:
+        _ := remove!(*path)
+    for path in &found.claims:
+        remove_claim!(*path)
+    .Ok(gone)
+
+# Removes the file of a claim that no run holds. It goes as a run lets its
+# claim go: one byte first, so that a run which opened the file before sees
+# that it is over and opens the path again.
+fn remove_claim!(path: string) -> void $ FsWrite + Locks:
+    let .Ok(.Some(claim)) = $.use(Locks).existing!(path) else:
+        return
+    if claim.try_lock!(false).unwrap_or(false):
+        _ := claim.write!([120])
+        _ := remove!(path)
+    claim.dispose!()
+
+## Collects the packs of `store`, so that they and their index take at most
+## `cap` bytes. Cost: a listing of the cache, a read of its whole index, and
+## the bytes of each pack that it makes smaller.
+pub fn collect_packs!(store: *mut Store, cap: u64) -> Result[Collected, CacheError] $ Disk:
+    if !store.there!():
+        return .Ok(Collected { before: 0, after: 0 })
+    store.commit_marks!()?
+    let mut found = walk!(store)?
+    before := found.total
+    for record in &found.records:
+        if remove!(record.path).is_ok():
+            found.shards[record.shard].records -= record.len
+    let (all, whole) = read_all!(store)?
+    let mut entries: Entries = Map::with_capacity(all.len())
+    let mut suspects: List[(Key, Location)] = []
+    for (key, place) in all:
+        # A row past the end of its pack is dead, since a pack never changes.
+        # The pack of a row may also be newer than the listing: the commit
+        # looks again.
+        if found.packs.get(&place.pack).is_some_and(fn(len): place.offset + place.len <= *len):
+            entries[key] = place
+        else:
+            suspects.push((key, place))
+    let mut victims = if whole: expired!(store, &entries) else: []
+    retired := !victims.is_empty()
+    for (key, _) in &victims:
+        _ := entries.remove(&key)
+    # The records stay until they are old: the entries get the rest.
+    records := found.shards.iter().map(fn(s): s.records).sum::[u64]()
+    pages := [for s in &found.shards => s.page_bytes]
+    size := least_used(&entries, cap.saturating_sub(records), &pages)
+    for (key, _) in &size:
+        _ := entries.remove(&key)
+    victims.extend(size)
+    let mut live: Map[Hash128, List[Frame]] = {}
+    for (key, place) in by_place(&entries):
+        live.get_or_insert(place.pack, []).push(Frame { key, offset: place.offset, len: place.len })
+    let mut packs: List[Dead] = []
+    for pack in found.packs.keys():
+        if !live.contains_key(pack):
+            packs.push(Dead { pack: *pack, keys: footer_keys!(store, *pack, [], whole) })
+    for pack in evict!(store, &found, Doomed { suspects, victims, packs })?:
+        store.window.close!(store.places.pack(pack))
+        _ := remove!(store.places.pack(pack))
+    for (pack, copy) in live:
+        physical := found.packs[&pack]
+        used := copy.iter().map(fn(f): f.len + u64(FOOT_ROW)).sum::[u64]() + u64(HEADER)
+        if used >= physical || before <= cap && used * 4 >= physical * 3:
+            continue
+        match footer_keys!(store, pack, [for f in &copy => f.key], whole):
+            .Some(keys) => store.rewrite!([Source { pack, copy, keys }])?
+            .None => pass
+    store.merge_small!()?
+    for id in 0..SHARDS:
+        if store.logged!(id):
+            fold_last!(store, id, &found.shards[id].segments, retired)?
+    count!(store, before)
+
+# The keys whose rows may name `pack`: those of its footer. When that cannot
+# be read, those of the rows found, `known`, if they are all.
+fn footer_keys!(
+    store: *mut Store,
+    pack: Hash128,
+    known: List[Key],
+    whole: bool,
+) -> List[Key]? $ FsRead:
+    match read_footer!(store.places, pack):
+        .Ok(frames) => .Some([for f in &frames => f.key])
+        .Err(_) =>
+            if whole: .Some(known) else: .None
+
+# Folds a shard as the collection ends, so that readers find a short log, and
+# the buckets that it emptied merge. Then removes the segments of writers
+# that crashed.
+fn fold_last!(store: *mut Store, id: usize, segments: &List[Hash128], retired: bool) -> Done $ Disk:
+    using! shard = store.shard!(id)?
+    if shard.end > u64(LOG_HEADER) || retired:
+        shard.fold!(retired)?
+    for segment in segments:
+        if !shard.names(*segment):
+            _ := remove!(store.places.segment(id, *segment))
+    shard.publish!()
+    .Ok(())
+
+# Counts what is left and writes the total of each shard: its index, its
+# records, the packs whose home it is, and those that a run added to its
+# table since the listing.
+fn count!(store: *mut Store, before: u64) -> Result[Collected, CacheError] $ Disk:
+    left := walk!(store)?
+    let mut homes = List::filled(SHARDS, 0u64)
+    for (pack, len) in &left.packs:
+        homes[shard_of(*pack)] += *len
+    let after: u64 = 0
+    for id in 0..SHARDS:
+        listed := &left.shards[id]
+        if homes[id] == 0 && listed.records == 0 && !store.logged!(id):
+            continue
+        using! shard = store.shard!(id)?
+        let bytes = listed.index + listed.records + homes[id]
+        for (pack, len) in shard.table!()?:
+            if !left.packs.contains_key(&pack):
+                bytes += len
+        shard.count!(bytes)?
+        shard.publish!()
+        after += bytes
+    .Ok(Collected { before, after })
+
+# A file of native code.
+struct Loose:
+    path: string
+    used: i64
+    key: Hash128
+    len: u64
+
+# Removes the least recently used files of native code from each directory
+# that is over its share of `cap`, down to 90% of it.
+fn collect_loose!(root: string, cap: u64) -> Result[Collected, CacheError] $ FsRead + FsWrite:
+    let mut all = Collected { before: 0, after: 0 }
+    if !exists!("$root/clpack")?:
+        return .Ok(all)
+    budget := cap / u64(LOOSE_SHARDS)
+    for id in 0..LOOSE_SHARDS:
+        directory := "$root/clpack/${id:02x}"
+        let mut files: List[Loose] = []
+        for entry in listed!(directory)?:
+            name := entry.name
+            match parse_hash(name):
+                .Some(key) if entry.kind == .File && usize(key.hi >> 56) == id =>
+                    used := entry.modified.map(fn(t): t.unix_milliseconds() / 1000).unwrap_or(0)
+                    files.push(Loose { path: "$directory/$name", used, key, len: entry.size })
+                _ => pass
+        size := files.iter().map(fn(f): f.len).sum::[u64]()
+        all.before += size
+        let left = size
+        if size > budget:
+            files.sort_by(fn(a, b): a.used.cmp(&b.used).then(hash_order(&a.key, &b.key)))
+            for file in files:
+                if left <= budget / 10 * 9:
+                    break
+                # Another process may have removed it, or have it open.
+                if remove!(file.path).is_ok():
+                    left -= file.len
+        all.after += left
+    .Ok(all)
+
+# Collects the cache below `root` now. When the packs cannot be collected,
+# the bytes that are there count for both.
+fn collect_now!(
+    root: string,
+    store: *mut Store,
+    cap: u64,
+    automatic: bool,
+) -> Result[Collected, CacheError] $ Disk:
+    loose := match collect_loose!(root, cap):
+        # `hd cache gc` tells of a directory that nobody can read; a command
+        # in the background goes on.
+        .Err(_) if automatic => Collected { before: 0, after: 0 }
+        done => done?
+    match collect_packs!(store, cap.saturating_sub(loose.after)):
+        .Ok(packs) =>
+            .Ok(Collected { before: loose.before + packs.before, after: loose.after + packs.after })
+        .Err(_) =>
+            left := loose.after + walk!(store).map(fn(f): f.total).unwrap_or(0)
+            .Ok(Collected { before: max(left, loose.before), after: left })
+
+# The file `gc`, whose lock a collection holds; `.None` when there is no
+# cache, so that a collection makes none.
+fn record!(root: string) -> (*mut dyn Lock)? $ Disk:
+    if (
+        stat!(Path(root))
+            .is_ok_and(fn(e):
+                e.is_some_and(fn(e): e.kind == .Directory)
+            )
+    ):
+        open_lock!(root, "gc").ok()
+    else:
+        .None
+
+## `hd cache gc`: collects the cache below `root` now, once any collection
+## that runs is over.
+pub fn collect!(root: string, store: *mut Store, cap: u64) -> Result[Collected, CacheError] $ Disk:
+    let .Some(lock) = record!(root) else:
+        return collect_now!(root, store, cap, false)
+    using! lock = lock
+    if lock.lock!(false).is_ok():
+        _ := lock.write!(gc_encode(unix_seconds(), cap))
+    collect_now!(root, store, cap, false)
+
+## A collection that a command asks for: none when another one runs, or when
+## one ran under this cap or a smaller one within [`GC_INTERVAL`].
+pub fn collect_due!(root: string, store: *mut Store, cap: u64) -> void $ Disk:
+    let .Some(lock) = record!(root) else:
+        return
+    using! lock = lock
+    if !lock.try_lock!(false).unwrap_or(false):
+        return
+    if covers(&lock.read!().unwrap_or([]), cap, unix_seconds()):
+        return
+    _ := lock.write!(gc_encode(unix_seconds(), cap))
+    _ := collect_now!(root, store, cap, true)
+
+## Whether the last collection, as the file `gc` tells of it, still counts
+## for a store of `cap`.
+pub fn covers(record: &List[u8], cap: u64, now: u64) -> bool:
+    match gc_decode(record):
+        .Some((started, held)) => started <= now && now - started < GC_INTERVAL && cap >= held
+        .None => false
+
+## Whether the last collection is over a week old, or, before the first one,
+## the cache is over a month old. A cache under its cap may still hold the
+## entries of old compilers.
+pub fn is_aging!(root: string) -> bool $ FsRead + Clock:
+    match lstat!(Path("$root/gc")):
+        .Ok(.Some(entry)) => older_than(&entry, RECORD_AGE)
+        _ =>
+            match lstat!(Path("$root/pack-v3/index")):
+                .Ok(.Some(entry)) => older_than(&entry, RETENTION)
+                _ => false

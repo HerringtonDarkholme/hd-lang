@@ -1,0 +1,129 @@
+## An entry of the compile cache, as its bytes: a header, a table of
+## sections, and the sections. The header tells what the entry is, for which
+## compiler, and the checksum of the rest, so that an entry that a crash or a
+## disk damaged is a miss (`docs/compiler/data-structures.md` §3.20). All
+## numbers are little-endian.
+use pkg.cache.format.{hash_at, u16_at, u32_at, u64_at}
+use pkg.cache.key.Key
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.writer
+
+pub let HEADER_LEN: usize = 64
+
+# A row of the section table: the kind, 0, the count of rows, and where the
+# section starts.
+let SECTION_ROW: usize = 16
+
+let MAGIC: u32 = 0x45434448 # HDCE
+
+## A part of an entry.
+@derive(Eq, Debug)
+pub struct Section:
+    ## What the part is, a number of the entry's kind.
+    pub part: u16
+    pub rows: u32
+    pub bytes: List[u8]
+
+@derive(Eq, Debug)
+pub struct Entry:
+    pub key: Key
+    ## The [`LAYOUT_VERSION`] of the compiler that wrote it.
+    pub layout: u16
+    pub toolchain: Hash128
+    pub flags: u32
+    pub sections: List[Section]
+
+## The compiler that wrote the entry `key`, from the first [`HEADER_LEN`]
+## bytes of the entry; `.None` when they are no header of that entry.
+pub fn toolchain_of(header: &List[u8], key: Key) -> Hash128?:
+    if header.len() < HEADER_LEN || u32_at(header, 0) != MAGIC:
+        return .None
+    if u16_at(header, 4) != key.kind.number() || hash_at(header, 8) != key.hash:
+        return .None
+    .Some(hash_at(header, 24))
+
+## The bytes of `entry`. Cost: its bytes, copied twice.
+pub fn entry_encode(entry: &Entry) -> List[u8]:
+    let mut body = writer()
+    let offset = HEADER_LEN + entry.sections.len() * SECTION_ROW
+    for section in &entry.sections:
+        body.u16(section.part)
+        body.u16(0)
+        body.u32(section.rows)
+        body.u64(u64(offset))
+        offset += 4 + section.bytes.len()
+    for section in &entry.sections:
+        body.u32(u32(section.bytes.len()))
+        body.raw(&section.bytes)
+    let mut out = writer()
+    out.u32(MAGIC)
+    out.u16(entry.key.kind.number())
+    out.u16(entry.layout)
+    out.hash(entry.key.hash)
+    out.hash(entry.toolchain)
+    out.u64(u64(body.bytes.len()))
+    out.u64(xxh3_128(&body.bytes).lo)
+    out.u32(u32(entry.sections.len()))
+    out.u32(entry.flags)
+    out.append(body.bytes)
+    out.bytes
+
+## The entry `key` that `bytes` hold; `.None` when they are damaged or
+## another entry. Cost: the bytes.
+pub fn entry_decode(bytes: &List[u8], key: Key) -> Entry?:
+    toolchain := toolchain_of(bytes, key)?
+    body := byte_slice(bytes, HEADER_LEN, bytes.len())
+    if u64_at(bytes, 40) != u64(body.len()) || u64_at(bytes, 48) != xxh3_128(&body).lo:
+        return .None
+    count := usize(u32_at(bytes, 56))
+    if count > body.len() / SECTION_ROW:
+        return .None
+    let mut sections: List[Section] = []
+    for i in 0..count:
+        row := HEADER_LEN + i * SECTION_ROW
+        start := u64_at(bytes, row + 8)
+        if start > u64(bytes.len()) - 4:
+            return .None
+        from := usize(start) + 4
+        len := usize(u32_at(bytes, from - 4))
+        if len > bytes.len() - from:
+            return .None
+        sections.push(
+            Section {
+                part: u16_at(bytes, row),
+                rows: u32_at(bytes, row + 4),
+                bytes: byte_slice(bytes, from, from + len),
+            },
+        )
+    .Some(Entry { key, layout: u16_at(bytes, 6), toolchain, flags: u32_at(bytes, 60), sections })
+
+tests:
+    fn sample() -> Entry:
+        Entry {
+            key: Key { kind: .Check, hash: Hash128 { lo: 9, hi: 1 } },
+            layout: 52,
+            toolchain: Hash128 { lo: 3, hi: 0 },
+            flags: 7,
+            sections: [
+                Section { part: 1, rows: 2, bytes: [97, 98] },
+                Section { part: 2, rows: 0, bytes: [] },
+            ],
+        }
+
+    it("writes an entry as the files have it"):
+        # `encode_entry` of `crates/hd_cache/src/store.rs`, v0.0.14.
+        assert_equal(xxh3_128(&entry_encode(&sample())).hex(), "40e7fe974f9a21d382d3f19a15e43254")
+
+    it("reads the entry back, and no damaged one"):
+        entry := sample()
+        bytes := entry_encode(&entry)
+        assert_equal(entry_decode(&bytes, entry.key), .Some(sample()))
+        assert_equal(entry_decode(&bytes, Key { ...entry.key, kind: .Parse }), .None)
+        for at in 0..bytes.len():
+            assert_equal(entry_decode(&byte_slice(&bytes, 0, at), entry.key), .None)
+            let mut bad = bytes.clone()
+            bad[at] ^= 1
+            # The layout, the toolchain and the flags lie outside the checksum.
+            outside := at / 2 == 3 || at >= 24 && at < 40 || at >= 60 && at < HEADER_LEN
+            assert_equal((at, entry_decode(&bad, entry.key).is_some()), (at, outside))

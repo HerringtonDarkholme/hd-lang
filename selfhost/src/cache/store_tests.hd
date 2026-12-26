@@ -1,0 +1,226 @@
+## Tests of the compile cache's store: several commands on one disk, which
+## crash, write at once, and read what another one changes.
+use pkg.cache.files.{Disk, Done, Window}
+use pkg.cache.store.{Put, Store}
+use pkg.cache.testing.{
+    Counts,
+    Process,
+    World,
+    content,
+    found,
+    fresh,
+    numbered,
+    publish,
+    puts,
+    world,
+}
+use std.fs.{FsRead, FsWrite, list_dir}
+use std.ops.Range
+use std.path.Path
+use std.task.join
+use std.testing.{assert, assert_equal}
+
+# The packs on the disk.
+fn packs!() -> usize $ FsRead:
+    list_dir!(Path("obj/pack-v3")).unwrap().iter().filter(fn(e): e.name.ends_with(".pack")).count()
+
+# A cache with the entries `numbers`, kept by commands of 30 entries each.
+fn filled!(numbers: Range[usize]) -> *mut World:
+    w := world()
+    for start in numbers.step_by(30):
+        w.run!(fn!(): publish!(start..start + 30)).unwrap()
+    w
+
+# What a command asks of the disk that reads the entries `numbers` and
+# writes nothing.
+fn warm!(w: *mut World, numbers: Range[usize]) -> Counts:
+    process := w.process()
+    process.run!(fn!():
+        store := fresh()
+        assert_equal(found!(store, numbers), numbers.end - numbers.start)
+        store.finish!().unwrap()
+        assert(!store.hold_cap!(1_000_000_000).unwrap())
+    )
+    process.counts
+
+# Every file below the index and beside it, with its bytes.
+fn index_files!(w: *mut World) -> List[string]:
+    let mut paths: List[string] = []
+    for entry in w.files.list_dir!(Path("obj/pack-v3/index")).unwrap():
+        if entry.kind == .Directory:
+            for file in w.files.list_dir!(entry.path).unwrap():
+                paths.push("${file.path}")
+        else if entry.size > 0:
+            paths.push("${entry.path}")
+    paths
+
+tests:
+    it("another command reads what one kept"):
+        w := world()
+        w.run!(fn!(): publish!(0..700)).unwrap()
+        w.run!(fn!(): publish!(700..1500)).unwrap()
+        assert_equal(w.run!(fn!(): found!(fresh(), 0..1500)), 1500)
+        assert_equal(w.run!(fn!(): found!(fresh(), 1500..1600)), 0)
+
+    it("a crash at any write keeps what was there"):
+        full := filled!(0..240)
+        let change: usize = 1
+        while true:
+            w := full.copy!()
+            writer := w.process()
+            writer.crash_at = .Some(change)
+            done := writer.run!(fn!(): publish!(240..480))
+            if !writer.dead:
+                done.unwrap()
+                break
+            assert_equal(w.run!(fn!(): found!(fresh(), 0..240)), 240)
+            # What it kept is right, and the next command keeps all.
+            _ := w.run!(fn!(): found!(fresh(), 240..480))
+            w.run!(fn!(): publish!(240..480)).unwrap()
+            assert_equal(w.run!(fn!(): found!(fresh(), 0..480)), 480)
+            change += 1
+        assert(change > 40)
+
+    it("a reader finds every entry between any two writes"):
+        full := filled!(0..240)
+        for windows in [false, true]:
+            let change: usize = 1
+            while true:
+                w := full.copy!()
+                w.windows = windows
+                writer := w.process()
+                reader := w.process()
+                # It holds an old view of some shards.
+                store := reader.go!(fn!(): fresh())
+                assert_equal(reader.go!(fn!(): found!(store, 0..8)), 8)
+                let old: usize = 0
+                let new: usize = 0
+                writer.before(change, fn!():
+                    old = reader.go!(fn!(): found!(store, 0..240))
+                    new = w.run!(fn!(): found!(fresh(), 0..240))
+                )
+                done := writer.run!(fn!(): publish!(240..480))
+                done.unwrap()
+                if writer.counts.changes < change:
+                    break
+                assert_equal((change, old, new), (change, 240, 240))
+                change += 1
+
+    it("commands that write at once keep every entry"):
+        for seed in 0..12:
+            w := world()
+            writers := [for i in 0..4usize => w.process()]
+            for (i, writer) in writers.iter().enumerate():
+                writer.shuffle(u64(seed * 4 + i))
+            # Each pair writes the same entries.
+            write := fn!(i: usize) -> Done:
+                writers[i].run!(fn!():
+                    for round in 0..3usize:
+                        start := i / 2 * 90 + round * 30
+                        publish!(start..start + 30)?
+                    .Ok(())
+                )
+            let (a, b, c, d) = join!(write(0), write(1), write(2), write(3))
+            for done in [a, b, c, d]:
+                done.unwrap()
+            assert_equal(w.run!(fn!(): found!(fresh(), 0..180)), 180)
+
+    it("the tasks of one command share its store"):
+        w := world()
+        process := w.process()
+        process.shuffle(3)
+        process.run!(fn!():
+            store := fresh()
+            let (a, b, c) = join!(
+                store.put(puts(0..60)),
+                store.put(puts(60..120)),
+                store.put(puts(120..180)),
+            )
+            for done in [a, b, c]:
+                done.unwrap()
+            let (a, b) = join!(found(store, 0..120), found(store, 60..180))
+            assert_equal((a, b), (120, 120))
+        )
+
+    it("a damaged index file is a miss, never the wrong entry"):
+        full := filled!(0..240)
+        # A few more changes stay in the logs.
+        full.run!(fn!(): publish!(240..248)).unwrap()
+        for path in index_files!(full):
+            bytes := full.files.read_bytes!(Path(path)).unwrap()
+            for at in [0, 40, 130, bytes.len() / 2, bytes.len() - 1]:
+                if at >= bytes.len():
+                    continue
+                w := full.copy!()
+                let mut damaged = bytes.clone()
+                damaged[at] ^= 0x5A
+                w.files.write_bytes!(Path(path), damaged).unwrap()
+                _ := w.run!(fn!(): found!(fresh(), 0..248))
+                # The next command writes over it.
+                w.run!(fn!(): publish!(0..248)).unwrap()
+                assert_equal((path, w.run!(fn!(): found!(fresh(), 0..248))), (path, 248))
+
+    it("small packs merge as they come"):
+        w := world()
+        for n in 0..200usize:
+            w.run!(fn!(): publish!(n..n + 1)).unwrap()
+        assert_equal(w.run!(fn!(): found!(fresh(), 0..200)), 200)
+        let left: usize = 0
+        w.run!(fn!(): left = packs!())
+        assert(left <= 24)
+
+    it("a warm command costs the same in a large cache"):
+        small := filled!(0..480)
+        large := filled!(0..1920)
+        # The packs are as recent as each command.
+        for w in [small, large]:
+            _ := warm!(w, 0..8)
+        few := warm!(small, 0..8)
+        many := warm!(large, 0..8)
+        assert_equal(few.changes, 0)
+        assert_equal(many.changes, 0)
+        assert_equal(many.listed, 0)
+        # The logs of the four shards may name a segment more.
+        assert(many.opened <= few.opened + 8)
+        assert(many.read <= few.read + 4 * 4200)
+
+    it("four times the entries cost about four times the work"):
+        filling := fn!(count: usize) -> Counts:
+            w := world()
+            process := w.process()
+            for start in (0..count).step_by(30):
+                process.run!(fn!(): fresh().put!(puts(start..start + 30))).unwrap()
+            process.counts
+        little := filling!(480)
+        much := filling!(1920)
+        assert_equal(much.listed, 0)
+        assert_equal(much.listed, 0)
+        assert(much.changes <= little.changes * 5)
+        assert(much.opened <= little.opened * 5)
+        # A change is written once for each size of segment that it climbs.
+        assert(much.written <= little.written * 6)
+        assert(much.read <= little.read * 6)
+
+    it("a command over the cap removes the packs used least recently"):
+        w := world()
+        large := fn(n: usize) -> Put:
+            Put { key: numbered(n), bytes: box(List::filled(4000, u8(n))) }
+        for i in 0..8usize:
+            w.run!(fn!(): fresh().put!([for n in i * 30..i * 30 + 30 => large(n)])).unwrap()
+            w.wait!(10)
+        # The first pack is used again.
+        w.run!(fn!(): assert(fresh().get!(numbered(0)).is_some()))
+        w.run!(fn!():
+            cap := fresh().total!().unwrap() - 4000
+            store := fresh()
+            store.put!([large(240)]).unwrap()
+            store.finish!().unwrap()
+            assert(!store.hold_cap!(cap).unwrap())
+            assert(fresh().total!().unwrap() <= cap)
+        )
+        there := fn!(n: usize) -> bool:
+            w.run!(fn!(): fresh().get!(numbered(n)).is_some())
+        assert_equal(
+            [for n in [0, 29, 30, 59, 210, 239, 240] => there!(n)],
+            [true, true, false, false, true, true, true],
+        )

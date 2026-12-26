@@ -3,7 +3,6 @@
 //! §5.4, §5.7, §5.8; `docs/compiler/data-structures.md` §3.20). The disk store is in
 //! `disk.rs`.
 
-use hd_base::SliceSort as _;
 use hd_base::{Hash128, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -629,44 +628,11 @@ pub fn shard_of(key: Hash128) -> u8 {
     u8::try_from(key.0 >> 120).expect("top byte")
 }
 
-/// One entry as eviction sees it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EntryStat {
-    pub kind: EntryKind,
-    pub key: Hash128,
-    pub bytes: u64,
-    pub mtime_s: i64,
-}
-
-/// Plans one shard's eviction (§5.7): oldest first until the shard is at
-/// most 90% of its budget. Ties break by kind and key, so the plan is
-/// deterministic.
-#[must_use]
-pub fn plan_eviction(entries: &[EntryStat], budget: u64) -> Vec<EntryStat> {
-    let total: u64 = entries.iter().map(|e| e.bytes).sum();
-    if total <= budget {
-        return Vec::new();
-    }
-    let target = budget / 10 * 9;
-    let mut sorted = entries.to_vec();
-    sorted.sort_stable_by_key(|e| (e.mtime_s, e.kind, e.key));
-    let mut left = total;
-    let mut out = Vec::new();
-    for e in sorted {
-        if left <= target {
-            break;
-        }
-        left -= e.bytes;
-        out.push(e);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        CacheStore, DeferredStore, EntryKind, EntryStat, MemoryStore, OverlayStore, Recent,
-        decode_entry, encode_entry, plan_eviction, shard_of,
+        CacheStore, DeferredStore, EntryKind, MemoryStore, OverlayStore, Recent, decode_entry,
+        encode_entry,
     };
     use hd_base::Hash128;
     use std::sync::Arc;
@@ -866,19 +832,5 @@ mod tests {
             Some(&b"disk"[..])
         );
         assert_eq!(o.memory().len(), 2);
-    }
-
-    #[test]
-    fn eviction_takes_oldest_until_ninety_percent() {
-        let e = |m: i64, b: u64| EntryStat {
-            kind: EntryKind::Link,
-            key: Hash128(u128::from(m.unsigned_abs())),
-            bytes: b,
-            mtime_s: m,
-        };
-        let plan = plan_eviction(&[e(3, 40), e(1, 40), e(2, 40)], 100);
-        assert_eq!(plan.iter().map(|x| x.mtime_s).collect::<Vec<_>>(), [1]);
-        assert!(plan_eviction(&[e(1, 10)], 100).is_empty());
-        assert_eq!(shard_of(Hash128(0xab << 120)), 0xab);
     }
 }

@@ -13,7 +13,7 @@ use std.io.{Read, Write}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutputBytes}
 use std.task.{TimedOut, apply, timeout}
-use std.time.{Clock, Duration}
+use std.time.{Clock, Duration, ManualClock, Timestamp, sleep}
 
 pub struct HostMachine:
     console: *mut dyn Console
@@ -199,8 +199,11 @@ impl Launcher for FakeLauncher:
     fn default_jobs(&self) -> u32:
         1
 
-    fn send!(&mut self, member: u32, job: List[u8]) -> List[u8]?:
+    fn send!(*mut self, member: u32, job: List[u8]) -> List[u8]?:
         self.sent.push(member)
+        # As a worker, it answers once the command waits.
+        $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+            sleep!(Duration::milliseconds(1))
         (self.answer)(job)
 
     fn next!(&mut self, answer: List[u8]) -> List[u8]?:

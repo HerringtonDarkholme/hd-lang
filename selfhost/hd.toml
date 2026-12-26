@@ -159,6 +159,7 @@ FsRead = true
 FsWrite = true
 Http = true
 Process = true
+Random = true
 Sys = true
 "pkg.host.Compiler" = true
 "pkg.host.Launcher" = true

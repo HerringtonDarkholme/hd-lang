@@ -1,0 +1,363 @@
+## Reading the index of the compile cache, with no lock.
+##
+## A reader holds a [`View`] of a shard: its log as it was at one moment. A
+## writer folds a log by writing its pages, then the head, then a new log
+## with the next epoch, and removes a page or a segment last. So a page
+## newer than the view, or a file that is gone, tells the reader to read the
+## log again, as a seqlock's reader checks its sequence.
+use pkg.cache.files.{CacheError, Shared, Window, read_range, read_small}
+use pkg.cache.format.{
+    Bucket,
+    Change,
+    Changes,
+    HEAD_LEN,
+    Head,
+    Location,
+    Op,
+    Rows,
+    SEGMENT_ENTRY,
+    Segment,
+    bucket_decode,
+    head_decode,
+    log_decode,
+    page_decode,
+    page_name,
+    segment_name,
+}
+use pkg.cache.key.Key
+use pkg.hash.xxh3.Hash128
+use std.collections.Set
+use std.fs.{Entry, File, FsRead}
+
+## The index has 16 shards, by the top four bits of a key.
+pub let SHARDS: usize = 16
+
+## Where the files of a cache lie, below its directory `pack-v3`.
+@derive(Eq, Debug)
+pub struct Places:
+    pub root: string
+
+impl Places:
+    pub fn file(self, id: Hash128, extension: string) -> string:
+        "${self.root}/${id.hex()}.$extension"
+
+    pub fn pack(self, id: Hash128) -> string:
+        self.file(id, "pack")
+
+    pub fn index(self) -> string:
+        "${self.root}/index"
+
+    ## The directory of a shard's pages, head, pack table and segments.
+    pub fn shard(self, shard: usize) -> string:
+        "${self.root}/index/${shard:x}"
+
+    ## A shard's log, which readers read and nobody locks.
+    pub fn log(self, shard: usize) -> string:
+        "${self.root}/index/${shard:x}.log"
+
+    ## The lock of a shard's writers. It is a file of its own, since a lock
+    ## on the log would keep readers out on Windows.
+    pub fn lock(self, shard: usize) -> string:
+        "${self.root}/index/${shard:x}.lock"
+
+    pub fn segment(self, shard: usize, id: Hash128) -> string:
+        "${self.shard(shard)}/${segment_name(id)}"
+
+## What a log adds to the pages under it: the segments that it names, the
+## oldest first, then the last change of each key since, and the packs that
+## it tracks, `.None` for one that it no longer does.
+pub struct Overlay:
+    pub segments: List[Segment] = []
+    pub rows: Changes = {}
+    pub packs: Map[Hash128, u64?] = {}
+
+impl Overlay:
+    pub fn apply(&mut self, op: Op) -> void:
+        match op:
+            .Set(key, at) => self.rows[key] = .Set(at)
+            .Remove(key) => self.rows[key] = .Removed
+            .Track(pack, len) => self.packs[pack] = .Some(len)
+            .Untrack(pack) => self.packs[pack] = .None
+            .Spilled(segment) => self.segments.push(segment)
+
+    ## How many rows the pages lack.
+    pub fn pending(&self) -> u64:
+        let rows = u64(self.rows.len())
+        for segment in &self.segments:
+            rows += segment.rows
+        rows
+
+## A log's changes, in order. They are absolute, so one that a fold applied
+## already changes nothing.
+pub fn overlay_of(ops: List[Op]) -> Overlay:
+    let mut overlay = Overlay {}
+    for op in ops:
+        overlay.apply(op)
+    overlay
+
+# A page as a view knows it.
+pub struct Page:
+    # `.None` when no file, or a damaged one, holds the bucket.
+    rows: Rows?
+    # The epoch that wrote it, or the last that it was found to stand under.
+    epoch: u32
+
+## A shard as a reader sees it.
+pub struct View:
+    ## The last fold that its log names.
+    pub epoch: u32 = 0
+    pub head: Head? = .None
+    pub overlay: Overlay = Overlay {}
+    ## Whether a view of no fold looked for the head of one since.
+    pub probed: bool = false
+    ## What the shard counts for, when this program committed last.
+    pub committed: u64?? = .None
+    # The pages read so far, which the views of one epoch share.
+    pub pages: *mut Map[u64, *mut Page] = box({})
+    # The buckets read so far of each segment that the view names.
+    pub buckets: *mut Map[Hash128, *mut Map[u64, *mut Bucket]] = box({})
+
+impl View:
+    ## Keeps what `old`, a view of the same shard, read and this one still
+    ## names.
+    pub fn inherit(*mut self, old: &View) -> void:
+        if old.epoch == self.epoch:
+            self.pages = old.pages
+        for segment in &self.overlay.segments:
+            match old.buckets.get(&segment.id).copied():
+                .Some(read) => self.buckets[segment.id] = read
+                .None => pass
+
+## Reads the head file of the shard directory `directory`; `.None` when it
+## is missing or damaged.
+pub fn read_head!(directory: string) -> Head? $ FsRead:
+    match read_small!("$directory/head", HEAD_LEN):
+        .Ok(.Some(bytes)) => head_decode(&bytes)
+        _ => .None
+
+## Reads the page of `bucket`: `.Ok(.None)` when it has no file, and an
+## [`CacheError.Invalid`] when the file is damaged.
+pub fn read_page!(directory: string, bucket: u64) -> Result[Rows?, CacheError] $ FsRead:
+    path := "$directory/${page_name(bucket)}"
+    let .Some(bytes) = read_small!(path)? else:
+        return .Ok(.None)
+    match page_decode(bytes):
+        .Some(rows) => .Ok(.Some(rows))
+        .None => .Err(.Invalid("damaged: $path"))
+
+## The changes of `bucket` of `segment`: its entry in the directory, then
+## its changes. Two reads.
+fn read_bucket!(file: *mut dyn File, segment: Segment, bucket: u64) -> Result[Bucket, CacheError]:
+    entry := read_range!(&*file, segment.entry_at(bucket), SEGMENT_ENTRY)?
+    let .Some((from, size)) = segment.range(&entry) else:
+        return .Err(.Invalid("damaged segment ${segment_name(segment.id)}"))
+    ops := read_range!(&*file, from, size)?
+    bucket_decode(segment, bucket, &entry, ops)
+        .ok_or(CacheError.Invalid("damaged segment ${segment_name(segment.id)}"))
+
+## Reads the index for one store, or for one merge, and keeps what it read.
+pub struct Reader:
+    pub places: Places
+    window: *mut Window
+    views: Map[usize, *mut View] = {}
+    # The packs that a shard named and nobody could open.
+    lost: Set[(usize, Hash128)] = Set::new()
+
+pub fn reader(places: Places, window: *mut Window) -> *mut Reader:
+    box(Reader { places, window })
+
+impl Reader:
+    ## The shard's log, read now: two reads, or three when no fold wrote a
+    ## head into it.
+    pub fn read_view!(*mut self, shard: usize) -> View $ FsRead:
+        let .Ok(.Some(bytes)) = read_small!(self.places.log(shard)) else:
+            return View {}
+        log := log_decode(&bytes)
+        directory := self.places.shard(shard)
+        # A header that a writer writes at this moment is torn. The head file
+        # names the last fold then, and the batches, each with a checksum of
+        # its own, still stand. The head file also names it when an earlier
+        # `hd` crashed between shortening the log and writing its header.
+        let (epoch, head) = match log.header:
+            .Some(header) =>
+                (header.epoch, if header.head.is_some(): header.head else: read_head!(directory))
+            .None =>
+                head := read_head!(directory)
+                (head.map(fn(h): h.epoch).unwrap_or(0), head)
+        View { epoch, head, overlay: overlay_of(log.ops) }
+
+    ## The view of `shard`, read when there is none.
+    pub fn view!(*mut self, shard: usize) -> *mut View $ FsRead:
+        match self.views.get(&shard).copied():
+            .Some(view) => view
+            .None =>
+                fresh := box(self.read_view!(shard))
+                self.replace!(shard, .None, fresh)
+
+    ## The view that this program knows already.
+    pub fn known(&self, shard: usize) -> (*mut View)?:
+        self.views.get(&shard).copied()
+
+    ## Puts `fresh` in the place of `old` and gives the shard's view. When
+    ## another task replaced `old` first, its view stays: it may be the
+    ## newer one.
+    fn replace!(*mut self, shard: usize, old: (*mut View)?, fresh: *mut View) -> *mut View:
+        now := self.known(shard)
+        match (old, now):
+            (.None, .Some(now)) => return now
+            (.Some(old), .Some(now)) if !(old is now) => return now
+            _ => pass
+        self.set!(shard, fresh)
+        fresh
+
+    ## Makes `fresh` the shard's view. It keeps the pages of the view before
+    ## when no fold came between, and of its segments those that it still
+    ## names; the others are closed, so that Windows can remove them.
+    pub fn set!(*mut self, shard: usize, fresh: *mut View) -> void:
+        old := self.known(shard)
+        self.views[shard] = fresh
+        let .Some(old) = old else:
+            return
+        fresh.inherit(&*old)
+        for segment in &old.overlay.segments:
+            if !fresh.overlay.segments.contains(segment):
+                self.window.close!(self.places.segment(shard, segment.id))
+
+    ## Forgets what was read of `shard`: another command wrote to it since.
+    pub fn forget!(*mut self, shard: usize) -> void:
+        match self.views.remove(&shard):
+            .Some(view) =>
+                for segment in &view.overlay.segments:
+                    self.window.close!(self.places.segment(shard, segment.id))
+            .None => pass
+
+    ## Closes a segment that is about to go.
+    pub fn close_segment!(*mut self, shard: usize, view: *mut View, id: Hash128) -> void:
+        _ := view.buckets.remove(&id)
+        self.window.close!(self.places.segment(shard, id))
+
+    ## The change of `key` in the segments of `view`, the newest first.
+    ## Cost: two reads for each segment whose bucket was not read yet.
+    pub fn spilled!(
+        *mut self,
+        shard: usize,
+        view: *mut View,
+        key: Key,
+    ) -> Result[Change?, CacheError] $ FsRead:
+        for segment in view.overlay.segments.reversed():
+            b := segment.bucket(key.hash)
+            let read: *mut Map[u64, *mut Bucket] = match view.buckets.get(&segment.id).copied():
+                .Some(read) => read
+                .None =>
+                    fresh := box({})
+                    view.buckets[segment.id] = fresh
+                    fresh
+            bucket := match read.get(&b).copied():
+                .Some(bucket) => bucket
+                .None =>
+                    let (file, _) = self.window.get!(self.places.segment(shard, segment.id))?
+                    found := read_bucket!(file.file, segment, b)
+                    self.window.done!(file)
+                    bucket := box(found?)
+                    read[b] = bucket
+                    bucket
+            match bucket.find(&key):
+                .Some(change) => return .Ok(.Some(change))
+                .None => pass
+        .Ok(.None)
+
+    fn page!(*mut self, shard: usize, view: *mut View, bucket: u64) -> *mut Page $ FsRead:
+        match view.pages.get(&bucket).copied():
+            .Some(page) => return page
+            .None => pass
+        pages := view.pages
+        page := match read_page!(self.places.shard(shard), bucket):
+            .Ok(.Some(rows)) =>
+                epoch := rows.epoch
+                box(Page { rows: .Some(rows), epoch })
+            # The head names it and no file holds it: a later fold merged it
+            # away, so it is newer than any view.
+            _ => box(Page { rows: .None, epoch: 0xFFFFFFFF })
+        pages[bucket] = page
+        page
+
+    ## Where the entry of `key` lies. Cost: the log of its shard and one
+    ## page, each read once, and one more read of the log for each fold that
+    ## another process commits meanwhile.
+    pub fn locate!(*mut self, key: Key) -> Location? $ FsRead:
+        shard := key.shard()
+        while true:
+            view := self.view!(shard)
+            let change = view.overlay.rows.get(&key).copied()
+            if change.is_none() && !view.overlay.segments.is_empty():
+                match self.spilled!(shard, view, key):
+                    .Ok(found) => change = found
+                    .Err(e) if e.gone() =>
+                        # A spill or a fold since replaced the log. A log that
+                        # still names the segment it lacks is damaged: a miss,
+                        # never an older place of the key.
+                        fresh := box(self.read_view!(shard))
+                        same := (
+                            fresh.epoch == view.epoch
+                            && fresh.overlay.segments == view.overlay.segments
+                        )
+                        if same:
+                            return .None
+                        _ := self.replace!(shard, .Some(view), fresh)
+                        continue
+                    .Err(_) => return .None
+            if view.head.is_none() && change.is_some() && !view.probed:
+                # The pages of a fold since are newer than the view's changes.
+                view.probed = true
+                view.head = read_head!(self.places.shard(shard))
+            let .Some(head) = view.head else:
+                return place_of(change)
+            page := self.page!(shard, view, head.bucket(key.hash))
+            newer := page.epoch > view.epoch
+            if change.is_some() && !newer:
+                return place_of(change)
+            found := match &page.rows:
+                .Some(rows) => rows.find(&key)
+                .None => .None
+            if found.is_some() || !newer:
+                return found
+            # A newer page that lacks the key. When the epoch did not change,
+            # the fold that wrote the page is not committed: the log still
+            # holds what the fold applies, and a bucket that it splits still
+            # holds the rows that it gives away.
+            fresh := box(self.read_view!(shard))
+            if fresh.epoch == view.epoch:
+                page.epoch = fresh.epoch
+            _ := self.replace!(shard, .Some(view), fresh)
+        .None
+
+    ## The place of `key` and its pack, open. The caller gives the pack back
+    ## to the window. A merge removes a pack after the index stopped naming
+    ## it, so a pack that is gone means that the view is old: it is read
+    ## again, once for each pack that a shard names.
+    pub fn open!(*mut self, key: Key) -> (Location, *mut Shared, Entry?)? $ FsRead:
+        while true:
+            place := self.locate!(key)?
+            match self.window.get!(self.places.pack(place.pack)):
+                .Ok((file, entry)) => return .Some((place, file, entry))
+                .Err(e) if e.gone() && self.lost.insert((key.shard(), place.pack)) =>
+                    self.forget!(key.shard())
+                .Err(_) => return .None
+        .None
+
+fn place_of(change: Change?) -> Location?:
+    match change:
+        .Some(.Set(place)) => .Some(place)
+        _ => .None
+
+## The entry at `place` in `pack`; `.None` when the pack is too short.
+pub fn read_entry!(pack: *mut Shared, place: Location) -> List[u8]?:
+    end := place.offset + place.len
+    # Only the file is lent for the read: another task may use `pack` too.
+    file := pack.file
+    if end > pack.len:
+        # A run beside this one may have appended to the pack since.
+        pack.len = file.metadata!().ok()?.size
+        if end > pack.len:
+            return .None
+    read_range!(&*file, place.offset, usize(place.len)).ok()

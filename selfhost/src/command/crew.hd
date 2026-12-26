@@ -53,7 +53,7 @@ impl Crew:
     ## `function` of `of`, run by a worker that has no other job; `function` is
     ## the one of `work`. The error says that the worker ended.
     pub fn run![A < Coded, B < Coded](
-        &mut self,
+        *mut self,
         work: Work,
         function: fn(A) -> B,
         of: A,

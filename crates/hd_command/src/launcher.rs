@@ -30,8 +30,8 @@ use crate::{HD_FAILURE, disk, fail};
 mod native;
 
 /// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 10] = [
-    "help", "--help", "add", "clean", "fetch", "fmt", "new", "release", "remove", "update",
+pub(crate) const PORTED: [&str; 11] = [
+    "help", "--help", "add", "cache", "clean", "fetch", "fmt", "new", "release", "remove", "update",
 ];
 
 /// Runs the command line `args` as the program does.

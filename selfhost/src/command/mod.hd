@@ -2,6 +2,7 @@
 ## command's words and gives the exit status (`cli.exit.*`).
 pub use self.{
     add,
+    cache,
     clean,
     crew,
     fetch,
@@ -13,6 +14,7 @@ pub use self.{
     release,
     remove,
     report,
+    size,
     update,
     words,
 }
