@@ -128,10 +128,11 @@ holds the skim of each file, and the browser's bundle.
 
 **Parser.** The parser is an hd program (`selfhost/src/syntax/parser.hd`):
 hand-written recursive descent. `parse` runs it (§4.7).
-It emits events (`Start { kind, forward_parent }`, `Token`, `Finish`,
-`Tombstone`) into one vector and builds the flat tree from it in one
-pass. `precede` wraps a finished node through `forward_parent`;
-`abandon` turns a start into a tombstone.
+It emits an event for each node's start and end into one vector and
+builds the flat tree from it in one pass. Tokens are taken in order, so
+an event holds only how many came before it, and no token has an event
+of its own. `precede` wraps a finished node through its start's distance
+to the new one; a start that is never completed (`abandon`) makes no node.
 
 - **Recovery sets.** A `Newline` or `Dedent` ends a statement. A token at
   column 0 always starts a new top-level item, so one broken item never

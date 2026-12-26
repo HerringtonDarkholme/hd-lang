@@ -299,7 +299,9 @@ text hash of each user template module in the closure
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
-private function's omitted row. A check key takes a derivation
+private function's omitted row. A module where no implementation has a
+`by` has no template, so its skim gives the source's hash there and saves
+the walk. A check key takes a derivation
 template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is
