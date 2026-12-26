@@ -1,0 +1,5 @@
+fn earlier() -> void:
+    pass
+
+@derive(Eq)
+pub struct Kept: pass
