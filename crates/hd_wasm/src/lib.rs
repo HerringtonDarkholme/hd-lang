@@ -224,11 +224,6 @@ pub struct StoredUnit {
     pub summaries: Vec<u8>,
 }
 
-/// The most bytes `std.rt.memory`'s `room` gives one room, its
-/// `ROOM_BYTES`: the block's pages, with the 128 KiB the allocator keeps,
-/// fit a 4 GiB heap. A test in `hd_driver` compares the two.
-pub const ROOM_BYTES: u64 = 0xfffe_0000;
-
 /// Builds the program's module, or says which construct the linear
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {

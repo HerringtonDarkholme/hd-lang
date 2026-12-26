@@ -5,6 +5,7 @@
 ##
 ## Cost: linear in the bytes written.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 
 pub struct Stable:
@@ -40,6 +41,11 @@ impl Stable:
 
     pub fn len(&mut self, n: usize) -> void:
         self.w.len(n)
+
+    ## The bytes of `from` from `start` up to `end`, with no length before
+    ## them.
+    pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
+        self.w.append(byte_slice(from, start, end))
 
     pub fn finish(&self) -> Hash128:
         xxh3_128(&self.w.bytes)

@@ -2,6 +2,7 @@
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{Draft, TEXT}
 use pkg.own.moves.run
+use pkg.own.shared.unfound
 use pkg.tir.body.{Body, L_PARAM, READ_COPY}
 use pkg.tir.builder.builder
 use pkg.tir.splice.edits
@@ -32,7 +33,7 @@ pub fn moved(d: Draft, cx: *dyn OwnCx) -> Moved:
     let mut body = d.body()
     topo := topology(&body)
     let mut ed = edits()
-    run(&mut body, &topo, cx, &mut ed)
+    run(&mut body, &topo, cx, &mut unfound(), &mut ed)
     words := body.b.clone()
     captures := body.cap_mode.clone()
     places := [for i in 0..body.len() => place_text(&body, i)]

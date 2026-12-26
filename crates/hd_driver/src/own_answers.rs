@@ -17,15 +17,17 @@ use hd_types::wire::Told;
 use super::Env;
 use super::opt_answers::unhex;
 use super::opt_stage::{self, Made, Message};
+use super::own::Node;
 use super::own::reads::Reads;
 use super::own::recorded::Summary;
-use super::own::{Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
 pub(super) struct Member {
     pub(super) body: Body,
     pub(super) args: TyList,
-    pub(super) settling: Settling,
+    /// Whether the walk before found that it writes nothing a caller reaches,
+    /// which the passes must keep so.
+    pub(super) silent: bool,
 }
 
 /// The body the stage's passes made, and what they tell of it.
@@ -74,8 +76,8 @@ impl Env<'_> {
             w.u8(u8::from(recursive));
             w.len_of(members);
             for m in members {
-                self.own_words(m.body.item, m.settling, w);
-                w.u8(u8::from(self.called_by_glue(m.body.item)));
+                w.u8(u8::from(self.entry_root(m.body.item)));
+                w.u8(u8::from(m.silent));
                 self.tell_body(&m.body, w)?;
                 (self.write_list(m.args, w))
                     .ok_or_else(|| "its arguments have no wire form".to_owned())?;
@@ -113,12 +115,11 @@ impl Env<'_> {
     /// Holds `body`, in the form the store keeps, to the owned verifier:
     /// its first finding.
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
-        let settled = Settling {
-            instance: false,
-            declared: false,
-            silent: false,
+        let job = |body: &Body, w: &mut Message<'_>| {
+            w.u8(opt_stage::VERIFY);
+            w.u8(u8::from(self.entry_root(body.item)));
+            self.tell_body(body, w)
         };
-        let job = self.own_job(opt_stage::VERIFY, body, settled);
         Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
             Made::Refused(why) => Some(why),
@@ -129,12 +130,10 @@ impl Env<'_> {
     /// (`selfhost/src/program/cost.hd`).
     #[cfg(feature = "testing")]
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
-        let settled = Settling {
-            instance: false,
-            declared: false,
-            silent: false,
+        let job = |body: &Body, w: &mut Message<'_>| {
+            w.u8(opt_stage::PRICE);
+            self.tell_body(body, w)
         };
-        let job = self.own_job(opt_stage::PRICE, body, settled);
         Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
             Made::Refused(_) => None,
@@ -150,12 +149,10 @@ impl Env<'_> {
         &self,
         body: &Body,
     ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
-        let settled = Settling {
-            instance: false,
-            declared: false,
-            silent: false,
+        let job = |body: &Body, w: &mut Message<'_>| {
+            w.u8(opt_stage::CALLS);
+            self.tell_body(body, w)
         };
-        let job = self.own_job(opt_stage::CALLS, body, settled);
         let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;
             let n = r.count();
@@ -199,35 +196,6 @@ impl Env<'_> {
             Some(span) => e.at(span),
             None => e,
         }
-    }
-
-    fn own_job(
-        &self,
-        kind: u8,
-        body: &Body,
-        settling: Settling,
-    ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
-        let item = body.item;
-        move |body, w| {
-            w.u8(kind);
-            self.own_words(item, settling, w);
-            self.tell_body(body, w)
-        }
-    }
-
-    /// What an ownership job says of a body of `item` before the body
-    /// (`pkg.program.job.owned_job`).
-    pub(super) fn own_words(&self, item: hd_base::DefId, settling: Settling, w: &mut Message<'_>) {
-        for on in [
-            self.run.summarizes(),
-            self.checked_item(item),
-            self.entry_root(item),
-        ] {
-            w.u8(u8::from(on));
-        }
-        w.u8(u8::from(settling.instance));
-        w.u8(u8::from(settling.declared));
-        w.u8(u8::from(settling.silent));
     }
 
     /// What the job made of one body, or why a pass refused it.

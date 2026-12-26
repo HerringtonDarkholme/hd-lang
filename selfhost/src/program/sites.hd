@@ -104,7 +104,7 @@ tests:
         held := pool.intern_ty(&.Assoc(f, f, open, EMPTY_LIST))
         inputs := pool.list(&[held, text])
         value := pool.intern_ty(&.Fn(inputs, u32(I32), EMPTY_ROW, false, FIXED, NO_DEPS))
-        cx := owning(&build, &own_types(effects(build.clone())), Job { summarizes: true })
+        cx := owning(&build, &own_types(effects(build.clone())), Job {})
         let mut made = builder(program.declare("g", Decl {}), 0)
         root := made.open_block()
         texts := [given(&mut made, text), given(&mut made, text)]

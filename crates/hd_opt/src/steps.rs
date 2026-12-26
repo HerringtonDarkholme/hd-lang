@@ -25,12 +25,8 @@ pub enum Input {
 pub enum Step {
     /// What the body's code says of its parameters.
     Summarize,
-    /// Bounds checks proved in range.
-    Prove,
     /// The owned verifier on the elaborated form.
     VerifyElaborated,
-    /// Fact lookups proved and folded.
-    FactProofs,
     /// Small read-only reference arguments passed by value.
     ArgPromote,
     /// Emission and the link's optimizer.
@@ -86,10 +82,9 @@ impl Gates {
     #[must_use]
     pub fn runs(&self, step: Step) -> bool {
         let flag = match step {
-            Step::Prove | Step::Emit => return true,
+            Step::Emit => return true,
             Step::VerifyElaborated => return self.verify,
             Step::Summarize => flags::SUMMARIES,
-            Step::FactProofs => flags::FACT_PROOFS,
             Step::ArgPromote => flags::ARG_PROMOTE,
         };
         self.flags & flag != 0

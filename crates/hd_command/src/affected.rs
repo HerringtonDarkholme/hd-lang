@@ -243,7 +243,11 @@ pub(crate) fn common(s: &Settings<'_>) -> Hash128 {
     for name in ["hd.toml", "hd.sum"] {
         file(&mut h, &s.root.join(name));
     }
-    if let Some((ws, _)) = s.root.parent().and_then(disk::workspace_root) {
+    let above = s
+        .root
+        .parent()
+        .and_then(|dir| disk::targets_in(dir, &[]).ok());
+    if let Some(ws) = above.and_then(|t| t.workspace) {
         file(&mut h, &ws.join("hd.toml"));
     }
     let p = s.program;

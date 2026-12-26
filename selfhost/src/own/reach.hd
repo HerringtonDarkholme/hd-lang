@@ -5,13 +5,14 @@
 ## candidate through what may point into it. `pkg.own.frame` picks the
 ## candidates.
 ##
-## Cost: a worklist over the body's transfers. A fact only grows, by at
-## most one bit per candidate, and each growth runs only the transfers
-## that read it. A fact keeps only its nonzero words. A body whose one local
-## may hold a reference to each of `n` others, as a writer that is lent every
-## field of a wide record, still costs `n` sets of `n`, as in any solver
-## that propagates whole sets.
-use pkg.own.addresses.{Addresses, address_read, Shared, holds, no_addresses, raw_address}
+## Cost: one question an instruction, whether it names an origin, which few
+## do; one run of each that does, in the body's order; then a worklist. A
+## fact only grows, by at most one bit per candidate, and each growth runs
+## only the transfers that read it. A fact keeps only its nonzero words. A
+## body whose one local may hold a reference to each of `n` others, as a
+## writer that is lent every field of a wide record, still costs `n` sets of
+## `n`, as in any solver that propagates whole sets.
+use pkg.own.addresses.{address_read, holds, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.origins.{
     F_DEPENDENCY,
@@ -25,8 +26,10 @@ use pkg.own.origins.{
     origin_bit,
     origins_of,
 }
-use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read, lent_values}
+use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read}
+use pkg.own.shared.{LoanRow, Named, Shared, no_names}
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     PROJ_DEREF,
     PROJ_KIND,
@@ -38,7 +41,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place}
-use pkg.tir.slots.{Operand, Use, for_blocks, operands}
+use pkg.tir.slots.{OperandTable, Use, for_blocks, may_run}
 use pkg.tir.tag.{
     AND,
     BLOCK,
@@ -73,27 +76,6 @@ pub struct Reached:
     pub bit: usize
     pub drop_only: bool
 
-## The operands of the instruction in hand. A transfer reads them for what
-## its value lives on and again for what it points into.
-pub struct Ops:
-    # The instruction loaded, or `NONE`.
-    of: u32 = NONE
-    uses: List[Use] = []
-    blocks: List[u32] = []
-    scratch: List[Operand] = []
-
-pub fn new_ops() -> Ops:
-    Ops {}
-
-impl Ops:
-    fn load(&mut self, b: &Body, i: usize) -> void:
-        if self.of != word(i):
-            self.of = word(i)
-            operands(b, i, &mut self.scratch, &mut self.uses)
-
-# A call-loan row: call, argument, origin.
-type LoanRow = (u32, u32, u32)
-
 ## The solver's tables for one set of candidates.
 pub struct Reach:
     ## Per local: its candidate bits.
@@ -107,11 +89,18 @@ pub struct Reach:
     # reference lives on, as a borrow of it does.
     dep: List[Origins] = []
     ldep: List[Origins] = []
+    # Per value: whether it carries an origin, itself or through the local
+    # it reads, so that what names it may find one. Per local: whether it is
+    # a candidate or holds or lives on one.
+    carries: List[bool] = []
+    near: List[bool] = []
+    # Per instruction: whether its transfer ran.
+    ran: List[bool] = []
+    # Whether the solver is past its sweep.
+    swept: bool = false
     ## Root-owner queries only: the local each read's chain starts at.
     pub read_roots: List[Root] = []
-    pub at: *Addresses
-    # The checker's call-loan rows, sorted.
-    loans: List[LoanRow] = []
+    pub at: *Named
     ## The candidates a use lets escape.
     pub out: Origins = NOWHERE
     # The candidates no slot of which holds what a store through a pointer
@@ -149,7 +138,7 @@ pub struct Reach:
     pub loans_only: bool = false
 
 pub fn new_reach() -> Reach:
-    Reach { at: box(no_addresses()), work: box(new_worklist()) }
+    Reach { at: box(no_names()), work: box(new_worklist()) }
 
 # The place word of value `v` when it reads all of a local.
 fn whole_local_read(b: &Body, v: u32) -> u32?:
@@ -179,6 +168,9 @@ impl Reach:
         self.held = List::filled(b.local_ty.len(), NOWHERE)
         self.dep = List::filled(b.len(), NOWHERE)
         self.ldep = List::filled(b.local_ty.len(), NOWHERE)
+        self.carries = List::filled(b.len(), false)
+        self.ran = List::filled(b.len(), false)
+        self.near = [for of in &self.bit => !of.is_empty()]
 
     ## Makes local `l` the next candidate.
     pub fn candidate(&mut self, l: u32) -> void:
@@ -220,6 +212,13 @@ impl Reach:
         column[index] = column[index].with(more)
         if self.work.on:
             self.work.grew(kind, index)
+        if kind == F_VALUE || kind == F_DEPENDENCY:
+            self.carry(index)
+        else if !self.near[index]:
+            self.near[index] = true
+            # What the sweep passed over asked what the local holds.
+            if self.work.on:
+                self.work.grew(F_HELD, index)
         if kind == F_HELD && self.bit[index].meets(&self.quiet):
             # Whoever passed it over read nothing of it, so all run again.
             # A type that can hold no reference is not stored one.
@@ -256,6 +255,9 @@ impl Reach:
     # What the candidates `m` hold.
     fn holdings(&self, m: &Origins) -> Origins:
         let mut out = NOWHERE
+        if self.work.on && m.meets(&self.quiet):
+            let mut work = self.work
+            work.pass_quiet()
         for k in m.without(&self.quiet).bits():
             c := self.cands.get(k).unwrap_or(NONE)
             if c != NONE:
@@ -296,7 +298,7 @@ impl Reach:
             # holds what the locals the pointer points into hold.
             .Ptr(v) =>
                 held = self.holdings(&self.addressed(v))
-                match self.at.owner_of(v):
+                match self.at.addresses.owner_of(v):
                     .Some(l) => held = held.with(self.fact(F_HELD, usize(l)))
                     .None => pass
             _ => return .None
@@ -321,12 +323,15 @@ impl Reach:
         p := view(b, w)
         let direct = NONE
         let mut lies = NOWHERE
+        # What the root holds, which only a reference on the way asks.
         let mut held = NOWHERE
+        through := p.has_deref(b)
         match p.root:
             .Local(l) =>
                 direct = l
                 lies = self.bit[usize(l)]
-                held = self.fact(F_HELD, usize(l))
+                if through:
+                    held = self.fact(F_HELD, usize(l))
             .Value(v) =>
                 match whole_local_read(b, v):
                     .Some(from) =>
@@ -339,7 +344,7 @@ impl Reach:
             .Const(_) => pass
             # A store through a pointer reaches the locals it points into.
             .Ptr(v) =>
-                direct = self.at.owner_of(v).unwrap_or(NONE)
+                direct = self.at.addresses.owner_of(v).unwrap_or(NONE)
                 lies = self.addressed(v)
                 held = self.holdings(&self.addressed(v))
             _ => return (NONE, NOWHERE)
@@ -380,18 +385,15 @@ impl Reach:
         grew := self.grow_fact(F_HELD, usize(l), m)
         self.escapes(out) || grew
 
-    ## Reads the checker's call-loan rows and what each candidate's type
-    ## says. Cost: one sort of the rows and one type query a candidate.
+    ## Reads what each candidate's type says. Cost: one query a candidate.
     pub fn prepare(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
-        self.loans = [for r in &b.loan_slots => (r.call, r.arg, r.origin)]
-        self.loans.sort()
-        self.loans.dedup()
+        places := &self.at.addresses.places
         let mut inert: List[usize] = []
         for k in 0..self.cands.len():
             l := usize(self.cands[k])
             if l >= b.local_ty.len() || holds(cx, b.local_ty[l]):
                 continue
-            if l >= self.at.places.len() || self.at.places[l].is_empty():
+            if l >= places.len() || places[l].is_empty():
                 inert.push(k)
         self.inert = origins_of(&inert)
         self.quiet = self.inert
@@ -401,7 +403,7 @@ impl Reach:
     # binary search for the call's rows, then a merge of two sorted runs.
     fn lends_result(&self, i: usize, k: u32) -> bool?:
         call := word(i)
-        rows := &self.loans
+        rows := &self.at.loans
         end := rows.partition_point(fn(r: &LoanRow) -> bool: r._0 <= call)
         result := rows.partition_point(fn(r: &LoanRow) -> bool: (r._0, r._1) < (call, NONE))
         if result >= end:
@@ -437,9 +439,10 @@ impl Reach:
 
     # What a coercion or a call that lends counted references as local ones
     # points into: where each reference it reads lies.
-    fn lent_from(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> Origins:
+    fn lent_from(&self, b: &Body, i: usize) -> Origins:
         let mut m = NOWHERE
-        for v in lent_values(b, cx, i):
+        for k in self.at.lent_by(i):
+            v := self.at.lent[k]
             if b.tags[usize(v)] == READ:
                 match self.place(b, b.a[usize(v)]):
                     .Some(found) => m = m.with(found._0)
@@ -466,7 +469,7 @@ impl Reach:
         derived && holds(cx, b.ty[i]) && !self.owns_referents(b, cx, i)
 
     # What the value of `i` lives on.
-    fn depends(&self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> Origins:
+    fn depends(&self, b: &Body, cx: *dyn OwnCx, i: usize, blocks: &mut List[u32]) -> Origins:
         if self.loans_only && raw_address(cx, b.ty[i]) && !holds(cx, b.ty[i]):
             return NOWHERE
         tag := b.tags[i]
@@ -476,7 +479,8 @@ impl Reach:
             # read from. Until the elision decides it, a `copy` may still
             # borrow.
             decided := mode == READ_MOVE || mode == READ_COPY && !self.undecided
-            if tag == READ && decided && !self.cells && !self.at.addr[i]:
+            address := self.at.addresses.addr[i]
+            if tag == READ && decided && !self.cells && !address:
                 return NOWHERE
             p := view(b, b.a[i])
             root := match p.root:
@@ -486,9 +490,9 @@ impl Reach:
             # An address read out of a local's own storage lives on that
             # storage, as one read through a reference to it does.
             let through = p.has_deref(b)
-            if !through && tag == READ && self.at.addr[i]:
+            if !through && tag == READ && address:
                 through = address_read(b, cx, i)
-                if !through && self.at.viewed[i]:
+                if !through && self.at.addresses.viewed[i]:
                     through = p.local().is_some()
             if !through:
                 return root
@@ -497,35 +501,35 @@ impl Reach:
                 .None => return root
         if tag == COERCE:
             value := self.lives_on(b.a[i])
-            return value.with(self.lent_from(b, cx, i))
+            return value.with(self.lent_from(b, i))
         if tag == STORE || tag == BREAK || self.owns_referents(b, cx, i):
             return NOWHERE
-        if !holds(cx, b.ty[i]) && !self.at.addr[i]:
+        if !holds(cx, b.ty[i]) && !self.at.addresses.addr[i]:
             return NOWHERE
         # A value that may hold a reference, made from others, lives on what
         # they live on; so does arithmetic on an address.
-        ops.load(b, i)
+        ops := &*self.at.operands
         let mut m = NOWHERE
-        for k in 0..ops.uses.len():
+        for k in ops.at(i):
             match self.unlent_arg(b, i, &ops.uses[k]):
                 .Some(held) => m = m.with(held)
                 .None => m = m.with(self.lives_on(ops.uses[k].value))
-        m = m.with(self.lent_from(b, cx, i))
-        ops.blocks.clear()
-        for_blocks(b, i, &mut ops.blocks)
-        for blk in &ops.blocks:
+        m = m.with(self.lent_from(b, i))
+        blocks.clear()
+        for_blocks(b, i, blocks)
+        for blk in &*blocks:
             m = m.with(self.lives_on(*blk))
         m
 
-    ## Runs instruction `i`'s transfer: whether a set grew.
-    pub fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> bool:
+    # Runs instruction `i`'s transfer: whether a set grew.
+    fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, blocks: &mut List[u32]) -> bool:
         tag := b.tags[i]
         if self.roots:
             if cx.counted_refs_only(b.ty[i]):
                 return false
             if is_call_tag(tag) && cx.counted(b.ty[i]) && !holds(cx, b.ty[i]):
                 return false
-        d := self.depends(b, cx, i, ops)
+        d := self.depends(b, cx, i, blocks)
         let changed = self.grow_fact(F_DEPENDENCY, i, d)
         if tag == BREAK:
             x := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
@@ -541,10 +545,10 @@ impl Reach:
                     if self.grow_fact(F_LOCAL_DEPENDENCY, usize(l), m):
                         changed = true
                 .None => pass
-        self.points(b, cx, i, ops) || changed
+        self.points(b, cx, i, blocks) || changed
 
     # The rest of the transfer: what a value or a local may point into.
-    fn points(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> bool:
+    fn points(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, blocks: &mut List[u32]) -> bool:
         a := b.a[i]
         w := b.b[i]
         tag := b.tags[i]
@@ -560,7 +564,7 @@ impl Reach:
                 .None => NOWHERE
             return self.grow_fact(F_VALUE, i, m)
         if tag == COERCE && (lending_coercion(b, cx, i) || self.cells && b.closure_to_fn(i)):
-            let mut m = self.lent_from(b, cx, i)
+            let mut m = self.lent_from(b, i)
             m = m.with(self.of(a))
             # A closure's object points into the local whose value it copies.
             if self.cells:
@@ -595,10 +599,11 @@ impl Reach:
         # Most instructions make a plain value and keep no operand.
         if keeps_nothing(tag) && !holds(cx, b.ty[i]):
             return false
-        ops.load(b, i)
+        named := self.at
+        ops := &*named.operands
         let mut m = NOWHERE
         let mut consumed = NOWHERE
-        for k in 0..ops.uses.len():
+        for k in ops.at(i):
             o := self.of(ops.uses[k].value)
             if ops.uses[k].role == .Consume:
                 consumed = consumed.with(o)
@@ -608,7 +613,7 @@ impl Reach:
         # A result that depends on a counted reference the call lends points
         # where that reference lies.
         if is_call_tag(tag):
-            m = m.with(self.lent_from(b, cx, i))
+            m = m.with(self.lent_from(b, i))
         # An awaited call lends its arguments until it returns, but frame
         # planning keeps a candidate whose reference is awaited in its cell.
         call := is_call_tag(tag) || is_await(tag) && self.targeted
@@ -616,22 +621,22 @@ impl Reach:
             return self.escapes(m)
         let changed = false
         if self.cells:
-            changed = self.kept_by(b, cx, i, &ops.uses)
-        if call && self.passed(b, cx, i, &ops.uses):
+            changed = self.kept_by(b, cx, i, ops)
+        if call && self.passed(b, cx, i, ops):
             changed = true
         if !holds(cx, b.ty[i]) || self.owns_referents(b, cx, i):
             if !is_call_tag(tag) && tag != DROP && self.escapes(consumed):
                 changed = true
             return changed
-        ops.blocks.clear()
-        for_blocks(b, i, &mut ops.blocks)
-        for blk in &ops.blocks:
+        blocks.clear()
+        for_blocks(b, i, blocks)
+        for blk in &*blocks:
             m = m.with(self.of(*blk))
         # A call's result may point wherever its arguments reach, so it
         # takes what the locals it points into hold, to a fixed point.
         if call:
-            for k in 0..ops.uses.len():
-                if self.at.addr[usize(ops.uses[k].value)]:
+            for k in ops.at(i):
+                if named.addresses.addr[usize(ops.uses[k].value)]:
                     m = m.with(self.addressed(ops.uses[k].value))
             while true:
                 more := self.holdings(&m).without(&m)
@@ -659,10 +664,11 @@ impl Reach:
         self.grow_fact(F_VALUE, i, cells) || grew
 
     # What a frame cell's closure is passed to may keep it.
-    fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &List[Use]) -> bool:
+    fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> bool:
         tag := b.tags[i]
         let changed = false
-        for op in ops:
+        for x in ops.at(i):
+            op := &ops.uses[x]
             let kept = tag == INTRINSIC
             if is_call_tag(tag):
                 match arg_of(op):
@@ -677,17 +683,19 @@ impl Reach:
     # A call may store what its other arguments point into through a
     # `&mut` of a local whose type holds a reference, so that local holds
     # them.
-    fn passed(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &List[Use]) -> bool:
+    fn passed(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> bool:
         tag := b.tags[i]
         let changed = false
-        for op in ops:
+        for x in ops.at(i):
+            op := &ops.uses[x]
             v := usize(op.value)
             made := b.tags[v] == REF
             writes := if made: b.b[v] & REF_MUT != 0 else: cx.mutable_ref(b.ty[v])
             if !writes:
                 continue
             let mut others = NOWHERE
-            for o in ops:
+            for y in ops.at(i):
+                o := &ops.uses[y]
                 if o.value == op.value:
                     continue
                 if !made && !cx.holds_ref(b.ty[usize(o.value)]):
@@ -711,14 +719,84 @@ impl Reach:
                 .None => pass
         changed
 
-    ## Solves by worklist, then lets what each sub-body returns escape.
+    # Whether instruction `i` names no value and no local that carries an
+    # origin, and lends nothing that may: then neither its transfer nor its
+    # uses find one. Cost: the values it names.
+    fn idle(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+        named := &*self.at
+        for k in named.operands.at(i):
+            if self.carries[usize(named.operands.uses[k].value)]:
+                return false
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF || tag == DROP:
+            return match view(b, b.a[i]).root:
+                .Local(l) => !self.near[usize(l)]
+                .Ptr(v) => named.addresses.owner_of(v).is_none()
+                _ => true
+        if tag == CLOSURE || named.lends(i):
+            return false
+        # What an instruction that runs blocks gives is its blocks'.
+        !may_run(tag) || !holds(cx, b.ty[i]) && !named.addresses.addr[i]
+
+    # Notes that the sweep passed over instruction `i`, which names a local
+    # that carries nothing yet: it runs once the local does.
+    fn pass_over(&mut self, b: &Body, i: usize) -> void:
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) => self.work.read(F_HELD, usize(l))
+                .None => pass
+
+    # Whether value `i`, a read or a reference whose transfer ran, hands on
+    # the local it lies in, though it points into nothing.
+    fn hands_on(&self, b: &Body, i: usize) -> bool:
+        if b.tags[i] == REF:
+            return true
+        if b.tags[i] != READ:
+            return false
+        if self.roots:
+            return match self.read_roots[i]:
+                .Local(l) => !self.bit[usize(l)].is_empty()
+                _ => false
+        w := b.a[i]
+        w & BARE_LOCAL != 0 && !self.bit[usize(w & ~BARE_LOCAL)].is_empty()
+
+    # Value `v` carries an origin. Past the sweep, which comes to a value
+    # before its uses, those it passed over run now.
+    fn carry(&mut self, v: usize) -> void:
+        if self.carries[v]:
+            return
+        self.carries[v] = true
+        if self.swept:
+            users := self.at.users()
+            for k in users.at(v):
+                self.work.queue_up(users.by[k])
+
+    fn run(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, blocks: &mut List[u32]) -> void:
+        self.work.steps += 1
+        self.ran[i] = true
+        self.step(b, cx, i, blocks)
+        if self.hands_on(b, i):
+            self.carry(i)
+
+    ## Solves, then lets what each sub-body returns escape. One sweep in the
+    ## body's order runs each instruction that names an origin; the worklist
+    ## then follows what grew after something read it.
     pub fn solve(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
-        let mut ops = Ops {}
+        let mut blocks: List[u32] = []
         self.work.begin(b.len(), b.local_ty.len())
+        self.swept = false
+        for i in 0..b.len():
+            self.work.take(i)
+            if self.idle(b, cx, i):
+                self.pass_over(b, i)
+            else:
+                self.run(b, cx, i, &mut blocks)
+        self.swept = true
         while true:
             let .Some(i) = self.work.next() else:
                 break
-            self.step(b, cx, i, &mut ops)
+            self.run(b, cx, i, &mut blocks)
         self.escape_exits(b)
 
     # A returned value outlives the body.
@@ -729,9 +807,12 @@ impl Reach:
 
     ## The candidates instruction `i` uses through what may point into
     ## them, and those it reaches through raw addresses alone.
-    pub fn used_at(&self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> (Origins, Origins):
+    pub fn used_at(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> (Origins, Origins):
         let mut access = NOWHERE
         let mut raw = NOWHERE
+        # One that never ran names nothing that carries an origin.
+        if !self.ran[i]:
+            return (access, raw)
         tag := b.tags[i]
         if tag == READ || tag == STORE || tag == REF:
             match view(b, b.a[i]).local():
@@ -744,8 +825,8 @@ impl Reach:
                         else:
                             access = access.with(lives)
                 .None => pass
-        ops.load(b, i)
-        for k in 0..ops.uses.len():
+        ops := &*self.at.operands
+        for k in ops.at(i):
             v := usize(ops.uses[k].value)
             access = access.with(self.of(ops.uses[k].value))
             lives := self.fact(F_DEPENDENCY, v)
@@ -888,19 +969,18 @@ pub fn origin_uses(
     t.at = at.of(b, cx)
     t.prepare(b, cx)
     t.solve(b, cx)
-    let mut ops = Ops {}
     for i in 0..b.len():
         if b.tags[i] == DROP:
             continue
-        let (used, raw) = t.used_at(b, cx, i, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i)
         for k in used.bits():
             out.push(Reached { inst: word(i), bit: k, drop_only: raw.contains(k) })
 
 tests:
-    use pkg.own.addresses.unfound
-    use pkg.own.draft.{TEXT, draft, table}
-    use pkg.tir.body.{BARE_LOCAL, Place, READ_COPY, REF_LOCAL}
-    use pkg.types.pool.{USIZE, VOID}
+    use pkg.own.draft.{Draft, TEXT, draft, table}
+    use pkg.own.shared.unfound
+    use pkg.tir.body.{Place, READ_COPY, REF_LOCAL}
+    use pkg.types.pool.{BOOL, USIZE, VOID}
 
     # `r := &mut h; *r = &s; eat(h)`: whether the read of `h` is found to use
     # `s`, solved for beside `h` or alone.
@@ -1020,3 +1100,43 @@ tests:
             assert(t.out.is_empty())
             t.work.steps
         assert(work(800) <= 4 * work(200) + 8)
+
+    # The transfers run for `h := &s; eat(h)` before `n` statements that name
+    # neither; with `late`, all in a loop in which `h` gains `u` at the end.
+    fn runs(n: usize, late: bool) -> usize:
+        let mut cx = table()
+        cx.local_refs = [1_000_011]
+        cx.counted.push(1_000_011)
+        let mut d = draft()
+        s := d.local(TEXT)
+        u := d.local(TEXT)
+        c := d.local(u32(BOOL))
+        h := d.empty(1_000_011)
+        d.b.set(h, d.b.emit(REF, BARE_LOCAL | s, REF_LOCAL, 1_000_011, 1), 1)
+        let read: u32 = 0
+        let mut body = fn(d: &mut Draft) -> void:
+            read = d.copy(h, 1_000_011)
+            d.eat(read)
+            for _ in 0..n:
+                d.eat(d.make(TEXT))
+            if late:
+                d.b.set(h, d.b.emit(REF, BARE_LOCAL | u, REF_LOCAL, 1_000_011, 1), 1)
+        if late:
+            d.repeat(c, body)
+        else:
+            body(&mut d)
+        let mut found: List[Reached] = []
+        let mut t = new_reach()
+        t.whole = true
+        targets := [(s, BARE_LOCAL | s), (u, BARE_LOCAL | u)]
+        origin_uses(&d.body(), box(cx), &mut t, &mut unfound(), &targets, &[], &mut found)
+        assert_equal([for r in &found if r.inst == read + 1 => r.bit], if late: [0, 1] else: [0])
+        t.work.steps
+
+    it("runs only the instructions that name an origin"):
+        assert(runs(5, false) > 0)
+        assert_equal(runs(500, false), runs(5, false))
+
+    it("runs again only what read a local that gains an origin late"):
+        assert(runs(5, true) > runs(5, false))
+        assert_equal(runs(500, true), runs(5, true))

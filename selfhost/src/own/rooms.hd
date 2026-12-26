@@ -3,8 +3,9 @@
 ## A value's taint only grows (clean, an address, a holder of one; its
 ## owner, or many), as in sparse conditional constant propagation. A local
 ## holds one record per field path, and past `PATHS` one record of all of
-## it. Cost: the instructions and operand uses, each value revisited at
-## most four times, and each local's reads at most `4 * (PATHS + 1)` times.
+## it. Cost: one look at the instructions and operand uses, and a queue that
+## starts at the reads of room pointers, each value revisited at most four
+## times, and each local's reads at most `4 * (PATHS + 1)` times.
 ##
 ## A room has one owner, the storage holding its buffer
 ## (`module.rt.buffer.not-copyable`), and its memory is reached only
@@ -25,7 +26,7 @@
 use pkg.own.cx.{CallMemory, OwnCx}
 use pkg.tir.body.{Body, PROJ_DEREF, is_const, word}
 use pkg.tir.facts.{Rows, buckets}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.slots.OperandTable
 use pkg.tir.tag.{
     AND,
     BLOCK,
@@ -115,6 +116,8 @@ pub struct Rooms:
     ## local, `MANY` or `OTHER`; else `NONE`.
     pub owner: List[u32] = []
     pub local_owner: List[u32] = []
+    ## The instructions run, for the tests of its cost.
+    pub steps: usize = 0
 
 impl Rooms:
     ## The owner of the room a place through `root` dereferences first.
@@ -326,7 +329,7 @@ impl Walk:
         self.expose(held.owner)
         Taint { kind: HOLDER, owner: held.owner }
 
-    fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut List[Operand]) -> void:
+    fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> void:
         tag := b.tags[i]
         if tag == READ:
             p := view(b, b.a[i])
@@ -358,11 +361,9 @@ impl Walk:
                         self.grow(usize(to), self.value(b.b[i]))
                 .None => pass
         else:
-            slots(b, i, ops)
             let held = Taint {}
-            for op in &*ops:
-                if op.slot.uses_value():
-                    held = held.join(self.value(op.value))
+            for k in ops.at(i):
+                held = held.join(self.value(ops.uses[k].value))
             if !held.clean():
                 made := self.passed(b, cx, i, held)
                 self.grow(i, made)
@@ -371,7 +372,7 @@ fn address(t: &Taint) -> u32:
     if t.kind == ADDRESS: t.owner else: NONE
 
 ## The [`Rooms`] of `b`.
-pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
+pub fn reach(b: &Body, cx: *dyn OwnCx, ops: &OperandTable) -> Rooms:
     n := b.len()
     locals := b.local_ty.len()
     let mut shared: List[bool] = List::filled(locals, false)
@@ -406,16 +407,13 @@ pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
     # A closure may change a room its owner's capture reaches, with no
     # instruction of this body naming it.
     out.exposed = shared.clone()
-    let mut ops: List[Operand] = []
-    let mut used: List[u32] = []
-    let mut user: List[u32] = []
+    let mut used: List[u32] = List::with_capacity(ops.uses.len())
+    let mut user: List[u32] = List::with_capacity(ops.uses.len())
     let mut read: List[u32] = List::filled(n, NONE)
     for i in 0..n:
-        slots(b, i, &mut ops)
-        for op in &ops:
-            if op.slot.uses_value() && !is_const(op.value) && usize(op.value) < n:
-                used.push(op.value)
-                user.push(word(i))
+        for k in ops.at(i):
+            used.push(ops.uses[k].value)
+            user.push(word(i))
         if b.tags[i] == READ || b.tags[i] == REF:
             read[i] = view(b, b.a[i]).local().unwrap_or(NONE)
     let mut w = Walk {
@@ -426,8 +424,8 @@ pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
         users: buckets(n, &used),
         user,
         local_uses: buckets(locals, &read),
-        queue: [for k in 0..n => word(n - 1 - k)],
-        queued: List::filled(n, true),
+        queue: [],
+        queued: List::filled(n, false),
     }
     # Each local holds an address into its own room at each path its room
     # pointer is read from.
@@ -440,11 +438,24 @@ pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
                 if !path.contains(&PROJ_DEREF) && !rows.any(fn(r: &Record) -> bool: r.path == path):
                     rows.push(Record { path, taint: Taint { kind: ADDRESS, owner: l } })
             _ => pass
+    # Only a read of a room pointer, or of a local that holds one, makes an
+    # address of nothing; every other row waits for an operand's.
+    let k = n
+    while k > 0:
+        k -= 1
+        local := read[k]
+        if local != NONE && !w.records[usize(local)].is_empty():
+            w.push(word(k))
+    for i in &pointers:
+        w.push(word(*i))
+    w.queue.sort()
+    w.queue.reverse()
     while true:
         let .Some(x) = w.queue.pop() else:
             break
         w.queued[usize(x)] = false
-        w.step(b, cx, usize(x), &mut ops)
+        w.out.steps += 1
+        w.step(b, cx, usize(x), ops)
     if w.exposed_all:
         w.out.exposed = List::filled(locals, true)
     w.out.owner = [for t in &w.taint => address(t)]
@@ -454,3 +465,27 @@ pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
             all = all.join(r.taint)
         w.out.local_owner[l] = address(&all)
     w.out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.tir.body.READ_COPY
+    use pkg.tir.slots.operand_table
+
+    it("visits only what a room pointer reaches"):
+        fn steps(n: usize) -> usize:
+            let mut cx = table()
+            cx.addresses = [1_000_010]
+            let mut d = draft()
+            l := d.local(TEXT)
+            other := d.local(TEXT)
+            cx.rooms = [l]
+            pointer := d.part(l, [.Field(0)], READ_COPY, 1_000_010)
+            d.look(pointer)
+            for _ in 0..n:
+                d.look(d.copy(other, TEXT))
+            b := d.body()
+            found := reach(&b, box(cx), &operand_table(&b))
+            assert_equal(found.owner[usize(pointer)], l)
+            found.steps
+        assert_equal(steps(500), steps(5))

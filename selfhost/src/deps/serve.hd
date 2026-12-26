@@ -1,19 +1,25 @@
 ## The jobs `hd` gives the packages stage (`src/bin/packages_stage.hd`),
 ## and their answers, both JSON. `crates/hd_deps` asks for them.
-use pkg.deps.commands.{Add, Change, Package, Refused, Source, Template}
-use pkg.deps.commands.{add, install_source, release_of, remove, template, update, update_to}
+use pkg.deps.assets.{Assets, Refusal, Wanted}
+use pkg.deps.cache.Cache
+use pkg.deps.commands.install_source
 use pkg.deps.git.Git
 use pkg.deps.machine.Machine
+use pkg.deps.place.{file_in, targets}
+use pkg.deps.program.{Choice, Loaded, Loader}
 use pkg.deps.remote.Remote
-use pkg.deps.select.{Edited, Mode, Request, select}
+use pkg.deps.runnable.member_to_run
+use pkg.deps.select.{Edited, Mode}
 use pkg.deps.sum.Sum
-use pkg.project.edit.{add_to_workspace_list, capability_insertion}
-use pkg.project.manifest.{Grant, GrantEntry, Manifest, ManifestError, parse_manifest}
-use pkg.project.problems.{Problem, grant_problem, package_name_problem, problems}
+use pkg.deps.workspace.Manifests
+use pkg.project.edit.capability_insertion
+use pkg.project.manifest.{Grant, Manifest, ManifestError, parse_manifest}
+use pkg.project.problems.{Problem, grant_problem, package_name_problem, problems, valid_grants}
 use pkg.project.version.{HostPath, Version, host_path}
 use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
-use std.fs.FsRead
+use std.fs.{FsRead, canonicalize}
+use std.path.Path
 
 ## What holds for every job of an instance: its first job.
 @derive(Deserialize)
@@ -24,13 +30,11 @@ pub struct Settings:
     pub toolchain: string
     ## Whether paths are those of Windows.
     pub windows: bool
-
-## The package whose requirements a job changes: its canonical directory
-## and the text of its `hd.toml`, which parses.
-@derive(Deserialize)
-pub struct Edits:
-    pub directory: string
-    pub text: string
+    ## The target triple of this machine.
+    pub target: string
+    ## Whether this `hd` loads C libraries, and so fetches those that a
+    ## release has.
+    pub fetches_assets: bool
 
 @derive(Deserialize)
 pub enum Job:
@@ -38,9 +42,6 @@ pub enum Job:
     Manifest(text: string)
     ## Why `grant` is no grant for `key`, if it is none.
     GrantProblem(key: string, grant: Grant)
-    ## The text of an `hd.toml` with `entry` in its workspace's list `key`,
-    ## if it can have it.
-    AddToWorkspace(text: string, key: string, entry: string)
     ## Where an `hd.toml` lists the capabilities `names`, and the text to
     ## put there.
     AddCapabilities(text: string, names: List[string], development: bool)
@@ -48,18 +49,23 @@ pub enum Job:
     ReadSum(text: string)
     ## The text of an `hd.sum`.
     WriteSum(entries: Map[string, string])
-    ## The release that the assets of a version come from.
-    Release(key: string)
-    ## A `Selection`.
-    Select(members: List[string], edited: Edited?, entries: Map[string, string], mode: Mode)
-    ## The dependency commands: a `Change`, or why there is none.
-    Add(package: Edits, words: List[string], name: string?, dev: bool, from: string)
-    Update(package: Edits, name: string?, query: string?)
-    Remove(package: Edits, name: string)
-    ## The `Source` that `hd install` builds.
+    ## A `Targets`, of a command that starts in a directory with the `-p`
+    ## flags `names`.
+    Targets(start: string, names: List[string])
+    ## The member that `hd run NAME` runs there.
+    MemberToRun(start: string, names: List[string], name: string?)
+    ## A `FileIn`.
+    File(path: string, written: string)
+    ## A `Loaded` of the packages in `directories`, with `edited` read in
+    ## place of a manifest.
+    Load(directories: List[string], edited: Edited?, mode: Mode)
+    ## The file of each library, or why it has none.
+    Libraries(wanted: List[Wanted], entries: Map[string, string])
+    ## Fetches the libraries that are not here: the lines that `hd.sum`
+    ## lacks.
+    FetchLibraries(wanted: List[Wanted], entries: Map[string, string])
+    ## The `Installed` that `hd install` builds.
     Install(word: string)
-    ## The `Template` of `hd new`.
-    Template(word: string, name: string)
     ## The version of the package in a directory of a worktree.
     PackageVersion(directory: string)
 
@@ -87,15 +93,6 @@ fn read(manifest: Manifest, toolchain: string) -> Read:
         manifest,
     }
 
-fn valid_grants(table: &List[GrantEntry]) -> List[(string, Grant)]:
-    let mut out: List[(string, Grant)] = []
-    for entry in table:
-        match &entry.grant:
-            .Some(grant) if grant_problem(entry.key, grant).is_none() =>
-                out.push((entry.key, grant.clone()))
-            _ => ()
-    out
-
 ## An answer, as JSON.
 fn said[T < Serialize](value: T) -> string:
     encode(value).expect("no answer holds a number that JSON cannot")
@@ -116,38 +113,36 @@ impl Server:
     pub fn answer!(&mut self, job: string) -> string $ FsRead + Machine:
         toolchain := self.settings.toolchain
         windows := self.settings.windows
+        assets := Assets {
+            cache: Cache { root: self.settings.cache },
+            target: self.settings.target,
+        }
+        let fetching: Assets? = if self.settings.fetches_assets: .Some(assets) else: .None
         remote := &mut self.remote
         match decode::[Job](job).expect("a job is one of `Job`"):
             .Manifest(text) =>
                 said(parse_manifest(text).map(fn(m): read(m, toolchain)))
             .GrantProblem(key, grant) => said(grant_problem(key, &grant))
-            .AddToWorkspace(text, key, entry) => said(add_to_workspace_list(text, key, entry))
             .AddCapabilities(text, names, development) =>
                 said(capability_insertion(text, &names, development))
             .ReadSum(text) =>
                 said(Sum::parse(text).map(fn(sum): sum.entries))
             .WriteSum(entries) => said(Sum { entries }.text())
-            .Release(key) => said(release_of(key))
-            .Select(members, edited, entries, mode) =>
-                sum := Sum { entries }
-                said(select!(Request { members, edited, sum, mode, toolchain }, remote))
-            .Add(package, words, name, dev, from) =>
-                asked := Add { words, name, dev, from, windows }
-                let change: Result[Change, Refused] = match opened(package):
-                    .Ok(package) => add!(&package, &asked, remote)
-                    .Err(refused) => .Err(refused)
-                said(change)
-            .Update(package, name, query) =>
-                let change: Result[Change, Refused] = match (opened(package), name, query):
-                    (.Ok(package), .Some(name), .Some(query)) =>
-                        update_to!(&package, name, query, remote)
-                    (.Ok(package), name, _) => update!(&package, name, remote)
-                    (.Err(refused), _, _) => .Err(refused)
-                said(change)
-            .Remove(package, name) =>
-                said(opened(package).and_then(fn(p): remove(&p, name)))
-            .Install(word) => said(install_source!(word, windows, toolchain, remote))
-            .Template(word, name) => said(template!(word, name, windows, remote))
+            .Targets(start, names) => said(targets!(start, &names))
+            .MemberToRun(start, names, name) => said(member!(start, &names, name))
+            .File(path, written) => said(file_in!(path, written))
+            .Load(directories, edited, mode) =>
+                let mut loader = Loader::new(toolchain, fetching, choice=Choice { mode, edited })
+                for directory in directories:
+                    loader.add!(directory, remote)
+                said(loader.finish())
+            .Libraries(wanted, entries) =>
+                let mut found: List[Result[string, Refusal]] = []
+                for w in &wanted:
+                    found.push(assets.find!(w, &entries))
+                said(found)
+            .FetchLibraries(wanted, entries) => said(assets.fetch!(&wanted, &entries))
+            .Install(word) => said(installed!(word, windows, toolchain, fetching, remote))
             .PackageVersion(directory) =>
                 said(
                     Git::new()
@@ -157,10 +152,51 @@ impl Server:
                         )
                 )
 
-fn opened(package: Edits) -> Result[Package, Refused]:
-    match parse_manifest(package.text):
-        .Ok(manifest) => .Ok(Package { directory: package.directory, text: package.text, manifest })
-        .Err(e) => .Err(Refused { code: .None, message: "hd.toml: ${e.message}", usage: true })
+## The package that `hd install` builds: the program of `loaded`.
+@derive(Serialize)
+struct Installed:
+    directory: string
+    ## What a fetched package is a version of.
+    fetched: Fetched?
+    loaded: Loaded
+
+@derive(Serialize)
+struct Fetched:
+    host: string
+    version: string
+    ## Its `HOST_PATH@VERSION`.
+    key: string
+
+fn installed!(
+    word: string,
+    windows: bool,
+    toolchain: string,
+    assets: Assets?,
+    remote: &mut Remote,
+) -> Result[Installed, string] $ FsRead + Machine:
+    let mut loader = Loader::new(toolchain, assets)
+    match install_source!(word, windows, toolchain, remote)?:
+        .Path(text) =>
+            directory := "${canonicalize!(Path(text)).map_err(fn(e): "$e")?}"
+            if !Manifests::new().declares_package!(directory)?:
+                return .Err("installation source needs an hd.toml declaring a package")
+            loader.add!(directory, remote)
+            .Ok(Installed { directory, fetched: .None, loaded: loader.finish() })
+        .Fetched(source) =>
+            directory := source.selection.packages[source.first].directory
+            fetched := Fetched { host: source.host, version: source.version, key: source.key }
+            loader.add_selected!(source.selection, source.first)
+            .Ok(Installed { directory, fetched: .Some(fetched), loaded: loader.finish() })
+
+## The member whose executable or task `hd run NAME` runs, or `.None` when
+## the command starts in a package and has no `-p`.
+fn member!(start: string, names: &List[string], name: string?) -> Result[string?, string] $ FsRead:
+    let mut manifests = Manifests::new()
+    match manifests.scope!(start, names)?:
+        .Some(members) =>
+            member_to_run!(&mut manifests, &members, name, !names.is_empty())
+                .map(fn(m): Option.Some(m))
+        .None => .Ok(.None)
 
 tests:
     use pkg.deps.testing.{answered, json_repository}
@@ -171,7 +207,7 @@ tests:
         machine.reply("--show-toplevel", answered("/w\n"))
         machine.reply("--show-prefix", answered("lint/\n"))
         machine.reply("tag --no-sign", answered(""))
-        settings := "{\"cache\": \"/cache\", \"toolchain\": \"1.0.0\", \"windows\": false}"
+        settings := "{\"cache\": \"/cache\", \"toolchain\": \"1.0.0\", \"windows\": false, \"target\": \"x86_64-unknown-linux-gnu\", \"fetches_assets\": false}"
         $.with(Machine=machine, FsRead=machine.files):
             let mut server = Server::new(settings)
             server.answer!(job)
@@ -185,23 +221,11 @@ tests:
             ),
             ("""{"GrantProblem": {"key": "Clock", "grant": "Deny"}}""", "null"),
             (
-                """{"AddToWorkspace": {"text": "[workspace]\\nmembers = []\\n", "key": "members", "entry": "a"}}""",
-                """"[workspace]\\nmembers = [\\"a\\"]\\n\"""",
-            ),
-            (
                 """{"AddCapabilities": {"text": "", "names": ["Clock"], "development": false}}""",
                 """[0,"\\n[capabilities]\\nClock = true\\n"]""",
             ),
             ("""{"ReadSum": {"text": ""}}""", """{"Ok":{}}"""),
             ("""{"WriteSum": {"entries": {}}}""", "\"\""),
-            (
-                """{"Release": {"key": "github.com/acme/json@1.0.0"}}""",
-                """{"Ok":{"repository":"github.com/acme/json","tag":"v1.0.0"}}""",
-            ),
-            (
-                """{"Remove": {"package": {"directory": "/w", "text": "[a"}, "name": "x"}}""",
-                """{"Err":{"code":null,"message":"hd.toml: unclosed table, expected `]`","usage":true}}""",
-            ),
         ],
         body=fn!(row: (string, string)): assert_equal(answer!(row._0), row._1)
     )
