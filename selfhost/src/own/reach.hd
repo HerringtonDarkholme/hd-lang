@@ -26,7 +26,17 @@ use pkg.own.origins.{
     origins_of,
 }
 use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read, lent_values}
-use pkg.tir.body.{Body, PROJ_DEREF, PROJ_KIND, READ_COPY, READ_MOVE, REF_MUT, is_const, word}
+use pkg.tir.body.{
+    Body,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
 use pkg.tir.facts.{in_place, local_in_place}
 use pkg.tir.slots.{Operand, Use, for_blocks, operands}
 use pkg.tir.tag.{
@@ -529,6 +539,10 @@ impl Reach:
         w := b.b[i]
         tag := b.tags[i]
         if tag == REF:
+            # A counted reference to a whole cell keeps a count of it, so
+            # it needs nothing of the local that the cell began in.
+            if w & REF_LOCAL == 0 && !self.cells && local_in_place(b, a).is_some():
+                return false
             # A frame cell's reference to an element takes what is there.
             m := match self.place(b, a):
                 .Some(found) =>
@@ -942,6 +956,32 @@ tests:
         # from the string is a loan of it for both.
         assert_equal(use_through(u32(USIZE), false), [false])
         assert_equal(use_through(1_000_010, true), [false])
+
+    # `r := &s; eat(r)`, for a local reference or for one that counts the
+    # cell of `s`: the instructions found to use `s`.
+    fn uses_through(flags: u32) -> usize:
+        let mut cx = table()
+        cx.local_refs = [1_000_011]
+        cx.counted.push(1_000_011)
+        let mut d = draft()
+        s := d.local(TEXT)
+        d.eat(d.b.emit(REF, BARE_LOCAL | s, flags, 1_000_011, 1))
+        let mut found: List[Reached] = []
+        let mut t = new_reach()
+        origin_uses(
+            &d.body(),
+            box(cx),
+            &mut t,
+            &mut unfound(),
+            &[(s, BARE_LOCAL | s)],
+            &[],
+            &mut found,
+        )
+        found.len()
+
+    it("a reference that counts a local's cell keeps nothing of the local"):
+        # So `n` boxes in one list are not each used by all that uses it.
+        assert_equal((uses_through(REF_LOCAL), uses_through(0)), (1, 0))
 
     it("each of many fields that a reference lends is solved in one run"):
         fn work(n: usize) -> usize:
