@@ -30,7 +30,10 @@ fn check_with(dir: &Path, cache: &Path, args: &[&str]) -> Outcome {
         .output()
         .expect("run hd");
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-    (out.status.code(), text(&out.stdout), text(&out.stderr))
+    let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
+    // Two runs that both hit a bug report the same.
+    assert!(!stderr.contains("internal-error"), "{args:?}: {stderr}");
+    (out.status.code(), stdout, stderr)
 }
 
 /// `hd check`, then `hd check --tests`, in `dir` over the cache `cache`.
