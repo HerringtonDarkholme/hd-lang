@@ -209,10 +209,13 @@ impl Run<'_> {
         let instance;
         let body = if n.1 == TyList::EMPTY {
             self.lazy_body(p, n.0)
-                .and_then(|lazy| lazy.owned.get()?.as_ref())
+                .and_then(|lazy| lazy.owned.get()?.as_ref().ok())
                 .map(|(body, _)| body)
         } else {
-            instance = lock(&self.instances).get(&n).cloned().flatten();
+            instance = lock(&self.instances)
+                .get(&n)
+                .cloned()
+                .and_then(|made| made.ok().flatten());
             instance.as_deref()
         };
         body.is_none_or(|body| self.hides(body))
