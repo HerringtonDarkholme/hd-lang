@@ -693,11 +693,13 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
 /// check leaves alone (#2842): each shard's log and lock, the run files
-/// and the package stage's image, with every entry in one pack, where one
-/// check has a pack for each answer of that stage and one for its build. The
-/// front stage's image is there before (`own_images`). Each entry is
+/// and the stages' images, in no more packs. One check has a pack for each
+/// answer of the package stage and one for its build. Each entry is
 /// published once; the runs that met share one pack each, which the last to
-/// leave merges, and it removes the claim files, `waits` and `group`. A stall, which a loaded machine may
+/// leave merges, and it removes the claim files, `waits` and `group`. A pack
+/// that the first run made before it met another stays, as when it runs alone.
+/// So how many there are depends on when the processes start; `hd_cache`'s
+/// tests of a group have the merge itself. A stall, which a loaded machine may
 /// cause, adds its log and nothing else. A run that reads a shard's total
 /// while another writes it does not know the total, so it asks for a
 /// collection, whose record is `obj/gc`. Runs that meet append more index
@@ -748,7 +750,13 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     // The first command starts a collection.
     files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
-    want.dedup_by(|a, b| a == b && a.ends_with("*.pack"));
+    let packs = |files: &mut Vec<String>| {
+        let all = files.len();
+        files.retain(|name| !name.ends_with("*.pack"));
+        all - files.len()
+    };
+    let (made, most) = (packs(&mut files), packs(&mut want));
+    assert!((1..=most).contains(&made), "{made} packs, alone {most}");
     assert_eq!(files, want);
 }
 
@@ -792,8 +800,8 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
     );
 }
 
-/// `hd clean --cache` takes a cache that commands filled: a check leaves the
-/// image of the package stage there, and `hd doc --std` its pages
+/// `hd clean --cache` takes a cache that commands filled: the formatter's
+/// image is there, which no build has as machine code of its own, and `hd doc --std` its pages
 /// (`cli.clean.cache.owned-entries`).
 #[test]
 fn clean_takes_a_cache_that_commands_filled() {
@@ -802,9 +810,11 @@ fn clean_takes_a_cache_that_commands_filled() {
     crate::own_images(&cache);
     let images = || std::fs::read_dir(cache.join("native/stages")).map_or(0, Iterator::count);
     let given = images();
-    let checked = hd(&pkg, &cache, None, &["check"]);
-    assert_eq!(checked.code, Some(0), "{}", checked.err);
-    assert!(images() > given, "the check leaves an image");
+    for command in ["check", "fmt"] {
+        let done = hd(&pkg, &cache, None, &[command]);
+        assert_eq!(done.code, Some(0), "{}", done.err);
+    }
+    assert!(images() > given, "the formatter leaves an image");
     std::fs::create_dir(cache.join("doc")).expect("pages");
     let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
     assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);
