@@ -4114,6 +4114,8 @@ impl Ck:
     # without fields.
     pub fn item_name(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         text := self.src.text(self.first(n))
+        if self.gn.ty_named(self.sym(self.first(n))).is_some():
+            return unknown_name(self, text, n, .Value)
         match self.global_value(text, n)?:
             .Some(v) => return .Ok(v)
             .None => pass
@@ -4300,8 +4302,11 @@ impl Ck:
         .Ok(.Some((def, written)))
 
     ## The declaration that the token `token` names, inside a body or in the
-    ## module. The caller has looked for a local value of the name.
+    ## module, which a type parameter hides (`names.type-param.shadow`). The
+    ## caller has looked for a local value of the name.
     pub fn named_item(&self, token: u32) -> u32?:
+        if self.gn.ty_named(self.sym(token)).is_some():
+            return .None
         found := match self.m.locals.at(self.sym(token), self.src.token_span(token).lo):
             .Some((def, _)) => def
             .None =>
@@ -4380,6 +4385,8 @@ impl Ck:
         match self.m.locals.at(self.sym(t), self.src.token_span(t).lo):
             .Some((_, kind)) => return .Some(kind)
             .None => pass
+        if self.gn.ty_named(self.sym(t)).is_some():
+            return .None
         match self.scope.lookup(self.src.text(t)):
             .Some(b) if b.kind == ITEM => self.m.u.kind_of(b.value)
             _ => .None
@@ -6388,6 +6395,11 @@ impl Ck:
                 f := self.read_local(l, path)
                 return call_with(self, f, form, args, n)
             .None => pass
+        # A type parameter hides the module's names
+        # (`names.type-param.shadow`).
+        match self.gn.ty_named(self.sym(name)):
+            .Some(to) => return self.type_call(to, args, n, want)
+            .None => pass
         # A top-level binding that holds a function value
         # (`module.init.binding`).
         match self.global_value(text, path)?:
@@ -6406,8 +6418,8 @@ impl Ck:
             .None =>
                 # `Self` builds its type as the type's own name does
                 # (`names.self-type.impl`).
-                named := if text == "Self": self.self_ty else: self.gn.ty_named(self.sym(name))
-                match named:
+                let own: u32? = if text == "Self": self.self_ty else: .None
+                match own:
                     .Some(to) => self.type_call(to, args, n, want)
                     # The arguments of a call of nothing are not checked.
                     .None => unknown_name(self, text, path, .Call)

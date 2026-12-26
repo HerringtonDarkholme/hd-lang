@@ -85,10 +85,15 @@ fn tests_ended(ck: &mut Ck, name: string, n: usize) -> usize?:
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
     if failed_use(ck, name):
         return .Ok(error_value(ck, n))
-    # `Self` is a type inside a trait or an `impl` (`names.type-as-value`).
-    if name == "Self" && ck.self_ty.is_some() && role != .Binding:
-        return .Ok(type_as_value(ck, n))
     first := ck.first(n)
+    # `Self` is a type inside a trait or an `impl`, and a type parameter in its
+    # declaration (`names.type-as-value`).
+    a_type := if name == "Self":
+        ck.self_ty.is_some()
+    else:
+        ck.src.text(first) == name && ck.gn.ty_named(ck.sym(first)).is_some()
+    if a_type && role != .Binding:
+        return .Ok(type_as_value(ck, n))
     for line in tests_ended(ck, name, n):
         says := "`$name` is not defined here; this line is outside the `tests:` block, which ended at line $line"
         report(ck, "unknown-name", n, says)

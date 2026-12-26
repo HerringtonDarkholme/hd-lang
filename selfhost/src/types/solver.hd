@@ -904,6 +904,8 @@ impl Solver:
         if !self.charge(key, 0, root):
             return leaf_outcome(.OutOfFuel)
         let height: u32 = 1
+        # What each member's own implementation asks to be `'static`.
+        let mut steps: List[(u16, u32)] = []
         for k in 0..own.len() + syncs.len():
             sub := if k < own.len():
                 TraitRef { trait_, self_ty: own[k], args: EMPTY_LIST }
@@ -916,6 +918,8 @@ impl Solver:
             o := self.goal(pool, env, IMPLEMENTS, sub, depth + 1, false, true)
             height = taller(height, above(o.height))
             match o.answer:
+                .Holds(p, _, _) if p != NO_PROOF && b == .StructuralClone =>
+                    steps.push((u16(min(k, 0xFFFF)), p))
                 .Holds(_, _, _) => pass
                 .Fails(info) => return Outcome { answer: .Fails(info), height, cut: false }
                 other => return Outcome { answer: other, height, cut: o.cut }
@@ -931,6 +935,8 @@ impl Solver:
                 _ => false
             if !plain:
                 p = self.proofs.node(pool, .None, EMPTY_LIST, [])
+        else if !steps.is_empty():
+            p = self.proofs.node(pool, .None, EMPTY_LIST, steps)
         Outcome { answer: .Holds(p, .Builtin(b), []), height, cut: false }
 
     # Solves the bound plan of the one impl a goal committed to (§3.6). The
