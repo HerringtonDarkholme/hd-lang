@@ -1,0 +1,525 @@
+## The bodies that the derivations of a module add to it
+## (`crates/hd_check/src/{opt_ins,derive}.rs`, `crates/hd_tir/DESIGN.md`
+## §4.13.9): the instances of the template methods, and the methods of the
+## `Structure` that they call.
+##
+## A template's method is checked once, for every `T` with a `Structure`
+## (`annot.template.checked`; what a target owes it is
+## `pkg.check.members`'). An instance is that body with the target in the
+## place of `T`, as the method of the derived implementation, and each call of
+## `Structure` is a call of the method that is generated for the target. Rust
+## hd checks the template again for each derivation; Swift and rustc generate
+## text or a tree for each and check that.
+##
+## A `Structure` belongs to its owner: the struct or enum, for the derivations
+## that see it as it is declared, or the derivation that edits it
+## (`annot.structure.per-derivation`). Each is generated once, with the methods
+## that some instance calls. A newtype derives through its base type and adds
+## nothing here (`trait.derive.newtype.templated`): `pkg.mono` calls the base's
+## methods.
+##
+## Cost: for each derivation, the bodies of its template; for each owner, its
+## variants and members, a method of `Structure`.
+use std.collections.Set
+use pkg.check.body.{Declined, Module}
+use pkg.check.derive.{FactBodies, OptIn, member_lines, structure_target}
+use pkg.check.layers.earlier_type
+use pkg.check.members.{Asks, compared}
+use pkg.check.report.REFUSED
+use pkg.resolve.heads.Head
+use pkg.resolve.item.{CallAttrs, DERIVATION, DERIVED, Item, ItemData}
+use pkg.structure.gen.{context, hidden_method}
+use pkg.structure.methods.{derivation, subst_sig}
+use pkg.structure.target.Target
+use pkg.tir.body.{Body, CHOICE_BOUND, Callee, KIND_DERIVE_INSTANCE, is_call, word}
+use pkg.tir.wire.map_ids
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.Pool
+
+## What the checks of a module found of its derivations, for the bodies that
+## these add.
+pub struct Derivations:
+    ## The bodies of the facts of each type that derives, and of each
+    ## derivation whose lines edit them: `.Err` when some fact has none, with
+    ## the reason.
+    pub facts: Map[u32, Result[FactBodies, Declined]] = {}
+    ## What each derivation leaves out of its `Structure`, by its
+    ## implementation: `.Err` when the port cannot tell. A comparison leaves
+    ## out nothing (`trait.derive.cmp-every-member`), and is not here, nor is
+    ## a derivation with an error.
+    pub settled: Map[u32, Result[Settled, Declined]] = {}
+
+## What the walkers, describers and sources of a derivation's template leave
+## out ([`OptIn.fills_defaults`], [`OptIn.skipped`]).
+pub struct Settled:
+    pub fills_defaults: bool = false
+    pub skipped: Map[(usize, usize), (u32, u32)?] = {}
+
+## What a module's derivations add to it (`hd_check::opt_ins::Derived`)
+## besides the bodies of their facts, which are among the module's own as
+## [`pkg.check.part.DERIVED`]: a method for each body.
+pub struct Derived:
+    pub items: List[Item] = []
+    pub bodies: List[Body] = []
+    ## Why the Rust checker makes them all instead.
+    pub left: Declined? = .None
+
+## The bodies that the derivations of the module `m`, whose declarations are
+## `heads`, add. `asks` has the templates' checked bodies, and the checks of
+## the module's facts and of what its derivations owe are done. A derivation
+## with an error adds nothing, as does one whose template has one. Only a
+## comparison's error is not known here, and no program with one runs.
+pub fn derived_bodies(m: *Module, heads: &List[Head], asks: &Asks) -> Derived:
+    let mut out = Derived {}
+    match every_derivation(m, heads, asks, &mut out):
+        .Ok(_) => out
+        .Err(why) => Derived { left: .Some(why) }
+
+fn every_derivation(
+    m: *Module,
+    heads: &List[Head],
+    asks: &Asks,
+    out: &mut Derived,
+) -> Result[void, Declined]:
+    names := m.u.names
+    found := m.u.derivations_in(names.module(m.path))
+    if found.is_empty():
+        return .Ok(())
+    let mut nodes: Map[u32, usize] = {}
+    for h in heads:
+        _ := nodes.get_or_insert(h.def, h.node)
+    # The `Structure` of each owner, in the order of the derivations, and the
+    # methods that are called of it.
+    let mut structures: List[(u32, Target)] = []
+    let mut called: Map[u32, Set[u32]] = {}
+    for it in &found:
+        let .Some(opt) = opt_in_of(m, *it, nodes.get(&it.def).copied())? else:
+            continue
+        owner := opt.owner()
+        # Only the lines of a block edit facts: a derivation that leaves out
+        # members reads those of the declaration.
+        place := if opt.lines: opt.impl_ else: opt.data
+        match m.derivations.facts.get(&place):
+            .Some(.Ok(_)) => pass
+            # The declaration's check reports what is wrong with a fact.
+            .Some(.Err(why)) if why == REFUSED => continue
+            .Some(.Err(why)) => return .Err("facts of a derivation: $why")
+            # A misplaced one has its error (`annot.block.module`).
+            .None => continue
+        let .Some(bodies) = template_bodies(m, *it, opt.template, asks)? else:
+            continue
+        if !called.contains_key(&owner):
+            let .Some(.Ok(facts)) = m.derivations.facts.get(&place) else:
+                continue
+            let .Some(target) = structure_target(m.u, &opt, facts) else:
+                return .Err("derivation of no struct or enum")
+            called[owner] = Set::new()
+            structures.push((owner, target))
+        for (method, body) in bodies:
+            let (item, made) = instance(
+                m,
+                &opt,
+                method,
+                body,
+                called.get_or_insert(owner, Set::new()),
+            )?
+            out.items.push(item)
+            out.bodies.push(made)
+    for (owner, target) in &structures:
+        let .Some(methods) = called.get(&owner) else:
+            continue
+        cx := context(names, fn(d: u32) -> (*Item)?: m.u.item(d), target)
+        let mut made = derivation(&cx, target, owner, methods)
+        for body in &made.bodies:
+            m.u.work += body.len()
+        out.items.append(&mut made.items)
+        out.bodies.append(&mut made.bodies)
+    .Ok(())
+
+# The opt-in of the derivation `it`, whose block is the node `block`; `.None`
+# for one that adds no body.
+fn opt_in_of(m: *Module, it: *Item, block: usize?) -> Result[OptIn?, Declined]:
+    names := m.u.names
+    let .Impl(data) = &it.data else:
+        return .Ok(.None)
+    if data.trait_def == NONE || (data.kind != DERIVED && data.kind != DERIVATION):
+        return .Ok(.None)
+    let .Some((def, _)) = names.pool.adt(data.self_ty) else:
+        return .Ok(.None)
+    let .Some(target) = m.u.item(def) else:
+        return .Ok(.None)
+    match &target.data:
+        .Struct(_, _) => pass
+        .Enum(_, _, _) => pass
+        _ => return .Ok(.None)
+    # An error of `check.optin`.
+    let .Some(template) = m.u.template_of(data.trait_def) else:
+        return .Ok(.None)
+    let mut settled = Settled {}
+    if compared(names, data.trait_def):
+        if data.kind == DERIVATION:
+            return .Ok(.None)
+    else:
+        match m.derivations.settled.get(&it.def):
+            .Some(.Ok(known)) => settled = known.clone()
+            .Some(.Err(why)) => return .Err(why)
+            .None => return .Ok(.None)
+    lines := match block:
+        .Some(node) if data.kind == DERIVATION => member_lines(m.src, node)
+        _ => []
+    let mut omitted: Set[string] = Set::new()
+    for line in &lines:
+        if line.list.is_none():
+            _ := omitted.insert(line.name)
+    .Ok(
+        .Some(
+            OptIn {
+                impl_: it.def,
+                template,
+                trait_def: data.trait_def,
+                data: def,
+                target: data.self_ty,
+                lines: !lines.is_empty() || earlier_type(m, def).is_some(),
+                omitted,
+                fills_defaults: settled.fills_defaults,
+                skipped: settled.skipped,
+            },
+        ),
+    )
+
+# The methods of `template` that the derivation `it` does not write itself
+# (`annot.block.methods`), each with its checked body; `.None` when one has an
+# error, which its module reports.
+fn template_bodies(
+    m: *Module,
+    it: *Item,
+    template: u32,
+    asks: &Asks,
+) -> Result[List[(*Item, *Body)]?, Declined]:
+    let mut written: Set[u32] = Set::new()
+    match &it.data:
+        .Impl(data) =>
+            for (name, _) in &data.methods:
+                _ := written.insert(name)
+        _ => pass
+    let .Some(from) = m.u.item(template) else:
+        return .Err("a template that cannot be read")
+    let .Impl(shape) = &from.data else:
+        return .Err("a template that cannot be read")
+    let mut out: List[(*Item, *Body)] = []
+    for (name, method) in &shape.methods:
+        if written.contains(&name):
+            continue
+        let .Some(item) = m.u.item(method) else:
+            return .Err("a template that cannot be read")
+        match asks.bodies.get(&method):
+            .Some(.Ok(body)) => out.push((item, body))
+            .Some(.Err(why)) if why == REFUSED => return .Ok(.None)
+            .Some(.Err(why)) => return .Err("a template's body: $why")
+            .None => return .Err("the bodies of a template of another package")
+    .Ok(.Some(out))
+
+## The instance for `opt` of the template method `item`, whose checked body is
+## `template`: a method of the derived implementation of the same name. The
+## methods of `Structure` that it calls join `called`; each is a hidden method
+## of the `Structure`'s owner, over the owner's parameters and its own.
+fn instance(
+    m: *Module,
+    opt: &OptIn,
+    item: *Item,
+    template: *Body,
+    called: &mut Set[u32],
+) -> Result[(Item, Body), Declined]:
+    names := m.u.names
+    let .Method(_, declared, _, _) = &item.data else:
+        return .Err("a template's method without a signature")
+    method := item.def
+    def := names.child(opt.impl_, MEMBER, names.text(item.name))
+    let mut body: Body = (*template).clone()
+    m.u.work += body.len()
+    direct_calls(m, opt, &mut body, called)
+    body.kind = KIND_DERIVE_INSTANCE
+    let own: *List[u32] = box(
+        [for i in 0..declared.generics.len() => names.pool.generic_param(
+            def,
+            u16(i),
+            declared.generics[i].row,
+        )],
+    )
+    let (from, target) = (opt.template, opt.target)
+    at := fn(owner: u32, index: u16) -> u32?:
+        if owner == from && index == 0:
+            .Some(target)
+        else if owner == method:
+            own.get(usize(index))
+        else:
+            .None
+    # The types of a body are few and each stands at many instructions.
+    let known: *mut Map[u32, u32] = box({})
+    whole := map_ids(
+        &mut body,
+        &mut names.pool,
+        fn(d: u32) -> u32: at_def(d, method, def),
+        fn(p: &mut Pool, t: u32) -> u32:
+            match known.get(&t).copied():
+                .Some(to) => to
+                .None =>
+                    to := p.subst(t, at)
+                    known[t] = to
+                    to
+    )
+    if !whole:
+        return .Err("a template's body with no wire form")
+    sig := subst_sig(names, declared, at)
+    data := ItemData.Method(opt.impl_, sig, true, CallAttrs {})
+    .Ok((Item { def, name: item.name, public: item.public, data }, body))
+
+fn at_def(d: u32, method: u32, def: u32) -> u32:
+    if d == method: def else: d
+
+# Makes each call of `Structure` at the template's `T` in `body` a call of the
+# method generated for `opt`'s target. The record keeps its place and its
+# length, so that no word of the trait's call stays behind (#610).
+fn direct_calls(m: *Module, opt: &OptIn, body: &mut Body, called: &mut Set[u32]) -> void:
+    names := m.u.names
+    itself := names.pool.intern_ty(&.Param(opt.template, 0))
+    owner := opt.owner()
+    # The owner's own parameters, or the target's arguments for the `Structure`
+    # that the declaration gives.
+    args := match names.pool.adt(opt.target):
+        .Some((_, args)) if owner != opt.impl_ => names.pool.list_items(args)
+        _ => own_params(m, owner)
+    for i in 0..body.len():
+        if !is_call(body.tags[i]):
+            continue
+        let .Some(.TraitMethod(trait_, method, self_ty, targs, choice, _)) = body.callee(i) else:
+            continue
+        if trait_ != names.known.structure || choice != CHOICE_BOUND || self_ty != itself:
+            continue
+        let .Some(item) = m.u.item(method) else:
+            continue
+        _ := called.insert(method)
+        def := hidden_method(names, owner, names.text(item.name))
+        given := names.pool.list_items(targs)
+        all := names.pool.list(&[args.clone()..., given...])
+        words := Callee.Item(def, all).words()
+        at := usize(body.a[i])
+        held := body.record_len(body.a[i])
+        body.extra[at] = word(words.len())
+        for k in 0..held:
+            body.extra[at + 1 + k] = if k < words.len(): words[k] else: 0
+
+fn own_params(m: *Module, owner: u32) -> List[u32]:
+    let .Some(item) = m.u.item(owner) else:
+        return []
+    [for i in 0..item.generics.len() => m.u.names.pool.generic_param(
+        owner,
+        u16(i),
+        item.generics[i].row,
+    )]
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.deriving
+    use pkg.structure.cases.templates
+    use pkg.tir.verify.verify_checked
+    use pkg.tir.view.read as read_tir
+    use pkg.tir.wire.write_body
+
+    # What each source begins with.
+    fn head() -> string:
+        "use std.collections.list.List\nuse std.meta.Structure\nuse std.show.{Hidden, Show, Shower, Told, hidden}\n\n"
+
+    # Each body that the derivations of `source` add, by its item's path, in
+    # their order, with its text. Each is whole and has its item.
+    fn added(source: string) -> List[(string, string)]:
+        let (m, built, asks) = deriving(
+            templates(),
+            "use std.collections.list.List\nuse std.meta.Structure\nuse std.show.{Hidden, Show, Shower, Told, hidden}\n\n"
+            + source,
+        )
+        got := derived_bodies(m, &built.heads[built.heads.len() - 1], &asks)
+        assert_equal(got.left, .None, reason=source)
+        assert_equal([for i in &got.items => i.def], [for b in &got.bodies => b.item])
+        names := m.u.names
+        let mut out: List[(string, string)] = []
+        for body in &got.bodies:
+            path := names.path(body.item)
+            assert_equal([for e in &verify_checked(body) => e.what], [], reason=path)
+            let .Some(bytes) = write_body(body, &names.pool, &names.paths) else:
+                panic("$path has no wire form")
+            out.push((path, read_tir(bytes)))
+        out
+
+    fn paths(source: string) -> List[string]:
+        [for (path, _) in added(source) => path]
+
+    # The calls of the body `path` of `source`.
+    fn calls(source: string, path: string) -> List[string]:
+        for (at, text) in added(source):
+            if at == path:
+                return [for line in text.split("\n") if line.contains(" = Call ") => line.slice(
+                    line.find(" = Call ").unwrap_or(0) + 8,
+                    line.len(),
+                )]
+        ["no body"]
+
+    it("instantiates each method of the template for a struct, and what it calls of `Structure`"):
+        source := "@derive(Show, Told)\nstruct P:\n    a: i64\n"
+        assert_equal(
+            paths(source),
+            [
+                "app/derive Show for P.show",
+                "app/derive Show for P.twice",
+                "app/derive Told for P.told",
+                # Two derivations share the `Structure` of the declaration.
+                "app/P.structure name",
+                "app/P.structure walk",
+                "app/P.structure describe",
+                "app/P.structure handle 0",
+                "app/P.structure handle 0 0",
+            ],
+        )
+        assert_equal(
+            calls(source, "app/derive Show for P.show"),
+            ["app/P.structure walk[Shower] (%2, %3) : Result[(), never]"],
+        )
+        assert_equal(
+            calls(source, "app/derive Show for P.twice"),
+            [
+                "std/show/Show.show for P [] via Bound (%0) : i64",
+                "std/show/Show.show for P [] via Bound (%2) : i64",
+            ],
+        )
+
+    it("gives an enum with payloads a handle for each variant and payload"):
+        assert_equal(
+            paths("@derive(Show)\nenum E:\n    A(i64)\n    B(n: i64, m: i64)\n    C\n").slice(2, 9),
+            [
+                "app/E.structure walk",
+                "app/E.structure handle 0",
+                "app/E.structure handle 0 0",
+                "app/E.structure handle 1",
+                "app/E.structure handle 1 0",
+                "app/E.structure handle 1 1",
+                "app/E.structure handle 2",
+            ],
+        )
+
+    it("instantiates a generic type over the parameters of its derivation"):
+        source := "@derive(Show)\nstruct Pair[A, B]:\n    a: A\n    b: B\n"
+        assert_equal(
+            calls(source, "app/derive Show for Pair.show"),
+            [
+                "app/Pair.structure walk[derive Show for Pair#0, derive Show for Pair#1, Shower] (%2, %3) : Result[(), never]",
+            ],
+        )
+
+    it("reaches a recursive type through `List`"):
+        source := "@derive(Show)\nstruct Tree:\n    below: List[Tree]\n"
+        assert_equal(paths(source).len(), 5)
+        assert_equal(
+            calls(source, "app/Tree.structure walk")[3],
+            "std/meta/Walker.data_member for structure walk#0 [Tree, &(), List[Tree]] via Bound (%12, %10, %11) : Result[(), structure walk#0::Error]",
+        )
+
+    it(
+        "adds nothing for a newtype, which derives through its base (trait.derive.newtype.templated)",
+    ):
+        assert_equal(paths("@derive(Show)\ntype Meters(i64)\n"), [])
+
+    it("leaves out the methods that a block writes itself (annot.block.methods)"):
+        source := "struct P:\n    a: i64\n\nimpl Show for P by Structure:\n    fn show(&self) -> i64: 1\n"
+        assert_equal(paths(source), ["app/impl Show for P by Structure.twice"])
+
+    it("gives a block that edits facts a `Structure` of its own (annot.structure.per-derivation)"):
+        source := "struct P:\n    a: i64\n    b: i64\n\nimpl Show for P by Structure:\n    a += [hidden()]\n\nimpl Told for P by Structure\n"
+        assert_equal(
+            paths(source),
+            [
+                "app/impl Show for P by Structure.show",
+                "app/impl Show for P by Structure.twice",
+                "app/impl Told for P by Structure.told",
+                "app/impl Show for P by Structure.structure walk",
+                "app/impl Show for P by Structure.structure handle 0",
+                # The line hides `a` from the walker.
+                "app/impl Show for P by Structure.structure handle 0 1",
+                "app/P.structure name",
+                "app/P.structure describe",
+                "app/P.structure handle 0",
+                "app/P.structure handle 0 0",
+                "app/P.structure handle 0 1",
+            ],
+        )
+        # `Told` has the facts of the declaration, which are none.
+        assert_equal(
+            [for path in ["app/P.structure handle 0 0", "app/P.structure handle 0 1"] => calls(
+                source,
+                path,
+            )
+                .len()],
+            [1, 1],
+        )
+
+    it("gives a derivation that skips a member a `Structure` of its own (annot.impl-fact.skips)"):
+        source := "@derive(Show, Told)\nstruct P:\n    @hidden()\n    a: string\n    b: i64\n"
+        assert_equal(
+            paths(source),
+            [
+                "app/derive Show for P.show",
+                "app/derive Show for P.twice",
+                "app/derive Told for P.told",
+                "app/derive Show for P.structure walk",
+                "app/derive Show for P.structure handle 0",
+                "app/derive Show for P.structure handle 0 1",
+                "app/P.structure name",
+                "app/P.structure describe",
+                "app/P.structure handle 0",
+                "app/P.structure handle 0 0",
+                "app/P.structure handle 0 1",
+            ],
+        )
+
+    it("instantiates a template of the module itself"):
+        source := "trait Named:\n    fn named[X](&self, x: X) -> string\n\nimpl[T < Show] Named for T by Structure:\n    fn named[X](&self, x: X) -> string:\n        let mut w = Shower { n: 0 }\n        _ := T::walk(self, &mut w)\n        T::name()\n\n@derive(Named, Show)\nstruct P:\n    a: i64\n"
+        assert_equal(
+            paths(source).slice(0, 4),
+            [
+                "app/derive Named for P.named",
+                "app/derive Show for P.show",
+                "app/derive Show for P.twice",
+                "app/P.structure name",
+            ],
+        )
+        assert_equal(
+            calls(source, "app/derive Named for P.named"),
+            [
+                "app/P.structure walk[Shower] (%2, %3) : Result[(), never]",
+                "app/P.structure name[] () : string",
+            ],
+        )
+
+    # What the derivations of `source` cost: the instructions that they read
+    # and write.
+    fn cost(source: string) -> usize:
+        let (m, built, asks) = deriving(templates(), head() + source)
+        m.u.work = 0
+        got := derived_bodies(m, &built.heads[built.heads.len() - 1], &asks)
+        assert_equal(got.left, .None)
+        assert(!got.bodies.is_empty())
+        m.u.work
+
+    it("costs the derivations and the members, in proportion"):
+        by_traits := fn(n: usize) -> string:
+            traits := [for i in 0..n => "trait A$i:\n    fn a$i(&self) -> i64\n\nimpl[T < Show] A$i for T by Structure:\n    fn a$i(&self) -> i64:\n        let mut w = Shower { n: 0 }\n        _ := T::walk(self, &mut w)\n        w.n\n\n"]
+            names := [for i in 0..n => "A$i"].join(", ")
+            "${traits.join("")}@derive(Show, $names)\nstruct P:\n    a: i64\n"
+        by_types := fn(n: usize) -> string:
+            [for i in 0..n => "@derive(Show)\nstruct P$i:\n    a: i64\n\n"].join("")
+        by_members := fn(n: usize) -> string:
+            members := [for i in 0..n => "    a$i: i64\n"].join("")
+            "@derive(Show)\nstruct P:\n$members"
+        let sources: List[fn(usize) -> string] = [by_traits, by_types, by_members]
+        for source in &sources:
+            works := [for n in [10usize, 20, 40] => cost(source(n))]
+            assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))

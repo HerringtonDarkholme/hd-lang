@@ -3,18 +3,18 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[Queue[string]]" (func $"release_value[Queue[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "release_value[Queue[i64]]" (func $"release_value[Queue[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[(i64, usize)]" (func $"impl[T] List[T].push[(i64, usize)]" (param i32 i64 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (func $"impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -548,9 +548,14 @@
     call $"impl[T] List[T].push[string]"
     ;; 48 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $a.0
+    local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $a.0
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $a.0
     local.set $a.1
     local.set $b.0
@@ -943,9 +948,14 @@
     call $"impl[T] List[T].push[i64]"
     ;; 40 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[i64]"
+    i32.const 0
+    local.get $alignment
+    call $"impl[T < Clone] List[T] #2.cloned[i64]"
     local.set $alignment
     local.set $t1
     local.set $saved.buffer.ptr
@@ -1073,9 +1083,14 @@
     call $"impl[T] List[T].push[(i64, usize)]"
     ;; 56 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]"
+    i32.const 0
+    local.get $alignment
+    call $"impl[T < Clone] List[T] #2.cloned[(i64, usize)]"
     local.set $alignment
     local.set $t1
     local.set $saved.buffer.ptr

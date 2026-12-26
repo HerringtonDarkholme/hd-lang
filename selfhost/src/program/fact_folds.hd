@@ -1,0 +1,286 @@
+## The bodies collection runs at facts it proved: a lookup's at its fact's
+## slot, and a function's at the facts its parameters carry
+## ([`FactFolds`]).
+##
+## Cost: each is one body through the same passes as any instance, once per
+## body and facts.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.mono.env.{FactFold, FactFolds, Outcome, Stop, bug}
+use pkg.mono.folds.{fold as fold_known, specialize}
+use pkg.mono.keys.canons
+use pkg.mono.lanes.Shape
+use pkg.mono.origins.{Item, Origin, Origins, UNKNOWN, prepare_sources}
+use pkg.mono.value.{Defaults, EXCLUSIVE_SLOT, promoted_mask}
+use pkg.opt.fact_find.{Names, fact_find}
+use pkg.opt.known_ctor.thread
+use pkg.opt.structures.env.Cx
+use pkg.opt.types.Types
+use pkg.own.promote.promote
+use pkg.program.build.Build
+use pkg.program.passes.Factories
+use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
+use pkg.tir.facts.params as params_of
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+use pkg.types.wire.Reader
+
+## The stage's passes over one instance.
+pub trait Passes:
+    ## The folds and the inlining of `b`, its item's instance at `args`.
+    fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]
+    ## The ownership passes over `b`, as `how`, the words of an ownership
+    ## job, says.
+    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]
+    fn cx(&self) -> Cx
+    ## The name of the local that holds a constructor's payload.
+    fn ctor_payload(&self) -> u32
+
+pub struct Folding:
+    pub build: Build
+    pub passes: *dyn Passes
+    names: *mut (*Lookups?)
+
+# The declarations a lookup's body names, and the lookups.
+struct Lookups:
+    names: Names
+    finds: List[u32]
+
+pub fn folding(build: &Build, passes: *dyn Passes) -> Folding:
+    Folding { build: build.clone(), passes, names: box(.None) }
+
+# Whether a type's values copy, all that a match on a known constructor asks.
+struct Copying:
+    build: Build
+
+impl Types for Copying:
+    fn copies(&self, t: u32) -> bool:
+        self.build.ty(t).copies()
+
+# What a pass gave, whose refusal is a compiler bug.
+fn sound[T](made: Result[T, string]) -> Outcome[T]:
+    made.map_err(fn(why: string) -> Stop: .Bug(why))
+
+impl FactFolds for Folding:
+    fn find(
+        &self,
+        pool: *mut Pool,
+        def: u32,
+        args: u32,
+        slot: usize?,
+        promoted: u64,
+    ) -> Outcome[FactFold?]:
+        let .Some(body) = self.lookup(pool, def, args, slot, promoted & 1 != 0)? else:
+            return .Ok(.None)
+        owned := self.owned(body, args, false)?
+        .Ok(.Some(self.proven(owned, .None)))
+
+    fn context(
+        &self,
+        pool: *mut Pool,
+        def: u32,
+        args: u32,
+        defaults: &Defaults,
+        params: &List[Origin],
+        origins: &mut Origins,
+        sources: &mut Map[Item, Origin],
+    ) -> Outcome[FactFold?]:
+        let .Some(found) = self.inlined(def, args)? else:
+            return .Ok(.None)
+        let mut body = found
+        build := &self.build
+        count := word(params_of(&body).len())
+        own := [for d in defaults if d._0 < count => d.clone()]
+        body = specialize(&body, &own, build.wasm64).unwrap_or(body)
+        promoted := promoted_mask(defaults)
+        let mut carried = params.clone()
+        for p in 0..carried.len():
+            if p < 64 && promoted & (1 << u64(p)) != 0:
+                carried[p] = origins.reference(carried[p])
+        known := build.known
+        let mut names = canons()
+        prepare_sources(
+            origins,
+            pool,
+            build.paths,
+            &mut names,
+            &known.factory_shape,
+            sources,
+            &mut Factories { build: build.clone() },
+            &body,
+            fn(_source: &mut Body) -> void: pass,
+            build.wasm64,
+        )
+        let none: (fn(u32) -> string?)? = .None
+        values := origins.analyze(
+            pool,
+            &*build.paths,
+            &mut names,
+            &known.shape,
+            &body,
+            &carried,
+            sources,
+            &none,
+            build.wasm64,
+        )
+        let mut sites: List[Site] = []
+        for call in 0..body.len():
+            let .Some(.Item(callee, targs)) = plain_call(&body, call) else:
+                continue
+            if !self.is_lookup(callee):
+                continue
+            let .Some(want) = pool.list_items(targs).last() else:
+                continue
+            let .Some(receiver) = body.call_args(call).get(0) else:
+                continue
+            identity := origins.type_identity(pool, &*build.paths, &mut names, want)
+            let .Some(slot) = origins.find(
+                values.get(usize(receiver)).unwrap_or(UNKNOWN),
+                identity,
+            ) else:
+                continue
+            match self.lookup(pool, callee, targs, slot, false)?:
+                .Some(copy) => sites.push(Site { call, copy })
+                .None => pass
+        if sites.is_empty():
+            return .Ok(.None)
+        first := body.inlined.frames.len()
+        sites.reverse()
+        _ := sound(inline_sites(&mut body, .None, sites))?
+        types := Copying { build: build.clone() }
+        _ := sound(thread.run(&mut body, &types, self.passes.ctor_payload()))?
+        no_shapes := fn(_t: u32) -> Shape?: .None
+        body = fold_known(&body, no_shapes, false, build.wasm64).unwrap_or(body)
+        if defaults.iter().any(fn(d): d._0 == EXCLUSIVE_SLOT):
+            body.sub_flags[0] = body.sub_flags[0] | S_EXCLUSIVE
+        # The base's summary and lent parameters hold: it is owned again
+        # before its promotion is replayed, so a counted parameter it takes
+        # by value still arrives lent.
+        let mut owned = self.owned(body, args, true)?
+        if promoted != 0:
+            owned = promote(&owned, promoted, fn(t: u32) -> u32:
+                match pool.get(t):
+                    .Ref(inner, _, _) => inner
+                    _ => t
+            )
+        .Ok(.Some(self.proven(owned, .Some(first))))
+
+impl Folding:
+    # Whether `def` is a lookup, which gives the fact or lends it.
+    fn is_lookup(&self, def: u32) -> bool:
+        self.named().finds.contains(&def)
+
+    fn named(&self) -> *Lookups:
+        match *self.names:
+            .Some(known) => return known
+            .None => pass
+        build := &self.build
+        let (mut r, _) = build.ask("c_fact_names", &build.tables(), &[])
+        let mut found = Lookups {
+            names: Names { list: NONE, index: NONE, option: NONE, items: build.known.shape.items },
+            finds: [],
+        }
+        match build.read(&mut r):
+            .Some(t) =>
+                found.names.list = t.def_or_none(r.u32()).unwrap_or(NONE)
+                found.names.index = t.def_or_none(r.u32()).unwrap_or(NONE)
+                found.names.option = t.def_or_none(r.u32()).unwrap_or(NONE)
+                found.finds = [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
+            .None => pass
+        if !r.ok():
+            build.decline("what a fact lookup names")
+        let kept: *Lookups = box(found)
+        let mut names = self.names
+        *names = .Some(kept)
+        kept
+
+    # The lookup `def` at `args` for the fact in `slot`, after inlining.
+    fn lookup(
+        &self,
+        pool: *mut Pool,
+        def: u32,
+        args: u32,
+        slot: usize?,
+        by_value: bool,
+    ) -> Outcome[Body?]:
+        if !self.is_lookup(def):
+            return .Ok(.None)
+        cx := self.passes.cx()
+        let .Some((mut body, hash)) = fact_find(
+            &cx,
+            pool,
+            &self.named().names,
+            def,
+            args,
+            slot,
+            by_value,
+        ) else:
+            return .Ok(.None)
+        sound(self.passes.fold(&mut body, args, hash))?
+        .Ok(.Some(body))
+
+    # A question of instance `(def, args)`: its answer.
+    fn ask(&self, kind: string, def: u32, args: u32, more: &List[u32]) -> Reader:
+        build := &self.build
+        let mut tables = build.tables()
+        let mut words = [tables.def(&*build.paths, def)]
+        words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
+        for w in more:
+            words.push(*w)
+        let (r, _) = build.ask(kind, &tables, &words)
+        r
+
+    # The body of instance `(def, args)` after inlining, before it is owned.
+    fn inlined(&self, def: u32, args: u32) -> Outcome[Body?]:
+        let mut r = self.ask("c_inlined", def, args, &[])
+        let found: Outcome[Body?] = match r.u8():
+            0 => .Ok(.None)
+            1 => .Ok(self.build.read_body(&mut r))
+            _ => .Err(.Driver(r.u32()))
+        if !r.ok():
+            self.build.decline("an instance before its ownership passes")
+            return bug("an instance does not read")
+        found
+
+    # `body`, its item's instance at `args`, after the ownership passes;
+    # `declared` when its declared parameters and result are still its own.
+    fn owned(&self, body: Body, args: u32, declared: bool) -> Outcome[Body]:
+        fact := if body.kind == KIND_FACT: 1u32 else: 0
+        whole := if declared: 1u32 else: 0
+        let mut how = self.ask("c_settling", body.item, args, &[fact, whole])
+        sound(self.passes.own(body, &mut how))
+
+    # `body` with each value whose dynamic type a lookup proved. A lookup at
+    # its slot has one downcast, of the element whose concrete type selected
+    # it. With `first`, the count of `body`'s frames before lookups were
+    # copied in, only their new frames hold one: older frames, the callees
+    # copied into a lookup and any other cast keep their checks.
+    fn proven(&self, body: Body, first: usize?) -> FactFold:
+        # Copies append dense ranges. A direct copy names an older anchor as
+        # its call; a nested copy's call is in a new range.
+        let start = NONE
+        let mut looked: List[bool] = []
+        match first:
+            .Some(from) =>
+                for k in from..body.inlined.frames.len():
+                    let (at, len, callee, call) = body.inlined.frames[k]
+                    if start == NONE:
+                        start = INLINED | at
+                    looked.resize(looked.len() + usize(len), call < start && self.is_lookup(callee))
+            .None => pass
+        env := self.passes.cx().env
+        let mut concrete: List[(u32, u32)] = []
+        for i in 0..body.len():
+            let .Some(.Item(def, targs)) = plain_call(&body, i) else:
+                continue
+            anchor := body.anchor(word(i))
+            proves := match first:
+                .None => anchor & INLINED == 0
+                .Some(_) => anchor >= start && looked.get(usize(anchor - start)) == .Some(true)
+            if !proves || env.intrinsic(def) != .Some("downcast_ref"):
+                continue
+            match (self.build.pool.list_items(targs).get(0), body.call_args(i).get(0)):
+                (.Some(ty), .Some(receiver)) if usize(receiver) < body.len() =>
+                    concrete.push((receiver, ty))
+                _ => pass
+        FactFold { body: box(body), concrete }

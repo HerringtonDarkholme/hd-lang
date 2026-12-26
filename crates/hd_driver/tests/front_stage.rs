@@ -118,7 +118,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, given, &mut |request| {
                     let answer = serve(request);
                     if request.starts_with(b"source ") {
-                        done.parses += usize::from(answer[0] < 2);
+                        done.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
                     }
                     done.interfaces += usize::from(request.starts_with(b"interface "));
                     done.places
@@ -283,17 +283,16 @@ fn every_number_of_threads_gives_the_same_bytes() {
     }
 }
 
-/// One parse per file and one build per unit, at every number of threads,
-/// with every job of a unit in the instance that built it. Each instance
-/// reads an interface of another's at most once, and asks once where a
-/// module is, however many units use it. So the work is linear in
-/// the package.
+/// One parse per file and one build per unit, at every number of threads.
+/// A job of a unit whose instance is at work goes to another instance, which
+/// reads the unit's interface. Each instance reads an interface of another's
+/// at most once, and asks once where a module is, however many units use it.
+/// So the work is linear in the package.
 #[test]
 fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
     // The files parsed and the units built.
     let work = |groups: usize, threads: usize, hint: bool| {
         let done = check(&package(groups, hint), threads, Bug::None).done;
-        let mut homes = BTreeMap::<&str, usize>::new();
         let mut built = BTreeMap::<&str, usize>::new();
         let mut instances = std::collections::BTreeSet::new();
         let mut places = std::collections::BTreeSet::new();
@@ -309,9 +308,6 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
             if goal == "goal entry" {
                 *built.entry(unit).or_default() += 1;
             }
-            let home = *homes.entry(unit).or_insert(job.instance);
-            // std's import index is no unit's job.
-            assert!(home == job.instance || unit == "std", "{unit} moved");
         }
         assert!(instances.len() <= threads);
         assert!(built.values().all(|n| *n == 1), "{built:?}");

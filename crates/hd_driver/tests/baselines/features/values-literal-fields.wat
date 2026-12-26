@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -83,10 +83,15 @@
     i32.add
     global.set $stack
   )
-  (func $shelf (result i32 i32 i32)
+  (func $shelf (result i32 i32 i32) (local $t0 i32)
     ;; 20 |     Shelf { items: START.clone() }
     i32.const 16 ;; &START
-    call $"impl[T < Clone] Clone for List[T].clone[i64]"
+    i32.load $heap offset=8
+    local.set $t0
+    i32.const 16 ;; &START
+    i32.const 0
+    local.get $t0
+    call $"impl[T < Clone] List[T] #2.cloned[i64]"
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $h.buckets.buffer.ptr i32) (local $h.buckets.buffer.capacity i32) (local $h.buckets.len i32) (local $t0 i32) (local $value'1 i32) (local $s.items.buffer.ptr i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $destination i32) (local $at i32)
     ;; 31 |     let mut h = histogram()
@@ -146,7 +151,12 @@
     end
     ;; 34 |     let mut s = shelf()
     i32.const 16 ;; &START
-    call $"impl[T < Clone] Clone for List[T].clone[i64]"
+    i32.load $heap offset=8
+    local.set $t0
+    i32.const 16 ;; &START
+    i32.const 0
+    local.get $t0
+    call $"impl[T < Clone] List[T] #2.cloned[i64]"
     local.set $t0
     local.set $value'1
     local.tee $s.items.buffer.ptr

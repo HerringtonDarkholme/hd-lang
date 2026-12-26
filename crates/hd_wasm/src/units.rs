@@ -178,7 +178,7 @@ impl<'i, 'a> Bases<'i, 'a> {
             defs.push(item);
             let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
             h.str(&format!("{:?}", t.sub[id.idx()]));
-            h.u64(hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]));
+            h.u64(hd_mono::marks::promoted_mask(&t.defaults[id.idx()]));
             h.u64(t.lent(id));
             h.u8(u8::from(self.roots.contains(&item)));
             h.str(&format!("{:?}", input.entry.held(item)));

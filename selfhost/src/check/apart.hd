@@ -1,0 +1,417 @@
+## Whether two types that do not unify have a conversion between them
+## (`types.assign`, `ref.convert`, `types.variance`).
+##
+## [`apart`] says only what is certain: a value of the one type is then an
+## error where the other is expected (`types.assign.mismatch`). It is no
+## proof the other way: types that are not apart may still differ by a
+## step that has an error of its own, such as an optional layer inside a
+## type (`types.variance.no-insertion`).
+##
+## Cost: each pair of parts once for each way it may change, and one goal
+## for each concrete type that meets a trait value.
+use pkg.check.body.Ck
+use pkg.check.bounds.Found
+use pkg.check.goals.judge
+use pkg.check.normal.rigid
+use pkg.resolve.item.ItemData
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, TUPLE, TyData}
+use pkg.types.unify.GENERAL
+use std.collections.Set
+
+# How a part may change: from the value's to the expected one, the other
+# way round below a contravariant argument, or not at all.
+let TO: u8 = 0
+let FROM: u8 = 1
+let SAME: u8 = 2
+
+# Two parts to compare. `shared` is whether a read-only reference is above
+# them, and `top` whether they are the types themselves.
+@derive(Eq, Hash)
+struct Pair:
+    a: u32
+    b: u32
+    way: u8
+    shared: bool = false
+    top: bool = false
+
+impl Pair:
+    # The parts `a` and `b` below this pair, which change by `way`.
+    fn below(self, a: u32, b: u32, way: u8) -> Pair:
+        Pair { a, b, way, shared: self.shared }
+
+    # The same place, with these two types.
+    fn instead(self, a: u32, b: u32) -> Pair:
+        Pair { a, b, way: self.way, shared: self.shared, top: self.top }
+
+fn flipped(way: u8) -> u8:
+    if way == TO: FROM else if way == FROM: TO else: SAME
+
+## Whether no conversion leads from a value of type `got` to one of `want`.
+pub fn apart(ck: &mut Ck, got: u32, want: u32) -> bool:
+    g := ck.infer.resolve(&mut ck.names.pool, got)
+    w := ck.infer.resolve(&mut ck.names.pool, want)
+    let mut seen: Set[Pair] = Set::new()
+    let mut work = [Pair { a: g, b: w, way: TO, top: true }]
+    while true:
+        let .Some(p) = work.pop() else:
+            break
+        if p.a == p.b || !seen.insert(p):
+            continue
+        if differ(ck, p, &mut work):
+            return true
+    false
+
+# Whether the two of `p`, of which one is a projection or an opaque type,
+# are known not to be one type: nothing in them is still open.
+fn distinct(ck: &mut Ck, p: Pair) -> bool:
+    for t in [p.a, p.b]:
+        pool := &ck.names.pool
+        if pool.has_infer(t) || pool.has_poison(t) || !rigid(pool, t):
+            return false
+        # The body that declares it knows more.
+        if ck.opened.to.contains_key(&t):
+            return false
+    true
+
+# Whether the parts `p` differ by their heads where no conversion changes
+# them. The pairs of parts below them go to `work`.
+fn differ(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> bool:
+    # The type of the value that changes, and the one it changes to.
+    let (from, to) = if p.way == FROM: (p.b, p.a) else: (p.a, p.b)
+    # `types.assign.optional`: one layer more, which only the whole value
+    # takes.
+    let (have, need) = (ck.option_layers(from), ck.option_layers(to))
+    if have != need && open_layers(ck, if have < need: from else: to):
+        return false
+    if have != need:
+        if p.way == SAME || need != have + 1:
+            return true
+        inner := ck.option_arg(to).unwrap_or(to)
+        work.push(if p.way == FROM: p.instead(inner, p.b) else: p.instead(p.a, inner))
+        return false
+    match (ck.names.pool.get(p.a), ck.names.pool.get(p.b)):
+        (.Poison, _) => false
+        (_, .Poison) => false
+        # Only a value of the type `never` itself fits any type
+        # (`types.never.not-structural`), and none but that has the type.
+        (.Never, _) if p.top => false
+        # A literal takes a type of its class.
+        (.Infer(_), _) => !meets(ck, p.a, p.b)
+        (_, .Infer(_)) => !meets(ck, p.a, p.b)
+        # An opaque type, and a projection of a parameter that no bound
+        # binds, are types of their own (`types.opaque.identity`,
+        # `trait.assoc.normalize`).
+        (.Assoc(_, _, _, _), _) => distinct(ck, p)
+        (_, .Assoc(_, _, _, _)) => distinct(ck, p)
+        (.Opaque(_, _, _, _, _), _) => distinct(ck, p)
+        (_, .Opaque(_, _, _, _, _)) => distinct(ck, p)
+        (.Ref(x, _, _), .Ref(y, _, _)) => references(ck, p, (x, y), (from, to), work)
+        (.Adt(d, xs), .Adt(e, ys)) =>
+            match (ck.names.pool.product_parts(p.a), ck.names.pool.product_parts(p.b)):
+                (.Some((left, more)), .Some((right, rest))) =>
+                    if (more == NONE) != (rest == NONE) || left.len() != right.len():
+                        return true
+                    # `types.tuple.rest.assign`
+                    way := if more == NONE: p.way else: SAME
+                    for k in 0..left.len():
+                        work.push(p.below(left[k], right[k], way))
+                    if more != NONE:
+                        work.push(p.below(more, rest, way))
+                    return false
+                _ => pass
+            if d != e || ck.names.pool.list_len(xs) != ck.names.pool.list_len(ys):
+                return true
+            let declared: u32? = match d:
+                .Declared(def) => .Some(def)
+                _ => .None
+            for k in 0..ck.names.pool.list_len(xs):
+                varies := match declared:
+                    .Some(def) => variance(ck, def, k, p.shared)
+                    .None => 0
+                way := if varies == 0: SAME else if varies < 0: flipped(p.way) else: p.way
+                a := ck.names.pool.list_at(xs, k)
+                b := ck.names.pool.list_at(ys, k)
+                work.push(p.below(a, b, way))
+            false
+        (.Fn(ps, r, x, waits, i, _), .Fn(qs, t, y, awaits, j, _)) =>
+            # `fn.type.suspend.weaken` is a step of the whole value.
+            if waits != awaits && !(p.top && waits):
+                return true
+            if i == TUPLE || j == TUPLE:
+                return false
+            if i != j || ck.names.pool.list_len(ps) != ck.names.pool.list_len(qs):
+                return true
+            # `types.variance.row`: only the row of the value itself widens
+            # (`req.row.subsume`).
+            if !p.top && other_row(ck, x, y):
+                return true
+            for k in 0..ck.names.pool.list_len(ps):
+                a := ck.names.pool.list_at(ps, k)
+                b := ck.names.pool.list_at(qs, k)
+                work.push(p.below(a, b, flipped(p.way)))
+            if waits == awaits:
+                work.push(p.below(r, t, p.way))
+            false
+        # A closure's own type goes where its signature does
+        # (`fn.closure.coerce`).
+        (.Closure(_, _, _, sig, _, _), .Fn(_, _, _, _, _, _)) =>
+            if p.top:
+                work.push(p.instead(sig, p.b))
+            false
+        # Each literal has a type of its own (`fn.closure.type.distinct`).
+        (.Closure(d, i, _, _, _, _), .Closure(e, j, _, _, _, _)) => d != e || i != j
+        (.TraitValue(d, xs, _), .TraitValue(e, ys, _)) =>
+            if d != e:
+                return true
+            for k in 0..ck.names.pool.list_len(xs):
+                a := ck.names.pool.list_at(xs, k)
+                b := ck.names.pool.list_at(ys, k)
+                work.push(p.below(a, b, SAME))
+            false
+        (.Row(x), .Row(y)) => other_row(ck, x, y)
+        (.Context(x), .Context(y)) => other_row(ck, x, y)
+        _ => true
+
+# Whether the type `t`, below its optional layers, is open: it may have more
+# of them.
+fn open_layers(ck: &Ck, t: u32) -> bool:
+    let at = ck.shallow(t)
+    while true:
+        let .Some(inner) = ck.option_arg(at) else:
+            break
+        at = ck.shallow(inner)
+    ck.is_open(at) && ck.class(at) == GENERAL
+
+# Two references: a writable one weakens to a read-only one of its kind
+# (`ref.convert.weaken`), and none becomes writable. What a writable
+# reference refers to stays the same type (`types.variance.mut-invariant`).
+fn references(
+    ck: &mut Ck,
+    p: Pair,
+    inner: (u32, u32),
+    whole: (u32, u32),
+    work: &mut List[Pair],
+) -> bool:
+    let (.Ref(source, had, held), .Ref(target, writes, holds)) = (
+        ck.names.pool.get(whole._0),
+        ck.names.pool.get(whole._1),
+    ) else:
+        return false
+    if p.way == SAME && (had != writes || held != holds):
+        return true
+    # That of the whole value is an error of its own (`ref.convert.no-upgrade`).
+    if writes && !had && !p.top:
+        return true
+    if source == target:
+        return false
+    match (ck.names.pool.trait_value(source), ck.names.pool.trait_value(target)):
+        (.Some((d, _)), .Some((e, _))) if p.way != SAME =>
+            # `trait.dyn.ref.widen`
+            supers := ck.m.keys.supers_of(&mut *ck.m.u, source)
+            # A supertrait reported before may be any.
+            wider := supers.contains(&target) || supers.contains(&POISON)
+            if d != e && !wider:
+                return !ck.names.pool.has_infer(source) && !ck.names.pool.has_infer(target)
+            if wider:
+                return false
+        (.None, .Some((e, args))) if p.way != SAME =>
+            # `trait.dyn.ref.convert.impl`
+            if ck.names.pool.has_infer(source) || ck.names.pool.has_infer(target):
+                return false
+            return match judge(ck, TraitRef { trait_: e, self_ty: source, args }):
+                # A derived one that lacks a bound is an error of its own
+                # (`trait.derive.bound-unmet`).
+                .Ok(.Fails(_, derived)) => !derived
+                _ => false
+        _ => pass
+    way := if writes: SAME else: p.way
+    work.push(Pair { a: inner._0, b: inner._1, way, shared: !writes })
+    false
+
+# Whether an open part and the other one may be one type.
+fn meets(ck: &mut Ck, a: u32, b: u32) -> bool:
+    for t in [a, b]:
+        if ck.is_open(t) && ck.class(t) == GENERAL:
+            return true
+    mark := ck.infer.snapshot()
+    fits := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
+    ck.infer.rollback(mark)
+    fits
+
+# Whether two rows that are known differ.
+fn other_row(ck: &mut Ck, x: u32, y: u32) -> bool:
+    a := ck.infer.resolve_row(&mut ck.names.pool, x)
+    b := ck.infer.resolve_row(&mut ck.names.pool, y)
+    if a == b:
+        return false
+    pool := &ck.names.pool
+    ![a, b].any(fn(r):
+        pool.row_data(*r).keys.any(fn(k): *k == POISON || pool.has_infer(*k))
+    )
+
+# The variance of the argument `k` of the declared type `def`: 1 covariant,
+# -1 contravariant, 0 neither. An enum's argument that is a whole payload
+# weakens below a read-only reference (`ref.convert.readonly-payload`).
+pub fn variance(ck: &Ck, def: u32, k: usize, shared: bool) -> i8:
+    known := &ck.names.known
+    if def == known.list || (def == known.map && k == 1):
+        return 1
+    let .Some(item) = ck.m.u.item(def) else:
+        return 0
+    if k < item.generics.len() && item.generics[k].variance != 0:
+        return item.generics[k].variance
+    if !shared:
+        return 0
+    let .Enum(common, variants, _) = &item.data else:
+        return 0
+    let mut fields = [for f in common => f.ty]
+    for v in variants:
+        fields.extend([for f in &v.fields => f.ty])
+    whole := TyData.Param(def, u16(k))
+    pool := &ck.names.pool
+    let mut within: List[u32] = []
+    let mut read: Set[u32] = Set::new()
+    for t in fields:
+        if pool.get(t) != whole:
+            pool.children(t, &mut within)
+    while true:
+        let .Some(t) = within.pop() else:
+            break
+        if !pool.has_param(t) || !read.insert(t):
+            continue
+        if pool.get(t) == whole:
+            return 0
+        pool.children(t, &mut within)
+    1
+
+# What the check says where only an element would change its representation.
+let CHANGES: string = "25 variance-representation-change"
+
+let HEAD: string = """struct S:
+    n: i32
+
+struct Other: pass
+
+struct Kept[T]:
+    x: T
+
+struct Grow[+T]:
+    x: T
+
+enum Way[T]:
+    Go(x: T)
+    Stop
+
+trait Low:
+    fn low(&self) -> i32
+
+trait High < Low:
+    fn high(&self) -> i32
+
+impl Low for S:
+    fn low(&self) -> i32: 1
+
+"""
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.told
+
+    # What the check says of a value of the type `got` where one of `want` is
+    # expected.
+    fn meets_type(got: string, want: string) -> string:
+        found := told([], "${HEAD}fn f(x: $got) -> $want: x\n")
+        if found == "25 type-mismatch": "apart" else if found.is_empty(): "taken" else: found
+
+    it("tells the types that no conversion joins"):
+        let mut wrong: List[string] = []
+        for (got, want, says) in [
+            ("i32", "i32?", "taken"),
+            # types.assign.optional: one layer only, and none is taken away
+            ("i32", "i32??", "apart"),
+            ("i32?", "i32", "apart"),
+            ("bool?", "i32?", "apart"),
+            # types.variance.no-insertion
+            ("Kept[i32]", "Kept[i32?]", "apart"),
+            ("Way[i32]", "Way[i32?]", "apart"),
+            ("Grow[*mut S]", "Grow[*S]", "taken"),
+            ("Grow[S]", "Grow[Other]", "apart"),
+            # types.variance.no-insertion, fn.type.variance-repr.excluded
+            ("Grow[i32]", "Grow[i32?]", CHANGES),
+            ("fn() -> i32", "fn() -> i32?", CHANGES),
+            ("(i32, i32)", "(i32, i32?)", "apart"),
+            ("S", "Other", "apart"),
+            ("Kept[S]", "Kept[Other]", "apart"),
+            ("Way[S]", "Way[Other]", "apart"),
+            ("(S, i32)", "(S, i32, i32)", "apart"),
+            ("S", "()", "apart"),
+            # ref.convert.weaken, types.variance.mut-invariant
+            ("*mut S", "*S", "taken"),
+            ("*S", "*Other", "apart"),
+            ("Kept[*S]", "Kept[*mut S]", "apart"),
+            ("*mut Kept[*mut S]", "*mut Kept[*S]", "apart"),
+            # ref.convert.readonly-covariant, ref.convert.readonly-payload
+            ("*Kept[*mut S]", "*Kept[*S]", "apart"),
+            ("*Grow[*mut S]", "*Grow[*S]", "taken"),
+            ("*mut Grow[*mut S]", "*Grow[*S]", "taken"),
+            ("*mut Grow[*mut S]", "*mut Grow[*S]", "apart"),
+            ("Way[*mut S]", "Way[*S]", "apart"),
+            ("*Way[*mut S]", "*Way[*S]", "taken"),
+            ("*(*mut S, i32)", "*(*S, i32)", "taken"),
+            ("Kept[*mut S]", "Kept[*S]", "apart"),
+            # types.variance.function
+            ("fn(fn(*mut S) -> i32) -> i32", "fn(fn(*S) -> i32) -> i32", "taken"),
+            ("fn(fn(*S) -> i32) -> i32", "fn(fn(*mut S) -> i32) -> i32", "apart"),
+            ("fn() -> *mut S", "fn() -> *S", "taken"),
+            ("Grow[fn() -> *mut S]", "Grow[fn() -> *S]", "taken"),
+            ("Kept[fn() -> *mut S]", "Kept[fn() -> *S]", "apart"),
+            ("*mut (fn() -> *mut S)", "*mut (fn() -> *S)", "apart"),
+            ("Grow[fn() -> void]", "Grow[fn() -> void \$ Low]", "apart"),
+            ("Grow[*S]", "Grow[*dyn Low]", CHANGES),
+            ("Grow[*Other]", "Grow[*dyn Low]", "apart"),
+            ("Kept[*S]", "Kept[*dyn Low]", "apart"),
+            ("fn(*dyn Low) -> void", "fn(*S) -> void", CHANGES),
+            # types.never.not-structural
+            ("(never, i32)", "(i32, i32)", "apart"),
+            ("i32", "never", "apart"),
+            # trait.dyn.ref.widen, trait.dyn.ref.convert.impl
+            ("*dyn High", "*dyn Low", "taken"),
+            ("*dyn Low", "*dyn High", "apart"),
+            ("*S", "*dyn Low", "taken"),
+            ("*S", "*dyn High", "apart"),
+            ("*Other", "*dyn Low", "apart"),
+            # types.variance.row, req.row.subsume
+            ("fn() -> void", "fn() -> void \$ Low", "taken"),
+            ("fn() -> void \$ Low", "fn() -> void", "apart"),
+            ("Kept[fn() -> void]", "Kept[fn() -> void \$ Low]", "apart"),
+            ("fn(i32) -> i32", "fn(i32) -> bool", "apart"),
+            ("fn(i32) -> i32", "fn(i32, i32) -> i32", "apart"),
+            ("fn(*S) -> i32", "fn(*mut S) -> i32", "taken"),
+            ("fn(*mut S) -> i32", "fn(*S) -> i32", "apart"),
+            ("fn(i32) -> i32", "i32", "apart"),
+            # fn.type.suspend.weaken goes one way
+            ("fn(i32) -> i32", "fn!(i32) -> i32", "apart"),
+        ]:
+            found := meets_type(got, want)
+            if found != says:
+                wrong.push("$got to $want: $found")
+        assert_equal(wrong.join("\n"), "")
+
+    it("lets a tuple with a rest go only where the same tuple does"):
+        # types.tuple.rest.assign
+        head := "pub struct List[T]:\n    len: usize\n"
+        for (got, want, says) in [
+            ("(i32, List[i32]...)", "(i32, List[i32])", "3 type-mismatch"),
+            ("(i32, List[i32])", "(i32, List[i32]...)", "3 type-mismatch"),
+            ("(i32, List[i32]...)", "(i32, i32, List[i32]...)", "3 type-mismatch"),
+            ("(*mut i32, List[i32]...)", "(*i32, List[i32]...)", "3 type-mismatch"),
+            ("(i32, List[i32]...)", "(i32, List[i32]...)", ""),
+        ]:
+            source := "use std.collections.List\n\nfn f(x: $got) -> $want: x\n"
+            assert_equal(told([("std.collections", head)], source), says, reason="$got to $want")
+
+    it("names a type whose parts are still open by its head"):
+        source := "fn make[T]() -> T: panic(\"\")\n\nfn take[T](x: &mut T) -> void: pass\n\nfn f(n: i32) -> void: take(n)\n"
+        assert_equal(told([], source), "5 type-mismatch")

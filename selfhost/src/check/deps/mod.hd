@@ -2,16 +2,21 @@
 ## the checks that rest on it (spec chapter 13, `ref.dep.*`). A port of
 ## `crates/hd_check/src/dep_results.rs`, `dep_results/` and `regions.rs`.
 pub use self.{
+    asked,
     bound,
     call,
+    defaults,
     escape,
     exclusive,
     fit,
     fn_flows,
+    fn_inputs,
     gen,
+    kept,
     layout,
     opaque,
     origin,
+    outlives,
     path,
     place,
     regions,
@@ -19,4 +24,5 @@ pub use self.{
     sig,
     var,
     verdict,
+    words,
 }

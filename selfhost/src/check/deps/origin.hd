@@ -1,7 +1,9 @@
 ## What a reference may point into (`dep_results.rs`'s `Origin`): the loans
 ## of one body's region solve.
 
-@derive(Eq, Hash, Debug)
+## An error names the least origin of those it is about, so the order of the
+## variants is Rust's.
+@derive(Eq, Hash, PartialOrd, Ord, Debug)
 pub enum Origin:
     ## What reference slot `slot` of parameter `param` refers to, which the
     ## caller owns.
@@ -10,12 +12,19 @@ pub enum Origin:
     Local(local: u32)
     ## The hidden local of `&e` on a value, at the `Ref`.
     Hidden(at: u32)
-    ## A top-level binding.
+    ## A top-level binding that may change, or one reached through a
+    ## reference.
     Global(def: u32)
+    ## A top-level binding bound without `mut` and reached through no
+    ## reference (`ref.static.place`): static data.
+    Static(def: u32)
     ## A constant literal's static data (`ref.static.literal`).
     Literal
     ## A result slot with a non-static lifetime.
     Dependent
+    ## The mark of what may lie outside the body's result path `k`
+    ## (`ref.result.path.callee`).
+    Outside(k: usize)
     ## A shared or exclusive `Ref` of a place, or a binding a call reads as
     ## `&`, for the conflict check only (`ref.excl.shared`, `ref.excl.call`).
     Site(at: u32)
@@ -26,9 +35,6 @@ pub enum Origin:
     ## guard that leaves only with a dependent result
     ## (`ref.local.pointer-root`).
     Through(at: u32)
-    ## The mark of what may lie outside the body's result path `k`
-    ## (`ref.result.path.callee`).
-    Outside(k: usize)
 
 impl Origin:
     ## Whether the origin only marks a loan, and is no storage.

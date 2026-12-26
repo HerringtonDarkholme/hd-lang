@@ -559,11 +559,7 @@ pub fn check_init(
     top: TopLevel,
     diags: &mut DiagBuf,
 ) -> StageResult<(Body, Vec<StmtSummary>)> {
-    // A REPL input shows its value and declares over earlier inputs, which
-    // no stage was given.
-    if top != TopLevel::Input
-        && let Some(done) = crate::ported::init(cx, item, module, stmts)?
-    {
+    if let Some(done) = crate::ported::init(cx, item, module, stmts, diags)? {
         return Ok(done);
     }
     match init_steps(cx, item, module, stmts, top, diags) {
@@ -579,7 +575,7 @@ pub fn check_init(
 /// The top-level bindings of an init that ran out of fuel: a binding
 /// with a type the check had not settled, or whose statement it had not
 /// reached, is poison.
-fn poison_bindings(cx: &BodyCx<'_>, module: &str, stmts: &[NodeRef<'_>]) {
+pub(crate) fn poison_bindings(cx: &BodyCx<'_>, module: &str, stmts: &[NodeRef<'_>]) {
     let mut init = cx.init.borrow_mut();
     for g in init.globals.values_mut() {
         if g.ty.is_local() {

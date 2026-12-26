@@ -47,17 +47,8 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
 
 const stages = join(import.meta.dirname, "../../../target/stages");
 const front = join(stages, "page_front.wasm");
-const syntax = join(stages, "syntax.wasm");
 
 interface Stages {
-  stage(
-    packed: number,
-    packedLength: number,
-    at: number,
-    length: number,
-    input: number,
-    inputLength: number,
-  ): number;
   start_stage(packed: number, packedLength: number, at: number, length: number): number;
   run_job(stage: number, job: number, length: number): number;
   end_stage(stage: number): void;
@@ -93,7 +84,7 @@ test("a stage does its jobs one after another, each asking the compiler inside i
     hd_ask() {
       requests.push(new TextDecoder().decode(new Uint8Array(memory.buffer, asked, request)));
       // The byte 0 says that the text is the stage's to parse.
-      return put(given, encoder.encode("\0x := 1\n"));
+      return put(given, encoder.encode("x := 1\n\0"));
     },
     hd_ask_output: () => given,
   })).hd_web as unknown as Stages;
@@ -123,34 +114,25 @@ test("a stage does its jobs one after another, each asking the compiler inside i
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
 });
 
-test("the optimizer takes its settings as its first job, then a body in each", (context) => {
-  const file = join(stages, "page_opt.wasm");
-  if (!existsSync(file)) {
+test("the optimizer's stage keeps its settings between jobs, and says what does not read", (context) => {
+  if (!existsSync(join(stages, "page_opt.wasm"))) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
   const memory = new WebAssembly.Memory({ initial: 128 });
+  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
+  const module = readFileSync(join(stages, "page_opt.wasm"));
+  const packed = frameOf(module);
+  new Uint8Array(memory.buffer).set(packed, 0);
   const [job, out] = [5 << 20, 6 << 20] as const;
-  const unasked = () => {
-    throw new Error("no job here asks anything");
-  };
-  const host = compilerImports(() => ({
-    memory,
-    hd_ask_input: unasked,
-    hd_ask: unasked,
-    hd_ask_output: unasked,
-  })).hd_web as unknown as Stages;
-  const module = readFileSync(file);
-  const frame = frameOf(module);
-  new Uint8Array(memory.buffer).set(frame);
-  const running = host.start_stage(0, frame.length, 0, module.length);
+  const running = host.start_stage(0, packed.length, 0, module.length);
   const run = (byte: number) => {
     new Uint8Array(memory.buffer)[job] = byte;
     const length = host.run_job(running, job, 1);
     host.take_answer(out);
     return new TextDecoder().decode(new Uint8Array(memory.buffer, out, length));
   };
-  // Settings that do not read: the stage takes them, and says so of each job.
+  // The settings do not read: the stage takes them, and says so of each job.
   assert.equal(run(0), "\0");
   const first = run(9);
   assert.match(first, /the settings do not read/);
@@ -175,30 +157,3 @@ function tagsOf(answer: DataView): Set<number> {
   assert.equal(at, answer.byteLength);
   return tags;
 }
-
-test("a stage of one input answers it whole in a fresh instance, or says why it failed", (context) => {
-  if (!existsSync(syntax)) {
-    context.skip("run scripts/build-stages.sh");
-    return;
-  }
-  const memory = new WebAssembly.Memory({ initial: 64 });
-  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
-  const module = readFileSync(syntax);
-  const packed = frameOf(module);
-  new Uint8Array(memory.buffer).set(packed, 0);
-  const source = new TextEncoder().encode("x := 1\n");
-  new Uint8Array(memory.buffer).set(source, packed.length);
-  const out = 1 << 20;
-  const run = (at: number, length: number) =>
-    host.stage(0, packed.length, at, length, packed.length, source.length);
-  const length = run(0, module.length);
-  host.take_answer(out);
-  const answer = new DataView(memory.buffer, out, length);
-  assert.equal(answer.getUint8(0), 0);
-  assert.ok(tagsOf(answer).size > 5);
-  assert.equal(run(0, module.length), length);
-
-  assert.ok(run(module.length, bare.length) > 1);
-  host.take_answer(out);
-  assert.equal(new Uint8Array(memory.buffer)[out], 1);
-});

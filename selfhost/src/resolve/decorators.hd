@@ -240,7 +240,31 @@ fn name_path(src: &Src, n: usize) -> List[string]:
 ## module's scope. An unresolved one is checked as an ordinary expression,
 ## which reports it.
 pub fn decorator_def(l: &mut Lower, d: usize) -> u32?:
-    path := name_path(l.src, callee(l.src, d)?)
+    path_def(l, &name_path(l.src, callee(l.src, d)?))
+
+# The names of the path that the expression `e` is under its call and its
+# type arguments.
+fn expression_path(src: &Src, e: usize) -> List[string]:
+    let at = e
+    for wrapper in [CALL_EXPR, TYPE_ARGS_EXPR]:
+        if src.kind(at) == wrapper:
+            let .Some(inner) = src.first_child(at) else:
+                return []
+            at = inner
+    name_path(src, at)
+
+## The declaration that the expression `e` names, calls or not.
+pub fn named_def(l: &mut Lower, e: usize) -> u32?:
+    path_def(l, &expression_path(l.src, e))
+
+## The enum and the variant that the expression `e` names, calls or not.
+pub fn named_variant(l: &mut Lower, e: usize) -> (u32, string)?:
+    let mut path = expression_path(l.src, e)
+    variant := path.pop()?
+    .Some((path_def(l, &path)?, variant))
+
+# The declaration that `path` reaches from the module's scope.
+fn path_def(l: &mut Lower, path: &List[string]) -> u32?:
     if path.is_empty():
         return .None
     b := l.scope.lookup(path[0])?
@@ -496,6 +520,18 @@ pub fn fact_lines(l: &mut Lower, n: usize) -> List[usize]:
                 ):
                     continue
             .None => pass
+        match l.src.first_child(d):
+            .Some(e) => out.push(e)
+            .None => pass
+    out
+
+## The expressions of the `annotate` lines before `n`, which the compiler
+## reads and which attach nothing.
+pub fn annotate_lines(l: &mut Lower, n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(l.names.known.annotate):
+            continue
         match l.src.first_child(d):
             .Some(e) => out.push(e)
             .None => pass
@@ -937,7 +973,7 @@ fn check_cfg(l: &mut Lower, f: usize, k: u16) -> void:
 
 # Whether an expression of this form can never have a list type
 # (`annot.line.right.not-list`).
-fn never_a_list(k: u16) -> bool:
+pub fn never_a_list(k: u16) -> bool:
     (
         k == LITERAL_EXPR
         || k == STRING_EXPR

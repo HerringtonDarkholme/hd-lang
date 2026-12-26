@@ -1,17 +1,19 @@
 ## Collection: every instance a program reaches from its root, each call's
-## target, the dispatch tables and the boundary codecs. A port of
-## `hd_mono::collect` (`crates/hd_mono/DESIGN.md` §13). Like rustc's
+## target, the dispatch tables and the boundary codecs. See
+## `crates/hd_mono/DESIGN.md` §13. Like rustc's
 ## collector it is a worklist over instances; it runs breadth-first in
 ## push order, so the first instance over a limit is the same on every
 ## run.
 ##
 ## Cost: one scan per instance, plus one more for an instance that skipped
 ## code under a thread guard before a thread started.
+use std.cmp.min
 use pkg.hash.xxh3.Hash128
 use pkg.mono.admit.specialize_facts
 use pkg.mono.boundary.note_boundary_codecs
 use pkg.mono.cx.{Cx, new_cx}
-use pkg.mono.env.{Outcome, Planner, ProgramEnv, bug}
+use pkg.mono.env.{Outcome, Planner, ProgramEnv, Stop, bug}
+use pkg.mono.instances.SourceAt
 use pkg.mono.origins.Item
 use pkg.mono.program.Collected
 use pkg.mono.rows.open_row
@@ -37,18 +39,30 @@ pub struct Roots:
     ## slot.
     pub open_world: bool = false
 
+## Why collection stopped, and the instruction it was scanning, `.None` for
+## a request of a signature or of generated code.
+@derive(Eq, Debug)
+pub struct Stopped:
+    pub stop: Stop
+    pub at: SourceAt? = .None
+
+# How many of the instances to scan next are asked for together.
+let AHEAD: usize = 256
+
 ## The program `roots` reaches, or why collection stopped.
 pub fn collect(
-    pool: &mut Pool,
-    paths: &Paths,
+    pool: *mut Pool,
+    paths: *mut Paths,
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
     roots: &Roots,
     wasm64: bool,
-) -> Outcome[Collected]:
+) -> Result[Collected, Stopped]:
     let mut cx = new_cx(pool, paths, env, planner, wasm64)
     cx.out.all_slots = roots.open_world
-    run(&mut cx, roots)?
+    match run(&mut cx, roots):
+        .Ok(_) => pass
+        .Err(stop) => return .Err(Stopped { stop, at: cx.at })
     n := cx.out.table.len()
     while cx.out.callee_reps.len() < n:
         cx.out.callee_reps.push(ZERO)
@@ -119,11 +133,32 @@ fn serve(cx: &mut Cx, def: u32, args: u32) -> Outcome[Hash128]:
 # Scans the instances pushed and not yet scanned, which scans may extend.
 fn drain(cx: &mut Cx) -> Outcome[void]:
     while cx.next < cx.work.len():
+        if cx.next >= cx.prepared:
+            prepare(cx)
         id := cx.work[cx.next]
         cx.next += 1
         scan_instance(cx, id)?
         cx.at = .None
     .Ok(())
+
+# Names the instances scanned next to the environment.
+fn prepare(cx: &mut Cx) -> void:
+    end := min(cx.next + AHEAD, cx.work.len())
+    let mut next: List[Item] = []
+    let mut made: List[Item] = []
+    for at in cx.next..end:
+        id := cx.work[at]
+        k := usize(id)
+        item := cx.out.table.item[k]
+        args := cx.out.table.args[k]
+        has := cx.out.table.sub[k] == .Adapter || cx.out.bodies.contains_key(&id)
+        supplied := cx.out.supplied_body(cx.pool, item, args).is_some()
+        if has || (cx.lowered(item) && !supplied):
+            made.push((item, args))
+        else:
+            next.push((item, args))
+    cx.prepared = end
+    cx.env.prepare(cx.pool, &next, &made)
 
 # Generates and scans crossing dispatcher `def`'s instance at `args`:
 # `crossing_run`, whose arms are the lifted literals that do not suspend,
@@ -158,7 +193,7 @@ fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]
         cx.crossing_arms = keys
         cx.env.crossing_run_body(cx.pool, def, &arms)?
     ty := if cx.pool.list_len(args) > 0: cx.pool.list_at(args, 0) else: VOID
-    cx.out.supplied[(def, ty)] = cx.adopt(box(made))
+    cx.out.supplied[(def, ty)] = cx.adopt(made)
     _ := cx.push(def, .Body(0), args, NONE)?
     drain(cx)?
     left := if suspends: cx.step_arms.len() else: cx.crossing_arms.len()
@@ -170,6 +205,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.collect_cases.{
         calls_of,
+        closure_call,
         code_values,
         crossings,
         default_value,
@@ -309,6 +345,42 @@ tests:
                 assert_equal(c.drop_glue.len(), 1)
                 assert_equal(c.drop_glue.get(&held).copied(), .Some(c.table.key[1]))
             .Err(e) => panic("${debug(&e)}")
+
+    it("a type whose release has no hd body stops collection as a compiler bug"):
+        let mut p = program()
+        main := p.def("main")
+        inner := p.def("Inner")
+        let (trait_, _) = p.trait_("Drop", [])
+        drop_ := p.def("Drop.drop")
+        held := p.pool.intern_ty(&.Adt(.Declared(inner), EMPTY_LIST))
+        p.tables.fields[inner] = []
+        p.tables.drop_items = .Some((trait_, drop_))
+        p.tables.drops[inner] = true
+        p.method(trait_, drop_, &[], VOID)
+        p.tables.parents[drop_] = (trait_, 1)
+        p.implement(trait_, held, [], &[])
+        # The compiler lowers the method itself.
+        p.tables.intrinsics[drop_] = "release"
+        p.function(main, [held], held, identity(main, held))
+        let (out, _, _) = p.run(main)
+        assert_equal(out.err(), .Some(.Bug("a `std.rt.Drop` implementation without an hd body")))
+
+    it("a closure type names a sub-body an instance can hold"):
+        for (sub, stops) in [(1, false), (0x10000, true)]:
+            let mut p = program()
+            main := p.def("main")
+            i := u32(I32)
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            own := p.pool.intern_ty(&.Closure(main, sub, EMPTY_LIST, code, EMPTY_LIST, false))
+            p.function(main, [], VOID, closure_call(main, own))
+            let (out, _, _) = p.run(main)
+            match out:
+                .Ok(c) =>
+                    assert(!stops)
+                    assert_equal(c.table.sub, [.Body(0), .Body(1)])
+                .Err(e) =>
+                    assert(stops)
+                    assert_equal(e, .Bug("a closure type's sub-body past the sub-body limit"))
 
     it("a table has its supertraits' tables before it, a shared one once"):
         let mut p = program()

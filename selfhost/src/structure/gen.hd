@@ -1,0 +1,1067 @@
+## One generated body of a `Structure` under construction, and the values it
+## is made of (`hd_structure::Gen`): the records of `std.meta`, the handles,
+## and the calls of a walker, describer or source.
+use std.collections.Set
+use pkg.resolve.item.{Field, FnSig, Item, TraitData}
+use pkg.resolve.names.{HIDDEN, MEMBER, Names}
+use pkg.structure.target.{Mem, Shape, Target, Var}
+use pkg.tir.body.{
+    Body,
+    CHOICE_BOUND,
+    Callee,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    READ_USE,
+    REF_LOCAL,
+    REF_MUT,
+    word,
+}
+use pkg.tir.builder.{SubMark, TirBuilder, builder}
+use pkg.tir.tag.{
+    BREAK,
+    C_REF_TO_TRAIT_VALUE,
+    C_WEAKEN,
+    DEFAULT_CALL,
+    IF,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    P_ADD,
+    P_GE,
+    READ,
+    REF,
+    REF_DYN,
+    RETURN,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.wire.erase_deps
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, USIZE, VOID}
+
+## The names and the declarations a generator reads: `std.meta`'s records and
+## protocols, the target's type and its owner.
+pub struct Cx:
+    pub names: *mut Names
+    pub items: fn(u32) -> (*Item)?
+    # The documentation of the target's type, by the dotted member path.
+    docs: *mut Map[string, string]
+
+## A generator's context for the declarations `items`, which hold `target`.
+## Cost: linear in the target's documentation.
+pub fn context(names: *mut Names, items: fn(u32) -> (*Item)?, target: &Target) -> Cx:
+    let mut docs: Map[string, string] = {}
+    match names.pool.adt(target.ty):
+        .Some((def, _)) =>
+            match items(def):
+                .Some(it) =>
+                    for (path, text) in &it.docs:
+                        # The first line of a path is its own.
+                        _ := docs.get_or_insert(path.join("."), text)
+                .None => pass
+        .None => pass
+    Cx { names, items, docs: box(docs) }
+
+impl Cx:
+    ## The declaration of the protocol or trait `def`.
+    pub fn trait_data(&self, def: u32) -> TraitData:
+        # The seeds and `std.meta` declare every trait asked for.
+        let .Some(item) = (self.items)(def) else:
+            panic("no declaration of ${self.names.path(def)}")
+        let .Trait(data) = &item.data else:
+            panic("${self.names.path(def)} is no trait")
+        data.clone()
+
+    pub fn method_sig(&self, def: u32) -> FnSig:
+        let .Some(item) = (self.items)(def) else:
+            panic("no declaration of ${self.names.path(def)}")
+        let .Method(_, sig, _, _) = &item.data else:
+            panic("${self.names.path(def)} is no method")
+        sig.clone()
+
+    # The arguments of the protocol `def` at target `s`: `s`, then one for
+    # each lifetime it declares, as `Walker[S, 's]` (annot.walk.lifetime).
+    fn protocol_args(&self, def: u32, s: u32) -> List[u32]:
+        let mut out = [s]
+        match (self.items)(def):
+            .Some(item) =>
+                for g in &item.generics:
+                    if g.lifetime:
+                        out.push(self.names.pool.reference(VOID, false, false))
+            .None => pass
+        out
+
+    ## The number of generic parameters of `def`.
+    pub fn arity(&self, def: u32) -> usize:
+        match (self.items)(def):
+            .Some(item) => item.generics.len()
+            .None => 0
+
+## The hidden method of `owner` that holds the generated body `name`. The
+## prefix keeps it apart from a field's default body, which a struct holds
+## under the field's name.
+pub fn hidden_method(names: *mut Names, owner: u32, name: string) -> u32:
+    names.child(owner, HIDDEN, "structure $name")
+
+## Where the handles of a traversal come from.
+@derive(Eq)
+pub enum Handles:
+    ## Hidden methods of the `Structure`'s owner.
+    Methods(owner: u32)
+    ## The factories that every tuple shares, each at its exact type.
+    Supplied
+
+impl Handles:
+    pub fn owner(self, names: *mut Names) -> u32:
+        match self:
+            .Methods(owner) => owner
+            .Supplied => hidden_method(names, names.known.structure, "tuple")
+
+## What a factory builds.
+@derive(Eq)
+pub enum Made:
+    ## The handle `Variant[S]` of a variant.
+    Variant(var: usize)
+    ## The handle `Field[S, F]` of a member of a variant.
+    Field(var: usize, member: usize)
+    ## The directory `Members[S]` of a variant.
+    Members(var: usize)
+    ## The directory of the variants.
+    Choices
+
+## A factory that a body calls: its method, and the type it gives.
+pub struct Handle:
+    pub made: Made
+    pub def: u32
+    pub ty: u32
+    ## The member's type, of a field handle.
+    pub field: u32 = VOID
+
+## What specialization proved of a source whose `next` visits the members in
+## order: the field of the source that counts them, whether no hook of the
+## source can change it, and the field that holds the value it reads.
+pub struct Counted:
+    pub cursor: u32
+    pub sequential: bool
+    pub subject: u32? = .None
+
+# No node of the program is a generated instruction's.
+let SYN: u32 = NONE
+
+# A handle, key or choice for another variant than the value's.
+let MISMATCH: string = "structure-variant-mismatch"
+
+# A closure being written: its mark, its block and its parameters.
+struct Opened:
+    mark: SubMark
+    block: usize
+    types: List[u32]
+    params: List[u32]
+
+pub struct Gen:
+    pub cx: Cx
+    pub names: *mut Names
+    pub b: TirBuilder
+    ## The target, over its parameters.
+    pub target: u32
+    pub handles: Handles
+    pub counted: Counted? = .None
+    ## The factories this body calls, each once, in the order found.
+    pub wanted: List[Handle] = []
+    seen: Set[u32] = Set::new()
+
+## A generator of the body `def`, of kind `kind`.
+pub fn generator(cx: &Cx, target: u32, def: u32, kind: u8, handles: Handles) -> Gen:
+    context := Cx { names: cx.names, items: cx.items.clone(), docs: cx.docs }
+    Gen { cx: context, names: cx.names, b: builder(def, kind), target, handles }
+
+impl Gen:
+    ## Ends the body with its root block, and gives the factories it calls.
+    pub fn finish(self, root: u32) -> (Body, List[Handle]):
+        names := self.names
+        wanted := self.wanted
+        match self.b.finish(root, &[], &[]):
+            .Ok(done) =>
+                let mut body = done
+                # The backend reads no dependency map.
+                erase_deps(&mut body, &mut names.pool)
+                (body, wanted)
+            .Err(errs) =>
+                # Only a bug of the generator gives an invalid body.
+                panic("generated structure: ${errs[0].what}")
+
+    # The parameters of `owner`, as types.
+    fn params_of(&self, owner: u32) -> List[u32]:
+        [for i in 0..self.cx.arity(owner) => param(self.names, owner, i)]
+
+    # A call of the factory of `made`, the method `name` of the owner.
+    fn handle_call(&mut self, made: Made, name: string, ty: u32, field: u32) -> u32:
+        names := self.names
+        owner := self.handles.owner(names)
+        def := hidden_method(names, owner, name)
+        args := match self.handles:
+            .Methods(_) => self.params_of(owner)
+            .Supplied =>
+                if field == VOID: [self.target] else: [self.target, field]
+        if self.seen.insert(def):
+            self.wanted.push(Handle { made, def, ty, field })
+        targs := names.pool.list(&args)
+        self.b.call(&.Item(def, targs), &[], &.None, ty, SYN)
+
+    pub fn variant_handle(&mut self, v: &Var) -> u32:
+        ty := self.variant_ty()
+        self.handle_call(.Variant(v.index), "handle ${v.index}", ty, VOID)
+
+    pub fn field_handle(&mut self, v: &Var, m: &Mem) -> u32:
+        ty := self.handle_ty(m.ty)
+        name := "handle ${v.index} ${m.position}"
+        self.handle_call(.Field(v.index, m.position), name, ty, m.ty)
+
+    # The member directory of `v`, shared by every build.
+    fn members(&mut self, v: &Var) -> u32:
+        ty := self.members_ty()
+        self.handle_call(.Members(v.index), "members ${v.index}", ty, VOID)
+
+    # The variant directory, one a type rather than one a build.
+    fn choices(&mut self) -> u32:
+        ty := self.choices_ty()
+        self.handle_call(.Choices, "choices", ty, VOID)
+
+    ## The value that the factory of `made` keeps.
+    pub fn factory(&mut self, made: Made, vars: &List[Var]) -> u32:
+        match made:
+            .Variant(v) => self.new_variant_handle(&vars[v])
+            .Field(v, k) => self.new_field_handle(&vars[v], &vars[v].members[k])
+            .Members(v) => self.new_members(&vars[v])
+            .Choices => self.new_choices(vars)
+
+    # The directory `Members[S]` of the walked members of `v`, with one key
+    # a member, each a reference to its own record.
+    fn new_members(&mut self, v: &Var) -> u32:
+        s := self.target
+        member_ty := self.std_ty("Member")
+        key_def := self.std("KeyRecord")
+        key_ty := self.record_ref(key_def, &[s])
+        # One closure without captures serves every key.
+        o := self.open_closure([s])
+        yes := self.bool_(true)
+        any := self.close_closure(o, yes, u32(BOOL))
+        let mut infos: List[u32] = []
+        let mut keys: List[u32] = []
+        for m in &v.members:
+            if m.omitted:
+                continue
+            # A `Member` holds the list of its facts, so it does not copy:
+            # the entry and the key each build their own.
+            infos.push(self.member_info(v, m))
+            info := self.member_info(v, m)
+            key := self.new_data(key_def, &[s], &[("info", info), ("hd_type", any)])
+            keys.push(self.static_ref(key, key_ty))
+        list := self.names.known.list
+        infos_ty := self.adt(list, &[member_ty])
+        all := self.new_list(infos_ty, &infos)
+        keys_ty := self.adt(list, &[key_ty])
+        held := self.new_list(keys_ty, &keys)
+        def := self.std("MembersRecord")
+        record := self.new_data(def, &[s], &[("infos", all), ("hd_keys", held)])
+        ty := self.members_ty()
+        self.static_ref(record, ty)
+
+    fn new_choices(&mut self, vars: &List[Var]) -> u32:
+        let mut handles: List[u32] = []
+        for v in vars:
+            handles.push(self.variant_handle(v))
+        variant_ty := self.variant_ty()
+        list_ty := self.adt(self.names.known.list, &[variant_ty])
+        list := self.new_list(list_ty, &handles)
+        ty := self.choices_ty()
+        self.static_ref(list, ty)
+
+    ## The type `*List[Variant[S]]` of the variant directory: every build
+    ## lends the list to its source's `variant`, and none copies it.
+    pub fn choices_ty(&self) -> u32:
+        variant_ty := self.variant_ty()
+        list := self.adt(self.names.known.list, &[variant_ty])
+        self.names.pool.reference(list, false, true)
+
+    fn std(&self, name: string) -> u32:
+        self.names.item("std.meta", name)
+
+    fn std_ty(&self, name: string) -> u32:
+        self.adt(self.std(name), &[])
+
+    pub fn adt(&self, def: u32, args: &List[u32]) -> u32:
+        pool := &mut self.names.pool
+        list := pool.list(args)
+        pool.intern_ty(&.Adt(.Declared(def), list))
+
+    # A shared reference to the record `def[args]`, the type of a handle, a
+    # key or a directory.
+    fn record_ref(&self, def: u32, args: &List[u32]) -> u32:
+        record := self.adt(def, args)
+        self.names.pool.reference(record, false, true)
+
+    ## `Field[S, F]`: a shared reference to a `FieldRecord[S, F]`.
+    pub fn handle_ty(&self, f: u32) -> u32:
+        self.record_ref(self.std("FieldRecord"), &[self.target, f])
+
+    ## `Variant[S]`: a shared reference to a `VariantRecord[S]`.
+    pub fn variant_ty(&self) -> u32:
+        self.record_ref(self.std("VariantRecord"), &[self.target])
+
+    ## `Members[S]`: a shared reference to a `MembersRecord[S]`.
+    pub fn members_ty(&self) -> u32:
+        self.record_ref(self.std("MembersRecord"), &[self.target])
+
+    # The value at `path` in the record that `r` refers to, read in one
+    # place: each step is a struct of `std.meta` and its field.
+    fn record_path(&mut self, r: u32, path: &List[(string, string)], ty: u32) -> u32:
+        let mut proj: List[Proj] = [.Deref]
+        for (def, name) in path:
+            fields := self.std_fields(self.std(def))
+            proj.push(.Field(word(self.field_at(&fields, name))))
+        at := self.b.place(&Place { root: .Value(r), proj })
+        self.b.emit(READ, at, READ_COPY, ty, SYN)
+
+    # A reference of type `ty` to `record`, held in a cell that a factory
+    # keeps in static data, so the reference is one address no count changes.
+    fn static_ref(&mut self, record: u32, ty: u32) -> u32:
+        flags := L_READ | L_ASSIGNED | L_CAPTURED | L_CAPTURED_ASSIGNED
+        held := self.b.local(self.b.ty_of(record), self.names.sym("\$record"), flags, SYN)
+        self.b.set(held, record, SYN)
+        at := self.b.place(&Place { root: .Local(held), proj: [] })
+        self.b.emit(REF, at, 0, ty, SYN)
+
+    # The fields of the struct `def` of `std.meta`, in order.
+    fn std_fields(&self, def: u32) -> List[Field]:
+        # The resolver supplies the records of annot.structure.decl.
+        let .Some(item) = (self.cx.items)(def) else:
+            panic("no record ${self.names.path(def)}")
+        let .Struct(fields, _) = &item.data else:
+            panic("${self.names.path(def)} is no record")
+        fields.clone()
+
+    fn field_at(&self, fields: &List[Field], name: string) -> usize:
+        for k in 0..fields.len():
+            if self.names.text(fields[k].name) == name:
+                return k
+        panic("a structure record has no field `$name`")
+
+    # The declared type of the field `name` of the struct `def` of `std.meta`.
+    fn field_ty(&self, def: string, name: string) -> u32:
+        fields := self.std_fields(self.std(def))
+        fields[self.field_at(&fields, name)].ty
+
+    # A value of `def[args]` from its fields' values by name.
+    fn new_data(&mut self, def: u32, args: &List[u32], vals: &List[(string, u32)]) -> u32:
+        fields := self.std_fields(def)
+        let mut refs = [for _ in &fields => NONE]
+        for (name, value) in vals:
+            refs[self.field_at(&fields, name)] = value
+        for k in 0..refs.len():
+            if refs[k] == NONE:
+                panic("a structure record misses `${self.names.text(fields[k].name)}`")
+        rec := self.b.record(&refs)
+        ty := self.adt(def, args)
+        self.b.emit(NEW_STRUCT, NONE, rec, ty, SYN)
+
+    fn usize_(&mut self, n: usize) -> u32:
+        self.b.const_value(u32(USIZE), u64(n))
+
+    fn bool_(&mut self, v: bool) -> u32:
+        self.b.const_value(u32(BOOL), if v: 1 else: 0)
+
+    ## The variant `index` of `ty` with the payloads `held`.
+    pub fn variant(&mut self, index: usize, held: &List[u32], ty: u32) -> u32:
+        rec := self.b.record(held)
+        self.b.emit(NEW_VARIANT, word(index), rec, ty, SYN)
+
+    # A list of type `lt` with `items`, built as a list literal is
+    # (`expr.list.builder`).
+    fn new_list(&mut self, lt: u32, items: &List[u32]) -> u32:
+        names := self.names
+        trait_ := names.known.from_list_literal
+        item := self.list_item(lt)
+        targs := names.pool.list(&[item])
+        made := names.child(trait_, MEMBER, "literal_with_capacity")
+        n := self.usize_(items.len())
+        with_capacity := Callee.TraitMethod(trait_, made, lt, targs, CHOICE_BOUND, 0)
+        v := self.b.call(&with_capacity, &[n], &.None, lt, SYN)
+        if items.is_empty():
+            return v
+        l := self.b.local(lt, names.sym("\$list"), L_READ | L_ASSIGNED, SYN)
+        self.b.set(l, v, SYN)
+        pushed := names.child(trait_, MEMBER, "literal_push")
+        push := Callee.TraitMethod(trait_, pushed, lt, targs, CHOICE_BOUND, 0)
+        to := names.pool.reference(lt, true, false)
+        for x in items:
+            at := self.b.place(&Place { root: .Local(l), proj: [] })
+            r := self.b.emit(REF, at, REF_LOCAL | REF_MUT, to, SYN)
+            _ := self.b.call(&push, &[r, *x], &.None, VOID, SYN)
+        self.b.get(l, READ_MOVE, lt, SYN)
+
+    # The item type of a `List[T]`: a tuple's rest (types.tuple.rest.list)
+    # and the directories are lists.
+    fn list_item(&self, t: u32) -> u32:
+        let .Some(item) = self.names.pool.sole_arg(t, self.names.known.list) else:
+            panic("a generated list must be a List")
+        item
+
+    # `Facts` with no fact: the field is a list that every copy shares
+    # (`annot.structure.reference-facts`).
+    fn no_facts(&mut self) -> u32:
+        shared := self.field_ty("Facts", "items")
+        lt := self.names.pool.ref_inner(shared)
+        list := self.new_list(lt, &[])
+        items := self.static_ref(list, shared)
+        facts := self.std("Facts")
+        self.new_data(facts, &[], &[("items", items)])
+
+    ## The `Facts` that `body` builds (`annot.fact.read`): a call of it, as a
+    ## default's is; or an empty one with no body.
+    pub fn facts_value(&mut self, body: u32?) -> u32:
+        let .Some(def) = body else:
+            return self.no_facts()
+        ty := self.std_ty("Facts")
+        targs := self.facts_args(def)
+        called := self.b.record(&[def, targs])
+        earlier := self.b.call_args_record(&[], &.None)
+        self.b.emit(DEFAULT_CALL, called, earlier, ty, SYN)
+
+    # The instance arguments of the facts body `def`: a typed fact is a value
+    # at the member's type (`annot.typed-fact.check`), so a generic target's
+    # facts body is generic too. One of the struct or enum takes the
+    # target's arguments, and one of a derivation its own parameters.
+    fn facts_args(&self, def: u32) -> u32:
+        names := self.names
+        owner := names.paths.parent(def)
+        match names.pool.adt(self.target):
+            .Some((data, args)) if data == owner => return args
+            _ => pass
+        own := self.params_of(owner)
+        names.pool.list(&own)
+
+    # `VariantInfo.shared` of `v` (`annot.variant.shared-pairs`): each shared
+    # field's name with its value, read from its global.
+    fn shared_pairs(&mut self, v: &Var) -> u32:
+        lt := self.field_ty("VariantInfo", "shared")
+        pair_ty := self.list_item(lt)
+        erased := self.names.pool.bare_trait(self.names.known.inspectable)
+        let mut pairs: List[u32] = []
+        for f in &v.shared:
+            name := self.b.const_str(f.name)
+            x := self.b.read_global(f.global, READ_COPY, f.ty, SYN)
+            value := self.erase_value(x, f.ty, erased)
+            rec := self.b.record(&[name, value])
+            pairs.push(self.b.emit(NEW_TUPLE, NONE, rec, pair_ty, SYN))
+        self.new_list(lt, &pairs)
+
+    # Opens a closure without captures of parameters of `types`.
+    fn open_closure(&mut self, types: List[u32]) -> Opened:
+        let mut params: List[u32] = []
+        for i in 0..types.len():
+            params.push(self.b.local(types[i], self.names.sym("p$i"), L_PARAM, SYN))
+        mark := self.b.open_sub(&params)
+        block := self.b.open_block()
+        Opened { mark, block, types, params }
+
+    # Closes `o`, whose value is `v`, of type `ret`.
+    fn close_closure(&mut self, o: Opened, v: u32, ret: u32) -> u32:
+        root := self.b.close_block(o.block, v, ret, SYN)
+        pool := &mut self.names.pool
+        deps := pool.fn_deps_written(&o.types, ret, &[])
+        params := pool.list(&o.types)
+        ty := pool.intern_ty(&.Fn(params, ret, EMPTY_ROW, false, FIXED, deps))
+        self.b.close_sub(&o.mark, root, ty, SYN)
+
+    # The copied `value` of type `ty` in a new object, as a shared reference
+    # to the trait value `erased` that keeps its place.
+    fn erase_value(&mut self, value: u32, ty: u32, erased: u32) -> u32:
+        names := self.names
+        to := names.pool.reference(ty, true, true)
+        targs := names.pool.list(&[ty])
+        moved := self.b.call(&.Item(names.known.host_provider, targs), &[value], &.None, to, SYN)
+        held := self.b.local(to, names.sym("\$reference"), 0, SYN)
+        self.b.set(held, moved, SYN)
+        block := self.b.open_block()
+        source := self.b.get(held, READ_COPY, to, SYN)
+        given := self.b.coerce(C_REF_TO_TRAIT_VALUE, NONE, source, erased, SYN)
+        made := self.b.close_block(block, given, erased, SYN)
+        ref_ty := names.pool.reference(erased, false, true)
+        self.b.emit(REF_DYN, made, NONE, ref_ty, SYN)
+
+    fn lent(&self, t: u32) -> u32:
+        self.names.pool.reference(t, false, false)
+
+    # Member `m` of the value that `s` refers to, lent without a copy.
+    fn member_reference(&mut self, s: u32, v: &Var, m: &Mem) -> u32:
+        to := self.lent(m.ty)
+        # A newtype is its one member: its place is lent as the base type's.
+        match (self.cx.items)(v.def):
+            .Some(item) =>
+                match &item.data:
+                    .Newtype(_, _, _) => return self.b.coerce(C_WEAKEN, NONE, s, to, SYN)
+                    _ => pass
+            .None => pass
+        let mut proj: List[Proj] = [.Deref]
+        if v.shape == .Enum:
+            proj.push(.Variant(word(v.index)))
+        proj.push(.Field(word(m.position)))
+        at := self.b.place(&Place { root: .Value(s), proj })
+        self.b.emit(REF, at, REF_LOCAL, to, SYN)
+
+    # `SwitchTag` or `SwitchInt` of `v`, by `tag`.
+    fn switch(&mut self, tag: u8, v: u32, index: usize, then: u32, other: u32, ty: u32) -> u32:
+        rec := self.b.record(&[word(index), then, other])
+        self.b.emit(tag, v, rec, ty, SYN)
+
+    # A block of its one instruction, which never completes.
+    fn leaving(&mut self, tag: u8, a: u32) -> u32:
+        block := self.b.open_block()
+        _ := self.b.emit(tag, a, NONE, NEVER, SYN)
+        self.b.close_block(block, NONE, NEVER, SYN)
+
+    # The decision of a match on the enum that `s` refers to, one arm for
+    # each of `tags`. The scrutinee is lent for its tag, not copied. Without
+    # `other`, the value has one of the tags; else that arm takes the rest.
+    # Cost: a pair of blocks a tag, and no recursion.
+    fn decision(&mut self, s: u32, tags: &List[usize], other: usize?) -> u32:
+        block := self.b.open_block()
+        at := self.b.place(&Place { root: .Value(s), proj: [.Deref] })
+        value := self.b.emit(READ, at, READ_BORROW, self.target, SYN)
+        let mut open: List[(u32, usize)] = []
+        for arm in 0..tags.len():
+            open.push((self.leaving(TO_ARM, word(arm)), self.b.open_block()))
+        _ := match other:
+            .Some(arm) => self.b.emit(TO_ARM, word(arm), NONE, NEVER, SYN)
+            .None => self.b.emit(UNREACHABLE, NONE, NONE, NEVER, SYN)
+        while true:
+            let .Some((yes, no)) = open.pop() else:
+                break
+            rest := self.b.close_block(no, NONE, NEVER, SYN)
+            _ := self.switch(SWITCH_TAG, value, tags[open.len()], yes, rest, VOID)
+        self.b.close_block(block, NONE, NEVER, SYN)
+
+    # A match on the enum that `s` refers to: `then` where it holds the
+    # variant `index`, else `other`.
+    fn if_variant(&mut self, s: u32, index: usize, then: u32, other: u32, ty: u32) -> u32:
+        decision := self.decision(s, &[index], .Some(1))
+        rec := self.b.record(&[decision, then, other])
+        self.b.emit(MATCH, s, rec, ty, SYN)
+
+    # A panic of a category (`flow.panic.report`), which ends the block.
+    fn panic_(&mut self, category: string, message: string) -> void:
+        def := self.names.item("std.rt.bytes", "panic_with")
+        c := self.b.const_str(category)
+        m := self.b.const_str(message)
+        _ := self.b.call(&.Item(def, EMPTY_LIST), &[c, m], &.None, VOID, SYN)
+        _ := self.b.emit(UNREACHABLE, NONE, NONE, NEVER, SYN)
+
+    # The documentation at `path` below the target's type, as a `string?`.
+    fn doc_value(&mut self, v: &Var, path: &List[string]) -> u32:
+        ty := self.field_ty("Member", "doc")
+        let found: string? = if v.def == NONE:
+            .None
+        else:
+            self.cx.docs.get(&path.join(".")).copied()
+        match found:
+            .Some(text) =>
+                value := self.b.const_str(text)
+                self.variant(1, &[value], ty)
+            .None => self.variant(0, &[], ty)
+
+    fn variant_info(&mut self, v: &Var) -> u32:
+        name := self.b.const_str(v.name)
+        index := self.usize_(v.index)
+        facts := self.facts_value(v.facts)
+        doc := self.doc_value(v, &(if v.of_data(): [] else: [v.name]))
+        type_doc := self.doc_value(v, &[])
+        of_data := self.bool_(v.of_data())
+        let positional: usize = 0
+        let included: usize = 0
+        for m in &v.members:
+            if m.positional:
+                positional += 1
+                if !m.omitted:
+                    included += 1
+        unnamed := self.usize_(positional)
+        named := self.usize_(v.members.len() - positional)
+        taken := self.usize_(included)
+        shared := self.shared_pairs(v)
+        self_ty := self.std_ty("SelfRef")
+        self_ref := self.variant(usize(v.self_ref), &[], self_ty)
+        def := self.std("VariantInfo")
+        self.new_data(
+            def,
+            &[],
+            &[
+                ("name", name),
+                ("index", index),
+                ("facts", facts),
+                ("doc", doc),
+                ("type_doc", type_doc),
+                ("of_data", of_data),
+                ("positional", unnamed),
+                ("named", named),
+                ("included_positional", taken),
+                ("shared", shared),
+                ("self_ref", self_ref),
+            ],
+        )
+
+    # The handle `Variant[S]` of `v` (`annot.handle.constants`), with
+    # `holds` (`annot.handle.holds`).
+    fn new_variant_handle(&mut self, v: &Var) -> u32:
+        info := self.variant_info(v)
+        borrowed := self.lent(self.target)
+        o := self.open_closure([borrowed])
+        held := if v.of_data():
+            self.bool_(true)
+        else:
+            source := self.b.get(o.params[0], READ_COPY, borrowed, SYN)
+            yes := self.b.open_block()
+            t := self.bool_(true)
+            then := self.b.close_block(yes, t, u32(BOOL), SYN)
+            no := self.b.open_block()
+            f := self.bool_(false)
+            other := self.b.close_block(no, f, u32(BOOL), SYN)
+            self.if_variant(source, v.index, then, other, u32(BOOL))
+        holds := self.close_closure(o, held, u32(BOOL))
+        def := self.std("VariantRecord")
+        record := self.new_data(def, &[self.target], &[("info", info), ("hd_holds", holds)])
+        ty := self.variant_ty()
+        self.static_ref(record, ty)
+
+    # The `Member` of `m`.
+    fn member_info(&mut self, v: &Var, m: &Mem) -> u32:
+        name := self.b.const_str(m.name)
+        position := self.usize_(m.position)
+        facts := self.facts_value(m.facts)
+        doc := self.doc_value(v, &(if v.shape == .Enum: [v.name, m.declared] else: [m.declared]))
+        embedded := self.bool_(m.embedded)
+        positional := self.bool_(m.positional)
+        self_ty := self.std_ty("SelfRef")
+        self_ref := self.variant(usize(m.self_ref), &[], self_ty)
+        def := self.std("Member")
+        self.new_data(
+            def,
+            &[],
+            &[
+                ("name", name),
+                ("position", position),
+                ("facts", facts),
+                ("doc", doc),
+                ("embedded", embedded),
+                ("positional", positional),
+                ("self_ref", self_ref),
+            ],
+        )
+
+    # The handle `Field[S, F]` of member `m` of `v` (`annot.handle.*`):
+    # `get` lends the member, and panics on another variant; `default` runs
+    # its declared default.
+    fn new_field_handle(&mut self, v: &Var, m: &Mem) -> u32:
+        info := self.member_info(v, m)
+        borrowed := self.lent(self.target)
+        result := self.lent(m.ty)
+        o := self.open_closure([borrowed])
+        x := self.b.get(o.params[0], READ_COPY, borrowed, SYN)
+        read := if v.of_data():
+            self.member_reference(x, v, m)
+        else:
+            holds := self.b.open_block()
+            val := self.member_reference(x, v, m)
+            then := self.b.close_block(holds, val, result, SYN)
+            no := self.b.open_block()
+            self.panic_(MISMATCH, "the value does not hold the variant `${v.name}`")
+            other := self.b.close_block(no, NONE, NEVER, SYN)
+            self.if_variant(x, v.index, then, other, result)
+        get := self.close_closure(o, read, result)
+        has_default := self.bool_(m.has_default)
+        opt := self.names.pool.applied(self.names.known.option, m.ty)
+        made := self.open_closure([])
+        given := if m.has_default:
+            d := self.default_of(v, m)
+            self.variant(1, &[d], opt)
+        else:
+            self.variant(0, &[], opt)
+        default := self.close_closure(made, given, opt)
+        def := self.std("FieldRecord")
+        record := self.new_data(
+            def,
+            &[self.target, m.ty],
+            &[
+                ("info", info),
+                ("hd_get", get),
+                ("hd_has_default", has_default),
+                ("hd_default", default),
+            ],
+        )
+        ty := self.handle_ty(m.ty)
+        self.static_ref(record, ty)
+
+    # The declared default of member `m` of `v` (`annot.handle.default`,
+    # `annot.omit.default`).
+    fn default_of(&mut self, v: &Var, m: &Mem) -> u32:
+        names := self.names
+        body := names.child(v.def, HIDDEN, m.declared)
+        # Only a member of a struct or an enum declares one.
+        let (_, args) = names.pool.adt_parts(self.target)
+        called := self.b.record(&[body, args])
+        earlier := self.b.call_args_record(&[], &.None)
+        self.b.emit(DEFAULT_CALL, called, earlier, m.ty, SYN)
+
+    # `T::default()` for an omitted positional member of type `T`.
+    fn type_default(&mut self, ty: u32, choice: (u32, u32)) -> u32:
+        trait_ := self.names.known.default
+        method := self.names.child(trait_, MEMBER, "default")
+        callee := Callee.TraitMethod(trait_, method, ty, EMPTY_LIST, choice._0, choice._1)
+        self.b.call(&callee, &[], &.None, ty, SYN)
+
+    # A call of `method` of the protocol `trait_` through the parameter `w`,
+    # whose `&mut W` it passes on (annot.structure.protocol-ref).
+    fn protocol_call(
+        &mut self,
+        trait_: u32,
+        method: string,
+        w: (u32, u32),
+        own: &List[u32],
+        args: &List[u32],
+    ) -> u32:
+        names := self.names
+        def := names.child(trait_, MEMBER, method)
+        sig := self.cx.method_sig(def)
+        wt := names.pool.ref_inner(w._1)
+        s := self.target
+        mine := own.clone()
+        to := names.pool.subst(sig.ret, fn(owner: u32, index: u16) -> u32?:
+            if owner == trait_:
+                .Some(if index == 0: wt else: s)
+            else if owner == def:
+                mine.get(usize(index))
+            else:
+                .None
+        )
+        let mut targs = self.cx.protocol_args(trait_, s)
+        protocol := names.pool.list(&targs)
+        ret := names.pool.with_assoc_args(to, trait_, protocol)
+        let mut all = [self.b.get(w._0, READ_COPY, w._1, SYN)]
+        all.extend(args.clone())
+        targs.extend(own.clone())
+        list := names.pool.list(&targs)
+        self.b.call(&.TraitMethod(trait_, def, wt, list, CHOICE_BOUND, 0), &all, &.None, ret, SYN)
+
+    # `r?` of a `Result[T, E]` in a body of result type `ret`: its `T`, or a
+    # return of the error.
+    fn try_(&mut self, r: u32, ret: u32) -> u32:
+        # Every protocol method gives a `Result` (`annot.walker.decl`).
+        let (_, args) = self.names.pool.adt_parts(self.b.ty_of(r))
+        parts := self.names.pool.list_items(args)
+        good := self.b.open_block()
+        v := if parts[0] == VOID: NONE else: self.b.payload(r, 0, 0, READ_MOVE, parts[0], SYN)
+        ok := self.b.close_block(good, v, parts[0], SYN)
+        bad := self.b.open_block()
+        e := self.b.payload(r, 1, 0, READ_MOVE, parts[1], SYN)
+        failed := self.variant(1, &[e], ret)
+        _ := self.b.emit(RETURN, failed, NONE, NEVER, SYN)
+        other := self.b.close_block(bad, NONE, NEVER, SYN)
+        self.switch(SWITCH_TAG, r, 0, ok, other, parts[0])
+
+    ## The locals of the parameters of `sig`, with their types.
+    pub fn params(&mut self, sig: &FnSig) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        for (name, ty) in &sig.params:
+            out.push((self.b.local(ty, name, L_PARAM, SYN), ty))
+        out
+
+    # The traversal of one variant: `variant`, then each member it does not
+    # omit (`annot.walk.enum-match`, `annot.walk.enum-members`,
+    # `annot.describe.order`); `walk` passes a rest member to `rest`
+    # (`annot.walk.rest`). `value` is the walked one, or none for `describe`.
+    fn visit(&mut self, trait_: u32, w: (u32, u32), v: &Var, value: u32?, ret: u32) -> void:
+        data := value.is_some() && v.shape == .Data
+        h := self.variant_handle(v)
+        r := self.protocol_call(trait_, if data: "data_variant" else: "variant", w, &[], &[h])
+        _ := self.try_(r, ret)
+        for m in &v.members:
+            if m.omitted:
+                continue
+            let mut args = [self.field_handle(v, m)]
+            let method = "member"
+            let own = m.ty
+            match value:
+                .Some(s) =>
+                    args.push(self.member_reference(s, v, m))
+                    if data:
+                        method = "data_member"
+                    else if m.rest:
+                        method = "rest"
+                        own = self.list_item(m.ty)
+                .None => pass
+            r := self.protocol_call(trait_, method, w, &[own], &args)
+            _ := self.try_(r, ret)
+
+    ## `walk(&self, w)`: matches the borrowed value, then lends its members.
+    pub fn walk(&mut self, sig: &FnSig, vars: &List[Var]) -> u32:
+        ps := self.params(sig)
+        walker := self.names.known.walker
+        block := self.b.open_block()
+        x := self.b.get(ps[0]._0, READ_COPY, ps[0]._1, SYN)
+        if vars.is_empty():
+            _ := self.b.emit(UNREACHABLE, NONE, NONE, NEVER, SYN)
+        else if vars.len() == 1 && vars[0].of_data():
+            self.visit(walker, ps[1], &vars[0], .Some(x), sig.ret)
+        else:
+            # One decision reads the tag, then an arm makes the calls.
+            let mut arms: List[u32] = []
+            for v in vars:
+                arm := self.b.open_block()
+                self.visit(walker, ps[1], v, .Some(x), sig.ret)
+                arms.push(self.b.close_block(arm, NONE, VOID, SYN))
+            let mut blocks = [self.decision(x, &[for v in vars => v.index], .None)]
+            blocks.append(&mut arms)
+            rec := self.b.record(&blocks)
+            _ := self.b.emit(MATCH, x, rec, VOID, SYN)
+        ok := self.variant(0, &[NONE], sig.ret)
+        self.b.close_block(block, ok, sig.ret, SYN)
+
+    ## `describe(d)`: every variant in order (`annot.describe.order`).
+    pub fn describe(&mut self, sig: &FnSig, vars: &List[Var]) -> u32:
+        ps := self.params(sig)
+        describer := self.names.known.describer
+        block := self.b.open_block()
+        for v in vars:
+            self.visit(describer, ps[0], v, .None, sig.ret)
+        ok := self.variant(0, &[NONE], sig.ret)
+        self.b.close_block(block, ok, sig.ret, SYN)
+
+    ## `build(s)` (`annot.build.enum-variant`): the source chooses among
+    ## every variant, then the chosen one is built.
+    pub fn build(&mut self, sig: &FnSig, vars: &List[Var]) -> u32:
+        ps := self.params(sig)
+        src := ps[0]
+        source := self.names.known.source
+        ret := sig.ret
+        block := self.b.open_block()
+        let subject: u32? = match &self.counted:
+            .Some(c) => c.subject
+            .None => .None
+        value := if vars.len() == 1 && vars[0].shape == .Data:
+            choice := self.variant_handle(&vars[0])
+            r := self.protocol_call(source, "data_variant", src, &[], &[choice])
+            _ := self.try_(r, ret)
+            self.build_variant(&vars[0], src, ret)
+        else:
+            match subject:
+                # A tuple has one choice, and no tag to test for it.
+                .Some(_) if vars.len() == 1 => self.build_variant(&vars[0], src, ret)
+                .Some(field) => self.build_same(vars, field, src, ret)
+                .None => self.build_chosen(vars, src, ret)
+        ok := self.variant(0, &[value], ret)
+        self.b.close_block(block, ok, ret, SYN)
+
+    # Builds the variant that the value in the source's field `field` holds.
+    fn build_same(&mut self, vars: &List[Var], field: u32, src: (u32, u32), ret: u32) -> u32:
+        at := self.b.place(&Place { root: .Local(src._0), proj: [.Deref, .Field(field)] })
+        to := self.lent(self.target)
+        subject := self.b.emit(READ, at, READ_COPY, to, SYN)
+        let mut blocks = [self.decision(subject, &[for v in vars => v.index], .None)]
+        for v in vars:
+            arm := self.b.open_block()
+            value := self.build_variant(v, src, ret)
+            blocks.push(self.b.close_block(arm, value, self.target, SYN))
+        rec := self.b.record(&blocks)
+        self.b.emit(MATCH, subject, rec, self.target, SYN)
+
+    # Builds the variant that the source chooses from the directory: a test
+    # of each index in the last one's `else`.
+    fn build_chosen(&mut self, vars: &List[Var], src: (u32, u32), ret: u32) -> u32:
+        s := self.target
+        directory := self.choices()
+        variant_ty := self.variant_ty()
+        list := self.adt(self.names.known.list, &[variant_ty])
+        at := self.b.place(&Place { root: .Value(directory), proj: [.Deref] })
+        to := self.lent(list)
+        lent := self.b.emit(REF, at, REF_LOCAL, to, SYN)
+        r := self.protocol_call(self.names.known.source, "variant", src, &[], &[lent])
+        chosen := self.try_(r, ret)
+        path := [("VariantRecord", "info"), ("VariantInfo", "index")]
+        index := self.record_path(chosen, &path, u32(USIZE))
+        let mut open: List[(u32, usize)] = []
+        for v in vars:
+            arm := self.b.open_block()
+            x := self.build_variant(v, src, ret)
+            then := self.b.close_block(arm, x, s, SYN)
+            open.push((then, self.b.open_block()))
+        self.panic_(MISMATCH, "the source chose no variant of the type")
+        let value = NONE
+        while true:
+            let .Some((then, other)) = open.pop() else:
+                break
+            rest := self.b.close_block(other, value, if value == NONE: NEVER else: s, SYN)
+            value = self.switch(SWITCH_INT, index, vars[open.len()].index, then, rest, s)
+        value
+
+    # Builds variant `v` from the source `src` (`annot.build.next-option` to
+    # `annot.build.construct`, `annot.tuple.build`): `next` until `.None`,
+    # `member` for each key with the value read so far, `missing` for each
+    # member never named, then the value from one local a member.
+    fn build_variant(&mut self, v: &Var, src: (u32, u32), ret: u32) -> u32:
+        names := self.names
+        source := names.known.source
+        let cursor: u32? = .None
+        match &self.counted:
+            .Some(c) =>
+                if c.sequential:
+                    return self.build_in_order(v, c.cursor, src, ret)
+                cursor = .Some(c.cursor)
+            .None => pass
+        let mut walked: List[usize] = []
+        for k in 0..v.members.len():
+            if !v.members[k].omitted:
+                walked.push(k)
+        members := if cursor.is_none(): self.members(v) else: NONE
+        let mut slots: List[u32] = []
+        for k in &walked:
+            m := &v.members[*k]
+            opt := names.pool.applied(names.known.option, m.ty)
+            l := self.b.local(opt, names.sym(m.name), L_READ | L_ASSIGNED, SYN)
+            none := self.variant(0, &[], opt)
+            self.b.set(l, none, SYN)
+            slots.push(l)
+        label := self.b.open_loop()
+        body := self.b.open_block()
+        position := match cursor:
+            .Some(field) => self.next_counted(field, walked.len(), label, src)
+            .None => self.next_key(members, label, src, ret)
+        self.read_key(v, &walked, &slots, position, src, ret)
+        done := self.b.close_block(body, NONE, VOID, SYN)
+        _ := self.b.close_loop(label, done, VOID, SYN)
+        let mut values: List[u32] = []
+        let next: usize = 0
+        for m in &v.members:
+            if m.omitted:
+                values.push(
+                    match m.type_default:
+                        .Some(choice) => self.type_default(m.ty, choice)
+                        .None => self.default_of(v, m)
+                )
+                continue
+            opt := names.pool.applied(names.known.option, m.ty)
+            read := self.b.get(slots[next], READ_MOVE, opt, SYN)
+            next += 1
+            some := self.b.open_block()
+            got := self.b.payload(read, 1, 0, READ_MOVE, m.ty, SYN)
+            then := self.b.close_block(some, got, m.ty, SYN)
+            none := self.b.open_block()
+            h := self.field_handle(v, m)
+            r := self.protocol_call(source, "missing", src, &[m.ty], &[h])
+            x := self.try_(r, ret)
+            other := self.b.close_block(none, x, m.ty, SYN)
+            values.push(self.switch(SWITCH_TAG, read, 1, then, other, m.ty))
+        self.construct(v, &values)
+
+    # Builds `v` from a source that visits each member once, in order, and
+    # whose cursor no hook changes: no loop and no slots. The cursor is
+    # written before each hook, which may leave with an error.
+    fn build_in_order(&mut self, v: &Var, cursor: u32, src: (u32, u32), ret: u32) -> u32:
+        at := self.b.place(&Place { root: .Local(src._0), proj: [.Deref, .Field(cursor)] })
+        let mut values: List[u32] = []
+        for m in &v.members:
+            next := self.usize_(m.position + 1)
+            _ := self.b.emit(STORE, at, next, VOID, SYN)
+            values.push(self.read_member(v, m, .None, src, ret))
+        self.construct(v, &values)
+
+    # The position of the key that the source gives next, or an exit.
+    fn next_key(&mut self, members: u32, label: u32, src: (u32, u32), ret: u32) -> u32:
+        r := self.protocol_call(self.names.known.source, "next", src, &[], &[members])
+        given := self.try_(r, ret)
+        key_def := self.std("KeyRecord")
+        key_ty := self.record_ref(key_def, &[self.target])
+        none := self.leaving(BREAK, label)
+        block := self.b.open_block()
+        held := self.b.payload(given, 1, 0, READ_MOVE, key_ty, SYN)
+        some := self.b.close_block(block, held, key_ty, SYN)
+        key := self.switch(SWITCH_TAG, given, 0, none, some, key_ty)
+        self.record_path(key, &[("KeyRecord", "info"), ("Member", "position")], u32(USIZE))
+
+    # The position in the source's cursor `field`, which it moves on, or an
+    # exit after `count`. A hook can change the cursor, so each round reads it.
+    fn next_counted(&mut self, field: u32, count: usize, label: u32, src: (u32, u32)) -> u32:
+        ty := u32(USIZE)
+        at := self.b.place(&Place { root: .Local(src._0), proj: [.Deref, .Field(field)] })
+        index := self.b.emit(READ, at, READ_COPY, ty, SYN)
+        all := self.usize_(count)
+        end := self.b.prim(P_GE, &[index, all], u32(BOOL), SYN)
+        done := self.leaving(BREAK, label)
+        arms := self.b.record(&[done, NONE])
+        _ := self.b.emit(IF, end, arms, VOID, SYN)
+        one := self.usize_(1)
+        next := self.b.prim(P_ADD, &[index, one], ty, SYN)
+        _ := self.b.emit(STORE, at, next, VOID, SYN)
+        index
+
+    fn construct(&mut self, v: &Var, values: &List[u32]) -> u32:
+        rec := self.b.record(values)
+        match v.shape:
+            .Data => self.b.emit(NEW_STRUCT, NONE, rec, self.target, SYN)
+            .Tuple => self.b.emit(NEW_TUPLE, NONE, rec, self.target, SYN)
+            .Enum => self.b.emit(NEW_VARIANT, word(v.index), rec, self.target, SYN)
+
+    # Member `m` as the source gives it, with the value read so far.
+    fn read_member(&mut self, v: &Var, m: &Mem, slot: u32?, src: (u32, u32), ret: u32) -> u32:
+        h := self.field_handle(v, m)
+        opt := self.names.pool.applied(self.names.known.option, m.ty)
+        previous := match slot:
+            .Some(l) => self.b.get(l, READ_MOVE, opt, SYN)
+            .None => self.variant(0, &[], opt)
+        method := if v.shape == .Data: "data_member" else: "member"
+        r := self.protocol_call(self.names.known.source, method, src, &[m.ty], &[h, previous])
+        self.try_(r, ret)
+
+    # One round of the loop of `build`: the member at `position` is read; a
+    # key of no member panics (`annot.build.foreign-key`). Cost: a pair of
+    # blocks a member, and no recursion.
+    fn read_key(
+        &mut self,
+        v: &Var,
+        walked: &List[usize],
+        slots: &List[u32],
+        position: u32,
+        src: (u32, u32),
+        ret: u32,
+    ) -> void:
+        let mut open: List[(u32, usize)] = []
+        for k in 0..walked.len():
+            m := &v.members[walked[k]]
+            block := self.b.open_block()
+            opt := self.names.pool.applied(self.names.known.option, m.ty)
+            x := self.read_member(v, m, .Some(slots[k]), src, ret)
+            some := self.variant(1, &[x], opt)
+            self.b.set(slots[k], some, SYN)
+            then := self.b.close_block(block, NONE, VOID, SYN)
+            open.push((then, self.b.open_block()))
+        self.panic_(MISMATCH, "the key names no member of the variant `${v.name}`")
+        while true:
+            let .Some((then, other)) = open.pop() else:
+                break
+            rest := self.b.close_block(other, NONE, VOID, SYN)
+            k := walked[open.len()]
+            _ := self.switch(SWITCH_INT, position, v.members[k].position, then, rest, VOID)
+
+## The type parameter `index` of `owner`.
+pub fn param(names: *mut Names, owner: u32, index: usize) -> u32:
+    names.pool.intern_ty(&.Param(owner, u16(index)))

@@ -12,6 +12,7 @@ use pkg.doc.entry.answer_entry
 use pkg.doc.fields.{Answer, Fields}
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
+use pkg.resolve.module.Parts
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
@@ -38,5 +39,5 @@ fn documented(job: List[u8]) -> List[u8]:
     out.bytes
 
 # `HD_SELFHOST` cannot name `check` in a page, so no job asks for bodies.
-fn no_checker(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+fn no_checker(unit: &UnitIn, built: &UnitOut, parts: &Parts, store: *mut Store) -> List[u8]:
     panic("the page's front stage has no checker")

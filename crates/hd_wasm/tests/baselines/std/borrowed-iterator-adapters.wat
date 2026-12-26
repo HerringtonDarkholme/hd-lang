@@ -2,7 +2,7 @@
 (module
   ;; @helper std/collections.list/impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back: inlined or removed by this build
   ;; @helper std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next: inlined or removed by this build
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item[Token]" (param $t0 i32) (result i32 i32 i32 i32)
     ;; (no span)
@@ -138,6 +138,10 @@
     local.get $self
     i32.const 4
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[i32]"
+    local.tee $self
+    i32.const 0
+    local.get $self
+    i32.load $heap offset=8
+    call $"impl[T < Clone] List[T] #2.cloned[i32]"
   )
 )

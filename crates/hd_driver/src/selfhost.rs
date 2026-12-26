@@ -171,7 +171,8 @@ fn installed() -> Option<&'static Installed> {
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
-pub(crate) fn identity() -> Option<&'static str> {
+#[must_use]
+pub fn identity() -> Option<&'static str> {
     installed().map(|i| i.identity.as_str())
 }
 
@@ -213,8 +214,9 @@ pub(crate) struct Session {
 #[derive(Default)]
 struct Instances {
     all: Vec<Instance>,
-    /// The instance each unit belongs to, once one took a job of it.
-    homes: HashMap<UnitId, usize>,
+    /// The instances that took a job of each unit, in order: the first has
+    /// its build, and a later one what it built for its own jobs.
+    homes: HashMap<UnitId, Vec<usize>>,
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
     failed: Option<NotImplemented>,
@@ -348,7 +350,7 @@ impl Held<'_> {
     }
 
     /// The bodies the ported checker gives for `job`, of the unit at
-    /// `path`: one table for each of its `modules` modules. The front stage
+    /// `path`: one table for each of its `modules`. The front stage
     /// makes them from the build it holds of the unit. The Rust checker
     /// takes every body a table leaves out; `HD_WORK`'s `stage_bodies`
     /// counts those the stage gave.
@@ -358,7 +360,7 @@ impl Held<'_> {
     pub(crate) fn check(
         &mut self,
         names: &Names<'_>,
-        (path, modules): (&str, usize),
+        (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<hd_check::ported::Ported>, NotImplemented> {
@@ -378,6 +380,108 @@ impl Held<'_> {
             // ruled out: a job's columns stay the kind it was given.
             Given::Syntax(_) => Err(bug("a unit's job gave a file")),
         }
+    }
+}
+
+/// An error of several modules (`selfhost/src/check/joined.hd`, `Told`): the
+/// module's index among the job's parts, that of the place there, and what is
+/// wrong.
+pub(crate) struct Told {
+    pub part: usize,
+    pub place: usize,
+    pub code: hd_diag::Code,
+    pub message: String,
+}
+
+/// A run of the statements of one module of a cycle: the module's index among
+/// the job's parts, its statements, and their instructions.
+pub(crate) struct OrderRun {
+    pub part: usize,
+    pub stmts: std::ops::Range<u32>,
+    pub insts: std::ops::Range<u32>,
+}
+
+/// Reads what `write_told` of `selfhost/src/check/joint.hd` wrote.
+fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
+    (0..r.count())
+        .map(|_| {
+            Some(Told {
+                part: r.u32() as usize,
+                place: r.u32() as usize,
+                code: hd_diag::Code::from_name(r.str())?,
+                message: r.str().to_owned(),
+            })
+        })
+        .collect()
+}
+
+impl Held<'_> {
+    /// The errors of several modules, where `parts` holds what the check stage
+    /// gave of each: for `unit`, [`hd_check::ported::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`hd_check::ported::Flow::part`] of
+    /// those of a package.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn judge(
+        &mut self,
+        ask: &str,
+        parts: &[&[u8]],
+    ) -> Result<Vec<Told>, NotImplemented> {
+        self.ask(ask, parts, read_told)
+    }
+
+    /// How the statements of the modules of a cycle run, whose
+    /// [`hd_check::ported::Flow::part`]s are `parts`, or why none can run next.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn order(
+        &mut self,
+        parts: &[&[u8]],
+    ) -> Result<Result<Vec<OrderRun>, Vec<Told>>, NotImplemented> {
+        self.ask("order", parts, |r| {
+            if r.u8() != 0 {
+                return read_told(r).map(Err);
+            }
+            let run = |r: &mut hd_base::wire::Reader<'_>| OrderRun {
+                part: r.u32() as usize,
+                stmts: r.u32()..r.u32(),
+                insts: r.u32()..r.u32(),
+            };
+            Some(Ok((0..r.count()).map(|_| run(r)).collect()))
+        })
+    }
+
+    /// The answer to the job `ask` about `parts`, which `read` reads.
+    fn ask<T>(
+        &mut self,
+        ask: &str,
+        parts: &[&[u8]],
+        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
+        let mut job = hd_base::wire::Writer::default();
+        job.bytes.extend_from_slice(ask.as_bytes());
+        job.bytes.push(b'\n');
+        job.len_of(parts);
+        for part in parts {
+            job.blob(part);
+        }
+        let bug = |why: &str| {
+            let what = format!("the front stage failed on the job `{ask}`: {why}");
+            NotImplemented::bug(Stage::PackageResult, what)
+        };
+        let given = Given::Unit(Box::default());
+        let Given::Unit(columns) = self.run(job.bytes, given, &mut |_| Vec::new(), bug)? else {
+            // ruled out: a job's columns stay the kind it was given.
+            return Err(bug("a job of modules gave a file"));
+        };
+        let [answer, ..] = *columns;
+        let bytes = answer.ok_or_else(|| bug(NOTHING))?;
+        let mut r = hd_base::wire::Reader::new(&bytes);
+        read(&mut r)
+            .filter(|_| r.ok() && r.at_end())
+            .ok_or_else(|| bug("its answer does not read"))
     }
 }
 
@@ -412,11 +516,11 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// An instance for a job of `unit`, which belongs to it from now on, or
-    /// for a job of no unit. A unit's first job takes the instance `near`
-    /// where that waits for work, else another that does, else a new one,
-    /// and waits only when the run holds as many as it may. cost: a look at
-    /// each instance per job.
+    /// An instance for a job of `unit`, or for a job of no unit: the first
+    /// free one of those that worked on the unit before, the instance
+    /// `near`, any other, else a new one. It waits only when the run holds
+    /// as many as it may and all of them work, so a unit's large job never
+    /// holds up its small ones. cost: a look at each instance per job.
     ///
     /// # Errors
     /// An instance failed, or this thread answers a job's request now.
@@ -436,21 +540,23 @@ impl Session {
                 return Err(NotImplemented::bug(Stage::UnitIface, what.to_owned()));
             }
             let free = |at: &usize| instances.all[*at].serving.is_none();
-            let at = match unit.and_then(|unit| instances.homes.get(&unit)) {
-                Some(home) => Some(*home).filter(free),
-                None => near
-                    .filter(free)
-                    .or_else(|| (0..instances.all.len()).find(free))
-                    .or_else(|| {
-                        (instances.all.len() < self.most).then(|| {
-                            instances.all.push(Instance::default());
-                            instances.all.len() - 1
-                        })
-                    }),
-            };
+            let homes = unit.and_then(|unit| instances.homes.get(&unit));
+            let at = (homes.into_iter().flatten().copied())
+                .chain(near)
+                .chain(0..instances.all.len())
+                .find(free)
+                .or_else(|| {
+                    (instances.all.len() < self.most).then(|| {
+                        instances.all.push(Instance::default());
+                        instances.all.len() - 1
+                    })
+                });
             if let Some(at) = at {
                 if let Some(unit) = unit {
-                    instances.homes.insert(unit, at);
+                    let homes = instances.homes.entry(unit).or_default();
+                    if !homes.contains(&at) {
+                        homes.push(at);
+                    }
                 }
                 let instance = &mut instances.all[at];
                 instance.serving = Some(here);
@@ -518,16 +624,17 @@ pub(crate) enum Wanted {
 pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     let mut answer = Vec::with_capacity(text.len() + 1);
-    answer.push(u8::from(wanted == Wanted::Yes));
     answer.extend_from_slice(text.as_bytes());
+    answer.push(u8::from(wanted == Wanted::Yes));
     answer
 }
 
 /// The answer to `source` that holds a parse another instance made, which
 /// `write` adds (`hd_syntax::columns::write_file`).
 pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-    let mut answer = vec![2];
+    let mut answer = Vec::new();
     write(&mut answer);
+    answer.push(2);
     answer
 }
 

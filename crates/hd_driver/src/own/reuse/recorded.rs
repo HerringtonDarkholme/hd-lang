@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_tir::own::ParamFields;
-use hd_tir::own::memory_effects::Writes;
+use hd_tir::own::Writes;
 
 use super::{Kind, lends, memory_answer, optional, record};
 use crate::own::{Exclusive, Node};
@@ -35,7 +35,7 @@ pub(in crate::own) struct Recorded {
     /// parameter across a call that may write (#1118): the parameters
     /// that relies on, and the body after the passes in exclusive mode
     /// (`sub_flags::EXCLUSIVE`). Collection gives it to the calls whose
-    /// arguments stage 7 keeps exclusive (`hd_tir::own::exclusive_call`).
+    /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_call`).
     exclusive: Mutex<HashMap<Node, Exclusive>>,
     /// Per summarized instance, the value parameters its summary lends
     /// (`Env::lent_mask`), once recorded; a recursive component's
@@ -256,7 +256,6 @@ impl Recorded {
             | Kind::Constants
             | Kind::Caller
             | Kind::Decl
-            | Kind::ThreadGuard
             | Kind::LoanGuard
             | Kind::BodyDecls => Hash128::default(),
         }

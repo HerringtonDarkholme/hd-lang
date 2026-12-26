@@ -1,0 +1,399 @@
+## What a call of an instance may do, by its checked body and all it calls: a
+## function of the program, which no order of the builds decides. The inliner
+## reads it before any body is inlined. LLVM's `FunctionAttrs` infers the same
+## bottom-up over the components of the call graph.
+##
+## Cost: each instance is read once, and its calls are visited a fixed number
+## of times (`pkg.own.memory_effects.solve`), whatever their graph.
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.Hash128
+use pkg.inline.allocations.CallMemory
+use pkg.inline.program.Hashed
+use pkg.mono.stable.{hash_order, stable}
+use pkg.own.full_copy.append.{Append, Target, component, infer}
+use pkg.own.full_copy.sink.{Action, Actions, classify}
+use pkg.own.memory_effects.{Call, Equation as Sums, Writes, external, solve}
+use pkg.program.equation.{Equation, Meaning, Reach, equation_of}
+use pkg.program.freshness.Addresses
+use pkg.program.removal.{Calls, Removal, removal_of}
+use pkg.resolve.scc.components
+use pkg.tir.body.{Body, Callee, KIND_FN, L_PARAM, Place, READ_COPY}
+use pkg.tir.tag.STORE
+use pkg.tir.builder.builder
+use pkg.tir.facts.params
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, STRING, U32, USIZE, VOID}
+
+pub struct Summary:
+    pub writes: Writes
+    ## The parameters, by bit, that name memory it only appends to.
+    pub appends: u64 = 0
+    ## What it does to a byte buffer.
+    pub action: Action = .Other
+    ## When a call with an unread result may go.
+    pub removal: Removal = .Never
+    ## Of this and of each summary below it.
+    pub digest: Hash128
+
+## An instance's body, read at its arguments.
+pub trait View < Meaning & Calls:
+    ## What `ty` is there.
+    fn at(&self, ty: u32) -> u32
+    ## Whether `ty` is a `&mut`, and whether it is a byte buffer or a
+    ## reference to one.
+    fn exclusive(&self, ty: u32) -> bool
+    fn bytes(&self, ty: u32) -> bool
+    ## What a call of `c` does to a byte buffer, by its declaration.
+    fn leaf(&self, c: &Callee) -> Action
+
+## The instances, by the numbers that [`Reach.Instance`] gives.
+pub trait Instances:
+    ## Its body; `.None` for one with none, or with arguments no body is made at.
+    fn view(&self, k: usize) -> (*Hashed, *dyn View)?
+    ## The same in every build.
+    fn identity(&self, k: usize) -> Hash128
+
+## A search for summaries, with those there are. It holds the table by its
+## address, for the search's callbacks read and fill the table themselves.
+pub struct Summaries:
+    pub known: *mut Map[usize, *Summary]
+    ## Calls read and solved: the counted test's work.
+    pub work: usize = 0
+
+pub fn summaries(known: *mut Map[usize, *Summary]) -> Summaries:
+    Summaries { known }
+
+# An instance whose summary is wanted.
+struct Member:
+    node: usize
+    identity: Hash128
+    code: *Hashed
+    view: *dyn View
+    equation: Equation
+
+impl Summaries:
+    ## Finds the summary of instance `root` and of each one below it. `share`
+    ## puts into `known` those of a list that are found already; it is given
+    ## one round of the search at a time, before any of them is read. The
+    ## instances summarized here, callees first.
+    pub fn resolve(
+        &mut self,
+        root: usize,
+        all: &dyn Instances,
+        share: fn(&List[usize]) -> void,
+    ) -> List[usize]:
+        let mut members: List[*Member] = []
+        let mut place: Map[usize, usize] = {}
+        let mut found: List[usize] = []
+        let mut round = [root]
+        let mut seen: Map[usize, bool] = { root: true }
+        while !round.is_empty():
+            share(&round)
+            let mut next: List[usize] = []
+            for node in &round:
+                if self.known.contains_key(node):
+                    continue
+                let .Some((code, view)) = all.view(*node) else:
+                    let mut known = self.known
+                    known[*node] = box(unread(all.identity(*node)))
+                    found.push(*node)
+                    continue
+                equation := equation_of(&code.body, &*view)
+                for call in &equation.calls:
+                    self.work += 1
+                    if !seen.contains_key(&call.callee):
+                        seen[call.callee] = true
+                        next.push(call.callee)
+                place[*node] = members.len()
+                identity := all.identity(*node)
+                members.push(box(Member { node: *node, identity, code, view, equation }))
+            round = next
+        edges := [for m in &members => [for call in &m.equation.calls if place.contains_key(
+            &call.callee,
+        ) => place[&call.callee]]]
+        for group in components(&edges):
+            let mut of = [for at in group => members[at]]
+            # Whichever member the search met first, the digest is the same.
+            of.sort_by(fn(a, b): hash_order(&a.identity, &b.identity))
+            found.extend([for m in &of => m.node])
+            self.summarize(of)
+        found
+
+    # The members of one component, each callee outside it known.
+    fn summarize(&mut self, of: List[*Member]) -> void:
+        let place: *Map[usize, usize] = box({for k in 0..of.len() => of[k].node: k})
+        let mut actions: List[Action] = []
+        let mut appends: List[Append] = []
+        for m in &of:
+            member := *m
+            let (action, append) = self.buffers(&*member, place)
+            actions.push(action)
+            appends.push(append)
+        let mut below: List[Hash128] = []
+        let mut sums: List[Sums] = []
+        for m in &of:
+            let mut direct = m.equation.direct.clone()
+            let mut calls: List[Call] = []
+            for call in &m.equation.calls:
+                self.work += 1
+                match place.get(&call.callee):
+                    .Some(k) => calls.push(Call { callee: *k, transfer: call.transfer.clone() })
+                    .None =>
+                        child := self.known[&call.callee]
+                        below.push(child.digest)
+                        _ := direct.join(&call.transfer.apply(&child.writes, &mut self.work))
+            sums.push(Sums { direct, calls })
+        writes := solve(&sums, &mut self.work)
+        masks := component(appends, &mut self.work)
+        # A cycle may never end, one of a single member too.
+        only := &of[0]
+        ends := of.len() == 1 && sums[0].calls.is_empty() && !writes[0].any()
+        removal := if ends: removal_of(&only.code.body, &*only.view) else: .Never
+        let mut h = stable("effects-v1")
+        match removal:
+            .Never => h.u8(0)
+            .Always => h.u8(1)
+            .Zero(k) =>
+                h.u8(2)
+                h.len(k)
+        h.len(of.len())
+        for k in 0..of.len():
+            h.hash(of[k].identity)
+            actions[k].write_digest(&mut h)
+            h.u64(masks[k])
+            h.u8(if writes[k].external: 1 else: 0)
+            h.u64(writes[k].parameters)
+            h.u64(writes[k].handles)
+        below.sort_by(hash_order)
+        below.dedup()
+        h.len(below.len())
+        for d in below:
+            h.hash(d)
+        digest := h.finish()
+        let mut known = self.known
+        for k in 0..of.len():
+            known[of[k].node] = box(
+                Summary {
+                    writes: writes[k].clone(),
+                    appends: masks[k],
+                    action: actions[k].clone(),
+                    removal: removal.clone(),
+                    digest,
+                },
+            )
+
+    # What one member does to the byte buffers and lists it is given.
+    fn buffers(&self, m: &Member, place: *Map[usize, usize]) -> (Action, Append):
+        view := m.view
+        known := self.known
+        e := &m.equation
+        let called: *Map[usize, usize] = box(
+            {for k in 0..e.rows.len() => e.rows[k]: e.calls[k].callee},
+        )
+        types := [for l in params(&m.code.body) => view.at(m.code.body.local_ty[usize(l)])]
+        action := if may_classify(&types, &*view):
+            classify(&m.code.body, &Asking { member: m, called: &*called, known })
+        else:
+            .Other
+        if action == .Append:
+            # A by-value copy of the receiver changes nothing of the caller's.
+            appends := types.len() == 2 && types[1] == u32(STRING) && view.exclusive(types[0])
+            return if appends: (action, Append::new(1)) else: (.Other, Append::new(0))
+        append := infer(
+            &m.code.body,
+            fn(t: u32) -> bool: view.exclusive(view.at(t)),
+            fn(i: usize) -> Target:
+                let .Some(callee) = called.get(&i) else:
+                    return .Known(0)
+                match place.get(callee):
+                    .Some(k) => .Member(*k)
+                    .None => .Known(known[callee].appends)
+        )
+        (action, append)
+
+# Nothing is known of what it does.
+fn unread(identity: Hash128) -> Summary:
+    let mut h = stable("effects-unread-v1")
+    h.hash(identity)
+    Summary { writes: external(), digest: h.finish() }
+
+# Whether a function of parameters `types` may be one that [`classify`] knows.
+fn may_classify(types: &List[u32], view: &dyn View) -> bool:
+    size := u32(USIZE)
+    match types.len():
+        1 => types[0] == size || view.bytes(types[0])
+        2 if types[1] == size =>
+            types[0] == size || view.exclusive(types[0]) || view.bytes(types[0])
+        2 => types[1] == u32(STRING) && view.exclusive(types[0])
+        3 =>
+            types.all(fn(t): *t == size)
+        _ => false
+
+struct Asking['a]:
+    member: &'a Member
+    called: &'a Map[usize, usize]
+    known: *mut Map[usize, *Summary]
+
+impl['a] Actions for Asking['a]:
+    fn action(&self, i: usize) -> Action:
+        match self.member.code.body.callee(i):
+            .Some(c) =>
+                leaf := self.member.view.leaf(&c)
+                if leaf != .Other:
+                    return leaf
+            .None => pass
+        let .Some(callee) = self.called.get(&i) else:
+            return .Other
+        # One of the member's own component is not known yet.
+        match self.known.get(callee):
+            .Some(child) => child.action.clone()
+            .None => .Other
+
+    fn buffer(&self, ty: u32) -> bool:
+        self.member.view.bytes(self.member.view.at(ty))
+
+let INT: u32 = u32(U32)
+
+# Function `k` calls each of `calls[k]` with its one parameter, and stores
+# through it where `stores[k]`.
+struct Graph:
+    calls: List[List[usize]]
+    stores: List[bool]
+    reads: *mut Map[usize, u32] = box({})
+
+impl Instances for Graph:
+    fn view(&self, k: usize) -> (*Hashed, *dyn View)?:
+        let mut reads = self.reads
+        reads[k] = reads.get(&k).copied().unwrap_or(0) + 1
+        if k >= self.calls.len():
+            return .None
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        p := t.local(INT, NONE, L_PARAM, NONE)
+        for to in &self.calls[k]:
+            v := t.get(p, READ_COPY, INT, NONE)
+            _ := t.call(&.Item(u32(*to), EMPTY_LIST), &[v], &.None, u32(VOID), NONE)
+        if self.stores[k]:
+            one := t.const_value(INT, 1)
+            at := t.place(&Place { root: .Local(p), proj: [.Deref] })
+            _ := t.emit(STORE, at, one, u32(VOID), NONE)
+        root := t.close_block(block, NONE, u32(VOID), NONE)
+        body := t.finish(root, &[], &[]).unwrap()
+        .Some((box(Hashed { body, hash: Hash128 { lo: 0, hi: 0 } }), box(Plain {})))
+
+    fn identity(&self, k: usize) -> Hash128:
+        Hash128 { lo: u64(k), hi: 7 }
+
+struct Plain:
+    unused: bool = false
+
+impl Addresses for Plain:
+    fn memory(&self, _c: &Callee) -> CallMemory:
+        .None
+
+    fn lends_all(&self, _c: &Callee) -> bool:
+        false
+
+    fn allocates(&self, _def: u32) -> bool:
+        false
+
+    fn room_pointer(&self, _b: &Body, _w: u32) -> bool:
+        false
+
+impl Meaning for Plain:
+    fn reach(&self, c: &Callee) -> Reach:
+        match c:
+            .Item(def, _) => .Instance(usize(def))
+            _ => .Anything
+
+    fn makes_handle(&self, _c: &Callee) -> bool:
+        false
+
+    fn forwards(&self, _c: &Callee) -> bool:
+        false
+
+    fn releases(&self, _ty: u32) -> bool:
+        false
+
+impl Calls for Plain:
+    fn removal(&self, _c: &Callee) -> Removal:
+        .Always
+
+    fn drops(&self, _ty: u32) -> bool:
+        false
+
+impl View for Plain:
+    fn at(&self, ty: u32) -> u32:
+        ty
+
+    fn exclusive(&self, _ty: u32) -> bool:
+        false
+
+    fn bytes(&self, _ty: u32) -> bool:
+        false
+
+    fn leaf(&self, _c: &Callee) -> Action:
+        .Other
+
+# A line of `n` functions, each calling the next; the last stores, and each
+# tenth also calls the one five before it.
+fn line(n: usize) -> Graph:
+    Graph {
+        calls: [for k in 0..n => [for to in [k + 1, k / 10 * 10 + 4] if to < n
+        && (to > k || k % 10 == 9) => to]],
+        stores: [for k in 0..n => k + 1 == n],
+    }
+
+fn resolved(g: &Graph, root: usize) -> Summaries:
+    let mut out = summaries(box({}))
+    _ := out.resolve(root, g, fn(_round): pass)
+    out
+
+tests:
+    it("carries a write up every call"):
+        all := resolved(&line(40), 0)
+        for k in 0..40usize:
+            assert_equal(all.known[&k].writes, Writes::parameter(0), reason="${k}")
+
+    it("tells a function that writes nothing and ends from one that may not"):
+        g := Graph { calls: [[1], [], [2], [3, 1], [9]], stores: List::filled(5, false) }
+        assert_equal(resolved(&g, 0).known[&0].removal, .Always)
+        assert_equal(resolved(&g, 2).known[&2].removal, .Never)
+        assert_equal(resolved(&g, 3).known[&3].removal, .Never)
+        # Function 9 has no body.
+        assert_equal(resolved(&g, 4).known[&4].writes, external())
+
+    it("gives one digest from every root, which covers each callee"):
+        g := Graph { calls: [[1], [2], [0, 3], [4], []], stores: List::filled(5, false) }
+        whole := resolved(&g, 0)
+        for root in 1..3usize:
+            assert_equal(resolved(&g, root).known[&0].digest, whole.known[&0].digest)
+        h := Graph { calls: g.calls.clone(), stores: [false, false, false, false, true] }
+        changed := resolved(&h, 0)
+        for k in 0..5usize:
+            assert(changed.known[&k].digest != whole.known[&k].digest)
+
+    it("reads each body once, and visits each call a fixed number of times"):
+        let mut work: List[usize] = []
+        for n in [100usize, 400]:
+            g := line(n)
+            work.push(resolved(&g, 0).work)
+            for k in 0..n:
+                assert_equal(g.reads[&k], 1)
+        assert(work[1] <= 4 * work[0] + 100, reason=debug(work))
+
+    it("shares what is found before it reads a body"):
+        g := line(20)
+        first := resolved(&g, 10)
+        reads := g.reads[&15]
+        let mut out = summaries(box({}))
+        let mut known = out.known
+        found := out.resolve(0, &g, fn(round):
+            for k in round:
+                match first.known.get(k):
+                    .Some(s) => known[*k] = *s
+                    .None => pass
+        )
+        assert_equal(g.reads[&15], reads)
+        assert(!found.contains(&15) && found.contains(&0))

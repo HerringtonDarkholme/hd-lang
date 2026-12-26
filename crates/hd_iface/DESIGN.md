@@ -622,7 +622,7 @@ The driver's jobs, each the answer to `next`:
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
-| `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
+| `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
@@ -634,7 +634,7 @@ flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `source M` | module `M`'s file: byte 0 and its text, to parse; 1 and its text, to parse and tell (`parsed`); or 2 and the parse another instance made (`hd_syntax::columns::write_file`). A `syntax` job's is its only file, asked for as `source -` |
+| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::write_file`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `place M` | what the project says of module `M`, a word each: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it. An instance keeps it, and a unit's `rank`, to the run's end |

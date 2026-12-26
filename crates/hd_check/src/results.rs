@@ -265,7 +265,7 @@ impl Results {
     /// A template names `def`: a private callable with an omitted result
     /// type follows the public signature rules, so it is an error, once at
     /// its declaration (`module.package.template-private.result`).
-    fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
+    pub(crate) fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
         let Some(omits) = self.omits.get(&def).copied().filter(|o| o.ret) else {
             return;
         };
@@ -1488,7 +1488,7 @@ pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
 /// One callable's inferred parts: what the module's items carry as its
 /// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
 /// C-bound method the sequences its parameters lend (`FnSig::spans`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Inferred {
     pub def: DefId,
     pub ret: Option<Ty>,

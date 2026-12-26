@@ -2,4 +2,4 @@
 # A recursive value type's fix-it writes a reference at the recursive
 # use (`recursive-value-type`); the fixed program checks clean.
 enum Expr(parent: Expr?):
-    Num(n: i64)
+    Num(n: i64) -> Expr(.None)

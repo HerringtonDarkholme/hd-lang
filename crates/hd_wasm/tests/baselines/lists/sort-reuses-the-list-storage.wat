@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "drift_sort_range[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]" (func $"drift_sort_range[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]" (param i32 i32 i32)))
   (import "fixture" "drift_sort_range[u32, std.collections.sort.DriftByOrd]" (func $"drift_sort_range[u32, std.collections.sort.DriftByOrd]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[u32]" (func $"impl[T < Clone] Clone for List[T].clone[u32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[u32]" (func $"impl[T < Clone] List[T] #2.cloned[u32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -209,7 +209,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[u32]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[u32]"
     local.set $t1
     local.set $t2
     i32.store $heap offset=48

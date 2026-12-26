@@ -87,7 +87,7 @@
     i64.gt_u
     if
       i32.const 3
-      i32.const 1970 ;; &"file length exceeds the target address space"
+      i32.const 1946 ;; &"file length exceeds the target address space"
       i32.const 44
       return
     end

@@ -19,6 +19,13 @@ name = "stage_conformance"
 harness = false
 required-features = ["stage-conformance"]
 
+# Counts the fuel of the stages, which only the wasmtime runner meters, on
+# one thread.
+[[test]]
+name = "checker_work"
+harness = false
+required-features = ["stage-conformance"]
+
 [features]
 stage-conformance = ["testing", "wasmtime"]
 # Local release-server hook; enabled by this crate's test-only self dependency.

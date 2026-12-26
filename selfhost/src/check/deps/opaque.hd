@@ -73,7 +73,7 @@ tests:
     use pkg.check.alone.judge
 
     it("takes a pointer that the callee can only keep"):
-        conflict := "conflicting-access: conflicting use of a borrowed place"
+        conflict := "conflicting-access"
         shelf := "trait Marker\n\ntrait Shown:\n    fn shown(&self) -> i32\n\ntrait Quiet < Shown\n\nfn keep[T](n: &mut i32, x: T) -> void:\n    pass\n\nfn mark[T < Marker](n: &mut i32, x: T) -> void:\n    pass\n\nfn show[T < Quiet](n: &mut i32, x: T) -> void:\n    pass\n\nimpl Marker for *mut User\n\nimpl Shown for *mut User:\n    fn shown(&self) -> i32: 1\n\nimpl Quiet for *mut User\n\n"
         rule := "ref.excl.args.pointer.opaque"
         judge(

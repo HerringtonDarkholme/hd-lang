@@ -389,6 +389,27 @@ fn dropping_a_child_traits_only_called_slot_emits_its_widenings_again() {
     );
 }
 
+/// Which slots `T` keeps depends on every caller: without the only call of
+/// `b`, the slot of `c` moves, so `call_c`, whose own body is the same, is
+/// emitted again. `plain`, which touches no trait value, is not.
+#[test]
+fn dropping_another_functions_call_emits_a_dyn_caller_again() {
+    let source = include_str!("programs/dyn_diamond_work/three_dyn_callers.hd");
+    // `call_b` calls `a` instead: `b` loses its only call through `dyn T`.
+    let edited = source.replacen("x.b()", "x.a()", 1);
+    assert_ne!(source, edited, "the edit applies");
+    let store = MemoryStore::default();
+    build(&store, &main_file(source));
+    let warm = build(&store, &main_file(&edited));
+    let emitted = own_emitted(&warm);
+    assert!(emitted.contains(&"own/main/call_c"), "{emitted:?}");
+    assert!(!emitted.contains(&"own/main/plain"), "{emitted:?}");
+    assert_eq!(
+        warm.wasm,
+        build(&MemoryStore::default(), &main_file(&edited)).wasm
+    );
+}
+
 /// The program `declarations.hd`, with each of `edits` (`from`, `to`)
 /// made once, built warm over its cold build: the units the warm build
 /// emitted, after checking its module is the cold build's of the edited

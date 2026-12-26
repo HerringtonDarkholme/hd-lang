@@ -1,5 +1,4 @@
-## The parameters that can supply the receiver of a `Facts.find`: a port of
-## `hd_mono::facts::useful`. As in LLVM's `ADCE`, a newly demanded value
+## The parameters that can supply the receiver of a `Facts.find`. As in LLVM's `ADCE`, a newly demanded value
 ## walks its operands once through a worklist, rather than carrying
 ## parameter sets over every instruction. It admits candidates and proves
 ## nothing: whole-root aliases, mutations and unknown calls may mark extra

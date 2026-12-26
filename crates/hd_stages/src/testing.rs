@@ -1,8 +1,8 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the syntax stage, for
 //! `hd_syntax::parse`, the front, optimizer and code stages, for the driver
-//! (`hd_driver::selfhost`), the host
-//! bindings' generators, and the ABI model's program.
+//! (`hd_driver::selfhost`), the host bindings' generators, and the ABI
+//! model's program.
 //!
 //! cost: one start of Node in a test process that parses or links, one per
 //! thread that optimizes at once, and one

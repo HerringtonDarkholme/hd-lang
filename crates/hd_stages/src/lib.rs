@@ -84,8 +84,8 @@ impl Program {
     pub fn embedded(self) -> Option<&'static [u8]> {
         match self {
             Program::Syntax => Some(SYNTAX),
-            Program::Opt => Some(OPT),
             Program::Front => Some(FRONT),
+            Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
             Program::Format => Some(FMT),
             Program::Packages => Some(PACKAGES),

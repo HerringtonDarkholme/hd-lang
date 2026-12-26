@@ -95,6 +95,15 @@ impl ModuleScope:
                 self.use_row.push(use_row)
                 self.index[name] = row
 
+    ## Binds the name `name`, whatever bound it before.
+    pub fn rebind(&mut self, name: string, b: Binding, origin: u8) -> void:
+        match self.index.get(&name).copied():
+            .Some(row) =>
+                self.binding[usize(row)] = b
+                self.origin[usize(row)] = origin
+                self.use_row[usize(row)] = NO_ROW
+            .None => self.bind(name, b, origin, NO_ROW)
+
     ## Starts noting each name [`ModuleScope.lookup`] is asked for, in
     ## this scope and every copy of it.
     pub fn track(&mut self) -> void:

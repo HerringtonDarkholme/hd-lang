@@ -479,6 +479,15 @@ let LOCAL_ROW: u32 = 0x7FFFFFF
 pub fn is_local(id: u32) -> bool:
     id & LOCAL != 0
 
+## The local tier of a body that waits for the check of others
+## ([`Pool.suspend_body`]).
+pub struct OpenBody:
+    local: Cols
+    index: IdTable
+    generation: u32
+    open: bool
+    tier: usize
+
 ## The pool: the global tier, which every body shares, and the local tier
 ## of the body being checked, which [`Pool.begin_body`] empties.
 pub struct Pool:
@@ -487,6 +496,12 @@ pub struct Pool:
     local: Cols
     local_index: IdTable
     generation: u32
+    # The generation of the last body begun.
+    bodies: u32
+    ## The number of the local tier among those of the run, which no other
+    ## has: what is kept of its types is worth nothing in another.
+    pub tier: usize
+    tiers: usize
     ## Whether a body is open, so its variables may be interned.
     in_body: bool
     # The pool left where [`Pool.take`] took one from.
@@ -506,6 +521,9 @@ pub fn new_pool() -> Pool:
         local: cols(),
         local_index: id_table(),
         generation: 0,
+        bodies: 0,
+        tier: 0,
+        tiers: 0,
         in_body: false,
         taken: false,
         work: 0,
@@ -532,6 +550,9 @@ impl Pool:
                 local: cols(),
                 local_index: id_table(),
                 generation: 0,
+                bodies: 0,
+                tier: 0,
+                tiers: 0,
                 in_body: false,
                 taken: true,
                 work: 0,
@@ -544,12 +565,36 @@ impl Pool:
     pub fn begin_body(&mut self) -> void:
         self.local = cols()
         self.local_index = id_table()
-        self.generation = (self.generation + 1) & GEN_MASK
+        self.bodies = (self.bodies + 1) & GEN_MASK
+        self.generation = self.bodies
+        self.tiers += 1
+        self.tier = self.tiers
         self.in_body = true
 
     ## Ends the body's local tier: interning a variable is an error again.
     pub fn end_body(&mut self) -> void:
         self.in_body = false
+
+    ## Sets the open body's local tier aside for the check of other bodies,
+    ## which a proof of this one asks for: [`Pool.resume_body`] takes it back.
+    ## Cost: a move of the columns.
+    pub fn suspend_body(&mut self) -> OpenBody:
+        body := OpenBody {
+            local: replace(&mut self.local, cols()),
+            index: replace(&mut self.local_index, id_table()),
+            generation: self.generation,
+            open: self.in_body,
+            tier: self.tier,
+        }
+        self.in_body = false
+        body
+
+    pub fn resume_body(&mut self, body: OpenBody) -> void:
+        self.local = body.local
+        self.local_index = body.index
+        self.generation = body.generation
+        self.in_body = body.open
+        self.tier = body.tier
 
     ## Items in the global tier, as the run's metrics report them.
     pub fn item_count(&self) -> u32:
@@ -716,6 +761,18 @@ impl Pool:
                 },
             )
         RowData { keys, params }
+
+    ## The function type of a join that takes `params`, tasks or a list of
+    ## them, and gives `result`: each reference of the result is the one that
+    ## the task in its place gives (`Ck::join_fn_ty`).
+    pub fn joining(&mut self, params: u32, result: u32, suspends: bool) -> u32:
+        let slots: usize = 0
+        for t in self.list_items(params):
+            slots += self.ref_slots(t)
+        ids := [for k in 0..slots => u32(k + 1)]
+        same := slots != 0 && self.ref_slots(result) == slots
+        deps := if same: self.fn_deps(&ids, &ids) else: NO_DEPS
+        self.intern_ty(&.Fn(params, result, EMPTY_ROW, suspends, FIXED, deps))
 
     ## Interns a dependency map (`FnDeps`): `ins` gives each input slot's
     ## lifetime and `outs` each result slot's, any nonzero word naming one,
@@ -1243,6 +1300,13 @@ impl Pool:
     ## The trait value of `def` with no arguments and no bindings.
     pub fn bare_trait(&mut self, def: u32) -> u32:
         self.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
+
+    ## The trait value `t` without its associated bindings.
+    pub fn without_bindings(&mut self, t: u32) -> u32:
+        match self.get(t):
+            .TraitValue(def, args, bindings) if !bindings.is_empty() =>
+                self.intern_ty(&.TraitValue(def, args, []))
+            _ => t
 
     ## Generic parameter `index` of `owner`: a row parameter, as a row,
     ## when `row`, else a type parameter.

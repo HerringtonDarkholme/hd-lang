@@ -14,7 +14,7 @@
 use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
-use pkg.syntax.green.{Events, FINISH, GreenTree, START, START_PENDING, TOKEN_EVENT, build}
+use pkg.syntax.green.{Events, GreenTree, START, build}
 use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
 use pkg.syntax.layout.{
     DEDENT,
@@ -24,6 +24,7 @@ use pkg.syntax.layout.{
     LayoutCursor,
     MISSING,
     NEWLINE,
+    NO_KIND,
     SAME_LINE,
     TOKEN,
     closes,
@@ -251,9 +252,6 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.is_keyword
 use pkg.unicode.{is_xid_continue, is_xid_start}
 
-# No token kind: `current` at a layout token or the end, or a kind past
-# the last token.
-let NO_KIND: u8 = 255
 # No layout token: `layout` at a real token or the end.
 let NO_LAYOUT: u8 = 255
 
@@ -957,6 +955,8 @@ pub struct Parser:
     # and those of the trait or implementation around the members.
     declared_generics: List[string] = []
     enclosing_generics: List[string] = []
+    # Where each `[` that a scan passed closes ([`Self.close_of`]).
+    closes: Map[usize, usize] = {}
     # For the next suite, an `if` header whose `):` closes a later line
     # than the keyword's: the `)`'s offset (NONE for none) and the
     # header's indentation.
@@ -984,9 +984,7 @@ impl Parser:
         comments := toks.com_kind.len()
         tokens := toks.len()
         let mut events = Events {}
-        events.tag.reserve(tokens * 3)
-        events.value.reserve(tokens * 3)
-        events.forward.reserve(tokens * 3)
+        events.words.reserve(tokens * 3)
         Parser {
             cur: LayoutCursor::new(toks, src),
             text,
@@ -1058,7 +1056,7 @@ impl Parser:
 
     # The next real token's kind, or NO_KIND at a layout token or the end.
     fn current(&mut self) -> u8:
-        if self.cur.peek() == TOKEN: self.cur.toks.kind[self.cur.pos()] else: NO_KIND
+        self.cur.peek_kind()
 
     fn layout(&mut self) -> u8:
         next := self.cur.peek()
@@ -1103,7 +1101,7 @@ impl Parser:
             # A token the lexer rejected is the statement's first error.
             if self.lexed.len() > 0 && self.lexed_covers(self.start_of(token)):
                 self.stmt_errored = true
-            self.events.push(TOKEN_EVENT, u32(token))
+            self.events.token(token)
             self.suite_closed = false
             self.cur.bump()
         else if next != EOF:
@@ -1203,13 +1201,12 @@ impl Parser:
 
     fn start(&mut self) -> usize:
         at := self.events.len()
-        self.events.push(START_PENDING, u32(ERROR_NODE))
+        self.events.start()
         at
 
     fn complete(&mut self, marker: usize, kind: u16) -> Done:
-        self.events.tag[marker] = START
-        self.events.value[marker] = u32(kind)
-        self.events.push(FINISH, 0)
+        self.events.complete(marker, kind)
+        self.events.finish()
         Done { start: marker, kind }
 
     # Drops a marker that wraps nothing (its tokens stay with the parent).
@@ -1219,7 +1216,7 @@ impl Parser:
 
     fn precede(&mut self, done: Done) -> usize:
         marker := self.start()
-        self.events.forward[done.start] = u32(marker - done.start)
+        self.events.forward(done.start, marker)
         marker
 
     # One token wrapped in a node.
@@ -1804,8 +1801,8 @@ impl Parser:
     # The completed nodes from event `from` on are tuples, names and `_`.
     fn tuple_of_names(&self, from: usize) -> bool:
         for e in from..self.events.len():
-            if self.events.tag[e] == START:
-                node := u16(self.events.value[e])
+            if self.events.tag(e) == START:
+                node := self.events.kind(e)
                 if node != TUPLE_EXPR && node != NAME_EXPR && node != PLACEHOLDER_EXPR:
                     return false
         true
@@ -3068,9 +3065,36 @@ impl Parser:
         _ := self.expect_token(R_BRACKET, "']'")
         self.complete(marker, TYPE_ARGUMENT_LIST)
 
+    # Where the `[` at token `open` closes: the token count when the file
+    # ends first, or nothing when another delimiter is unbalanced inside it.
+    # Cost: a walk of what is inside, which finds the ends of the brackets
+    # there too, so each token is walked once.
+    fn close_of(&mut self, open: usize) -> usize?:
+        match self.closes.get(&open):
+            .Some(close) => return .Some(*close)
+            .None => pass
+        let mut stack = [open]
+        for index in open + 1..self.count():
+            kind := self.kind_at(index)
+            if opens(kind):
+                stack.push(index)
+            else if closes(kind):
+                at := stack[stack.len() - 1]
+                if (self.kind_at(at) == L_BRACKET) != (kind == R_BRACKET):
+                    return .None
+                _ := stack.pop()
+                if kind == R_BRACKET:
+                    self.closes[at] = index
+                if stack.is_empty():
+                    return .Some(index)
+        for at in &stack:
+            if self.kind_at(*at) == L_BRACKET:
+                self.closes[*at] = self.count()
+        .Some(self.count())
+
     # Whether the positional argument beginning here is unambiguously a
-    # const expression (`grammar.generic.const.argument`). Cost: a scan to
-    # the argument's end.
+    # const expression (`grammar.generic.const.argument`). Cost: a step for
+    # each token of the argument outside its nested brackets.
     fn const_argument_ahead(&mut self) -> bool:
         if expression_starter(self.current()):
             return true
@@ -3088,7 +3112,10 @@ impl Parser:
         let depth = leading_parens
         let bracket_depth: usize = 0
         let prev = IDENT
-        for index in (self.pos() + start + 1)..self.count():
+        let at = self.pos() + start + 1
+        while at < self.count():
+            index := at
+            at += 1
             kind := self.kind_at(index)
             before := prev
             prev = kind
@@ -3106,6 +3133,14 @@ impl Parser:
             if kind == L_PAREN && bracket_depth == 0 && is_name(before):
                 return true
             if kind == L_BRACKET:
+                if bracket_depth == 0:
+                    # Nothing inside a nested bracket decides.
+                    match self.close_of(index):
+                        .Some(close) =>
+                            at = close + 1
+                            prev = R_BRACKET
+                            continue
+                        .None => pass
                 depth += 1
                 bracket_depth += 1
                 continue
@@ -5120,6 +5155,19 @@ tests:
         at := fn(needle: string) -> u32: u32(text.find(needle).expect("a place"))
         assert_equal(scopes, [(at("(1"), at("fn f")), (at("[2"), at("fn g")), (at("(3"), NONE)])
         assert_equal(parse(text.to_utf8()).diagnostics.len(), 3)
+
+    it("tells a constant argument from a type past nested brackets"):
+        for (arguments, constants) in [
+            ("A[B[1 + 2]], x * 2, (C[3], D)", 3),
+            ("A[(B[C[x]])], C[D, E] + 1", 1),
+            ("A[f(B[1])], g(A[B])", 2),
+            ("${"A[".repeat(200)}B${"]".repeat(200)}", 0),
+        ]:
+            parsed := parse("let v: F[$arguments] = w\n".to_utf8())
+            found := parsed.tree.kind.filter(fn(k): *k == CONST_ARGUMENT).len()
+            assert_equal(found, constants, reason=arguments)
+        # An unclosed bracket ends the scan with the file.
+        assert(!parse("let v: F[A[B[C, D\n".to_utf8()).diagnostics.is_empty())
 
     it("reports a comparison chain once"):
         parsed := parse("x := a < b < c\n".to_utf8())

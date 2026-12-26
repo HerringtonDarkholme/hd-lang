@@ -1,0 +1,15 @@
+use std.meta.inline
+use pkg.right.{Named, thrice}
+
+pub struct Left[T]:
+    pub value: T
+
+impl[T] Named for Left[T]:
+    fn name(&self) -> string: "left"
+
+@inline(.Always)
+pub fn twice(n: i32) -> i32: thrice(n)
+
+tests:
+    it("stands alone"):
+        _x := 1

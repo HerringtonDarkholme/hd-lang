@@ -1,0 +1,736 @@
+## The errors of a module that belong to no body (#3384): what its
+## declarations break among themselves. The walk of `hd_check::header`'s
+## `stage_b` and `private_items`, over every item of the module at once: the
+## written types ([`pkg.check.written`]), private names in public signatures
+## ([`pkg.check.expose`]), declarations that hold themselves by value
+## ([`pkg.check.contain`]), what an implementation owes its trait
+## ([`pkg.check.fulfil`]), implementations that overlap
+## ([`pkg.check.coherence`]), and the rules of single signatures
+## ([`pkg.check.signature`]).
+##
+## rustc's `wfcheck` is the same pass: one item at a time under that item's
+## own parameter environment, and only what certainly fails is reported.
+##
+## A goal that the port cannot answer is noted in `left` with the code it
+## may stand for. A module with one is not checked in full, and its reader
+## must not take the lack of an error for an acceptance.
+##
+## A module with one is refused even when each of its bodies is fine. The
+## driver reports these next to what the Rust checker finds in the same
+## module and compares neither, so an error that both give shows twice: a
+## check that moves here turns its Rust half off in the same commit.
+##
+## Cost: each item once, and what the modules above say.
+use std.collections.Set
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+use pkg.check.boundary.{Lent, boundary}
+use pkg.check.bounds.{Bounds, bounds}
+use pkg.check.coherence.overlaps
+use pkg.check.conflicts.promotions
+use pkg.check.conform.check_method
+use pkg.check.deps.layout.SlotCounts
+use pkg.check.told.{Told, nothing_told}
+use pkg.check.entry.{Entries, entry_point}
+use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
+use pkg.check.fulfil.{check_impl, missing_members}
+use pkg.check.marked.{check_marked, marked}
+use pkg.check.report.{TOO_COMPLEX, in_order}
+use pkg.check.optin.opt_in
+use pkg.check.signature.{check_signature, result_paths, row_patterns}
+use pkg.check.stored.stored_references
+use pkg.check.written.{
+    alias_uses,
+    check_bound,
+    check_containment,
+    check_defaults,
+    check_key,
+    check_type,
+    settled,
+}
+use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
+use pkg.resolve.diag.Diag
+use pkg.resolve.heads.{FN, Head, IMPL, TRAIT}
+use pkg.resolve.item.{Generic, Item, ItemData}
+use pkg.resolve.locals.Locals
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.show.show_ty
+use pkg.resolve.resolver.ModScopes
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.state.{Lower, Unit}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.uses.tests_block
+use pkg.resolve.world.ModIn
+use pkg.syntax.kind.{BLOCK, FN_DECL}
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.types.intern.NONE
+
+## An error of the declaration `item` at its written type `slot`, 0 for its
+## header.
+pub struct Fault:
+    pub item: u32
+    pub slot: u32
+    pub code: string
+    pub message: string
+    ## Declarations to make public, or private, instead.
+    pub shows: List[(u32, bool)] = []
+    ## The slots to write `*` before.
+    pub refs: List[u32] = []
+    ## Its bytes, when it is not at a slot.
+    pub span: Span? = .None
+    ## The implementation that it conflicts with, which may be another
+    ## module's.
+    pub beside: u32 = NONE
+
+## The check of one module's declarations, and of the one it is at.
+pub struct Heads:
+    pub u: *mut Unit
+    pub names: *mut Names
+    pub bounds: *mut Bounds
+    pub item: *Item
+    pub found: List[Fault] = []
+    ## What could not be told, each once.
+    pub left: Set[string] = Set::new()
+    ## The types without an error, by the environment they were checked in.
+    pub clean: Set[(u32, u32)] = Set::new()
+    pub private: Private
+    ## The closed instances whose members were walked, and those that hold
+    ## themselves.
+    pub instances: Set[u32] = Set::new()
+    pub cycles: Set[u32] = Set::new()
+    ## The instances none of whose members holds itself.
+    pub whole: Set[u32] = Set::new()
+    pub derives: Derivable
+    ## The members, by their type and slot, that lack a derived trait.
+    pub uncovered: Set[(u32, u32)] = Set::new()
+    ## Whether the item has its one `type-too-large`, and its one
+    ## `item-too-complex`, after which no goal is asked.
+    pub too_deep: bool = false
+    pub too_complex: bool = false
+    # The slots of the item with a `trait-resolution-depth`.
+    deep: Set[u32] = Set::new()
+    ## The module's declarations inside bodies.
+    pub locals: *Locals
+    ## How many references each type holds.
+    pub slots: SlotCounts
+    ## The types walked so far, for cost tests.
+    pub work: usize = 0
+
+impl Heads:
+    ## The type `t` in a message about the item.
+    pub fn show(&mut self, t: u32) -> string:
+        alias := match &self.item.data:
+            .Alias(_, _, _) => true
+            _ => false
+        if !alias:
+            return show_ty(self.names, t)
+        self.names.shown_alias = self.item.def
+        text := show_ty(self.names, t)
+        self.names.shown_alias = NONE
+        text
+
+    pub fn report(&mut self, slot: u32, code: string, message: string) -> void:
+        self.found.push(Fault { item: self.item.def, slot, code, message })
+
+    ## An error of the item at `span`.
+    pub fn report_at(&mut self, span: Span, code: string, message: string) -> void:
+        self.found.push(Fault { item: self.item.def, slot: 0, code, message, span: .Some(span) })
+
+    ## `trait-resolution-depth` once a slot: the first proof past the limit
+    ## tells the cause of the others.
+    pub fn report_depth(&mut self, slot: u32, message: string) -> void:
+        if self.deep.insert(slot):
+            self.report(slot, "trait-resolution-depth", message)
+
+    ## Ends the goals of an item that needs too many steps.
+    pub fn exhausted(&mut self) -> void:
+        if self.too_complex:
+            return
+        self.too_complex = true
+        self.report(0, "item-too-complex", TOO_COMPLEX)
+
+    ## Notes that the port cannot tell whether an error is there.
+    pub fn leave(&mut self, why: string) -> void:
+        _ := self.left.insert(why)
+
+    ## Takes up the declaration `it`: its own bounds hold from here on.
+    pub fn enter(&mut self, it: *Item) -> void:
+        self.item = it
+        self.too_deep = false
+        self.too_complex = false
+        self.deep = Set::new()
+        self.bounds.assume_header(it.def)
+
+## An error at a declaration of another module, or of an implementation that
+## conflicts with another: with the spans of both where this module has them.
+pub struct Apart:
+    pub fault: Fault
+    pub at: Span? = .None
+    pub beside: Span? = .None
+
+## What the check of a module's declarations found.
+pub struct Declared:
+    ## Its errors, in source order.
+    pub rows: List[Diag]
+    ## Why it is not checked in full, when it is not.
+    pub left: List[string]
+    ## Its errors that are at a declaration of another module, and those of two
+    ## implementations that conflict.
+    pub elsewhere: List[Apart] = []
+    ## What the methods of its host capability traits lend.
+    pub lent: List[Lent] = []
+    ## The types walked, for cost tests.
+    pub work: usize
+
+## Checks the declarations of each module of `built`, a unit or some of its
+## modules, whose sources are `mods`. `entries` says which are entry modules; without it, no `main`
+## is held to the rules of an entry point.
+pub fn unit_errors(
+    built: &UnitOut,
+    mods: &List[ModIn],
+    entries: *Entries = box(Entries {}),
+    told: *mut Told = box(nothing_told()),
+) -> List[Declared]:
+    u := built.unit
+    solver := box(bounds(u, told.contained))
+    let mut clashes: List[List[Fault]] = [for _ in mods => []]
+    for (k, f) in overlaps(u, &built.modules, &built.anchors):
+        clashes[k].push(f)
+    let mut known: Set[u32] = Set::new()
+    let mut doubled: Set[u32] = Set::new()
+    for items in &built.modules:
+        for it in items:
+            if !known.insert(it.def):
+                _ := doubled.insert(it.def)
+    twice := box(doubled)
+    let mut out: List[Declared] = []
+    for k in 0..mods.len():
+        given := replace(&mut clashes[k], [])
+        out.push(
+            module_errors(
+                u,
+                solver,
+                mods[k].src,
+                mods[k].path,
+                &built.scopes[k],
+                &built.modules[k],
+                &built.anchors[k],
+                &built.heads[k],
+                given,
+                derivable(built, k, &*mods[k].src),
+                twice,
+                entries,
+            ),
+        )
+    out
+
+## Which derivation blocks of a module derive. The others have their errors.
+pub struct Derivable:
+    # Whether `Structure` names std's (`annot.block.structure-use`), outside
+    # the `tests:` block and in it.
+    outside: bool
+    within: bool
+    block: Span?
+    # Where the blocks that placement rejects start.
+    rejected: Set[u32]
+
+impl Derivable:
+    ## Whether the derivation block that starts at the byte `lo` does.
+    pub fn at(&self, lo: u32) -> bool:
+        tested := self.block.as_ref().is_some_and(fn(b): b.lo <= lo && lo < b.hi)
+        (if tested: self.within else: self.outside) && !self.rejected.contains(&lo)
+
+## [`Derivable`] of the module `k` of the unit `built`, whose tree is `src`.
+pub fn derivable(built: &UnitOut, k: usize, src: &Src) -> Derivable:
+    known := built.unit.names.known.structure
+    names := fn(scope: &ModuleScope) -> bool:
+        scope.lookup("Structure").is_some_and(fn(b): b.kind == ITEM && b.value == known)
+    scopes := &built.scopes[k]
+    outside := names(&*scopes.scope)
+    within := scopes.test_scope.is_some_and(fn(s): names(&*s))
+    let mut rejected: Set[u32] = Set::new()
+    for d in &built.diags.rows:
+        if d.code == "misplaced-derivation" && d.span.file == src.file:
+            _ := rejected.insert(d.span.lo)
+    Derivable { outside, within, block: tests_block(src), rejected }
+
+fn module_errors(
+    u: *mut Unit,
+    solver: *mut Bounds,
+    src: *Src,
+    path: string,
+    scopes: &ModScopes,
+    items: &List[*Item],
+    anchors: &List[AnchorRow],
+    heads: &List[Head],
+    given: List[Fault],
+    derives: Derivable,
+    twice: *Set[u32],
+    entries: *Entries,
+) -> Declared:
+    let mut rows = stored_references(src)
+    if items.is_empty():
+        in_order(&mut rows)
+        return Declared { rows, left: [], work: 0 }
+    locals := box(Locals::new(u.names, heads))
+    let mut h = Heads {
+        u,
+        locals,
+        names: u.names,
+        bounds: solver,
+        item: items[0],
+        found: given,
+        private: Private::new(twice),
+        derives,
+        slots: SlotCounts::new(u.names.known.suspend),
+    }
+    # Each declaration's node, and whether it is in a `tests:` block.
+    let mut nodes: Map[u32, (usize, bool)] = {}
+    # The entry points (`module.entry.definition`).
+    let mut mains: Set[u32] = Set::new()
+    entered := entries.modules.contains(&path)
+    for head in heads:
+        tested := head.test.is_some()
+        _ := nodes.get_or_insert(head.def, (head.node, tested))
+        if head.kind != IMPL && head.kind != TRAIT:
+            if entered && head.kind == FN && head.public && head.name == "main":
+                if !tested && head.local.is_none():
+                    _ := mains.insert(head.def)
+            continue
+        let .Some(block) = src.child(head.node, BLOCK) else:
+            continue
+        for f in src.children_of(block, FN_DECL):
+            for name in src.name(f):
+                def := u.names.child(head.def, MEMBER, src.text(name))
+                _ := nodes.get_or_insert(def, (f, tested))
+    let mut seen: Set[u32] = Set::new()
+    for it in items:
+        # A name declared twice is an error already, and one definition.
+        if !seen.insert(it.def):
+            continue
+        h.enter(*it)
+        at := nodes.get(&it.def).copied()
+        check_item(&mut h, src, at.map(fn(a): a._0), *it)
+        for (node, tested) in at:
+            if mains.contains(&it.def):
+                entry_point(&mut h, src, node, *it, &entries.host)
+            if marked(*it):
+                scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
+                let mut l = Lower::new(u, src, path, scope, locals)
+                check_marked(&mut h, &mut l, node, *it)
+    lent := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
+    let mut at = places(src, anchors)
+    let mut elsewhere: List[Apart] = []
+    for f in replace(&mut h.found, []):
+        own := u.names.module_of(f.item) == path
+        if own && f.beside == NONE:
+            rows.push(placed(&mut at, src, &f))
+        else:
+            span := if own: at.at(f.item, f.slot) else: .None
+            other := f.beside != NONE && u.names.module_of(f.beside) == path
+            beside := if other: at.at(f.beside, 0) else: .None
+            elsewhere.push(Apart { fault: f, at: span, beside })
+    in_order(&mut rows)
+    let mut left = [for why in &h.left => *why]
+    left.sort()
+    Declared { rows, left, elsewhere, lent, work: h.work + h.bounds.contained().work }
+
+# The diagnostic of a fault, with its fix-its.
+fn placed(at: &mut Places, src: &Src, f: &Fault) -> Diag:
+    let mut fixes: List[Fix] = []
+    for (def, show) in &f.shows:
+        # A declaration of another module is not this one's to change.
+        let .Some(span) = at.visibility(def) else:
+            continue
+        fixes.push(
+            if show:
+                Fix {
+                    message: "make the signature's private type public",
+                    exact: false,
+                    edits: [Edit { lo: span.lo, hi: span.lo, text: "pub " }],
+                }
+            else:
+                Fix {
+                    message: "make the public declaration private",
+                    exact: false,
+                    edits: [Edit { lo: span.lo, hi: span.hi, text: "" }],
+                }
+        )
+    let mut stars: List[Edit] = []
+    for slot in &f.refs:
+        match at.at(f.item, *slot):
+            .Some(span) => stars.push(Edit { lo: span.lo, hi: span.lo, text: "*" })
+            .None => pass
+    if !stars.is_empty():
+        fixes.push(Fix { message: "hold it through a reference", exact: false, edits: stars })
+    span := f.span.unwrap_or(at.at(f.item, f.slot).unwrap_or(src.root_span()))
+    Diag { code: f.code, span, message: f.message, fixes }
+
+# The written types of an item, each with its slot, whether it is a key of the
+# row, and whether other modules see it when they see the item
+# (`module.vis.signature.coverage`).
+struct WrittenType:
+    ty: u32
+    slot: u32
+    key: bool = false
+    open: bool = true
+
+fn written_types(h: &Heads, it: &Item) -> List[WrittenType]:
+    let mut out: List[WrittenType] = []
+    match &it.data:
+        .Struct(fields, _) =>
+            for k in 0..fields.len():
+                f := &fields[k]
+                open := f.public || f.embedded
+                out.push(WrittenType { ty: f.ty, slot: u32(k + 1), open })
+        .Enum(shared, variants, _) =>
+            for f in shared:
+                out.push(WrittenType { ty: f.ty, slot: u32(out.len() + 1) })
+            for v in variants:
+                for f in &v.fields:
+                    out.push(WrittenType { ty: f.ty, slot: u32(out.len() + 1) })
+        .Impl(data) => out.push(WrittenType { ty: data.self_ty, slot: 0 })
+        .Alias(body, _, _) => out.push(WrittenType { ty: body, slot: 1 })
+        .Newtype(base, _, _) => out.push(WrittenType { ty: base, slot: 1 })
+        .Binding(ty) => out.push(WrittenType { ty, slot: 0 })
+        _ =>
+            let .Some(sig) = it.sig() else:
+                return out
+            for k in 0..sig.params.len():
+                # A method's `self` is its owner's own target, checked at the
+                # header.
+                if k == 0 && sig.receiver:
+                    continue
+                out.push(WrittenType { ty: sig.params[k]._1, slot: u32(k + 1) })
+            let slot = u32(sig.params.len() + 1)
+            out.push(WrittenType { ty: sig.ret, slot })
+            for key in h.names.pool.row_data(sig.row).keys:
+                slot += 1
+                out.push(WrittenType { ty: key, slot, key: true })
+    out
+
+# Checks the item `it`, whose declaration is the node `node`.
+fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
+    open := exposed(h, it)
+    if open:
+        header_leaks(h, it)
+    binding_leaks(h, it)
+    negative_clone(h, it)
+    for w in &written_types(h, it):
+        if open && w.open:
+            leak(h, w.ty, w.slot)
+        if w.key:
+            check_key(h, w.ty, w.slot)
+        else:
+            check_type(h, w.ty, w.slot)
+    alias_uses(h, &it.alias_uses)
+    check_signature(h, it)
+    check_containment(h, it)
+    promotions(h, src, node, it)
+    generics := it.own_generics()
+    parameter_bounds(h, it, generics)
+    check_defaults(h, generics)
+    match &it.data:
+        .Trait(data) =>
+            # `Self`, and what the trait's associated types are of it.
+            this := h.names.pool.intern_ty(&.Param(it.def, 0))
+            for s in &data.supers:
+                check_bound(h, this, *s)
+            let mut own: List[u32] = []
+            for k in 0..it.generics.len():
+                own.push(h.names.pool.generic_param(it.def, u16(k + 1), it.generics[k].row))
+            args := h.names.pool.list(&own)
+            for (_, a) in &data.assoc:
+                let .Some(declared) = h.u.item(a) else:
+                    continue
+                let .AssocType(_, bounds, _) = &declared.data else:
+                    continue
+                projection := h.names.pool.intern_ty(&.Assoc(a, it.def, this, args))
+                for b in bounds:
+                    check_bound(h, projection, *b)
+        .Impl(data) =>
+            for a in h.names.pool.list_items(data.trait_args):
+                check_type(h, a, 0)
+            check_impl(h, it)
+            missing_members(h, src, node, it)
+            opt_in(h, src, node, it)
+        .Method(_, _, _, _) =>
+            for at in node:
+                check_method(h, src, at, it)
+        _ => pass
+    # A body reads its signature's types normalized.
+    for at in node:
+        let .Some(sig) = it.sig() else:
+            break
+        row_patterns(h, src, at, sig)
+        if src.child(at, BLOCK).is_some():
+            result_paths(h, src, at, sig, it.public)
+            for w in &written_types(h, it):
+                if !w.key:
+                    _ := settled(h, w.ty)
+
+# The bounds a parameter is written with are written types too
+# (`trait.bound.no-implied.positions`), errors at the header.
+fn parameter_bounds(h: &mut Heads, it: &Item, generics: &List[Generic]) -> void:
+    let (owner, first) = match &it.data:
+        .Trait(_) => (it.def, 1usize)
+        .Alias(_, _, _) => (h.names.known.alias_params, 0usize)
+        _ => (it.def, 0usize)
+    for k in 0..generics.len():
+        if generics[k].row:
+            continue
+        param := h.names.pool.intern_ty(&.Param(owner, u16(first + k)))
+        for b in &generics[k].bounds:
+            check_bound(h, param, *b)
+
+# `impl !Clone for T` where a `T` may be `Copy`, which needs `Clone`
+# (`trait.copy.supertrait`).
+fn negative_clone(h: &mut Heads, it: &Item) -> void:
+    let (not_copy, not_clone) = match &it.data:
+        .Struct(_, a) => (a.not_copy, a.not_clone)
+        .Enum(_, _, a) => (a.not_copy, a.not_clone)
+        .Newtype(_, _, a) => (a.not_copy, a.not_clone)
+        _ => (false, false)
+    if !not_clone || not_copy || !h.bounds.may_copy(it.def):
+        return
+    name := h.names.display_name(it.def)
+    message := "`$name` can be `Copy` and must implement `Clone`; declare `impl !Copy for $name` to opt out of both"
+    h.report(NEGATIVE_CLONE_SLOT, "invalid-negative-impl", message)
+
+tests:
+    use pkg.check.alone.{declarations, judge_declarations as judge}
+
+    it("a written type meets the bounds of its declaration (trait.bound.unsatisfied)"):
+        head := "trait Show:\n    fn show(&self) -> string\n\nimpl Show for i32:\n    fn show(&self) -> string: \"\"\n\nstruct Box[T < Show]:\n    pub item: T\n\n"
+        judge(
+            [
+                ("${head}fn f(x: Box[i32]) -> void: pass\n", []),
+                (
+                    "${head}fn f(x: Box[bool]) -> void: pass\n",
+                    ["unsatisfied-trait-bound 10 bool does not implement Show in `f`"],
+                ),
+                ("${head}fn f[T < Show](x: Box[T]) -> void: pass\n", []),
+                (
+                    "${head}fn f[T](x: Box[T]) -> void: pass\n",
+                    ["unsatisfied-trait-bound 10 T does not implement Show in `f`"],
+                ),
+                # The part of a type that no bound is on is a written type too.
+                (
+                    "${head}struct Holder:\n    pub all: (i32, *Box[bool])\n",
+                    ["unsatisfied-trait-bound 11 bool does not implement Show in `Holder`"],
+                ),
+                (
+                    "${head}struct Keep[T < Show = bool]:\n    pub item: T\n",
+                    ["unsatisfied-trait-bound 10 the default bool does not implement Show"],
+                ),
+            ],
+        )
+
+    it("a type that holds itself by value is one error a group (data.struct.no-recursion)"):
+        tail := "; a value cannot contain itself, so hold it through a counted reference (`*`), an optional reference, or a collection"
+        judge(
+            [
+                ("struct Node:\n    pub next: (*Node)?\n", []),
+                (
+                    "struct Node:\n    pub size: i32\n    pub next: Node?\n",
+                    [
+                        "recursive-value-type 3 the struct `Node` holds itself through the field `next`$tail",
+                    ],
+                ),
+                (
+                    "enum Tree:\n    Leaf\n    Fork(left: Side)\n\nstruct Side:\n    pub tree: Tree\n",
+                    [
+                        "recursive-value-type 6 the struct `Side` holds itself through the field `tree`$tail",
+                    ],
+                ),
+                (
+                    "type A(B)\n\ntype B(A)\n",
+                    [
+                        "recursive-value-type 1 the newtype `A` holds itself through its base type$tail",
+                    ],
+                ),
+                # A parameter that no value holds ends the recursion, though the
+                # fields of an instance grow without end.
+                ("struct Mark[T]:\n    pub at: i32\n\nstruct G:\n    pub x: Mark[G]\n", []),
+                (
+                    "struct Same[T]:\n    pub it: T\n\nstruct G:\n    pub x: Same[(G, i32)]\n",
+                    [
+                        "recursive-value-type 5 the struct `G` holds itself through the field `x`$tail",
+                    ],
+                ),
+            ],
+        )
+
+    it("instances that contain each other are one error (data.enum.no-recursion.group)"):
+        judge(
+            [
+                (
+                    "trait Source:\n    type Item\n\nstruct One: pass\n\nstruct Two: pass\n\nenum Holder[S < Source]:\n    Empty\n    Full(value: S::Item)\n\nimpl Source for One:\n    type Item = Holder[Two]\n\nimpl Source for Two:\n    type Item = Holder[One]\n",
+                    [
+                        "recursive-value-type 12 this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle",
+                    ],
+                ),
+            ],
+        )
+
+    it("a type of the language has its methods in its own module of std (trait.own.module.error)"):
+        for (home, source, code) in [
+            ("std.probe", "impl bool:\n    fn probe(self) -> void: pass\n", "nonlocal-impl"),
+            ("std.probe", "impl[T] T?:\n    fn probe(self) -> void: pass\n", "nonlocal-impl"),
+            ("app", "impl bool:\n    fn probe(self) -> void: pass\n", "orphan-impl"),
+        ]:
+            let (got, _) = declarations(source, home)
+            codes := [for g in &got => g.split(" ").nth(1).unwrap_or("")]
+            assert_equal(codes, [code], reason="$home $source ${debug(got)}")
+
+    it("a public signature names no private type (module.vis.signature)"):
+        leak := "is private, so the public"
+        judge(
+            [
+                (
+                    "struct Hidden: pass\n\npub fn f(x: *Hidden) -> void: pass\n",
+                    ["private-type-leak 3 `Hidden` $leak `f` cannot name it in its signature"],
+                ),
+                ("struct Hidden: pass\n\nfn f(x: *Hidden) -> void: pass\n", []),
+                # A private field of a public struct is seen by no module.
+                ("struct Hidden: pass\n\npub struct Shown:\n    at: Hidden\n", []),
+                (
+                    "trait Tag\n\npub struct Shown[T < Tag]:\n    pub at: T\n",
+                    ["private-type-leak 3 `Tag` $leak `Shown` cannot name it in its signature"],
+                ),
+            ],
+        )
+
+    it("an implementation owes the supertraits and members of its trait"):
+        head := "trait Named\n\ntrait Tagged < Named:\n    fn tag(&self) -> i32\n    fn all(&self) -> i32: 1\n\n"
+        judge(
+            [
+                (
+                    "${head}impl Tagged for i32:\n    fn tag(&self) -> i32: 1\n",
+                    ["missing-supertrait-implementation 7 i32 implements Tagged but not Named"],
+                ),
+                (
+                    "${head}impl Named for i32\n\nimpl Tagged for i32:\n    fn tag(&self) -> i32: 1\n",
+                    [],
+                ),
+                (
+                    "${head}impl Named for i32\n\nimpl Tagged for i32\n",
+                    ["missing-trait-method 9 the implementation does not write `tag`"],
+                ),
+                # `never` has no value, so it breaks no bound.
+                ("${head}impl Tagged for never:\n    fn tag(&self) -> i32: 1\n", []),
+            ],
+        )
+
+    it("implementations of one trait whose heads unify overlap (trait.overlap.definition)"):
+        head := "trait Show\n\nstruct Box[T]:\n    pub it: T\n\n"
+        judge(
+            [
+                ("${head}impl Show for Box[i32]\n\nimpl Show for Box[bool]\n", []),
+                (
+                    "${head}impl[T] Show for Box[T]\n\nimpl Show for Box[bool]\n",
+                    [
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                    ],
+                ),
+                # A bound tells no two of them apart.
+                (
+                    "${head}impl[T < Show] Show for Box[T]\n\nimpl Show for Box[bool]\n",
+                    [
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                    ],
+                ),
+            ],
+        )
+
+    it("an embedded member's name is given once at its depth (names.conflict.error)"):
+        parts := "struct A:\n    pub x: i32\n\nstruct B:\n    pub x: i32\n\n"
+        judge(
+            [
+                (
+                    "${parts}struct Both:\n    A\n    B\n",
+                    [
+                        "ambiguous-promoted-member 9 `Both.A.x` and `Both.B.x` are both named `x` at depth 1; hide them with a `pub` member of `Both`",
+                    ],
+                ),
+                ("${parts}struct Both:\n    A\n    B\n    pub x: i32\n", []),
+                (
+                    "${parts}struct One:\n    A\n    x: i32\n",
+                    [
+                        "ambiguous-promoted-member 9 the private member `One.x` is also promoted as `One.A.x`; rename the private member",
+                    ],
+                ),
+            ],
+        )
+
+    it("a chain of declarations costs its links"):
+        # Each alias names the one before it twice, and each struct holds the
+        # one before it twice: 2^n leaves, n types.
+        source := fn(n: usize) -> string:
+            let mut text = "type A0 = (i32, i32)\n\nstruct S0:\n    pub a: i32\n"
+            for k in 1..n + 1:
+                text += "\ntype A$k = (A${k - 1}, A${k - 1})\n"
+                text += "\nstruct S$k:\n    pub a: S${k - 1}\n    pub b: S${k - 1}\n"
+            text
+        works := [for n in [20usize, 40, 60] => declarations(source(n))._1]
+        assert_equal(works[2] - works[1], works[1] - works[0])
+        assert(works[0] < 20 * 40, reason="${works[0]}")
+
+    it("a default outlives what its bound asks (ref.region.static)"):
+        pair := "trait Saved\n\nstruct Pair[A, B]:\n    first: A\n    second: B\n\nimpl[A < 'static, B] Saved for Pair[A, B]\n\n"
+        judge(
+            [
+                ("fn f['a, T < 'static = &'static i32](x: T) -> void: pass\n", []),
+                (
+                    "fn f['a, T < 'static = &'a i32](x: T) -> void: pass\n",
+                    [
+                        "local-reference-escapes 1 the default &i32 does not outlive the lifetime required by its bound",
+                    ],
+                ),
+                # Which of the two borrows the implementation asks.
+                (
+                    "${pair}fn f['a, T < Saved = Pair[&'static i32, &'a i32]](x: T) -> void: pass\n",
+                    [],
+                ),
+            ],
+        )
+
+    it("a derivation has a template, and its members the trait (annot.derive.other)"):
+        head := "use std.core.{Eq, Listed}\nuse std.meta.Structure\n\n"
+        judge(
+            [
+                # `Hash` of this std has none.
+                (
+                    "use std.core.Hash\nuse std.core.Eq\n\n@derive(Eq, Hash)\nstruct P:\n    pub x: F\n\nstruct F: pass\n\nimpl Eq for F:\n    fn eq(&self, other: &F) -> bool: true\n",
+                    ["underivable-trait 4 `Hash` has no template and cannot be derived"],
+                ),
+                # A block of no trait only gives facts.
+                ("${head}struct P:\n    pub x: i32\n\nimpl P by Structure\n", []),
+                (
+                    "${head}struct P:\n    pub x: i32\n\nimpl Eq for P by Structure\n\nimpl Listed for P by Structure\n",
+                    [
+                        "underivable-trait 7 `Eq` is derived only with `@derive`, so a derivation block cannot derive it",
+                    ],
+                ),
+                (
+                    "${head}struct P:\n    pub x: i32 = 1\n    pub y: i32\n\nimpl Listed for P by Structure:\n    x = pass\n    y = pass\n",
+                    [
+                        "omitted-member-without-default 10 `y` is omitted but declares no default for `build` to use",
+                    ],
+                ),
+                (
+                    "${head}@derive(Eq)\nstruct P[T]:\n    pub x: T\n    pub y: Q\n\nstruct Q: pass\n",
+                    [
+                        "derive-field-missing-trait 7 the member `y` of type Q does not implement Eq, so P[T] cannot derive Eq",
+                    ],
+                ),
+                (
+                    "${head}@derive(Eq)\nenum E:\n    None\n    One(at: Q)\n    Two(Q, F)\n\nstruct Q: pass\n\nstruct F: pass\n\nimpl Eq for F:\n    fn eq(&self, other: &F) -> bool: true\n",
+                    [
+                        "derive-field-missing-trait 7 the member `One.at` of type Q does not implement Eq, so E cannot derive Eq",
+                        "derive-field-missing-trait 8 the member `Two._0` of type Q does not implement Eq, so E cannot derive Eq",
+                    ],
+                ),
+            ],
+        )

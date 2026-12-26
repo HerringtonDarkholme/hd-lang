@@ -13,8 +13,9 @@
 ##
 ## Cost: linear in the instructions, their operands' slots and the calls'
 ## maps, then the solve's.
+use std.cmp.min
 use std.collections.Set
-use pkg.check.deps.call.{CallSig, arg_ty}
+use pkg.check.deps.call.{CallSig, arg_ty, called_local}
 use pkg.check.deps.escape.is_lifetime_arg
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
@@ -33,10 +34,12 @@ use pkg.check.deps.regions.{
     RESULT,
     SCOPED_STATIC,
     RegionTable,
+    STATIC_LOCAL,
     STATIC_VALUE,
+    TOP_LEVEL,
     Solution,
 }
-use pkg.check.deps.sig.{ANY, DepSig, STATIC}
+use pkg.check.deps.sig.{ANON, ANY, DepSig, NO_SOURCE, STATIC}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.src.Src
 use pkg.tir.body.{
@@ -63,6 +66,7 @@ use pkg.tir.tag.{
     CONTEXT_NEW,
     COPY_STRUCT,
     C_PROVIDER_AS_REF,
+    DEFAULT_CALL,
     INTRINSIC,
     NEW_STRUCT,
     NEW_TUPLE,
@@ -74,7 +78,7 @@ use pkg.tir.tag.{
     STORE,
     WITH,
 }
-use pkg.tir.topo.view
+use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
 ## The regions of a value or a part of one, one per slot of its type.
@@ -110,9 +114,22 @@ enum At:
     # Behind the local reference that the local holds.
     Past(l: u32)
 
+# What the place of an instruction starts from: where the storage lies, or
+# what the value of a read refers to.
+enum Start:
+    Ends(at: At)
+    Read(v: u32)
+
+## A value whose slots `slots` are static, for the reason `cat`.
+pub struct Static:
+    pub value: u32
+    pub slots: List[usize]
+    pub cat: u8
+
 ## What a body gives the generator besides its instructions.
 pub struct Facts['a]:
     pub b: &'a Body
+    pub topo: *Topology
     pub src: *Src
     pub places: Places
     ## The maps of the calls that pass or return origins.
@@ -137,10 +154,34 @@ pub struct Facts['a]:
     ## By loan site, the call whose result holds only a part of its place,
     ## and the part (`ref.result.path.caller`).
     pub parts: Map[u32, (u32, Path)] = {}
+    ## The `let mut` top-level bindings that the body names.
+    pub changing: Set[u32] = Set::new()
+    ## The values stored in top-level bindings of an inferred type, and
+    ## those of which a proof asks it.
+    pub statics: List[Static] = []
+    ## The locals whose type writes `'static`, and at which slots.
+    pub static_locals: List[(u32, List[usize])] = []
+    ## The lifetimes of the body's own that the annotation of each closure
+    ## parameter writes, by its slots, 0 where none
+    ## (`fn.type.lifetime.call.written.closure`).
+    pub annotated: Map[u32, List[u32]] = {}
+    ## The locals whose capture by a closure is an error already.
+    pub kept_captures: Set[u32] = Set::new()
+    ## By the local of a local function's default, its closure and the
+    ## variables that it captures and lends.
+    pub lends: Map[u32, (u32, List[u32])] = {}
 
 impl['a] Facts['a]:
     pub fn ty(&self, v: u32) -> u32?:
         if is_const(v): .None else: self.b.ty.get(usize(v))
+
+    ## The body's own lifetime that slot `s` of parameter `p` writes or takes.
+    pub fn lifetime_of(&self, p: u32, s: usize) -> u32?:
+        match self.own.params.get_ref(usize(p)):
+            .Some(own) if s < own._1.len() => return .Some(own._1[s])
+            _ => pass
+        l := self.annotated.get(&p)?.get(s)?
+        if l == 0: .None else: .Some(l)
 
     pub fn runtime_site(&self, v: u32) -> bool:
         match direct(self.b, v):
@@ -168,6 +209,15 @@ pub struct Results:
     pub scoped: (u32, List[Spot])?
     ## The lifetimes each top slot of the result may depend on.
     pub ids: List[List[u32]]
+    ## Whether those are of every slot, as for a default's value, which a
+    ## signature gives a type and no more.
+    pub deep: bool = false
+    ## The local of a local function's default. A call of it holds what it
+    ## captured, so its value may refer to that.
+    pub omitted: u32? = .None
+    ## Whether they may refer to a temporary, which lives in the caller
+    ## (resolve/fresh.hd).
+    pub fresh: bool = false
     pub values: List[u32]
 
 pub struct Gen['a]:
@@ -191,8 +241,28 @@ pub struct Gen['a]:
     pub results: List[List[u32]] = []
     ## The result regions that may hold what the closure captured as well.
     pub opened: Set[u32] = Set::new()
+    ## For each closure's sub-body, what its captures hold that are errors
+    ## already: its returned value may hold it too.
+    pub reported: Map[u32, u32] = {}
+    ## By the local of a local function's default, the region of the variables
+    ## that its value may refer to.
+    pub lent: Map[u32, u32] = {}
     ## The regions of the body's own lifetimes that a call writes.
     pub owns: Map[u32, u32] = {}
+    ## By call, the region of each of its lifetimes that a function value it
+    ## returned writes, which a later call of that value passes its arguments
+    ## at (`fn.type.lifetime.call.written`).
+    pub lifetimes: Map[u32, List[(u32, u32)]] = {}
+    # The same regions, by call and lifetime.
+    # The regions of what a type written `'static` holds, and of what a
+    # mutable reference to one refers to there.
+    pinned: Set[u32] = Set::new()
+    lifetime_at: Map[(u32, u32), u32] = {}
+    # Where what each read of a counted reference refers to lies.
+    lying: *mut Map[u32, At]
+    ## The slots of closure parameters that are at a call's lifetime, and
+    ## the nodes of the closure (`fn.closure.lifetime.call`).
+    pub bound: Map[(u32, usize), (u32, u32)] = {}
 
 # The variables that `links` make one with those of `from`, `from` included.
 fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
@@ -232,7 +302,7 @@ impl['a] Gen['a]:
     ## The generator with a variable per slot of each local and value.
     pub fn new(f: Facts['a], ls: *mut Layouts) -> Gen['a]:
         locals := word(f.b.local_ty.len())
-        let mut g = Gen { f, ls, locals }
+        let mut g = Gen { f, ls, locals, lying: box({}) }
         for l in 0..g.f.b.local_ty.len():
             g.t.push(g.width(g.f.b.local_ty[l]))
         for i in 0..g.f.b.len():
@@ -243,6 +313,7 @@ impl['a] Gen['a]:
 
     ## The constraints of the whole body, solved.
     pub fn run(&mut self, results: &List[Results]) -> Solution:
+        self.call_lifetimes()
         for l in 0..self.locals:
             if self.f.b.local_flags[usize(l)] & L_PARAM != 0:
                 self.param(l)
@@ -251,10 +322,22 @@ impl['a] Gen['a]:
             v := self.local(self.f.paths[k]._0)
             if !v.r.is_empty():
                 self.seed(v.r[0], .Outside(k))
+        for (l, slots) in self.f.static_locals.clone():
+            rs := self.local(l).r
+            for s in slots:
+                _ := self.pinned.insert(rs[s])
+        self.lent_variables()
         for i in 0..self.f.b.len():
             self.at = word(i)
             self.step(i)
             self.escapes(i)
+        for (l, slots) in self.f.static_locals.clone():
+            rs := self.local(l).r
+            for s in slots:
+                node := self.f.b.local_syn[usize(l)]
+                self.checked(rs[s], self.stat, STATIC_LOCAL, node)
+        for k in 0..self.f.statics.len():
+            self.static_slots(k)
         self.call_loans()
         for x in results:
             into := [for _ in &x.ids => self.t.fresh(1)]
@@ -262,6 +345,36 @@ impl['a] Gen['a]:
                 self.returned(*v, &into, x)
             self.results.push(into)
         self.c.solve(self.t.len)
+
+    # What the default of each local function lends of what it captures: its
+    # variables, and what the defaults that it calls lend.
+    fn lent_variables(&mut self) -> void:
+        for (own, (_, vars)) in self.f.lends.clone():
+            r := self.t.fresh(1)
+            self.lent[own] = r
+            for l in vars:
+                self.seed(r, .Local(l))
+        for (own, (literal, _)) in self.f.lends.clone():
+            for l in self.f.b.captures(usize(literal)):
+                match self.lent.get(&l).copied():
+                    .Some(r) => self.flow(r, self.lent[&own])
+                    .None => pass
+
+    # Makes the region of each lifetime of a call that another call names.
+    fn call_lifetimes(&mut self) -> void:
+        let mut named: Set[(u32, u32)] = Set::new()
+        for (_, sig) in &self.f.calls:
+            for (x, y) in &sig.links:
+                for v in [x, y]:
+                    match v:
+                        .At(call, l) if l != STATIC => _ := named.insert((call, l))
+                        _ => pass
+        let mut order = [for x in &named => *x]
+        order.sort()
+        for (call, l) in order:
+            r := self.t.fresh(1)
+            self.lifetimes.get_or_insert(call, []).push((l, r))
+            self.lifetime_at[(call, l)] = r
 
     ## The number of origin `o`'s loan.
     pub fn loan(&mut self, o: Origin) -> u32:
@@ -273,18 +386,38 @@ impl['a] Gen['a]:
         self.ids[o] = l
         l
 
+    # The region of [`Gen.reported`] for the sub-body `sub`.
+    fn reported_in(&mut self, sub: u32) -> u32:
+        match self.reported.get(&sub):
+            .Some(r) => return *r
+            .None => pass
+        r := self.t.fresh(1)
+        self.reported[sub] = r
+        r
+
     fn seed(&mut self, r: u32, o: Origin) -> void:
         l := self.loan(o)
         self.c.seed(r, l)
 
     fn flow(&mut self, a: u32, b: u32) -> void:
-        self.c.outlives(a, b, self.at, FLOW)
+        self.c.outlives(a, b, self.at)
 
     fn equal(&mut self, a: u32, b: u32) -> void:
         self.c.equal(a, b, self.at)
 
-    fn checked(&mut self, from: u32, to: u32, cat: u8) -> void:
-        self.c.outlives(from, to, self.at, cat)
+    # `from` flows into `to`, which must be right, or `node` has an error.
+    fn checked(&mut self, from: u32, to: u32, cat: u8, node: u32) -> void:
+        self.c.check(from, to, self.at, cat, node)
+
+    # Where an error about value `v` of the current instruction points: at
+    # `v`, or at the instruction for a constant.
+    fn node(&self, v: u32) -> u32:
+        b := self.f.b
+        n := if is_const(v): NONE else: b.syn[usize(v)]
+        if n == NONE: self.here() else: n
+
+    fn here(&self) -> u32:
+        self.f.b.syn[usize(self.at)]
 
     fn regions(&self, key: usize) -> List[u32]:
         let (start, end) = self.t.slots(key)
@@ -462,42 +595,66 @@ impl['a] Gen['a]:
         p := self.f.b.decode_place(word)?
         self.place(&p, p.proj.len(), way)
 
-    # Where the storage of the place of instruction `i` lies.
-    fn lies(&self, i: u32, place: u32) -> At:
-        b := self.f.b
+    # Where the storage of the place of instruction `i` lies. A top-level
+    # binding is static data only for a shared reference
+    # (`ref.static.no-mut`), so an `exclusive` one asks nothing of it.
+    fn lies(&self, i: u32, place: u32, exclusive: bool) -> At:
+        let mut read: List[u32] = []
         let at = i
         let w = place
+        let found: At = .Unknown
         while true:
-            let .Some(p) = b.decode_place(w) else:
-                return .Unknown
-            match &p.root:
-                .Local(l) if (
-                    starts_deref(&p)
-                    && is_uncounted(&self.ls.u.names.pool, b.local_ty[usize(l)])
-                ) =>
-                    return .Past(l)
-                .Local(l) => return .On(.Local(l))
-                .Global(d, _) => return .On(.Global(d))
-                .Ptr(_) => return .Unknown
-                .Value(v) =>
-                    if !starts_deref(&p):
-                        if is_const(v) && p.proj.is_empty():
-                            return .On(.Literal)
-                        return .On(.Hidden(at))
-                    let .Some(t) = self.f.ty(v) else:
-                        return .On(.Hidden(v))
-                    if is_uncounted(&self.ls.u.names.pool, t):
-                        return .Behind(v)
-                    if b.tags[usize(v)] != READ:
-                        return .On(.Hidden(v))
+            match self.starts(at, w, at == i && !exclusive):
+                .Ends(end) =>
+                    found = end
+                    break
+                .Read(v) =>
+                    # Each read of a chain of counted references asks for the
+                    # rest of the chain.
+                    match self.lying.get(&v):
+                        .Some(known) =>
+                            found = *known
+                            break
+                        .None => pass
+                    read.push(v)
+                    self.ls.u.work += 1
                     at = v
-                    w = b.a[usize(v)]
-        .Unknown
+                    w = self.f.b.a[usize(v)]
+        for v in read:
+            self.lying[v] = found
+        found
+
+    # What the place `w` of instruction `i` starts from. A binding is static
+    # data only where it is `shared`.
+    fn starts(&self, i: u32, w: u32, shared: bool) -> Start:
+        b := self.f.b
+        let .Some(p) = b.decode_place(w) else:
+            return .Ends(.Unknown)
+        match &p.root:
+            .Local(l) if (
+                starts_deref(&p)
+                && is_uncounted(&self.ls.u.names.pool, b.local_ty[usize(l)])
+            ) =>
+                .Ends(.Past(l))
+            .Local(l) => .Ends(.On(.Local(l)))
+            .Global(d, _) =>
+                fixed := shared && !self.f.changing.contains(&d) && !p.proj.contains(&.Deref)
+                .Ends(.On(if fixed: .Static(d) else: .Global(d)))
+            .Ptr(_) => .Ends(.Unknown)
+            .Value(v) =>
+                if !starts_deref(&p):
+                    literal := is_const(v) && p.proj.is_empty()
+                    return .Ends(.On(if literal: .Literal else: .Hidden(i)))
+                let .Some(t) = self.f.ty(v) else:
+                    return .Ends(.On(.Hidden(v)))
+                if is_uncounted(&self.ls.u.names.pool, t):
+                    return .Ends(.Behind(v))
+                if b.tags[usize(v)] != READ: .Ends(.On(.Hidden(v))) else: .Read(v)
 
     ## The locals and temporaries that the place of instruction `i` lies in,
     ## or that the reference it starts from may point into, by the solution.
     pub fn storages(&self, i: u32, place: u32, sol: &Solution) -> List[Origin]:
-        at := self.lies(i, place)
+        at := self.lies(i, place, false)
         match &at:
             .On(o) => return [o]
             _ => pass
@@ -572,7 +729,14 @@ impl['a] Gen['a]:
         v := self.local(l)
         lay := self.ls.of(v.ty)
         for k in 0..v.r.len():
-            if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold:
+            # A function value holds no local reference
+            # (`ref.local.fn-static`), but for a crossing parameter's, which
+            # lends for its written lifetime (`ref.frozen.lifetime`).
+            named := match self.f.own.params.get(usize(l)):
+                .Some(p) =>
+                    p._1.get(k).is_some_and(fn(id): id != 0 && id < ANON)
+                .None => false
+            if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold || named:
                 self.seed(v.r[k], .Param(l, k))
 
     # The region of the body's own lifetime `l`.
@@ -596,7 +760,7 @@ impl['a] Gen['a]:
         if cat == FLOW:
             self.flow(from, to)
         else:
-            self.checked(from, to, cat)
+            self.checked(from, to, cat, self.here())
 
     # What the read, conversion or construction `a` lends as a reference
     # lies where its parts do.
@@ -635,7 +799,11 @@ impl['a] Gen['a]:
                     work.push(x)
                     continue
                 _ => pass
-            found := self.lies(at, b.a[v])
+            # A counted reference lent from a top-level binding is no static
+            # source, wherever it is read from (`ref.static.source.error`).
+            found := match self.lies(at, b.a[v], false):
+                .On(.Static(d)) => At.On(.Global(d))
+                other => other
             self.lies_in(&found, r)
 
     # Whether `v` is a read, or a conversion of one.
@@ -721,11 +889,19 @@ impl['a] Gen['a]:
         let .Some(sig) = self.f.calls.remove(&word(i)) else:
             return
         self.call_with(&sig, i, me)
+        # What a default makes lives in its caller, as `&e` written there
+        # would (`ref.dep.scope.temporary`).
+        if sig.default:
+            lay := self.ls.of(me.ty)
+            for k in 0..lay.slots.len():
+                if (sig.fresh || sig.outs[k].is_empty()) && !lay.slots[k].fun:
+                    self.seed(me.r[k], .Hidden(word(i)))
         self.f.calls[word(i)] = sig
 
-    # What the function values in argument `v`, for a parameter of type `t`,
-    # captured is checked by where the callee keeps it.
-    fn kept(&mut self, v: &View, t: u32, cats: &List[u8]) -> void:
+    # What the function values in the argument at `node`, whose regions are
+    # `v`, for a parameter of type `t`, captured is checked by where the
+    # callee keeps it.
+    fn kept(&mut self, v: &View, t: u32, cats: &List[u8], node: u32) -> void:
         let hub: u32? = if v.r.len() != self.ls.of(t).slots.len():
             h := self.t.fresh(1)
             for r in &v.r:
@@ -736,7 +912,7 @@ impl['a] Gen['a]:
         for k in 0..cats.len():
             if cats[k] != FLOW:
                 match hub.or(v.r.get(k)):
-                    .Some(r) => self.checked(r, self.stat, cats[k])
+                    .Some(r) => self.checked(r, self.stat, cats[k], node)
                     .None => pass
 
     fn call_with(&mut self, sig: &CallSig, i: usize, me: &View) -> void:
@@ -763,7 +939,37 @@ impl['a] Gen['a]:
                     else if !vars.of.contains_key(&v):
                         vars.of[v] = self.own_lifetime(l)
                         fixed.push(v)
+                .At(c, l) =>
+                    if l == STATIC:
+                        statics.push(v)
+                    else if !vars.of.contains_key(&v):
+                        match self.lifetime_at.get(&(c, l)).copied():
+                            .Some(r) =>
+                                vars.of[v] = r
+                                fixed.push(v)
+                            .None => pass
                 _ => pass
+        for (l, r) in (
+            self.lifetimes.get(&word(i))
+                .map(fn(x: &List[(u32, u32)]): x.clone())
+                .unwrap_or([])
+        ):
+            let mine: Var = .Life(l)
+            if !vars.of.contains_key(&mine):
+                vars.of[mine] = r
+        # A call that may change a pinned slot of an argument puts only
+        # static references there.
+        if !self.pinned.is_empty():
+            args := self.f.b.call_args(i)
+            for p in 0..min(sig.params.len(), args.len()):
+                let .Some(v) = self.val(args[p]) else:
+                    continue
+                vs := &sig.params[p]._1
+                if v.r.len() != vs.len():
+                    continue
+                for k in 0..vs.len():
+                    if self.pinned.contains(&v.r[k]):
+                        statics.push(vs[k])
         of_own := linked(&sig.links, fixed)
         of_static := linked(&sig.links, statics)
         for (x, y) in &sig.links:
@@ -774,6 +980,11 @@ impl['a] Gen['a]:
             rx := vars.region(&mut self.t, x)
             ry := vars.region(&mut self.t, y)
             self.flow(rx, ry)
+        # A parameter slot of a closure literal that the callee's function
+        # type gives one of its lifetimes is at the call's: what the closure
+        # stores there flows into it (`fn.closure.lifetime.call`).
+        for (c, lts) in &sig.closures:
+            self.closure_inputs(usize(c), lts, &mut vars)
         any := sig.result && sig.outs.any(fn(o): o.contains(&.Life(ANY)))
         held := sig.result && sig.outs.any(fn(o): o.contains(&.Held))
         args := self.f.b.call_args(i)
@@ -802,15 +1013,15 @@ impl['a] Gen['a]:
                         continue
                     r := vars.region(&mut self.t, v)
                     if of_static.contains(&v):
-                        self.checked(h, r, STATIC_VALUE)
+                        self.checked(h, r, STATIC_VALUE, self.here())
                     else if base == FLOW && of_own.contains(&v):
-                        self.checked(h, r, BOUND)
+                        self.checked(h, r, BOUND, self.node(a))
                     else:
                         self.flow_into(h, r, base)
                 continue
             let (v, lent_dyn) = self.arg(a, at)
             if keeps:
-                self.kept(&v, pt, &sig.cats[p])
+                self.kept(&v, pt, &sig.cats[p], self.node(a))
             if !flows && !checks:
                 continue
             lay := self.ls.of(at)
@@ -838,24 +1049,40 @@ impl['a] Gen['a]:
                     self.flow_into(v.r[k], r, base)
                 if is_static:
                     self.flow(v.r[k], r)
-                    self.checked(v.r[k], self.stat, STATIC_VALUE)
+                    # What a call puts behind a mutable reference is told of
+                    # where it is given.
+                    if self.pinned.contains(&v.r[k]):
+                        continue
+                    self.checked(v.r[k], self.stat, STATIC_VALUE, self.node(a))
                     continue
                 if bound:
-                    self.checked(v.r[k], r, BOUND)
+                    self.checked(v.r[k], r, BOUND, self.node(a))
                 # What lies behind the slot outlives it.
                 for j in k + 1..end:
-                    if j < v.r.len():
-                        self.flow_into(v.r[j], r, if bound: BOUND else: base)
+                    if j >= v.r.len():
+                        break
+                    if bound:
+                        self.checked(v.r[j], r, BOUND, self.node(a))
+                    else:
+                        self.flow_into(v.r[j], r, base)
+        lay := self.ls.of(me.ty)
+        if sig.guard:
+            for s in &lay.tops:
+                if !lay.slots[*s].fun:
+                    self.seed(me.r[*s], .Lent(word(i)))
         if !sig.result:
             return
-        lay := self.ls.of(me.ty)
         # A result slot with no source holds what the called value captured
-        # (`fn.closure.lifetime.return.scoped`).
+        # (`fn.closure.lifetime.return.scoped`), and so does each of a local
+        # function's default.
         let mut captured: List[u32] = []
-        if self.f.b.tags[i] == CALL_VALUE:
+        tag := self.f.b.tags[i]
+        if tag == CALL_VALUE:
             match self.val(self.f.b.a[i]):
                 .Some(function) => captured = self.tops(&function)
                 .None => pass
+            if sig.default:
+                captured.extend(self.lent.get(&called_local(self.f.b, i)).copied())
         if lay.tops.is_empty():
             let mut from = captured
             for v in &sig.bare:
@@ -866,7 +1093,7 @@ impl['a] Gen['a]:
             if k >= sig.outs.len():
                 break
             lent := under_mut(&*self.ls, &*lay, k)
-            if sig.outs[k].is_empty():
+            if sig.outs[k].is_empty() || sig.default:
                 for c in &captured:
                     self.flow(*c, me.r[k])
             let dependent = false
@@ -881,10 +1108,24 @@ impl['a] Gen['a]:
                     self.flow(r, me.r[k])
             if dependent && !is_lifetime_arg(&self.ls.u.names.pool, lay.slots[k].ty):
                 self.seed(me.r[k], .Dependent)
-        if sig.guard:
-            for s in &lay.tops:
-                if !lay.slots[*s].fun:
-                    self.seed(me.r[*s], .Lent(word(i)))
+
+    fn closure_inputs(&mut self, c: usize, lts: &List[u16], vars: &mut Vars) -> void:
+        b := self.f.b
+        n := b.syn[c]
+        nodes := (n, word(self.f.src.end(usize(n))))
+        let next: usize = 0
+        for p in b.sub_param_locals(usize(b.a[c])):
+            rs := self.local(p).r
+            slots := &self.ls.of(b.local_ty[usize(p)]).slots
+            for j in 0..slots.len():
+                s := &slots[j]
+                if s.fun || s.whole || s.hold:
+                    continue
+                l := lts.get(next).unwrap_or(0)
+                next += 1
+                if l != 0 && j < rs.len():
+                    self.flow(rs[j], vars.region(&mut self.t, .Life(u32(l))))
+                    self.bound[(p, j)] = nodes
 
     # Each argument that is a loan's own site gives its value the loan.
     fn call_loans(&mut self) -> void:
@@ -898,6 +1139,27 @@ impl['a] Gen['a]:
                     .Some(r) => self.seed(r, .Site(v))
                     .None => pass
 
+    # What the value `from` at `node` puts at a slot written `'static` is a
+    # static reference (`ref.static.value`).
+    fn store_pinned(&mut self, w: u32, from: &View, node: u32) -> void:
+        let .Some(to) = self.place_at(w, &LOOKS) else:
+            return
+        if to.r.len() != from.r.len():
+            return
+        for k in 0..to.r.len():
+            if self.pinned.contains(&to.r[k]):
+                self.checked(from.r[k], self.stat, STATIC_VALUE, node)
+
+    # A mutable reference `me` to the place `w` changes its pinned slots.
+    fn lend_pinned(&mut self, w: u32, me: &View) -> void:
+        let .Some(to) = self.place_at(w, &LOOKS) else:
+            return
+        if to.r.len() + 1 != me.r.len():
+            return
+        for k in 0..to.r.len():
+            if self.pinned.contains(&to.r[k]):
+                _ := self.pinned.insert(me.r[k + 1])
+
     # `[place] = v`: the place takes the value, and one the caller owns only
     # what outlives it (`ref.lifetime.store`).
     fn store(&mut self, w: u32, value: &View) -> void:
@@ -909,7 +1171,7 @@ impl['a] Gen['a]:
             .None => pass
         match &p.root:
             .Global(_, _) =>
-                self.keep(value, CALLER_PLACE, true)
+                self.keep(value, CALLER_PLACE, true, self.here())
                 return
             _ => pass
         if !starts_deref(&p):
@@ -920,7 +1182,7 @@ impl['a] Gen['a]:
         into := self.tops(&to)
         if from.len() == into.len() && self.ls.of(value.ty).tops.len() == from.len():
             for k in 0..from.len():
-                self.checked(from[k], into[k], CALLER_PLACE)
+                self.checked(from[k], into[k], CALLER_PLACE, self.here())
             return
         if from.is_empty():
             return
@@ -928,7 +1190,7 @@ impl['a] Gen['a]:
         for f in &from:
             self.flow(*f, h)
         for r in &into:
-            self.checked(h, *r, CALLER_PLACE)
+            self.checked(h, *r, CALLER_PLACE, self.here())
 
     # Whether the place is a field written `&'static T`.
     fn static_field(&mut self, w: u32) -> bool:
@@ -961,22 +1223,32 @@ impl['a] Gen['a]:
             .Some(f) => f.statik
             .None => false
 
+    # The slots of the `k`th static value are static.
+    fn static_slots(&mut self, k: usize) -> void:
+        v := self.f.statics[k].value
+        let .Some(view) = self.val(v) else:
+            return
+        self.at = v
+        for s in self.f.statics[k].slots.clone():
+            if s < view.r.len():
+                self.checked(view.r[s], self.stat, self.f.statics[k].cat, self.node(v))
+
     fn static_value(&mut self, v: u32) -> void:
         match self.top(v):
-            .Some(r) => self.checked(r, self.stat, STATIC_VALUE)
+            .Some(r) => self.checked(r, self.stat, STATIC_VALUE, self.node(v))
             .None => pass
 
     # What a closure in `v` captured, and with `held` what a suspension
     # there holds, is static: the destination names no lifetime for it
-    # (`Gen::fun_tops`).
-    fn keep(&mut self, v: &View, cat: u8, held: bool) -> void:
+    # (`Gen::fun_tops`). An error is about `node`.
+    fn keep(&mut self, v: &View, cat: u8, held: bool, node: u32) -> void:
         lay := self.ls.of(v.ty)
         for k in 0..v.r.len():
             if k >= lay.slots.len():
                 break
             s := &lay.slots[k]
             if s.top && s.fun && (held || !s.hold):
-                self.checked(v.r[k], self.stat, if s.hold: HELD else: cat)
+                self.checked(v.r[k], self.stat, if s.hold: HELD else: cat, node)
 
     # Each destination that keeps a function value or a suspension. A call
     # checks its arguments itself.
@@ -987,7 +1259,7 @@ impl['a] Gen['a]:
         if tag == REF:
             if self.f.boxes.contains(&word(i)) && is_counted(&self.ls.u.names.pool, b.ty[i]):
                 match self.place_at(b.a[i], &LOOKS):
-                    .Some(p) => self.keep(&p, BOXED, true)
+                    .Some(p) => self.keep(&p, BOXED, true, self.here())
                     .None => pass
         else if tag == STORE:
             if !is_const(b.b[i]) && !self.local_target(b.a[i]):
@@ -1011,7 +1283,7 @@ impl['a] Gen['a]:
                     _ => pass
         for x in &kept:
             match self.val(x.value):
-                .Some(v) => self.keep(&v, x.cat, x.held)
+                .Some(v) => self.keep(&v, x.cat, x.held, self.node(x.value))
                 .None => pass
 
     # Whether the place is the whole of a local: the local itself, or `*r`
@@ -1087,6 +1359,8 @@ impl['a] Gen['a]:
             )
             if passes:
                 self.seed(me.r[0], .Site(at))
+        if tag == REF && !self.pinned.is_empty() && is_mut(&pool.u.names.pool, me.ty):
+            self.lend_pinned(a, &me)
         if tag == REF_DYN:
             match self.dyn_source(a):
                 .Some(from) =>
@@ -1103,7 +1377,10 @@ impl['a] Gen['a]:
             if self.static_field(a):
                 self.static_value(v)
             match self.val(v):
-                .Some(from) => self.store(a, &from)
+                .Some(from) =>
+                    if !self.pinned.is_empty():
+                        self.store_pinned(a, &from, self.node(v))
+                    self.store(a, &from)
                 .None => pass
         else if tag == INTRINSIC:
             for v in b.record(b.b[i]):
@@ -1123,20 +1400,25 @@ impl['a] Gen['a]:
                 .None if is_dyn(&pool.u.names.pool, me.ty) =>
                     # A trait value through a counted reference has the
                     # origins of the place that reference was read from.
-                    found := self.lies(at, a)
+                    found := self.lies(at, a, false)
                     match &found:
                         .On(.Global(_)) => pass
+                        .On(.Static(_)) => pass
                         _ =>
                             for r in &me.r:
                                 self.lies_in(&found, *r)
                 .None => pass
-        else if calls_signature(tag):
+        else if calls_signature(tag) || tag == DEFAULT_CALL:
             self.call(i, &me)
         else if tag == CLOSURE && !b.is_instantiation(i):
             # What each captured local holds
             # (`ref.generic.outlives.argument-origins`).
             for l in b.captures(i):
-                self.each_into(&self.tops(&self.local(l)), &me.r)
+                held := self.tops(&self.local(l))
+                if self.f.kept_captures.contains(&l):
+                    self.each_into(&held, &[self.reported_in(a)])
+                else:
+                    self.each_into(&held, &me.r)
         else if tag == COERCE && b.row_adaptation(i).is_some():
             # The wrapper owns the function value and holds what it captured.
             match self.val(a):
@@ -1204,7 +1486,7 @@ impl['a] Gen['a]:
         h := word(i)
         pool := self.ls
         inv := is_mut(&pool.u.names.pool, me.ty)
-        at := self.lies(h, place)
+        at := self.lies(h, place, inv)
         held := self.place_at(place, &Way { reads: true, writes: inv })
         if !self.path_ref(h, &at, me.r[0]):
             self.lies_in(&at, me.r[0])
@@ -1250,7 +1532,7 @@ impl['a] Gen['a]:
         let .Some(view) = self.val(v) else:
             return
         self.at = v
-        let mut from = self.tops(&view)
+        let mut from = if of.deep: view.r.clone() else: self.tops(&view)
         n := into.len()
         if from.len() != n:
             h := self.t.fresh(1)
@@ -1258,11 +1540,16 @@ impl['a] Gen['a]:
                 self.flow(*r, h)
             from = List::filled(n, h)
         for k in 0..n:
+            # A slot without a source has an error of its own.
+            if of.ids[k].contains(&NO_SOURCE):
+                continue
+            if of.omitted.is_some():
+                _ := self.opened.insert(into[k])
             match &of.scoped:
                 .Some((literal, spots)) =>
                     self.captures(from[k], into[k], !of.ids[k].is_empty(), literal, spots.get(k))
                 .None => pass
-            self.checked(from[k], into[k], RESULT)
+            self.checked(from[k], into[k], RESULT, NONE)
 
     # What a scoped closure returns at a slot, `named` where a lifetime of its
     # map names it: a position of a type parameter bounded by `'static` holds
@@ -1271,7 +1558,7 @@ impl['a] Gen['a]:
         at := spot.unwrap_or(.Own)
         if at == .Static:
             if !named:
-                self.checked(from, self.stat, SCOPED_STATIC)
+                self.checked(from, self.stat, SCOPED_STATIC, self.here())
             return
         if named:
             if at == .Param:
@@ -1292,8 +1579,8 @@ fn ends_deref(p: &Place) -> bool:
         .Deref => true
         _ => false
 
-# Whether value `i` is the reference to a provider that the body received.
-fn provider_ref(b: &Body, i: usize) -> bool:
+## Whether value `i` is the reference to a provider that the body received.
+pub fn provider_ref(b: &Body, i: usize) -> bool:
     if b.tags[i] != COERCE || is_const(b.a[i]):
         return false
     b.coercion(i) == C_PROVIDER_AS_REF && b.tags[usize(b.a[i])] == PROVIDER_GET

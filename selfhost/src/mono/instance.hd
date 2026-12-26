@@ -1,5 +1,4 @@
-## The one builder of a generic instance's body: a port of
-## `hd_mono::instance`. The item's body is copied once, every type it
+## The one builder of a generic instance's body. The item's body is copied once, every type it
 ## records substituted at the instance's arguments, and each trait call
 ## chosen through a bound chosen again at its now concrete receiver.
 ## Swift's `GenericSpecializer` does the same per substitution map.
@@ -9,13 +8,13 @@
 ## calls; and one sorted merge per distinct enclosing context of the
 ## generic local functions it instantiates. So an instance costs its
 ## body's size plus its distinct types, never the program's.
-use std.ops.{FnMut, Fn}
+use std.ops.Fn
 use pkg.mono.env.ProgramEnv
-use pkg.mono.subst.{close, subst, Scope, substitute_in}
+use pkg.mono.subst.{Scope, scope_of, substitute_in}
 use pkg.mono.templates.item_template
 use pkg.tir.body.{Body, word}
 use pkg.tir.rechoose.{Chosen, rechoose}
-use pkg.tir.retype.{is_open, substitute_body, open_types}
+use pkg.tir.retype.{open_types, substitute_body}
 use pkg.types.pool.{EMPTY_LIST, Pool, TyData, U32}
 
 ## Instance `(item, args)`'s body, made in place from `b`, its item's own
@@ -23,22 +22,16 @@ use pkg.types.pool.{EMPTY_LIST, Pool, TyData, U32}
 ## which answers as collection selects. A body with generic local functions
 ## instantiates its own part, for each of them is an instance of its own. A
 ## malformed body is left as it is, and the owned verifier rejects it.
-pub fn instantiate[F < FnMut(&mut Pool, u32, u32, u32) -> Chosen?](
-    pool: &mut Pool,
+pub fn instantiate(
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     item: u32,
     args: u32,
     b: &mut Body,
-    mut pick: F,
+    pick: impl Fn(u32, u32, u32) -> Chosen?,
 ) -> void:
-    match item_template(b):
-        .Ok(.Some(own)) => *b = own
-        _ => pass
-    substitute_body(pool, b, fn(p: &mut Pool, t: u32): subst(p, env, item, args, t))
-    if args != EMPTY_LIST:
-        owner := env.generics_owner(item)
-        _ := bind_local_arguments(pool, owner, env.parent(owner), args, b)
-    _ := rechoose(b, fn(trait_, self_ty, targs): pick(pool, trait_, self_ty, targs))
+    closed := fn(t: u32) -> u32: env.close(pool, t)
+    instantiate_asking(pool, &scope_of(env, item), args, b, closed, pick)
 
 ## [`instantiate`] where the answers read tables into the same pool, so no
 ## step holds it while one is asked: the scope is given, each distinct type
@@ -183,11 +176,8 @@ fn merge(pool: &mut Pool, current: &List[(usize, u32)], previous: &List[(usize, 
 ## body: every opaque result it records opened and every projection
 ## normalized. Whether anything was open; a closed body costs one flag test
 ## per type word.
-pub fn close_body(pool: &mut Pool, env: *dyn ProgramEnv, b: &mut Body) -> bool:
-    if !is_open(pool, b):
-        return false
-    substitute_body(pool, b, fn(p: &mut Pool, t: u32): close(p, env, t))
-    true
+pub fn close_body(pool: *mut Pool, env: *dyn ProgramEnv, b: &mut Body) -> bool:
+    close_asking(pool, b, fn(t: u32) -> u32: env.close(pool, t))
 
 # A body of `width` instantiations of sub-body 1.
 fn instantiations(pool: &mut Pool, width: usize, previous: u32) -> Body:

@@ -2192,7 +2192,7 @@ impl Ck<'_, '_> {
     /// `void`: as rustc keys `walk::<&str>::{closure#0}` by its parent's
     /// arguments alone, the type names only the parameters in scope, so an
     /// instance's closure type is closed. Collection keys the instance by
-    /// `hd_mono::lifted_args` of these arguments.
+    /// `pkg.mono.program.lifted_args` of these arguments.
     /// Cost: O(the owner's generics and the local functions' parameters).
     fn closure_args(&self) -> TyList {
         let (pool, lookup, owner) = (self.pool(), self.cx.lookup, self.gen_owner);
@@ -4037,7 +4037,7 @@ impl Ck<'_, '_> {
         };
         self.note_call(def);
         if def == self.cx.names.known.dbg {
-            self.note_dbg(n, true);
+            self.cx.note_dbg(n, true);
         }
         // `std-testing.hd-run.integration-only`: a call of `hd_run!`
         // outside an integration test module is an error, reported here

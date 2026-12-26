@@ -192,7 +192,7 @@ impl Counts:
         h.u32(u32(portion))
         # A hook is its type's own, so no other type shares the shape.
         if cx.holds_drop(t):
-            h.hash(self.digests.of(&cx.pool, t))
+            h.hash(self.digests.of(cx.pool, t))
         vals := cx.vals(t)
         h.len(vals.len())
         for v in &vals:

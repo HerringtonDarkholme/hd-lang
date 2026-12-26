@@ -1,0 +1,316 @@
+## Why a change may not write a place: the one report behind `not-writable`,
+## `non-reassignable-binding` and `non-reassignable-parameter-binding` of
+## `&mut`, a call of a `&mut self` method, a store to a field and a call of an
+## `FnMut` value (`crates/hd_check/src/writable.rs`). The change picks the
+## sentence; what blocks it, and how its binding was declared, pick the
+## clause, the code and the fix.
+use pkg.check.noted.note_write
+use pkg.check.body.{Ck, Spot}
+use pkg.check.naming.mut_fix
+use pkg.check.earlier.Earlier
+use pkg.check.repair.writable_reference
+use pkg.check.report.{position, report, shown, spoiled}
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{BINDING_PATTERN, LET_STMT, USING_STMT}
+use pkg.syntax.token.{COLON_EQ, IDENT, KW_MUT, KW_SELF_VALUE, RAW_IDENT}
+use pkg.tir.body.{L_PARAM, L_SHORT}
+
+## The change that needs a writable place.
+pub enum Change:
+    ## `&mut` of it (`ref.place.writable`).
+    Lend
+    ## A call of the `&mut self` method of this name
+    ## (`fn.method.auto-address.place-writable`).
+    Receiver(name: string)
+    ## A store to a field (`types.value.write.let`).
+    Field
+    ## A call of an `FnMut` value (`fn.trait.mut.call`).
+    Call
+
+# How the binding that blocks a change was declared.
+enum Kind:
+    OwnSelf
+    Param
+    # A `:=` or `using` binding, which never changes.
+    Short
+    Let
+
+let NO_PLACE: string = "calling an `FnMut` value may change it, so the callee must be writable: a `let mut` binding, a `mut` parameter, or a field reached through `&mut`"
+
+## Whether `change` may write the place `p`, which `at` names. Reports why not.
+pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
+    if ck.writable(p):
+        match (&p.root, &change):
+            (.Local(l), .Receiver(_)) => note_write(ck, l, at)
+            _ => pass
+        return true
+    of := match p.root:
+        .Local(l) => ck.b.body.local_ty[usize(l)]
+        .Global(_, t) => t
+        .Deref(_, t) => t
+    # The error that left the place without a type says why.
+    if spoiled(ck, of):
+        return false
+    match p.root:
+        .Local(l) =>
+            name := ck.names.text(ck.b.body.local_name[usize(l)])
+            flags := ck.b.body.local_flags[usize(l)]
+            decl := usize(ck.b.body.local_syn[usize(l)])
+            using_ := decl > 0 && ck.src.kind(decl - 1) == USING_STMT
+            kind := if flags & L_PARAM != 0:
+                if name == "self": Kind.OwnSelf else: .Param
+            else if flags & L_SHORT != 0 || using_:
+                Kind.Short
+            else:
+                Kind.Let
+            blocked(ck, name, kind, &change, at)
+            if !using_:
+                fix(ck, name, &kind, &change, decl)
+        .Global(def, _) =>
+            name := ck.names.display_name(def)
+            earlier := ck.m.before.binding(&*ck.names, def).map(fn(b: Earlier): b.short)
+            own := earlier.is_some() || ck.names.item(ck.m.path, name) == def
+            is_call := match &change:
+                .Receiver(_) => true
+                _ => false
+            if !own && !is_call:
+                write_elsewhere(ck, def, at)
+                return false
+            stmt := ck.m.tops.get(&name).copied()
+            short := own && earlier.unwrap_or(stmt.is_some_and(fn(s): ck.src.kind(s) != LET_STMT))
+            kind := if short && !is_call: Kind.Short else: .Let
+            blocked(ck, name, kind, &change, at)
+        .Deref(_, t) => read_only(ck, t, &change, at)
+    false
+
+## Reports that `at` writes `def`, a public binding of another module
+## (`module.vis.pub.binding.read-only`).
+pub fn write_elsewhere(ck: &mut Ck, def: u32, at: usize) -> void:
+    name := ck.names.display_name(def)
+    says := "`$name` is a public binding of `${ck.names.module_of(def)}`, which only its module writes; call a function of that module that changes it"
+    report(ck, "not-writable", at, says)
+
+## Reports that `change` reaches its place at `at` through the read-only
+## reference type `t` (`ref.write.field`).
+pub fn read_only(ck: &mut Ck, t: u32, change: &Change, at: usize) -> void:
+    of := shown(ck, t)
+    says := match change:
+        .Receiver(m) =>
+            "`$m` takes `&mut self`, but the receiver is reached through a read-only reference $of; take it with `&mut`"
+        .Call => NO_PLACE
+        .Lend =>
+            "`&mut` refers through a read-only reference $of; take the reference with `&mut` to write through it"
+        .Field =>
+            "this writes through a read-only reference $of; take the reference with `&mut` to write through it"
+    report(ck, "not-writable", at, says)
+
+## Reports the call of the `&mut self` method `name` on the receiver `at`, a
+## read-only reference of the type `t`.
+pub fn read_only_receiver(ck: &mut Ck, name: string, t: u32, at: usize) -> void:
+    says := "`$name` takes `&mut self`, but the receiver is a read-only reference ${shown(ck, t)}; take it with `&mut` to change what it refers to"
+    report(ck, "not-writable", at, says)
+
+## Reports the call of the `&mut self` method `name` on the receiver `at`, a
+## value that is no place (`fn.method.auto-address.place`).
+pub fn no_receiver_place(ck: &mut Ck, name: string, at: usize) -> void:
+    says := "`$name` takes `&mut self`, which changes the receiver in place, but this receiver is not a variable or a field of one; bind it with `let mut` first"
+    report(ck, "not-writable", at, says)
+
+## Reports the call at `at` of an `FnMut` value that is in no writable place.
+pub fn no_callee_place(ck: &mut Ck, at: usize) -> void:
+    report(ck, "not-writable", at, NO_PLACE)
+
+## Reports the read-only reference at `n`, of the type `got`, where the
+## writable one `want` is needed (`ref.convert.no-upgrade`).
+pub fn read_only_upgrade(ck: &mut Ck, got: u32, want: u32, n: usize) -> void:
+    says := "in ${position(ck, n)}: expected ${shown(ck, want)}, found ${shown(ck, got)}; a read-only reference never becomes writable"
+    report(ck, "mutable-upgrade", n, says)
+    match ck.ref_inner(got):
+        .Some(inner) => writable_reference(ck, inner, n)
+        .None => pass
+
+# Reports that the binding `b`, declared as `kind`, blocks `change`. `&mut`
+# and a store to a field name a binding that never changes by its own code
+# (`ref.place.not-writable.param`, `types.value.write.plain-param`).
+fn blocked(ck: &mut Ck, b: string, kind: Kind, change: &Change, at: usize) -> void:
+    own := match change:
+        .Lend => true
+        .Field => true
+        _ => false
+    code := match &kind:
+        .OwnSelf if own => "non-reassignable-parameter-binding"
+        .Param if own => "non-reassignable-parameter-binding"
+        .Short if own => "non-reassignable-binding"
+        _ => "not-writable"
+    lead := match change:
+        .Lend => "`&mut` needs a writable place, but "
+        .Receiver(m) => "`$m` takes `&mut self`, which changes `$b` in place, but "
+        _ => ""
+    says := match (change, &kind):
+        (.Call, .OwnSelf) =>
+            "calling `$b` may change it, since its value may change a capture, but `$b` is not writable; write `mut $b`"
+        (.Call, .Param) =>
+            "calling `$b` may change it, since its value may change a capture, but `$b` is not writable; write `mut $b`"
+        (.Call, _) =>
+            "calling `$b` may change it, since its value may change a capture, but `$b` is not writable; bind it with `let mut $b`"
+        (.Receiver(m), .OwnSelf) =>
+            "`$m` takes `&mut self`, but this method's `self` is its own read-only copy; take `&mut self` to change the caller's value"
+        (.Field, .OwnSelf) =>
+            "`self` is the method's own read-only copy of the receiver; take `&mut self` to change the caller's value"
+        (_, .OwnSelf) =>
+            "`&mut self` needs a writable receiver, but `self` is the method's own copy, which never changes"
+        (_, .Param) =>
+            to := if own: " to change the copy" else: ""
+            "${lead}parameter `$b` is the function's own copy, which never changes; write `mut $b`$to"
+        (.Field, .Let) =>
+            "`$b` is not `let mut`, so it may only be reassigned as a whole; bind it with `let mut` to change a field"
+        (.Field, .Short) => "`$b` never changes; bind it with `let mut` to change a field"
+        (_, .Short) => "$lead`$b` never changes; bind it with `let mut`"
+        (_, .Let) => "$lead`$b` is not `let mut`; bind it with `let mut`"
+    report(ck, code, at, says)
+
+# The fix that makes the local `name`, declared at `decl`, writable. `&mut` and
+# a store to a field leave a `:=` binding to the author, who may want a copy
+# (`ref.place.not-writable.fix`).
+fn fix(ck: &mut Ck, name: string, kind: &Kind, change: &Change, decl: usize) -> void:
+    short := match (kind, change):
+        (.Short, .Lend) => return
+        (.Short, .Field) => return
+        (.Short, _) => true
+        (.Param, _) => return mut_fix(ck, name, decl, false)
+        (.OwnSelf, .Lend) => return
+        (.OwnSelf, _) => return self_fix(ck, decl)
+        (.Let, _) => false
+    if ck.src.kind(decl) != BINDING_PATTERN:
+        return
+    src := ck.src
+    let (first, last) = src.span_tokens(decl)
+    let name_at = first
+    while name_at < last && !is_name(src, name_at):
+        name_at += 1
+    lo := ck.src.token_span(name_at).lo
+    let edits: List[Edit] = if !short:
+        [Edit { lo, hi: lo, text: "mut " }]
+    else:
+        # `x := e`: the token after the pattern is `:=`.
+        if src.parse.tokens.kind.get(usize(last) + 1) != .Some(COLON_EQ):
+            return
+        op := ck.src.token_span(last + 1)
+        [Edit { lo, hi: lo, text: "let mut " }, Edit { lo: op.lo, hi: op.hi, text: "=" }]
+    message := match change:
+        .Lend => "mark `$name` with `mut`"
+        _ => "bind `$name` with `let mut`"
+    fixed := Fix { message, exact: false, edits }
+    match ck.m.reports.rows.last_mut():
+        .Some(row) => row.fixes.push(fixed)
+        .None => pass
+
+fn is_name(src: &Src, t: u32) -> bool:
+    kind := src.parse.tokens.kind[usize(t)]
+    kind == IDENT || kind == RAW_IDENT
+
+# The fix that takes `&mut self` in the method at `decl`.
+fn self_fix(ck: &mut Ck, decl: usize) -> void:
+    let (first, last) = ck.src.span_tokens(decl)
+    for t in first..last + 1:
+        if ck.src.parse.tokens.kind[usize(t)] != KW_SELF_VALUE:
+            continue
+        span := ck.src.token_span(t)
+        edit := if t > first && ck.src.parse.tokens.kind[usize(t) - 1] == KW_MUT:
+            Edit { lo: ck.src.token_span(t - 1).lo, hi: span.hi, text: "&mut self" }
+        else:
+            Edit { lo: span.lo, hi: span.lo, text: "&mut " }
+        for row in ck.m.reports.rows.last_mut():
+            row.fixes.push(Fix { message: "take `&mut self`", exact: false, edits: [edit] })
+        return
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.placed_errors
+
+    it("says why a change may not write its place"):
+        head := "struct P:\n    x: i32\n\nimpl P:\n    fn set(&mut self) -> void: pass\n\nlet top = P { x: 1 }\n\nfn take(p: &mut P) -> void: pass\n\n"
+        for (params, body, says) in [
+            # types.value.write.let
+            (
+                "",
+                "let p = P { x: 1 }\n    p.x = 2",
+                "3:5 not-writable: `p` is not `let mut`, so it may only be reassigned as a whole; bind it with `let mut` to change a field",
+            ),
+            (
+                "",
+                "p := P { x: 1 }\n    p.x = 2",
+                "3:5 non-reassignable-binding: `p` never changes; bind it with `let mut` to change a field",
+            ),
+            # types.value.write.plain-param
+            (
+                "p: P",
+                "p.x = 2",
+                "2:5 non-reassignable-parameter-binding: parameter `p` is the function's own copy, which never changes; write `mut p` to change the copy",
+            ),
+            ("mut p: P", "p.x = 2", ""),
+            # ref.write.field
+            (
+                "p: &P",
+                "p.x = 2",
+                "2:5 not-writable: this writes through a read-only reference &P; take the reference with `&mut` to write through it",
+            ),
+            ("p: &mut P", "p.x = 2", ""),
+            # ref.place.writable
+            (
+                "p: P",
+                "take(&mut p)",
+                "2:15 non-reassignable-parameter-binding: `&mut` needs a writable place, but parameter `p` is the function's own copy, which never changes; write `mut p` to change the copy",
+            ),
+            (
+                "",
+                "take(&mut top)",
+                "2:15 not-writable: `&mut` needs a writable place, but `top` is not `let mut`; bind it with `let mut`",
+            ),
+            # fn.method.auto-address.place-writable
+            (
+                "p: P",
+                "p.set()",
+                "2:5 not-writable: `set` takes `&mut self`, which changes `p` in place, but parameter `p` is the function's own copy, which never changes; write `mut p`",
+            ),
+            (
+                "p: &P",
+                "p.set()",
+                "2:5 not-writable: `set` takes `&mut self`, but the receiver is a read-only reference &P; take it with `&mut` to change what it refers to",
+            ),
+            # fn.method.auto-address.temporary
+            ("", "P { x: 1 }.set()", ""),
+            # ref.convert.no-upgrade
+            (
+                "p: &P",
+                "take(p)",
+                "2:10 mutable-upgrade: in argument: expected &mut P, found &P; a read-only reference never becomes writable",
+            ),
+        ]:
+            source := "fn f($params) -> void:\n    $body\n"
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("says once why a change may not write its place"):
+        head := "struct P:\n    x: i32\n\nimpl P:\n    fn set(&mut self) -> void: pass\n\n"
+        for (source, says) in [
+            # The closure's one write is an error, so a call of it is none.
+            (
+                "fn f(k: i32) -> void:\n    g := fn(): k += 1\n    g()\n",
+                "2:16 non-reassignable-parameter-binding: parameter `k` cannot be reassigned",
+            ),
+            (
+                "fn f() -> void:\n    k := 1\n    g := fn(): k = 2\n    g()\n",
+                "3:16 non-reassignable-binding: `k` is bound with `:=`; use `let` to reassign it",
+            ),
+            (
+                "fn f() -> void:\n    let k = 1\n    g := fn(): k = 2\n    g()\n",
+                "4:5 not-writable: calling `g` may change it, since its value may change a capture, but `g` is not writable; bind it with `let mut g`",
+            ),
+            # `q` has no type but the error's.
+            (
+                "fn f(p: P) -> void:\n    q := &mut p\n    q.x = 2\n    q.set()\n",
+                "2:15 non-reassignable-parameter-binding: `&mut` needs a writable place, but parameter `p` is the function's own copy, which never changes; write `mut p` to change the copy",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)

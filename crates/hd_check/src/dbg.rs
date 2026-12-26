@@ -10,7 +10,7 @@ use hd_syntax::NodeRef;
 use hd_tir::ir::{Callee, Providers, Ref, Tag};
 use hd_types::{Ty, TyData};
 
-use crate::body::Ck;
+use crate::body::{BodyCx, Ck};
 
 /// A reference to `dbg` in source: the call, or the path used as a value
 /// (`module.dbg.release`). It holds the same in every build profile, so
@@ -22,19 +22,21 @@ pub struct DbgRef {
     pub call: bool,
 }
 
-impl Ck<'_, '_> {
+impl BodyCx<'_> {
     /// Notes a reference to `dbg` at `n`; a body checked twice notes it once.
     pub(crate) fn note_dbg(&self, n: NodeRef<'_>, call: bool) {
         let r = DbgRef {
-            span: self.cx.src.span(n),
+            span: self.src.span(n),
             call,
         };
-        let mut refs = self.cx.dbg_refs.borrow_mut();
+        let mut refs = self.dbg_refs.borrow_mut();
         if !refs.contains(&r) {
             refs.push(r);
         }
     }
+}
 
+impl Ck<'_, '_> {
     /// A call of a `std.format` support function.
     fn dbg_support(
         &mut self,

@@ -1,0 +1,87 @@
+## Values whose references change kind where they go (`ref.convert.lend`): a
+## tuple of counted references where one of local references is expected, and a
+## function that takes a local reference where one is called with a counted
+## one.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.tir.body.READ_USE
+use pkg.tir.tag.NEW_TUPLE
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## Whether `from` converts to `to` by reference kinds alone: the two types are
+## one at run time, and each reference where they differ lends a counted one as
+## a local one, or in a function's parameter takes a local one where a counted
+## one is passed. Any other position keeps its kind (`ref.type.kind-distinct`).
+## Cost: one step for each distinct pair of parts, by an explicit stack.
+pub fn lends_kind(pool: &Pool, from: u32, to: u32) -> bool:
+    let mut work: List[(u32, u32, i32)] = [(from, to, 1)]
+    let mut seen: Set[(u32, u32, i32)] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        let (a, b, way) = at
+        if a == b || !seen.insert(at):
+            continue
+        let mut lists: List[(u32, u32, i32)] = []
+        match (pool.get(a), pool.get(b)):
+            (.Ref(x, one, held), .Ref(y, other, kept)) if one == other =>
+                fits := match way:
+                    1 => held || !kept
+                    -1 => kept || !held
+                    _ => held == kept
+                if !fits:
+                    return false
+                work.push((x, y, 0))
+            (.Adt(x, xs), .Adt(y, ys)) if x == y =>
+                lists.push((xs, ys, if pool.product_parts(a).is_some(): way else: 0))
+            (.Fn(ps, r, row, waits, ins, deps), .Fn(qs, t, rows, wait, js, dep)) =>
+                if row != rows || waits != wait || ins != js || deps != dep:
+                    return false
+                work.push((r, t, way))
+                lists.push((ps, qs, -way))
+            _ => return false
+        for (xs, ys, below) in lists:
+            let (ones, others) = (pool.list_items(xs), pool.list_items(ys))
+            if ones.len() != others.len():
+                return false
+            for k in 0..ones.len():
+                work.push((ones[k], others[k], below))
+    true
+
+## The value `v` of the type `from` as one of `to`, which [`lends_kind`]
+## allows. Each part of a tuple has an owner of its own, so a reference that
+## is lent takes nothing from the parts beside it: the tuple is made again of
+## its converted parts.
+pub fn lent_parts(ck: &mut Ck, v: u32, from: u32, to: u32, n: usize) -> Result[u32, Declined]:
+    let (.Some((parts, rest)), .Some((wants, tail))) = (
+        ck.names.pool.product_parts(from),
+        ck.names.pool.product_parts(to),
+    ) else:
+        return .Ok(ck.retype(v, to, ck.syn(n)))
+    let mut made: List[u32] = []
+    for k in 0..parts.len():
+        part := ck.b.field(v, u32(k), READ_USE, parts[k], ck.syn(n))
+        made.push(ck.coerce(part, parts[k], wants[k], n)?)
+    let last = NONE
+    if rest != NONE:
+        part := ck.b.field(v, u32(parts.len()), READ_USE, rest, ck.syn(n))
+        last = ck.coerce(part, rest, tail, n)?
+    record := ck.b.record(&made)
+    .Ok(ck.b.emit(NEW_TUPLE, last, record, to, ck.syn(n)))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+
+    it("lends each reference in a tuple, and never makes a counted one"):
+        for (from, to, says) in [
+            ("(*i32, *i32)", "(&i32, &i32)", "taken"),
+            ("(*mut i32, string)", "(&mut i32, string)", "taken"),
+            ("(&i32, i32)", "(*i32, i32)", "type-mismatch"),
+            ("Box[*i32]", "Box[&i32]", "type-mismatch"),
+            ("fn(&i32) -> i32", "fn(*i32) -> i32", "taken"),
+            ("fn(*i32) -> i32", "fn(&i32) -> i32", "type-mismatch"),
+        ]:
+            line := "struct Box[T]:\n    x: T\n\npub fn f(x: $from) -> void:\n    let y: $to = x\n"
+            assert_equal(verdict(line), says, reason=line)

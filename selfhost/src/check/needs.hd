@@ -8,27 +8,99 @@
 ## the one that decides, each question a probe (`rows/keys.hd`).
 use std.collections.Set
 use std.mem.replace
-use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
-use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.binds.fills_from
+use pkg.check.closures.{KEY_TOO_DEEP, adapt_body}
+use pkg.check.part.TEST_CASE
+use pkg.check.body.{
+    ABSENT,
+    Checked,
+    Ck,
+    Declined,
+    Member,
+    Module,
+    Owed,
+    Spot,
+    Through,
+    Value,
+    move_to,
+    withdraw,
+}
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
+use pkg.check.apart.apart
+use pkg.check.deps.escape.{IN_COUNTED, IN_COUNTED_SELF}
+use pkg.check.escapes.{counted as counted_escape, escaping}
+use pkg.check.goals.{PENDING, choose, judge, trait_vars, unmet}
+use pkg.check.repair.writable_dyn
+use pkg.check.report.{
+    Owing,
+    REFUSED,
+    Refusal,
+    in_order,
+    is_unknown,
+    meet_declared,
+    mismatch,
+    named_rows,
+    no_conversion,
+    not_known,
+    position,
+    unlike,
+    report,
+    shown,
+    shown_pair,
+    stand_in,
+    error_value,
+    erring,
+    wrong_value,
+    REPORTED,
+}
+use pkg.check.collide.can_coincide
+use pkg.check.misuse.no_method
+use pkg.check.providers.give_providers
 use pkg.check.rows.keys.RowKeys
-use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
-use pkg.resolve.assoc.with_super_bindings
+use pkg.check.rows.pending.{
+    argument,
+    found as pending_rows,
+    is_local,
+    put_row,
+    put_type,
+    waits,
+    waits_name,
+}
+use pkg.check.rows.solve.{
+    Edge,
+    Lacking,
+    MAX_KEY_DEPTH,
+    Uses,
+    at_args,
+    both,
+    key_depth,
+    least_rows,
+    through,
+}
+use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
-use pkg.resolve.lower.trait_value
+use pkg.resolve.lower.{key_value, rejects_key}
+use pkg.resolve.names.Names
 use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.show.show_ty
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.syntax.kind.{
+    CALL_EXPR,
+    FIELD_EXPR,
     BINDING_PATTERN,
     CONTEXT_ENTRY,
     CONTEXT_EXPR,
     NAME_EXPR,
     PARAMETER,
+    REQUIREMENT_ROW,
     SPREAD_EXPR,
 }
-use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
+use pkg.tir.body.{word, Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
+use pkg.tir.wire.map_types
 use pkg.tir.tag.{
+    CONTEXT_NEW,
     C_PROVIDER_AS_REF,
     C_REF_AS_PROVIDER,
     C_REF_TO_TRAIT_VALUE,
@@ -39,30 +111,47 @@ use pkg.tir.tag.{
     REF_DYN,
     WITH as WITH_TAG,
 }
-use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, Pool, RowData, RowParam, VOID}
+use pkg.check.methods.ambiguous
+use pkg.check.soft.hinted
+use pkg.types.canon.TraitRef
+use pkg.types.unify.GENERAL
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowParam, VOID}
 
 ## The kinds of a frame of the available-keys stack (`RowFrame`).
 pub let DECLARED: u8 = 0
-## Every key is available: an entry module's top level.
+## Every key is available: a script's top level (`module.init.script-profile`).
 pub let ANY: u8 = 1
 ## A function or closure that writes no row takes the keys it uses.
 pub let INFERRED: u8 = 2
 ## A `$.with` block, which adds its keys to those around it.
 pub let WITH: u8 = 3
 
+# What `requirement-in-default` says.
+let IN_DEFAULT: string = "a default cannot use a provider"
+
 pub struct Frame:
     pub kind: u8
     pub row: u32 = EMPTY_ROW
     ## What an `INFERRED` frame's body uses.
     pub used: RowData = RowData { keys: [], params: [] }
+    ## Whether the body is a default's, which has no caller to name a key.
+    pub default: bool = false
+    ## That default's node.
+    pub of: u32 = NONE
+    ## Whether the body is a test case's: an `INFERRED` frame whose keys the
+    ## runner binds, which `row` lists.
+    pub runner: bool = false
+    # The calls of functions whose rows are found later, each by the row that
+    # stands for it, and its node.
+    pub calls: List[((u32, u16), usize)] = []
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
     ck.row_owners.contains(&owner)
 
-# Whether `row` supplies the key `want`.
-fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
+## Whether `row` supplies the key `want`.
+pub fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
     index := ck.m.keys.index(&mut *ck.m.u, row)
     index.supplier(&ck.names.pool, want).is_some()
 
@@ -75,13 +164,7 @@ pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List
     for h in heads:
         if h.kind != IMPL_HEAD:
             continue
-        kind := match u.item(h.def):
-            .Some(item) =>
-                match &item.data:
-                    .Impl(data) => data.kind
-                    _ => 0
-            .None => 0
-        if kind != TEMPLATE && kind != TUPLE_TEMPLATE && kind != UNION_TEMPLATE:
+        if !templated(u, h.def):
             continue
         for (_, node) in body_nodes(u.names, src, h):
             let mut bound: Set[string] = Set::new()
@@ -103,68 +186,165 @@ pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List
                     _ => pass
     out
 
-## The key `key` must be available (`req.row.set.call`,
+# Whether `def` is a derive template.
+fn templated(u: *mut Unit, def: u32) -> bool:
+    let .Some(item) = u.item(def) else:
+        return false
+    match &item.data:
+        .Impl(data) =>
+            data.kind == TEMPLATE || data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE
+        _ => false
+
+## Whether the methods of `owner` are a derive template's.
+pub fn is_template(m: *Module, owner: u32) -> bool:
+    owner != NONE && templated(m.u, owner)
+
+## Reports that `n` needs `what`, which the body's row does not name.
+## In a default it is an error of its own, once for the default
+## (`data.default.requirement-free`, `fn.default.requirement-free`).
+fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
+    let k = ck.rows.len() - 1
+    while ck.rows[k].kind == WITH:
+        k -= 1
+    if ck.rows[k].default:
+        if ck.rows[k].kind != ANY:
+            report(ck, "requirement-in-default", n, IN_DEFAULT)
+            ck.rows[k].kind = ANY
+        return .Ok(())
+    if k > 0:
+        report(ck, "missing-requirement", n, lacks(what, ""))
+        return .Ok(())
+    if ck.top.is_some():
+        report(ck, "missing-requirement", n, at_top("this needs $what"))
+        return .Ok(())
+    if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
+        # The name's own error stands for what the row lacks.
+        meet_declared(ck)
+        return .Ok(())
+    note := row_note(ck.names, ck.src, ck.node, ck.rows[0].row)
+    report(ck, "missing-requirement", n, lacks(what, note))
+    .Ok(())
+
+## Whether the module has a public `main`, so that its top level is no script's
+## (`module.init.script`).
+pub fn has_main(u: &mut Unit, path: string) -> bool:
+    let .Some(item) = u.item(u.names.item(path, "main")) else:
+        return false
+    match &item.data:
+        .Fn(_, _) => item.public
+        _ => false
+
+# Why the top level of a module that is no script may not do `what`.
+fn at_top(what: string) -> string:
+    "$what, and only a script's top level may have requirements; do it in a function"
+
+# Whether the row written at the function `node` may name what the resolver
+# reported: it has more entries than `row` has parts.
+fn unresolved_entry(names: *mut Names, src: &Src, node: usize, row: u32) -> bool:
+    let .Some(written) = src.child(node, REQUIREMENT_ROW) else:
+        return false
+    d := names.pool.row_data(row)
+    d.keys.len() + d.params.len() < src.children(written).len()
+
+fn lacks(what: string, note: string) -> string:
+    "this needs $what, which the enclosing function's row does not name$note"
+
+# What the row written at the function `node` stands for, when it names an
+# alias (`req.row.alias.diagnostics`): an entry that is no key's name.
+fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
+    let .Some(written) = src.child(node, REQUIREMENT_ROW) else:
+        return ""
+    d := names.pool.row_data(row)
+    let mut keys = [for k in &d.keys => show_ty(names, *k)]
+    for p in &d.params:
+        keys.push(names.param_name(p.owner, p.index))
+    keys.sort()
+    entries := [for c in src.children(written) => src.node_text(c)]
+    if entries.iter().all(fn(e): keys.contains(*e)):
+        return ""
+    expanded := if keys.is_empty(): "\$()" else: "\$ ${keys.join(" + ")}"
+    "; `${src.node_text(written)}` is `$expanded`"
+
+## The key `key` must be available where `n` uses it (`req.row.set.call`,
 ## `Ck::require_key`).
-pub fn require_key(ck: &mut Ck, key0: u32) -> Result[void, Declined]:
+pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
     # An open literal in a key takes its default type here
-    # (`types.literal.local.method`).
-    key := ck.zonk(key0)?
+    # (`types.literal.local.method`). What else is open in it is not known
+    # where it is required, so nothing supplies it.
+    key := ck.numbered(key0)
     let k = ck.rows.len()
     while k > 0:
         k -= 1
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.keys.push(key)
             return .Ok(())
         if supplies(ck, ck.rows[k].row, key):
+            if kind == INFERRED:
+                ck.rows[k].used.keys.push(key)
             return .Ok(())
         if kind == DECLARED:
             break
-    .Err("missing requirement")
+    if ck.names.pool.has_poison(key):
+        meet_declared(ck)
+        return .Ok(())
+    if ck.rows[0].runner:
+        report(ck, "missing-requirement", n, unbound(shown(ck, key)))
+        return .Ok(())
+    what := "`\$ ${shown(ck, key)}`"
+    missing(ck, what, n)
 
-fn require_param(ck: &mut Ck, p: &RowParam) -> Result[void, Declined]:
+# What is wrong with the use of the key `key` in a test case, which its runner
+# does not bind (`module.testing.unit-row.test-runner`,
+# `module.testing.integration-row.unbound.error`).
+fn unbound(key: string) -> string:
+    "this needs `\$ $key`, which the runner does not bind for this test case: bind it with \$.with($key=...)"
+
+fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
     let k = ck.rows.len()
     while k > 0:
         k -= 1
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.params.push(p.clone())
             return .Ok(())
         if ck.names.pool.row_data(ck.rows[k].row).params.contains(p):
             return .Ok(())
         if kind == DECLARED:
             break
-    .Err("missing requirement")
+    what := "the row `\$ ${ck.names.param_name(p.owner, p.index)}`"
+    missing(ck, what, n)
 
 ## Every key and row parameter of `row`, as this body sees it, must be
-## available (`Ck::check_row`).
-pub fn check_row(ck: &mut Ck, row0: u32) -> Result[void, Declined]:
+## available to the call `n` (`Ck::check_row`).
+pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     row := ck.infer.resolve_row(&mut ck.names.pool, row0)
     if row == EMPTY_ROW:
         return .Ok(())
     d := ck.names.pool.row_data(row)
     for key in &d.keys:
         if ck.names.pool.trait_value(*key).is_none():
-            return .Err("key that names no trait")
-        require_key(ck, *key)?
-        # The call would take a projection of the provider
-        # (`providers::finalize`).
-        solved := ck.zonk(*key)?
-        if selected(ck, solved) != solved:
-            return .Err("provider of a narrower key")
+            return .Err("key that names no trait ${shown(ck, *key)}")
+        require_key(ck, *key, n)?
     for p in &d.params:
+        match ck.m.pending.edge(p):
+            .Some(e) =>
+                open_needs(ck, e, n)?
+                continue
+            .None => pass
         if !owns(ck, p.owner):
             return .Err("row of an uninstantiated callee")
-        require_param(ck, p)?
+        require_param(ck, p, n)?
     .Ok(())
 
-# Whether the key `have` supplies `want`, which may solve a variable in
-# either (`Ck::key_fits`). Two keys that may both take it are left to Rust hd.
-fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
+## Whether one of `keys` supplies `want`, which may solve a variable in
+## either (`Ck::key_fits`). Two keys that may both take it are an
+## error.
+pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
     pool := &mut ck.names.pool
     row := pool.row(&RowData { keys: keys.clone(), params: [] })
     if supplies(ck, row, want):
@@ -176,7 +356,9 @@ fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]
         if ck.names.pool.trait_value(*k).is_some_and(fn(t: (u32, u32)): t._0 == def):
             if ck.names.pool.has_infer(*k) || ck.names.pool.has_infer(want):
                 if same.is_some():
-                    return .Err("keys that fit two ways")
+                    says := "these requirement keys fit two ways; write the type arguments explicitly"
+                    report(ck, "ambiguous-type", ck.at, says)
+                    return .Err(REPORTED)
                 same = .Some(*k)
     let .Some(k) = same else:
         return .Ok(false)
@@ -186,15 +368,54 @@ fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]
         return .Ok(false)
     .Ok(true)
 
+# Whether what supplies the key `k` among `known` waits on an open type.
+fn open_key(ck: &Ck, k: u32, known: &List[u32]) -> bool:
+    pool := &ck.names.pool
+    k == POISON || pool.has_infer(k) || known.any(fn(h): *h == POISON || pool.has_infer(*h))
+
+## The row `row` as solved so far, with that of each local function whose body
+## has ended.
+pub fn known_row(ck: &mut Ck, row: u32) -> u32:
+    let at = ck.infer.resolve_row(&mut ck.names.pool, row)
+    while true:
+        let mut out = ck.names.pool.row_data(at)
+        if !waits(&out.params):
+            break
+        let same = true
+        for p in replace(&mut out.params, []):
+            edge := ck.m.pending.edge(&p)
+            known := match &edge:
+                .Some(e) => ck.m.pending.local(e.callee)
+                .None => .None
+            match (edge, known):
+                (.Some(e), .Some(r)) =>
+                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, r)
+                    d := ck.names.pool.row_data(ck.m.keys.less(&mut *ck.m.u, seen, e.minus))
+                    out.keys.extend(d.keys)
+                    out.params.extend(d.params)
+                    same = false
+                _ => out.params.push(p)
+        if same:
+            break
+        at = ck.names.pool.row(&out)
+    at
+
 ## A function value of row `got0` goes where one of row `want0` is expected
 ## (`Ck::fit_row`): an open variable of the wanted row takes the least
 ## solution, and a row that is not a part of the wanted one does not fit
-## (`req.row.subsume`, `req.row.least`).
-pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32) -> Result[void, Declined]:
-    got := ck.infer.resolve_row(&mut ck.names.pool, got0)
-    want := ck.infer.resolve_row(&mut ck.names.pool, want0)
+## (`req.row.subsume`, `req.row.least`), which is reported at `n`, as in
+## `place` if that is not where `n` stands. Whether it fits.
+pub fn fit_row(
+    ck: &mut Ck,
+    got0: u32,
+    want0: u32,
+    n: usize,
+    place: string? = .None,
+) -> Result[bool, Declined]:
+    got := known_row(ck, got0)
+    want := known_row(ck, want0)
     if got == want:
-        return .Ok(())
+        return .Ok(true)
     let (g, w) = (ck.names.pool.row_data(got), ck.names.pool.row_data(want))
     let mut open: List[u32] = []
     let mut known: List[u32] = []
@@ -202,50 +423,115 @@ pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32) -> Result[void, Declined]:
         match ck.names.pool.get(*k):
             .Infer(_) => open.push(*k)
             _ => known.push(*k)
+    if open.is_empty() && (waits(&g.params) || waits(&w.params)):
+        # Whether it fits is known once those rows are.
+        what := place.unwrap_or_else(fn(): position(ck, n))
+        ck.uses.fits.push((got, want, ck.syn(n), what))
+        return .Ok(true)
     none := ck.names.pool.intern_ty(&.Row(EMPTY_ROW))
     let mut beyond: List[u32] = []
     for k in &g.keys:
         if ck.names.pool.trait_value(*k).is_none():
-            if !open.is_empty():
-                return .Err("open row of a function value")
-            _ := ck.infer.unify(&mut ck.names.pool, *k, none)
+            if open.is_empty():
+                _ := ck.infer.unify(&mut ck.names.pool, *k, none)
+            else if !open.contains(k):
+                # The row that this one is a part of is known when it is.
+                beyond.push(*k)
             continue
         if !key_among(ck, &known, *k)?:
-            if open.is_empty():
+            if open.is_empty() && open_key(ck, *k, &known):
                 return .Err("requirement of a function value")
             beyond.push(*k)
-    params := [for p in &g.params if !w.params.contains(p) => p.clone()]
+    let mut params: List[RowParam] = []
+    for p in &g.params:
+        if !w.params.contains(p):
+            params.push(p.clone())
     if open.is_empty():
-        return if params.is_empty(): .Ok(()) else: .Err("requirement of a function value")
+        if beyond.is_empty() && params.is_empty():
+            return .Ok(true)
+        let mut names = [for k in &beyond => show_ty(ck.names, *k)]
+        for p in &params:
+            names.push(ck.names.param_name(p.owner, p.index))
+        names.sort()
+        what := place.unwrap_or_else(fn(): position(ck, n))
+        report(
+            ck,
+            "type-mismatch",
+            n,
+            "in $what: the function's row lists `${names[0]}`, which the expected row does not",
+        )
+        return .Ok(false)
     row := ck.names.pool.row(&RowData { keys: beyond, params })
     let sol = ck.names.pool.intern_ty(&.Row(row))
     for v in &open:
         _ := ck.infer.unify(&mut ck.names.pool, *v, sol)
         sol = none
-    .Ok(())
+    .Ok(true)
 
 ## Whether the row patterns of a function's parameters each have one solution
-## (`req.row.least.ambiguous`, `Ck::check_row_patterns`): a pattern lists at
-## most one row parameter that no other pattern fixes. Cost: a pass over the
-## patterns for each parameter they fix.
+## (`req.row.least.ambiguous`, `Ck::check_row_patterns`).
 pub fn one_solution(pool: &Pool, sig: &FnSig) -> bool:
-    let mut patterns: List[List[RowParam]] = []
-    for (_, t) in &sig.params:
-        match pool.get(t):
-            .Fn(_, _, row, _, _, _) => patterns.push(pool.row_data(row).params)
-            _ => pass
-    let mut fixed: List[RowParam] = []
+    ambiguous_patterns(pool, sig, false).is_empty()
+
+## The parameters of `sig` whose type holds a row pattern that lists two or
+## more row parameters which no other pattern fixes
+## (`req.row.least.ambiguous`), in order. A pattern that lists one parameter
+## not fixed yet fixes it (`req.row.least.fixed`). `deep` reads each part of
+## a parameter's type, and otherwise the type itself is read alone, as Rust
+## hd does.
+##
+## Cost: a visit to each distinct part of each parameter's type, and two to
+## each row parameter that a pattern lists.
+pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig, deep: bool) -> List[usize]:
+    # Each pattern: the parameter that holds it, and what it lists.
+    let mut patterns: List[(usize, List[RowParam])] = []
+    for k in 0..sig.params.len():
+        let mut work = [sig.params[k]._1]
+        let mut met: Set[u32] = Set::new()
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if !met.insert(t):
+                continue
+            let row: u32? = match pool.get(t):
+                .Fn(_, _, row, _, _, _) => .Some(row)
+                .Row(row) => .Some(row)
+                .Context(row) => .Some(row)
+                _ => .None
+            for r in row:
+                listed := pool.row_data(r).params
+                if !listed.is_empty():
+                    patterns.push((k, listed))
+            if deep:
+                pool.children(t, &mut work)
+    # The patterns that list each row parameter, and how many of its own each
+    # pattern still leaves open.
+    let mut lists: Map[(u32, u16), List[usize]] = {}
+    let mut open: List[usize] = []
+    let mut ready: List[usize] = []
+    for i in 0..patterns.len():
+        listed := &patterns[i]._1
+        for r in listed:
+            lists.get_or_insert((r.owner, r.index), []).push(i)
+        open.push(listed.len())
+        if listed.len() == 1:
+            ready.push(i)
+    let mut fixed: Set[(u32, u16)] = Set::new()
     while true:
-        before := fixed.len()
-        for p in &patterns:
-            open := [for r in p if !fixed.contains(r) => r.clone()]
-            if open.len() == 1:
-                fixed.extend(open)
-        if fixed.len() == before:
+        let .Some(i) = ready.pop() else:
             break
-    !patterns.any(fn(p):
-        p.iter().filter(fn(r): !fixed.contains(*r)).count() >= 2
-    )
+        for r in &patterns[i]._1:
+            if !fixed.insert((r.owner, r.index)):
+                continue
+            for j in &lists[&(r.owner, r.index)]:
+                open[*j] -= 1
+                if open[*j] == 1:
+                    ready.push(*j)
+    let mut out: List[usize] = []
+    for i in 0..patterns.len():
+        if open[i] >= 2 && out.last() != .Some(patterns[i]._0):
+            out.push(patterns[i]._0)
+    out
 
 # The call of `c`, whose type arguments are `vars`.
 fn edge_of(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Edge:
@@ -257,15 +543,23 @@ fn edge_of(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Edge:
     pool := &mut ck.names.pool
     Edge { callee: c.def, args: pool.list(vars), owner: c.owner, owner_args: pool.list(&outer) }
 
-## The row of `c`, which writes `written`, at the type arguments `vars`;
-## `.None` when its row is found with this body's.
-pub fn row_at(ck: &mut Ck, c: &Member, vars: &List[u32], written: u32) -> u32?:
-    row := if ck.m.open_rows.contains(&c.def): row_now(ck, c.def)? else: written
+## The row of `c`, which writes `written`, at the type arguments `vars`: a
+## pending one when it is found with this body's.
+pub fn row_at(ck: &mut Ck, c: &Member, vars: &List[u32], written: u32) -> u32:
     edge := edge_of(ck, c, vars)
-    .Some(at_args(&mut ck.names.pool, &edge, row))
+    if !ck.m.open_rows.contains(&c.def):
+        return at_args(&mut ck.names.pool, &edge, written)
+    open_row(ck, edge)
+
+fn open_row(ck: &mut Ck, edge: Edge) -> u32:
+    match row_now(ck, edge.callee):
+        .Some(row) =>
+            seen := at_args(&mut ck.names.pool, &edge, row)
+            ck.m.keys.less(&mut *ck.m.u, seen, edge.minus)
+        .None => ck.m.pending.stand(&mut ck.names.pool, edge)
 
 ## The needs of a call of `c`, whose row is `written` and whose type
-## arguments are `vars` (`Ck::call_row`, `Ck::callee_row`). A row variable
+## arguments are `vars`, at `n` (`Ck::call_row`, `Ck::callee_row`). A row variable
 ## that no argument fixed is the empty row (`req.row.least.examples`).
 pub fn call_needs(
     ck: &mut Ck,
@@ -273,6 +567,7 @@ pub fn call_needs(
     gs: &List[Generic],
     vars: &List[u32],
     written: u32,
+    n: usize,
 ) -> Result[void, Declined]:
     for k in 0..gs.len():
         if gs[k].row && ck.is_open(vars[k]):
@@ -282,43 +577,62 @@ pub fn call_needs(
         return .Ok(())
     edge := edge_of(ck, c, vars)
     if ck.m.open_rows.contains(&c.def):
-        return open_needs(ck, edge)
-    check_row(ck, at_args(&mut ck.names.pool, &edge, written))
+        return open_needs(ck, edge, n)
+    check_row(ck, at_args(&mut ck.names.pool, &edge, written), n)
 
 # A call of a function whose row is found with this body's
 # (`Ck::proxy_requirement`).
-fn open_needs(ck: &mut Ck, edge: Edge) -> Result[void, Declined]:
+fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
     let mut minus = RowData { keys: [], params: [] }
     let k = ck.rows.len()
     while k > 0:
         k -= 1
         f := &ck.rows[k]
-        if f.kind == ANY:
+        if f.kind == ANY && minus.keys.is_empty():
             return .Ok(())
         if f.kind == WITH:
             d := ck.names.pool.row_data(f.row)
             minus.keys.extend(d.keys)
             minus.params.extend(d.params)
             continue
-        # A closure's row is part of its type, which is needed now.
-        if k > 0:
-            let .Some(row) = row_now(ck, edge.callee) else:
-                return .Err("closure that calls a function of its own group")
-            return check_row(ck, at_args(&mut ck.names.pool, &edge, row))
         let mut e = edge
-        e.minus = ck.names.pool.row(&minus)
-        if f.kind == INFERRED:
-            ck.uses.edges.push(e)
+        around := ck.names.pool.row(&minus)
+        e.minus = both(&mut ck.names.pool, around, e.minus)
+        # A closure's row is part of its type. The rows of the functions are
+        # known once a default is checked, and a local function's where its
+        # body ends.
+        if k > 0 || f.default || is_local(e.callee):
+            match row_now(ck, e.callee):
+                .Some(row) =>
+                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
+                    less := ck.m.keys.less(&mut *ck.m.u, seen, e.minus)
+                    return check_row(ck, less, n)
+                .None => pass
+            if ck.rows[k].default:
+                ck.uses.defaults.push((e, ck.rows[k].of, ck.syn(n)))
+                return .Ok(())
+            if ck.rows[k].kind == INFERRED:
+                row := ck.m.pending.stand(&mut ck.names.pool, e)
+                for p in ck.names.pool.row_data(row).params:
+                    ck.rows[k].calls.push(((p.owner, p.index), n))
+                    ck.rows[k].used.params.push(p)
+                return .Ok(())
+        if ck.rows[k].runner:
+            ck.uses.waits.push((e.clone(), ck.rows[k].row, ck.syn(n), false))
+        if ck.rows[k].kind != DECLARED:
+            ck.uses.edges.push((e, ck.syn(n)))
         else:
-            ck.uses.waits.push((e, f.row))
+            ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n), k > 0))
         return .Ok(())
-    .Err("missing requirement")
+    .Err("call without a row")
 
 ## The least row of the function `def`, which writes none, when it and each
 ## one its row depends on are checked (`results::row_now`). Cost: the edges
 ## of the rows found for the first time; one that is not found is not looked
 ## for again.
 pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
+    if is_local(def):
+        return ck.m.pending.local(def)
     known := &mut *ck.m.known_rows
     match known.get(&def).copied():
         .Some(row) =>
@@ -333,7 +647,7 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
     while complete && k < group.len():
         match ck.m.used_rows.get(&group[k]):
             .Some(of) =>
-                for e in &of.edges:
+                for (e, _) in &of.edges:
                     match known.get(&e.callee):
                         .Some(row) => complete = complete && *row != NONE
                         .None =>
@@ -342,38 +656,149 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
                 uses.push(of.clone())
             .None => complete = false
         k += 1
-    found := if complete:
-        least_rows(&mut *ck.m.u, &mut *ck.m.keys, &group, &uses, known)
+    let (rows, deep) = if complete:
+        least_rows(&mut *ck.m.u, &mut *ck.m.keys, &*ck.m.pending, &group, &uses, known)
     else:
-        .None
-    let .Some(rows) = found else:
+        ([], [])
+    if !complete || !deep.is_empty():
         known[def] = NONE
         return .None
     for i in 0..group.len():
         known[group[i]] = rows[i]
     known.get(&def).copied()
 
+## Ends the search for the row of the local function `callee`, whose body uses
+## `used` and whose own type parameters are `own`: the least row that holds
+## `used` and what its own calls need of it (`req.row.omitted.cycle`). A call
+## at `own` adds nothing, whatever the `$.with` blocks around it supply, and
+## the rows of the functions around it stay in it until those end. The error is
+## the call that grows a key past the limit. Cost: that of a semi-naive worklist, one
+## step for each of its keys and each call at other arguments.
+pub fn close_row(ck: &mut Ck, callee: u32, own: u32, frame: &Frame) -> Result[u32, usize]:
+    let mut calls: List[(Edge, usize)] = []
+    let mut nodes: Map[(u32, u16), usize] = {}
+    for (p, n) in &frame.calls:
+        _ := nodes.get_or_insert(p, n)
+    let mut first = RowData { keys: frame.used.keys.clone(), params: [] }
+    for p in &frame.used.params:
+        match ck.m.pending.edge(p):
+            .Some(e) if e.callee == callee =>
+                let mut at = e
+                at.owner_args = resolved_list(ck, e.owner_args)
+                if at.owner_args != own:
+                    calls.push((at, nodes.get(&(p.owner, p.index)).copied().unwrap_or(ck.at)))
+            _ => first.params.push(p.clone())
+    let mut keys: Set[u32] = Set::new()
+    let mut params: Set[(u32, u16)] = Set::new()
+    let mut out = RowData { keys: [], params: [] }
+    # Each part of the row, and the call it came through.
+    let mut queue: List[(u32, usize?)] = [(ck.names.pool.row(&first), .None)]
+    while true:
+        let .Some((delta, crossed)) = queue.pop() else:
+            break
+        solved := ck.infer.resolve_row(&mut ck.names.pool, delta)
+        d := ck.names.pool.row_data(solved)
+        let mut fresh = RowData { keys: [], params: [] }
+        for k in d.keys:
+            for call in crossed:
+                if key_depth(&ck.names.pool, k) > MAX_KEY_DEPTH:
+                    return .Err(call)
+            if keys.insert(k):
+                fresh.keys.push(k)
+        for p in d.params:
+            if params.insert((p.owner, p.index)):
+                fresh.params.push(p)
+        if fresh.keys.is_empty() && fresh.params.is_empty():
+            continue
+        row := ck.names.pool.row(&fresh)
+        for (e, call) in &calls:
+            seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
+            queue.push((ck.m.keys.less(&mut *ck.m.u, seen, e.minus), .Some(call)))
+        out.keys.extend(fresh.keys)
+        out.params.extend(fresh.params)
+    row := ck.names.pool.row(&out)
+    ck.m.pending.close(callee, row)
+    .Ok(row)
+
+## Solves what is known by now in the arguments of the pending rows that the
+## type `t` holds. A type is made anew for each solution, but such a row is
+## only a number in it, and one in the type of a generic local function has to
+## name that one's type parameters for a use to replace them. Cost: a visit to
+## each distinct part of `t` and of those arguments.
+pub fn solve_pending(ck: &mut Ck, t: u32) -> void:
+    let mut work = ck.m.pending.in_types(&mut ck.names.pool, &[t])
+    let mut seen: Set[usize] = Set::new()
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        if !seen.insert(k):
+            continue
+        let mut e = ck.m.pending.edges[k].clone()
+        e.args = resolved_list(ck, e.args)
+        e.owner_args = resolved_list(ck, e.owner_args)
+        e.minus = ck.infer.resolve_row(&mut ck.names.pool, e.minus)
+        work.extend(ck.m.pending.held(&mut ck.names.pool, &e))
+        ck.m.pending.edges[k] = e
+
+fn resolved_list(ck: &mut Ck, list: u32) -> u32:
+    let mut out: List[u32] = []
+    for t in ck.names.pool.list_items(list):
+        out.push(ck.infer.resolve(&mut ck.names.pool, t))
+    ck.names.pool.list(&out)
+
 ## What the body needs, once its types are solved: each call once.
 pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
-    base := &mut ck.rows[0]
-    let mut out = Uses { used: replace(&mut base.used, RowData { keys: [], params: [] }) }
+    let mut used = replace(&mut ck.rows[0].used, RowData { keys: [], params: [] })
+    for k in 0..used.keys.len():
+        used.keys[k] = ck.zonk(used.keys[k])?
+    let mut out = Uses { used, node: if ck.top.is_some(): NONE else: word(ck.node) }
+    for (callee, row) in ck.m.pending.take_fresh():
+        solved := solved_row(ck, row)?
+        ck.m.pending.solve(callee, solved)
     let mut edges: Set[Edge] = Set::new()
-    for e in replace(&mut ck.uses.edges, []):
+    for (e, n) in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
-            out.edges.push(solved)
-    let mut waits: Set[(Edge, u32)] = Set::new()
-    for (e, row) in replace(&mut ck.uses.waits, []):
-        solved := (solved_edge(ck, e)?, row)
+            out.edges.push((solved, n))
+    let mut waits: Set[(Edge, u32, u32, bool)] = Set::new()
+    for (e, row, n, closure) in replace(&mut ck.uses.waits, []):
+        solved := (solved_edge(ck, e)?, row, n, closure)
         if waits.insert(solved.clone()):
             out.waits.push(solved)
+    for (e, of, n) in replace(&mut ck.uses.defaults, []):
+        out.defaults.push((solved_edge(ck, e)?, of, n))
+    for (got, want, n, place) in replace(&mut ck.uses.fits, []):
+        out.fits.push((solved_row(ck, got)?, solved_row(ck, want)?, n, place))
+    for s in replace(&mut ck.uses.same, []):
+        let mut now = s.clone()
+        now.rows = []
+        for (a, b) in &s.rows:
+            x := solved_row(ck, a)?
+            now.rows.push((x, solved_row(ck, b)?))
+        now.got = ck.zonk(s.got)?
+        now.want = ck.zonk(s.want)?
+        out.same.push(now)
+    while true:
+        let .Some(k) = ck.m.pending.open.last() else:
+            break
+        e := ck.m.pending.edges[k].clone()
+        ck.m.pending.edges[k] = solved_edge(ck, e)?
+        _ := ck.m.pending.open.pop()
     .Ok(out)
 
 fn solved_edge(ck: &mut Ck, e: Edge) -> Result[Edge, Declined]:
     let mut out = e
     out.args = solved_list(ck, e.args)?
     out.owner_args = solved_list(ck, e.owner_args)?
+    out.minus = solved_row(ck, e.minus)?
     .Ok(out)
+
+fn solved_row(ck: &mut Ck, row: u32) -> Result[u32, Declined]:
+    t := ck.names.pool.intern_ty(&.Row(row))
+    z := ck.zonk(t)?
+    match ck.names.pool.get(z):
+        .Row(solved) => .Ok(solved)
+        _ => .Err("row that is no row")
 
 fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
     if list == EMPTY_LIST:
@@ -383,78 +808,304 @@ fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
         out.push(ck.zonk(t)?)
     .Ok(ck.names.pool.list(&out))
 
+# Those of `bounds`, asked in the body of `def`, that nothing proves with the
+# rows `held`. Cost: one proof for each.
+fn still_lacking(
+    m: *Module,
+    def: u32,
+    bounds: &List[Lacking],
+    held: *List[u32],
+) -> Result[List[Lacking], Declined]:
+    let mut out: List[Lacking] = []
+    m.bounds.assume(def)
+    for x in bounds:
+        pool := &mut m.u.names.pool
+        let (.Some(self_ty), .Some(bound)) = (
+            put_type(pool, x.t, held),
+            put_type(pool, x.bound, held),
+        ) else:
+            return .Err("callee left to Rust")
+        let .Some((trait_, args)) = pool.trait_value(bound) else:
+            continue
+        move_to(m, usize(x.node))
+        match m.bounds.judge(TraitRef { trait_, self_ty, args }):
+            .Fails(_, _) => out.push(x.clone())
+            # Its instructions lack the proof.
+            _ => return .Err("unproved bound")
+    .Ok(out)
+
 ## Finds the rows that the module's functions omit, once every body is
 ## checked, and declines each body that needs a key it lacks, or a row of a
 ## body the port did not take.
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
+    src := m.src
     u := &mut *m.u
     keys := &mut *m.keys
     let mut group: List[u32] = []
     let mut uses: List[Uses] = []
     let mut at: List[usize] = []
+    let mut seen: Set[u32] = Set::new()
+    # The other body of each `@cfg` pair that writes no row.
+    let mut others: List[usize] = []
     for i in 0..out.len():
-        if out[i].body.is_ok() && m.open_rows.contains(&out[i].def):
+        # One with an error has the row of what it used before that.
+        infers := out[i].part == TEST_CASE || m.open_rows.contains(&out[i].def)
+        if !out[i].is_left() && infers:
+            if !seen.insert(out[i].def):
+                others.push(i)
+                continue
             group.push(out[i].def)
             uses.push(replace(&mut out[i].uses, Uses {}))
             at.push(i)
-    found := least_rows(u, keys, &group, &uses, &{})
+    let (found, deep) = least_rows(u, keys, &*m.pending, &group, &uses, &{})
     let mut rows: Map[u32, u32] = {}
     for k in 0..group.len():
-        match &found:
-            .Some(list) =>
-                rows[group[k]] = list[k]
-                out[at[k]].row = list[k]
-            .None => out[at[k]].body = .Err("key that grows without end")
+        rows[group[k]] = found[k]
+        out[at[k]].row = found[k]
         out[at[k]].uses = replace(&mut uses[k], Uses {})
-    if found.is_none():
-        withdraw(out)
-        return
+    let mut endless: Map[usize, List[u32]] = {}
+    for (k, n) in deep:
+        endless.get_or_insert(at[k], []).push(n)
+    held := pending_rows(u, keys, &mut *m.pending, &rows)
+    let mut unproved: Map[usize, Result[List[Lacking], Declined]] = {}
+    for i in 0..out.len():
+        c := &out[i]
+        if c.body.is_ok() && !c.uses.bounds.is_empty():
+            unproved[i] = still_lacking(m, c.def, &c.uses.bounds, held)
+    hold(m, out, held, box(rows), &endless, &unproved, &others)
+
+# Holds each body to the rows `rows`, now known, with those of its pending
+# ones in `held`; `endless` and `unproved` tell the calls whose keys grow and
+# the bounds that failed.
+fn hold(
+    m: *Module,
+    out: &mut List[Checked],
+    held: *List[u32],
+    rows: *Map[u32, u32],
+    endless: &Map[usize, List[u32]],
+    unproved: &Map[usize, Result[List[Lacking], Declined]],
+    others: &List[usize],
+) -> void:
+    src := m.src
+    u := &mut *m.u
+    keys := &mut *m.keys
     let failed = false
-    for c in &mut *out:
+    # A pair has one signature (`annot.cfg.signature`): the row of its first
+    # body, which the other's needs are held to.
+    for i in others:
+        c := &mut out[*i]
+        row := rows[&c.def]
+        c.row = row
+        let mut needs = [u.names.pool.row(&c.uses.used)]
+        for (e, _) in &c.uses.edges:
+            needs.push(through(u, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
+        if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
+            c.body = .Err("configured pair whose bodies need different rows")
+            failed = true
+    for i in 0..out.len():
+        c := &mut out[i]
         if c.body.is_err():
+            if c.refusal.rows.iter().any(fn(d): waits_name(d.message)):
+                match named_rows(u.names, replace(&mut c.refusal.rows, []), held):
+                    .Some(rows) => c.refusal.rows = rows
+                    .None =>
+                        c.refusal = Refusal {}
+                        c.body = .Err("callee left to Rust")
+                        failed = true
             continue
+        let mut said = Diags::new()
+        for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
+            said.error("instantiation-too-deep", src.span(usize(n)), KEY_TOO_DEEP)
         let why: string? = .None
-        for e in &c.uses.edges:
-            callee := rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
-            if !exact(u, keys, e, callee):
-                why = .Some("provider of a narrower key")
-        for (e, row) in &c.uses.waits:
-            let .Some(callee) = rows.get(&e.callee).copied() else:
+        for (got, want, n, place) in &c.uses.fits:
+            pool := &mut u.names.pool
+            let (.Some(need), .Some(row)) = (
+                put_row(pool, got, held),
+                put_row(pool, want, held),
+            ) else:
                 why = .Some("callee left to Rust")
                 break
-            need := through(u, keys, &e, callee)
-            if !keys.entails(u, row, need):
-                why = .Some("missing requirement")
-            else if !exact(u, keys, &e, callee) || !lists(u, row, need):
-                why = .Some("provider of a narrower key")
+            for what in unsupplied(u, keys, row, need).get(0):
+                said.error(
+                    "type-mismatch",
+                    src.span(usize(n)),
+                    "in $place: the function's row lists `$what`, which the expected row does not",
+                )
+        match unproved.get(&i):
+            .Some(.Err(reason)) => why = .Some(reason)
+            .Some(.Ok(lacking)) =>
+                for x in lacking.iter():
+                    said.error(x.code, src.span(usize(x.node)), x.message)
+            .None => pass
+        # One error is enough for a default.
+        let mut asking: Set[u32] = Set::new()
+        for (e, default, n) in &c.uses.defaults:
+            let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
+                why = .Some("callee left to Rust")
+                break
+            pool := &mut u.names.pool
+            let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
+                why = .Some("callee left to Rust")
+                break
+            need := keys.less(u, whole, e.minus)
+            if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
+                said.error("requirement-in-default", src.span(usize(n)), IN_DEFAULT)
+        for s in &c.uses.same:
+            let equal = true
+            for (a, b) in &s.rows:
+                pool := &mut u.names.pool
+                let (.Some(x), .Some(y)) = (put_row(pool, a, held), put_row(pool, b, held)) else:
+                    why = .Some("callee left to Rust")
+                    break
+                equal = equal && keys.entails(u, x, y) && keys.entails(u, y, x)
+            if equal:
+                continue
+            lacks := box(false)
+            put := fn(owner: u32, index: u16) -> u32?: argument(held, owner, index, lacks)
+            let (got, want) = (u.names.pool.subst(s.got, put), u.names.pool.subst(s.want, put))
+            said.error(
+                "type-mismatch",
+                src.span(usize(s.node)),
+                unlike(u.names, got, want, s.place),
+            )
+        for (e, row, n, closure) in &c.uses.waits:
+            let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
+                why = .Some("callee left to Rust")
+                break
+            pool := &mut u.names.pool
+            let (.Some(whole), .Some(row)) = (
+                put_row(pool, m.pending.at_args(pool, &e, callee), held),
+                put_row(pool, row, held),
+            ) else:
+                why = .Some("callee left to Rust")
+                break
+            need := keys.less(u, whole, e.minus)
+            if keys.entails(u, row, need):
+                continue
+            if c.part == TEST_CASE:
+                for what in unsupplied(u, keys, row, need):
+                    said.error("missing-requirement", src.span(usize(n)), unbound(what))
+            else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
+                why = .Some("missing-requirement: row with an unresolved name")
+            else:
+                lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
+        if said.len() != 0:
+            in_order(&mut said.rows)
+            c.body = .Err(REFUSED)
+            match named_rows(u.names, said.rows, held):
+                .Some(rows) => c.refusal = Refusal { rows }
+                .None => c.body = .Err("callee left to Rust")
+            failed = true
+            continue
         match why:
             .Some(w) =>
                 c.body = .Err(w)
                 failed = true
             .None => pass
-    if failed:
+    fill(m, out, held)
+    if failed || !held.is_empty():
         withdraw(out)
+    for c in &mut *out:
+        let given: Result[void, string] = match &mut c.body:
+            .Ok(b) => give_providers(m, rows, c.def, b)
+            .Err(_) => .Ok(())
+        match given:
+            .Ok(_) => pass
+            .Err(why) => panic("the providers of a body: $why")
 
-# Whether the blocks around the call `e` list each key they supply of its
-# callee's row, `row`: the call takes no projection of a provider.
-fn exact(u: &mut Unit, keys: &mut RowKeys, e: &Edge, row: u32) -> bool:
-    if e.minus == EMPTY_ROW || row == EMPTY_ROW:
-        return true
-    index := keys.index(u, e.minus)
-    needed := at_args(&mut u.names.pool, e, row)
-    let pool: &Pool = &u.names.pool
-    pool.row_data(needed)
-        .keys
-        .iter()
-        .all(fn(k): index.lists(*(*k)) || index.supplier(pool, *(*k)).is_none())
+# Gives the types of the checked bodies `out`, and of the module's bindings,
+# the rows `found`, and leaves out a body or a binding with one that was not
+# found.
+fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
+    if found.is_empty():
+        return
+    pool := &mut m.u.names.pool
+    let memo: *mut Map[u32, (u32, bool)] = box({})
+    left := box(false)
+    put := fn(pool: &mut Pool, t: u32) -> u32:
+        match memo.get(&t).copied():
+            .Some((made, lacks)) =>
+                *left = *left || lacks
+                return made
+            .None => pass
+        lacks := box(false)
+        made := pool.subst(
+            t,
+            fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks)
+        )
+        memo[t] = (made, *lacks)
+        *left = *left || *lacks
+        made
+    names := [for (name, _) in &*m.globals => *name]
+    for name in &names:
+        let .Some(.Some((def, t))) = m.globals.get(name).copied() else:
+            continue
+        *left = false
+        made := put(pool, t)
+        m.globals[*name] = if *left: .None else: .Some((def, made))
+    for c in &mut *out:
+        *left = false
+        match &mut c.body:
+            .Ok(b) =>
+                map_types(b, pool, put)
+                for k in 0..b.const_inits.len():
+                    b.const_inits[k]._1 = put(pool, b.const_inits[k]._1)
+                for k in 0..b.const_values.len():
+                    b.const_values[k]._1 = put(pool, b.const_values[k]._1)
+            .Err(_) => pass
+        if *left:
+            c.body = .Err("callee left to Rust")
+    for c in &mut *out:
+        adapted := match &mut c.body:
+            .Ok(b) => adapt_body(&mut *m.u, &mut *m.keys, b)
+            .Err(_) => .Ok(())
+        match adapted:
+            .Ok(_) => pass
+            .Err(why) => c.body = .Err(why)
 
-# Whether `row` lists each key of `need`.
-fn lists(u: &Unit, row: u32, need: u32) -> bool:
-    if row == need || need == EMPTY_ROW:
-        return true
-    have := u.names.pool.row_data(row).keys
-    u.names.pool.row_data(need).keys.iter().all(fn(k): have.contains(*k))
+# Reports what the call `n` of a function without a written row needs and
+# `row`, that of the calling function `node` or of a closure in it, does not
+# supply.
+fn lacking(
+    u: &mut Unit,
+    keys: &mut RowKeys,
+    src: *Src,
+    said: &mut Diags,
+    at: (u32, usize, bool),
+    row: u32,
+    need: u32,
+) -> void:
+    let (node, n, closure) = at
+    index := keys.index(u, row)
+    have := u.names.pool.row_data(row).params
+    d := u.names.pool.row_data(need)
+    let mut lacked: List[string] = []
+    for k in &d.keys:
+        if index.supplier(&u.names.pool, *k).is_none():
+            lacked.push("`\$ ${show_ty(u.names, *k)}`")
+    for p in &d.params:
+        if !have.contains(p):
+            lacked.push("the row `\$ ${u.names.param_name(p.owner, p.index)}`")
+    top := node == NONE
+    note := if top || closure: "" else: row_note(u.names, src, usize(node), row)
+    for what in lacked:
+        why := if top: at_top("this needs $what") else: lacks(what, note)
+        said.error("missing-requirement", src.span(n), why)
+
+# The names of the keys and the parameters of `need` that `row` does not
+# supply, in order.
+fn unsupplied(u: &mut Unit, keys: &mut RowKeys, row: u32, need: u32) -> List[string]:
+    index := keys.index(u, row)
+    have := u.names.pool.row_data(row).params
+    d := u.names.pool.row_data(need)
+    let mut out = [for k in &d.keys if index.supplier(&u.names.pool, *k).is_none() => show_ty(
+        u.names,
+        *k,
+    )]
+    out.extend([for p in &d.params if !have.contains(p) => u.names.param_name(p.owner, p.index)])
+    out.sort()
+    out
 
 # --- Keys ---
 
@@ -462,33 +1113,28 @@ fn lists(u: &Unit, row: u32, need: u32) -> bool:
 ## (`Ck::key_node`).
 pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
-        match trait_value(l, at, .None):
-            .Some(t) => with_super_bindings(l.names, l.u, t)
-            .None => NONE
+        let .Some(t) = key_value(l, at) else:
+            return NONE
+        if rejects_key(l, t, at): NONE else: l.u.full_key(t)
     )?
     if found == NONE:
+        return .Err(REPORTED)
+    let .Some((def, _)) = ck.names.pool.trait_value(found) else:
         return .Err("key that names no trait")
-    let .Some((def, args)) = ck.names.pool.trait_value(found) else:
-        return .Err("key that names no trait")
-    if ck.m.u.trait_implies(def, ck.names.known.inspectable):
-        return .Err("key that is inspectable")
-    match ck.m.u.generics_of(def):
-        .Some(gs) =>
-            if gs.iter().any(fn(g): !g.bounds.is_empty()):
-                return .Err("key of a bounded trait")
-        .None => pass
-    for t in ck.names.pool.list_items(args):
-        ck.owe_within(t)?
     .Ok((found, def))
 
 ## Whether a trait, or one of its supertraits, has a method that changes
 ## its receiver (`req.mut.trait-changing`).
 pub fn trait_is_mutable(ck: &mut Ck, def: u32) -> bool:
-    match ck.m.changing.get(&def):
+    changes(ck.m, def)
+
+## [`trait_is_mutable`], once a trait and module.
+pub fn changes(m: *Module, def: u32) -> bool:
+    match m.changing.get(&def):
         .Some(known) => return *known
         .None => pass
-    found := changing(&*ck.m, def)
-    ck.m.changing[def] = found
+    found := changing(&*m, def)
+    m.changing[def] = found
     found
 
 fn changing(m: &Module, def: u32) -> bool:
@@ -533,7 +1179,7 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
     while k > 0:
         k -= 1
         kind := ck.rows[k].kind
-        if kind == ANY || kind == INFERRED:
+        if kind == ANY || (kind == INFERRED && !ck.rows[k].runner):
             break
         index := ck.m.keys.index(&mut *ck.m.u, ck.rows[k].row)
         match index.direct_supplier(&ck.names.pool, key):
@@ -548,20 +1194,31 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
 # --- Provider expressions ---
 
 ## `$.use(K, ...)`, `$.with(...)` (`Ck::context_expr`).
-pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declined]:
     form := ck.src.text(ck.first(n) + 2)
     if form == "with":
-        return with_expr(ck, n, want)
+        return with_expr(ck, n, wanted)
+    want := hinted(ck, wanted)
+    if form == "context":
+        # A context has one provider for each key its entries bind
+        # (`req.context.create`, `req.context.row`).
+        let (pairs, bound) = provider_entries(ck, ck.parts(n)[0], false)?
+        let .Some(keys) = bound else:
+            return .Ok(error_value(ck, n))
+        t := ck.names.pool.intern_ty(&.Context(ck.names.pool.row(&RowData { keys, params: [] })))
+        rec := ck.b.record(&pairs)
+        return .Ok((ck.b.emit(CONTEXT_NEW, rec, NONE, t, ck.syn(n)), t))
     if form != "use":
-        return .Err("context value")
+        # `$.Context[..]` (`names.type-as-value`).
+        report(ck, "type-used-as-value", n, "`\$.Context[..]` is a type, not a value")
+        return .Ok(error_value(ck, n))
     keys := ck.src.type_children(n)
     let expected: u32? = .None
     match want:
         .Some(w) if !ck.joins.contains_key(&w) =>
             expected = .Some(ck.infer.resolve(&mut ck.names.pool, w))
-        # A join's hint is not followed here.
-        .Some(_) => return .Err("provider that joins")
-        .None => pass
+        # What several values join says nothing of a provider.
+        _ => pass
     let mut refs: List[u32] = []
     let mut tys: List[u32] = []
     for i in 0..keys.len():
@@ -593,9 +1250,31 @@ pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined
     rec := ck.b.record(&refs)
     .Ok((ck.b.emit(NEW_TUPLE, NONE, rec, t, ck.syn(n)), t))
 
+## The counted type of the provider `base` when its method `sym` takes one, as
+## `$.use(FsWrite)` in `$.use(FsWrite).open_options!(..)`: a counted reference
+## is expected there (`req.use.value.counted`). `.None` for any other
+## receiver. Cost: one visit of each trait that the key's reaches.
+pub fn kept_provider(ck: &mut Ck, base: usize, sym: u32) -> Result[u32?, Declined]:
+    if ck.src.kind(base) != CONTEXT_EXPR || ck.src.text(ck.first(base) + 2) != "use":
+        return .Ok(.None)
+    keys := ck.src.type_children(base)
+    if keys.len() != 1:
+        return .Ok(.None)
+    let (key, def) = key_node(ck, keys[0])?
+    for (_, _, method) in members(ck, key, sym)?:
+        let .Some(item) = ck.m.u.item(method) else:
+            continue
+        let .Method(_, sig, _, _) = &item.data else:
+            continue
+        if sig.receiver && !sig.params.is_empty():
+            match ck.names.pool.get(sig.params[0]._1):
+                .Ref(_, _, true) => return .Ok(.Some(provider_ty(ck, key, def, true)))
+                _ => pass
+    .Ok(.None)
+
 fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value, Declined]:
     let (key, def) = key_node(ck, kn)?
-    require_key(ck, key)?
+    require_key(ck, key, n)?
     supplier := selected(ck, key)
     let .Some((of, _)) = ck.names.pool.trait_value(supplier) else:
         return .Err("key that names no trait")
@@ -611,12 +1290,21 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
 
 ## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    # `module.init.requirement-free.operations`
+    if ck.top.is_some() && ck.subs.is_empty() && !ck.m.drives():
+        report(ck, "missing-requirement", n, at_top("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
         return .Err("form of a provider block")
-    let (pairs, keys) = provider_entries(ck, parts[0], true)?
-    row := ck.names.pool.row(&RowData { keys, params: [] })
-    ck.rows.push(Frame { kind: WITH, row })
+    if ck.rows.last().is_some_and(fn(f): f.default):
+        # `fn.default.requirement-free.syntax`
+        missing(ck, "a provider scope", n)?
+    let (pairs, bound) = provider_entries(ck, parts[0], true)?
+    # An entry in error covers every key: the block lacks none for it.
+    frame := match bound:
+        .Some(keys) => Frame { kind: WITH, row: ck.names.pool.row(&RowData { keys, params: [] }) }
+        .None => Frame { kind: ANY }
+    ck.rows.push(frame)
     block := ck.b.open_block()
     let (tail, ty) = ck.block_value(parts[1], want)?
     _ := ck.rows.pop()
@@ -624,39 +1312,96 @@ fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     rec := ck.b.record(&pairs)
     .Ok((ck.b.emit(WITH_TAG, rec, blk, ty, ck.syn(n)), ty))
 
-# The entries of `$.with(...)` in source order (`req.context.order`), as
-# key and value words, and the keys they bind.
+# The entries of `$.with(...)` or `$.context(...)` in source order
+# (`req.context.order`), as key and value words, and the keys they bind,
+# unless an entry's are unknown for an error of its own.
 fn provider_entries(
     ck: &mut Ck,
     list: usize,
     lexical: bool,
-) -> Result[(List[u32], List[u32]), Declined]:
+) -> Result[(List[u32], List[u32]?), Declined]:
     seen := if lexical: visible_keys(ck) else: []
     let mut pairs: List[u32] = []
     let mut keys: List[u32] = []
+    let known = true
     for entry in ck.src.children(list):
         if ck.src.kind(entry) != CONTEXT_ENTRY:
             continue
         kids := ck.parts(entry)
-        if kids.len() != 2 || ck.src.kind(kids[0]) == SPREAD_EXPR:
-            return .Err("spread of a context")
-        let (key, def) = key_node(ck, kids[0])?
-        value := kids[1]
-        let hint: u32? = if ck.src.kind(ck.unwrapped(value)) == CONTEXT_EXPR:
-            .Some(provider_ty(ck, key, def, true))
+        added := if ck.src.kind(kids[0]) == SPREAD_EXPR:
+            context_spread(ck, ck.parts(kids[0])[0], &mut pairs)?
+        else if kids.len() == 2:
+            provider_entry(ck, kids[0], kids[1], &mut pairs)?
         else:
             .None
-        let (r, t) = ck.expr(value, hint)?
-        pairs.push(key)
-        pairs.push(install(ck, (r, t), key, def, value)?)
-        for other in &keys:
-            if collides(ck, key, *other):
-                return .Err("keys that may collide")
-        for other in &seen:
-            if collides(ck, key, *other):
-                return .Err("keys that may collide")
-        keys.push(key)
-    .Ok((pairs, keys))
+        match added:
+            .Some(new) =>
+                _ := collision(ck, entry, &new, &keys) || collision(ck, entry, &new, &seen)
+                keys.extend(new)
+            .None => known = false
+    .Ok((pairs, if known: .Some(keys) else: .None))
+
+# The entry `K = p`: adds its pair, and gives its key.
+fn provider_entry(
+    ck: &mut Ck,
+    named: usize,
+    value: usize,
+    pairs: &mut List[u32],
+) -> Result[List[u32]?, Declined]:
+    let (key, def) = match key_node(ck, named):
+        .Err(why) if why == REPORTED => return .Ok(.None)
+        found => found?
+    # A provider outlives its scope, so a `$.use` provider that is installed
+    # again is counted (`req.use.value.counted`).
+    let hint: u32? = if ck.src.kind(ck.unwrapped(value)) == CONTEXT_EXPR:
+        .Some(provider_ty(ck, key, def, true))
+    else:
+        .None
+    v := ck.expr(value, hint)?
+    pairs.push(key)
+    pairs.push(install(ck, v, key, def, value)?)
+    .Ok(.Some([key]))
+
+# The entry `ctx...` (`req.context.spread`): the pair keeps the context under
+# its own type, and the entry binds that context's keys.
+fn context_spread(
+    ck: &mut Ck,
+    operand: usize,
+    pairs: &mut List[u32],
+) -> Result[List[u32]?, Declined]:
+    let (r, t) = ck.expr(operand, .None)?
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(found):
+        .Context(row) =>
+            pairs.push(found)
+            pairs.push(r)
+            return .Ok(.Some(ck.names.pool.row_data(row).keys))
+        .Infer(_) if ck.class(found) == GENERAL =>
+            report(
+                ck,
+                "cannot-infer-type",
+                operand,
+                "the type of this provider spread is not known here; annotate it as `\$.Context[...]`",
+            )
+        _ => _ := wrong_value(ck, t, "a spread among providers needs a context", operand)?
+    .Ok(.None)
+
+# Reports the first of the `new` keys of an entry that can become the same
+# one as an `earlier` key (`req.with.collision`), if there is one.
+fn collision(ck: &mut Ck, entry: usize, new: &List[u32], earlier: &List[u32]) -> bool:
+    for key in new:
+        for other in earlier:
+            if key != other && can_coincide(&ck.names.pool, *key, *other):
+                one := shown(ck, *key)
+                two := shown(ck, *other)
+                report(
+                    ck,
+                    "generic-requirement-key-collision",
+                    entry,
+                    "the keys `$one` and `$two` can become the same key for some type arguments",
+                )
+                return true
+    false
 
 # The keys that a lookup here can select from the scopes around it
 # (`req.with.collision.compared`).
@@ -673,17 +1418,6 @@ fn visible_keys(ck: &Ck) -> List[u32]:
             break
     out
 
-# Whether two keys may become the same one for some type arguments
-# (`req.with.collision`). Only keys of one trait that name a type
-# parameter can; which of those do is left to Rust hd.
-fn collides(ck: &Ck, a: u32, b: u32) -> bool:
-    pool := &ck.names.pool
-    if a == b || !(pool.has_param(a) || pool.has_param(b)):
-        return false
-    match (pool.trait_value(a), pool.trait_value(b)):
-        (.Some((x, _)), .Some((y, _))) => x == y
-        _ => true
-
 # The provider of the key `key` of the trait `def` from the value `v`
 # (`Ck::install_provider`): a counted reference to a trait value. A value
 # whose trait changes nothing moves into a new object.
@@ -691,14 +1425,19 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
     let (r, t) = v
     found := ck.shallow(t)
     if r == NONE || found == NEVER || found == VOID:
-        return .Err("provider without a value")
+        report(ck, "type-mismatch", n, "${shown(ck, found)} does not implement ${shown(ck, key)}")
+        return .Ok(error_value(ck, n)._0)
     syn := ck.syn(n)
     mutable := trait_is_mutable(ck, def)
     if ck.ref_inner(t).is_none() && !mutable:
         inner := ck.zonk(t)?
         if ck.names.pool.ref_slots(inner) != 0:
-            return .Err("provider that holds a reference")
-        ck.owed.push((inner, key))
+            # `req.with` keeps the value in a counted reference.
+            escaping(ck, n, IN_COUNTED)
+            return stand_in(ck, r, key, n)
+        if !binds_as(ck, inner, key, n)?:
+            return stand_in(ck, r, key, n)
+        ck.owe_one(inner, key, .Dyn, n)
         ret := ck.names.pool.reference(inner, true, true)
         list := ck.names.pool.list(&[inner])
         callee := Callee.Item(ck.names.known.host_provider, list)
@@ -736,27 +1475,132 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
     ck.add_flags(l, L_CAPTURED)
     ck.b.emit(REF_DYN, addr, NONE, to, syn)
 
+# Whether the implementation that the type `s` has of the trait value `tv`'s
+# trait binds each associated type as `tv` does
+# (`trait.dyn.binding.reference-convert`), at `n`. A binding that is certainly
+# another is reported; that there is an implementation is owed
+# (`trait.dyn.ref.convert.impl`).
+fn binds_as(ck: &mut Ck, s: u32, tv: u32, n: usize) -> Result[bool, Declined]:
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(tv) else:
+        return .Err("trait value")
+    # A literal in `s` may still take the type that a binding needs.
+    if bindings.is_empty() || ck.names.pool.has_infer(s):
+        return .Ok(true)
+    let .Ok(.Proves(p)) = judge(ck, TraitRef { trait_, self_ty: s, args }) else:
+        return .Ok(true)
+    for (assoc, bound) in &bindings:
+        let .Some(given) = ck.m.bounds.binding(&p, assoc) else:
+            continue
+        if apart(ck, given, bound) || apart(ck, bound, given):
+            name := ck.names.display_name(assoc)
+            let (has, wants) = shown_pair(ck, given, bound)
+            report(
+                ck,
+                "type-mismatch",
+                n,
+                "in ${position(ck, n)}: ${shown(ck, s)} binds `$name` to $has, but the trait value type binds it to $wants",
+            )
+            return .Ok(false)
+    .Ok(true)
+
+## The error `v` that the `?` at `n` returns, as one of the type `into0`,
+## which it does not have (`Ck::lower_try`): behind a reference to a trait
+## value that it fits, the same object, or a new one that holds a plain value
+## (`expr.try.convert.erased-reference`); else what `From` makes of it
+## (`expr.try.convert.from`).
+pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Declined]:
+    let (r, error) = v
+    into := ck.infer.resolve(&mut ck.names.pool, into0)
+    from := ck.infer.resolve(&mut ck.names.pool, error)
+    if !ck.names.pool.has_poison(from) && !ck.names.pool.has_poison(into):
+        if let_in(ck, from, into)?:
+            at := ck.parts(n)[0]
+            value := if ck.ref_inner(from).is_some():
+                v
+            else:
+                let .Ref(_, mutable, _) = ck.names.pool.get(into) else:
+                    return .Err("propagation that converts the error")
+                spot := ck.hold(r, from, ck.syn(at))
+                held := ck.names.pool.reference(from, mutable, true)
+                (ck.make_ref(&spot, mutable, true, ck.syn(at)), held)
+            return ck.coerce(value._0, value._1, into, at)
+        makes := ck.names.known.from
+        goal := TraitRef { trait_: makes, self_ty: into, args: ck.names.pool.list(&[from]) }
+        match judge(ck, goal)?:
+            .Fails(_, _) => pass
+            _ =>
+                choice := choose(ck, goal)?
+                method := ck.names.child(makes, MEMBER, "from")
+                callee := Callee.TraitMethod(makes, method, into, goal.args, choice._0, choice._1)
+                let none: Providers = .None
+                return .Ok(ck.b.call(&callee, &[r], &none, into, ck.syn(n)))
+    no_conversion(ck, from, into, n)?
+    stand_in(ck, r, into, n)
+
+# Whether `into` is a reference to a trait value that a value of the type
+# `from`, or what it refers to, fits (`Ck::dyn_fits`).
+fn let_in(ck: &mut Ck, from: u32, into: u32) -> Result[bool, Declined]:
+    let .Some(inner) = ck.ref_inner(into) else:
+        return .Ok(false)
+    tv := ck.infer.resolve(&mut ck.names.pool, inner)
+    let .Some((trait_, args)) = ck.names.pool.trait_value(tv) else:
+        return .Ok(false)
+    behind := ck.zonk(ck.ref_inner(from).unwrap_or(from))?
+    if ck.names.pool.trait_value(behind).is_some():
+        return .Ok(behind == tv || ck.m.keys.supers_of(&mut *ck.m.u, behind).contains(&tv))
+    match judge(ck, TraitRef { trait_, self_ty: behind, args })?:
+        .Fails(_, _) => .Ok(false)
+        _ => .Ok(true)
+
 ## The reference `v` as one of type `to`, which refers to the trait value
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
 ## (`trait.dyn.ref.share`), or a trait value widens to a supertrait's
 ## (`trait.dyn.ref.widen`). `v` is writable if `to` is.
-pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, Declined]:
+pub fn as_dyn(
+    ck: &mut Ck,
+    v: Value,
+    tv0: u32,
+    to0: u32,
+    why: Owing,
+    n: usize,
+) -> Result[u32, Declined]:
     let (r0, got0) = v
+    let (tv, to) = (tv0, to0)
     let (.Ref(inner0, from_mut, from_counted), .Ref(_, mutable, counted)) = (
         ck.names.pool.get(got0),
         ck.names.pool.get(to),
     ) else:
         return .Err("value where a trait value reference goes")
-    if ck.names.pool.has_infer(tv):
-        return .Err("open type")
+    behind := ck.infer.resolve(&mut ck.names.pool, inner0)
+    if (
+        ck.names.pool.trait_value(behind).is_none()
+        && (from_counted || !counted)
+        && (from_mut || !mutable)
+        && !binds_as(ck, behind, tv, n)?
+    ):
+        return stand_in(ck, r0, to, n)
+    literal := ck.is_open(behind) && ck.class(behind) != GENERAL
+    # What the trait value binds decides an open literal in the type, and the
+    # type what is open of the trait value.
+    if fills_from(ck, behind, tv, &Set::new()):
+        tv = ck.infer.resolve(&mut ck.names.pool, tv)
+        to = ck.infer.resolve(&mut ck.names.pool, to)
+    if is_unknown(ck, behind):
+        # `types.generic.infer.no-bare-dyn`: the trait value solves no type.
+        return .Err(not_known(ck, behind, "reference's value", n))
     inner := ck.zonk(inner0)?
-    if inner == NEVER || inner == VOID:
-        return .Err("value where a trait value reference goes")
+    if inner == NEVER:
+        report(ck, "type-mismatch", n, "${shown(ck, inner)} does not implement ${shown(ck, tv)}")
+        return stand_in(ck, r0, to, n)
+    # `types.literal.local.erased.reference-values`
+    if literal && !binds_as(ck, inner, tv, n)?:
+        return stand_in(ck, r0, to, n)
     let r = r0
     let got = ck.names.pool.reference(inner, from_mut, from_counted)
     if from_counted != counted:
         if !from_counted:
-            return .Err("local-reference-escapes: escaping local reference")
+            counted_escape(ck, n)
+            return .Ok(r)
         # A counted reference lends itself (`ref.convert.lend`).
         r = ck.make_ref(
             &Spot { root: .Deref(r, got), path: [], ty: inner },
@@ -771,20 +1615,96 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         got = ck.names.pool.reference(inner, false, counted)
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
-        ck.owed.push((inner, tv))
-        # What a trait value holds must outlive the object that a counted
-        # reference shares (`ref.dep.trait`).
+        ck.owed.push(Owed { t: inner, bound: tv, at: n, why, stmt: ck.stmt_at, value: r })
+        # A trait value's type names nothing that it holds, so what a counted
+        # reference shares holds only static references
+        # (`ref.local.escape.counted`).
         if counted && ck.names.pool.ref_slots(inner) != 0:
-            return .Err("trait value that holds a reference")
+            ck.erased.push(r)
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
-    if !ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv):
-        return .Err("widening of a trait value")
+    if !reaches(ck, inner, tv, n):
+        # The way may go over an edge that a reported cycle lost.
+        if broken_supers(ck, inner):
+            meet_declared(ck)
+        else:
+            mismatch(ck, got0, to, n)?
+        return stand_in(ck, r, to, n)
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
 
-## The method `sym` of the trait value `t`, its trait's or a supertrait's
-## (`trait.dyn.value-methods`), called through a reference of type `outer`:
-## one that one object can supply (`trait.dyn.ref.member`).
-pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, Declined]:
+# Whether a supertrait of the trait value `from` is in error, as one that would
+# close a cycle is (`trait.super.acyclic`).
+fn broken_supers(ck: &mut Ck, from: u32) -> bool:
+    let mut all = [from]
+    all.extend(ck.m.keys.supers_of(&mut *ck.m.u, from).clone())
+    for k in all:
+        let .Some((trait_, _)) = ck.names.pool.trait_value(k) else:
+            continue
+        match ck.m.u.item(trait_):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(data) if data.supers.contains(&POISON) => return true
+                    _ => pass
+            .None => pass
+    false
+
+# Whether the trait value `from` has the supertrait `to`
+# (`trait.dyn.ref.widen`): of the instances of that trait which it reaches,
+# one that `to` can be, whose arguments then fill what is open in `to`. An
+# instance may bind more associated types than `to` names. What is open waits
+# where several fit (`trait.resolve.many-apply`). Cost: one visit of each
+# supertrait.
+fn reaches(ck: &mut Ck, from: u32, to: u32, n: usize) -> bool:
+    supers := ck.m.keys.supers_of(&mut *ck.m.u, from)
+    if supers.contains(&to):
+        return true
+    let .TraitValue(trait_, _, wanted) = ck.names.pool.get(to) else:
+        return false
+    let mut fits: List[u32] = []
+    for k in 0..supers.len():
+        let .TraitValue(def, args, bindings) = ck.names.pool.get(supers[k]) else:
+            continue
+        if def != trait_:
+            continue
+        let mut named: List[(u32, u32)] = []
+        for (name, bound) in &bindings:
+            if wanted.iter().any(fn(w): w._0 == name):
+                named.push((name, bound))
+        if named.len() != wanted.len():
+            continue
+        candidate := ck.names.pool.intern_ty(&.TraitValue(def, args, named))
+        mark := ck.infer.snapshot()
+        met := ck.infer.unify(&mut ck.names.pool, candidate, to).is_none()
+        ck.infer.rollback(mark)
+        if met && !fits.contains(&candidate):
+            fits.push(candidate)
+    if fits.len() > 1:
+        ck.owe_one(from, to, .Dyn, n)
+        return true
+    let .Some(only) = fits.pop() else:
+        return false
+    let _ = ck.infer.unify(&mut ck.names.pool, only, to)
+    true
+
+## Whether a trait value has no method `sym` of the signature `sig`, which
+## only a type that the caller knows supplies (`trait.dyn.member.unavailable`). Reports
+## it then.
+pub fn unavailable(ck: &mut Ck, sym: u32, sig: &FnSig, n: usize) -> bool:
+    says := if ck.names.pool.has_opaque(sig.ret):
+        "returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
+    else if !sig.generics.is_empty():
+        "has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`"
+    else if !sig.wheres.is_empty():
+        "has a `where` bound on the trait's parameters, which a trait value cannot check, so it is unavailable on a trait value; call it on a type that implements the trait, or through a generic bound"
+    else if !sig.receiver:
+        "is an associated function, which is unavailable on a trait value"
+    else:
+        return false
+    report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+    true
+
+# Each trait that the trait value `t` reaches and that declares the method
+# `sym`, with its arguments and the method.
+fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Declined]:
     let mut found: List[(u32, u32, u32)] = []
     supers := ck.m.keys.supers_of(&mut *ck.m.u, t)
     for k in 0..=supers.len():
@@ -798,35 +1718,85 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, D
         for (name, method) in &data.methods:
             if name == sym:
                 found.push((def, args, method))
+    .Ok(found)
+
+## What the receiver of the method `sym` of the trait value `t` is, as
+## `Ck.receiver_kind` says it; `.None` for one by value, or for no method.
+pub fn dyn_receiver(ck: &mut Ck, t: u32, sym: u32) -> Result[(bool, bool)?, Declined]:
+    for (_, _, method) in members(ck, t, sym)?:
+        match ck.receiver_kind(method):
+            .Ok(.Some(kind)) => return .Ok(.Some(kind))
+            _ => pass
+    .Ok(.None)
+
+## The method `sym` of the trait value `t`, its trait's or a supertrait's
+## (`trait.dyn.value-methods`), called through a reference of type `outer`:
+## one that one object can supply (`trait.dyn.ref.member`). With `of` it is
+## that trait's.
+pub fn dyn_method(
+    ck: &mut Ck,
+    t: u32,
+    outer: u32,
+    sym: u32,
+    n: usize,
+    of: u32? = .None,
+) -> Result[Member, Declined]:
+    let mut found = members(ck, t, sym)?
+    match of:
+        .Some(trait_) =>
+            found.retain(fn(m): m._0 == trait_)
+        .None => pass
     if found.is_empty():
-        return .Err("method a trait value lacks")
-    if found.len() > 1:
-        return .Err("method several traits declare")
+        return .Err(ABSENT)
     let (def, args, method) = found[0]
+    for (other, _, _) in found.slice(1, found.len()):
+        if other != def:
+            return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
+    several := found.len() > 1
     let .Some(item) = ck.m.u.item(method) else:
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
+    if unavailable(ck, sym, sig, n):
+        return .Err(REPORTED)
     pool := &ck.names.pool
-    if (
-        !sig.receiver
-        || !sig.generics.is_empty()
-        || !sig.wheres.is_empty()
-        || pool.has_opaque(sig.ret)
-    ):
-        return .Err("method a trait value cannot supply")
+    # Only the receiver may name `Self` (`trait.dyn.member.self`).
+    let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
+    parts.push(sig.ret)
+    match names_self(pool, parts, def):
+        .Some(true) =>
+            says := "names `Self` outside its receiver, which is unavailable on a trait value"
+            report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+            return .Err(REPORTED)
+        .Some(false) => pass
+        .None => pass
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (
         pool.get(sig.params[0]._1),
         pool.get(outer),
     ) else:
-        return .Err("method a trait value cannot supply")
-    if (excl && !writable) || (counted && !held):
-        return .Err("receiver of another reference kind")
-    # Only the receiver may name `Self` (`trait.dyn.member.self`).
-    let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
-    parts.push(sig.ret)
-    if names_self(pool, parts, def):
-        return .Err("method a trait value cannot supply")
+        # `trait.dyn.ref.by-value-self`
+        name := ck.names.text(sym)
+        says := "`$name` takes its receiver by value, which cannot move out of a trait value; declare it `&self`, or call it on the concrete value"
+        report(ck, "move-out-of-place", n, says)
+        return .Err(REPORTED)
+    if excl && !writable:
+        # `trait.dyn.ref.member.mut`
+        name := ck.names.text(sym)
+        says := "`$name` changes its receiver, but this receiver is a read-only `&dyn` reference; take it as `&mut dyn` to call `$name`"
+        report(ck, "not-writable", n, says)
+        callee := if ck.src.kind(n) == CALL_EXPR: ck.src.first_child(n).unwrap_or(n) else: n
+        if ck.src.kind(callee) == FIELD_EXPR:
+            writable_dyn(ck, ck.parts(callee)[0])
+        return .Err(REPORTED)
+    if counted && !held:
+        # `fn.method.counted-self.local-receiver`
+        escaping(ck, n, IN_COUNTED_SELF)
+        return .Err(REPORTED)
+    if several:
+        # What the call gives and takes chooses among the trait's instances.
+        owner_args := trait_vars(ck, def).unwrap_or([])
+        through := Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }
+        return .Ok(Member { def: method, owner: def, owner_args, through: .Some(through) })
     .Ok(
         Member {
             def: method,
@@ -837,8 +1807,10 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, D
     )
 
 # Whether one of `tys` names the `Self` of the trait `def`, but for the
-# base of a projection. Cost: one visit a distinct part.
-fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool:
+# base of a projection; `false` when only such a base may, which is not
+# followed. Cost: one visit a distinct part.
+fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool?:
+    let found: bool? = .None
     let mut work = tys
     let mut seen: Set[u32] = Set::new()
     while true:
@@ -847,13 +1819,14 @@ fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool:
         if !pool.has_param(at) || !seen.insert(at):
             continue
         match pool.get(at):
-            .Param(owner, 0) if owner == def => return true
-            .Assoc(_, _, _, _) => return true
+            .Param(owner, 0) if owner == def => return .Some(true)
+            .Assoc(_, _, _, _) => found = .Some(false)
             _ => pool.children(at, &mut work)
-    false
+    found
 
 tests:
-    use pkg.check.alone.{checked_alone, linear, verdict}
+    use pkg.check.alone.{checked_alone, linear, told, verdict}
+    use pkg.check.report.placed_errors
 
     # Two traits and a type of both.
     fn keys() -> string:
@@ -864,8 +1837,8 @@ tests:
             ("pub fn f() -> i32 $ A:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(B).a()", "taken"),
-            ("pub fn f() -> i32:\n    \$.use(A).a()", "missing requirement"),
-            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "missing requirement"),
+            ("pub fn f() -> i32:\n    \$.use(A).a()", "missing-requirement"),
+            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "missing-requirement"),
             ("pub fn f() -> i32:\n    \$.with(A = S { x: 1 }):\n        \$.use(A).a()", "taken"),
             ("pub fn f(s: *mut S) -> i32:\n    \$.with(B = s):\n        \$.use(A).a()", "taken"),
         ]:
@@ -877,17 +1850,46 @@ tests:
 
     it("finds the least row of a function that writes none"):
         assert_equal(verdict(chain(" \$ A", "a1()")), "taken")
-        assert_equal(verdict(chain("", "a1()")), "missing requirement")
+        assert_equal(verdict(chain("", "a1()")), "missing-requirement")
         assert_equal(verdict(chain("", "\$.with(A = S { x: 1 }):\n        a1()")), "taken")
-        # The call would take a view of the provider of `B`.
-        assert_equal(verdict(chain(" \$ B", "a1()")), "provider of a narrower key")
+        # The call takes a view of the provider of `B`.
+        assert_equal(verdict(chain(" \$ B", "a1()")), "taken")
 
     it("finds the rows of functions that call each other"):
         source := "${keys()}fn even(n: i32) -> i32:\n    if n == 0:\n        return \$.use(A).a()\n    odd(n - 1)\n\nfn odd(n: i32) -> i32:\n    if n == 0:\n        return 1\n    even(n - 1)\n"
         assert_equal(verdict("$source\npub fn f() -> i32 \$ A:\n    odd(3)\n"), "taken")
-        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "missing requirement")
+        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "missing-requirement")
         let (bodies, _) = checked_alone(source)
         assert_equal([for c in &bodies if c.row != EMPTY_ROW => c.body.is_ok()], [true, true])
+
+    it("holds a row in a type before it is known"):
+        head := "${keys()}fn run[\$ R](f: fn(i32) -> void \$ R) -> void \$ R:\n    f(1)\n\nfn b(n: i32) -> void:\n    a(n)\n    _ := \$.use(A).a()\n\n"
+        for (body, f, says) in [
+            # req.row.omitted.closure-row
+            ("_ := b", "\$ A", "taken"),
+            ("_ := b", "", "taken"),
+            ("run(b)", "", "missing-requirement"),
+            ("run(b)", "\$ A", "taken"),
+            ("run(fn(x: i32) -> void: b(x))", "", "missing-requirement"),
+            ("run(fn(x: i32) -> void: b(x))", "\$ A", "taken"),
+            ("\$.with(A = S { x: 1 }):\n        run(b)", "", "taken"),
+        ]:
+            source := "${head}fn a(n: i32) -> void:\n    $body\n\npub fn f() -> void $f:\n    a(1)\n"
+            assert_equal(verdict(source), says, reason="$body $f")
+        for (of, says) in [
+            ("\$ A", ""),
+            # `B` supplies `A`.
+            ("\$ B", ""),
+            ("", "type-mismatch"),
+        ]:
+            source := "${head}fn a(n: i32) -> void:\n    let f: fn(i32) -> void $of = b\n    f(n)\n\npub fn f() -> void:\n    a(1)\n"
+            let (bodies, _) = checked_alone(source)
+            found := [for c in &bodies for d in &c.refusal
+                .rows if d.code == "type-mismatch" => d.code]
+            assert_equal(found.join(" "), says, reason=of)
+        # A statement of the module reads the row of a function checked later.
+        top := "${keys()}let f: fn() -> void = g\n\nfn g() -> void:\n    _ := \$.use(A).a()\n"
+        assert_equal(told([], top), "18 type-mismatch")
 
     it("finds the rows of a chain of calls in two visits each"):
         linear(fn(n: usize) -> string:
@@ -896,3 +1898,222 @@ tests:
                 source += "fn f$k() -> i32:\n    f${k - 1}()\n\n"
             source
         , 2)
+
+    it("reports a provider that does not have its key's trait"):
+        head := "trait Clock:\n    fn now(&self) -> i32\n\ntrait Store:\n    type Item\n    fn get(&self) -> Self::Item\n\nstruct Fixed: pass\n\nimpl Clock for Fixed:\n    fn now(&self) -> i32: 1\n\nimpl Store for Fixed:\n    type Item = i32\n    fn get(&self) -> i32: 1\n\nstruct Bare: pass\n\n"
+        for (body, says) in [
+            ("\$.with(Clock=Fixed {}):\n        pass", ""),
+            # req.with.type-or-ref
+            ("\$.with(Clock=Bare {}):\n        pass", "20 type-mismatch"),
+            ("\$.with(Clock=1):\n        pass", "20 type-mismatch"),
+            ("\$.with(Clock=box(Bare {})):\n        pass", "20 type-mismatch"),
+            # req.with.type.binding.reference-values
+            ("\$.with(Store[Item = i32]=Fixed {}):\n        pass", ""),
+            ("\$.with(Store[Item = bool]=Fixed {}):\n        pass", "20 type-mismatch"),
+            ("\$.with(1...):\n        pass", "20 type-mismatch"),
+            # req.context.create, req.context.spread
+            ("_ := \$.context(Clock=Bare {})", "20 type-mismatch"),
+            ("_ := \$.context(Clock=Fixed {})", ""),
+            (
+                "c := \$.context(Clock=Fixed {})\n    \$.with(c...):\n        _ := \$.use(Clock).now()",
+                "",
+            ),
+            (
+                "c := \$.context(Clock=Fixed {})\n    \$.with(c...):\n        \$.with(c...):\n            _ := \$.use(Clock).now()",
+                "",
+            ),
+            # trait.dyn.ref.convert.impl, trait.dyn.binding.reference-convert
+            ("let _x: &dyn Clock = &Bare {}", "20 type-mismatch"),
+            ("let _x: &dyn Store[Item = i32] = &Fixed {}", ""),
+            ("let _x: &dyn Store[Item = bool] = &Fixed {}", "20 type-mismatch"),
+            # types.literal.local.erased.reference-values
+            ("let _x: &dyn Clock = &1", "20 type-mismatch"),
+        ]:
+            assert_equal(told([], "${head}fn f() -> void:\n    $body\n"), says, reason=body)
+
+    it("reports keys that can become one key (req.with.collision)"):
+        head := "trait Repo[T]:\n    fn n(&self) -> i32\n\nstruct One[T]:\n    x: T\n\nimpl[T] Repo[T] for One[T]:\n    fn n(&self) -> i32: 1\n\nstruct User: pass\n\n"
+        code := "13 generic-requirement-key-collision"
+        for (keys, body, says) in [
+            ("", "\$.with(Repo[T]=One { x: t }, Repo[U]=One { x: u }):\n        pass", code),
+            ("", "\$.with(Repo[T]=One { x: t }, Repo[T?]=One { x: o }):\n        pass", ""),
+            (
+                "",
+                "\$.with(Repo[(T, U)]=One { x: (t, u) }, Repo[(U, User)]=One { x: (u, User {}) }):\n        pass",
+                code,
+            ),
+            (
+                "",
+                "\$.with(Repo[(T, User)]=One { x: (t, User {}) }, Repo[(bool, string)]=One { x: (true, \"s\") }):\n        pass",
+                "",
+            ),
+            (" \$ Repo[T]", "\$.with(Repo[User]=One { x: User {} }):\n        pass", code),
+            (" \$ Repo[T]", "_ := \$.context(Repo[User]=One { x: User {} })", ""),
+        ]:
+            source := "${head}fn f[T, U](t: T, u: U, o: T?) -> void$keys:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("reports a function value whose row the place does not list"):
+        head := "trait A:\n    fn a(&self) -> i32\n\ntrait B:\n    fn b(&self) -> i32\n\nfn needs() -> i32 \$ A: \$.use(A).a()\n\n"
+        for (want, says) in [
+            # req.row.subsume
+            ("fn() -> i32 \$ A", ""),
+            ("fn() -> i32 \$ A + B", ""),
+            ("fn() -> i32 \$ B", "10 type-mismatch"),
+            ("fn() -> i32", "10 type-mismatch"),
+        ]:
+            source := "${head}fn f() -> void:\n    let _x: $want = needs\n"
+            assert_equal(told([], source), says, reason=want)
+
+    it("keeps the top level beside a `main` free of requirements"):
+        head := "trait A:\n    fn a(&self) -> i32\n\nstruct S: pass\n\nimpl A for S:\n    fn a(&self) -> i32: 1\n\nfn direct() -> i32 \$ A: \$.use(A).a()\n\nfn found() -> i32: direct()\n\n"
+        main := "\npub fn main() -> void: pass\n"
+        for (line, says) in [
+            # module.init.requirement-free.operations
+            ("_ := \$.use(A)", "13 missing-requirement"),
+            ("let x: i32 = direct()", "13 missing-requirement"),
+            ("let x: i32 = found()", "13 missing-requirement"),
+            ("\$.with(A=S {}):\n    pass", "13 missing-requirement"),
+            ("let x: i32 = 1", ""),
+        ]:
+            assert_equal(told([], "$head$line\n$main"), says, reason=line)
+        # Without a public one the module is a script if the program starts
+        # from it (`module.init.script-profile`).
+        for end in ["", "\nfn main() -> void: pass\n"]:
+            for line in ["_ := \$.use(A)", "let x: i32 = found()", "\$.with(A=S {}):\n    pass"]:
+                assert_equal(told([], "$head$line\n$end"), "13 missing-requirement", reason=line)
+                assert_equal(told([], "$head$line\n$end", runs=true), "", reason=line)
+
+    it("reports the key a caller lacks beside one that a narrower key supplies"):
+        source := "trait Base:\n    fn base(&self) -> i32\n\ntrait Named < Base:\n    fn name(&self) -> i32\n\ntrait K:\n    fn k(&self) -> i32\n\nfn needs() -> i32 \$ Base + K: 1\n\nfn f() -> i32 \$ Named: needs()\n"
+        assert_equal(told([], source), "12 missing-requirement")
+
+    # `trait.dyn.ref.by-value-self`.
+    it("calls no method of a trait value that takes `self`"):
+        shape := "trait Shape:\n    fn take(self) -> i32\n\n"
+        for body in [
+            "fn f(s: &dyn Shape) -> i32: s.take()\n",
+            "fn f(s: &mut dyn Shape) -> i32: s.take()\n",
+            "fn f(s: *dyn Shape) -> i32: s.take()\n",
+            "impl dyn Shape:\n    fn f(&self) -> i32: self.take()\n",
+            "impl dyn Shape:\n    fn f(self) -> i32: self.take()\n",
+        ]:
+            assert_equal(verdict("$shape$body"), "move-out-of-place", reason=body)
+
+    it("keeps the provider that a method takes counted"):
+        head := "trait Base:\n    fn keep(*mut self) -> i32\n\ntrait Save < Base:\n    fn hold(*self) -> i32\n    fn see(&self) -> i32\n\n"
+        code := "10 local-reference-escapes"
+        for (row, params, body, says) in [
+            # req.use.value.counted
+            (" \$ Save", "", "\$.use(Save).hold()", ""),
+            (" \$ Save", "", "\$.use(Save).keep()", ""),
+            (" \$ Save", "", "\$.use(Save).see()", ""),
+            ("", "x: *mut dyn Save", "x.keep() + x.hold()", ""),
+            # fn.method.counted-self.local-receiver
+            ("", "x: &mut dyn Save", "x.keep()", code),
+            ("", "x: &dyn Save", "x.hold()", code),
+            ("", "x: &dyn Save", "x.see()", ""),
+        ]:
+            source := "${head}\nfn f($params) -> i32$row:\n    $body\n"
+            assert_equal(told([], source), says, reason="$params: $body")
+
+    it("holds a default to no key once the rows it reads are known"):
+        head := "trait K\n\nfn free() -> i32: 7\n\nfn asks() -> i32:\n    _ := \$.use(K)\n    1\n\n"
+        for (body, says) in [
+            ("enum S(at: i32 = free()):\n    A -> S()\n", ""),
+            ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("replaces and reads no whole trait value (trait.dyn.ref.no-store)"):
+        head := "trait Counter:\n    fn bump(&mut self) -> void\n\n"
+        assert_equal(
+            told([], "${head}fn f(a: &mut dyn Counter, b: &dyn Counter) -> void:\n    *a = b\n"),
+            "5 type-mismatch",
+        )
+        assert_equal(
+            told([], "${head}fn f(a: &dyn Counter) -> void:\n    _ := *a\n"),
+            "5 trait-used-as-type",
+        )
+
+    it("names a row in an error once it is known"):
+        head := "use std.ops.Fn\n\ntrait Tag:\n    fn name(&self) -> i32\n\nfn apply[F < Fn() -> i32](f: F) -> i32: f()\n\nfn wait(f: fn!(i32) -> i32) -> void: pass\n\n"
+        for (source, says) in [
+            # The bound fails for the row that the local function turns out to have.
+            (
+                "fn f() -> i32 \$ Tag:\n    fn walk(k: i32) -> i32:\n        if k == 0:\n            return \$.use(Tag).name()\n        g := fn(): walk(k - 1)\n        apply(g)\n    walk(2)\n",
+                "6:9 unsatisfied-trait-bound: closure fn() -> i32 does not implement Fn[(), i32, \$()]",
+            ),
+            # Its row tells the two types nothing apart.
+            (
+                "fn f(n: i32) -> i32:\n    if n > 0:\n        wait(f)\n    n\n",
+                "3:14 type-mismatch: in argument: expected fn!(i32) -> i32, found fn(i32) -> i32",
+            ),
+            # A type in it is open where the error is found.
+            (
+                "fn on[T, F < Fn(T) -> i32](x: T, f: F) -> i32: f(x)\n\nfn f() -> i32: on(1, f)\n",
+                "3:22 type-mismatch: in argument: expected fn(usize) -> i32, found fn() -> i32",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("reports keys that fit those of a parameter in two ways"):
+        # types.infer.ambiguous
+        head := "trait Conv[T]:\n    fn conv(&self) -> T\n\nfn take[A, B](f: fn() -> i32 \$ Conv[A] + Conv[B]) -> void: pass\n\n"
+        source := "fn f(g: fn() -> i32 \$ Conv[i32] + Conv[bool]) -> void:\n    take(g)\n"
+        assert_equal(
+            placed_errors([], head, source),
+            "2:5 ambiguous-type: these requirement keys fit two ways; write the type arguments explicitly",
+        )
+
+    it("takes no row alias as a key, and no type parameter in a row"):
+        head := "trait Db\n\nstruct One: pass\n\nimpl Db for One\n\ntype Row = \$ Db\n\n"
+        for (body, says) in [
+            # req.row.alias.type-or-key
+            (
+                "fn f() -> void:\n    \$.with(Row=One {}):\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            ("fn f() -> void \$ Db:\n    _ := \$.use(Row)\n", "10 generic-kind-mismatch"),
+            # req.row.param.unmarked
+            (
+                "fn f[T]() -> void:\n    fn run[\$ R = \$ T]() -> void \$ R:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            (
+                "fn f[T]() -> void:\n    fn run() -> void \$ T:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("reports a local function's call that grows a key without end at the call"):
+        # types.generic.instantiation-depth.error
+        source := "trait Repo[T]:\n    fn count(&self) -> i32\n\nstruct Box[T]:\n    x: T\n\nfn outer() -> void:\n    fn grow[T](n: i32) -> i32:\n        if n == 0:\n            return \$.use(Repo[T]).count()\n        grow::[Box[T]](n - 1)\n"
+        assert_equal(told([], source), "11 instantiation-too-deep")
+
+    it("reads a trait value of several instances, or of no trait's type"):
+        head := """trait Src[T]:
+    fn get(&self) -> T
+
+trait Both < Src[i32] & Src[bool]
+
+struct S: pass
+
+fn take[T](s: &dyn Src[T], t: T) -> T: t
+
+fn any[T](s: &dyn Src[T]) -> T: s.get()
+
+"""
+        for (body, says) in [
+            # trait.resolve.applies.expected
+            ("fn f(b: &dyn Both) -> i32: b.get()", ""),
+            ("fn f(b: &dyn Both) -> bool: b.get()", ""),
+            ("fn f(b: &dyn Both) -> i32: any(b)", ""),
+            ("fn f(b: &dyn Both) -> bool: take(b, true)", ""),
+            ("fn f(b: &dyn Both) -> void:\n    _ := b.get()", "13 cannot-infer-type"),
+            ("fn f(b: &dyn Both) -> void:\n    _ := any(b)", "13 cannot-infer-type"),
+            ("fn f(b: &dyn Both) -> bool:\n    x := any(b)\n    x", ""),
+            ("fn f(b: &dyn Both) -> u8:\n    x := any(b)\n    x", "13 type-mismatch"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)

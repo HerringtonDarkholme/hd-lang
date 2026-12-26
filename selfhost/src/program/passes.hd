@@ -6,7 +6,7 @@ use pkg.program.cost.{Size, Sizes}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.program.Passes
-use pkg.mono.instance.{close_asking, instantiate_asking}
+use pkg.mono.instance.close_asking
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Item, Sources}
 use pkg.mono.subst.substitute_in
@@ -19,6 +19,7 @@ use pkg.opt.structures.specialize.specialize_calls
 use pkg.own.promote.{promote, promote_inputs, read_only_params, read_through_params, returned_param}
 use pkg.own.writes.{Writes, writes_of}
 use pkg.program.build.Build
+use pkg.program.made.{closed, factory, instantiate}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.rechoose
 use pkg.types.intern.NONE
@@ -35,16 +36,13 @@ impl Sizes for Layouts:
     fn size(&self, t: u32) -> Size:
         self.build.ty(t).size
 
-    fn closure_image(&self, t: u32) -> usize:
-        self.build.ty(t).closure_image
-
 ## The metadata factories' bodies.
 pub struct Factories:
     pub build: Build
 
 impl Sources for Factories:
     fn fact_source(&mut self, item: Item) -> Body?:
-        self.build.factory(item._0, item._1)
+        factory(&self.build, item._0, item._1)
 
 ## What the declaration-fact folds read of the build.
 pub fn declared_facts(build: &Build) -> Facts[Factories]:
@@ -68,31 +66,23 @@ impl Declared for Copies:
         self.build.item(def).intrinsic
 
     fn fact_source(&self, item: Item) -> Body?:
-        self.build.factory(item._0, item._1)
+        factory(&self.build, item._0, item._1)
 
 impl Passes for Copies:
-    fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:
-        build := &self.build
-        instantiate_asking(
-            pool,
-            &build.item(def).scope,
-            args,
-            b,
-            fn(t: u32) -> u32: self.closed(t),
-            fn(trait_: u32, self_ty: u32, targs: u32): build.choice(trait_, self_ty, targs)
-        )
+    fn instantiate(&self, _pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:
+        instantiate(&self.build, def, args, b)
 
     fn subst(&self, pool: *mut Pool, def: u32, args: u32, t: u32) -> u32:
         if !pool.has_param(t) && !pool.has_assoc(t) && !pool.has_opaque(t):
             return t
         scope := self.build.item(def).scope
         s := substitute_in(pool, &scope, args, t)
-        if pool.has_opaque(s) || pool.has_assoc(s): self.closed(s) else: s
+        if pool.has_opaque(s) || pool.has_assoc(s): closed(&self.build, s) else: s
 
     fn reveal(&self, pool: *mut Pool, t: u32) -> u32?:
         if !pool.has_opaque(t):
             return .Some(t)
-        found := self.build.close(t, true)
+        found := self.build.closed(t, true)
         if found == NONE: .None else: .Some(found)
 
     fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
@@ -145,11 +135,11 @@ impl Passes for Copies:
 
     fn read_only_params(&self, b: &Body, mask: u64) -> u64:
         build := &self.build
-        read_only_params(b, mask, fn(c: &Callee) -> u64?: build.effect(c).reads)
+        read_only_params(b, mask, fn(c: &Callee) -> u64?: build.call_reads(c))
 
     fn read_through_params(&self, b: &Body, mask: u64) -> u64:
         build := &self.build
-        read_through_params(b, mask, fn(c: &Callee) -> u64?: build.effect(c).reads)
+        read_through_params(b, mask, fn(c: &Callee) -> u64?: build.call_reads(c))
 
     fn promote(&self, pool: *mut Pool, b: &Body, mask: u64) -> Body:
         promote(b, mask, fn(t: u32) -> u32:
@@ -168,7 +158,7 @@ impl Copies:
         build := &self.build
         promote_inputs(
             b,
-            fn(c: &Callee) -> u64?: build.effect(c).reads,
+            fn(c: &Callee) -> u64?: build.call_reads(c),
             # Layout is valid only for a closed input: a method's choice can
             # name a receiver before its operands are substituted.
             fn(t: u32) -> u32?:
@@ -198,17 +188,13 @@ impl Copies:
     ## each of them is an instance of its own. A malformed body is left as it
     ## is, and the owned verifier rejects it. Cost: one pass over the body.
     pub fn mark_instance(&self, pool: *mut Pool, b: &mut Body) -> void:
-        if close_asking(pool, b, fn(t: u32) -> u32: self.closed(t)):
+        if close_asking(pool, b, fn(t: u32) -> u32: closed(&self.build, t)):
             build := &self.build
             _ := rechoose(b, fn(trait_, self_ty, targs): build.choice(trait_, self_ty, targs))
         match item_template(b):
             .Ok(.Some(own)) => *b = own
             _ => pass
         b.instance = true
-
-    fn closed(&self, t: u32) -> u32:
-        found := self.build.close(t, false)
-        if found == NONE: u32(POISON) else: found
 
     fn cleanup(&self) -> Cleaner:
         match &*self.cleaner:

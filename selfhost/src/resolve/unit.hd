@@ -35,7 +35,7 @@ use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
 use pkg.resolve.uses.{test_use_decls, tests_items}
-use pkg.resolve.world.{Store, UnitIn}
+use pkg.resolve.world.{Store, UnitIn, read_job}
 use pkg.syntax.kind.{
     ASSOCIATED_TYPE_DECL,
     BLOCK,
@@ -58,7 +58,6 @@ pub struct UnitOut:
     pub names: Exports
     ## Each module's anchors.
     pub anchors: List[List[AnchorRow]]
-    pub module_marks: List[ModuleMark]
     pub diags: Diags
     ## What a use that names nothing reports, which the interface leaves
     ## to the checks (`UnitOut::use_diags`).
@@ -122,8 +121,8 @@ fn slot_at(src: &Src, g: usize, k: u16) -> Slot:
         .None => pass
     .Const(prim)
 
-# Records a seed the unit's lookups reach before its module is lowered.
-fn note_seed(u: *mut Unit, s: &Item) -> void:
+## Records a seed the unit's lookups reach before its module is lowered.
+pub fn note_seed(u: *mut Unit, s: &Item) -> void:
     let .Some(k) = item_kind(s) else:
         return
     if !u.kinds.contains_key(&s.def):
@@ -242,6 +241,35 @@ fn session_around(u: *mut Unit, nodes: List[u32], items: &List[Item], index: &It
                             .None => pass
                 _ => pass
     out.session = nodes
+    out
+
+## Gives `u`, the unit of a REPL input, the private declarations of the
+## session's library, the module `path`, which its interface leaves out
+## (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
+## lowering of the library a run, and one visit of each such declaration.
+pub fn note_library(u: *mut Unit, path: string) -> void:
+    match u.store.lib:
+        .Some(lib) =>
+            if lib.private.is_none():
+                lib.private = .Some(private_items(u, path))
+            for it in lib.private.clone().unwrap_or([]):
+                note_seed(u, it)
+        .None => pass
+
+fn private_items(u: *mut Unit, path: string) -> List[*Item]:
+    let .Some(live) = u.r.world.live else:
+        return []
+    let (_, taken) = read_job(u.names, live, live.ask("module", path).to_utf8())
+    let mut unit = taken
+    unit.over = true
+    let mut out: List[*Item] = []
+    for items in &build_unit(&mut unit, u.store).modules:
+        for it in items:
+            implements := match &it.data:
+                .Impl(_) => true
+                _ => false
+            if !it.public && !implements:
+                out.push(*it)
     out
 
 # Lowers the items of module `k` after its aliases, `first`.
@@ -371,7 +399,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
     for list in &items:
         for it in list:
             u.own[it.def] = *it
-    module_marks := module_decorators(u, &mut m)
+    u.module_marks = module_decorators(u, &mut m)
     u.own = {}
     for list in &items:
         for it in list:
@@ -392,13 +420,13 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
         reread_uses(u.r, store, &s.uses[k], seen)
         if unit.mods[k].with_tests:
             reread_uses(u.r, store, &test_use_decls(unit.mods[k].src, &unit.mods[k].roots), seen)
+    u.built = true
     UnitOut {
         modules: items,
         scopes: m.scopes,
         heads: m.heads,
         names,
         anchors,
-        module_marks,
         diags: m.diags,
         use_diags: s.use_diags,
         test_diags: m.test_diags,
@@ -638,7 +666,7 @@ pub fn pick[A, B](a: A, b: B) -> A: a
 fn private() -> void: pass
 """,
             ),
-            ("std.meta.away", "pub use std.meta.{Gone}\n"),
+            ("std.meta.away", "@deprecated(\"gone\")\n\npub use std.meta.{Gone}\n"),
             ("std.meta.torn", "pub struct Torn(\n"),
         ]
         let mut bundle = "unit std.meta\n"
@@ -662,6 +690,10 @@ fn private() -> void: pass
         path := fn(d: &u32) -> string: names.path(*d)
         assert_equal(&held.modules, &read.modules)
         assert_equal(&held.module_uses, &read.module_uses)
+        marks := fn(of: &List[ModuleMark]) -> List[string]:
+            [for m in of => "${names.path(m.module)} ${names.text(m.mark.message.unwrap())}"]
+        assert_equal(marks(&held.module_marks), ["std/meta.away gone"])
+        assert_equal(marks(&read.module_marks), marks(&held.module_marks))
         assert_equal(held.deep.hex(), read.deep.hex())
         assert_equal(held.exports.len(), read.exports.len())
         for (key, found) in &held.exports:

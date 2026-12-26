@@ -1,5 +1,4 @@
-## Tests of [`pkg.mono.origins`]: the Rust unit tests of
-## `hd_mono::facts`, over bodies built here.
+## Tests of [`pkg.mono.origins`], over bodies built here.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.keys.canons

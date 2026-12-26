@@ -1,0 +1,165 @@
+## An anonymous union, `A | B` (`types.union`): the enum of the variants
+## `_0(A)` and `_1(B)`, which no source declares. The checks of an enum's
+## variants read it as one ([`union_declaration`]), so that a union has each form
+## that an enum has.
+##
+## Cost: a union's declaration is made once in a body, of its members.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.fnref.fit_expected
+use pkg.check.report.report
+use pkg.check.unsolved.open_name
+use pkg.resolve.item.{Field, Item, TypeAttrs, Variant}
+use pkg.syntax.kind.{FIELD_EXPR, NAMED_ARGUMENT, NAME_EXPR}
+use pkg.tir.body.{L_PARAM, READ_USE}
+use pkg.tir.tag.NEW_VARIANT
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, POISON}
+
+## The union `t` as an enum's declaration, and its members.
+pub fn union_declaration(ck: &Ck, t: u32) -> (*Item)?:
+    let .Adt(.Sum, members) = ck.names.pool.get(t) else:
+        return .None
+    match ck.unions.get(&t).copied():
+        .Some(made) => return .Some(made)
+        .None => pass
+    let mut variants: List[Variant] = []
+    for k in 0..ck.names.pool.list_len(members):
+        payload := Field { name: ck.names.sym("0"), ty: ck.names.pool.list_at(members, k) }
+        variants.push(Variant { name: ck.names.sym("_$k"), def: NONE, fields: [payload] })
+    made := box(
+        Item {
+            def: NONE,
+            name: ck.names.sym("Union"),
+            public: true,
+            data: .Enum([], variants, TypeAttrs {}),
+        },
+    )
+    ck.unions[t] = made
+    .Some(made)
+
+## Which member of a union with `count` of them `name` constructs: `_k`,
+## written as the number `k` is.
+pub fn member_index(name: string, count: usize) -> u32?:
+    k := usize::parse_radix(name.strip_prefix("_")?, 10).ok()?
+    if k < count && name == "_$k": .Some(u32(k)) else: .None
+
+## Whether the base `base` of a member expression is the `Union` of
+## `Union._k`, which a local may hide.
+pub fn union_named(ck: &mut Ck, base: usize) -> bool:
+    if ck.src.kind(base) != NAME_EXPR:
+        return false
+    token := ck.first(base)
+    ck.src.text(token) == "Union" && ck.find_local(ck.sym(token)).is_none()
+
+## Whether an argument of `args` is a bare `Union._k`, as in
+## `.map_err(Union._0)`: the call's result then fixes the union.
+pub fn gives_union(ck: &mut Ck, args: &List[usize]) -> bool:
+    for given in args:
+        kind := ck.src.kind(*given)
+        value := if kind == NAMED_ARGUMENT: ck.src.children(*given)[0] else: *given
+        if ck.src.kind(value) == FIELD_EXPR && union_named(ck, ck.parts(value)[0]):
+            return true
+    false
+
+## The union that `Union._k` at `n` builds a value of, which the expected type
+## `want` fixes (`types.union.constructor-context`), or `.None` where that is
+## an error.
+pub fn constructed(ck: &mut Ck, want: u32?, n: usize) -> u32?:
+    match want:
+        .Some(w) =>
+            let t = ck.shallow(w)
+            # As a function value it is one that gives the union.
+            match ck.shape(t):
+                .Fn(_, result, _, _, _, _) => t = ck.shallow(result)
+                _ => pass
+            t = ck.infer.resolve(&mut ck.names.pool, t)
+            if t == u32(POISON) || union_declaration(ck, t).is_some():
+                return .Some(t)
+        .None => pass
+    message := "`Union._k` needs an expected union result; add a type annotation"
+    report(ck, "cannot-infer-type", n, message)
+    .None
+
+## The variant `k` of the type `t`, whose one payload field has the type
+## `payload`, as a function value (`data.enum.fn-value`): a closure that
+## builds it.
+pub fn constructor_value(
+    ck: &mut Ck,
+    t: u32,
+    k: u32,
+    payload: u32,
+    want: u32?,
+    n: usize,
+) -> Result[Value, Declined]:
+    pool := &mut ck.names.pool
+    # An enum with lifetimes takes them from the payload, as an omitted
+    # result would (`ref.lifetime.enum.construct`).
+    deps := if pool.ref_slots(t) == 0: NO_DEPS else: pool.fn_deps_written(&[payload], t, &[])
+    params := pool.list(&[payload])
+    ty := pool.intern_ty(&.Fn(params, t, EMPTY_ROW, false, FIXED, deps))
+    fit_expected(ck, ty, want)
+    # The type arguments are decided as a function name's are.
+    for (_, args) in ck.names.pool.adt(t):
+        for a in ck.names.pool.list_items(args):
+            open_name(ck, a, .None, n)
+    syn := ck.syn(n)
+    given := ck.b.local(payload, ck.names.sym("\$0"), L_PARAM, syn)
+    mark := ck.b.open_sub(&[given])
+    open := ck.b.open_block()
+    value := ck.b.get(given, READ_USE, payload, syn)
+    held := ck.b.record(&[value])
+    made := ck.b.emit(NEW_VARIANT, k, held, t, syn)
+    root := ck.b.close_block(open, made, t, syn)
+    .Ok((ck.b.close_sub(&mark, root, ty, syn), ty))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+    use pkg.check.report.errors
+
+    fn source(ty: string, line: string) -> string:
+        "struct One: pass\n\nenum E:\n    A\n    B(x: i32)\n    C(x: i32, y: i32)\n\nfn f(n: i32, s: string) -> $ty:\n    $line\n"
+
+    it("builds and matches a union's values (types.union.construct, types.union.case)"):
+        for (ty, line) in [
+            ("i32 | string", "._0(n)"),
+            ("i32 | string", "._1(s)"),
+            ("i32 | string", "Union._1(s)"),
+            ("i32 | i32", "._1(n)"),
+            (
+                "i32",
+                "let u: i32 | string = ._0(n)\n    match u:\n        ._0(x) => x\n        ._1(_) => 0",
+            ),
+        ]:
+            assert_equal(verdict(source(ty, line)), "taken", reason=line)
+
+    it("reports a union's variant that is not one, and an arm left out"):
+        for (ty, line, says) in [
+            ("i32 | string", "._2(n)", "9 unknown-variant"),
+            ("i32 | string", "._01(n)", "9 unknown-variant"),
+            ("i32 | string", "._0(s)", "9 type-mismatch"),
+            ("i32", "u := Union._0(n)\n    n", "9 cannot-infer-type"),
+            (
+                "i32",
+                "let u: i32 | string = ._0(n)\n    match u:\n        ._0(x) => x",
+                "10 nonexhaustive-match",
+            ),
+        ]:
+            got := errors(source(ty, line))
+            assert_equal(got.split(":").next(), .Some(says), reason=line)
+
+    it("gives a variant of one field as a function value (data.enum.fn-value)"):
+        for (ty, line) in [("fn(i32) -> E", "E.B"), ("(fn(i32) -> i32 | string)", "Union._0")]:
+            assert_equal(verdict(source(ty, line)), "taken", reason=line)
+
+    it("builds a variant of an enum with a constant or a row parameter"):
+        head := "struct Fixed[N < const i32]:\n    v: i32\n\nenum Slot[T, N < const i32]:\n    Full(T, Fixed[N])\n    Empty\n\ntrait Con:\n    fn put(&self) -> void\n\nenum Later[\$ R]:\n    Run(fn() -> void \$ R)\n    Nothing\n\nfn announce() -> void \$ Con:\n    \$.use(Con).put()\n\nfn quiet() -> void: pass\n\nfn takes(d: Later[\$ Con], s: Slot[i32, 3]) -> void: pass\n\n"
+        for (line, says) in [
+            ("takes(.Run(announce), .Full(1, x))", "taken"),
+            ("takes(Later.Run(announce), Slot.Full(1, x))", "taken"),
+            ("takes(.Run(quiet), .Empty)", "taken"),
+            ("takes(.Nothing, .Full(1, y))", "type-mismatch"),
+            ("_ := Later.Nothing", "cannot-infer-type"),
+        ]:
+            body := "fn f(x: Fixed[3], y: Fixed[4]) -> void:\n    $line\n"
+            assert_equal(verdict("$head$body"), says, reason=line)
