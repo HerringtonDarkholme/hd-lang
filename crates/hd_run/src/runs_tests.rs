@@ -5,8 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use super::{
-    Identity, Listed, Os, RunConfig, RunError, RunFile, Status, Storage, cancel, id_text,
-    latest_stopped, list, open, open_with, parse_id, publish, run_dir,
+    Identity, Listed, Os, RunConfig, RunError, RunFile, Status, Storage, cancel, id_text, list,
+    open, open_with, parse_id, publish, run_dir,
 };
 use crate::durable::{self, End, Event, Scope, Sink};
 use crate::{Consent, GrantValue, Grants, Limit};
@@ -705,7 +705,7 @@ fn a_run_another_hd_made_is_cancelled_with_its_fields_kept() {
 }
 
 #[test]
-fn the_list_shows_each_runs_status_and_the_latest_stopped_one() {
+fn the_list_shows_each_runs_status() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     assert_eq!(list(&mut Os, root, &serves()).unwrap(), []);
@@ -749,10 +749,7 @@ fn the_list_shows_each_runs_status_and_the_latest_stopped_one() {
             rows: 1
         }
     );
-    assert_eq!(latest_stopped(&listed), Some(1));
     // The list released each lock it took: the stopped run opens.
     drop(open(&mut Os, root, 1, &serves()).unwrap());
     drop(running);
-    let listed = list(&mut Os, root, &serves()).unwrap();
-    assert_eq!(latest_stopped(&listed), Some(2));
 }

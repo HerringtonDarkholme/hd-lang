@@ -666,7 +666,8 @@ module's own scope holds its private names. A module in the test role
 always takes the second way, since a unit's build leaves its `tests:`
 block out. So a run builds a unit at most once, however many of its
 modules are asked for, and none for an edit that leaves the interface.
-`HD_WORK`'s `stage_ifaces` and `stage_modules` count both. The first module
+`HD_WORK`'s `stage_ifaces` counts the builds, and `stage_modules` the jobs
+that only read a module's names; a check makes none. The first module
 read from a build groups the build's records by module once, so a cycle's
 modules cost their own size each.
 

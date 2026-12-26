@@ -25,8 +25,8 @@ use serde::de::DeserializeOwned;
 
 use crate::machine::Machine;
 use crate::wire::{
-    Edits, FileIn, Installed, Job, Loaded, ManifestError, Mode, Read, Refusal, Settings, Sum,
-    SumError, Targets, Wanted,
+    Edits, FileIn, Job, Loaded, ManifestError, Mode, Read, Refusal, Settings, Sum, SumError,
+    Targets, Wanted,
 };
 
 /// How this process runs the stage.
@@ -205,7 +205,6 @@ impl Remote {
         let settings = Settings {
             cache: utf8(&self.cache)?,
             toolchain: setup.toolchain,
-            windows: cfg!(windows),
             target: setup.target,
             fetches_assets: setup.download.is_some(),
         };
@@ -298,12 +297,6 @@ impl Remote {
             entries: pins,
         })
     }
-
-    /// The package that the target `word` of `hd install` names, fetched
-    /// with its dependencies when it is not a directory (`cli.install.*`).
-    pub fn install_source(&mut self, word: &str) -> Result<Installed, String> {
-        self.run::<Result<Installed, String>>(&Job::Install { word })?
-    }
 }
 
 fn read<T: DeserializeOwned>(answer: &[u8]) -> Result<T, String> {
@@ -323,17 +316,6 @@ fn shared<T>(job: impl FnOnce(&mut Remote) -> Result<T, String>) -> Result<T, St
 pub fn targets(start: &Path, names: &[String]) -> Result<Targets, String> {
     let start = utf8(start)?;
     shared(|stage| stage.kept::<Result<_, String>>(&Job::Targets { start, names }))?
-}
-
-/// The member that `hd run NAME` runs in the directory `start` with the
-/// `-p` flags `names`, or `None` where it runs the package around it.
-pub fn member_to_run(
-    start: &Path,
-    names: &[String],
-    name: Option<&str>,
-) -> Result<Option<PathBuf>, String> {
-    let start = utf8(start)?;
-    shared(|stage| stage.kept::<Result<_, String>>(&Job::MemberToRun { start, names, name }))?
 }
 
 /// Whose the file at the absolute `path` is. The command line wrote its

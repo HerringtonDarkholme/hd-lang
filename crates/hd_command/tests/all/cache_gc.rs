@@ -174,6 +174,36 @@ fn gc_outside_a_package_prints_both_sizes_and_makes_no_entries() {
 }
 
 #[cfg(unix)]
+/// The collection, which is hd's, knows every kind of entry that is stored:
+/// it takes a page with an unknown one for damaged.
+#[test]
+fn a_collection_keeps_an_entry_of_every_kind() {
+    let dir = scratch("cache-gc-kinds");
+    let cache = dir.join("cache");
+    let store = DiskStore::new(cache.join("obj"));
+    let kinds = EntryKind::ALL
+        .into_iter()
+        .filter(|&kind| kind != EntryKind::Clpack);
+    let entries: Vec<_> = kinds
+        .flat_map(|kind| (0..40u128).map(move |n| (kind, Hash128(n << 120 | n))))
+        .map(|(kind, key)| {
+            let bytes = hd_cache::encode_entry(kind, 1, key, Hash128(7), 0, &[]);
+            (kind, key, std::sync::Arc::from(bytes))
+        })
+        .collect();
+    store.put_many(&entries);
+    drop(store);
+    let r = hd(&dir, &cache, None, &["cache", "gc"]);
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    let store = DiskStore::new(cache.join("obj"));
+    for (kind, key, bytes) in &entries {
+        assert!(
+            store.get(*kind, key).as_ref() == Some(bytes),
+            "{kind:?} {key:?}"
+        );
+    }
+}
+
 #[test]
 fn gc_reports_an_unreadable_inventory_without_printing_partial_sizes() -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -662,8 +692,8 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
 /// check leaves alone (#2842): each shard's log and lock, the run files
-/// and the stages' images, in no more packs. One check has a pack for each
-/// answer of the package stage and one for its build. Each entry is
+/// and the image of the program `hd`, in no more packs. The front stage's
+/// image is there before (`own_images`). Each entry is
 /// published once; the runs that met share one pack each, which the last to
 /// leave merges, and it removes the claim files, `waits` and `group`. A pack
 /// that the first run made before it met another stays, as when it runs alone.

@@ -924,6 +924,9 @@ printed:
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
   and printed name, without columns (`hd_run::frames::positions_section`).
+  A tail lists the rows whose value a debug build would have named
+  (`flow.panic.report.fallback`), each with its local, so a module that runs
+  far from its sources gives the same advice.
   The cached `link` entry stays anchored.
 
 So a comment edit above a panic changes the line it reports and nothing

@@ -8,10 +8,12 @@ use pkg.command.machine.remove_tree
 use pkg.command.places.{cache_root, here}
 use pkg.command.report.fail
 use pkg.deps.workspace.Manifests
+use pkg.host.Launcher
 use std.console.println
 use std.fs.{Entry, EntryKind, FsRead, FsWrite, canonicalize, list_dir, lstat, stat}
 use std.host.{Env, Sys, home_dir}
 use std.path.Path
+use std.time.{Clock, ms, sleep}
 
 ## The entries of a cache directory that `hd` owns
 ## (`cli.clean.cache.owned-entries`). `selfhost` is where earlier versions
@@ -20,7 +22,7 @@ let ENTRIES: List[string] = [
     "pkg", "hash", "links", "lock", "obj", "native", "tmp", "doc", "selfhost",
 ]
 
-pub fn run!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + Sys:
+pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
     removed := match args.first():
         .None => build!()
         .Some("--cache") if args.len() == 1 => cache!()
@@ -58,7 +60,7 @@ fn builds!(start: string) -> Result[List[(Path, string)], string] $ FsRead:
 
 ## `cli.clean.cache.*`: the lines that say what it removed. A directory that
 ## holds anything but `ENTRIES` is no cache, and stays whole.
-fn cache!() -> Result[List[string], string] $ Env + FsRead + FsWrite + Sys:
+fn cache!() -> Result[List[string], string] $ Clock + Env + FsRead + FsWrite + Launcher + Sys:
     shown := cache_root()?
     let .Ok(.Some(entry)) = stat!(shown) else:
         return .Ok(["the cache $shown is empty"])
@@ -68,11 +70,37 @@ fn cache!() -> Result[List[string], string] $ Env + FsRead + FsWrite + Sys:
         return .Ok(["the cache $shown is empty"])
     versions := versions!(shown.join("pkg"))
     for entry in &entries:
-        remove_tree!(entry.path)?
+        remove_used!(entry.path)?
     let mut lines = versions.map(fn(version): "removed $version")
     plural := if versions.len() == 1: "" else: "s"
     lines.push("removed ${versions.len()} version$plural from $shown")
     .Ok(lines)
+
+# How long the removal of a directory in use waits before each next try: at
+# most 1.3 s in all.
+let IN_USE_MS: List[i64] = [10, 20, 40, 80, 160, 320, 640]
+
+## Removes `path`, which another `hd` may still use. An earlier command may
+## have left a collection of the compile cache running
+## (`pkg.cache.collect`): its lock tells when that ends. One that only starts
+## makes files in a directory that goes, and Windows removes no file that is
+## open, so the removal tries again for a moment. Cost: when nobody uses it,
+## one lock and one removal.
+fn remove_used!(path: Path) -> Result[void, string] $ Clock + FsRead + FsWrite + Launcher:
+    for wait in &IN_USE_MS:
+        collected!(path)
+        if remove_tree!(path).is_ok():
+            return .Ok(())
+        sleep!(ms(*wait))
+    collected!(path)
+    remove_tree!(path)
+
+# Waits for the collection that holds the lock file `gc` of `path`, if any.
+fn collected!(path: Path) -> void $ Launcher:
+    let .Ok(.Some(lock)) = $.use(Launcher).existing_lock_file!("${path.join("gc")}") else:
+        return
+    _ := lock.lock!(false)
+    lock.dispose!()
 
 ## What the cache directory at `path` holds, or why it is no cache directory
 ## (`cli.clean.cache.unowned-entry`).
@@ -114,9 +142,11 @@ fn versions!(packages: Path) -> List[string] $ FsRead:
     out
 
 tests:
+    use pkg.command.machine.FakeLauncher
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, symlink, walk, write_text}
     use std.host.{ScriptedEnv, ScriptedSys}
+    use std.time.{ManualClock, Timestamp}
 
     ## A disk with each of `files`, and what `run!` prints with `args` in
     ## `/work`, whose cache is `/cache`.
@@ -130,11 +160,25 @@ tests:
                 write_text!(path, text).unwrap()
         disk
 
-    fn cleaned!(disk: *mut MemoryFs, args: List[string], cache: string = "/cache") -> (u8, string):
+    fn cleaned!(
+        disk: *mut MemoryFs,
+        args: List[string],
+        cache: string = "/cache",
+        launcher: *mut FakeLauncher = box(FakeLauncher {}),
+    ) -> (u8, string):
         console := MemoryConsole::new()
         env := ScriptedEnv::new({ "HD_CACHE": cache, "HOME": "/home/a" })
         sys := ScriptedSys::new({ "current_dir": "/work", "os": "linux" })
-        $.with(Console=console, FsRead=disk, FsWrite=disk, Env=env, Sys=sys):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(
+            Clock=clock,
+            Console=console,
+            FsRead=disk,
+            FsWrite=disk,
+            Env=env,
+            Launcher=launcher,
+            Sys=sys,
+        ):
             status := run!(args)
             (status, "${console.output().join("")}${console.error_output().join("")}")
 
@@ -189,6 +233,21 @@ tests:
         assert_equal(left!(disk), "")
         assert_equal(cleaned!(disk, ["--cache"]), (0, "the cache /cache is empty\n"))
         assert_equal(cleaned!(disk, ["--cache"], "none"), (0, "the cache /work/none is empty\n"))
+
+    it("a collection that runs ends before the cache goes"):
+        disk := disk!(["/cache/obj/gc", "/cache/pkg/a@1.0.0/hd.toml"])
+        # Its last act is a new pack.
+        holder := fn!(path: string) -> void:
+            if path == "/cache/obj/gc":
+                $.with(FsWrite=disk):
+                    write_text!(Path("/cache/obj/late.pack"), "").unwrap()
+        launcher := box(FakeLauncher { holder })
+        assert_equal(
+            cleaned!(disk, ["--cache"], "/cache", launcher),
+            (0, "removed a@1.0.0\nremoved 1 version from /cache\n"),
+        )
+        assert_equal(left!(disk), "")
+        assert(launcher.locks.contains(&"lock /cache/obj/gc"))
 
     it("a directory that is no cache stays whole"):
         disk := disk!(["/cache/obj/a", "/cache/notes", "/home/a/b", "/file"])

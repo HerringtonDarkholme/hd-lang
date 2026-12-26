@@ -46,6 +46,8 @@ pub trait Launcher:
     ## The target triple of this machine, whose C libraries it can load;
     ## `.None` for one that runs programs on Node, and loads none.
     fn target(&self) -> string?
+    ## The engine of a command that names none, `node` or `wasmtime`.
+    fn default_engine(&self) -> string
     ## The C libraries of the host traits that the packages in `members`
     ## grant, which only the compiler finds: it reads each package with every
     ## one it reaches, and `edited`, the directory and the text of an

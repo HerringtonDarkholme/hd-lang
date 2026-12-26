@@ -1,11 +1,13 @@
 ## The words of a command line, and the flags that several commands take,
 ## each read here, so that every command gives the same errors.
 ##
-## A command that compiles still reads its flags in Rust (`Flags` of
-## `crates/hd_command/src/lib.rs`), unless it is here already, and `--engine`,
-## `--cap`, `--time-limit` and `--profile` come here with those commands.
+## A command that is still in Rust reads its flags there (`Flags` of
+## `crates/hd_command/src/lib.rs`).
 ##
 ## Cost: each word is looked at once per flag that its command takes.
+use pkg.command.engine.{Engine, named}
+use pkg.project.manifest.Grant
+use pkg.project.problems.grant_problem
 
 ## The words that a command has not read yet.
 pub struct Words:
@@ -20,6 +22,17 @@ impl Words:
         word := self.list.get(self.at)?
         self.at += 1
         .Some(word)
+
+    ## Moves past the next word if it is `word`, and says whether it was.
+    pub fn take(&mut self, word: string) -> bool:
+        found := self.list.get(self.at).is_some_and(fn(next): next == word)
+        if found:
+            self.at += 1
+        found
+
+    ## The words that are left.
+    pub fn rest(&self) -> List[string]:
+        self.list.slice(self.at, self.list.len())
 
     ## The value of the option `name` when `word`, the last one read, is
     ## it: the rest of `NAME=VALUE`, or the next word after `NAME`. Without
@@ -40,6 +53,21 @@ pub enum Flag:
     Jobs
     ## `--target NAME`, `wasm32` or `wasm64` (`cli.target.unknown`).
     Target
+    ## `--engine NAME` (`cli.engine.select`).
+    Engine
+    ## `--time-limit DURATION` (`cli.limit.time`).
+    TimeLimit
+    ## `--cap NAME=VALUE` (`cli.cap.flag`).
+    Cap
+    ## `--profile[=FILE]`: where Wasmtime's samples of the program go.
+    Profile
+
+## A `--cap` flag, and as the user wrote it.
+@derive(Eq, Debug)
+pub struct Cap:
+    pub key: string
+    pub grant: Grant
+    pub text: string
 
 ## What the shared flags of a command line set.
 pub struct Flags:
@@ -47,6 +75,11 @@ pub struct Flags:
     pub packages: List[string] = []
     pub jobs: usize? = .None
     pub target: string? = .None
+    pub engine: Engine? = .None
+    ## In milliseconds.
+    pub time_limit: u64? = .None
+    pub caps: List[Cap] = []
+    pub profile: string? = .None
 
 impl Flags:
     ## Whether `word`, the last one read of `words`, starts a flag of
@@ -75,6 +108,22 @@ impl Flags:
                     let .Some(target) = target(words, word)? else:
                         continue
                     self.target = .Some(target)
+                .Engine =>
+                    let .Some(name) = words.value(word, "--engine", "`--engine` needs NAME")? else:
+                        continue
+                    self.engine = .Some(named(name)?)
+                .TimeLimit =>
+                    let .Some(limit) = time_limit(words, word)? else:
+                        continue
+                    self.time_limit = .Some(limit)
+                .Cap =>
+                    let .Some(text) = words.value(word, "--cap", "`--cap` needs NAME=VALUE")? else:
+                        continue
+                    self.caps.push(cap(text)?)
+                .Profile =>
+                    let .Some(file) = profile(word)? else:
+                        continue
+                    self.profile = .Some(file)
             return .Ok(true)
         .Ok(false)
 
@@ -117,6 +166,54 @@ fn target(words: &mut Words, word: string) -> Result[string?, string]:
             .Err("`--target $name`: the Wasm target is wasm32 or wasm64")
         found => .Ok(found)
 
+fn time_limit(words: &mut Words, word: string) -> Result[u64?, string]:
+    let .Some(value) = words.value(word, "--time-limit", "`--time-limit` needs a value")? else:
+        return .Ok(.None)
+    match duration(value):
+        .Some(limit) => .Ok(.Some(limit))
+        .None =>
+            .Err(
+                "--time-limit: `$value` is not a DURATION; use a whole number followed by ms, s, min or h",
+            )
+
+## Whole milliseconds, seconds, minutes or hours (`cli.limit.forms`), in
+## milliseconds.
+fn duration(text: string) -> u64?:
+    let end: usize = 0
+    for byte in text.to_utf8():
+        if byte < 48 || byte > 57:
+            break
+        end += 1
+    let factor: u64 = match text.slice(end, text.len()):
+        "ms" => 1
+        "s" => 1000
+        "min" => 60_000
+        "h" => 3_600_000
+        _ => return .None
+    text.slice(0, end).parse::[u64]().ok()?.checked_mul(factor)
+
+## `NAME=VALUE`, where VALUE is `true`, `false`, or scope entries between
+## commas (`cli.cap.flag.value`).
+fn cap(text: string) -> Result[Cap, string]:
+    let .Some((key, value)) = text.split_once("=") else:
+        return .Err("`--cap $text` is not NAME=VALUE")
+    grant := match value:
+        "true" => Grant.All
+        "false" => Grant.Deny
+        _ =>
+            Grant.Scopes(value.split(",").filter(fn(s): !s.is_empty()).collect())
+    # `cli.cap.flag.unknown.with-package-host`, `cli.cap.flag.unscoped`.
+    match grant_problem(key, &grant):
+        .Some(why) => .Err("`--cap $text`: $why")
+        .None => .Ok(Cap { key, grant, text: "--cap $text" })
+
+fn profile(word: string) -> Result[string?, string]:
+    if word == "--profile":
+        return .Ok(.Some("profile.json"))
+    match word.strip_prefix("--profile="):
+        .Some("") => .Err("`--profile=FILE` needs a nonempty FILE")
+        found => .Ok(found)
+
 ## The commands that read `--format`, or say that they do not take it.
 let FORMATTED: List[string] = [
     "build", "run", "test", "check", "lint", "doc", "new", "add", "update", "remove", "fetch",
@@ -152,13 +249,31 @@ tests:
         let mut words = Words::new(line.split(" ").collect())
         let mut flags = Flags {}
         let mut rest: List[string] = []
+        let all: List[Flag] = [
+            .Jobs,
+            .Format,
+            .Package,
+            .Target,
+            .Engine,
+            .TimeLimit,
+            .Cap,
+            .Profile,
+        ]
         while true:
             let .Some(word) = words.next() else:
                 break
-            match flags.take(&mut words, word, &[.Jobs, .Format, .Package, .Target]):
+            match flags.take(&mut words, word, &all):
                 .Ok(true) => ()
                 .Ok(false) => rest.push(word)
                 .Err(why) => return why
+        for cap in &flags.caps:
+            rest.push("${cap.text}:${cap.key}:${debug(&cap.grant)}")
+        for engine in flags.engine:
+            rest.push("${debug(&engine)}")
+        for limit in flags.time_limit:
+            rest.push("$limit ms")
+        for file in flags.profile:
+            rest.push(file)
         "${flags.json} ${flags.packages.join(",")} ${flags.jobs.unwrap_or(0)} ${rest.join(",")}${flags.target.unwrap_or("")}"
 
     it_each(
@@ -179,6 +294,37 @@ tests:
             ("--target", "`--target` needs a value: wasm32 or wasm64"),
             ("--target x86", "`--target x86`: the Wasm target is wasm32 or wasm64"),
             ("--jobs=", "`--jobs `: N is a whole number of at least 1"),
+            ("a --engine node", "false  0 a,Engine.Node"),
+            ("--engine=wasmtime", "false  0 Engine.Wasmtime"),
+            ("--engine", "`--engine` needs NAME"),
+            ("--engine v8", "`v8` is no engine; the engines are `node` and `wasmtime`"),
+            ("--time-limit 30s", "false  0 30000 ms"),
+            ("--time-limit=2min b", "false  0 b,120000 ms"),
+            ("--time-limit=5ms --time-limit 1h", "false  0 3600000 ms"),
+            ("--time-limit", "`--time-limit` needs a value"),
+            (
+                "--time-limit 30",
+                "--time-limit: `30` is not a DURATION; use a whole number followed by ms, s, min or h",
+            ),
+            (
+                "--time-limit 99999999999999999h",
+                "--time-limit: `99999999999999999h` is not a DURATION; use a whole number followed by ms, s, min or h",
+            ),
+            ("--cap Http=true", "false  0 --cap Http=true:Http:Grant.All"),
+            ("--cap=Clock=false", "false  0 --cap Clock=false:Clock:Grant.Deny"),
+            (
+                "--cap Http=a.test,,b.test",
+                "false  0 --cap Http=a.test,,b.test:Http:Grant.Scopes(entries=[\"a.test\", \"b.test\"])",
+            ),
+            ("--cap", "`--cap` needs NAME=VALUE"),
+            ("--cap Http", "`--cap Http` is not NAME=VALUE"),
+            (
+                "--cap Clock=a",
+                "`--cap Clock=a`: `Clock` has no scope entries, so its grant is `true` or `false`, not a list",
+            ),
+            ("--profile --profile=p.json", "false  0 p.json"),
+            ("--profile a", "false  0 a,profile.json"),
+            ("--profile=", "`--profile=FILE` needs a nonempty FILE"),
         ],
         body=fn!(row: (string, string)): assert_equal(read(row._0), row._1)
     )

@@ -20,6 +20,9 @@ export default {
   version(): string {
     return "";
   },
+  default_engine(): string {
+    return "node";
+  },
   default_jobs(): number {
     return 1;
   },
