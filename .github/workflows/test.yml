@@ -296,7 +296,7 @@ jobs:
         shell: bash
         # The objects of earlier builds go first when they pass this.
         env:
-          HD_CACHE_MAX_SIZE: 2GiB
+          HD_CACHE_MAX_SIZE: 2G
         run: bash scripts/build-stages.sh
 
       - name: Save the compiler's stages
