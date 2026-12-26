@@ -58,7 +58,10 @@ pub fn scan(body: &List[Ins], labels: &List[List[u32]]) -> Structure:
     for at in 0..n:
         c := op_code(&body[at])
         # The codes are in the order of their names: most end the test here.
-        if c > op.END && c != op.IF && c != op.LOOP && c != op.RETURN && c != op.UNREACHABLE:
+        if c > op.END && c < op.LOOP && c != op.IF:
+            row.push(last)
+            continue
+        if c > op.LOOP && c != op.RETURN && c != op.UNREACHABLE:
             row.push(last)
             continue
         if c == op.DROP || c == op.ATOMIC_FENCE:
