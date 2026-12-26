@@ -92,14 +92,6 @@ impl Rows<'_> {
         Some(())
     }
 
-    fn maybe_ty(&mut self, ty: Option<Ty>) -> Option<()> {
-        if let Some(ty) = ty {
-            return self.ty(ty);
-        }
-        self.words.u32(NONE);
-        Some(())
-    }
-
     fn list(&mut self, list: TyList) -> Option<()> {
         let row = self.tables.list(list).ok()?;
         self.words.u32(row);
@@ -367,12 +359,7 @@ impl Env<'_> {
                     Ok(family) => {
                         if let Some(family) = opt(family, w) {
                             return self.rows(w, |rows| {
-                                rows.count(family.len());
-                                let returns = super::lock(&self.p.supplied_rets);
-                                for def in family {
-                                    rows.def(def);
-                                    rows.maybe_ty(returns.get(&def).copied())?;
-                                }
+                                rows.defs(&family);
                                 Some(())
                             });
                         }

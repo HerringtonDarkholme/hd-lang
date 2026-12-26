@@ -80,7 +80,8 @@ pub struct Raw:
     pub flags: u8 = 0
     ## Whose parameters its types use: itself, or the item around a default.
     pub owner: u32 = NONE
-    ## What a body with no signature takes and gives, and the keys it reads.
+    ## What a body with no signature takes and gives, and the keys it reads. A
+    ## function that the compiler supplied has a result alone.
     pub params: List[u32] = []
     pub result: u32 = NONE
     pub keys: List[u32] = []
@@ -107,8 +108,9 @@ impl Raw:
 
 ## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
 ## the declaration's record, else the row of the item whose parameters its
-## types use. For `TYPED` follow the rows of its result, of its parameters and
-## of its keys.
+## types use, and that of its result for a function that the compiler
+## supplied. For `TYPED` follow the rows of its result, of its parameters and of
+## its keys.
 pub fn read_raws(
     r: &mut Reader,
     pool: &mut Pool,
@@ -131,6 +133,7 @@ fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
         out.item = .Some(box(get_item(r, t)?))
     else:
         out.owner = t.def(r.u32())?
+        out.result = t.ty(r.u32()).unwrap_or(NONE)
     if out.typed():
         out.result = t.ty(r.u32()).unwrap_or(NONE)
         out.params = types(r, t)
