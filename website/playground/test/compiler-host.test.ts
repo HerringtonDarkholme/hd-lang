@@ -84,7 +84,7 @@ test("a stage does its jobs one after another, each asking the compiler inside i
     hd_ask() {
       requests.push(new TextDecoder().decode(new Uint8Array(memory.buffer, asked, request)));
       // The byte 0 says that the text is the stage's to parse.
-      return put(given, encoder.encode("\0x := 1\n"));
+      return put(given, encoder.encode("x := 1\n\0"));
     },
     hd_ask_output: () => given,
   })).hd_web as unknown as Stages;
