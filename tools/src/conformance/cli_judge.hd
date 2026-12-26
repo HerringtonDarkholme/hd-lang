@@ -1,0 +1,257 @@
+## What a step of a command-line case did, and whether that is what its
+## `expect.txt` says (`spec/conformance/README.md`, "expect.txt").
+use pkg.conformance.cli_expect.Step
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, lstat, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.r
+
+## How a command ended, and the bytes that it wrote.
+@derive(Eq, Debug)
+pub struct Ran:
+    pub status: i32 = 0
+    pub signal: i32? = .None
+    pub stdout: List[u8] = []
+    pub stderr: List[u8] = []
+    pub timed_out: bool = false
+
+## The judge of a run's streams. It holds the one pattern that they need.
+pub struct Judge:
+    frame: Regex
+
+fn text(bytes: &List[u8]) -> string:
+    string::from_utf8_lossy(bytes.clone())
+
+fn unix(text: string) -> string:
+    text.replace("\r\n", "\n")
+
+# cost: one pass over the expected value.
+# The README's rules: `null` matches any value, an object may have more keys
+# than the expected one, and the rest is equal.
+fn matches(expected: &Json, actual: &Json) -> bool:
+    let mut pending = [(expected.clone(), actual.clone())]
+    while (next := pending.pop()).is_some():
+        let (want, have) = next.expect("a pair")
+        match (want, have):
+            (.Null, _) => pass
+            (.Object(want), .Object(have)) =>
+                for (key, value) in want:
+                    let .Some(own) = have.get(key) else:
+                        return false
+                    pending.push((value, own))
+            (.Array(want), .Array(have)) =>
+                if want.len() != have.len():
+                    return false
+                pending.extend(want.zip(&have))
+            (.Number(want), .Number(have)) =>
+                if want.as_f64() != have.as_f64():
+                    return false
+            (want, have) =>
+                if want != have:
+                    return false
+    true
+
+# Whether each line of `stream` is a JSON object that matches its element of
+# `expected`, an array.
+fn judge_json(stream: string, expected: string) -> Result[void, string]:
+    wanted := match parse(expected):
+        .Ok(.Array(wanted)) => wanted
+        .Ok(_) => return .Err("expectation is not an array")
+        .Err(error) => return .Err("bad expectation: $error")
+    let mut lines = stream.split("\n").collect::[List[string]]()
+    if lines.last() == .Some(""):
+        _ := lines.pop()
+    let mut values: List[Json] = []
+    for index in 0..lines.len():
+        match parse(lines[index]):
+            .Ok(value) if (match value:
+                .Object(_) => true
+                _ => false) =>
+                    values.push(value)
+            .Ok(_) => return .Err("line ${index + 1} is not a JSON object")
+            .Err(error) => return .Err("line ${index + 1} is not JSON ($error): ${lines[index]}")
+    if wanted.len() != values.len():
+        return .Err("expected ${wanted.len()} JSON lines, got ${values.len()}: ${debug(stream)}")
+    for index in 0..wanted.len():
+        if !matches(&wanted[index], &values[index]):
+            return .Err("JSON line ${index + 1} does not match: ${lines[index]}")
+    .Ok(())
+
+impl Judge:
+    pub fn new() -> Judge:
+        Judge {
+            frame: Regex::new(r"(<std>/[^\s\p{Z}\"'>:]*?\.hd:)[0-9]+").expect("a constant pattern"),
+        }
+
+    # cost: one pass over the text.
+    # A frame of std, `<std>/FILE.hd:N`, without its line number, which an
+    # edit of std moves. A line of a user's file and every column stay.
+    fn without_std_lines(&self, text: string) -> string:
+        self.frame.replace_all(text, "\$1LINE")
+
+    fn stream(
+        &self,
+        name: string,
+        actual: string,
+        lines: &List[string],
+        json: string?,
+    ) -> Result[void, string]:
+        if json.is_some():
+            return judge_json(
+                self.without_std_lines(actual),
+                self.without_std_lines(json.unwrap_or("")),
+            )
+                .map_err(fn(error): "$name-json: $error")
+        if lines.is_empty():
+            return .Ok(())
+        want := self.without_std_lines([for line in lines => "$line\n"].join(""))
+        got := self.without_std_lines(actual)
+        if want != got:
+            return .Err("$name: want ${debug(want)}, got ${debug(got)}")
+        .Ok(())
+
+    ## Why `ran` is not what `step` asks for. `directory` is the case's copy,
+    ## where the step has just run.
+    pub fn step!(&self, directory: Path, step: &Step, ran: &Ran) -> Result[void, string] $ FsRead:
+        stdout := text(&ran.stdout)
+        stderr := text(&ran.stderr)
+        if ran.timed_out:
+            return .Err("timed out after 60 seconds")
+        if ran.signal.is_some():
+            return .Err("ended with a signal")
+        want := i32(step.exit.unwrap_or(0))
+        if ran.status != want:
+            # Standard output names a failing test when standard error is
+            # quiet, as `hd test --format json` reports it there.
+            return .Err(
+                "exit: want $want, got ${ran.status}; stderr ${debug(stderr)}; stdout ${debug(stdout)}",
+            )
+        self.stream("stdout", stdout, &step.stdout, step.stdout_json)?
+        # Line ends are LF on both sides here and in `same-text`: a checkout
+        # on Windows has CRLF.
+        if (transcript := step.transcript).is_some():
+            path := transcript.unwrap_or("")
+            wanted := self.without_std_lines(
+                unix(
+                    read_text!(directory.join(path)).map_err(fn(error): "transcript $path: $error")?
+                )
+            )
+            got := self.without_std_lines(unix(stdout))
+            if wanted != got:
+                return .Err("transcript $path: want ${debug(wanted)}, got ${debug(got)}")
+        self.stream("stderr", stderr, &step.stderr, step.stderr_json)?
+        for (exists, path) in &step.files:
+            present := lstat!(directory.join(path)).unwrap_or(.None).is_some()
+            if present != exists:
+                return .Err("${(if exists: "file missing" else: "no-file present")}: $path")
+        for (path, want) in &step.same_text:
+            let mut texts: List[string] = []
+            for name in [path, want]:
+                texts.push(
+                    unix(
+                        read_text!(directory.join(name))
+                            .map_err(fn(error): "same-text $name: $error")?
+                    )
+                )
+            if texts[0] != texts[1]:
+                return .Err(
+                    "same-text: $path does not hold the text of $want: got ${debug(texts[0])}",
+                )
+        .Ok(())
+
+tests:
+    use pkg.conformance.cli_expect
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.testing.it_each
+
+    fn step(text: string) -> Step:
+        let mut steps = cli_expect.parse("run: hd\n$text").expect("a step")
+        steps.remove(0)
+
+    # The verdict of one step in a directory with `out/a`, `out/b` and `t`.
+    fn judged!(expect: string, ran: Ran) -> Result[void, string]:
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(Path("case/out")).unwrap()
+            write_text!(Path("case/out/a"), "one\r\ntwo\n").unwrap()
+            write_text!(Path("case/out/b"), "one\ntwo\n").unwrap()
+            write_text!(Path("case/out/c"), "one\n").unwrap()
+            write_text!(Path("case/t"), "> 1\r\n<std>/x.hd:4\n").unwrap()
+            Judge::new().step!(Path("case"), &step(expect), &ran)
+
+    fn wrote(stdout: string) -> Ran:
+        Ran { stdout: stdout.to_utf8() }
+
+    it("only the line of a std frame changes, and a second pass changes nothing"):
+        judge := Judge::new()
+        for (from, to) in [
+            (
+                "é <std>/testing.hd:1207 std.testing.assert\n    src/lib.hd:19 test name\n<std>/collections/list.hd:8:3 called\n<std>/num.hd:LINE unchanged\n<std>/missing\nsrc/lib.hd:44 stays\n",
+                "é <std>/testing.hd:LINE std.testing.assert\n    src/lib.hd:19 test name\n<std>/collections/list.hd:LINE:3 called\n<std>/num.hd:LINE unchanged\n<std>/missing\nsrc/lib.hd:44 stays\n",
+            ),
+            (
+                "<std>/café.hd:9 é\n<std>/missing\u{a0}src/lib.hd:44",
+                "<std>/café.hd:LINE é\n<std>/missing\u{a0}src/lib.hd:44",
+            ),
+            ("no frames src/lib.hd:7", "no frames src/lib.hd:7"),
+            ("<std>/x.hd:7<std>/y.hd:99", "<std>/x.hd:LINE<std>/y.hd:LINE"),
+        ]:
+            assert_equal(judge.without_std_lines(from), to)
+            assert_equal(judge.without_std_lines(to), to)
+
+    it_each("std lines are left out of both sides", [
+        ("stdout: <std>/testing.hd:1205 assert src/lib.hd:19", "19", true),
+        ("stdout: <std>/testing.hd:LINE assert src/lib.hd:19", "19", true),
+        ("stdout: <std>/testing.hd:1205 assert src/lib.hd:19", "20", false),
+    ], body=fn!(row: (string, string, bool)):
+        let (expect, line, passes) = row
+        ran := wrote("<std>/testing.hd:1207 assert src/lib.hd:$line\n")
+        assert_equal(judged!(expect, ran).is_ok(), passes)
+    )
+
+    it_each("JSON lines match by the README's rules", [
+        ("[]", "", true),
+        ("[]", "{}\n", false),
+        ("[{\"a\":null}]", "{\"a\":[1],\"b\":2}\n", true),
+        ("[{\"a\":null}]", "{\"b\":2}\n", false),
+        ("[{\"a\":[1,{\"b\":\"x\"}]}]", "{\"a\":[1.0,{\"b\":\"x\",\"c\":0}]}\n", true),
+        ("[{\"a\":[1]}]", "{\"a\":[1,2]}\n", false),
+        ("[{\"a\":true}]", "{\"a\":\"true\"}\n", false),
+        ("[{\"a\":1},{\"a\":2}]", "{\"a\":1}\n{\"a\":2}\n", true),
+        ("[{\"a\":1},{\"a\":2}]", "{\"a\":2}\n{\"a\":1}\n", false),
+        ("[{\"a\":1}]", "{\"a\":1}\n\n", false),
+        ("[{\"a\":1}]", "a\n", false),
+        ("[null]", "1\n", false),
+        ("{}", "{}\n", false),
+        ("[{\"at\":\"<std>/x.hd:3\"}]", "{\"at\":\"<std>/x.hd:5\"}\n", true),
+    ], body=fn!(row: (string, string, bool)):
+        let (want, stdout, passes) = row
+        assert_equal(judged!("stdout-json: $want", wrote(stdout)).is_ok(), passes)
+    )
+
+    it("streams that a step does not name are not judged"):
+        ran := Ran { stdout: [255], stderr: "warning\n".to_utf8() }
+        assert_equal(judged!("", ran), .Ok(()))
+
+    it_each("an exit status, files and texts are judged", [
+        ("exit: 3", Ran { status: 3 }, ""),
+        ("", Ran { status: 3 }, "exit: want 0, got 3"),
+        ("exit: 137", Ran { status: 137, signal: .Some(9) }, "ended with a signal"),
+        ("", Ran { timed_out: true }, "timed out"),
+        ("file: out/a\nfile: out\nno-file: out/z", Ran {}, ""),
+        ("file: out/z", Ran {}, "file missing: out/z"),
+        ("no-file: out", Ran {}, "no-file present: out"),
+        ("same-text: out/a out/b", Ran {}, ""),
+        ("same-text: out/a out/c", Ran {}, "does not hold the text of out/c"),
+        ("same-text: out/a out/z", Ran {}, "same-text out/z"),
+        ("transcript: t", wrote("> 1\n<std>/x.hd:9\n"), ""),
+        ("transcript: t", wrote("> 1\n"), "transcript t: want"),
+        ("stderr: a", Ran { stderr: "a\n".to_utf8() }, ""),
+        ("stderr: a", Ran { stderr: "a".to_utf8() }, "stderr: want"),
+    ], body=fn!(row: (string, Ran, string)):
+        let (expect, ran, why) = row
+        match judged!(expect, ran):
+            .Ok(_) => assert_equal(why, "")
+            .Err(error) => assert(!why.is_empty() && error.contains(why), reason=error)
+    )

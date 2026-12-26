@@ -1,0 +1,85 @@
+## A view's rows, each for a place in the source: shown one after another for
+## a case whose comment names a subject, else each below its source line.
+use pkg.cases.case.Program
+use std.text.StringBuilder
+
+pub struct Dump:
+    text: string
+    marked: bool
+    # Each line's first byte, and the text's end after a last newline.
+    starts: List[usize]
+    # Where the next row goes: a line's first byte.
+    at: usize = 0
+    rows: List[(usize, string)] = []
+
+impl Dump:
+    pub fn new(program: &Program) -> Dump:
+        let mut starts: List[usize] = [0]
+        for (at, _) in program.text.match_indices("\n"):
+            starts.push(at + 1)
+        Dump { text: program.text, marked: program.marked, starts }
+
+    ## The rows from here on are about the line of the byte `offset`.
+    ## Cost: a binary search of the lines.
+    pub fn at(&mut self, offset: usize) -> void:
+        self.at = self.starts[self.starts.partition_point(fn(s): *s <= offset) - 1]
+
+    ## Adds `row`, one or more whole lines without the last newline.
+    pub fn row(&mut self, row: string) -> void:
+        self.rows.push((self.at, row))
+
+    ## The view's text. Cost: O(the source, and the rows with their sort).
+    pub fn finish(&mut self) -> string:
+        out := StringBuilder::new()
+        if self.marked:
+            for (_, row) in &self.rows:
+                out.push(row)
+                out.push("\n")
+            return out.build()
+        self.rows.sort_by_key(fn(r): r._0)
+        let next: usize = 0
+        for (k, line) in self.text.split_inclusive("\n").enumerate():
+            out.push(line)
+            if !line.ends_with("\n"):
+                out.push("\n")
+            # A row at the text's end, after its last newline, has no line.
+            while next < self.rows.len() && self.rows[next]._0 == self.starts[k]:
+                below(out, self.rows[next]._1)
+                next += 1
+        for (_, row) in self.rows.slice(next, self.rows.len()):
+            below(out, row)
+        out.build()
+
+fn below(out: *mut StringBuilder, row: string) -> void:
+    for line in row.lines():
+        out.push("> ")
+        out.push(line)
+        out.push("\n")
+
+tests:
+    fn dump(text: string) -> Dump:
+        Dump::new(&Program::new(text).expect("a program"))
+
+    it("a row goes below its line, in the order it was given"):
+        let mut out = dump("x := 1\ny := 2")
+        out.at(9)
+        out.row("second")
+        out.at(3)
+        out.row("first\nand more")
+        out.at(13)
+        out.row("last")
+        assert_equal(out.finish(), "x := 1\n> first\n> and more\ny := 2\n> second\n> last\n")
+
+    it("a row past the last newline goes after the text"):
+        let mut out = dump("x := 1\n")
+        out.at(7)
+        out.row("the end")
+        assert_equal(out.finish(), "x := 1\n> the end\n")
+
+    it("a marked subject shows the rows alone"):
+        let mut out = dump("x := 1\n#^^^^^\n")
+        out.at(3)
+        out.row("one")
+        out.at(0)
+        out.row("two")
+        assert_equal(out.finish(), "one\ntwo\n")

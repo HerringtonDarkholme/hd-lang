@@ -83,16 +83,29 @@ impl State {
         Ok(Some(unsafe { (**serve)(request) }))
     }
 
-    /// Takes column `tag` of the running job.
-    fn give(&mut self, d: &mut wire::Decoder<'_>, column: Column<'_>) -> Result<(), HostError> {
-        let tag: u32 = d.unsigned()?;
+    /// Fills `into` with the held answer. cost: one copy.
+    fn answer(&mut self, into: &mut [u8]) -> Result<(), String> {
+        if into.len() != self.held.len() {
+            return Err(format!(
+                "the stage's list holds {} bytes; the answer has {}",
+                into.len(),
+                self.held.len()
+            ));
+        }
+        into.copy_from_slice(&self.held);
+        copied(into.len());
+        self.held = Vec::new();
+        Ok(())
+    }
+
+    /// Takes column `tag` of the running job. cost: one copy.
+    fn give(&mut self, tag: u32, column: Column<'_>) {
         // After a refused column, the rest say nothing.
         if let Some(Ok(given)) = &mut self.given
             && let Err(why) = put(given, tag, column)
         {
             self.given = Some(Err(why));
         }
-        Ok(())
     }
 
     /// Serves method `method` of the stage trait. cost: one copy of the
@@ -126,28 +139,19 @@ impl State {
             }
             Op::Answer => {
                 let into = borrowed.slice_mut::<u8>(0).map_err(threw)?;
-                if into.len() != self.held.len() {
-                    return Err(refuse(format!(
-                        "the stage's list holds {} bytes; the answer has {}",
-                        into.len(),
-                        self.held.len()
-                    )));
-                }
-                into.copy_from_slice(&self.held);
-                copied(into.len());
-                self.held = Vec::new();
+                self.answer(into).map_err(refuse)?;
             }
             Op::Bytes => {
                 let column = Column::Bytes(borrowed.slice::<u8>(0).map_err(threw)?);
-                self.give(d, column).map_err(threw)?;
+                self.give(d.unsigned().map_err(threw)?, column);
             }
             Op::Halves => {
                 let column = Column::Halves(borrowed.slice::<u16>(0).map_err(threw)?);
-                self.give(d, column).map_err(threw)?;
+                self.give(d.unsigned().map_err(threw)?, column);
             }
             Op::Words => {
                 let column = Column::Words(borrowed.slice::<u32>(0).map_err(threw)?);
-                self.give(d, column).map_err(threw)?;
+                self.give(d.unsigned().map_err(threw)?, column);
             }
         }
         d.finish().map_err(threw)?;
@@ -167,6 +171,46 @@ fn dispatch(
     locked(&call.state).serve(&call.ops, method, args, borrowed)
 }
 
+/// The host of an instance that this `hd` has as machine code.
+#[cfg(feature = "native")]
+struct NativeCall(Arc<Mutex<State>>);
+
+#[cfg(feature = "native")]
+impl hd_native::Host for NativeCall {
+    fn ask(&mut self, request: &[u8]) -> Result<Option<usize>, String> {
+        let mut state = locked(&self.0);
+        let Some(answer) = state.ask(request)? else {
+            return Ok(None);
+        };
+        state.held = answer;
+        Ok(Some(state.held.len()))
+    }
+
+    fn answer(&mut self, into: &mut [u8]) -> Result<(), String> {
+        locked(&self.0).answer(into)
+    }
+
+    fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String> {
+        locked(&self.0).give(tag, column);
+        Ok(())
+    }
+}
+
+/// Starts an instance of `program` that this `hd` has as machine code, or none
+/// when it runs the program's module: a build without it, and a work report,
+/// which counts the instructions that the module runs.
+#[cfg_attr(not(feature = "native"), expect(unused_variables))]
+pub(super) fn native(program: hd_stages::Program) -> Option<Result<Running, String>> {
+    #[cfg(feature = "native")]
+    if !hd_base::work::on() {
+        let state = Arc::default();
+        let host = Box::new(NativeCall(Arc::clone(&state)));
+        let instance = hd_native::Instance::new(program, host)?.map(Instance::Native);
+        return Some(instance.and_then(|instance| Running::new(instance, state)));
+    }
+    None
+}
+
 /// A loaded stage that takes jobs, and the ops of its trait.
 pub(super) struct FrontStage {
     stage: hd_run_wasmtime::Stage,
@@ -179,15 +223,6 @@ impl FrontStage {
         Ok(FrontStage { stage, ops })
     }
 
-    /// Starts an instance whose first job is `settings`, which gives
-    /// nothing.
-    pub(super) fn start_with(&self, settings: Vec<u8>) -> Result<Running, String> {
-        let mut running = self.start()?;
-        let none = Given::Unit(Box::default());
-        running.run(settings, none, &mut |_| Vec::new())?;
-        Ok(running)
-    }
-
     /// Starts an instance, which waits for its first job.
     pub(super) fn start(&self) -> Result<Running, String> {
         let state = Arc::default();
@@ -195,7 +230,51 @@ impl FrontStage {
             ops: Arc::clone(&self.ops),
             state: Arc::clone(&state),
         };
-        let mut instance = self.stage.start(self.ops.bindings(call, dispatch))?;
+        let instance = self.stage.start(self.ops.bindings(call, dispatch))?;
+        Running::new(Instance::Wasm(instance), state)
+    }
+}
+
+const ENDED: &str = "the stage ended before its jobs did";
+
+/// One run of a stage's `main`.
+enum Instance {
+    Wasm(hd_run_wasmtime::Resident),
+    #[cfg(feature = "native")]
+    Native(hd_native::Instance),
+}
+
+impl Instance {
+    fn resume(&mut self) -> Result<bool, String> {
+        match self {
+            Instance::Wasm(instance) => instance.resume(),
+            #[cfg(feature = "native")]
+            Instance::Native(instance) => instance.resume(),
+        }
+    }
+}
+
+/// An instance that takes jobs. Dropping it ends the instance and frees its
+/// heap.
+pub(super) struct Running {
+    /// Gone once the stage ended or failed.
+    instance: Option<Instance>,
+    state: Arc<Mutex<State>>,
+    /// Why there is no instance: what ended it.
+    failed: String,
+}
+
+impl Running {
+    /// The instance once it has done a first job, `settings`, which gives
+    /// nothing.
+    pub(super) fn set(mut self, settings: Vec<u8>) -> Result<Running, String> {
+        let none = Given::Unit(Box::default());
+        self.run(settings, none, &mut |_| Vec::new())?;
+        Ok(self)
+    }
+
+    /// `instance`, once it waits for its first job.
+    fn new(mut instance: Instance, state: Arc<Mutex<State>>) -> Result<Running, String> {
         if !instance.resume()? {
             return Err(ENDED.to_owned());
         }
@@ -205,18 +284,6 @@ impl FrontStage {
             failed: String::new(),
         })
     }
-}
-
-const ENDED: &str = "the stage ended before its jobs did";
-
-/// An instance that takes jobs. Dropping it ends the instance and frees its
-/// heap.
-pub(super) struct Running {
-    /// Gone once the stage ended or failed.
-    instance: Option<hd_run_wasmtime::Resident>,
-    state: Arc<Mutex<State>>,
-    /// Why there is no instance: what ended it.
-    failed: String,
 }
 
 impl Front for Running {

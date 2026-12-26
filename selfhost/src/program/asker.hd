@@ -11,6 +11,9 @@ pub trait Asker:
 @derive(Clone)
 pub struct Host:
     pub compiler: *mut dyn Compiler
+    ## What ends each question, for one of the jobs that an instance does at
+    ## once.
+    pub mark: u8? = .None
 
 impl Host:
     ## Ends the job before, and takes the next; empty when there is none.
@@ -31,4 +34,7 @@ impl Asker for Host:
         for x in request:
             line.push(digit(x / 16))
             line.push(digit(x % 16))
+        match self.mark:
+            .Some(mark) => line.push(mark)
+            .None => pass
         self.read(&line)

@@ -4,8 +4,8 @@
 ## The driver names a body by a number, and makes, stores and owns bodies on
 ## its threads. The walk asks for what each round found:
 ##
-##   `w_reach`: these bodies, each inlined or taken from the store, and what
-##     each calls;
+##   `w_reach`: these bodies, each inlined or taken from the store, what
+##     each calls and otherwise reaches (`pkg.program.reached`);
 ##   `w_probe`: what the store holds of these, which no walk may ever reach;
 ##   `w_own`: keep what each of these writes, then own these components, which
 ##     read nothing of each other.
@@ -16,7 +16,8 @@
 ## a component of the calls (`pkg.program.component`) is owned after every one
 ## it calls. As in LLVM's CGSCC order, but a level at a time: a component's
 ## level is one above the highest it calls, so those of one level read nothing
-## of each other. Discovery is as rustc's mono-item collection maps newly found
+## of each other. The passes read nothing of what a body reaches by no call
+## of its own, as a drop that glue runs, so that raises no level. Discovery is as rustc's mono-item collection maps newly found
 ## items in parallel.
 ##
 ## Cost: each body the walk reaches once, and linear in their calls. A chain of
@@ -48,6 +49,29 @@ struct Body:
     callees: List[u32]
     equation: Equation
 
+# The methods in the tables of trait values: each is reached once some body
+# makes its table and some body calls it through one (`pkg.mono.vtables`).
+struct Tables:
+    called: Set[u32]
+    # The instances in the tables made, by a method that no body has called.
+    waiting: Map[u32, List[u32]]
+
+impl Tables:
+    # The instances that a body reaches, which calls the methods `dynamic` and
+    # makes tables of `slots`, each a method and its instance.
+    fn takes(&mut self, dynamic: &List[u32], slots: &List[u32]) -> List[u32]:
+        let mut out: List[u32] = []
+        for m in dynamic:
+            if self.called.insert(*m):
+                out.extend(self.waiting.remove(m).unwrap_or([]))
+        for k in 0..slots.len() / 2:
+            let (m, n) = (slots[2 * k], slots[2 * k + 1])
+            if self.called.contains(&m):
+                out.push(n)
+            else:
+                self.waiting.get_or_insert(m, []).push(n)
+        out
+
 fn asked(asker: &mut dyn Asker, kind: string, words: Writer) -> Reader:
     let mut r = reader(asker.ask(kind, &words.bytes))
     # What it read, which these do not say.
@@ -72,6 +96,7 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
     let mut bodies: List[Body] = []
     # What each body that is not this walk's writes.
     let mut settled: Map[u32, Writes] = {}
+    let mut tables = Tables { called: Set::new(), waiting: {} }
     while !batch.is_empty():
         let mut r = asked(asker, "w_reach", numbered(&batch))
         let mut found: List[u32] = []
@@ -88,6 +113,8 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
                 continue
             found.extend(callees.clone())
             if state == MADE:
+                found.extend(numbers(&mut r))
+                found.extend(tables.takes(&numbers(&mut r), &numbers(&mut r)))
                 id := r.hash()
                 equation := read_equation(&mut r)
                 bodies.push(Body { n: *n, id, callees, equation })
@@ -202,6 +229,9 @@ tests:
         calls: List[List[u32]]
         held: List[u32] = []
         writes: List[u32] = []
+        # What each body reaches by no call, calls through a table, and puts
+        # into tables, by body.
+        beyond: Map[u32, List[List[u32]]] = {}
         whole: bool = true
         # Each question: its kind, and what it named, a component in brackets.
         asked: List[string] = []
@@ -224,6 +254,9 @@ tests:
             w.bytes.append(&mut numbered(calls).bytes)
             if !self.whole:
                 return
+            none := [[], [], []]
+            for list in self.beyond.get(&n).unwrap_or(&none):
+                w.bytes.append(&mut numbered(list).bytes)
             # The driver orders them from the last.
             w.hash(Hash128 { lo: 0, hi: 1000 - u64(n) })
             w.bytes.append(&mut numbered(calls).bytes)
@@ -303,6 +336,40 @@ tests:
         # What 3 writes through its parameter, those that pass theirs on do.
         for (n, writes) in [(0, true), (1, true), (2, true), (3, true), (4, false)]:
             assert_equal(all.kept[&u32(n)].any(), writes)
+
+    it("a release walk owns the drops that glue runs, in no order with it"):
+        # The glue of 0 runs 1, whose own runs 2, which calls 3.
+        beyond := { 0: [[1], [], []], 1: [[2], [], []] }
+        let mut all = Bodies { calls: [[], [], [3], []], beyond }
+        assert_equal(walk(&mut all, true, [0]), .Ok(()))
+        assert_equal(
+            all.asked,
+            [
+                "w_reach [0]",
+                "w_reach [1]",
+                "w_reach [2]",
+                "w_reach [3]",
+                "w_own writes [3, 2, 1, 0] [3] [1] [0]",
+                "w_own [2]",
+            ],
+        )
+
+    it("reaches a table's method once it is called through one"):
+        # 0 makes a table of 2 for method 8 and of 3 for method 9; 1 calls 8,
+        # and then 2, which calls it too, makes one of 4 for it.
+        for held in [false, true]:
+            beyond := {
+                0: [[], if held: [8] else: [], [8, 2, 9, 3]],
+                1: [[], [8], []],
+                2: [[], [8], [8, 4]],
+            }
+            let mut all = Bodies { calls: [[1], [], [], [], []], beyond }
+            assert_equal(walk(&mut all, true, [0]), .Ok(()))
+            reached := if held:
+                ["w_reach [0]", "w_reach [1, 2]", "w_reach [4]"]
+            else:
+                ["w_reach [0]", "w_reach [1]", "w_reach [2]", "w_reach [4]"]
+            assert_equal(all.asked.filter(fn(a): a.starts_with("w_reach")), reached)
 
     it("a walk names each body and each call a fixed number of times"):
         for n in [100u32, 400]:

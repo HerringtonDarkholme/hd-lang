@@ -30,8 +30,7 @@ pub struct Sites:
 
 ## The answers for the bodies of the link that `build` answers for.
 pub fn sites_of(build: &Build, named: bool) -> Sites:
-    job := Job { summarizes: build.whole }
-    cx := owning(build, &own_types(effects(build.clone())), job)
+    cx := owning(build, &own_types(effects(build.clone())), Job {})
     Sites { asked: .Some(Asked { build: build.clone(), cx, named }) }
 
 pub fn no_sites() -> Sites:

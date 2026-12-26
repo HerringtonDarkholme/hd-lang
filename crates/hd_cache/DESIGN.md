@@ -65,7 +65,10 @@ sections it needs.
 ### 5.3 Key Composition
 
 Every key is `H(kind tag, fields...)` over canonical bytes, with
-xxh3-128 (`hd_base::StableHasher`). The built keys:
+xxh3-128. The keys of interfaces, headers and checks are hd's
+(`selfhost/src/graph/keys.hd`), made in the run's loop
+(`selfhost/src/graph/run.hd`), which also decides what is taken from a
+record and what is built; the others are `hd_cache`'s. The built keys:
 
 ```text
 toolchain_key = H("tc", compiler id, target ("wasm32" or "wasm64"), layout version, "xxh3-128",
@@ -635,7 +638,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   the same entry. Every place `hd_driver` misses a claimed kind, and what
   it reads while it holds the claim (`crates/hd_driver/src/front/`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
-  - `unit_graph` (`graph`, each built set's unit rows): it claims its
+  - The start of the loop (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets
     earlier in that order while it waits: two-phase locking in one global
     order, which closes no cycle among sets. The holder keeps each claim
@@ -821,7 +824,7 @@ It works as follows.
   written again only when a row was made that it lacked, or a file it
   holds is gone; a module not checked keeps its row; a partial listing
   keeps the rows of the files it does not list.
-- **Unit rows** (`hd_driver::rows`, its `Iface` and `Header` rows). Beside the module
+- **Unit rows** (`hd_driver::rows`, its `Interface` and `Header` rows). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
   interface's sections, then its last header key and the header
@@ -833,7 +836,10 @@ It works as follows.
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
   reads no entry for an unchanged unit. The keys hash each unit's closure through a digest folded once
-  per unit (`Run::digest`), not its closure's units one by one.
+  per unit (`Keys` of `selfhost/src/graph/keys.hd`), not its closure's units
+  one by one. An entry is the index of its rows, which hd reads and writes
+  (`selfhost/src/graph/rows.hd`), then the rows' bytes, which the driver
+  keeps and never moves through the stage.
 - **Texts on demand.** Module texts are read on first use
   (`hd_driver::Texts`): by a check that misses its entry, a parse whose
   `parse` entry misses, a module that may opt in to a user derivation

@@ -271,7 +271,7 @@ because they are header text; the interface keeps only whether a default
 exists and a fact's type, so the deep hash cuts off an edit inside them.
 
 The unit interface key uses these hashes instead of source hashes
-(`iface_key` in `crates/hd_cache/src/lib.rs`). So a body edit never
+(`Keys.read` in `selfhost/src/graph/keys.hd`). So a body edit never
 rebuilds its unit's interface. A private header edit rebuilds it, but
 the rebuilt blob's deep hash changes only if the public part changed.
 This two-level cutoff avoids Swift's over-invalidation, where adding a
@@ -283,7 +283,7 @@ private function recompiles every user
 `parse` builds `Parse::items` (`src/parse.rs`), the header nodes
 of top-level items, in source order. The list carries no names, kinds,
 parents, interface records or synthetic impls. The stages after it keep their own
-item tables (`crates/hd_iface/src/lower.rs`) and reads `Parse::items`
+item tables (`selfhost/src/resolve/lower.hd`) and reads `Parse::items`
 for a binary search.
 
 ### 4.7 The Stage Frame

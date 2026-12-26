@@ -14,7 +14,7 @@ pub mod std_bundle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hd_base::{FileId, Hash128, HashMap, ModuleId, Span, UnitId};
+use hd_base::{FileId, Hash128, HashMap, ModuleId, UnitId};
 use hd_diag::Code;
 
 pub use manifest::{
@@ -165,19 +165,6 @@ pub enum Role {
     Exe,
     Test,
     Task,
-}
-
-/// A written top-level `main` and its module's discovered source role.
-/// Tools decide whether it needs advice; no diagnostic or policy is stored here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MainSite {
-    pub span: Span,
-    pub public: bool,
-    pub entry_module: bool,
-    pub make_public_exact: bool,
-    pub role: Role,
-    pub entry: bool,
-    pub source_root: bool,
 }
 
 /// The root a file's module path and its relative uses start from (§4.7).

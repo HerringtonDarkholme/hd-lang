@@ -3,7 +3,7 @@
 //! callee summaries it read are unchanged (#2423, #2826): a rebuild emits
 //! only the instances an edit reaches, and merges the rest. Each warm module is a cold build's of the same
 //! source, byte for byte. A debug compiler emits every reused unit again
-//! and compares it (`UnitStore::verify`), so these runs check the keys
+//! and compares it (`Units.checked`), so these runs check the keys
 //! too.
 
 use std::fmt::Write as _;
@@ -349,7 +349,7 @@ fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
 /// captures (#2641). Each build makes that answer in the passes' view,
 /// whichever asks first: a warm build loads the owned bodies from the
 /// store, so its link asks first, and its re-emission of every reused
-/// unit (`UnitStore::verify`) makes the cold build's bytes.
+/// unit (`Units.checked`) makes the cold build's bytes.
 #[test]
 fn a_local_functions_closure_input_is_passed_alike_cold_and_warm() {
     /// `store` without its linked modules: a build links again.

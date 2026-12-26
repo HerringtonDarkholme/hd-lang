@@ -221,7 +221,7 @@ fn package_!(
             program: found.number,
             entry: executable.file,
             c_tables: binds_c,
-            root: found.directory,
+            root: found.files.directory,
             name: executable.name,
         }
         built := artifact!(&wanted, options, reporter)?
@@ -246,7 +246,7 @@ fn binds_c(program: &Program) -> bool:
 
 ## Where the C header of `found` goes (`cli.host.c.header`).
 fn header_path(found: &Package) -> Path:
-    Path(found.directory).join("native").join("include").join("${found.name}.h")
+    Path(found.files.directory).join("native").join("include").join("${found.files.name}.h")
 
 ## Writes the C header of the package, only when that changes it. Each table
 ## comes with its library: that of its trait's `[host]` entry, which a handle
@@ -256,7 +256,7 @@ fn write_header!(found: &Package, c_tables: CTables?) -> Result[void, string] $ 
         return .Ok(())
     rows := [for ((path, library), table) in found_tables.names.iter()
         .zip(&found_tables.tables) => (path, library, table.clone())]
-    text := header(found.name, &rows)
+    text := header(found.files.name, &rows)
     path := header_path(found)
     if read_text!(path) == .Ok(text):
         return .Ok(())

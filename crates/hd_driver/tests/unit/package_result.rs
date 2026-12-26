@@ -27,7 +27,7 @@ mod label_tests {
         let mut w = Writer::default();
         write_diags(&mut w, &before);
         let mut r = Reader::new(&w.bytes);
-        let after = read_diags(&mut r, &Code::from_name).expect("valid diagnostics");
+        let after = read_diags(&mut r).expect("valid diagnostics");
         assert!(r.at_end());
         assert_eq!(after.render_json(), before.render_json());
         assert_eq!(after.labels(0), before.labels(0));

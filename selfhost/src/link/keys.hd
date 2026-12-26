@@ -1,0 +1,408 @@
+## The keys of a link's stored units (#2423, `crates/hd_wasm/DESIGN.md`
+## §23.41): what a unit's emission reads, hashed, as Go's action ID hashes a
+## compile's inputs, and the reads it records, checked again on reuse, as
+## rustc's `try_mark_green` checks a work product's.
+##
+## A unit's key holds the run and the program's part of the link, its
+## instance and that instance's content: its body, what collection found of it
+## (`pkg.mono.unit_facts`), and each declaration that these name, by its
+## fingerprint. So adding or changing a declaration that no unit reaches
+## emits none again. The other instances whose rows the emission read are its
+## reads, each with its content then.
+##
+## Cost: one hash for each distinct declaration, type, call target, body and
+## instance that a unit's key or a read names, over the direct parts of each:
+## a type's digest holds its parts' digests, not a list of all it reaches.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.file.{Named, ProgramFile}
+use pkg.mono.keys.{Canons, canons}
+use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+
+## A body that instances run, as the compiler says of it.
+pub struct BodyFacts:
+    ## How many instructions it has.
+    pub weight: usize
+    ## Whether it is a function's own.
+    pub function: bool
+    ## The hash of all it holds but its node indices; `.None` for one with no
+    ## stored form, or in a link that stores no unit.
+    pub hash: Hash128? = .None
+    ## The declarations it names and what these are in, by place in
+    ## [`Keys.paths_named`].
+    pub names: List[u32] = []
+
+pub struct Keys:
+    pool: *mut Pool
+    paths: *mut Paths
+    file: *mut ProgramFile
+    # The part of every key that the run and the whole program give.
+    link: Hash128
+    # The deep hash of each declaration outside std, by its path's hash.
+    decls: Map[Hash128, Hash128]
+    # The fingerprint of each declaration that a body names, `ZERO` for std's.
+    named: List[Hash128]
+    bodies: *List[BodyFacts]
+    # Each instance's body, by row, or `NONE`; and the row of each instance
+    # that the link has.
+    body_of: List[u32]
+    at: Map[Hash128, u32]
+    canons: Canons
+    defs: Map[u32, Hash128] = {}
+    types: Map[u32, Hash128] = {}
+    targets: List[Hash128?]
+    body_hashes: List[Hash128?]
+    contents: List[Content]
+    ## The hashes made, for the counted test.
+    pub work: usize = 0
+
+enum Content:
+    Unknown
+    ## One of its bodies has no stored form, so no unit that reads it has a key.
+    None
+    Is(of: Hash128)
+
+## The keys of a link of the instances `rows` of `file`, whose bodies are
+## `bodies`, by `body_of`: one for each row of the file, or `NONE`. `run` is
+## what the compiler says of its settings, `decls` the fingerprints of the
+## program's declarations, and `named` the paths that the bodies name.
+pub fn keys(
+    pool: *mut Pool,
+    paths: *mut Paths,
+    file: *mut ProgramFile,
+    run: Hash128,
+    decls: Map[Hash128, Hash128],
+    named: &List[Hash128],
+    bodies: *List[BodyFacts],
+    rows: &List[u32],
+    body_of: List[u32],
+) -> Keys:
+    let mut file = file
+    let mut at: Map[Hash128, u32] = {}
+    for row in rows:
+        at[file.key_of(*row)] = *row
+    let mut h = stable("emit-unit-link-v5")
+    h.hash(run)
+    h.hash(file.program_hash())
+    Keys {
+        pool,
+        paths,
+        file,
+        link: h.finish(),
+        named: [for path in named => decls.get(path).copied().unwrap_or(ZERO)],
+        decls,
+        body_hashes: List::filled(bodies.len(), .None),
+        bodies,
+        targets: List::filled(file.target_count(), .None),
+        contents: [for _ in 0..body_of.len() => .Unknown],
+        body_of,
+        at,
+        canons: canons(),
+    }
+
+# Hashes what is `found`, unless it says nothing: then the digest is `ZERO`,
+# as it is for all that names std's declarations alone.
+fn digest(tag: string, found: &List[Hash128]) -> Hash128:
+    if found.is_empty():
+        return ZERO
+    let mut h = stable(tag)
+    h.len(found.len())
+    for x in found:
+        h.hash(*x)
+    h.finish()
+
+impl Keys:
+    # The fingerprint of `def` and of what it is in (a method's
+    # implementation, a variant's enum).
+    fn def(&mut self, def: u32) -> Hash128:
+        if def == NONE:
+            return ZERO
+        match self.defs.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        self.work += 1
+        let mut found: List[Hash128] = []
+        let at = def
+        while at != NONE:
+            match self.decls.get(&self.paths.hash(at)):
+                .Some(deep) => found.push(*deep)
+                .None => pass
+            at = self.paths.parent(at)
+        made := digest("unit-def", &found)
+        self.defs[def] = made
+        made
+
+    # The fingerprints of what `t` itself names, its parts aside.
+    fn own(&mut self, t: u32, found: &mut List[Hash128]) -> void:
+        match self.pool.get(t):
+            .Adt(.Declared(def), _) => found.push(self.def(def))
+            .Closure(item, _, _, _, _, _) => found.push(self.def(item))
+            .Opaque(owner, _, _, _, _) => found.push(self.def(owner))
+            .Assoc(assoc, trait_, _, _) =>
+                found.push(self.def(assoc))
+                found.push(self.def(trait_))
+            .TraitValue(def, _, bindings) =>
+                found.push(self.def(def))
+                for (assoc, _) in &bindings:
+                    found.push(self.def(assoc))
+            _ => pass
+
+    # The fingerprint of the declarations that `t` names, at any depth.
+    fn ty(&mut self, t: u32) -> Hash128:
+        if t == NONE:
+            return ZERO
+        match self.types.get(&t):
+            .Some(known) => return *known
+            .None => pass
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.types.contains_key(&u):
+                continue
+            parts.clear()
+            self.pool.children(u, &mut parts)
+            if !ready && !parts.is_empty():
+                stack.push((u, true))
+                for p in &parts:
+                    stack.push((*p, false))
+                continue
+            self.work += 1
+            let mut found: List[Hash128] = []
+            self.own(u, &mut found)
+            for p in &parts:
+                found.push(self.types.get(p).copied().unwrap_or(ZERO))
+            self.types[u] = digest("unit-type", &[for x in &found if *x != ZERO => *x])
+        self.types[&t]
+
+    fn list(&mut self, h: &mut Stable, l: u32) -> void:
+        for t in self.pool.list_items(l):
+            h.hash(self.ty(t))
+
+    # What a caller's code reads of call target `row` that the instance's
+    # digest does not hold: the declarations of its item, its arguments, its
+    # result and its receiver, whose layouts it reads.
+    fn target(&mut self, row: u32) -> Hash128?:
+        match self.targets[usize(row)]:
+            .Some(known) => return .Some(known)
+            .None => pass
+        self.work += 1
+        let mut file = self.file
+        to := file.reached(row)?
+        let mut h = stable("emit-unit-target-v2")
+        h.hash(self.def(to.item))
+        self.list(&mut h, to.args)
+        h.hash(self.ty(to.ret))
+        h.hash(self.ty(to.receiver))
+        made := h.finish()
+        self.targets[usize(row)] = .Some(made)
+        .Some(made)
+
+    # The hash of a body and of the declarations it names.
+    fn body(&mut self, at: u32) -> Hash128?:
+        match self.body_hashes[usize(at)]:
+            .Some(known) => return .Some(known)
+            .None => pass
+        self.work += 1
+        bodies := self.bodies
+        body := &bodies[usize(at)]
+        let mut h = stable("emit-unit-body")
+        h.hash(body.hash?)
+        for name in &body.names:
+            h.hash(self.named[usize(*name)])
+        made := h.finish()
+        self.body_hashes[usize(at)] = .Some(made)
+        .Some(made)
+
+    ## The content of instance `row`; `.None` when a unit that reads it has no
+    ## key.
+    pub fn content(&mut self, row: u32) -> Hash128?:
+        match self.contents[usize(row)]:
+            .Is(known) => return .Some(known)
+            .None => return .None
+            .Unknown => pass
+        self.work += 1
+        made := self.make(row)
+        self.contents[usize(row)] = match made:
+            .Some(of) => .Is(of)
+            .None => .None
+        made
+
+    fn make(&mut self, row: u32) -> Hash128?:
+        let mut file = self.file
+        let of: Named = file.named(row)?
+        let mut h = stable("emit-unit-content-v6")
+        at := self.body_of[usize(row)]
+        if at != NONE:
+            h.u8(1)
+            h.hash(self.body(at)?)
+        else if of.adapter:
+            # Its code is one call of its target, which the digest holds.
+            h.u8(0)
+        else:
+            return .None
+        h.hash(of.digest)
+        h.hash(self.def(of.item))
+        self.list(&mut h, of.args)
+        for t in &of.reached:
+            h.hash(self.ty(*t))
+        # In the order of its instructions, which the digest holds.
+        for to in &of.targets:
+            h.hash(self.target(*to)?)
+        .Some(h.finish())
+
+    # The content of the instance keyed `key`; for a key that the link has no
+    # instance of, the zero hash, which no content is.
+    fn content_of(&mut self, key: &Hash128) -> Hash128?:
+        match self.at.get(key).copied():
+            .Some(row) => self.content(row)
+            .None => .Some(ZERO)
+
+    ## The key of instance `row`, and the row of the link's instance keyed `key`.
+    pub fn instance(&mut self, row: u32) -> Hash128:
+        let mut file = self.file
+        file.key_of(row)
+
+    pub fn row(&self, key: &Hash128) -> u32?:
+        self.at.get(key).copied()
+
+    ## The key of the unit of instance `row`; `.None` when it is not stored.
+    pub fn unit(&mut self, row: u32) -> Hash128?:
+        let mut file = self.file
+        let mut h = stable("emit-unit-v2")
+        h.hash(self.link)
+        h.hash(file.key_of(row))
+        h.hash(self.content(row)?)
+        .Some(h.finish())
+
+    ## The key of the unit of the count shim keyed `shim`, of type `t`. The
+    ## shape that `shim` names does not say the code: types of one shape share
+    ## the shim that the first of them asks for, and its code is that type's (a
+    ## sum's variant test reads its declaration).
+    pub fn shim(&mut self, shim: Hash128, t: u32) -> Hash128:
+        let mut h = stable("emit-shim-v2")
+        h.hash(self.link)
+        h.hash(shim)
+        h.hash(self.canons.of(&*self.pool, &*self.paths, t))
+        h.hash(self.ty(t))
+        h.finish()
+
+    ## The reads of a unit of `own` that read the instances `keys`: each other
+    ## one, with its content now. `.None` when one has none.
+    pub fn reads(&mut self, own: Hash128, keys: &List[Hash128]) -> List[(Hash128, Hash128)]?:
+        let mut seen: Map[Hash128, Hash128] = {}
+        for key in keys:
+            if *key != own && !seen.contains_key(key):
+                seen[*key] = self.content_of(key)?
+        .Some([for (key, content) in &seen => (*key, *content)])
+
+    ## Whether instance `key` still has the content that a stored unit read.
+    pub fn fresh(&mut self, key: &Hash128, content: Hash128) -> bool:
+        self.content_of(key) == .Some(content)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.chain
+    use pkg.types.pool.new_pool
+
+    fn hash(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 1 }
+
+    # The keys of `chain(n)`, whose functions run two bodies in turn, the
+    # second of which names `app/main/helper`. `edits` are the declarations
+    # whose fingerprints are not their first ones.
+    fn of_chain(n: usize, edits: &List[string], run: u64, bodies: List[Hash128?]) -> Keys:
+        let (pool, paths) = (box(new_pool()), box(Paths::new()))
+        file := box(chain(n, pool, paths))
+        let mut decls: Map[Hash128, Hash128] = {}
+        let mut names = paths
+        let mut fresh: u64 = 1000
+        let mut declared = ["helper", "unreached"]
+        for k in 0..n:
+            declared.extend(["f$k", "S$k"])
+        for name in &declared:
+            edited := edits.contains(name)
+            path := names.item("app", "main", *name)
+            decls[names.hash(path)] = hash(if edited: fresh + 500_000 else: fresh)
+            fresh += 1
+        helper := names.item("app", "main", "helper")
+        named := [names.hash(helper)]
+        facts := [for k in 0..bodies.len() => BodyFacts {
+            weight: 1,
+            function: true,
+            hash: bodies[k],
+            names: if k == 1: [0] else: []
+        }]
+        body_of := [for k in 0..n => if k + 1 == n: NONE else: u32(k % 2)]
+        rows := [for k in 0..n => u32(k)]
+        keys(pool, paths, file, hash(run), decls, &named, box(facts), &rows, body_of)
+
+    fn plain(edits: &List[string]) -> List[Hash128?]:
+        let mut of = of_chain(6, edits, 1, [.Some(hash(1)), .Some(hash(2))])
+        [for row in 0u32..6 => of.unit(row)]
+
+    # Which of `now` are not what they were.
+    fn changed(before: &List[Hash128?], now: &List[Hash128?]) -> List[usize]:
+        [for k in 0..now.len() if before[k] != now[k] => k]
+
+    it("a unit's key changes with what its emission reads, and with nothing else"):
+        before := plain(&[])
+        assert(before.all(fn(k): k.is_some()))
+        assert_equal(changed(&before, &plain(&["unreached"])), [])
+        # The function and the one that calls it.
+        assert_equal(changed(&before, &plain(&["f3"])), [2, 3])
+        # The second body names it, which functions 1 and 3 run.
+        assert_equal(changed(&before, &plain(&["helper"])), [1, 3])
+        # Each type holds those before it, and a caller names its callee's.
+        assert_equal(changed(&before, &plain(&["S4"])), [3, 4, 5])
+        assert_equal(changed(&before, &plain(&["S0"])).len(), 6)
+
+    it("an edit of a body changes the keys of the functions that run it"):
+        before := plain(&[])
+        let mut of = of_chain(6, &[], 1, [.Some(hash(1)), .Some(hash(9))])
+        assert_equal(changed(&before, &[for row in 0u32..6 => of.unit(row)]), [1, 3])
+        let mut other = of_chain(6, &[], 2, [.Some(hash(1)), .Some(hash(2))])
+        assert_equal(changed(&before, &[for row in 0u32..6 => other.unit(row)]).len(), 6)
+
+    it("a body with no stored form leaves its functions without a key"):
+        let mut of = of_chain(6, &[], 1, [.Some(hash(1)), .None])
+        assert_equal(
+            [for row in 0u32..6 => of.unit(row).is_some()],
+            [true, false, true, false, true, true],
+        )
+        assert(of.reads(key(0), &[key(1)]).is_none())
+
+    it("a unit's reads hold the content of each instance once, and tell when it changes"):
+        let mut of = of_chain(6, &[], 1, [.Some(hash(1)), .Some(hash(2))])
+        # Its own key is no read, and a key without an instance stays so.
+        found := of.reads(key(0), &[key(1), key(0), key(2), key(1), key(77)]).unwrap()
+        assert_equal([for (k, _) in &found => k], [key(1), key(2), key(77)])
+        assert(found.all(fn(r): of.fresh(&r._0, r._1)))
+        let mut edited = of_chain(6, &[], 1, [.Some(hash(1)), .Some(hash(9))])
+        assert_equal([for (k, was) in &found => edited.fresh(&k, was)], [false, true, true])
+
+    it("a shim's key holds its type's declarations, not its shape alone"):
+        let mut of = of_chain(6, &[], 1, [.Some(hash(1)), .Some(hash(2))])
+        let mut edited = of_chain(6, &["S2"], 1, [.Some(hash(1)), .Some(hash(2))])
+        args := [for row in 0u32..6 => of.file.named(row).unwrap().args]
+        types := [for list in &args => of.pool.list_items(*list)[0]]
+        shims := [for t in &types => of.shim(key(50), *t)]
+        assert(shims[1] != shims[2])
+        assert_equal(
+            [for k in 0..6 if edited.shim(key(50), types[k]) != shims[k] => k],
+            [2, 3, 4, 5],
+        )
+
+    it("hashes each declaration, type, target, body and instance once"):
+        work := fn(n: usize) -> usize:
+            let mut of = of_chain(n, &[], 1, [.Some(hash(1)), .Some(hash(2))])
+            for _ in 0..2:
+                for row in 0..u32(n):
+                    _ := of.unit(row).unwrap()
+                    _ := of.reads(key(u64(row)), &[key(u64(row) + 1)]).unwrap()
+            of.work
+        let (small, large) = (work(200), work(800))
+        assert(small > 800 && large <= 4 * small, "$small, then $large")

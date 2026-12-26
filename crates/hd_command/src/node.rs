@@ -854,7 +854,7 @@ fn interrupted(status: std::process::ExitStatus) -> bool {
     }
 }
 
-pub use hd_run::case::{CaseRun, PanicInfo, Snapshot, TestCase};
+pub use hd_run::case::{CaseRun, Snapshot, TestCase};
 
 /// One case as the test host runs it, with its grant and its program.
 pub struct HostCase {

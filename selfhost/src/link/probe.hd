@@ -1,17 +1,34 @@
 ## A linker of a small program, for the unit tests of the link's steps: its
 ## functions are instances numbered in order, each of `i32` values with its
-## body as `pkg.wasm_opt.case` writes one.
+## body as `pkg.wasm_opt.case` writes one. And the file of a program, for those
+## of what comes before the linker.
+use std.collections.Set
+use std.testing.assert
 use pkg.emit.rt.probe.{key, runtime}
 use pkg.emit.rt.program.Program
+use pkg.emit.codec.new_in
 use pkg.emit.entry.Entry
 use pkg.emit.code.I32
 use pkg.emit.sym.{DataAddr, Import, Sym}
-use pkg.emit.unit.{LOCAL, Static, Unit}
+use pkg.emit.unit.{LOCAL, Static, Unit, next_unit}
 use pkg.emit.tables.{Settled, TOOLCHAIN}
 use pkg.link.input.{Input, Inst}
 use pkg.link.link.link
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.session.Epoch
+use pkg.mono.file.{ProgramFile, program_file}
+use pkg.mono.instances.FRESH
+use pkg.mono.keys.Sub
+use pkg.mono.loans.Linked
+use pkg.mono.merging.Merging
+use pkg.mono.program.{CallTarget, Collected, Target}
+use pkg.mono.starts.Starts
+use pkg.mono.told.tell
+use pkg.mono.whole.Whole
+use pkg.own.pointer.decide.Decisions
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{I32 as I32_TYPE, Pool}
+use pkg.types.wire.{Told, reader, table_writer, writer}
 use pkg.wasm_opt.case.{case, text}
 
 ## An empty program, of std's functions as `pkg.emit.rt.probe` numbers them.
@@ -67,6 +84,80 @@ pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
         insts,
         entry: .Fixture([for k in 0..roots => key(u64(k))]),
     }
+
+## `input` with the code of its instances' functions stored, as the units that
+## the emitter and the store give are (`pkg.link.units`).
+pub fn stored(input: Input) -> Input:
+    let mut input = input
+    let mut all: List[u8] = []
+    let mut types: List[List[u32]] = []
+    for one in &input.insts:
+        let (bytes, tys) = one.unit.encode()
+        all.extend(bytes)
+        types.push(tys)
+    let mut i = new_in(all, [])
+    for k in 0..input.insts.len():
+        i.tys = types[k].clone()
+        input.insts[k].unit = next_unit(&mut i, true).expect("a unit reads back")
+    input.source = i.r.give()
+    input
+
+## The file of a program of `n` functions `app/main/f$k`, each at a type that
+## holds the one of the function before, which calls the next one. The last is
+## an adapter, and has no body.
+pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
+    let (mut pool, mut paths) = (pool, paths)
+    items := [for k in 0..n => paths.item("app", "main", "f$k")]
+    let mut args: List[u32] = []
+    let mut around: List[u32] = []
+    for k in 0..n:
+        holder := paths.item("app", "main", "S$k")
+        around = [pool.intern_ty(&.Adt(.Declared(holder), pool.list(&around)))]
+        args.push(pool.list(&around))
+    let mut all = Collected {}
+    for k in 0..n:
+        sub := if k + 1 == n: Sub.Adapter else: .Body(0)
+        _ := all.table.push(items[k], sub, args[k], &[], &[], FRESH, NONE, key(u64(k)))
+        all.table.lent.push(0)
+        let mut calls: Map[u32, Target] = {}
+        if k + 1 < n:
+            calls[4] = .Call(
+                CallTarget {
+                    key: key(u64(k + 1)),
+                    item: items[k + 1],
+                    args: args[k + 1],
+                    ret: u32(I32_TYPE),
+                    kind: .Instance,
+                },
+            )
+        all.calls.push(calls)
+    loans := Linked {
+        decisions: Decisions {},
+        rows: [for k in 0..n => u32(k)],
+        lent: List::filled(n, []),
+        addressed: List::filled(n, []),
+        written: Set::new(),
+    }
+    runtime := runtime(false)
+    merging := Merging { marks: List::filled(n, 0), runtime, floats: [.None, .None, .None] }
+    let mut out = writer()
+    assert(
+        tell(
+            &mut all,
+            &Whole {},
+            &loans,
+            &[],
+            &merging,
+            &Starts { entry: .Fixture([key(0)]) },
+            pool,
+            paths,
+            box(Told::new()),
+            fn(_t): .None,
+            table_writer(),
+            &mut out,
+        )
+    )
+    program_file(reader(out.bytes).blob(), pool, paths).expect("a program reads back")
 
 # std's allocator and what else a session's first module keeps.
 fn std() -> List[Unit]:

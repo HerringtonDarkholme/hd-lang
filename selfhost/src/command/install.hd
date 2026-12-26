@@ -495,7 +495,7 @@ impl Root:
     ) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
         owner := match &source.fetched:
             .Some(fetched) => "host:${fetched.host}"
-            .None => "path:${source.package.directory}"
+            .None => "path:${source.package.files.directory}"
         before := self.registry!()?
         let mut removed: List[string] = []
         for (name, record) in &before.commands:
@@ -543,7 +543,7 @@ impl Root:
     ) -> Result[void, string] $ FsRead + FsWrite + Launcher:
         let (reinstall, revision) = match &source.fetched:
             .Some(fetched) => (fetched.key, fetched.version)
-            .None => (source.package.directory, "local")
+            .None => (source.package.files.directory, "local")
         directory := self.generation(generation)
         for program in built:
             let mut c: List[Copied] = []

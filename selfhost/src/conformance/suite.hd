@@ -1,0 +1,216 @@
+## What the runner asks of the process that runs it, which has the compiler and
+## the engines: files, a build of a program and a run of a built one.
+use std.encoding.{Deserialize, Serialize}
+
+## The cases, their fixtures and their packages, below the repository's root.
+pub let SPEC: string = "spec/conformance"
+
+## Files by their paths in a package, and their texts.
+pub type Files = List[(string, string)]
+
+## What a build makes.
+@derive(Eq, Debug, Serialize)
+pub enum Goal:
+    ## `hd check --tests`: no module.
+    Check
+    ## The program whose entry is the `main` of module `entry`.
+    Program(entry: string)
+    ## The test cases of module `module`.
+    Tests(module: string)
+    ## A runtime scenario's program (README "Runtime Scenarios").
+    Scenario(entry: string, held: Held?)
+
+## The function whose call a scenario holds pending, and whether its frame
+## stays active, so that the next poll of the same driver is a re-entry.
+@derive(Eq, Debug, Serialize)
+pub struct Held:
+    pub name: string
+    pub active: bool
+
+## One build. All builds of a run share one store.
+@derive(Debug, Serialize)
+pub struct Build:
+    ## The case, which names the program's packs in the store and a checked
+    ## report's findings. The builds of one label in a job also share the
+    ## interfaces that the first one read, so their dependencies, package and
+    ## runtime are the same.
+    pub label: string
+    ## `std` for a file of the standard library, whose sources then have
+    ## `files` added.
+    pub package: string
+    pub files: Files
+    ## The case's own file in `files`.
+    pub primary: string
+    ## The packages that the program requires, each by its name.
+    pub deps: List[(string, Files)] = []
+    ## The host traits of the runtime profile.
+    pub profile: List[string]? = .None
+    pub goal: Goal
+    ## `v8` or `wasmtime`.
+    pub engine: string
+    ## `wasm32` or `wasm64`.
+    pub target: string
+    pub optimized: bool
+    pub checked: bool
+    pub threads: usize = 1
+    ## Builds once more, on so many threads, with all but the linked module
+    ## warm, and fails when the two modules differ.
+    pub again: usize? = .None
+    ## Audits each cache hit instead of trusting its key.
+    pub audit: bool = false
+    pub verify_tir: bool = false
+    pub timings: bool = false
+
+## A diagnostic. `file` is none for one outside the program's files.
+@derive(Debug, Deserialize)
+pub struct Diagnostic:
+    pub code: string
+    pub message: string
+    pub error: bool
+    ## A compiler bug (`hd_diag::DiagBuf::internal_error`).
+    pub internal: bool = false
+    pub file: string? = .None
+    ## The first byte of it.
+    pub lo: usize = 0
+
+## What a stage of the compiler does not carry yet.
+@derive(Debug, Deserialize)
+pub struct Gap:
+    ## `Body` for the check of a body.
+    pub stage: string
+    ## The first reason, for the backend's gaps.
+    pub why: string = ""
+
+@derive(Debug, Serialize, Deserialize)
+pub struct TestCase:
+    pub file: string
+    pub kind: string
+    pub ignored: bool = false
+    pub expect_panic: string? = .None
+    ## Why it cannot run.
+    pub unsupported: string? = .None
+    ## Its export and its module's initializer, when it runs.
+    pub run: (u32, u32)? = .None
+
+## A linked module: its number in the job and the hash of its bytes.
+@derive(Debug, Deserialize)
+pub struct Module:
+    pub number: usize
+    pub digest: string
+
+## What a build gave.
+@derive(Debug, Deserialize)
+pub struct Built:
+    ## In content order.
+    pub diagnostics: List[Diagnostic] = []
+    ## As `hd` prints them.
+    pub rendered: string = ""
+    ## In the order of the stages.
+    pub gaps: List[Gap] = []
+    ## A body that does not check, or the first reason that a stage gave.
+    pub why: string = ""
+    pub module: Module? = .None
+    ## The test cases of a build of tests.
+    pub cases: List[TestCase] = []
+    pub seconds: f64 = 0.0
+    ## The nanoseconds of each kind of task, when they are timed.
+    pub stages: Map[string, f64] = {}
+
+impl Built:
+    ## The errors that a case is judged by. `unsupported` is a stage's gap,
+    ## which `gaps` holds, and no diagnostic of the program.
+    pub fn errors(&self) -> List[Diagnostic]:
+        [for d in &self.diagnostics if d.error && d.code != "unsupported" => *d]
+
+## What a run executes on a module.
+@derive(Debug, Serialize)
+pub enum Work:
+    ## The entry, or with a scenario its own steps.
+    Entry(scenario: string?)
+    ## Test cases, each in an instance of its own.
+    Tests(cases: List[TestCase])
+
+## A run of a built module.
+@derive(Debug, Serialize)
+pub struct Run:
+    pub module: usize
+    ## `node` or `wasmtime`.
+    pub engine: string
+    pub optimized: bool
+    pub profile: string?
+    pub work: Work
+
+## What a run did. Test cases write a JSON line each to `stdout`
+## (`hd_run::case::CaseRun`).
+@derive(Debug, Deserialize)
+pub struct Done:
+    pub status: i32 = 0
+    pub stdout: string = ""
+    pub stderr: string = ""
+    ## The hash of what it wrote, whose texts lose bytes that are not UTF-8.
+    pub digest: string = ""
+    pub seconds: f64 = 0.0
+
+## The repository, the compiler and the engines. A path is below the
+## repository's root and has `/`.
+pub trait Suite:
+    ## The text of a file; none when there is no such file.
+    fn read!(&self, path: string) -> Result[string?, string]
+    ## The names in a folder, and whether each is a folder; none when there is
+    ## no such folder.
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]
+    ## Writes a file, and makes the folders to it.
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]
+    ## Builds a program. A compiler that panics is the error.
+    fn build!(&mut self, build: Build) -> Result[Built, string]
+    ## Runs a module of this job. An engine that cannot is the error.
+    fn run!(&mut self, run: Run) -> Result[Done, string]
+    ## Starts this thread's Node process, while the first build runs.
+    fn warm!(&mut self) -> void
+    ## Writes a line to the test's standard error.
+    fn log!(&mut self, line: string) -> void
+    ## The seconds since the job began.
+    fn clock!(&self) -> f64
+    ## What Wasmtime's code cache did.
+    fn code_cache!(&self) -> string
+
+## The text of a file that must be there.
+pub fn text!(path: string) -> Result[string, string] $ Suite:
+    match $.use(Suite).read!(path):
+        .Ok(.Some(text)) => .Ok(text)
+        .Ok(.None) => .Err("$path: no such file")
+        .Err(why) => .Err("$path: $why")
+
+## The names in `folder` that `keep` takes, in byte order.
+pub fn names!(
+    folder: string,
+    keep: fn(string, bool) -> bool,
+) -> Result[List[string], string] $ Suite:
+    listed := match $.use(Suite).list!(folder):
+        .Ok(.Some(listed)) => listed
+        .Ok(.None) => return .Err("$folder: no such folder")
+        .Err(why) => return .Err("$folder: $why")
+    let mut names = [for (name, inner) in listed if keep(name, inner) => name]
+    names.sort()
+    .Ok(names)
+
+## The files below `folder` whose names end with `suffix`, by their paths there
+## and in the order of those.
+##
+## Cost: one question per folder, and a sort of the paths.
+pub fn below!(folder: string, suffix: string) -> Result[List[string], string] $ Suite:
+    let mut files: List[string] = []
+    let mut rest = [""]
+    while (next := rest.pop()).is_some():
+        at := next.unwrap_or("")
+        listed := match $.use(Suite).list!("$folder/$at"):
+            .Ok(.Some(listed)) => listed
+            .Ok(.None) => return .Err("$folder: no such folder")
+            .Err(why) => return .Err("$folder: $why")
+        for (name, inner) in listed:
+            if inner:
+                rest.push("$at$name/")
+            else if name.ends_with(suffix):
+                files.push("$at$name")
+    files.sort()
+    .Ok(files)

@@ -27,15 +27,10 @@ name = "page-stage"
 module = "bin.page_stage"
 
 # The emitter and the linker in one program, which makes the functions and
-# the module of every link (#3384), through the same trait, and the linker on
-# a recorded request.
+# the module of every link (#3384), through the same trait.
 [[executable]]
 name = "code-stage"
 module = "bin.code_stage"
-
-[[executable]]
-name = "link"
-module = "bin.link"
 
 # Links a program of a shape and size, for `tests/link/steps.test.ts`.
 [[executable]]
@@ -96,6 +91,16 @@ module = "bin.abi_model_stage"
 [[executable]]
 name = "tir_view-stage"
 module = "bin.tir_view_stage"
+
+# Runs the stage cases of the crates' tests (`crates/hd_testkit/src/stages/cases.rs`).
+[[executable]]
+name = "cases-stage"
+module = "bin.cases_stage"
+
+# Runs the conformance suite (`crates/hd_driver/tests/conformance.rs`).
+[[executable]]
+name = "conformance-stage"
+module = "bin.conformance_stage"
 
 [[executable]]
 name = "check"

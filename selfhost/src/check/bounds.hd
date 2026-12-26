@@ -428,29 +428,7 @@ pub struct Bounds:
 ## themselves.
 pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bounds:
     known := &u.names.known
-    traits := SealedTraits {
-        any: known.any,
-        any_val: known.any_val,
-        any_ref: known.any_ref,
-        inspectable: known.inspectable,
-        tuple: known.tuple,
-        fn_trait: known.fn_trait,
-        fn_mut_trait: known.fn_mut_trait,
-        structure: known.structure,
-        union_type: known.union_type,
-        static_bound: known.static_bound,
-        copy: known.copy,
-        clone: known.clone,
-        list: known.list,
-        map: known.map,
-        suspend: known.suspend,
-        marker: known.marker,
-        send: known.send,
-        sync: known.sync,
-        wire: known.wire,
-        remote: known.remote,
-        ptr: known.ptr,
-    }
+    traits := SealedTraits::of(known)
     let plans: *mut Map[u32, List[MemberStep]] = box({})
     let unplanned: *mut Set[u32] = box(Set::new())
     let asked: *mut Set[u32] = box(Set::new())
@@ -1634,13 +1612,14 @@ impl Bounds:
         view := &mut *self.view
         for m in &found.modules:
             view.owners.insert(*m, id)
-        names := &self.u.names
-        table := match found.table:
-            .Some(table) => table
-            .None => box(table_of(&*self.u, &found.impls))
-        found.table = .Some(table)
-        rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
-        view.extra.add(id, &rows)
+        rows := match found.rows:
+            .Some(rows) => rows
+            .None =>
+                names := &self.u.names
+                table := box(table_of(&*self.u, &found.impls))
+                box(unit_impls(id, table, &names.pool, &names.paths, &view.owners))
+        found.rows = .Some(rows)
+        view.extra.add(id, rows)
         view.units[id] = rows
         true
 

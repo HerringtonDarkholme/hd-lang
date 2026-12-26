@@ -1,0 +1,172 @@
+## The two jobs of the front stage that are the loop of a run, as bytes, whose
+## other side is `crates/hd_driver/src/front/graph.rs`:
+##
+## - `graph start` and a [`Given`] starts the loop, which stays for the jobs
+##   after it.
+## - `graph told` and what ended goes on with it.
+##
+## Each gives the list of what the compiler does next ([`Do`]): per entry its
+## number, in the order of the enum, and its parts. While it runs it asks
+## `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
+## SET`, for the index of a set's record, and `text MODULE`.
+use pkg.graph.given.read_given
+use pkg.graph.rows.Bytes
+use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+let START: string = "graph start\n"
+let TOLD: string = "graph told\n"
+
+## Whether `job` is one of the loop's.
+pub fn of_graph(job: &List[u8]) -> bool:
+    job.starts_with(&"graph ".to_utf8())
+
+# The compiler, asked for bytes.
+struct Asking:
+    ask: fn(string) -> List[u8]
+
+impl Store for Asking:
+    fn claim(&mut self, package: usize, key: Hash128) -> bool:
+        (self.ask)("claim $package ${key.hex()}") == [49]
+
+    fn record(&mut self, set: usize) -> List[u8]:
+        (self.ask)("record $set")
+
+    fn text(&mut self, m: usize) -> string:
+        string::from_utf8_lossy((self.ask)("text $m"))
+
+## Does `job` with the loop `held`, and gives the loop, for the next job, and
+## what the compiler does next. `ask` gives the compiler's answers.
+pub fn run_graph(
+    held: (*mut Run)?,
+    job: List[u8],
+    ask: fn(string) -> List[u8],
+) -> (*mut Run, List[u8]):
+    let mut w = writer()
+    if job.starts_with(&START.to_utf8()):
+        given := read_given(job, START.len()).expect("the start of a run reads")
+        run := box(new_run(box(given), box(Asking { ask })))
+        steps(&run.start(), &mut w)
+        return (run, w.bytes)
+    run := held.expect("a run has started")
+    let mut r = reader(job)
+    r.seek(TOLD.len())
+    ended := [for _ in 0..r.count() => read_ended(&mut r)]
+    steps(&run.told(ended), &mut w)
+    (run, w.bytes)
+
+fn read_ended(r: &mut Reader) -> Ended:
+    what := r.u8()
+    at := usize(r.u32())
+    if what == 0:
+        return .Parsed(at, r.u8() != 0)
+    if what == 1:
+        found := r.blob()
+        len := usize(r.u32())
+        return .Built(at, found, len, usize(r.u32()))
+    if what == 2:
+        return .Stopped(at)
+    if what == 4:
+        return .Pathed(at)
+    let len: usize? = if r.u8() == 0: .None else: .Some(usize(r.u32()))
+    if what == 3: .Used(at, len) else: .Checked(at, len)
+
+fn mask(w: &mut Writer, on: &List[bool]) -> void:
+    w.len(on.len())
+    for b in on:
+        w.u8(if *b: 1 else: 0)
+
+fn from(w: &mut Writer, f: &From) -> void:
+    match f:
+        .Stored(at, len) =>
+            w.u8(0)
+            w.len(at)
+            w.len(len)
+        .Built => w.u8(1)
+        .Kept(k) =>
+            w.u8(2)
+            w.len(k)
+
+fn head(w: &mut Writer, what: u8, at: usize) -> void:
+    w.u8(what)
+    w.len(at)
+
+fn steps(todo: &List[Do], w: &mut Writer) -> void:
+    w.len(todo.len())
+    for next in todo:
+        match next:
+            .About(units, modules, checked, parsed) =>
+                w.u8(0)
+                mask(w, units)
+                mask(w, modules)
+                mask(w, checked)
+                mask(w, parsed)
+            .Parse(m, rank) =>
+                head(w, 1, m)
+                w.len(rank)
+            .Build(u, rank) =>
+                head(w, 2, u)
+                w.len(rank)
+            .Take(u, of, own, read, deep, loose, note) =>
+                head(w, 3, u)
+                from(w, &of)
+                w.hash(own)
+                w.hash(read)
+                w.hash(deep)
+                w.u8(if loose: 1 else: 0)
+                w.blob(note)
+            .NoInterface(u) => head(w, 4, u)
+            .Uses(u, own, key, rank) =>
+                head(w, 5, u)
+                w.hash(own)
+                w.hash(key)
+                w.len(rank)
+            .Report(u, of, own, key) =>
+                head(w, 6, u)
+                from(w, &of)
+                w.hash(own)
+                w.hash(key)
+            .NoHeader(u) => head(w, 7, u)
+            .Paths(u, rank) =>
+                head(w, 8, u)
+                w.len(rank)
+            .Check(m, key, row, rank) =>
+                head(w, 9, m)
+                w.hash(key)
+                match row:
+                    .Some((at, len)) =>
+                        w.u8(1)
+                        w.len(at)
+                        w.len(len)
+                    .None => w.u8(0)
+                w.len(rank)
+            .NoCheck(m) => head(w, 10, m)
+            .Write(set, index, bytes, changed) =>
+                head(w, 11, set)
+                w.blob(index)
+                w.u8(if changed: 1 else: 0)
+                w.len(bytes.len())
+                for b in bytes:
+                    piece(w, b)
+            .Release(p) => head(w, 12, p)
+            .Finish(work) => head(w, 13, work)
+
+# Where the bytes of a row are: 0 and a range of the old record, or 1 plus
+# the kind of a row that the compiler holds, whose it is, and the range of the
+# old row that is most likely the same.
+fn piece(w: &mut Writer, b: &Bytes) -> void:
+    match b:
+        .Stored(at, len) =>
+            w.u8(0)
+            w.len(at)
+            w.len(len)
+        .Made(kind, of, _, old) =>
+            w.u8(kind + 1)
+            w.len(of)
+            match old:
+                .Some((at, len)) =>
+                    w.u8(1)
+                    w.len(at)
+                    w.len(len)
+                .None => w.u8(0)

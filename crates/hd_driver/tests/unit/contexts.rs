@@ -147,12 +147,13 @@ fn measured_reader_work(count: usize, holds: Holds) -> hd_driver::work::ContextW
     work
 }
 
+/// A reader of a context asks whether a unit is in it, and walks its members
+/// for none of its questions.
 #[test]
 fn context_work_with_argument_owned_impls_shares_candidate_directories() {
-    let [zero, small, large] =
-        [0, 100, 1000].map(|n| measured_reader_work(n, Holds::AnImplementation).items);
-    let (a, b) = (small - zero, large - zero);
-    assert!(a > 0 && b <= 12 * a, "reader members {a} -> {b}");
+    let [small, large] =
+        [100, 1000].map(|n| measured_reader_work(n, Holds::AnImplementation).items);
+    assert_eq!(small, large, "reader members");
 }
 
 #[test]
@@ -163,9 +164,8 @@ fn context_work_reader_members_grow_linearly() {
         small_graph > 0 && large_graph <= 12 * small_graph,
         "{small:?} -> {large:?}"
     );
-    let (small_items, large_items) = (small.items - zero.items, large.items - zero.items);
-    assert!(
-        small_items > 0 && large_items <= 12 * small_items,
+    assert_eq!(
+        small.items, large.items,
         "reader members: {small:?} -> {large:?}"
     );
 }

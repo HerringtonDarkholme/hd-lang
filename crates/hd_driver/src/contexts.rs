@@ -1,11 +1,11 @@
-//! Dependency folds and borrowed views over one shared persistent map.
-//! Unit sets use the same integer trie as methods and impl directories.
+//! What units reach, as sets over one shared persistent map, the same integer
+//! trie as methods and impl directories use.
 use hd_base::UnitId;
 use hd_project::ModuleGraph;
 use std::sync::Mutex;
 
 #[derive(Clone, Default)]
-pub struct UnitSet(pub(super) hd_types::context_map::Map<()>);
+pub struct UnitSet(hd_types::context_map::Map<()>);
 impl UnitSet {
     #[must_use]
     pub fn singleton(unit: u32) -> Self {
@@ -29,39 +29,54 @@ impl UnitSet {
     }
 }
 
-/// One lazy DAG fold serves reachability and published checking metadata.
-/// The mutex prevents duplicate folds; callbacks never run a check.
-pub(crate) struct Fold<T>(Mutex<Vec<Option<T>>>);
-pub(crate) type Contexts = Fold<UnitSet>;
-pub(crate) type MetadataContexts = Fold<Metadata>;
-pub(crate) trait Folded: Clone + Default {
-    fn reach(&self) -> &UnitSet;
-    fn union(&self, other: &Self) -> Self;
+/// The units that a unit reaches, and those of them whose implementations
+/// neither their trait nor their type leads to.
+#[derive(Clone, Default)]
+pub(crate) struct Reach {
+    pub(crate) all: UnitSet,
+    pub(crate) loose: UnitSet,
 }
-impl<T: Folded> Fold<T> {
+
+impl Reach {
+    fn union(&self, other: &Self) -> Self {
+        Self {
+            all: self.all.union(&other.all),
+            loose: self.loose.union(&other.loose),
+        }
+    }
+}
+
+/// The reach of each unit that a reader asked for, or that one of those
+/// reaches, made once. The mutex prevents a second fold of one unit.
+pub(crate) struct Contexts(Mutex<Vec<Option<Reach>>>);
+
+impl Contexts {
     pub(crate) fn new(units: usize) -> Self {
         Self(Mutex::new(vec![None; units]))
     }
-    fn fold(
+
+    /// What `starts` reach, where `own` gives what a unit adds to what those
+    /// it uses reach. Cost: one step per unit and edge reached for the first
+    /// time, and one union per edge that adds a unit.
+    pub(crate) fn of(
         &self,
         graph: &ModuleGraph,
         starts: impl IntoIterator<Item = UnitId>,
-        own: impl Fn(UnitId) -> Option<T>,
-        upgrade: impl Fn(&mut T),
-    ) -> Option<T> {
+        own: impl Fn(u32) -> Reach,
+    ) -> Reach {
         let mut slots = super::lock(&self.0);
-        let mut out = T::default();
+        let mut out = Reach::default();
         for start in starts {
             let mut stack = vec![(start, false)];
             while let Some((unit, ready)) = stack.pop() {
-                if let Some(prior) = &mut slots[unit.idx()] {
-                    upgrade(prior);
+                if slots[unit.idx()].is_some() {
                     continue;
                 }
                 super::work::context_graph_step();
+                let deps = &graph.uses[unit.idx()];
                 if !ready {
                     stack.push((unit, true));
-                    for &dep in graph.uses[unit.idx()].iter().rev() {
+                    for &dep in deps.iter().rev() {
                         super::work::context_graph_step();
                         if slots[dep.idx()].is_none() {
                             stack.push((dep, false));
@@ -69,139 +84,29 @@ impl<T: Folded> Fold<T> {
                     }
                     continue;
                 }
-                let deps = &graph.uses[unit.idx()];
                 // The deepest dependency often already reaches the others.
-                let mut inherited = deps
+                let deepest = deps
                     .iter()
-                    .max_by_key(|u| graph.height.get(u.idx()).copied().unwrap_or(0))
-                    .and_then(|u| slots[u.idx()].as_ref())
-                    .cloned()
+                    .max_by_key(|u| graph.height.get(u.idx()).copied().unwrap_or(0));
+                let mut inherited = deepest
+                    .and_then(|u| slots[u.idx()].clone())
                     .unwrap_or_default();
                 for dep in deps {
                     super::work::context_graph_step();
-                    if !inherited.reach().contains(dep.raw()) {
-                        inherited = inherited.union(slots[dep.idx()].as_ref()?);
+                    if !inherited.all.contains(dep.raw())
+                        && let Some(reach) = &slots[dep.idx()]
+                    {
+                        inherited = inherited.union(reach);
                     }
                 }
-                let mut value = own(unit)?.union(&inherited);
-                upgrade(&mut value);
-                slots[unit.idx()] = Some(value);
+                slots[unit.idx()] = Some(own(unit.raw()).union(&inherited));
             }
-            if !out.reach().contains(start.raw()) {
-                out = out.union(slots[start.idx()].as_ref()?);
+            if !out.all.contains(start.raw())
+                && let Some(reach) = &slots[start.idx()]
+            {
+                out = out.union(reach);
             }
         }
-        Some(out)
-    }
-}
-impl Folded for UnitSet {
-    fn reach(&self) -> &UnitSet {
-        self
-    }
-    fn union(&self, other: &Self) -> Self {
-        UnitSet::union(self, other)
-    }
-}
-impl Fold<UnitSet> {
-    pub(crate) fn closure(
-        &self,
-        graph: &ModuleGraph,
-        starts: impl IntoIterator<Item = UnitId>,
-    ) -> UnitSet {
-        // Structural reach has no unpublished metadata to return None.
-        self.fold(graph, starts, |u| Some(UnitSet::singleton(u.raw())), |_| {})
-            .unwrap_or_default()
-    }
-}
-
-/// The metadata contributed by a dependency context. Empty declarations
-/// add no entries; inherited impl/method maps retain their shared roots.
-#[derive(Clone, Default)]
-pub(crate) struct Metadata {
-    pub(crate) missing: bool,
-    pub(crate) providers: bool,
-    pub(crate) reach: UnitSet,
-    pub(crate) universe: UnitSet,
-}
-
-impl Metadata {
-    pub(crate) fn union(&self, other: &Self) -> Self {
-        Self {
-            missing: self.missing || other.missing,
-            providers: self.providers || other.providers,
-            reach: self.reach.union(&other.reach),
-            universe: self.universe.union(&other.universe),
-        }
-    }
-}
-
-impl Folded for Metadata {
-    fn reach(&self) -> &UnitSet {
-        &self.reach
-    }
-    fn union(&self, other: &Self) -> Self {
-        Metadata::union(self, other)
-    }
-}
-impl Fold<Metadata> {
-    pub(crate) fn closure(
-        &self,
-        graph: &ModuleGraph,
-        starts: &[UnitId],
-        providers: Option<&Metadata>,
-        own: impl Fn(UnitId) -> Option<Metadata>,
-    ) -> Option<Metadata> {
-        self.fold(graph, starts.iter().copied(), own, |value| {
-            if let Some(base) = providers.filter(|_| !value.providers) {
-                *value = value.union(base);
-            }
-        })
-    }
-}
-
-pub(crate) struct View<'r, 'a> {
-    pub(crate) run: &'r super::Run<'a>,
-    pub(crate) units: UnitSet,
-    pub(crate) metadata: Metadata,
-}
-
-impl hd_iface::iface::InterfaceContext for View<'_, '_> {
-    fn unit(&self, unit: UnitId) -> Option<&hd_iface::UnitIface> {
-        self.metadata.reach.contains(unit.raw()).then_some(())?;
-        self.run.iface.get(unit.idx())?.get()?.as_deref()
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = &hd_iface::UnitIface> + '_> {
-        Box::new(
-            self.units
-                .iter()
-                .chain(
-                    (!self.units.0.ptr_eq(&self.metadata.reach.0))
-                        .then(|| {
-                            self.metadata
-                                .reach
-                                .iter()
-                                .filter(|&u| !self.units.contains(u))
-                        })
-                        .into_iter()
-                        .flatten(),
-                )
-                .filter_map(|u| self.run.iface.get(u as usize)?.get()?.as_deref()),
-        )
-    }
-
-    /// One probe of the module table, not a scan of the units.
-    fn module(&self, module: &str) -> Option<&hd_iface::UnitIface> {
-        let unit = self.run.table.unit_of_module(module)?.raw();
-        (self.units.contains(unit) || self.metadata.reach.contains(unit)).then_some(())?;
-        self.run.iface.get(unit as usize)?.get()?.as_deref()
-    }
-}
-
-impl<'a> IntoIterator for &'a UnitSet {
-    type Item = u32;
-    type IntoIter = Box<dyn Iterator<Item = u32> + 'a>;
-    fn into_iter(self) -> Self::IntoIter {
-        Box::new(self.iter())
+        out
     }
 }

@@ -11,7 +11,7 @@ use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, ProgramTables, Run, lock};
 use super::walk::{Facts, Form};
-use super::{Component, Inlined, Node, Owned, OwnedProbe, Reads, Stored, deep};
+use super::{Component, Inlined, Node, Owned, OwnedProbe, Reads, Stored};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;
@@ -168,6 +168,9 @@ impl Env<'_> {
                     w.u8(MADE);
                     walking.put(&facts.callees, w);
                     walking.made.extend(form.map(|form| (n, form)));
+                    for nodes in &facts.others {
+                        walking.put(nodes, w);
+                    }
                     // Its order among them.
                     w.hash(self.name(n).id);
                     walking.put(&facts.calls, w);
@@ -191,14 +194,6 @@ impl Env<'_> {
     /// members' entries, so the result is the same at any thread count.
     fn own_round(&self, components: Vec<(Vec<Node>, bool, Inlined)>) {
         let (run, p) = (self.run, self.p);
-        if let Some(all) = &run.summaries {
-            let mut cycle = lock(&all.cycle);
-            for (members, recursive, _) in &components {
-                if *recursive {
-                    cycle.extend(members.iter().map(|&m| (m, members[0])));
-                }
-            }
-        }
         let own = |env: &Env<'_>, c: &Component| {
             let Some((members, recursive, bodies)) = lock(c).take() else {
                 return;
@@ -226,7 +221,7 @@ impl Run<'_> {
     fn reach(&self, env: &Env<'_>, n: Node, serial: bool) -> Reached {
         let p = env.p;
         if self.summaries.is_some() {
-            if self.is_owned(p, n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
+            if self.is_owned(p, n) {
                 return Reached::Elsewhere;
             }
             // The inliner reads no summary the walk records

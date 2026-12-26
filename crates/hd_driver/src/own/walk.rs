@@ -33,9 +33,13 @@ pub(crate) enum Form {
 #[derive(Default)]
 pub(crate) struct Facts {
     /// The nodes whose bodies its calls run, once each in call order, which
-    /// are all whose summaries its passes read (`Calls.runs` in
-    /// `pkg.program.calls`).
+    /// are all whose summaries its passes read, but for those past
+    /// collection's depth limit (`pkg.program.reached`).
     pub(crate) callees: Vec<Node>,
+    /// In release, what else it reaches, whose summaries no pass reads: the
+    /// lists of `Reached` in `pkg.program.reached`, whose trait methods are
+    /// nodes of no arguments. A dev build has the first among `callees`.
+    pub(crate) others: [Vec<Node>; 3],
     /// In release, the nodes it calls that `equation` names, by place, and
     /// what it writes itself and through them, which only the stage reads
     /// (`pkg.program.memory`).
@@ -54,6 +58,7 @@ impl Facts {
         };
         Some(Self {
             callees: nodes(r)?,
+            others: [nodes(r)?, nodes(r)?, nodes(r)?],
             calls: nodes(r)?,
             equation: r.blob().to_vec(),
         })
@@ -66,7 +71,8 @@ impl Run<'_> {
     pub(super) fn write_facts(&self, facts: &Facts) -> Option<Vec<u8>> {
         let mut t = TableWriter::new(&self.pool, &self.paths, &self.syms);
         let mut w = Writer::default();
-        for nodes in [&facts.callees, &facts.calls] {
+        let [reached, dynamic, slots] = &facts.others;
+        for nodes in [&facts.callees, reached, dynamic, slots, &facts.calls] {
             w.len_of(nodes);
             for &(def, args) in nodes {
                 w.u32(t.def(def));

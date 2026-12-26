@@ -1,0 +1,524 @@
+## What `hd test` prints (`cli.test.report.*`,
+## `docs/compiler/engines-and-test-runner.md` §19.5): nothing for a case that
+## passed, each other case with where it is, why it failed and a command that
+## runs it again, and at the end a summary. With `--format json` it is a test
+## object for each case (`cli.json.test.result`). The cases are printed in
+## their order, each once it and all before it have ended, whatever order the
+## workers end them in, as the test runners of Go and Rust do.
+##
+## Cost: one step for each result, and the text that it prints.
+use pkg.command.report.{HD_FAILURE, Reporter, fail}
+use pkg.command.test_jobs.{Case, Ended}
+use pkg.diag.render.{Tests, push_quoted}
+use pkg.syntax.panics.PANIC_CATEGORIES
+use std.text.StringBuilder
+
+## A case's outcome (`module.testing.passes`, `module.testing.fail-cases`).
+@derive(Eq, Debug)
+pub enum Verdict:
+    Passed
+    Failed(message: string)
+    ## `wrote` is what the case wrote to standard error before its panic
+    ## (`cli.dbg.test`), and `frames` begin at the panic
+    ## (`cli.test.report.frame`).
+    Panicked(category: string, message: string, wrote: string, frames: List[string])
+    Ignored(reason: string)
+    ## A case that cannot run yet, and what of it.
+    Unsupported(what: string)
+
+## A verdict, and what else the report shows of its case.
+pub struct Outcome:
+    pub verdict: Verdict
+    pub input: string? = .None
+    pub shrink: string? = .None
+    pub overruns: string? = .None
+    pub notice: string? = .None
+
+## The outcome of the finished case `case`, or of its row.
+pub fn outcome(case: &Case, ended: &Ended) -> Outcome:
+    Outcome {
+        verdict: judged(case, ended),
+        input: ended.input,
+        shrink: ended.shrink,
+        overruns: ended.overruns,
+        notice: ended.notice,
+    }
+
+fn judged(case: &Case, ended: &Ended) -> Verdict:
+    match (ended.failure, ended.skipped):
+        (.Some(message), _) => return .Failed(message)
+        (_, .Some(reason)) => return .Ignored(reason)
+        _ => ()
+    if ended.trapped:
+        # The host's recorded panic, never the text on standard error, which
+        # a program's own message could imitate. A trap without one is the
+        # runner's own failure.
+        let .Some((category, message)) = ended.panic else:
+            wrote := ended.stderr.lines().collect::[List[string]]().join("\n")
+            return .Panicked("internal", ended.stderr.trim(), wrote, ended.frames.clone())
+        let (named, said) = category_of(category, message)
+        # `module.testing.expect-panic-fail`.
+        if case.expect_panic == .Some(named):
+            return .Passed
+        return .Panicked(
+            named,
+            said,
+            before_panic(ended.stderr, category, message),
+            ended.frames.clone(),
+        )
+    match case.expect_panic:
+        .Some(wanted) => return .Failed("the case completed, but it expects the panic `$wanted`")
+        .None => ()
+    if ended.status == 0:
+        return .Passed
+    said := ended.stderr.trim_end()
+    .Failed(if said == "": "`report()` returned `ExitCode(${ended.status})`" else: said)
+
+## The category and message that a report names: a category that the spec
+## does not name is part of the message of an explicit panic.
+fn category_of(category: string, message: string) -> (string, string):
+    if PANIC_CATEGORIES.contains(&category):
+        return (category, message)
+    ("explicit-panic", if message == "": category else: "$category: $message")
+
+## The lines of standard error before the panic report that ends it.
+fn before_panic(stderr: string, category: string, message: string) -> string:
+    wrote := stderr.strip_suffix("panic: $category: $message\n")
+        .or(stderr.strip_suffix("panic: $category\n"))
+        .unwrap_or(stderr)
+    wrote.lines().collect::[List[string]]().join("\n")
+
+## Gives values out in the order of their cases, and a case's in the order of
+## its rows. A case is a table when it has rows, which its first result
+## tells.
+pub struct Cursor[T]:
+    # The rows of each case that are printed, once they are known.
+    tables: List[List[u32]?]
+    done: Map[(usize, u32), T] = {}
+    case: usize = 0
+    # The place in the rows of `case`.
+    at: usize = 0
+
+impl[T] Cursor[T]:
+    ## A cursor over `count` cases.
+    pub fn new(count: usize) -> Cursor[T]:
+        Cursor { tables: [for _ in 0..count => .None] }
+
+    ## Says which rows of `case` there are to give out.
+    pub fn rows(&mut self, case: usize, rows: List[u32]) -> void:
+        self.tables[case] = .Some(rows)
+
+    pub fn finish(&mut self, case: usize, row: u32, value: T) -> void:
+        self.done[(case, row)] = value
+
+    ## The next value, with its case and row, when it is there.
+    pub fn next(&mut self) -> (usize, u32, T)?:
+        while self.case < self.tables.len():
+            let .Some(rows) = &self.tables[self.case] else:
+                return .None
+            match rows.get(self.at):
+                .Some(row) =>
+                    value := self.done.remove(&(self.case, row))?
+                    self.at += 1
+                    return .Some((self.case, row, value))
+                .None =>
+                    self.case += 1
+                    self.at = 0
+        .None
+
+## The report of a command, over all the packages that it tests.
+pub struct TestReport:
+    pub reporter: Reporter
+    pub passed: usize = 0
+    pub failed: usize = 0
+    ignored: usize = 0
+    unsupported: usize = 0
+    ## The test programs that `--affected` skipped (`cli.test.affected`).
+    pub skipped: usize = 0
+    # The first error of standard output. The run then ends as a failure of
+    # `hd`, and never as status 1 without a reason.
+    unwritten: string? = .None
+
+impl TestReport:
+    pub fn new(json: bool) -> TestReport:
+        TestReport { reporter: Reporter::new(json) }
+
+    ## Prints and counts the outcome of a case, or of its row `row`. `seed`
+    ## is the base seed of a property (`cli.test.seed.report`).
+    pub fn release(
+        &mut self,
+        case: &Case,
+        row: u32,
+        seed: i64?,
+        outcome: Outcome,
+    ) -> void $ Console:
+        # `std-testing.it-each.name`.
+        name := if case.kind == "it_each": "${case.name}[$row]" else: case.name
+        self.count(&outcome.verdict)
+        out := StringBuilder::new()
+        if self.reporter.json:
+            push_object(out, name, &outcome)
+        else:
+            push_case(out, case, name, seed, &outcome)
+        self.write(out.build())
+
+    fn count(&mut self, verdict: &Verdict) -> void:
+        match verdict:
+            .Passed => self.passed += 1
+            .Failed(_) => self.failed += 1
+            .Panicked(_, _, _, _) => self.failed += 1
+            .Ignored(_) => self.ignored += 1
+            .Unsupported(_) => self.unsupported += 1
+
+    fn write(&mut self, text: string) -> void $ Console:
+        if text == "":
+            return
+        match $.use(Console).write_sync(text):
+            .Err(why) if self.unwritten.is_none() => self.unwritten = .Some("$why")
+            _ => ()
+
+    ## The end of the command (`cli.test.report.summary`).
+    pub fn finish(mut self) -> u8 $ Console:
+        let status: u8 = if self.failed > 0: 1 else: 0
+        if self.reporter.json && self.unwritten.is_none():
+            return self.reporter.finish_tests(
+                status,
+                Tests {
+                    passed: u64(self.passed),
+                    failed: u64(self.failed),
+                    # JSON has no fourth outcome.
+                    ignored: u64(self.ignored + self.unsupported),
+                },
+            )
+        self.write(self.summary())
+        match self.unwritten:
+            .Some(why) => fail("`hd test` could not write its report to standard output: $why")
+            .None => status
+
+    fn summary(&self) -> string:
+        verdict := if self.failed > 0: "FAILED" else: "ok"
+        unsupported := if self.unsupported > 0: "; ${self.unsupported} unsupported" else: ""
+        skipped := match self.skipped:
+            0 => ""
+            1 => "; 1 program skipped"
+            n => "; $n programs skipped"
+        "test result: $verdict. ${self.passed} passed; ${self.failed} failed; ${self.ignored} ignored$unsupported$skipped\n"
+
+## The panic of a report's line and of a test object's message.
+fn panic_line(category: string, message: string) -> string:
+    if message == "": "panic: $category" else: "panic: $category: $message"
+
+fn push_object(out: *mut StringBuilder, name: string, outcome: &Outcome) -> void:
+    let (word, message) = match &outcome.verdict:
+        .Passed => ("passed", "")
+        .Failed(message) => ("failed", message)
+        .Panicked(category, message, _, _) => ("failed", panic_line(category, message))
+        .Ignored(reason) => ("ignored", reason)
+        .Unsupported(what) => ("ignored", "unsupported: $what cannot run yet")
+    out.push("{\"kind\":\"test\",\"name\":")
+    push_quoted(out, name)
+    out.push(",\"outcome\":\"$word\",\"message\":")
+    push_quoted(
+        out,
+        match outcome.overruns:
+            .Some(text) =>
+                if message == "": text else: "$message\n$text"
+            .None => message
+    )
+    out.push("}\n")
+
+fn push_case(
+    out: *mut StringBuilder,
+    case: &Case,
+    name: string,
+    seed: i64?,
+    outcome: &Outcome,
+) -> void:
+    at := "${case.file}:${case.line}: $name"
+    suffix := match outcome.overruns:
+        .Some(text) => " ($text)"
+        .None => ""
+    for notice in outcome.notice:
+        out.push("NOTE $at\n    $notice\n")
+    match &outcome.verdict:
+        .Passed =>
+            if suffix != "":
+                out.push("PASS $at$suffix\n")
+        .Failed(message) =>
+            out.push("FAIL $at$suffix\n")
+            for line in message.lines():
+                out.push("    $line\n")
+            push_again(out, case, name, seed, outcome)
+        .Panicked(category, message, wrote, frames) =>
+            out.push("PANIC $at$suffix\n    ${panic_line(category, message)}\n")
+            for frame in frames:
+                out.push("    $frame\n")
+            for line in wrote.lines():
+                out.push("    $line\n")
+            push_again(out, case, name, seed, outcome)
+        .Ignored(reason) => out.push("IGNORED $at ($reason)$suffix\n")
+        .Unsupported(what) => out.push("UNSUPPORTED $at ($what cannot run yet)$suffix\n")
+
+## What a failed case was given, and the command that runs it again
+## (`cli.test.report.repro`).
+fn push_again(
+    out: *mut StringBuilder,
+    case: &Case,
+    name: string,
+    seed: i64?,
+    outcome: &Outcome,
+) -> void:
+    for input in outcome.input:
+        out.push("    input: $input\n")
+    for shrink in outcome.shrink:
+        out.push("    shrink: $shrink\n")
+    flag := match seed:
+        .Some(seed) => " --seed $seed"
+        .None => ""
+    out.push("    repro: hd test ${case.file} --filter ${shell_word(name)}$flag\n")
+
+## `word` in double quotes as a POSIX shell reads it back.
+fn shell_word(word: string) -> string:
+    out := StringBuilder::new()
+    out.push("\"")
+    for c in word.chars():
+        if c == '"' || c == '\\' || c == '$' || c == '`':
+            out.push("\\")
+        out.push_char(c)
+    out.push("\"")
+    out.build()
+
+## The base seed of a property (`cli.test.seed`): the FNV-1a hash of its
+## name, or what `--seed` says; none for another case.
+pub fn base_seed(case: &Case, flag: i64?) -> i64?:
+    if case.kind != "it_prop" && case.kind != "it_prop_with":
+        return .None
+    if flag.is_some():
+        return flag
+    let hash: u64 = 0xcbf29ce484222325
+    for byte in case.name.bytes():
+        hash = (hash ^ u64(byte)).wrapping_mul(0x100000001b3)
+    .Some(i64(hash >> 1))
+
+## A case's name in the names of its snapshot files
+## (`std-testing.snapshot-file.slug`): lowercase, with `-` for each run of
+## other characters than ASCII letters and digits.
+pub fn slug(name: string) -> string:
+    out := StringBuilder::new()
+    let gap = false
+    for c in name.chars():
+        if c.is_ascii_alphanumeric():
+            if gap:
+                out.push("-")
+            out.push_char(c.to_ascii_lowercase())
+        gap = !c.is_ascii_alphanumeric()
+    if gap:
+        out.push("-")
+    out.build()
+
+tests:
+    use std.console.{ConsoleError, MemoryConsole}
+    use std.io.Write
+    use std.testing.it_each
+
+    fn a_case(name: string, kind: string = "it", expect_panic: string? = .None) -> Case:
+        Case { file: "tests/props.hd", line: 3, name, kind, expect_panic }
+
+    it("a property has a base seed from its name"):
+        # What `TestCase::base_seed` of `hd_driver` gives.
+        named := a_case("sorts any list", "it_prop")
+        seed := base_seed(&named, .None).unwrap()
+        assert_equal(seed, 3487090728875479506)
+        assert_equal(base_seed(&a_case("", "it_prop_with"), .None), .Some(7347990519673328018))
+        assert_equal(base_seed(&named, .Some(7)), .Some(7))
+        assert_equal(base_seed(&a_case("adds"), .Some(7)), .None)
+
+    it_each(
+        "a slug keeps letters and digits",
+        [("Adds 2, then 3!", "adds-2-then-3-"), ("é", "-"), ("", "")],
+        body=fn!(row: (string, string)): assert_equal(slug(row._0), row._1)
+    )
+
+    fn verdicts() -> List[(string?, Ended, Verdict)]:
+        [
+            (.None, Ended { case: 0 }, .Passed),
+            (.None, Ended { case: 0, status: 3 }, .Failed("`report()` returned `ExitCode(3)`")),
+            (.None, Ended { case: 0, status: 1, stderr: "a\nb\n" }, .Failed("a\nb")),
+            (
+                .Some("heap-exhausted"),
+                Ended { case: 0 },
+                .Failed("the case completed, but it expects the panic `heap-exhausted`"),
+            ),
+            (.None, Ended { case: 0, skipped: .Some("later") }, .Ignored("later")),
+            (
+                .Some("explicit-panic"),
+                Ended { case: 0, trapped: true, panic: .Some(("odd", "")) },
+                .Passed,
+            ),
+            # A failure of the runner cannot pass as an expected panic.
+            (
+                .Some("explicit-panic"),
+                Ended {
+                    case: 0,
+                    trapped: true,
+                    panic: .Some(("explicit-panic", "m")),
+                    failure: .Some("state from earlier cases"),
+                },
+                .Failed("state from earlier cases"),
+            ),
+            (
+                .None,
+                Ended {
+                    case: 0,
+                    trapped: true,
+                    stderr: "[a.hd:1] x\npanic: odd: m\n",
+                    panic: .Some(("odd", "m")),
+                    frames: ["a.hd:1 f"],
+                },
+                .Panicked("explicit-panic", "odd: m", "[a.hd:1] x", ["a.hd:1 f"]),
+            ),
+            (
+                .None,
+                Ended { case: 0, trapped: true, stderr: "no panic\n" },
+                .Panicked("internal", "no panic", "no panic", []),
+            ),
+        ]
+
+    it_each("a finished case is judged", verdicts(), body=fn!(row):
+        let (expected, ended, verdict) = row
+        assert_equal(outcome(&a_case("a", expect_panic=expected), &ended).verdict, verdict)
+    )
+
+    ## What a cursor over three cases gives out, the second one a table, when
+    ## `order` ends them.
+    fn given(rows: List[u32], order: List[(usize, u32)]) -> string:
+        let mut cursor: Cursor[string] = Cursor::new(3)
+        cursor.rows(0, [0])
+        cursor.rows(2, [0])
+        let mut out: List[string] = []
+        for (case, row) in order:
+            if case == 1:
+                cursor.rows(1, rows.clone())
+            cursor.finish(case, row, "$case.$row")
+            let now = ""
+            while true:
+                let .Some((_, _, name)) = cursor.next() else:
+                    break
+                now += "$name "
+            out.push(now.trim())
+        out.join("|")
+
+    it("results come in the order of the cases and rows"):
+        assert_equal(
+            given([0, 1, 2], [(2, 0), (1, 2), (0, 0), (1, 0), (1, 1)]),
+            "||0.0|1.0|1.1 1.2 2.0",
+        )
+        # The rows that a filter leaves out are not waited for.
+        assert_equal(given([1], [(0, 0), (1, 1), (2, 0)]), "0.0|1.1|2.0")
+        assert_equal(given([], [(0, 0), (1, 0), (2, 0)]), "0.0||2.0")
+
+    fn printed(json: bool, results: List[(Case, i64?, Outcome)]) -> string:
+        console := MemoryConsole::new()
+        $.with(Console=console):
+            let mut report = TestReport::new(json)
+            for (case, seed, outcome) in results:
+                report.release(&case, 1, seed, outcome)
+            status := report.finish()
+            "${console.output().join("")}${console.error_output().join("")}$status"
+
+    fn all() -> List[(Case, i64?, Outcome)]:
+        [
+            (a_case("passes"), .None, Outcome { verdict: .Passed }),
+            (
+                a_case("few", "it_prop"),
+                .Some(7),
+                Outcome { verdict: .Passed, overruns: .Some("2 dropped"), notice: .Some("old") },
+            ),
+            (
+                a_case("costs \$5", "it_prop"),
+                .Some(7),
+                Outcome { verdict: .Failed("a\nb"), input: .Some("[1]"), shrink: .Some("3 steps") },
+            ),
+            (
+                a_case("rows", "it_each"),
+                .None,
+                Outcome { verdict: .Panicked("explicit-panic", "m", "dbg", ["a.hd:1 f"]) },
+            ),
+            (a_case("slow"), .None, Outcome { verdict: .Ignored("later") }),
+            (a_case("new"), .None, Outcome { verdict: .Unsupported("a thing") }),
+        ]
+
+    it("a text report shows each case that did not pass"):
+        assert_equal(
+            printed(false, all()),
+            """NOTE tests/props.hd:3: few
+    old
+PASS tests/props.hd:3: few (2 dropped)
+FAIL tests/props.hd:3: costs \$5
+    a
+    b
+    input: [1]
+    shrink: 3 steps
+    repro: hd test tests/props.hd --filter "costs \\\$5" --seed 7
+PANIC tests/props.hd:3: rows[1]
+    panic: explicit-panic: m
+    a.hd:1 f
+    dbg
+    repro: hd test tests/props.hd --filter "rows[1]"
+IGNORED tests/props.hd:3: slow (later)
+UNSUPPORTED tests/props.hd:3: new (a thing cannot run yet)
+test result: FAILED. 2 passed; 2 failed; 1 ignored; 1 unsupported
+1""",
+        )
+        assert_equal(printed(false, []), "test result: ok. 0 passed; 0 failed; 0 ignored\n0")
+
+    it("a JSON report has an object for each case"):
+        lines := printed(true, all()).split("\n").collect::[List[string]]()
+        assert_equal(
+            lines,
+            [
+                """{"kind":"test","name":"passes","outcome":"passed","message":""}""",
+                """{"kind":"test","name":"few","outcome":"passed","message":"2 dropped"}""",
+                """{"kind":"test","name":"costs \$5","outcome":"failed","message":"a\\nb"}""",
+                """{"kind":"test","name":"rows[1]","outcome":"failed","message":"panic: explicit-panic: m"}""",
+                """{"kind":"test","name":"slow","outcome":"ignored","message":"later"}""",
+                """{"kind":"test","name":"new","outcome":"ignored","message":"unsupported: a thing cannot run yet"}""",
+                """{"kind":"summary","errors":0,"warnings":0,"passed":2,"failed":2,"ignored":2,"status":1}""",
+                "1",
+            ],
+        )
+
+    it("a name survives the shell"):
+        assert_equal(shell_word("sums prices"), "\"sums prices\"")
+        assert_equal(shell_word("costs \$5 \"now\""), "\"costs \\\$5 \\\"now\\\"\"")
+
+    ## A console whose output is closed.
+    struct Closed:
+        inner: *mut MemoryConsole
+
+    impl Console for Closed:
+        fn stdout(&mut self) -> *mut dyn Write:
+            self.inner.stdout()
+
+        fn stderr(&mut self) -> *mut dyn Write:
+            self.inner.stderr()
+
+        fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+            .Err(.Closed)
+
+        fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+            self.inner.write_error_sync(text)
+
+    it_each("a report that cannot be written fails the command", [false, true], body=fn!(
+        json: bool,
+    ):
+        console := MemoryConsole::new()
+        $.with(Console=box(Closed { inner: console })):
+            let mut report = TestReport::new(json)
+            report.release(&a_case("fails"), 0, .None, Outcome { verdict: .Failed("no") })
+            assert_equal(report.finish(), 101)
+        assert_equal(
+            console.error_output().join(""),
+            "error: `hd test` could not write its report to standard output: console closed\n",
+        )
+    )

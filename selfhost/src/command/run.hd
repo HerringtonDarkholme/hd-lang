@@ -155,7 +155,7 @@ fn named!(
         wanted := Wanted {
             program: found.number,
             entry: chosen.file,
-            root: found.directory,
+            root: found.files.directory,
             name: chosen.name,
             epochs: options.time_limit.is_some() || options.profile.is_some(),
             runs: true,
@@ -173,9 +173,9 @@ fn named!(
         name: chosen.name,
         hosts: .Program(found.number),
         table: if is_task: with_dev(grants, &found.program.dev_capabilities) else: grants.clone(),
-        directory: .Some(found.directory),
-        here: if is_task: .Some(found.directory) else: .None,
-        durable: if options.durable: .Some(Durable { root: kept_in!(unless_failed(here(), reporter)?), package: .Some(found.directory), file: chosen.file }) else: .None,
+        directory: .Some(found.files.directory),
+        here: if is_task: .Some(found.files.directory) else: .None,
+        durable: if options.durable: .Some(Durable { root: kept_in!(unless_failed(here(), reporter)?), package: .Some(found.files.directory), file: chosen.file }) else: .None,
         optimized: options.release,
     }
     .Ok(start!(ready, options, reporter))
@@ -211,7 +211,7 @@ fn package!(
 ## What `name` names in the package, or without it the one executable
 ## (`cli.run.bare`, `cli.run.name`).
 fn chosen_of(found: &Package, name: string?) -> Result[Runnable, string]:
-    package := found.name
+    package := found.files.name
     executables := &found.program.executables
     tasks := &found.program.tasks
     for task in tasks:
@@ -355,7 +355,7 @@ fn written!(
             return .Err(reporter.finish(HD_FAILURE))
         ready.hosts = .Program(found.number)
         ready.table = found.program.capabilities.clone()
-        ready.directory = .Some(found.directory)
+        ready.directory = .Some(found.files.directory)
     .Ok(start!(ready, options, reporter))
 
 ## The package around the module `file`.

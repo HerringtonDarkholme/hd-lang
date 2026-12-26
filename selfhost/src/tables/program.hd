@@ -1,103 +1,54 @@
-## The tables of one program, as one job makes them for its link
-## (`crates/hd_driver/src/table_stage.rs` writes the job and reads the result):
-## the vtables that its units' coercions name, the host's providers of its
-## roots' rows, what its packages say of their hosts, and where its bindings
-## live.
+## The tables of one program, as its link takes them: the vtables that its
+## units' coercions name, the host's providers of its roots' rows, what its
+## packages say of their hosts, and where its bindings live.
 ##
 ## Cost: linear in the program's tables, its host's methods and the types
 ## that cross, with one question for each package, name and cyclic type.
 use std.collections.Set
-use pkg.emit.codec.{Coded, new_out}
-use pkg.emit.layout.too_large
-use pkg.emit.runtime.Runtime
+use pkg.emit.entry.Entry
 use pkg.emit.sym.LTy
-use pkg.emit.tables.{ConstInit, Key, Root, Settled}
+use pkg.emit.tables.{ConstInit, Key, ProgramTables, Root, Settled}
+use pkg.emit.unit.ShimRequest
 use pkg.hash.xxh3.Hash128
-use pkg.mono.bindings.{Bindings, Held, held}
+use pkg.mono.bindings.{Bindings, Held}
 use pkg.mono.dyn_graph.dyn_paths
 use pkg.mono.env.ProgramEnv
+use pkg.mono.file.ProgramFile
 use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
 use pkg.mono.stable.hash_order
-use pkg.mono.file.program_file
-use pkg.mono.starts.Starts
-use pkg.mono.whole.Driven
 use pkg.program.build.Build
 use pkg.tables.contract.sections
-use pkg.tables.cx.{Cx, Made, Stop, new_cx}
+use pkg.tables.cx.{Cx, Made, new_cx}
 use pkg.tables.host.{handle_tables, provider}
 use pkg.tables.slots.coercions
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, VOID}
-use pkg.types.wire.{Reader, Tables, writer}
-
-# What a result says after its status: the tables, or why there are none.
-let TABLES: u8 = 0
-let BUG: u8 = 1
-let VECTOR: u8 = 2
-let TOO_LARGE: u8 = 3
 
 ## What the link asks for.
 pub struct Asks:
-    # Each coercion that a unit names, by collection's table and its payload's
-    # type.
-    coercions: List[(u32, u32)]
-    driven: Driven
-    written: Set[u32]?
-    # `std.core.Result`.
-    result: u32
-    open: bool
-    starts: Starts
-    collected: Collected
-    bound: Bindings
-    marks: List[u8]
-    runtime: Runtime?
-    # What the earlier modules of a REPL session hold, for an input of one.
-    session: Held?
-    # Whether a tool asks for the names of bindings.
-    tools: bool
+    ## Each coercion that a unit names, by collection's table and its payload's
+    ## type.
+    pub coercions: List[(u32, u32)] = []
+    ## `std.core.Result`.
+    pub result: u32
+    pub open: bool = false
+    ## What the earlier modules of a REPL session hold, for an input of one.
+    pub session: Held? = .None
+    ## Whether a tool asks for the names of bindings.
+    pub tools: bool = false
 
-## The job after its kind: tables, and their rows. `.None` when it does not
-## read.
-pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
-    t := build.read(r)?
-    let mut coercions: List[(u32, u32)] = []
-    for _ in 0..r.count():
-        coercions.push((r.u32(), t.ty(r.u32())?))
-    result := t.def_or_none(r.u32())?
-    open := r.u8() != 0
-    tools := r.u8() != 0
-    let session: Held? = if r.u8() == 0:
-        .None
-    else:
-        places := hashes(r)
-        .Some(held(&places, &hashes(r)))
-    let mut program = program_file(r.blob(), build.pool, build.paths)?
-    let (collected, driven, written, runtime) = program.for_tables()?
-    bound := program.bindings()?
-    marks := program.marks()
-    starts := program.starts()?
-    if !r.ok():
-        return .None
-    .Some(
-        Asks {
-            coercions,
-            driven,
-            written,
-            result,
-            open,
-            starts,
-            collected,
-            bound,
-            marks,
-            runtime,
-            session,
-            tools,
-        },
-    )
-
-fn hashes(r: &mut Reader) -> List[Hash128]:
-    [for _ in 0..r.count() => r.hash()]
+## What the link takes of a program beside its units.
+pub struct Tabled:
+    pub settled: Settled
+    pub tables: ProgramTables
+    pub entry: Entry
+    ## The count shims that the tables ask for.
+    pub shims: List[ShimRequest]
+    ## The module inits, in the order they run, and whether it starts a
+    ## thread.
+    pub inits: List[Hash128]
+    pub threads: bool
 
 # What the link settles of the program's bindings and of the instances that
 # complete at once, by key. A binding of one value that needs no address is in
@@ -136,82 +87,40 @@ fn settled(cx: &mut Cx, bound: &Bindings, session: &(Held?), tools: bool) -> Mad
     out.const_inits.sort_by(fn(a, b): hash_order(&a.key, &b.key))
     .Ok(out)
 
-## The answer to `asks`: a status, then the types that the tables' count
-## shims name, by their rows; the tables in their stored form, then the entry;
-## and the shims.
-## A stop states its words.
-pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
-    let mut collected = asks.collected
-    if build.whole:
-        decide_lending(build, &mut collected)
-    let mut cx = new_cx(build, env, collected)
-    cx.driven = asks.driven
-    cx.written = asks.written
+## The tables of the program in `file` that `asks` asks for.
+pub fn tabled(
+    build: &Build,
+    env: *dyn ProgramEnv,
+    file: &mut ProgramFile,
+    asks: &Asks,
+) -> Made[Tabled]:
+    let .Some(from) = file.for_tables() else:
+        return .Err(.Bug("the program's tables do not read"))
+    let (.Some(bound), marks, .Some(starts)) = (file.bindings(), file.marks(), file.starts()) else:
+        return .Err(.Bug("the program's bindings do not read"))
+    let mut cx = new_cx(build, env, from.collected)
+    cx.driven = from.driven
+    cx.written = from.written
     cx.result = asks.result
     cx.open = asks.open
-    cx.steps = asks.starts.steps
-    for (key, wrap) in &asks.starts.refs:
+    cx.steps = starts.steps
+    for (key, wrap) in &starts.refs:
         cx.refs[key] = wrap
-    let mut made = new_out()
-    let mut out = writer()
-    let done: Made[void] = match settled(&mut cx, &asks.bound, &asks.session, asks.tools):
-        .Ok(found) =>
-            let mut settled = found
-            settled.marks = asks.marks
-            settled.runtime = asks.runtime
-            settled.put(&mut made)
-            whole(&mut cx, &asks.coercions, &asks.starts.polled)
-        .Err(why) => .Err(why)
-    match done:
-        .Ok(_) =>
-            cx.made.put_after(&cx.tables, &mut made)
-            asks.starts.entry.put(&mut made)
-        .Err(.Bug(what)) =>
-            out.u8(BUG)
-            out.str(what)
-            return out.bytes
-        .Err(.Vector) =>
-            out.u8(VECTOR)
-            return out.bytes
-        .Err(.TooLarge(what)) =>
-            out.u8(TOO_LARGE)
-            out.str(too_large(what))
-            return out.bytes
-    let mut shims = new_out()
-    cx.shims().put(&mut shims)
-    let mut tables = build.tables()
-    rows := [for t in &shims.tys => tables.ty(&*build.pool, &*build.paths, *t).unwrap_or(NONE)]
-    out.u8(TABLES)
-    let mut told = build.told
-    tables.tell(&*build.paths, &mut *told, &mut out)
-    out.len(rows.len())
-    out.words(&rows)
-    out.take_blob(made.w.bytes)
-    out.take_blob(shims.w.bytes)
-    if !made.tys.is_empty():
-        build.decline("a table with a type in it")
-    out.bytes
-
-# Asks what each target receives lent beside what its declaration says, all
-# at once.
-fn decide_lending(build: &Build, out: &mut Collected) -> void:
-    let mut at: Map[(u32, u32), usize] = {}
-    let mut tables = build.tables()
-    let mut words: List[u32] = []
-    out.decide_lending(fn(item: u32, args: u32) -> u64:
-        if !at.contains_key(&(item, args)):
-            at[(item, args)] = at.len()
-            words.push(tables.def(&*build.paths, item))
-            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        0
+    let mut settled = settled(&mut cx, &bound, &asks.session, asks.tools)?
+    settled.marks = marks
+    settled.runtime = from.runtime
+    whole(&mut cx, &asks.coercions, &starts.polled)?
+    shims := cx.shims().clone()
+    .Ok(
+        Tabled {
+            settled,
+            tables: cx.made,
+            entry: starts.entry,
+            shims,
+            inits: from.inits,
+            threads: from.threads,
+        },
     )
-    if at.is_empty():
-        return
-    let (mut r, _) = build.ask("t_lent", &tables, &words)
-    masks := [for _ in 0..at.len() => r.u64()]
-    if !r.ok():
-        build.decline("a target the driver does not know")
-    out.decide_lending(fn(item: u32, args: u32) -> u64: masks[at[&(item, args)]])
 
 fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]:
     coercions(cx, asked)?

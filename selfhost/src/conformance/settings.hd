@@ -1,0 +1,362 @@
+## Which cases a run takes and how it builds and runs them: the environment
+## variables `HD_CONFORMANCE_*` (`crates/hd_driver/tests/conformance.rs` lists
+## them).
+use pkg.conformance.case.{Case, Phase}
+use pkg.conformance.headers.TARGETS
+use pkg.known_failures.Build as Traits
+use pkg.hash.xxh3.xxh3_128
+use std.encoding.{Deserialize, Serialize}
+
+## What the process that runs the suite says.
+@derive(Debug, Serialize, Deserialize)
+pub struct Given:
+    ## The variables that select the run's cases, builds and engines.
+    pub env: Map[string, string] = {}
+    ## Whether it has the Wasmtime engine.
+    pub wasmtime: bool = false
+    ## How many jobs run beside each other.
+    pub jobs: usize = 1
+
+impl Given:
+    # The value of `HD_CONFORMANCE_name`.
+    fn set(&self, name: string) -> string?:
+        self.env.get(&"HD_CONFORMANCE_$name").copied().filter(fn(v): !v.is_empty())
+
+## The engines that run a case's programs. Each runs a build made for it
+## (`crates/hd_opt/DESIGN.md` §5, Q3).
+@derive(Eq, Debug)
+pub enum Engines:
+    Node
+    ## Both, which must do the same. Wasmtime judges.
+    Compare
+    WasmtimeOnly
+
+impl Engines:
+    ## The engine that judges, as `KNOWN_FAILURES.tsv` names it.
+    pub fn judge(self) -> string:
+        if self == .Node: "node" else: "wasmtime"
+
+    pub fn node(self) -> bool:
+        self != .WasmtimeOnly
+
+    pub fn wasmtime(self) -> bool:
+        self != .Node
+
+    ## As the runtime report names it.
+    pub fn name(self) -> string:
+        match self:
+            .Node => "Node"
+            .Compare => "Compare"
+            .WasmtimeOnly => "WasmtimeOnly"
+
+## `K/N`: the part `index` of `count`.
+@derive(Eq, Debug)
+pub struct Share:
+    pub index: usize
+    pub count: usize
+
+impl Share:
+    fn parse(value: string) -> Share?:
+        let (k, n) = value.split_once("/")?
+        share := Share { index: k.parse::[usize]().ok()?, count: n.parse::[usize]().ok()? }
+        if share.index < share.count: .Some(share) else: .None
+
+## Which cases build each runnable goal again, and must make the same module.
+## A share is of the hashes of the paths, so CI's modes each check one, whatever
+## their case shards are.
+@derive(Eq, Debug)
+pub struct Determinism:
+    pub share: Share
+    ## Whether one of the two builds runs on eight threads. With both on one, a
+    ## difference is the store's.
+    pub threads: bool
+
+impl Determinism:
+    fn parse(value: string) -> Determinism?:
+        all := Share { index: 0, count: 1 }
+        match value:
+            "1" => .Some(Determinism { share: all, threads: true })
+            "warm" => .Some(Determinism { share: all, threads: false })
+            _ => .Some(Determinism { share: Share::parse(value)?, threads: true })
+
+    ## The threads of the two builds of the case at `path`, none when it builds
+    ## once. Half the cases have the eight first, so each is made on a cold
+    ## store and on a warm one.
+    pub fn threads(&self, path: string) -> (usize, usize)?:
+        hash := xxh3_128(&path.to_utf8()).lo
+        count := u64(self.share.count)
+        if hash % count != u64(self.share.index):
+            return .None
+        let many: usize = if self.threads: 8 else: 1
+        .Some(if (hash / count) % 2 == 0: (1, many) else: (many, 1))
+
+pub struct Settings:
+    pub engines: Engines
+    pub optimized: bool
+    pub checked: bool
+    ## `wasm32` or `wasm64`.
+    pub target: string
+    ## The parts of `HD_CONFORMANCE_ONLY`, one of which a case's path or rule
+    ## holds.
+    pub only: List[string]?
+    ## `lang` or `std`: only the runtime cases of that tier, for their times.
+    pub tier: string?
+    ## Whether only the cases that run are chosen.
+    pub runtime_only: bool
+    pub shard: Share?
+    pub determinism: Determinism?
+    ## Whether the modules' hashes are kept (`.Some(true)`) or compared with
+    ## those that a run kept.
+    pub digests: bool?
+    pub verify_tir: bool
+    pub timings: bool
+    pub jobs: usize
+    ## Whether the run may take the whole suite, as only CI's does.
+    pub whole: bool
+
+impl Settings:
+    ## Reads the variables, or says what is wrong with one. An empty one is as
+    ## none, since CI's matrix leaves some empty.
+    pub fn read(given: &Given) -> Result[Settings, string]:
+        engine := given.set("ENGINE").unwrap_or("node")
+        engines := match engine:
+            "node" => Engines.Node
+            "wasmtime" => Engines.Compare
+            "wasmtime-only" => Engines.WasmtimeOnly
+            _ => return .Err("unknown HD_CONFORMANCE_ENGINE: $engine")
+        if engines != .Node && !given.wasmtime:
+            return .Err(
+                "HD_CONFORMANCE_ENGINE=$engine needs the wasmtime engine; rerun with --features wasmtime",
+            )
+        optimized := match given.set("PIPELINE").unwrap_or("dev"):
+            "dev" => false
+            "optimized" => true
+            other => return .Err("unknown HD_CONFORMANCE_PIPELINE: $other")
+        target := given.set("TARGET").unwrap_or("wasm32")
+        if !TARGETS.contains(&target):
+            return .Err("unknown HD_CONFORMANCE_TARGET: $target")
+        tier := given.set("TIER")
+        if tier.is_some_and(fn(t): t != "lang" && t != "std"):
+            return .Err("HD_CONFORMANCE_TIER must be lang or std")
+        phase := given.set("PHASE")
+        if phase.is_some_and(fn(p): p != "runtime"):
+            return .Err("HD_CONFORMANCE_PHASE must be runtime")
+        shard := given.set("SHARD").map(fn(v): Share::parse(v))
+        if shard == .Some(.None):
+            return .Err("HD_CONFORMANCE_SHARD must be k/n with 0 <= k < n")
+        determinism := given.set("DETERMINISM").map(fn(v): Determinism::parse(v))
+        if determinism == .Some(.None):
+            return .Err("HD_CONFORMANCE_DETERMINISM must be 1, warm or k/n with k < n")
+        let digests: bool? = match given.set("WASM_DIGEST"):
+            .None => .None
+            .Some("record") => .Some(true)
+            .Some("check") => .Some(false)
+            .Some(other) => return .Err("unknown HD_CONFORMANCE_WASM_DIGEST: $other")
+        .Ok(
+            Settings {
+                engines,
+                optimized,
+                checked: given.set("CHECKED") == .Some("1"),
+                target,
+                # An empty selection is one of no case.
+                only: given.env.get(&"HD_CONFORMANCE_ONLY")
+                    .map(fn(only): [for p in only.split(",") if !p.is_empty() => p]),
+                tier,
+                runtime_only: phase.is_some(),
+                shard: shard.flatten(),
+                determinism: determinism.flatten(),
+                digests,
+                verify_tir: given.env.contains_key(&"HD_VERIFY"),
+                timings: given.env.contains_key(&"HD_TEST_TIMINGS"),
+                jobs: given.jobs,
+                whole: given.env.get(&"CI").copied() == .Some("true"),
+            }
+        )
+
+    pub fn pipeline(&self) -> string:
+        if self.optimized: "optimized" else: "dev"
+
+    ## The builds, as the rows of `KNOWN_FAILURES.tsv` name them.
+    pub fn traits(&self) -> Traits:
+        Traits { pipeline: .Some(self.pipeline()), checked: self.checked }
+
+    ## Fails a run on a developer's machine that takes more than half of `total`
+    ## cases, or names none: the whole suite runs in CI only (owner rule,
+    ## 2026-11-21).
+    pub fn guard(&self, chosen: usize, total: usize) -> Result[void, string]:
+        if self.whole:
+            return .Ok(())
+        if self.only.is_none():
+            return .Err(
+                "full conformance runs on CI only: set HD_CONFORMANCE_ONLY to the areas your change touches",
+            )
+        if chosen * 2 > total:
+            return .Err(
+                "HD_CONFORMANCE_ONLY selects $chosen of $total cases; more than half is the full spec, which runs on CI only. Name the areas your change touches",
+            )
+        .Ok(())
+
+    ## Whether `case` is one of those that the variables name, whatever its
+    ## target and its shard are.
+    pub fn takes(&self, case: &Case) -> bool:
+        (
+            self.only.as_ref().is_none_or(fn(parts): case.named(parts))
+            && (!self.runtime_only || case.phase == Phase.Runtime)
+            && self.tier.is_none_or(fn(t): case.phase == Phase.Runtime && case.tier() == t)
+        )
+
+    ## Whether the run judges only some of the suite.
+    pub fn partial(&self) -> bool:
+        self.only.is_some() || self.tier.is_some() || self.runtime_only || self.shard.is_some()
+
+## The cases of `cases` in `share`, in order. CI's two shards take the
+## assignment that `measured` holds, by a case's path, and a case that it does
+## not name goes by its path's hash. Other counts deal the cases out in turn.
+##
+## Cost: one look at `measured` for each case.
+pub fn shard(cases: List[Case], share: Share, measured: &Map[string, usize]) -> List[Case]:
+    let mut kept: List[Case] = []
+    let at: usize = 0
+    for case in cases:
+        owner := if share.count == 2:
+            measured.get(&case.path)
+                .copied()
+                .unwrap_or_else(fn(): usize(xxh3_128(&case.path.to_utf8()).lo % 2))
+        else:
+            at % share.count
+        at += 1
+        if owner == share.index:
+            kept.push(case)
+    kept
+
+## The assignment in the text of
+## `crates/hd_driver/tests/data/conformance-shards.tsv`: a path, the
+## microseconds it took and its shard, on each line that is no comment.
+pub fn measured(text: string) -> Result[Map[string, usize], string]:
+    let mut table: Map[string, usize] = {}
+    for line in text.lines():
+        if line.starts_with("#"):
+            continue
+        fields := line.split("\t").collect::[List[string]]()
+        owner := fields.get(2).and_then(fn(f): f.parse::[usize]().ok()).unwrap_or(2)
+        if fields.len() != 3 || fields[1].parse::[u64]().is_err() || owner > 1:
+            return .Err("invalid measured shard row: $line")
+        if table.insert(fields[0], owner).is_some():
+            return .Err("duplicate measured path: ${fields[0]}")
+    .Ok(table)
+
+tests:
+    fn given(vars: Map[string, string], wasmtime: bool = true) -> Given:
+        let mut env: Map[string, string] = {}
+        for (name, value) in vars:
+            env[if name == "CI": name else: "HD_CONFORMANCE_$name"] = value
+        Given { env, wasmtime }
+
+    fn read(vars: Map[string, string]) -> Settings:
+        Settings::read(&given(vars)).expect("settings")
+
+    fn refused(name: string, value: string, wasmtime: bool = true) -> string:
+        Settings::read(&given({ name: value }, wasmtime)).err().expect("refused")
+
+    fn case(path: string, phase: Phase = .Runtime) -> Case:
+        Case { path, phase, expectation: "accept", specification: "std/a.md#r-a.b" }
+
+    it("an engine is named, and never a fallback"):
+        assert_equal(read({}).engines, .Node)
+        assert_equal(read({ "ENGINE": "" }).engines, .Node)
+        assert_equal(read({ "ENGINE": "node" }).engines, .Node)
+        assert_equal(read({ "ENGINE": "wasmtime" }).engines, .Compare)
+        assert_equal(read({ "ENGINE": "wasmtime-only" }).engines, .WasmtimeOnly)
+        assert_equal(refused("ENGINE", "typo"), "unknown HD_CONFORMANCE_ENGINE: typo")
+        assert(refused("ENGINE", "wasmtime", false).contains("rerun with --features wasmtime"))
+
+    it("each other variable has its values, and an empty one is none"):
+        for name in ["PIPELINE", "TARGET", "TIER", "PHASE", "SHARD", "DETERMINISM", "WASM_DIGEST"]:
+            assert(refused(name, "typo").contains("HD_CONFORMANCE_$name"))
+            assert(!read({ name: "" }).partial())
+        set := read({ "PIPELINE": "optimized", "CHECKED": "1", "WASM_DIGEST": "check" })
+        assert(set.optimized && set.checked && set.digests == .Some(false))
+        assert_equal(set.pipeline(), "optimized")
+        assert(!read({ "CHECKED": "0" }).checked)
+
+    it("a shard is `k/n` with k below n"):
+        assert_equal(read({ "SHARD": "0/1" }).shard, .Some(Share { index: 0, count: 1 }))
+        assert_equal(read({ "SHARD": "2/3" }).shard, .Some(Share { index: 2, count: 3 }))
+        for bad in [
+            "0",
+            "0/0",
+            "1/1",
+            "0/2/3",
+            "/2",
+            "-1/2",
+            "a/2",
+            "0/99999999999999999999999999",
+        ]:
+            assert(refused("SHARD", bad).contains("k/n"), reason=bad)
+
+    it("the shards take each case once and keep the order"):
+        cases := fn() -> List[Case]: [for i in 0..40 => case("lang/${i * 7 % 40}.hd")]
+        paths := fn(cases: List[Case]) -> List[string]:
+            cases.map(fn(c): c.path)
+        all := paths(cases())
+        table := { "lang/7.hd": 1, "lang/0.hd": 1, "lang/14.hd": 0 }
+        for count in [1, 2, 3, 7]:
+            let mut taken: Map[string, usize] = {}
+            for index in 0..count:
+                part := paths(shard(cases(), Share { index, count }, &table))
+                places := part.map(fn(p): all.index_of(p).unwrap_or(99))
+                assert_equal(places.sorted(), places.clone())
+                if count != 2:
+                    assert_equal(places[1] - places[0], count)
+                for path in part:
+                    assert(taken.insert(path, index).is_none())
+            assert_equal(taken.len(), 40)
+            if count == 2:
+                assert_equal(taken[&"lang/7.hd"], 1)
+                assert_equal(taken[&"lang/14.hd"], 0)
+        # A case that is not measured has its shard in any selection.
+        two := Share { index: 0, count: 2 }
+        alone := [for c in cases() if shard([c.clone()], two, &table).len() == 1 => c.path]
+        assert_equal(alone, paths(shard(cases(), two, &table)))
+
+    it("a table of shards has each path once and two shards"):
+        assert_equal(measured("# a\nlang/a.hd\t12\t1\n"), .Ok({ "lang/a.hd": 1 }))
+        for bad in ["a\t1\n", "a\t1\t2\n", "a\tx\t1\n", "a\t1\t1\t1\n", "a\t1\t1\na\t1\t0\n"]:
+            assert(measured(bad).is_err(), reason=bad)
+
+    it("the determinism shares cover each path once, on one thread and on eight"):
+        let mut first: Map[usize, usize] = {}
+        for i in 0..64:
+            path := "lang/$i.hd"
+            let mut found: List[(usize, usize)] = []
+            for index in 0..4:
+                checks := read({ "DETERMINISM": "$index/4" }).determinism.expect("on")
+                match checks.threads(path):
+                    .Some(threads) => found.push(threads)
+                    .None => pass
+            assert_equal(found.len(), 1)
+            let (one, two) = found[0]
+            assert_equal(one + two, 9)
+            first[one] = first.get(&one).copied().unwrap_or(0) + 1
+        assert(first[&1] > 16 && first[&8] > 16)
+        assert_equal(
+            read({ "DETERMINISM": "warm" }).determinism.expect("on").threads("a"),
+            .Some((1, 1)),
+        )
+
+    it("the whole suite runs in CI only"):
+        assert(read({ "CI": "true" }).guard(9, 9).is_ok())
+        assert(read({}).guard(1, 9).err().expect("refused").contains("on CI only"))
+        named := read({ "ONLY": "a,,b" })
+        assert_equal(named.only.clone(), .Some(["a", "b"]))
+        assert(named.guard(5, 10).is_ok())
+        assert(named.guard(6, 10).err().expect("refused").contains("selects 6 of 10 cases"))
+
+    it("the variables name cases by path, rule, tier and phase"):
+        assert(read({ "ONLY": "zz,x/" }).takes(&case("lang/x/a.hd")))
+        assert(read({ "ONLY": "r-a.b" }).takes(&case("lang/x/a.hd")))
+        assert(!read({ "ONLY": "" }).takes(&case("lang/x/a.hd")))
+        assert(read({ "TIER": "std" }).takes(&case("a.hd")))
+        assert(!read({ "TIER": "lang" }).takes(&case("a.hd")))
+        assert(!read({ "TIER": "std" }).takes(&case("a.hd", .Type)))
+        assert(!read({ "PHASE": "runtime" }).takes(&case("a.hd", .Parse)))
