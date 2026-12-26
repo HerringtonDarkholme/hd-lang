@@ -13,7 +13,7 @@
 use pkg.{Place, manifest, place, prints, program}
 use std.fs.{FsRead, FsWrite, copy_dir_all, remove_dir_all, remove_file, rename}
 use std.host.Env
-use std.process.Process
+use std.process.{Process, ProcessOutput}
 use std.time.minutes
 
 let ITEMS: string = "src/shop/items.hd"
@@ -180,12 +180,18 @@ fn edits!() -> List[(string, List[Edit])] $ FsRead:
 
 let CHECKS: List[List[string]] = [["check"], ["check", "--tests"]]
 
+# What `ran` reports, which is no fault of the compiler: two runs that both
+# hit one report the same.
+fn outcome(ran: &ProcessOutput) -> (i32, string, string):
+    assert(!ran.stderr.contains("internal-error"), ran.stderr)
+    (ran.status, ran.stdout, ran.stderr)
+
 # The status and output of each of CHECKS.
 fn check!(at: &Place) -> List[(i32, string, string)] $ Env + FsRead + FsWrite + Process:
     let mut out = []
     for args in &CHECKS:
         ran := at.hd!(args.clone())
-        out.push((ran.status, ran.stdout, ran.stderr))
+        out.push(outcome(&ran))
     out
 
 # The same, each from a copy of the cache `std`.
@@ -199,7 +205,7 @@ fn clean!(
         fresh := Place { root: at.root, cache: std.root.join("clean") }
         copy_dir_all!(std.cache, fresh.cache).unwrap()
         ran := fresh.hd!(args.clone())
-        out.push((ran.status, ran.stdout, ran.stderr))
+        out.push(outcome(&ran))
         remove_dir_all!(fresh.cache).unwrap()
     out
 

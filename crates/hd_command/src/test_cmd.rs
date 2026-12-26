@@ -25,8 +25,9 @@ use crate::doc_include::Trace;
 use crate::engine::{
     CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
 };
+use crate::kept::{self, Holds};
 use crate::report::{self, Diag, Reporter};
-use crate::{Wall, disk, kept};
+use crate::{Wall, disk};
 
 /// How the test programs of a command are built and run.
 struct Options {
@@ -200,7 +201,8 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // doc-test skim, no per-module entry. The outcomes are never stored:
     // they depend on capabilities, not only on the sources.
     let key = build_key(&program, &unit, &shared.options);
-    let hit = kept::read(&program, key, &store).and_then(|kept| decode_prepared(&kept));
+    let hit =
+        kept::read(&program, key, Holds::Program, &store).and_then(|kept| decode_prepared(&kept));
     let prep = hit.unwrap_or_else(|| {
         let prep = prepare(&mut program, &unit, &shared, &store);
         if key.is_some() && !prep.diags.iter().any(Diag::is_error) {
@@ -208,6 +210,7 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             kept::write(
                 &loaded,
                 key,
+                Holds::Program,
                 &store,
                 trace.as_ref(),
                 &encode_prepared(&prep),
@@ -1876,7 +1879,7 @@ mod stored_build_tests {
         let find = |program: &disk::Program| {
             let key = build_key(program, unit, &shared.options);
             assert!(key.is_some(), "a key");
-            (key, kept::read(program, key, &store))
+            (key, kept::read(program, key, Holds::Program, &store))
         };
         let (key, none) = find(&load());
         assert!(none.is_none(), "cold");
@@ -1886,7 +1889,14 @@ mod stored_build_tests {
         assert!(prep.built.iter().all(|b| b.frames.is_some()));
         let bytes = encode_prepared(&prep);
         let trace = Trace::of(&load(), &store, unit.file.as_deref());
-        kept::write(&program, key, &store, trace.as_ref(), &bytes);
+        kept::write(
+            &program,
+            key,
+            Holds::Program,
+            &store,
+            trace.as_ref(),
+            &bytes,
+        );
         let program = load();
         store.reset();
         let read = find(&program).1.and_then(|kept| decode_prepared(&kept));

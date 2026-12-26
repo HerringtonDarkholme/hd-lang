@@ -7,8 +7,9 @@ use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, ResultKey};
 
 use crate::doc_include::Trace;
+use crate::kept::{self, Holds};
 use crate::report::Diag;
-use crate::{Pipeline, disk, kept, wat};
+use crate::{Pipeline, disk, wat};
 
 /// A module, with what else its build gave.
 pub(crate) struct Artifact {
@@ -32,7 +33,7 @@ pub(crate) fn artifact(
     store: &dyn CacheStore,
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
     let key = key(program, settings, "program");
-    if let Some(wasm) = kept::read(program, key, store) {
+    if let Some(wasm) = kept::read(program, key, Holds::Program, store) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -76,7 +77,14 @@ pub(crate) fn artifact(
     }
     // Only a build that reported nothing: a hit reports nothing either.
     if diags.is_empty() {
-        kept::write(program, key, store, Some(&Trace::default()), &wasm);
+        kept::write(
+            program,
+            key,
+            Holds::Program,
+            store,
+            Some(&Trace::default()),
+            &wasm,
+        );
     }
     let artifact = Artifact {
         wasm,

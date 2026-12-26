@@ -15,9 +15,10 @@ use hd_driver::{Goal, Host, Output, ResultKey};
 use hd_project::{Role, SourceSet, role_of};
 
 use crate::doc_include::Trace;
+use crate::kept::{self, Holds};
 use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag};
-use crate::{Wall, disk, executor, kept};
+use crate::{Wall, disk, executor};
 
 /// What the check of each target covers.
 #[derive(Default)]
@@ -264,7 +265,7 @@ fn report_key(
 }
 
 fn kept_report(t: &Target, key: Option<ResultKey>, store: &dyn CacheStore) -> Option<Vec<Diag>> {
-    hd_driver::diagnostics::decode(&kept::read(&t.program, key, store)?)
+    hd_driver::diagnostics::decode(&kept::read(&t.program, key, Holds::Report, store)?)
 }
 
 /// Keeps `report` under `key`, unless a part of it is of no source: a failure
@@ -285,7 +286,14 @@ fn keep_report(
         Some(Trace::default())
     };
     let report = hd_driver::diagnostics::encode(report);
-    kept::write(&t.program, key, store, trace.as_ref(), &report);
+    kept::write(
+        &t.program,
+        key,
+        Holds::Report,
+        store,
+        trace.as_ref(),
+        &report,
+    );
 }
 
 /// One role's run over `t`'s sources: its diagnostics, with the doc tests'

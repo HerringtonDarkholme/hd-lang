@@ -963,7 +963,14 @@ mod stamp_tests {
         let key = program.key(&program.sources, StableHasher::new("test"));
         assert!(key.is_some());
         let none = crate::doc_include::Trace::default();
-        crate::kept::write(&program, key, &store, Some(&none), b"answer");
-        assert!(crate::kept::read(&program, key, &store).is_none());
+        crate::kept::write(
+            &program,
+            key,
+            crate::kept::Holds::Report,
+            &store,
+            Some(&none),
+            b"answer",
+        );
+        assert!(crate::kept::read(&program, key, crate::kept::Holds::Report, &store).is_none());
     }
 }
