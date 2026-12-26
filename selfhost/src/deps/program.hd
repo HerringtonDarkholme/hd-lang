@@ -7,7 +7,7 @@
 ## package's files are listed once, however many of the command's packages
 ## reach it. The members of one workspace share one selection. Beside that a
 ## package costs what it reaches.
-use pkg.deps.assets.Assets
+use pkg.deps.assets.{Assets, Refusal}
 use pkg.deps.disk_problems.{Listed, Placed, all_problems, at}
 use pkg.deps.machine.Machine
 use pkg.deps.remote.Remote
@@ -61,6 +61,9 @@ pub struct HostPackage:
     pub declarations: HostDeclarations?
     ## Its `hd.toml`, as shown from the root.
     pub manifest: string
+    ## The file of each C library that its `[host]` entries name, by that name,
+    ## or why there is none; none of an `hd` that cannot load one.
+    pub libraries: List[(string, Result[string, Refusal])]
 
 ## A package that a command works on, the root of what it compiles.
 @derive(Serialize)
@@ -324,15 +327,18 @@ impl Loader:
         program.dev_requires = edges(packages[first].dev_requires.clone())
         for (at, i) in order.iter().enumerate():
             package := &packages[*i]
+            let files = program.files
             if at > 0:
+                files = self.library!(package.directory)?
                 program.dependencies.push(
                     Dependency {
-                        files: self.library!(package.directory)?,
+                        files,
                         identity: package.identity,
                         fetched: package.fetched.is_some(),
                         requires: edges(package.requires.clone()),
                     },
                 )
+            name := self.out.files[files].name
             program.host_packages.push(
                 HostPackage {
                     identity: (if package.fetched.is_some():
@@ -342,6 +348,9 @@ impl Loader:
                     versioned_source: package.fetched,
                     declarations: package.manifest.host.clone(),
                     manifest: shown_from(root, "${Path(package.directory).join("hd.toml")}"),
+                    libraries: match &self.assets:
+                        .Some(assets) => assets.declared!(package, name, &from.selection.sums)
+                        .None => []
                 }
             )
             let .Some(source) = package.fetched else:

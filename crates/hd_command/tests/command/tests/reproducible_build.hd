@@ -1,0 +1,46 @@
+## A build writes the same module bytes in any directory (#2847): nothing a
+## build directory names reaches the module, as rustc's `--remap-path-prefix`
+## and Go's `-trimpath` keep it out of theirs. A local package's host trait is
+## named by its directory from the root package
+## (`module.host.package.local-identity`), so the program here imports one
+## from a path dependency.
+use pkg.{Place, exits, manifest, place, program}
+use std.fs.{FsRead, FsWrite}
+use std.testing.TestRunner
+
+# `app`, which requires the `@host` trait of its path dependency `sdk`, with
+# a cache and object store of its own, so nothing one directory compiled
+# reaches the other.
+fn app!(name: string) -> Place $ FsRead + FsWrite + TestRunner:
+    world := place!(
+        name,
+        [
+            (
+                "app/hd.toml",
+                manifest("app")
+                + "[dependencies]\nsdk = { path = \"../sdk\" }\n[capabilities]\nConsole = true\n\"dep.sdk.Server\" = true\n",
+            ),
+            ("app/src/main.hd", program!("reproducible_build/main.hd")),
+            ("sdk/hd.toml", manifest("sdk") + "[host]\nServer = \"provider.mjs\"\n"),
+            ("sdk/src/lib.hd", program!("reproducible_build/sdk.hd")),
+        ],
+    )
+    world.own_objects!()
+    world.at("app")
+
+it("builds the same bytes in two directories of different lengths"):
+    short := app!("a")
+    long := app!("build-in-a-longer-directory")
+    # cost: two builds of each profile.
+    for (args, out) in [([], "debug"), (["--release"], "release")]:
+        exits(&short.hd!(["build", "--format", "wasm", args.clone()...]), 0)
+        exits(&long.hd!(["build", "--format", "wasm", args.clone()...]), 0)
+        module := short.bytes!("build/$out/app.wasm")
+        assert(
+            string::from_utf8_lossy(module.clone()).contains("hd:pkg:"),
+            "$out imports the package host trait",
+        )
+        assert(
+            module == long.bytes!("build/$out/app.wasm"),
+            "$out differs between the two directories",
+        )

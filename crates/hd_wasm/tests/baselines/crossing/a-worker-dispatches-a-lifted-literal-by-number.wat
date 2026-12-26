@@ -709,7 +709,7 @@
                   i32.const 0
                   call $rt:new/class-1
                   local.get $t1
-                  i32.const 4268 ;; &vtable[rt:dyn_slot, rt:drive]
+                  i32.const 4232 ;; &vtable[rt:dyn_slot, rt:drive]
                   i32.store $heap offset=12
                   local.set $provider0.vtable
                   local.get $t1
@@ -720,7 +720,7 @@
                   i32.const 5
                   i32.store $heap offset=20
                   local.get $t1
-                  i32.const 4672 ;; &"thumb"
+                  i32.const 4636 ;; &"thumb"
                   i32.store $heap offset=16
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                   local.get $t1
@@ -745,7 +745,7 @@
                     call $retain
                   end
                   local.get $t1
-                  i32.const 4380 ;; &vtable[main#1]
+                  i32.const 4344 ;; &vtable[main#1]
                   i32.store $heap offset=32
                   local.get $t1
                   i32.load $heap offset=32
@@ -969,7 +969,7 @@
                 local.get $provider0.vtable
                 i32.store $heap offset=60
                 local.get $t1
-                i32.const 4392 ;; &vtable[main#3]
+                i32.const 4356 ;; &vtable[main#3]
                 i32.store $heap offset=68
                 local.get $t1
                 i32.load $heap offset=68
@@ -2297,7 +2297,7 @@
         call $"wire_decode[(u32)]"
         local.set $t1
         if (result i32)
-          i32.const 4596 ;; &vtable[std/remote/crossing_absent#adapter]
+          i32.const 4560 ;; &vtable[std/remote/crossing_absent#adapter]
           local.get $t1
           i32.const 0
           drop
@@ -2331,7 +2331,7 @@
       local.set $t1
       local.tee $t2
       if (result i32)
-        i32.const 4608 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4572 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t2
         local.get $t1
         i32.const 0

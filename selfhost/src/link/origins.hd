@@ -118,15 +118,13 @@ pub fn reason_text(r: &Reason) -> string:
         .ByDesign => "by design"
         .Conservative(site) => "conservative: $site"
 
-## Records what the emitter made, before a pass of the link runs.
+## Records what the emitter made, before a pass of the link runs. A function
+## that had its own passes where it was emitted has this from before those.
 pub fn before(l: &mut Linker) -> void:
     for f in &mut l.m.funcs:
         match f:
-            .Some(f) =>
-                f.origins_before_opt = match &f.origins:
-                    .Some(all) => [for o in all => source_origin(f, *o)]
-                    .None => []
-            .None => pass
+            .Some(f) if !f.cleaned => f.note_before_opt()
+            _ => pass
 
 ## What the numbers of a finished module are.
 pub struct Numbers['a]:

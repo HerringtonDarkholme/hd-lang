@@ -1,0 +1,266 @@
+## The stages' work on programs of loops, moves, calls and generated code:
+## linear in each shape (`src/linear.hd`).
+use pkg.linear.{MAIN, each, linear, shape}
+use pkg.{checkout, program, unix}
+use std.fs.{FsRead, read_text}
+use std.time.minutes
+
+# The last line of a program that sums up into `t`.
+let PRINT: string = "    println(\"\$t\")\n"
+
+# The first lines of a program that sums up what a list holds.
+let SUMS: string = MAIN + "    xs := [1, 2, 3]\n    let t = +0\n"
+
+it("does linear work on loops", timeout=15minutes):
+    unix()
+    linear!(
+        [
+            # A level nests two deep: 68 levels stay below the nesting limit.
+            shape("for-nest", fn(n): loop_nest(n, "for"), 17, .Some(fn(n): n)).nested(),
+            shape("while-nest", fn(n): loop_nest(n, "while"), 17, .Some(fn(n): n)).nested(),
+            shape("list-loop-run", list_loop_run, 100, .Some(fn(n): 6 * n)),
+            shape("distinct-list-loop-run", list_loop_run_distinct, 100, .Some(fn(n): 6 * n)),
+            shape("shared-length-loop-run", shared_length_loop_run, 100, .Some(fn(n): 6 * n))
+        ]
+    )
+
+it("does linear work on loops over changing lists", timeout=15minutes):
+    unix()
+    linear!(
+        [
+            shape("param-length-loop-run", param_length_loop_run, 100, .Some(fn(n): 3 * n)),
+            shape("falling-loop-run", falling_loop_run, 100, .Some(fn(n): 6 * n)),
+            shape("masked-loop-run", masked_loop_run, 100, .Some(fn(n): 5 * n)),
+            shape("loops-in-closures", fn(n): closures(n, 1), 100),
+            shape("loops-in-nested-closures", fn(n): closures(n, 20), 100)
+        ]
+    )
+
+it("does linear work on moves and matches", timeout=15minutes):
+    unix()
+    tuple := program!("stage_work/wide_tuple_comparison.hd")
+    linear!(
+        [
+            shape("fn-items", fn_items, 100),
+            shape("closure-items", closure_items, 100),
+            shape("local-instances", local_instances, 100),
+            shape("reference-match-nest", reference_match_nest, 32).nested(),
+            shape("forwarded-copies", forwarded_copies, 500),
+            # Two tuples of `n` strings, compared: each part is moved.
+            shape(
+                "wide-tuple-comparison",
+                fn(n): tuple.replace("FIELDS", [for _ in 0..n => "string"].join(", ")),
+                512,
+            )
+        ]
+    )
+
+it("does linear work on calls and vectors", timeout=10minutes):
+    unix()
+    vector := program!("stage_work/vector_operations.hd")
+    ops := "    x = x.swizzle_dyn(m)\n    total = total + x.reduce_min()\n"
+    linear!(
+        [
+            shape("closure-env-chain", closure_env_chain, 20),
+            shape("trait-object-coercions", trait_object_coercions, 250),
+            # `n` operations on a vector of four registers, each legalized to
+            # a fixed count of instructions.
+            shape("vector-operations", fn(n): vector.replace("    # ops\n", ops.repeat(n)), 20)
+        ]
+    )
+
+# Templates that walk a record of `n` fields and fold what they learn of each:
+# a flag that remembers the member before, a scan of each member's facts,
+# unrolled, and lookups through the members' handles.
+it("does linear work on generated walks", timeout=10minutes):
+    unix()
+    let (adjacent, scan) = (template!("adjacent"), template!("scan"))
+    lookups := template!("handle_lookups")
+    linear!(
+        [
+            shape("adjacent-members", fn(n): walk(adjacent, n), 24).above(32),
+            shape("unrolled-scan", fn(n): walk(scan, n), 24).above(32),
+            shape("handle-lookups", fn(n): walk(lookups, n), 24).above(32)
+        ]
+    )
+
+# A template that the driver's tests of generated code build too.
+fn template!(name: string) -> string $ FsRead:
+    folder := checkout!().join("crates/hd_driver/tests/all/programs/structure_specialize")
+    read_text!(folder.join("$name.hd")).expect(name)
+
+# `template` with `n` more fields in each of its records.
+fn walk(template: string, n: usize) -> string:
+    fields := fn(of: string) -> string:
+        each(n, fn(i): "    f$i: $of\n")
+    template.replace("@FIELDS@", fields("i32"))
+        .replace("@PLAIN@\n", fields("i64"))
+        .replace("@MARKED@\n", fields("i64"))
+
+# A generic local function called twice at each of `n` types.
+fn local_instances(n: usize) -> string:
+    call := fn(i: usize) -> string: "    println(tag(S$i { v: $i }, $i))\n".repeat(2)
+    (
+        each(n, fn(i): "struct S$i:\n    v: i32\n")
+        + MAIN
+        + "    fn tag[S](s: S, k: i32) -> i32:\n        k\n"
+        + each(n, call)
+    )
+
+# `for` (or `while`) loops nested `n` deep, each level adding one: the scale
+# check's `for-nest` and `while-nest` shapes.
+fn loop_nest(n: usize, kind: string) -> string:
+    level := fn(i: usize) -> string:
+        indent := "    ".repeat(i + 1)
+        head := if kind == "for": "for k$i in 0..1:" else: "while t < ${i + 1}:"
+        "$indent$head\n$indent    t = t + 1\n"
+    MAIN + "    let t = +0\n" + each(n, level) + PRINT
+
+# `n` loops one after another, each over a list by its index: the range-index
+# proof lists each loop's instructions and the statements before it.
+fn list_loop_run(n: usize) -> string:
+    SUMS + "    for i in 0..xs.len():\n        t = t + xs[i]\n".repeat(n) + PRINT
+
+# `n` loops one after another below one length read: each loop's region of the
+# list is the hoisting pass's, not a walk of every loop before it.
+fn shared_length_loop_run(n: usize) -> string:
+    SUMS + "    m := xs.len()\n" + "    for i in 0..m:\n        t = t + xs[i]\n".repeat(n) + PRINT
+
+# `n` loops one after another, each over its own list by its index: each
+# list's aliases are walked once, over what reaches that list (#1982).
+fn list_loop_run_distinct(n: usize) -> string:
+    run := fn(k: usize) -> string:
+        "    xs$k := [1, 2, 3]\n    for i in 0..xs$k.len():\n        t = t + xs$k[i]\n"
+    MAIN + "    let t = +0\n" + each(n, run) + PRINT
+
+# `n` falling-index loops one after another over one list (#1982): each asks
+# which accesses checked its entry index.
+fn falling_loop_run(n: usize) -> string:
+    run := fn(k: usize) -> string:
+        (
+            "    let top$k: usize = 2\n    t = t + xs[top$k]\n"
+            + "    let v$k: usize = top$k\n    while v$k > 0:\n"
+            + "        t = t + xs[v$k - 1]\n        v$k = v$k - 1\n"
+        )
+    SUMS + each(n, run) + PRINT
+
+# `n` masked-index loops one after another over one list (#1982), each under
+# its own length test.
+fn masked_loop_run(n: usize) -> string:
+    run := (
+        "    if xs.len() > 0:\n        for i in 0..m:\n"
+        + "            t = t + xs[i & (xs.len() - 1)]\n"
+    )
+    SUMS + "    let m: usize = 3\n" + run.repeat(n) + PRINT
+
+# `n` loops below one length read of a by-value list parameter, each pushing
+# onto another list: the parameter's list keeps its length across the push, a
+# call that may write, so its region is the hoisting pass's, not a walk of
+# every loop before it.
+fn param_length_loop_run(n: usize) -> string:
+    (
+        "fn total(xs: List[i64]) -> i64:\n    m := xs.len()\n    let mut out: List[i64] = []\n"
+        + "    for i in 0..m:\n        out.push(xs[i])\n".repeat(n)
+        + "    i64(out.len())\n\n"
+        + MAIN
+        + "    println(total([1i64, 2, 3]))\n"
+    )
+
+# `n` functions, each called once from `main` as `t = f0000(t)`: the scale
+# check's `fn-items`.
+fn fn_items(n: usize) -> string:
+    (
+        each(n, fn(k): "fn f${k:04}(x: i32) -> i32: x + 3\n\n")
+        + MAIN
+        + "    let t = +0\n"
+        + each(n, fn(k): "    t = f${k:04}(t)\n")
+        + PRINT
+    )
+
+# `n` closures of `main`, each capturing `t` and called once: the scale
+# check's `closures`.
+fn closure_items(n: usize) -> string:
+    (
+        MAIN
+        + "    let t = +0\n"
+        + each(n, fn(k): "    c$k := fn(x: i32) -> i32: x + t\n    t = c$k(+1)\n")
+        + PRINT
+    )
+
+# A tuple of `string`s nested `n` deep, matched through a reference by one
+# nested pattern that binds its deepest leaf.
+fn reference_match_nest(n: usize) -> string:
+    close := ")".repeat(n)
+    (
+        "fn last(x: ${"(string, ".repeat(n)}string$close) -> string:\n    match &x:\n"
+        + "        ${each(n, fn(i): "(a$i, ")}z$close => z\n\n"
+        + MAIN
+        + "    let t = \"s\"\n    println(last(${"(t, ".repeat(n)}t$close))\n"
+    )
+
+# Forwarding a copy (`self := s`) reads only the instructions that name the
+# local, not the whole body per store. Each `mk(s)` call below inlines to one
+# such binding.
+fn forwarded_copies(n: usize) -> string:
+    (
+        "fn mk(s: string) -> string:\n  s\n\nfn f(s: string) -> usize:\n  let mut t = 0\n"
+        + "  t += mk(s).len()\n".repeat(n)
+        + "  t\n\npub fn main() -> void \$ Console:\n  println(f(\"x\"))\n"
+    )
+
+# A call chain `n` levels deep whose every level passes a new closure,
+# capturing the level's `fn` parameter and a counted string, to the level
+# below, which only calls it: each closure's environment may live in its
+# maker's frame (#2918). Each chain names its levels apart (`cN_levelI`): the
+# builds share a warm store, and a level the same in two chains would be owned
+# once, by the first (#3342).
+fn closure_env_chain(n: usize) -> string:
+    takes := "(f: fn(i64) -> i64, label: string) -> i64:\n"
+    level := fn(i: usize) -> string:
+        (
+            "\n@inline(.Never)\nfn c${n}_level${i + 1}$takes"
+            + "    c${n}_level$i(fn(y: i64) -> i64: f(y) + i64(label.len()), label) + 1\n"
+        )
+    (
+        "use std.meta.inline\n\n@inline(.Never)\nfn c${n}_level0$takes    f(i64(label.len()))\n"
+        + each(n, level)
+        + "\n$MAIN    label := [\"a\", \"b\"].join(\"\")\n"
+        + "    println(c${n}_level$n(fn(x: i64) -> i64: x + 1, label))\n"
+    )
+
+# `n` boxed values coerced to `*dyn Shape`.
+fn trait_object_coercions(n: usize) -> string:
+    (
+        "trait Shape:\n    fn area(&self) -> f64\n\nstruct Sq:\n    side: f64\n"
+        + "impl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\n"
+        + "fn use_it(s: *dyn Shape) -> f64: s.area()\n\nfn many() -> f64:\n    let mut t = 0.0\n"
+        + each(n, fn(i): "    b$i := box(Sq { side: $i.0 })\n    t = t + use_it(b$i)\n")
+        + "    t\n\n$MAIN    println(many())\n"
+    )
+
+# Closures of one body, each with a loop over a list of its own that holds a
+# capture. All nested functions belong to one TIR body: width adds sibling
+# captures and calls; depth adds wrappers without multiplying their source.
+fn closures(width: usize, depth: usize) -> string:
+    indent := fn(level: usize) -> string: "    ".repeat(level + 1)
+    inner := indent(depth)
+    closure := fn(k: usize) -> string:
+        [
+            "c$k := fn(x: i32) -> i32:",
+            "    xs := [x, total]",
+            "    let result = +0",
+            "    for i in 0..xs.len():",
+            "        result += xs[i]",
+            "    result",
+            "total = c$k(+1)",
+        ].map(fn(line): "$inner$line\n")
+            .join("")
+    (
+        "fn run() -> i32:\n"
+        + each(depth, fn(level): "${indent(level)}nested$level := fn() -> i32:\n")
+        + "${inner}let total = +0\n"
+        + each(width, closure)
+        + "${inner}total\n"
+        + each(depth, fn(k): "${indent(depth - 1 - k)}nested${depth - 1 - k}()\n")
+        + "\n$MAIN    println(run())\n"
+    )

@@ -193,7 +193,7 @@ impl Env<'_> {
         for _ in 0..r.count() {
             let node = (t.def(r.u32())?, t.list(r.u32())?);
             let (key, calls, does) = (r.hash(), r.blob(), r.blob());
-            let reads = run.reads_with_decls(self.p, &[node], Reads::read(r), &[]);
+            let reads = run.reads_with_decls(self.p, &[node], self.p.copies.reads(r.blob()), &[]);
             let Some(reads) = reads.filter(|_| r.ok()) else {
                 continue;
             };
@@ -429,7 +429,7 @@ impl Env<'_> {
     fn passed(&self, n: Node, made: StageResult<Passed>, named: Option<Named>) -> Owned {
         let made = made.map(|(made, hash)| {
             if let Some(all) = &self.run.summaries {
-                all.recorded.keep(n, made.summary, made.exclusive);
+                all.keep(n, made.summary, made.exclusive);
             }
             (made.body, hash)
         });
@@ -488,9 +488,10 @@ impl Env<'_> {
         for _ in members {
             let (hash, summary) = (r.hash(), Summary::read(&mut r));
             let (owned, named) = body()?;
-            let exclusive = match summary.relies {
-                0 => None,
-                _ => Some(body()?.0),
+            let exclusive = if summary.has_copy() {
+                Some(body()?.0)
+            } else {
+                None
             };
             let made = Decided {
                 body: owned,

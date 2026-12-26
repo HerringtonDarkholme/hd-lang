@@ -1,0 +1,23 @@
+## `dbg` under `hd test` (spec/cli/command-line.md, "Debug Output"). The value
+## forms are `stdout` stage cases of `hd_driver` (`tests/cases/dbg`), and
+## release builds are `spec/conformance/cli/dbg-release`.
+use pkg.{exits, place, prints, program, std_lines}
+
+# `cli.dbg.test`: and drops a passing case's.
+it("shows a failing case's dbg lines with its failure"):
+    probe := place!(
+        "probe",
+        [("hd.toml", prints("probe")), ("src/lib.hd", program!("dbg_failing_case.hd"))],
+    )
+    ran := probe.hd!(["test"])
+    exits(&ran, 1)
+    assert_equal(
+        std_lines(ran.stdout),
+        "PANIC src/lib.hd:11: fails loudly\n"
+        + "    panic: assertion-failed: double: actual 6, expected 7\n"
+        + "    <std>/testing.hd:LINE std.testing.check_equal\n"
+        + "    src/lib.hd:12 test \"fails loudly\"\n"
+        + "    src/lib.hd:2:5: x = 3\n"
+        + "    repro: hd test src/lib.hd --filter \"fails loudly\"\n"
+        + "test result: FAILED. 1 passed; 1 failed; 0 ignored\n",
+    )

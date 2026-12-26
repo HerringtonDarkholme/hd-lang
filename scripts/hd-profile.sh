@@ -47,5 +47,5 @@ cd "$out/work"
 # format before this LLVM's, so that the oldest `rustc` that builds hd reads it:
 # 1.98, a major version of LLVM behind, silently took nothing of the newer one.
 "$merge" merge --write-prev-version \
-  --function='hd_(front|opt|code|packages|host_abi)_|hd_native_rt' \
+  --function='hd_(front|opt|code|host_abi)_|hd_native_rt' \
   -o "$out/stages.profdata" "$out/hd.profdata"

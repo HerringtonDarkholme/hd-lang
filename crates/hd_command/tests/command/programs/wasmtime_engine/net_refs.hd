@@ -1,0 +1,40 @@
+use std.net.{Net, NetError, TcpStream}
+
+fn send!(stream: &mut dyn TcpStream, text: string) -> void:
+    _ := stream.write!(text.to_utf8())
+
+fn greet!(net: &mut dyn Net, port: u16) -> Result[List[u8], NetError]:
+    using! stream = net.connect!("127.0.0.1", port)?
+    send!(stream, "hi")
+    .Ok([])
+
+pub fn main!() -> void $ Console + Net:
+    net := $.use(Net)
+    server := match net.listen!("127.0.0.1", 0):
+        .Ok(l) => l
+        .Err(e) => return println("${e}")
+    port := match server.local_address():
+        .Ok((_, p)) => p
+        .Err(e) => return println("${e}")
+    client := match net.connect!("127.0.0.1", port):
+        .Ok(s) => s
+        .Err(e) => return println("${e}")
+    peer := match server.accept!():
+        .Ok(s) => s
+        .Err(e) => return println("${e}")
+    send!(client, "ping")
+    same := peer
+    println("same ${same is peer}")
+    match same.read!(4):
+        .Ok(bytes) => println("read ${debug(bytes)}")
+        .Err(e) => println("${e}")
+    println(debug(peer.close()))
+    println(debug(same.read!(1)))
+    _ := greet!(net, port)
+    match server.accept!():
+        .Ok(other) =>
+            println(debug(other.read!(2)))
+            println(debug(other.read!(2)))
+        .Err(e) => println("${e}")
+    _ := client.close()
+    _ := server.close()

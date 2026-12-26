@@ -37,9 +37,9 @@
         i64.const 4294836224
         i64.gt_u
         if
-          i32.const 218 ;; &"heap-exhausted"
+          i32.const 184 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 267 ;; &"a buffer does not fit the heap"
+          i32.const 233 ;; &"a buffer does not fit the heap"
           i32.const 30
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -130,7 +130,7 @@
     i32.store $heap offset=32
     local.get $t0
     ;; 11 |     out.push("header:")
-    i32.const 297 ;; &"header:"
+    i32.const 263 ;; &"header:"
     i32.const 7
     call $"impl StringBuilder.push"
     ;; 12 |     out.reserve(128)
@@ -139,7 +139,7 @@
     call $"impl StringBuilder.reserve"
     ;; 13 |     out.push("tail")
     local.get $t0
-    i32.const 304 ;; &"tail"
+    i32.const 270 ;; &"tail"
     i32.const 4
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()
@@ -233,9 +233,9 @@
     i32.sub
     i32.gt_u
     if
-      i32.const 218 ;; &"heap-exhausted"
+      i32.const 184 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 352 ;; &"collection capacity does not fit the address space"
+      i32.const 318 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -291,9 +291,9 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 218 ;; &"heap-exhausted"
+        i32.const 184 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 267 ;; &"a buffer does not fit the heap"
+        i32.const 233 ;; &"a buffer does not fit the heap"
         i32.const 30
         i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)

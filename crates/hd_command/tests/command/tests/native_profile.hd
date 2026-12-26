@@ -1,0 +1,54 @@
+## `HD_PROFILE` builds add native symbol names while ordinary release bytes stay
+## unchanged, including when both modes reuse the same stored artifacts.
+use pkg.wasm.{Section, function_names, sections}
+use pkg.{Place, exits, place, prints, program, unix, wasmtime}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.TestRunner
+
+fn shop!() -> Place $ FsRead + FsWrite + TestRunner:
+    place!("shop", [("hd.toml", prints("shop")), ("src/main.hd", program!("build_wat/main.hd"))])
+
+fn build!(
+    shop: &Place,
+    profiler: string?,
+    how: List[string],
+    file: string,
+) -> List[u8] $ Env + FsRead + FsWrite + Process:
+    command := shop.command!(["build", "--release", how...])
+    match profiler:
+        .Some(name) => _ := command.env("HD_PROFILE", name)
+        .None => pass
+    exits(&command.run!().expect("hd"), 0)
+    assert(!shop.has!("build/release/shop.wat"), "profiling does not request WAT")
+    shop.bytes!("build/release/$file")
+
+fn unnamed(wasm: &List[u8]) -> List[Section]:
+    [for section in sections(wasm) if section.name != "name" => section]
+
+it("names the functions of a profiled module, and no others"):
+    root := shop!()
+    plain := build!(&root, .None, ["--format", "wasm"], "shop.wasm")
+    assert(function_names(&plain).is_empty(), "a release is stripped")
+    # cost: three builds of a fixed program.
+    for profiler in ["perfmap", "jitdump", "perfmap"]:
+        named := build!(&root, .Some(profiler), ["--format", "wasm"], "shop.wasm")
+        assert(function_names(&named).contains(&"shop.main.main"), profiler)
+        assert(unnamed(&named) == unnamed(&plain), "$profiler: only the names differ")
+    assert(
+        build!(&root, .None, ["--format", "wasm"], "shop.wasm") == plain,
+        "a stored profiled build must not change a release",
+    )
+
+it("names the functions of a profiled image, and no others"):
+    unix()
+    wasmtime()
+    root := shop!()
+    plain := build!(&root, .None, ["--engine", "wasmtime"], "shop.cwasm")
+    named := build!(&root, .Some("perfmap"), ["--engine", "wasmtime"], "shop.cwasm")
+    assert(named != plain, "a profiled image keeps its names")
+    assert(
+        build!(&root, .None, ["--engine", "wasmtime"], "shop.cwasm") == plain,
+        "a stored profiled image must not change a release",
+    )

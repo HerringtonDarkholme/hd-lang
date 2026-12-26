@@ -1,6 +1,6 @@
 // The stages' `host.Compiler` outside the compiler, which provides it
-// natively when `HD_SELFHOST` runs a stage: an empty source, and no use
-// for the columns. It lets `hd check` see a provider file.
+// natively when `hd` runs a stage: an empty source, and no use for the
+// columns. It lets `hd check` see a provider file.
 export default {
   source_len(): number {
     return 0;
@@ -34,6 +34,9 @@ export default {
   },
   async compile(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no compiler" };
+  },
+  async prompt(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no terminal" };
   },
   async lock_file(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no launcher" };

@@ -324,7 +324,7 @@
     ;; 15 |         run(fn() -> i32: n + 1)
     local.set $env
     i64.const 0
-    i32.const 568 ;; &vtable[make#2]
+    i32.const 532 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -334,7 +334,7 @@
     i32.const 10
     i32.store $heap
     local.get $ctx
-    i32.const 568 ;; &vtable[make#2]
+    i32.const 532 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env
@@ -430,7 +430,7 @@
     ;; 15 |         run(fn() -> i32: n + 1)
     local.set $env
     i64.const 0
-    i32.const 1000 ;; &vtable[make#2]
+    i32.const 968 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -440,7 +440,7 @@
     i32.const 9
     i32.store $heap
     local.get $ctx
-    i32.const 1000 ;; &vtable[make#2]
+    i32.const 968 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env

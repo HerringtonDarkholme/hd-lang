@@ -17,7 +17,7 @@
     ;; 29 |     s := Shelf { item: +7 }
     i32.const 7
     ;; 30 |     println(s.show("e"))
-    i32.const 528 ;; &"e"
+    i32.const 492 ;; &"e"
     i32.const 1
     call $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]"
     local.set $t0
@@ -37,8 +37,8 @@
   )
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]" (param $self i32) (param $extra.0 i32) (param $extra.1 i32) (result i32 i32)
     ;; 26 |         both("q", self.item, extra)
-    i32.const 512 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 529 ;; &"q"
+    i32.const 476 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 493 ;; &"q"
     i32.const 1
     local.get $self
     local.get $extra.0
@@ -463,7 +463,7 @@
         call $rt:release_known
       end
     end
-    i32.const 524 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
+    i32.const 488 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
     i32.const 9
     local.get $v.0
     local.get $v.1

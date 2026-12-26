@@ -1,0 +1,101 @@
+## Test bodies (spec/lang/10-modules.md "Test Cases", "Test Outcomes";
+## spec/lang/05-expressions.md "Propagation In Test Blocks"): `hd test` runs
+## each form of an `it` body and reports its outcome, and checking holds each
+## form to its rules.
+use pkg.{Place, exits, manifest, place, program}
+use std.fs.FsWrite
+use std.testing.TestRunner
+
+# Errors with a cause, which a `?` in a test body propagates.
+let ERRORS: string = "test_bodies/errors.hd"
+
+fn notes!(lib: string) -> Place $ FsWrite + TestRunner:
+    place!("notes", [("hd.toml", manifest("notes")), ("src/lib.hd", lib)])
+
+# `expr.try.test.with-try.reference-values`,
+# `module.testing.err-runner-source-report`: a body that uses `?` returns
+# `Result[void, dyn Error]`. `.Ok(())` passes; an `.Err` fails, and the runner
+# prints the error and its cause chain in its own report on standard output,
+# for an `it` body and an `it_each` row alike.
+it("passes a try body on ok and reports an err with its causes"):
+    notes := notes!(program!(ERRORS) + program!("test_bodies/try.hd"))
+    ran := notes.hd!(["test"])
+    assert_equal(
+        (ran.stdout, ran.stderr),
+        (
+            "FAIL src/lib.hd:20: saves on a full disk\n"
+            + "    cannot save notes.txt\n"
+            + "    source: disk full\n"
+            + "    repro: hd test src/lib.hd --filter \"saves on a full disk\"\n"
+            + "FAIL src/lib.hd:24: saves each[1]\n"
+            + "    cannot save notes.txt\n"
+            + "    source: disk full\n"
+            + "    repro: hd test src/lib.hd --filter \"saves each[1]\"\n"
+            + "test result: FAILED. 2 passed; 2 failed; 0 ignored\n",
+            "",
+        ),
+    )
+    exits(&ran, 1)
+    json := notes.hd!(["test", "--format", "json", "--filter", "full disk"])
+    assert_equal(
+        (json.stdout, json.stderr),
+        (
+            "{\"kind\":\"test\",\"name\":\"saves on a full disk\",\"outcome\":\"failed\",\"message\":\"cannot save notes.txt\\nsource: disk full\"}\n"
+            + "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":0,\"failed\":1,\"ignored\":0,\"status\":1}\n",
+            "",
+        ),
+    )
+
+# `module.testing.it.form`, `expr.try.test.explicit-closure`: an explicit
+# body, given by name or after the name, keeps its own `Termination` result.
+# `ExitCode(0)` and `.Ok(())` pass, another code and an `.Err` fail. A plain
+# function and a non-suspending closure are bodies too, a body with a
+# `timeout` reports it first, and a body whose row holds `TestRunner` runs in
+# a unit test (`module.testing.unit-row.test-runner`).
+it("keeps an explicit body's own result"):
+    ran := notes!(program!("test_bodies/an_explicit_body_keeps_its_own_result.hd")).hd!(["test"])
+    assert_equal(
+        (ran.stdout, ran.stderr),
+        (
+            "FAIL src/lib.hd:20: fails with code three\n"
+            + "    `report()` returned `ExitCode(3)`\n"
+            + "    repro: hd test src/lib.hd --filter \"fails with code three\"\n"
+            + "FAIL src/lib.hd:24: fails a bad port\n"
+            + "    bad port: 0\n"
+            + "    repro: hd test src/lib.hd --filter \"fails a bad port\"\n"
+            + "test result: FAILED. 6 passed; 2 failed; 0 ignored\n",
+            "",
+        ),
+    )
+    exits(&ran, 1)
+
+# Its result must implement `Termination` (`expr.try.test.explicit-closure`),
+# its row may hold only what the runner binds for a unit test
+# (`module.testing.unit-row.test-runner`), and `it` takes exactly one body.
+it("checks an explicit body"):
+    # cost: one check per body listed here.
+    for (body, code) in [
+        ("it(\"an optional result\", body=fn!() -> i32?: .None)", "unsatisfied-trait-bound"),
+        ("it(\"prints\", body=fn!() -> void \$ Console: println(1))", "missing-requirement"),
+        ("it(\"no body\")", "argument-count"),
+        ("it(\"two bodies\", fn!(): pass, body=fn!(): pass)", "duplicate-argument"),
+    ]:
+        ran := notes!("tests:\n    $body\n").hd!(["check", "--tests"])
+        exits(&ran, 101)
+        assert(ran.stderr.contains(code), "$body: ${ran.stderr}")
+
+# `std-testing.option.timeout-any-duration`, `.timeout-at-run`: the case of an
+# explicit body evaluates its `timeout` before it calls the body, so a body
+# that runs past it fails with `time-limit`, and one that uses `?` within its
+# budget passes.
+it("runs an explicit body under its timeout"):
+    ran := notes!(program!(ERRORS) + program!("test_bodies/timeout.hd")).hd!(["test"])
+    assert_equal(
+        ran.stdout,
+        "PANIC src/lib.hd:24: spins\n"
+        + "    panic: time-limit: the test case ran longer than its timeout of 100ms\n"
+        + "    repro: hd test src/lib.hd --filter \"spins\"\n"
+        + "test result: FAILED. 1 passed; 1 failed; 0 ignored\n",
+        ran.stderr,
+    )
+    exits(&ran, 1)

@@ -8,15 +8,15 @@
     local.get $first
     if
     ;; 15 |         return read
-      i32.const 244 ;; &vtable[read#adapter]
+      i32.const 212 ;; &vtable[read#adapter]
       return
     ;; 14 |     if first:
     end
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 212 ;; &vtable[read#adapter]
   )
   (func $use_view (param $value i32) (result i32) (local $t0 i32)
     ;; 23 |     view()(value) + control()(value)
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 212 ;; &vtable[read#adapter]
     local.get $value
     i32.const 0
     i32.const 0
@@ -44,18 +44,18 @@
   )
   (func $view (result i32)
     ;; 11 |     read
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 212 ;; &vtable[read#adapter]
   )
   (func $use_early_view (param $first i32) (param $value i32) (result i32)
     ;; 26 |     early_view(first)(value)
     block
       local.get $first
       if
-        i32.const 244 ;; &vtable[read#adapter]
+        i32.const 212 ;; &vtable[read#adapter]
         local.set $first
         br 1
       end
-      i32.const 244 ;; &vtable[read#adapter]
+      i32.const 212 ;; &vtable[read#adapter]
       local.set $first
     end
     local.get $first

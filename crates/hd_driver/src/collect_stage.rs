@@ -24,11 +24,11 @@ use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
-use super::opt_answers::{opt, unhex};
+use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
-use super::own::reads::Reads;
+use super::own::reads::Kind;
 use super::own::scans::Scans;
 use super::starts::Starts;
 use super::{Env, lock};
@@ -176,12 +176,12 @@ impl Env<'_> {
         };
         let made = self.talk(
             write,
-            &mut |request, told| {
-                if !request.starts_with("c_") {
-                    return self.stated_answer(request, told);
+            &mut |asked, told| {
+                if !asked.kind.starts_with("c_") {
+                    return self.stated_answer(asked, told);
                 }
                 crate::work::stage_ask();
-                let answer = self.collect_answer(request, told, &mut given.borrow_mut());
+                let answer = self.collect_answer(asked, told, &mut given.borrow_mut());
                 answer.unwrap_or_default()
             },
             |r, told, _| {
@@ -297,21 +297,23 @@ impl Env<'_> {
         Some(out)
     }
 
-    /// The answer to `request`, a question of `pkg.mono.asked`; `None` for
+    /// The answer to `asked`, a question of `pkg.mono.asked`; `None` for
     /// one that does not read.
     pub(super) fn collect_answer(
         &self,
-        request: &str,
+        asked: Question<'_>,
         told: &mut Told,
         given: &mut Given,
     ) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+        let r = &mut Reader::new(asked.bytes);
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
-        if self.answer_collection(kind, r, &t, given, &mut w).is_none() || !r.ok() {
+        if self
+            .answer_collection(asked.kind, r, &t, given, &mut w)
+            .is_none()
+            || !r.ok()
+        {
             told.forget(had);
             return None;
         }
@@ -364,14 +366,24 @@ impl Env<'_> {
                 let types = self.closed_types(t.def(r.u32())?);
                 self.rows(w, |rows| rows.types(&types))
             }
-            "c_exclusive" | "c_relies" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                self.answer_instance(kind, node, given, w)
+            "c_exclusive" => {
+                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                let copy = (self.run.summaries.as_ref()).and_then(|all| all.copy(node));
+                if let Some(copy) = opt(copy, w) {
+                    w.u32(1);
+                    self.give_body(Some(&copy), &copy, given, w)?;
+                }
+                Some(())
+            }
+            "c_relies" => {
+                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                w.blob(&self.fact(node, Kind::Exclusive));
+                Some(())
             }
             "c_lent" => {
                 while !r.at_end() {
                     let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                    w.u64(self.lent(node));
+                    w.blob(&self.fact(node, Kind::Lent));
                 }
                 Some(())
             }
@@ -420,7 +432,7 @@ impl Env<'_> {
             }
             "c_store" => {
                 let place = given.places.get(r.u32() as usize)?;
-                let (reads, wire) = (Reads::of(r.blob()), r.blob());
+                let (reads, wire) = (self.p.copies.reads(r.blob()), r.blob());
                 let body = self.store_written(place, reads, wire)?;
                 w.u32(given.hold(Arc::new(body)));
                 Some(())
@@ -433,26 +445,6 @@ impl Env<'_> {
             }
             _ => None,
         }
-    }
-
-    /// Answers of an instance's exclusive copy.
-    fn answer_instance(
-        &self,
-        kind: &str,
-        (def, args): (DefId, TyList),
-        given: &mut Given,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let made = self.exclusive_body(def, args);
-        if kind == "c_relies" {
-            if let Some((relies, _)) = opt(made, w) {
-                w.u64(relies);
-            }
-        } else if let Some((_, body)) = opt(made, w) {
-            w.u32(1);
-            self.give_body(Some(&body), &body, given, w)?;
-        }
-        Some(())
     }
 
     /// The number of the owned form that an earlier build kept of a body the

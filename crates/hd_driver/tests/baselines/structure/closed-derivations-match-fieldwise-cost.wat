@@ -440,7 +440,7 @@
       call $rt:release_ref
     end
     ;; 65 |     println("fieldwise Eq Hash Debug")
-    i32.const 796 ;; &"fieldwise Eq Hash Debug"
+    i32.const 760 ;; &"fieldwise Eq Hash Debug"
     i32.const 23
     local.get $provider0
     local.get $provider0.vtable
@@ -543,7 +543,7 @@
     global.set $stack
     block
       block
-        i32.const 819 ;; &"Pair"
+        i32.const 783 ;; &"Pair"
         i32.const 4
         local.set $shape.name.1
         local.set $shape.name.0
@@ -579,7 +579,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        i32.const 823 ;; &"first"
+        i32.const 787 ;; &"first"
         i32.const 5
         local.get $out
         call $"impl DebugStruct.field[&u64]"
@@ -591,7 +591,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        i32.const 828 ;; &"second"
+        i32.const 792 ;; &"second"
         i32.const 6
         local.get $self
         call $"impl DebugStruct.field[&u64]"
@@ -639,7 +639,7 @@
     global.set $stack
     local.get $t0
     local.get $out
-    i32.const 819 ;; &"Pair"
+    i32.const 783 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
@@ -658,7 +658,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 823 ;; &"first"
+    i32.const 787 ;; &"first"
     i32.const 5
     local.get $self
     call $"impl DebugStruct.field[&u64]"
@@ -671,7 +671,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 828 ;; &"second"
+    i32.const 792 ;; &"second"
     i32.const 6
     local.get $self
     call $"impl DebugStruct.field[&u64]"

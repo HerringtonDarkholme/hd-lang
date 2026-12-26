@@ -1,0 +1,331 @@
+## What the pages of a package, or of std, are made from: what the compiler's
+## check gives ([`Material`]), the documented texts with the files that they
+## include, and std's own texts ([`Std`]). `hd doc` writes the pages, and `hd
+## lint` asks for the links in them that lead to nothing.
+##
+## Cost: one read of each documented source that the check did not read, of
+## each file that one includes, and of each source of std.
+use pkg.diag.record.{Place, Report, error}
+use pkg.disk.includes.Includes
+use pkg.disk.std_tree.{Place as Tree, StdTree}
+use pkg.doc.data.Example
+use pkg.doc.example_facts.Checked
+use pkg.doc.examples.{DocTest, IncludeError}
+use pkg.doc.exports.{Module, Named, Package}
+use pkg.doc.html.Templates
+use pkg.doc.impls.read_units
+use pkg.doc.links.BrokenLink
+use pkg.doc.shell.Bar
+use pkg.doc.site.render
+use pkg.hash.xxh3.Hash128
+use pkg.modules.paths.{module_below, package_ident, role_of}
+use pkg.types.wire.Reader
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+## A source below a package's source root: the path that the compiler lists it
+## by, its path below the package, and its text, when the check read it.
+struct Source:
+    listed: string
+    shown: string
+    text: string?
+
+## A package of the check, and the requirement that names it.
+pub struct Sources:
+    ## The requirement's key, empty for the package itself.
+    pub key: string
+    pub name: string
+    ## The version that the requirement selected; none for a local package.
+    pub version: string?
+    pub directory: string
+    files: List[Source]
+
+impl Sources:
+    ## The text of its library's root module; none without one.
+    pub fn root_text!(&self) -> string? $ FsRead:
+        let .Some(file) = self.files.iter().find(fn(f): f.listed == "src/lib.hd") else:
+            return .None
+        read_text!(Path(self.directory).join(file.shown)).ok()
+
+## What the check of a package gives its pages, or, with no package, that of
+## std.
+pub struct Material:
+    ## The package itself, and then what it requires.
+    pub packages: List[Sources]
+    # The modules of its executables.
+    entries: List[string]
+    # The modules that other packages see, by full path.
+    pages: List[string]
+    # What the names in each module mean, for the links.
+    scopes: List[(string, List[(string, Named)])]
+    # The interface of each unit, which says what a text does not.
+    units: List[(string, List[u8])]
+
+fn maybe(r: &mut Reader) -> string?:
+    if r.u8() == 1: .Some(r.str()) else: .None
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn read_source(r: &mut Reader) -> Source:
+    listed := r.str()
+    shown := r.str()
+    Source { listed, shown, text: maybe(r) }
+
+fn read_package(r: &mut Reader) -> Sources:
+    key := r.str()
+    name := r.str()
+    version := maybe(r)
+    directory := r.str()
+    Sources { key, name, version, directory, files: [for _ in 0..r.count() => read_source(r)] }
+
+fn read_named(r: &mut Reader) -> (string, Named):
+    name := r.str()
+    module := r.str()
+    named := match maybe(r):
+        .Some(item) => Named.Item(module, item)
+        .None => Named.Module(module)
+    (name, named)
+
+fn read_scope(r: &mut Reader) -> (string, List[(string, Named)]):
+    module := r.str()
+    (module, [for _ in 0..r.count() => read_named(r)])
+
+fn read_unit(r: &mut Reader) -> (string, List[u8]):
+    unit := r.str()
+    (unit, r.blob())
+
+pub fn read_material(r: &mut Reader) -> Material:
+    packages := [for _ in 0..r.count() => read_package(r)]
+    entries := texts(r)
+    pages := texts(r)
+    scopes := [for _ in 0..r.count() => read_scope(r)]
+    Material { packages, entries, pages, scopes, units: [for _ in 0..r.count() => read_unit(r)] }
+
+## The documented modules of a package, with what they include.
+pub struct Documented:
+    pub modules: List[Module]
+    ## Their examples, when they were asked for.
+    pub examples: List[DocTest]
+    includes: *mut Includes
+
+impl Material:
+    ## The keys that `dep.KEY` names (`cli.doc.name.dependency`), and the root
+    ## module of each one's package.
+    pub fn keys(&self) -> List[(string, string)]:
+        [for p in &self.packages if p.key != "" => (package_ident(p.key), package_ident(p.name))]
+
+    ## The modules of `package` that `hd doc` documents
+    ## (`cli.doc.public-modules`): the library's, and with `private` also the
+    ## executables' (`cli.doc.main`). The error is the first text that cannot
+    ## be read, or its include line that names no such file.
+    pub fn documented!(
+        &self,
+        package: &Sources,
+        private: bool,
+        examples: bool,
+    ) -> Result[Documented, Report] $ FsRead:
+        includes := box(Includes::new(.Package(package.directory)))
+        let mut out = Documented { modules: [], examples: [], includes }
+        for file in &package.files:
+            module := module_below(file.listed)
+            role := role_of(file.listed)
+            executable := package.key == "" && self.entries.contains(&module)
+            if !(role == .Lib && !executable || private && role == .Exe):
+                continue
+            text := match file.text:
+                .Some(text) => text
+                .None =>
+                    path := Path(package.directory).join(file.shown)
+                    match read_text!(path):
+                        .Ok(text) => text
+                        .Err(_) =>
+                            let mut report = error("cannot be read")
+                            report.place = Place { file: .Some(file.shown) }
+                            return .Err(report)
+            found := match includes.documentation!(text, module, examples):
+                .Ok(found) => found
+                .Err(why) => return .Err(unread(file.shown, &why))
+            out.modules.push(Module { path: module, text })
+            out.examples.extend(found.examples)
+        .Ok(out)
+
+    ## The view of `package` for its pages, or with `units` false for what
+    ## reads no interface.
+    pub fn package(&self, package: &Sources, from: &Documented, std: &Std, units: bool) -> Package:
+        includes := from.includes
+        root := package_ident(package.name)
+        own := package.key == ""
+        let mut p = Package {
+            name: package.name,
+            root,
+            modules: from.modules.clone(),
+            doc_pages: self.pages.clone(),
+            deps: if own: self.keys() else: [(package_ident(package.key), root)],
+            std: std.modules.clone(),
+            include: fn(path): includes.held(path),
+            std_include: std.reader(),
+            scopes: if own: self.scopes.clone() else: []
+        }
+        if units:
+            self.interfaces(&mut p)
+        p
+
+    ## The view of std for its own pages.
+    pub fn std(&self, std: &Std) -> Package:
+        let mut p = Package {
+            name: "std",
+            root: "std",
+            modules: [for m in &std.modules => Module {
+                path: if m.path == "mod": "" else: m.path,
+                text: m.text,
+            }],
+            doc_pages: self.pages.clone(),
+            include: std.reader(),
+            std_include: std.reader(),
+            scopes: self.scopes.clone(),
+        }
+        self.interfaces(&mut p)
+        p
+
+    fn interfaces(&self, p: &mut Package) -> void:
+        let (impls, outside) = read_units(p.root, &self.units)
+        p.impls = impls
+        p.outside = outside
+
+    ## The links in the documentation of the package itself that lead to
+    ## nothing (`cli.doc.link.broken.lint`). Cost: that of its pages, without
+    ## their HTML.
+    pub fn broken_links!(&self, std: &Std) -> Result[List[BrokenLink], Report] $ FsRead:
+        package := &self.packages[0]
+        documented := self.documented!(package, false, false)?
+        p := self.package(package, &documented, std, true)
+        # Without templates a page is its texts, whose links are looked up.
+        let examples: Map[string, Example] = {}
+        .Ok(render(box(p), box(Bar {}), box(Templates { sources: {} }), &examples).broken)
+
+## The report of an include line of the file `shown` that cannot be read
+## (`cli.doc.include.span`).
+fn unread(shown: string, why: &IncludeError) -> Report:
+    let mut report = error("cannot include `${why.path}`: ${why.message}")
+    report.code = .Some("doc-include")
+    let line: u64? = .Some(u64(why.line))
+    report.place = Place {
+        file: .Some(shown),
+        line,
+        column: .Some(u64(why.column)),
+        end_line: line,
+        end_column: .Some(u64(why.end_column)),
+    }
+    report
+
+## The distributed std source tree, including its documentation.
+pub struct Std:
+    ## `text` for `std.text`, and `mod` for std's root.
+    pub modules: List[Module]
+    ## Its examples, when they were asked for.
+    pub examples: List[DocTest]
+    includes: *mut Includes
+    tree: *mut StdTree
+
+# The module of the runtime's entry, which is no part of std's documentation.
+let ENTRY: string = "rt/entry/mod.hd"
+
+impl Std:
+    ## Reads the std at `place`, of the compiler of version `version` that was
+    ## built with a std of `identity`.
+    pub fn open!(
+        place: &Tree,
+        identity: Hash128,
+        version: string,
+        examples: bool,
+    ) -> Result[Std, string] $ FsRead:
+        tree := box(StdTree::open!(place, identity, version)?)
+        includes := box(Includes::new(.Std(tree)))
+        let mut std = Std { modules: [], examples: [], includes, tree }
+        for file in tree.sources():
+            let .Some(stem) = file.path.strip_suffix(".hd") else:
+                continue
+            if file.path == ENTRY:
+                continue
+            text := tree.text!(file.path).ok_or("cannot read std source ${file.path}")?
+            # A line that names no file stays as it is written, and the tree
+            # keeps what is wrong with a file.
+            match includes.documentation!(text, module_below(file.path), examples):
+                .Ok(found) => std.examples.extend(found.examples)
+                .Err(_) => ()
+            path := stem.strip_suffix("/mod").unwrap_or(stem).replace("/", ".")
+            std.modules.push(Module { path, text })
+        .Ok(std)
+
+    ## The view of std in which `hd doc std.NAME` looks its names up.
+    pub fn names(&self) -> Package:
+        Package {
+            name: "std",
+            root: "",
+            modules: [],
+            doc_pages: [],
+            std: self.modules.clone(),
+            std_include: self.reader(),
+        }
+
+    fn reader(&self) -> fn(string) -> string?:
+        includes := self.includes
+        fn(path): includes.held(path)
+
+    ## What was wrong with its files, an error of the installation.
+    pub fn problem(&self) -> string?:
+        if self.tree.errors.is_empty(): .None else: .Some(self.tree.errors.join("\n"))
+
+## The doc tests of `examples` that are to compile, and the path that the
+## program of each is checked at.
+pub fn programs(examples: List[DocTest]) -> List[(string, DocTest)]:
+    let mut out: List[(string, DocTest)] = []
+    for test in examples:
+        if test.compile_fail.is_none():
+            out.push(("tests/\$doc${out.len()}.hd", test))
+    out
+
+## `test`, which was checked as `module`.
+pub fn checked(test: &DocTest, module: string) -> Checked:
+    Checked {
+        module,
+        program: program(test),
+        code: test.code,
+        lines: [for line in &test.lines => (line.at, i64(line.shift))],
+        input: test.repl_input(),
+    }
+
+pub fn program(test: &DocTest) -> string:
+    test.head + test.registration + test.body
+
+tests:
+    use pkg.command.testing.write_material
+    use pkg.deps.testing.Counted
+    use pkg.types.wire.{reader, writer}
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("each documented source and each file that they include is read once"):
+        let mut counts: List[usize] = []
+        for n in [10, 40]:
+            disk := MemoryFs::new()
+            let mut files: List[string] = []
+            $.with(FsWrite=disk):
+                create_dir_all!(Path("/w/src")).unwrap()
+                write_text!(Path("/w/a.md"), "A.").unwrap()
+                for i in 0..n:
+                    files.push("src/m$i.hd")
+                    write_text!(Path("/w/src/m$i.hd"), "## @include(\"a.md\")\n").unwrap()
+            let mut w = writer()
+            write_material(&mut w, "shop", "/w", &files, &["shop"], "money", "/m")
+            let mut r = reader(w.bytes)
+            material := read_material(&mut r)
+            assert(r.ok() && r.at_end())
+            counted := box(Counted { files: disk })
+            $.with(FsRead=counted):
+                let .Ok(found) = material.documented!(&material.packages[0], false, true) else:
+                    panic("a text is not read")
+                assert_equal(found.modules.len(), n)
+            counts.push(counted.asked.len() - n)
+        # Past the sources, the root and the included file.
+        assert_equal(counts[0], counts[1])

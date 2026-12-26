@@ -1,0 +1,42 @@
+## The processes of this computer, as `ps` lists them.
+use std.path.Path
+use std.process.{Command, Process}
+use std.time.{Clock, Duration, elapsed, minutes, monotonic, ms, sleep}
+
+## The processes that run now: id, parent, state and command.
+pub fn processes!() -> List[(u32, u32, string, string)] $ Process:
+    listed := Command::new("ps").args(["-A", "-o", "pid=,ppid=,stat=,comm="]).run!().expect("ps")
+    let mut all = []
+    # cost: one step per process.
+    for line in listed.stdout.lines():
+        words := [for word in line.split_whitespace() => word]
+        if words.len() >= 4:
+            all.push((words[0].parse().unwrap(), words[1].parse().unwrap(), words[2], words[3]))
+    all
+
+## The process `name` below the process `root`, waited for up to a minute.
+pub fn below!(root: u32, name: string) -> u32 $ Clock + Process:
+    started := monotonic()
+    while elapsed(started) < 1minutes:
+        all := processes!()
+        let mut tree = [root]
+        let at = 0
+        # cost: the processes below `root` times all of them.
+        while at < tree.len():
+            for (id, parent, _, command) in &all:
+                if parent == tree[at]:
+                    if Path(command).file_name() == .Some(name):
+                        return id
+                    tree.push(id)
+            at += 1
+        sleep!(20ms)
+    panic("no $name started below $root")
+
+## Whether `id` ends within `limit`: it is gone, or only waits to be reaped.
+pub fn ends!(id: u32, limit: Duration) -> bool $ Clock + Process:
+    started := monotonic()
+    while elapsed(started) < limit:
+        if !processes!().iter().any(fn(p): p._0 == id && !p._2.starts_with("Z")):
+            return true
+        sleep!(10ms)
+    false

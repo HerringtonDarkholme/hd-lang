@@ -1,0 +1,6 @@
+fn div(a: i32, b: i32) -> i32:
+    a / b
+
+pub fn main() -> void $ Console:
+    println("start")
+    println(div(+7, +0))

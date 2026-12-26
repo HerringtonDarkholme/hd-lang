@@ -65,7 +65,6 @@ enum Made {
     Front,
     Opt,
     Code,
-    Packages,
     HostAbi,
 }
 
@@ -77,15 +76,14 @@ impl Made {
             Program::Front => Some(Made::Front),
             Program::Opt => Some(Made::Opt),
             Program::Code => Some(Made::Code),
-            Program::Packages => Some(Made::Packages),
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
             Program::Syntax
             | Program::Lex
             | Program::Lint
             | Program::Diag
-            | Program::Doc
-            | Program::Lsp
+            | Program::Edit
+            | Program::Packages
             | Program::AbiModel
             | Program::TirView
             | Program::Cases

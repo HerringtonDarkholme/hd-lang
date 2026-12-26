@@ -1,0 +1,15 @@
+
+use std.time.{Duration, h, ms}
+
+fn budget() -> Duration: 1h
+
+fn forever(stop: i32) -> i32:
+    let total: i32 = 0
+    while total != stop:
+        total = (total + 1) % 1000
+    total
+
+tests:
+    it("spins", timeout=100ms, body=fn!(): _ := forever(-1))
+
+    it("saves in time", timeout=budget(), body=fn!() -> Result[void, SaveError]: save(1))

@@ -72,7 +72,7 @@ use pkg.tir.tag.{
     REF_DYN,
     STORE,
 }
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, U8}
 use pkg.types.wire.{Reader, TableWriter, Writer, read_tables, table_writer, writer}
@@ -233,11 +233,11 @@ impl Effects:
             .None => self.build.body(def)?
         b := &code.body
         at := self.reading(def, args)
-        subs := topology(b).sub
+        within := subs(b)
         let runs = false
         for i in 0..b.len():
             tag := b.tags[i]
-            if subs[i] != 0 || !runs_code(tag):
+            if within[i] != 0 || !runs_code(tag):
                 continue
             gone := if tag == CALL:
                 self.discards(&at, b, i)
@@ -474,6 +474,7 @@ impl Effects:
         let mut keys: List[u32] = []
         for k in &wanted:
             if r.u8() != 0:
+                _ := r.count()
                 known[*k] = box(read_summary(&mut r))
                 continue
             source := read_source(&mut r)
@@ -575,7 +576,10 @@ impl Effects:
             let (def, args) = self.found.nodes[*k]
             if !self.name(&mut tables, &mut words, def, args):
                 return
+            at := words.len()
+            words.push(0)
             write_summary(&*self.found.known[k], &mut words)
+            words[at] = u32(4 * (words.len() - at - 1))
         _ := self.build.ask("summarized", &tables, &words)
 
     # The rows of `def` and of its arguments.

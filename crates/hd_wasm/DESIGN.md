@@ -3090,6 +3090,13 @@ stored emits nothing and starts no other instance.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.
+- **Passes of one function** (`clean.hd`). An optimized unit's functions have
+  the passes that read nothing else (`pkg.wasm_opt.alone`: folded constants
+  and the local rules) where they are emitted, and the store keeps what
+  those leave. A link runs them again on the functions that its own choices
+  change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
+  splits its passes the same way: it simplifies a module before it writes
+  the summary and the bitcode that every link starts from.
 - **By address** (`taken.hd`): the job that owns a body leaves in it what
   the body does with the parameters whose types may live by address
   (`Body.taken`). Whoever emits the function, or a call of it, asks its own
@@ -3187,6 +3194,24 @@ REPL input also get each function's map and the session's new tables.
   reads, such as the names of inlined calls. Threads on one heap would share
   the functions, but hd 0.0.14 lets no thread's closure reach a top-level
   `let`, which every constant of the optimizer is.
+- **What an earlier link made** (`wasm_opt/kept.hd`). After an edit nearly
+  every unit is what it was, and most of a release link was the passes on its
+  functions. So the store keeps for each unit of a program what the steps gave
+  the last time: the summary of its functions, what they name, and their code
+  after the rules. Each comes with a hash of all that its step read: the stored
+  code with the link's choices, then which parameters hold only constants and
+  which callees do nothing, then which functions are reached and the vtables'
+  words. A worker makes the hash first, and where it is the same it takes the
+  result and does not read the code. Where it is another, it reads the code and
+  runs the steps so far, so a change that reaches a unit late costs that unit
+  alone. ThinLTO's cache keys a module by what the thin link decided of it; here
+  a step's facts rest on what the step before gave, hence a hash for each. An
+  edit moves the program's symbol numbers, so hashes and results name a symbol
+  by its place in the unit, and those that only a fact brings after these. A
+  debug `hd` runs every step again and compares. An entry is replaced by the
+  next link of the same program that finds other facts, so the store holds one
+  for each unit and program, not one for each edit. A checked build, a tool's,
+  a session's and one that is not optimized keep none.
 - **A step leaves nothing for the next to find.** A run of the local rules
   walks a body about twenty times, so a later pass that changes a body costs
   another twenty. The first step therefore folds the literals and drops the

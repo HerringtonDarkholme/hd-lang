@@ -504,9 +504,9 @@
             i32.load $heap offset=8
             i32.ge_u
             if
-              i32.const 697 ;; &"index-out-of-bounds"
+              i32.const 663 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 716 ;; &"list index out of bounds"
+              i32.const 682 ;; &"list index out of bounds"
               i32.const 24
               i32.const 2
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -637,7 +637,7 @@
       end
     end
     local.get $alias
-    i32.const 740 ;; &"after the loop"
+    i32.const 706 ;; &"after the loop"
     i32.const 14
     call $"impl[T] List[T].push[string]"
   )

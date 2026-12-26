@@ -32,6 +32,7 @@ use pkg.lsp.text.{Encoding, Lines, choose, spliced, with_name}
 use pkg.lsp.uri.{of_path, path_of}
 use std.encoding.json.{Json, from_json}
 use std.encoding.{Deserialize, rename_all}
+use std.io.IoError
 
 ## A question for the compiler about the project `root`.
 @derive(Eq, Clone, Debug)
@@ -64,18 +65,18 @@ pub struct File:
 pub trait Host:
     ## The version of `hd`.
     fn version(&mut self) -> string
-    ## Writes bytes to the client.
-    fn write(&mut self, bytes: List[u8]) -> void
+    ## Writes bytes to the client, or says why it reads no more.
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
     ## The project that holds the file at a path, and the file as the project
     ## lists it; `.None` when none does.
-    fn locate(&mut self, path: string) -> (string, string)?
+    fn locate!(&mut self, path: string) -> (string, string)?
     ## The front stage's answer, or why the project does not load.
-    fn run(&mut self, asked: &Query) -> Result[List[u8], string]
+    fn run!(&mut self, asked: &Query) -> Result[List[u8], string]
     ## The file of the module `module` in the last run of `root` that asked
     ## for a completion, or for something else.
-    fn source(&mut self, root: string, module: string, completed: bool) -> File?
+    fn source!(&mut self, root: string, module: string, completed: bool) -> File?
     ## Forgets the project `root`, which has no open document.
-    fn close(&mut self, root: string) -> void
+    fn close!(&mut self, root: string) -> void
 
 # The parameters that a method reads. Others are ignored.
 @derive(Deserialize)
@@ -162,24 +163,26 @@ impl Server:
         if self.state == .ShutDown: 0 else: 1
 
     ## Takes bytes of the client's, and answers each message that is whole.
-    ## The exit status once the server ends.
-    pub fn take(&mut self, bytes: List[u8]) -> u8?:
+    ## The exit status once the server ends, as it does for a client that reads
+    ## no answer: that one sends no `shutdown` either.
+    pub fn take!(&mut self, bytes: List[u8]) -> u8?:
         self.inbox.push(bytes)
         while true:
             match self.inbox.next()?:
                 .Ok(message) =>
                     if method_of(&message) == .Some("exit"):
                         return .Some(self.status())
-                    for out in self.answer(&message):
-                        self.host.write(framed(&out))
+                    for out in self.answer!(&message):
+                        if self.host.write!(framed(&out)).is_err():
+                            return .Some(1)
                 .Err(_) =>
                     why := Failure { code: PARSE_ERROR, message: "the message is not JSON" }
-                    self.host.write(framed(&response(.Null, .Err(why))))
+                    _ := self.host.write!(framed(&response(.Null, .Err(why))))
                     return .Some(1)
         .None
 
     # The response to `message`, `.None` to a notification.
-    fn answer(&mut self, message: &Json) -> Json?:
+    fn answer!(&mut self, message: &Json) -> Json?:
         params := message.get("params").unwrap_or(.Null)
         let .Some(method) = method_of(message) else:
             # The client's response to a request, of which the server sends none.
@@ -189,18 +192,19 @@ impl Server:
             return .Some(response(message.get("id").unwrap_or(.Null), .Err(why)))
         let .Some(id) = message.get("id") else:
             if self.state == .Ready:
-                self.notice(method, params)
+                self.notice!(method, params)
             return .None
-        .Some(response(id, self.request(method, params)))
+        .Some(response(id, self.request!(method, params)))
 
-    fn notice(&mut self, method: string, params: Json) -> void:
+    fn notice!(&mut self, method: string, params: Json) -> void:
         # A notification has no response, so one that does not fit is ignored.
         match method:
             "textDocument/didOpen" =>
                 for x in from_json::[Opens](params).ok():
                     doc := x.text_document
-                    host := self.host
-                    at := path_of(doc.uri).and_then(fn(path): host.locate(path))
+                    let at: (string, string)? = .None
+                    for path in path_of(doc.uri):
+                        at = self.host.locate!(path)
                     self.open[doc.uri] = Open { text: doc.text, at }
             "textDocument/didChange" =>
                 for x in from_json::[Changes](params).ok():
@@ -209,7 +213,7 @@ impl Server:
                 for x in from_json::[Of](params).ok():
                     for (root, _) in self.open.remove(&x.text_document.uri).and_then(fn(d): d.at):
                         if self.texts(root).is_empty():
-                            self.host.close(root)
+                            self.host.close!(root)
             _ => pass
 
     # Applies the changes in order. Cost: each is linear in the text.
@@ -225,7 +229,7 @@ impl Server:
                     doc.text = spliced(doc.text, lo, hi, c.text)
                 .None => doc.text = c.text
 
-    fn request(&mut self, method: string, params: Json) -> Result[Json, Failure]:
+    fn request!(&mut self, method: string, params: Json) -> Result[Json, Failure]:
         if self.state == .ShutDown:
             return .Err(Failure { code: INVALID_REQUEST, message: "the server is shut down" })
         if method == "initialize":
@@ -236,13 +240,13 @@ impl Server:
             "shutdown" =>
                 self.state = .ShutDown
                 .Ok(.Null)
-            "textDocument/hover" => self.hover(fit(params)?)
-            "textDocument/definition" => self.definition(fit(params)?)
+            "textDocument/hover" => self.hover!(fit(params)?)
+            "textDocument/definition" => self.definition!(fit(params)?)
             "textDocument/references" =>
                 let within: Within = fit(params.clone())?
-                self.references(fit(params)?, within.context.include_declaration)
-            "textDocument/completion" => self.completion(fit(params)?)
-            "completionItem/resolve" => self.resolve(params)
+                self.references!(fit(params)?, within.context.include_declaration)
+            "textDocument/completion" => self.completion!(fit(params)?)
+            "completionItem/resolve" => self.resolve!(params)
             "textDocument/formatting" => self.formatting(fit(params)?)
             _ => .Err(Failure { code: METHOD_NOT_FOUND, message: "no method `$method`" })
 
@@ -287,7 +291,7 @@ impl Server:
 
     # The project and the answer to `ask` at a place, `.None` for a document
     # that is not open or that no project holds.
-    fn ask(&mut self, at: &Place, ask: Ask) -> Result[(string, List[u8])?, Failure]:
+    fn ask!(&mut self, at: &Place, ask: Ask) -> Result[(string, List[u8])?, Failure]:
         let .Some(doc) = self.open.get(&at.text_document.uri) else:
             return .Ok(.None)
         let .Some((root, file)) = doc.at else:
@@ -300,47 +304,47 @@ impl Server:
             for d in &mut open:
                 if d._0 == file:
                     d._1 = with_name(written, offset)
-        answer := self.host.run(&Query { root, ask, file, offset, open }).map_err(failed)?
+        answer := self.host.run!(&Query { root, ask, file, offset, open }).map_err(failed)?
         .Ok(.Some((root, answer)))
 
-    fn hover(&mut self, at: Place) -> Result[Json, Failure]:
-        let .Some((root, answer)) = self.ask(&at, .Refers)? else:
+    fn hover!(&mut self, at: Place) -> Result[Json, Failure]:
+        let .Some((root, answer)) = self.ask!(&at, .Refers)? else:
             return .Ok(.Null)
         let .Some((.Some(found), _)) = read_reference(answer) else:
             return .Ok(.Null)
         let source: string? = .None
         for d in found.declared.as_ref():
-            source = self.host.source(root, d.module, false).map(fn(f): f.text)
+            source = self.host.source!(root, d.module, false).map(fn(f): f.text)
         shown := object([("kind", text("markdown")), ("value", text(hover(&found, source)))])
         lines := Lines::new(self.open[&at.text_document.uri].text)
         range := self.range(&lines, found.lo, found.hi)
         .Ok(object([("contents", shown), ("range", range)]))
 
-    fn definition(&mut self, at: Place) -> Result[Json, Failure]:
-        let .Some((root, answer)) = self.ask(&at, .Refers)? else:
+    fn definition!(&mut self, at: Place) -> Result[Json, Failure]:
+        let .Some((root, answer)) = self.ask!(&at, .Refers)? else:
             return .Ok(.Null)
         let .Some((.Some(found), _)) = read_reference(answer) else:
             return .Ok(.Null)
         let .Some(declared) = found.declared else:
             return .Ok(.Null)
-        .Ok(self.locations(root, [declared]).pop().unwrap_or(.Null))
+        .Ok(self.locations!(root, [declared]).pop().unwrap_or(.Null))
 
-    fn references(&mut self, at: Place, declaration: bool) -> Result[Json, Failure]:
-        let .Some((root, answer)) = self.ask(&at, .Uses)? else:
+    fn references!(&mut self, at: Place, declaration: bool) -> Result[Json, Failure]:
+        let .Some((root, answer)) = self.ask!(&at, .Uses)? else:
             return .Ok(.Null)
         let .Some((.Some(_), uses)) = read_reference(answer) else:
             return .Ok(.Null)
         wanted := [for u in uses if declaration || !u.declares => u.at]
-        .Ok(.Array(self.locations(root, wanted)))
+        .Ok(.Array(self.locations!(root, wanted)))
 
     # `places` as the protocol's locations, in the order of their files and of
     # their bytes, without those in a file that no URI names. Cost: one pass
     # over each file named.
-    fn locations(&mut self, root: string, places: List[At]) -> List[Json]:
+    fn locations!(&mut self, root: string, places: List[At]) -> List[Json]:
         let mut files: Map[string, File?] = {}
         for p in &places:
             if !files.contains_key(&p.module):
-                files[p.module] = self.host.source(root, p.module, false)
+                files[p.module] = self.host.source!(root, p.module, false)
         let mut found: List[(string, u32, u32, string)] = []
         for p in &places:
             for f in files[&p.module].as_ref():
@@ -375,8 +379,8 @@ impl Server:
         let (line, character) = lines.at(usize(at), &self.encoding)
         object([("line", number(line)), ("character", number(character))])
 
-    fn completion(&mut self, at: Place) -> Result[Json, Failure]:
-        let .Some((root, answer)) = self.ask(&at, .Complete)? else:
+    fn completion!(&mut self, at: Place) -> Result[Json, Failure]:
+        let .Some((root, answer)) = self.ask!(&at, .Complete)? else:
             return .Ok(.Null)
         found := read_candidates(answer).unwrap_or([])
         list := self.completed._0 + 1
@@ -395,28 +399,28 @@ impl Server:
 
     # The item with its documentation, or as it is when it is not one of the
     # last completion's.
-    fn resolve(&mut self, item: Json) -> Result[Json, Failure]:
+    fn resolve!(&mut self, item: Json) -> Result[Json, Failure]:
         let .Object(fields) = item else:
             return .Err(unfit("an item is an object"))
         if fields.get("label").and_then(fn(l): l.as_text()).is_none():
             return .Err(unfit("no `label`"))
         let mut out = fields
         for data in out.get("data"):
-            for shown in self.documentation(&data):
+            for shown in self.documentation!(&data):
                 out.set(
                     "documentation",
                     object([("kind", text("markdown")), ("value", text(shown))]),
                 )
         .Ok(.Object(out))
 
-    fn documentation(&mut self, data: &Json) -> string?:
+    fn documentation!(&mut self, data: &Json) -> string?:
         list := data.at(0)?.as_u64()?
         k := data.at(1)?.as_u64()?
         if list != u64(self.completed._0):
             return .None
         name := self.completed._2.get(usize(k))?.name
         source := self.completed._2.get(usize(k))?.source?
-        file := self.host.source(self.completed._1, source.module, true)?
+        file := self.host.source!(self.completed._1, source.module, true)?
         offered(name, &source, file.text)
 
     fn formatting(&mut self, of: Of) -> Result[Json, Failure]:
@@ -466,23 +470,27 @@ tests:
         asked: List[Query] = []
         closed: List[string] = []
         written: string = ""
+        gone: bool = false
 
     impl Host for Fake:
         fn version(&mut self) -> string:
             "1.0.0"
 
-        fn write(&mut self, bytes: List[u8]) -> void:
+        fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+            if self.gone:
+                return .Err(.Closed)
             for body in string::from_utf8_lossy(bytes).split("\r\n\r\n").skip(1):
                 self.written += "$body\n"
+            .Ok(())
 
-        fn locate(&mut self, path: string) -> (string, string)?:
+        fn locate!(&mut self, path: string) -> (string, string)?:
             path.strip_prefix("/p/").map(fn(file): ("p", file))
 
-        fn run(&mut self, asked: &Query) -> Result[List[u8], string]:
+        fn run!(&mut self, asked: &Query) -> Result[List[u8], string]:
             self.asked.push(asked.clone())
             self.answers.remove(0)
 
-        fn source(&mut self, root: string, module: string, completed: bool) -> File?:
+        fn source!(&mut self, root: string, module: string, completed: bool) -> File?:
             _ := completed
             if module == "std":
                 return .Some(File { file: "<std>", path: .None, text: "" })
@@ -495,7 +503,7 @@ tests:
                 },
             )
 
-        fn close(&mut self, root: string) -> void:
+        fn close!(&mut self, root: string) -> void:
             self.closed.push(root)
 
     fn call(id: usize, method: string, params: string) -> List[u8]:
@@ -505,12 +513,14 @@ tests:
         framed(&parse("{\"method\":\"$method\",\"params\":$params}").unwrap())
 
     # A server that has `src/a.hd` open with `text`, and its host.
-    fn started(text: string, answers: List[Result[List[u8], string]]) -> (Server, *mut Fake):
+    fn started!(text: string, answers: List[Result[List[u8], string]]) -> (Server, *mut Fake):
         fake := box(Fake { answers })
         let mut server = new_server(fake)
-        _ := server.take(call(0, "initialize", "{\"capabilities\":{}}"))
+        _ := server.take!(call(0, "initialize", "{\"capabilities\":{}}"))
         open := object([("uri", .Text("file:///p/src/a.hd")), ("text", .Text(text))])
-        _ := server.take(tell("textDocument/didOpen", object([("textDocument", open)]).to_string()))
+        _ := server.take!(
+            tell("textDocument/didOpen", object([("textDocument", open)]).to_string()),
+        )
         fake.written = ""
         (server, fake)
 
@@ -546,7 +556,7 @@ tests:
             call(7, "shutdown", "null"),
             call(8, "textDocument/hover", "{}"),
         ]:
-            assert_equal(server.take(m), .None)
+            assert_equal(server.take!(m), .None)
         codes := [for line in fake.written.lines() => parse(line)
             .unwrap()
             .pointer("/error/code")
@@ -564,21 +574,24 @@ tests:
                 .Some(INVALID_REQUEST),
             ],
         )
-        assert_equal(server.take(tell("exit", "null")), .Some(0))
+        fake.gone = true
+        assert_equal(server.take!(call(9, "shutdown", "null")), .Some(1))
+        fake.gone = false
+        assert_equal(server.take!(tell("exit", "null")), .Some(0))
 
     it("asks for the text as it is edited, and counts UTF-16"):
         b := At { module: "a", lo: 26, hi: 28 }
-        let (mut server, fake) = started(
+        let (mut server, fake) = started!(
             "fn é(): 1\n",
             [.Ok(write_reference(.Some(found("é", 3, .Some(b))), &[]))],
         )
-        _ := server.take(
+        _ := server.take!(
             tell(
                 "textDocument/didChange",
                 "{\"textDocument\":{\"uri\":\"file:///p/src/a.hd\"},\"contentChanges\":[{\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":6}},\"text\":\"(x)\"}]}",
             ),
         )
-        _ := server.take(call(1, "textDocument/definition", at(0, 4)))
+        _ := server.take!(call(1, "textDocument/definition", at(0, 4)))
         assert_equal(
             fake.asked[0].clone(),
             Query {
@@ -593,7 +606,7 @@ tests:
             fake.written,
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"uri\":\"file:///p/src/a.hd\",\"range\":{\"start\":{\"line\":1,\"character\":8},\"end\":{\"line\":1,\"character\":9}}}}\n",
         )
-        _ := server.take(tell("textDocument/didClose", at(0, 0)))
+        _ := server.take!(tell("textDocument/didClose", at(0, 0)))
         assert_equal(fake.closed.clone(), ["p"])
         assert(fake.asked.len() == 1)
 
@@ -604,11 +617,11 @@ tests:
             ("a", 3, true),
             ("std", 0, false),
         ] => Use { at: At { module, lo, hi: lo + 2 }, declares }]
-        let (mut server, fake) = started(
+        let (mut server, fake) = started!(
             "",
             [.Ok(write_reference(.Some(found("é", 3, .None)), &uses))],
         )
-        _ := server.take(call(1, "textDocument/references", at(0, 0)))
+        _ := server.take!(call(1, "textDocument/references", at(0, 0)))
         out := parse(fake.written.trim()).unwrap()
         uris := [for k in 0..3usize => out.pointer("/result/$k/uri").and_then(fn(u): u.as_text())]
         assert_equal(uris, [.Some("file:///p/src/a.hd"), .Some("file:///p/src/b.hd"), .None])
@@ -621,30 +634,30 @@ tests:
                 Candidate { name: "l", kind: LOCAL },
             ],
         )
-        let (mut server, fake) = started("x.", [.Ok(one.clone()), .Ok(one), .Err("no hd.toml")])
-        _ := server.take(call(1, "textDocument/completion", at(0, 2)))
+        let (mut server, fake) = started!("x.", [.Ok(one.clone()), .Ok(one), .Err("no hd.toml")])
+        _ := server.take!(call(1, "textDocument/completion", at(0, 2)))
         assert_equal(fake.asked[0].open[0]._1, "x.hd_completion_placeholder")
         assert_equal(
             fake.written,
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"label\":\"b\",\"kind\":12,\"data\":[1,0]},{\"label\":\"l\",\"kind\":6}]}\n",
         )
         fake.written = ""
-        _ := server.take(call(2, "completionItem/resolve", "{\"label\":\"b\",\"data\":[1,0]}"))
+        _ := server.take!(call(2, "completionItem/resolve", "{\"label\":\"b\",\"data\":[1,0]}"))
         assert(fake.written.contains("fn b()"))
-        _ := server.take(call(3, "textDocument/completion", at(0, 2)))
+        _ := server.take!(call(3, "textDocument/completion", at(0, 2)))
         fake.written = ""
-        _ := server.take(call(4, "completionItem/resolve", "{\"label\":\"b\",\"data\":[1,0]}"))
+        _ := server.take!(call(4, "completionItem/resolve", "{\"label\":\"b\",\"data\":[1,0]}"))
         assert(!fake.written.contains("fn b()"))
         fake.written = ""
-        _ := server.take(call(5, "textDocument/hover", at(0, 0)))
+        _ := server.take!(call(5, "textDocument/hover", at(0, 0)))
         assert_equal(
             fake.written,
             "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32803,\"message\":\"no hd.toml\"}}\n",
         )
 
     it("formats the open text"):
-        let (mut server, fake) = started("fn f() -> i32:  1\n", [])
-        _ := server.take(call(1, "textDocument/formatting", at(0, 0)))
+        let (mut server, fake) = started!("fn f() -> i32:  1\n", [])
+        _ := server.take!(call(1, "textDocument/formatting", at(0, 0)))
         assert(
             fake.written.contains(
                 "\"end\":{\"line\":1,\"character\":0}},\"newText\":\"fn f() -> i32:\\n    1\\n\"",

@@ -1,0 +1,165 @@
+## Table and property test cases under `hd test` (spec/std/testing.md,
+## "Table-Test Rows" and "Property Tests"; spec/lang/10-modules.md,
+## "Registration Calls"): every row of an `it_each` call runs and is reported
+## as `name[i]`, one failing row hiding no other; a property runs its generated
+## cases, discards what `assume` rejects, shrinks a failing input and prints it
+## with `Debug`, saves the shrunk choice stream and replays it on the next run;
+## `it_prop_with` takes its generator and `cases`.
+use pkg.{Place, checkout, exits, manifest, place, program, std_lines}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.testing.TestRunner
+
+let DROPPED: string = "past the draw limits: 256 draws or 16,384 draw-buffer bytes"
+
+fn shop!(lib: string) -> Place $ FsWrite + TestRunner:
+    place!("shop", [("hd.toml", manifest("shop")), ("src/lib.hd", lib)])
+
+# A program of the conformance case for properties that draw too much.
+fn overruns!(name: string) -> string $ FsRead:
+    read_text!(checkout!().join("spec/conformance/cli/test-property-draw-overruns").join(name))
+        .unwrap()
+
+# `std-testing.it-each`, `.it-each.name`: three rows, the second fails, and
+# all three are reported; its repro selects the one row.
+it("runs every row past a failing one"):
+    shop := shop!(program!("property_tests/every_row_runs_and_a_failing_row_hides_no_other.hd"))
+    json := shop.hd!(["test", "--format", "json"])
+    assert_equal(
+        json.stdout,
+        "{\"kind\":\"test\",\"name\":\"doubles[0]\",\"outcome\":\"passed\",\"message\":\"\"}\n"
+        + "{\"kind\":\"test\",\"name\":\"doubles[1]\",\"outcome\":\"failed\",\"message\":\"panic: assertion-failed: the second row fails\"}\n"
+        + "{\"kind\":\"test\",\"name\":\"doubles[2]\",\"outcome\":\"passed\",\"message\":\"\"}\n"
+        + "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":2,\"failed\":1,\"ignored\":0,\"status\":1}\n",
+        json.stderr,
+    )
+    failure := [
+        "PANIC src/lib.hd:6: doubles[1]",
+        "    panic: assertion-failed: the second row fails",
+        "    <std>/testing.hd:LINE std.testing.assert",
+        "    src/lib.hd:7 test \"doubles\"",
+        "    <std>/testing.hd:LINE std.testing.each_case",
+        "    src/lib.hd:8 test \"doubles\"",
+        "    repro: hd test src/lib.hd --filter \"doubles[1]\"",
+        "",
+    ].join("\n")
+    ran := shop.hd!(["test"])
+    assert_equal(
+        std_lines(ran.stdout),
+        failure + "test result: FAILED. 2 passed; 1 failed; 0 ignored\n",
+    )
+    exits(&ran, 1)
+    # The repro runs the failing row alone.
+    alone := shop.hd!(["test", "src/lib.hd", "--filter", "doubles[1]"])
+    assert_equal(
+        std_lines(alone.stdout),
+        failure + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
+    )
+
+# How the failing property of `properties.hd` reads.
+fn far(seed: i32, counters: string) -> string:
+    [
+        "PANIC src/lib.hd:27: points stay near",
+        "    panic: assertion-failed: a far point",
+        "    <std>/testing.hd:LINE std.testing.assert",
+        "    src/lib.hd:28 test \"points stay near\"",
+        "    <std>/testing.hd:LINE std.testing.prop_case",
+        "    src/lib.hd:29 test \"points stay near\"",
+        "    input: Point { x: 50, y: 30 }",
+        "    shrink: $counters",
+        "    repro: hd test src/lib.hd --filter \"points stay near\" --seed $seed",
+        "",
+    ].join("\n")
+
+# `std-testing.prop.generate-and-shrink`, `.prop.failure-input`,
+# `.prop.discard`, `.prop.regression-file`, `.prop.regression-format`,
+# `.prop.regression-replay`, `cli.test.seed.report`: a passing property, a
+# failing one shrunk to its least input and printed with `Debug`, an `assume`
+# that discards, and `it_prop_with` with a generator and `cases=8`. The shrunk
+# nodes are saved under a versioned header, one node per line, and a run with
+# another seed replays them first.
+it("shrinks a failing property, saves it and replays it"):
+    shop := shop!(program!("property_tests/properties.hd"))
+    ran := shop.hd!(["test", "--seed", "7"])
+    assert_equal(
+        std_lines(ran.stdout),
+        far(7, "attempts 113, improvements 17, cache hits 150, validation runs 2")
+        + "test result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+        ran.stderr,
+    )
+    exits(&ran, 1)
+    assert_equal(
+        shop.read!("__regressions__/pkg/points-stay-near"),
+        "hd-choices 2 assertion-failed\ni 50\ni 30\n",
+    )
+    # Another seed replays the saved stream before any new case.
+    again := shop.hd!(["test", "--seed", "123", "--filter", "points"])
+    assert_equal(
+        std_lines(again.stdout),
+        far(123, "attempts 52, improvements 0, cache hits 23, validation runs 0")
+        + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
+    )
+
+# `std-testing.prop.discard-limit`: a generator that discards every case fails
+# its property once more than 10 times `cases` are discarded.
+it("fails a property that discards too much"):
+    shop := shop!(program!("property_tests/too_many_discards_fail_the_property.hd"))
+    ran := shop.hd!(["test", "--seed", "1"])
+    assert_equal(
+        ran.stdout,
+        "FAIL src/lib.hd:10: never runs its body\n"
+        + "    the property discarded 31 cases, more than 10 times its 3 cases\n"
+        + "    repro: hd test src/lib.hd --filter \"never runs its body\" --seed 1\n"
+        + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
+        ran.stderr,
+    )
+
+# Draw overruns after ten valid cases remain a passing property's report, in
+# text and the existing JSON message, rather than a silent replacement.
+it("reports draw overruns after the valid window"):
+    shop := shop!(overruns!("report.hd"))
+    ran := shop.hd!(["test", "--seed", "1"])
+    exits(&ran, 0)
+    assert_equal(
+        ran.stdout,
+        "PASS src/lib.hd:14: later overrun (1 case dropped $DROPPED)\ntest result: ok. 1 passed; 0 failed; 0 ignored\n",
+    )
+    json := shop.hd!(["test", "--seed", "1", "--format", "json"])
+    exits(&json, 0)
+    assert_equal(
+        json.stdout,
+        "{\"kind\":\"test\",\"name\":\"later overrun\",\"outcome\":\"passed\",\"message\":\"1 case dropped $DROPPED\"}\n"
+        + "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":1,\"failed\":0,\"ignored\":0,\"status\":0}\n",
+    )
+
+# The early draw-limit failure names the limit, overrun count and remedy.
+it("fails a property whose draws overrun from the start"):
+    shop := shop!(overruns!("health.hd"))
+    ran := shop.hd!(["test", "--seed", "1"])
+    exits(&ran, 1)
+    # cost: three searches of one report.
+    for part in [
+        "draw limits (256 draws or 16,384 draw-buffer bytes) in 20 cases after 0 valid cases",
+        "raise the draw limit or draw less per case",
+        "20 cases dropped $DROPPED",
+    ]:
+        assert(ran.stdout.contains(part), ran.stdout)
+    json := shop.hd!(["test", "--seed", "1", "--format", "json"])
+    exits(&json, 1)
+    assert(json.stdout.contains("\"outcome\":\"failed\""), json.stdout)
+    assert(json.stdout.contains("20 cases dropped $DROPPED"), json.stdout)
+
+# A runner reads a panic's category from the host, never from standard error:
+# a message that imitates a report line neither passes an `expect_panic` of the
+# imitated category nor discards a property case
+# (`module.testing.expect-panic-fail`, `std-testing.runner.discard-read`).
+it("keeps the category of a message that imitates a report"):
+    shop := shop!(program!("property_tests/a_message_imitating_a_report_keeps_its_own_category.hd"))
+    ran := shop.hd!(["test", "--seed", "1", "--format", "json"])
+    assert_equal(
+        ran.stdout,
+        "{\"kind\":\"test\",\"name\":\"is no overflow\",\"outcome\":\"failed\",\"message\":\"panic: explicit-panic: x\\npanic: integer-overflow: y\"}\n"
+        + "{\"kind\":\"test\",\"name\":\"is an explicit panic\",\"outcome\":\"passed\",\"message\":\"\"}\n"
+        + "{\"kind\":\"test\",\"name\":\"does not discard\",\"outcome\":\"failed\",\"message\":\"panic: explicit-panic: x\\npanic: explicit-panic: std.testing: case discarded\"}\n"
+        + "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":1,\"failed\":2,\"ignored\":0,\"status\":1}\n",
+        ran.stderr,
+    )

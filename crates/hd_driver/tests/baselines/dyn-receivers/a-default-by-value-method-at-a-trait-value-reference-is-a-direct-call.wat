@@ -224,7 +224,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 504 ;; &vtable[rt:dyn_slot]
+    i32.const 468 ;; &vtable[rt:dyn_slot]
     call $counted
     local.get $t0
     i32.load $heap offset=44

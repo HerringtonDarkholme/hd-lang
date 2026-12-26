@@ -53,6 +53,17 @@ pub fn read_fields(r: &mut Reader) -> List[(u32, List[u32]?)]:
         out.push((k, if some: .Some([for _ in 0..r.count() => r.u32()]) else: .None))
     out
 
+## Some parameters, a bit each.
+pub fn write_mask(mask: u64, out: &mut Writer) -> void:
+    if mask == 0:
+        out.len(0)
+    else:
+        out.len(8)
+        out.u64(mask)
+
+pub fn read_mask(r: &mut Reader) -> u64:
+    if r.count() == 0: 0 else: r.u64()
+
 ## A transfer's words after their count: how many references it has, then
 ## each reference and each handle.
 pub fn write_transfer(t: &Transfer, out: &mut Writer) -> void:

@@ -1,8 +1,7 @@
 ## The compiler's side of a ported stage (#3389): the source in, the
-## columns out. When `HD_SELFHOST` names a stage, `hd` runs its
-## `STAGE-stage` executable and provides this trait natively; each list
-## is lent for one call, by address and length in the stage's memory
-## (module.host.package.native-references). The column tags are in
+## columns out. `hd` runs a stage's `STAGE-stage` executable and provides
+## this trait natively; each list is lent for one call, by address and
+## length in the stage's memory (module.host.package.native-references). The column tags are in
 ## `crates/hd_syntax/DESIGN.md` §4.7.
 @host
 pub trait Compiler:
@@ -10,8 +9,8 @@ pub trait Compiler:
     fn source_len(&mut self) -> usize
     ## Writes the source into `into`, which holds `source_len()` bytes.
     fn source(&mut self, into: &mut List[u8]) -> void
-    ## Asks the compiler `request`, UTF-8 words, and gives its answer's
-    ## length in bytes. The front stage's requests are in
+    ## Asks the compiler `request`, which starts with UTF-8 words, and gives
+    ## its answer's length in bytes. The front stage's requests are in
     ## `crates/hd_iface/DESIGN.md` §4.13.
     fn ask(&mut self, request: &List[u8]) -> usize
     ## Writes the last answer into `into`, which holds its length in
@@ -48,20 +47,14 @@ pub trait Launcher:
     fn target(&self) -> string?
     ## The engine of a command that names none, `node` or `wasmtime`.
     fn default_engine(&self) -> string
-    ## The C libraries of the host traits that the packages in `members`
-    ## grant, which only the compiler finds: it reads each package with every
-    ## one it reaches, and `edited`, the directory and the text of an
-    ## `hd.toml`, in place of its file. `pkg.command.packages` reads the bytes:
-    ## the diagnostics that stop it, or the libraries.
-    fn granted!(
-        &mut self,
-        members: List[string],
-        edited: (string, string)?,
-    ) -> Result[List[u8], string]
     ## Has the compiler do `job`, one of `pkg.command.compile`, which says what
     ## each holds: the bytes of its answer, or why it has none. The driver is
     ## still in Rust; once it is hd, these jobs are calls of it.
     fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]
+    ## Has the line editor of the terminal go on with `said`, and gives what
+    ## happened at its keys next; `pkg.command.prompt` says what each holds. A
+    ## build that runs programs on Node has none.
+    fn prompt!(*mut self, said: List[u8]) -> Result[List[u8], string]
     ## How many threads the command uses when no flag says it (`cli.jobs.env`,
     ## `cli.jobs.default`).
     fn default_jobs(&self) -> u32

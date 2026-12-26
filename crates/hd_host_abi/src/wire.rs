@@ -222,7 +222,14 @@ pub(crate) use wire_enum;
 
 /// `value`, encoded.
 pub fn encode<T: Wire>(value: &T) -> Enc {
-    let mut e = Enc::default();
+    encode_in(value, 0)
+}
+
+/// The same, in a buffer that starts with room for `room` bytes.
+pub fn encode_in<T: Wire>(value: &T, room: usize) -> Enc {
+    let mut e = Enc {
+        buf: Vec::with_capacity(room),
+    };
     value.enc(&mut e);
     e
 }

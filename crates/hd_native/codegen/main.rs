@@ -15,13 +15,7 @@ use compile::Compiler;
 
 /// Each stage, and how many crates hold its functions: one for each 800 KB of
 /// its module.
-const STAGES: [(&str, usize); 5] = [
-    ("front", 12),
-    ("opt", 7),
-    ("code", 7),
-    ("packages", 2),
-    ("host_abi", 1),
-];
+const STAGES: [(&str, usize); 4] = [("front", 12), ("opt", 7), ("code", 7), ("host_abi", 1)];
 
 /// How often each branch of the stages ran (`scripts/hd-profile.sh`), which
 /// `rustc` lays their code out by. Only a published package has it

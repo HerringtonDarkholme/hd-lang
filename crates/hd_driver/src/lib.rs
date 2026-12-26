@@ -57,6 +57,7 @@ mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
+mod copies;
 pub mod diagnostics;
 mod front;
 use body_facts::BodyFacts;
@@ -917,6 +918,8 @@ struct ProgramTables {
     /// In shards by address, so the link's threads read it without
     /// waiting on each other.
     wires: hd_base::sharded::Sharded<HashMap<usize, own::Wire>>,
+    /// The copies that the optimizer's instances share.
+    copies: copies::Copies,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
@@ -1507,7 +1510,7 @@ struct Run<'a> {
     /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
     gates: hd_opt::steps::Gates,
-    /// The ported optimizer's instances, when `HD_SELFHOST` names it.
+    /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
@@ -1519,7 +1522,7 @@ struct Run<'a> {
     verify_tir: bool,
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
-    summaries: Option<Box<own::Summaries>>,
+    summaries: Option<Box<own::recorded::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
     /// (`hd_wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
@@ -4322,6 +4325,7 @@ impl Run<'_> {
             probed: Mutex::default(),
             scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
+            copies: copies::Copies::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)

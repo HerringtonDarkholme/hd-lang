@@ -1,0 +1,482 @@
+## The stages that every `hd` holds and runs (#3389): what each command asks
+## them for, and that what they make depends on neither the number of threads
+## nor on what a cache held.
+use pkg.linear.each
+use pkg.report.{counted, counter, verifies}
+use pkg.{Place, checkout, exits, manifest, place, prints, program, wasmtime}
+use std.fs.{FsRead, FsWrite, read_text, remove_file, walk}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# The package `name` with `files`, whose cache has an object store of its own:
+# a report counts what this test's commands made.
+fn package!(name: string, files: List[(string, string)]) -> Place $ Env + FsWrite + TestRunner:
+    wasmtime()
+    at := place!(name, [("hd.toml", prints(name)), files...])
+    at.own_objects!()
+    at
+
+# The report of `hd ARGS`, which ends with status 0.
+fn report!(
+    at: &Place,
+    args: List[string],
+    jobs: string = "1",
+) -> string $ Env + FsRead + FsWrite + Process:
+    let (ran, work) = counted!(at, args, jobs)
+    exits(&ran, 0)
+    work
+
+# The calls of `work` that asked for a link or for some of its units, not for a
+# body's job of the optimizer stage.
+fn code_calls(work: string) -> u64:
+    counter(work, "stage_calls") - counter(work, "stage_opt_jobs")
+
+# Every file, std's included, is parsed by the embedded stage, and its errors
+# are reported.
+it("reports a file with errors", timeout=5minutes):
+    at := package!("syntax", [("src/main.hd", program!("selfhost/lexer_errors.hd"))])
+    let (ran, work) = counted!(&at, ["check"])
+    # An error `hd` reports exits 101 (cli.exit.hd-failure).
+    exits(&ran, 101)
+    assert(ran.stderr.contains("unterminated-string"), ran.stderr)
+    assert(counter(work, "stage_parses") > 1, work)
+
+# The code stage makes a link's units and its module in one call, in a dev and a
+# release build.
+it("runs a program on the module that the code stage makes", timeout=5minutes):
+    at := package!("units", [("src/main.hd", program!("selfhost/ported_units.hd"))])
+    for args in [["run"], ["run", "--release"]]:
+        let (ran, work) = counted!(&at, args)
+        exits(&ran, 0)
+        assert_equal(ran.stdout, "216 14 -3 17\n")
+        assert_equal(code_calls(work), 1, work)
+        assert(counter(work, "stage_units") > 0, work)
+
+# A link runs in as many instances of the code stage as the build has threads
+# for, and its module is the same with one: a program this long is emitted in
+# more than one request, and its functions are optimized in parts.
+it("links the same module on any number of threads", timeout=10minutes):
+    step := program!("selfhost/long_step.hd")
+    call := "    stepNUMBER(&mut all)\n"
+    main := program!("selfhost/long_main.hd")
+    assert(main.contains(call))
+    numbered := fn(text: string) -> string:
+        each(600, fn(k): text.replace("NUMBER", "$k"))
+    long := main.replace(call, numbered(call)) + "\n" + numbered(step)
+    at := package!("long", [("src/main.hd", long)])
+    build := fn!(threads: string) -> (List[u8], usize, usize):
+        one := Place { root: at.root, cache: at.root.join("cache-$threads") }
+        one.own_objects!()
+        trace := at.root.join("trace.json").to_string()
+        ran := one.command!(["build", "--release", "--engine=node", "--format=wasm"])
+            .env("HD_JOBS", threads)
+            .env("HD_TRACE", trace)
+            .run!()
+            .unwrap()
+        exits(&ran, 0)
+        spans := at.read!("trace.json")
+        (
+            at.bytes!("build/release/long.wasm"),
+            spans.count("link: emit units"),
+            spans.count("link: a part"),
+        )
+    alone := build!("1")
+    shared := build!("4")
+    # Alone, the instance that links emits the units itself.
+    assert_equal((alone._1, alone._2), (0, 0))
+    assert(shared._1 > 1 && shared._2 > 1, "${shared._1} ${shared._2}")
+    assert(alone._0 == shared._0, "the module depends on the threads")
+
+# A rebuild asks the code stage for the units an edit reaches, not for the
+# program's: the store keeps the ones it made, with what they read. A rebuild
+# with no change makes no stage call, and one that adds a function no unit
+# reaches emits no unit. Each module is the one a clean build of the same
+# source makes.
+fn rebuilds!(
+    output: string,
+    profile: List[string],
+) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    # `main` calls `note` and six functions that call `util.bump`.
+    let steps: u64 = 6
+    main := program!("selfhost/rebuild_main.hd")
+    noted := main.replace("x * 7", "x * 9")
+    unused := "$noted\n${program!("selfhost/rebuild_unused.hd")}"
+    util := program!("selfhost/rebuild_util.hd")
+    bumped := util.replace("x + 1", "x + 2")
+    at := package!("steps", [])
+    # The module that a build over the cache makes, and its counters. Named,
+    # since a `dist` build's release output is a `.cwasm` module.
+    build := fn!(at: Place) -> (List[u8], string):
+        work := report!(&at, ["build", "--engine=node", "--format=wasm", profile.clone()...])
+        (at.bytes!("build/$output/steps.wasm"), work)
+    # The same with an empty store.
+    let builds = 0
+    let mut clean = fn!() -> (List[u8], string):
+        builds += 1
+        fresh := Place { root: at.root, cache: at.root.join("clean-$builds") }
+        fresh.own_objects!()
+        build!(fresh)
+    warm := fn!(main: string, util: string) -> (List[u8], string):
+        at.write!([("src/main.hd", main), ("src/util.hd", util)])
+        build!(at)
+    # The build made `units` anew, and asked the stage for no other.
+    made := fn(work: string, units: u64) -> void:
+        assert_equal(counter(work, "units_emitted"), units, work)
+        if !verifies():
+            assert_equal(counter(work, "stage_units"), units, work)
+            assert_equal(code_calls(work), 1, work)
+
+    let (cold, work) = warm!(main, util)
+    assert_equal(code_calls(work), 1, work)
+    assert(counter(work, "stage_units") > steps, work)
+    let (first, work) = clean!()
+    all := counter(work, "units_emitted")
+    assert(cold == first, "the first build")
+
+    let (again, work) = warm!(main, util)
+    assert_equal(counter(work, "stage_calls"), 0, work)
+    assert(cold == again, "the unchanged build")
+
+    # `note` and `main`, which reads it.
+    let (edited, work) = warm!(noted, util)
+    made(work, 2)
+    assert_equal(counter(work, "units_reused"), all - 2, work)
+    assert(edited == clean!()._0, "the edited build")
+
+    let (added, work) = warm!(unused, util)
+    # The link alone: no unit.
+    made(work, 0)
+    assert(edited == added, "the build with an unused function")
+
+    # `bump` and its callers, each of which read it.
+    let (called, work) = warm!(unused, bumped)
+    made(work, steps + 1)
+    assert_equal(counter(work, "units_reused"), all - steps - 1, work)
+    assert(called == clean!()._0, "the build of the edited callee")
+
+it("asks for what an edit reaches in a dev rebuild", timeout=10minutes):
+    rebuilds!("debug", [])
+
+it("asks for what an edit reaches in a release rebuild", timeout=10minutes):
+    rebuilds!("release", ["--release"])
+
+# The front stage, the parser and the resolver in one program: hd writes the
+# interface of every unit, std's included. A check reports the same with
+# nothing stored and from what it stored: of a unit that does not parse, after
+# an edit that leaves another unit's interface as it was, and after one that
+# makes it anew. The same instance gives each file's columns, and a unit is
+# resolved from the parse it kept. A REPL session sees `src/lib.hd`'s private
+# names and what earlier inputs left, which the stage nests.
+it("parses each file once in a check", timeout=10minutes):
+    shapes := program!("selfhost/shapes.hd")
+    at := package!(
+        "front",
+        [
+            ("src/main.hd", program!("selfhost/resolver_main.hd")),
+            ("src/shapes.hd", shapes),
+            ("src/broken.hd", program!("selfhost/broken.hd")),
+        ],
+    )
+    # A run's errors, units and parses, once it agrees with one that has no
+    # store.
+    let runs = 0
+    let mut agrees = fn!() -> (string, u64, u64):
+        runs += 1
+        fresh := Place { root: at.root, cache: at.root.join("fresh-$runs") }
+        fresh.own_objects!()
+        clean := fresh.hd!(["check"])
+        let (stored, work) = counted!(&at, ["check"])
+        assert_equal(
+            (stored.status, stored.stdout, stored.stderr),
+            (clean.status, clean.stdout, clean.stderr),
+        )
+        (clean.stderr, counter(work, "stage_ifaces"), counter(work, "stage_parses"))
+    let (errors, units, files) = agrees!()
+    for code in ["private-import", "unknown-import", "unknown-type", "syntax-error"]:
+        assert(errors.contains(code), errors)
+    # The hint for the unknown type reads all of std, so every file is parsed,
+    # and once: std's, the package's three and the driver's `std.rt.entry`.
+    std := walk!(checkout!().join("lib/std")).unwrap()
+    assert_equal(files, u64(std.filter(fn(e): e.name.ends_with(".hd")).len()) + 4)
+    assert(units > 1, "$units")
+    # The entries answer a second run.
+    let (_, units, parses) = agrees!()
+    assert_equal((units, parses), (0, 0))
+    # An edit parses the package's files and the few of std's that the report
+    # reads. A private name is no part of what `main` read, but a failed use of
+    # it reports another code.
+    at.write!([("src/shapes.hd", shapes.replace("fn hidden", "fn hidden_no_more"))])
+    let (edited, _, parses) = agrees!()
+    assert(edited != errors, edited)
+    assert(parses > 0 && 4 * parses < files, "$parses $files")
+    at.write!([("src/shapes.hd", shapes.replace("fn hidden", "pub fn hidden"))])
+    let (_, _, parses) = agrees!()
+    assert(parses > 0 && 4 * parses < files, "$parses $files")
+    # The conformance session of a library with a private function. Its last
+    # input uses that name and one an earlier input's `use` brought in.
+    fixture := checkout!().join("spec/conformance/cli/repl-package-lib")
+    remove_file!(at.root.join("src/main.hd")).unwrap()
+    for file in ["session.in", "src/lib.hd", "src/util.hd"]:
+        at.write!([(file, read_text!(fixture.join(file)).unwrap())])
+    let (ran, work) = counted!(&at, ["--repl", "session.in"])
+    assert_equal(ran.stdout, read_text!(fixture.join("transcript.txt")).unwrap(), ran.stderr)
+    assert(counter(work, "stage_ifaces") >= 4, work)
+
+# Module `k` of a cycle of `n`, which calls the next one's function.
+fn turn!(k: usize, n: usize) -> string $ FsRead:
+    program!("selfhost/cycle.hd").replace("NEXT", "${(k + 1) % n}").replace("HERE", "$k")
+
+# The bytes that the check after an edit of one module's interface copies, in a
+# cycle of `n` modules.
+fn cycle!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+    let mut files: List[(string, string)] = [("src/main.hd", "")]
+    for k in 0..n:
+        files.push(("src/m$k.hd", turn!(k, n)))
+    at := package!("cycle-$n", files)
+    first := turn!(0, n)
+    # The check with the first module as `text`: the units and bodies that it
+    # built, and what it copied.
+    edited := fn!(text: string) -> ((u64, u64), u64):
+        at.write!([("src/m0.hd", text)])
+        work := report!(&at, ["check"])
+        of := fn(name: string) -> u64: counter(work, name)
+        ((of("stage_ifaces"), of("stage_bodies")), of("stage_copied_bytes"))
+    _ := edited!(first)
+    let (built, bytes) = edited!(first.replace("(n: i32)", "(n: i32, more: i32 = 0)"))
+    # The parameter's default is a body of its own.
+    assert_equal(built, (1, u64(n) + 1))
+    # Back to the first interface, so the unit is built again, and then only
+    # its body differs.
+    _ := edited!(first.replace("== 0: 0", "== 0: 1"))
+    assert_equal(edited!(first.replace("== 0: 0", "== 0: 2"))._0, (0, 1))
+    bytes
+
+# The work of an import cycle grows with its modules, not with their square. The
+# unit is built once, for the checks of all its modules, and each module, which
+# has one function, is checked once. An edit that leaves its interface builds no
+# unit: only the module edited is checked.
+it("builds a cycle of modules once at the cost of its modules", timeout=5minutes):
+    few := cycle!(8)
+    many := cycle!(40)
+    # What crosses for one more module: its job, columns and answers.
+    assert(many - few <= 32 * 5000, "$few $many")
+
+# A name no `use` brought in: the front stage builds std's import index for the
+# resolver's hint, the store keeps it, and the checker's hint reads it back. A
+# checker that asks first has the stage build it.
+it("builds std's import index once for the hints", timeout=5minutes):
+    resolver := (
+        program!("selfhost/hint_type.hd"),
+        "unknown-type: no type named `StringBuilder`; add `use std.text.StringBuilder`",
+    )
+    checker := (
+        program!("selfhost/hint_value.hd"),
+        "unknown-name: `min` is not defined; add `use std.cmp.min`",
+    )
+    for (name, order) in [("hint-type", [resolver, checker]), ("hint-value", [checker, resolver])]:
+        at := package!(name, [])
+        # Std's modules are parsed for the index, in the first run only.
+        for (k, (text, hint)) in order.into_iter().enumerate():
+            at.write!([("src/main.hd", text)])
+            let (ran, work) = counted!(&at, ["check"])
+            assert(ran.stderr.contains(hint), ran.stderr)
+            assert_equal(counter(work, "stage_parses") > 50, k == 0, "$name $k: $work")
+
+# A REPL input reads only the modules it reaches, and std's import index reads
+# all of std: the index that an input stores is the one that a check makes, so
+# a later check names every home.
+it("builds the import index of all of std for a REPL input", timeout=5minutes):
+    at := package!("hint-repl", [("src/main.hd", ""), ("session.in", "missing()\n")])
+    let (session, _) = counted!(&at, ["--repl", "session.in"])
+    assert(session.stderr.contains("`missing` is not defined"), session.stderr)
+    at.write!([("src/main.hd", program!("selfhost/hint_homes.hd"))])
+    let (ran, work) = counted!(&at, ["check"])
+    homes := "`max` has several public std homes: `std.cmp`, `std.validate`"
+    assert(ran.stderr.contains(homes), ran.stderr)
+    # It read the input's index and made none.
+    assert(counter(work, "stage_parses") <= 50, work)
+
+# A build checks every body in the front stage, and the errors of a wrong one,
+# and of a binding read before it is set, are reported.
+it("checks a program in the front stage", timeout=5minutes):
+    at := package!(
+        "checker",
+        [
+            ("src/main.hd", program!("selfhost/checker_main.hd")),
+            ("src/numbers.hd", program!("selfhost/numbers.hd")),
+        ],
+    )
+    # `numbers.hd`'s twenty-eight functions, three defaults, its
+    # initialization, four methods of its errors, a forwarded one and a
+    # function's facts, and what std's modules give.
+    built := counter(report!(&at, ["build"]), "stage_bodies")
+    assert(built >= 38, "$built")
+
+    at.write!([("src/early.hd", program!("selfhost/early.hd"))])
+    let (ran, work) = counted!(&at, ["check"])
+    for code in ["top-level-read-before-initialization", "type-mismatch"]:
+        assert(ran.stderr.contains(code), ran.stderr)
+    # Two of `through`, `limit`, `wrong` and the module's initialization: a
+    # body that the checker refuses has no bytes for the driver to take.
+    assert_equal(counter(work, "stage_bodies"), 2, work)
+
+# Each module of an import cycle is checked by its own job, on one thread or
+# several, with its `tests:` block or without: an overlap of two modules'
+# implementations is the later one's error, once, and a cycle of calls through
+# `@inline(.Always)` functions of two modules is found though each has bodies
+# of its own.
+it("checks the modules of a cycle apart", timeout=5minutes):
+    at := package!(
+        "cycle",
+        [
+            ("src/main.hd", ""),
+            ("src/left.hd", program!("selfhost/cycle_left.hd")),
+            ("src/middle.hd", program!("selfhost/cycle_middle.hd")),
+            ("src/right.hd", program!("selfhost/cycle_right.hd")),
+        ],
+    )
+    cycle := "inline-always-uncopyable: `@inline(.Always)` functions cannot form a call cycle"
+    # cost: four checks of a fixed program.
+    for jobs in ["1", "4"]:
+        for args in [["check"], ["check", "--tests"]]:
+            let (ran, _) = counted!(&at, args, jobs)
+            for error in [
+                "src/left.hd:10:1: $cycle",
+                "src/middle.hd:3:35: type-mismatch",
+                "src/right.hd:8:1: overlapping-impl: conflicting `Named` implementations for Left[i32]",
+                "src/right.hd:11:1: $cycle",
+            ]:
+                assert_equal(ran.stderr.count(error), 1, "$error\n${ran.stderr}")
+            assert_equal(ran.stderr.count("error: "), 4, ran.stderr)
+
+# The program whose match has 500 guarded arms and `arms` arms `(0, k, _)`
+# before a final `_`. Its checks take `1009 * arms + 4016` steps:
+# `match_of_work` of `crates/hd_driver/tests/all/match_work.rs`, for these
+# numbers.
+fn matches!(arms: usize) -> string $ FsRead:
+    let mut lines: List[string] = []
+    for line in program!("selfhost/match_work.hd").lines():
+        if line.contains("if g"):
+            lines.push("$line\n".repeat(500))
+        else if line.contains("=> 8"):
+            lines.push(each(arms, fn(k): line.replace("8", "$k") + "\n"))
+        else:
+            lines.push("$line\n")
+    lines.join("")
+
+# A match just under the limit builds; with one arm more it is
+# `match-too-complex`.
+it("builds a match at the work limit and refuses one past it", timeout=5minutes):
+    # `MATCH_WORK` of `crates/hd_base/src/limits.rs` is 2^22.
+    most := (2 ** 22 - 4016) / 1009
+    at := package!("match-work", [("src/main.hd", matches!(most))])
+    _ := report!(&at, ["build"])
+    # The build counts std's bodies too, so a check of an edit counts these.
+    at.write!([("src/main.hd", matches!(most - 1))])
+    assert_equal(counter(report!(&at, ["check"]), "stage_bodies"), 2)
+    at.write!([("src/main.hd", matches!(most + 1))])
+    let (ran, work) = counted!(&at, ["check"])
+    assert(ran.stderr.contains("match-too-complex"), ran.stderr)
+    # The refused body has no bytes for the driver to take.
+    assert_equal(counter(work, "stage_bodies"), 1, work)
+
+# `hd build --release` of `main` in `at` through the ported optimizer's stage
+# on `jobs` threads, over the cache that the last build left: the module, and
+# the work report.
+fn optimized!(
+    at: &Place,
+    main: string,
+    jobs: string = "1",
+) -> (List[u8], string) $ Env + FsRead + FsWrite + Process:
+    at.write!([("src/main.hd", main)])
+    work := report!(at, ["build", "--release", "--format", "wasm"], jobs)
+    (at.bytes!("build/release/out.wasm"), work)
+
+# A package whose release module is `out.wasm`.
+fn optimizing!(name: string) -> Place $ Env + FsWrite + TestRunner:
+    out := "[[executable]]\nname = \"out\"\nmodule = \"main\"\n"
+    package!(name, [("hd.toml", "${manifest("empty")}\n$out\n[capabilities]\nConsole = true\n")])
+
+# An edit to a callee's body changes what the ownership passes know of it:
+# `keep` first reads its row, then holds it, and `down` and `up`, which call
+# each other, reach it. A build over the last one's cache makes the module of a
+# clean one, and takes fewer jobs. An `hd` that `verifies` makes each stored
+# body again, so there the units it reuses show it.
+it("rebuilds after a callee's edit as a clean build does", timeout=5minutes):
+    reads := program!("selfhost/shelf.hd")
+    holds := reads.replace("shelf.seen += row.len()", "shelf.rows.push(row)")
+    assert(reads != holds)
+    at := optimizing!("opt-edit")
+    let (before, _) = optimized!(&at, reads)
+    let (after, warm) = optimized!(&at, holds)
+    let (clean, cold) = optimized!(&optimizing!("opt-edit-clean"), holds)
+    assert(before != after, "the edit is not seen")
+    assert(after == clean, "the rebuild differs from a clean build")
+    assert_equal(counter(cold, "units_reused"), 0, cold)
+    assert(counter(warm, "units_reused") > 0, warm)
+    let (some, all) = (counter(warm, "stage_calls"), counter(cold, "stage_calls"))
+    assert(some >= 1 && some <= (if verifies(): all else: all - 1), "$some of $all")
+
+# The optimizer's stage gives a body that no other job shaped: one instance
+# that takes every body and eight that share them make the same module,
+# whichever took which.
+it("optimizes to the same module on any number of threads", timeout=5minutes):
+    link := fn(k: usize) -> string:
+        "fn link$k(items: &List[i32]) -> i32:\n    let all = $k\n    for x in items:\n        all += x * $k\n    all\n\n"
+    main := (
+        each(40, link)
+        + "pub fn main() -> void \$ Console:\n    items := [1, 2, 3]\n"
+        + each(40, fn(k): "    println(link$k(&items))\n")
+    )
+    let (one, work) = optimized!(&optimizing!("opt-one"), main)
+    assert(counter(work, "stage_calls") > 40, work)
+    let (eight, _) = optimized!(&optimizing!("opt-eight"), main, "8")
+    assert(one == eight, "the module depends on the threads")
+
+# The stage calls of a release build of a chain of `depth` calls.
+fn chain!(depth: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+    link := fn(k: usize) -> string:
+        "fn link${k + 1}(n: i32) -> i32:\n    if n == ${k + 1}: 0 else: link$k(n + 1)\n\n"
+    main := (
+        "fn link0(n: i32) -> i32: n\n\n"
+        + each(depth, link)
+        + "pub fn main() -> void \$ Console:\n    println(link$depth(1))\n"
+    )
+    let (_, work) = optimized!(&optimizing!("opt-chain-$depth"), main)
+    counter(work, "stage_calls")
+
+# A chain of calls thousands deep starts no job inside another, so it takes
+# neither native stack nor an instance per link, nor a job per copied link, and
+# its jobs grow with its functions.
+it("optimizes a deep chain of calls one job at a time", timeout=10minutes):
+    # The jobs of std's functions, and the link's calls, which every build has.
+    fixed := chain!(1)
+    let (short, long) = (chain!(1000) - fixed, chain!(4000) - fixed)
+    # The caller's job cleans the links it copies: fewer jobs than links. A job
+    # that starts another fails the build.
+    assert(short < 1000, "$short $long")
+    # Four times the links, about four times the jobs.
+    assert(long >= 3 * short, "$short $long")
+    assert(long <= 5 * short, "$short $long")
+
+# The uses of a module that `main` never reaches are judged by their paths, in
+# hd, though no unit of it is built.
+it("refuses a wrong use path of an unreached module", timeout=5minutes):
+    at := place!(
+        "unbuilt",
+        [
+            ("hd.toml", manifest("empty")),
+            ("src/main.hd", "pub fn main() -> void: pass\n"),
+            ("src/unreached.hd", program!("selfhost/unbuilt_uses.hd")),
+        ],
+    )
+    ran := at.hd!(["run"])
+    assert(ran.status != 0, ran.stderr)
+    for error in [
+        "src/unreached.hd:1:1: unknown-module: no module named `empty.nowhere`",
+        "src/unreached.hd:2:1: unknown-module: `dep.none` names no dependency of this package",
+        "src/unreached.hd:3:1: unknown-module: the path goes above the root",
+    ]:
+        assert(ran.stderr.contains(error), ran.stderr)
