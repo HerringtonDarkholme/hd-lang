@@ -12588,12 +12588,11 @@ impl Run<'_> {
         {
             let c = &full.collected;
             let _span = phase("link: own program");
-            let body = |id| self.collected_body(p, c, id);
-            env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &full.order,
-                body: &body,
-            })
+            env.own_program(
+                full.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            )
             // The program linked whole stops at the same calls, and says so.
             .ok()?;
         }
@@ -13954,12 +13953,11 @@ impl Run<'_> {
         {
             let c = &out.collected;
             let _span = phase("link: own program");
-            let body = |id| self.collected_body(p, c, id);
-            let done = env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &out.order,
-                body: &body,
-            });
+            let done = env.own_program(
+                out.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            );
             self.stage(Stage::Collect, done)?;
         }
         out.collected
