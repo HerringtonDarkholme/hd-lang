@@ -65,8 +65,8 @@ fn cores() -> String {
 
 /// Gives a test's cache the object store and the images that all these tests
 /// share, as the CLI conformance runner does, and returns it, so std is compiled once
-/// instead of once per test. A test that reads the store calls
-/// `own_objects` first. A cache that cannot hold a link keeps its own.
+/// instead of once per test. A cache that cannot hold a link keeps its
+/// own.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
     link(cache.as_ref(), "obj", &shared().objects);
     shared_images(cache)
@@ -110,13 +110,6 @@ fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
         #[cfg(windows)]
         let _ = std::os::windows::fs::symlink_dir(shared, link);
     }
-}
-
-/// Gives a test's cache an object store of its own, for a test that counts what
-/// a build checks or publishes.
-#[cfg(feature = "wasmtime")]
-fn own_objects(cache: &std::path::Path) {
-    std::fs::create_dir_all(cache.join("obj")).expect("test cache");
 }
 
 /// `hd` in `root` over the cache `cache`, whose object store all these tests
