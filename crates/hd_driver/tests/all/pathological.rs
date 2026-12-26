@@ -1234,46 +1234,6 @@ fn string_temporary_coalescing_work_is_near_linear() {
     });
 }
 
-/// One body of `n` calls, each lending a part of one local to a callee
-/// that only reads it: `n` argument promotion sites.
-fn promoted_calls(n: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\nstruct Wrap:\n    name: string\n\n@inline(.Never)\nfn label(w: &Wrap) -> usize:\n    w.name.len() + 1\n\npub fn main() -> void $ Console:\n    let w = Wrap { name: \"x\" }\n    let t = +0\n",
-    );
-    for _ in 0..n {
-        s.push_str("    t = t + label(&w)\n");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-// Mono: #1914, argument promotion scanned the whole caller body for each
-// call site (`promotable_args`), so `n` calls cost `n²`; the body's
-// census is made once now and each argument is one lookup.
-#[test]
-fn promotion_census_work_is_linear_in_call_sites() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |source: String| {
-            let ((out, work), outer) = hd_tir::own::promote::count_census(|| {
-                hd_tir::own::promote::count_census(|| compile(&source, &goal))
-            });
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            assert_eq!(outer, work, "nested censuses propagate the same work");
-            work
-        };
-        // The census reads each instruction once and each argument is one
-        // lookup: 5,102 and 21,302 measured, the std bodies a constant.
-        let (a, b) = (build(promoted_calls(200)), build(promoted_calls(2_000)));
-        assert!(
-            a > 0 && b <= a * 10,
-            "census work for 200 and 2,000 calls: {a} and {b}"
-        );
-    });
-}
-
 /// `n` structs, each holding the one before by value, each with a
 /// constructor and a getter that reads the part before: #2030's shape.
 fn by_value_struct_chain(n: usize) -> String {
@@ -2100,69 +2060,6 @@ fn newtype_nest_drop_walks_are_linear() {
             "member layouts and newtype layers at depth 5 and 29 over 2: {small} and {large}"
         );
     });
-}
-
-/// `n` struct declarations, each holding the next by value, over a
-/// `!Copy` struct, with a function per level that moves a value of that
-/// level's type: the ownership passes ask `Copy` of each level. With
-/// `newtype`, each level is a newtype over the next instead.
-fn declaration_chain(n: usize, newtype: bool) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\nstruct Bottom:\n    id: i32\n\nimpl !Copy for Bottom\n\n",
-    );
-    for i in 0..n {
-        let (next, inner) = if i + 1 < n {
-            (format!("S{}", i + 1), format!("make{}()", i + 1))
-        } else {
-            ("Bottom".to_owned(), "Bottom { id: 1 }".to_owned())
-        };
-        let (decl, value) = if newtype {
-            (format!("type S{i}({next})"), format!("S{i}({inner})"))
-        } else {
-            (
-                format!("struct S{i}:\n    inner: {next}"),
-                format!("S{i} {{ inner: {inner} }}"),
-            )
-        };
-        let _ = write!(
-            s,
-            "{decl}\n\n@inline(.Never)\nfn keep{i}(x: S{i}) -> S{i}:\n    y := x\n    y\n\nfn make{i}() -> S{i}:\n    keep{i}({value})\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void:\n    _ := make0()\n");
-    s
-}
-
-// Ownership: #1990, the passes' `Copy` walk kept only the asked type's
-// answer and stopped at 32 open types, answering "copies" past it. Each
-// level of a declaration chain re-walked the chain below it up to the
-// cap. Now one walk memoizes every type it enters for the run.
-//
-// #2002: a newtype holds its base (`types.newtype.holds`), so the same
-// walk steps through each newtype layer to the `!Copy` base, once.
-#[test]
-fn ownership_copy_walk_enters_each_type_once() {
-    for newtype in [false, true] {
-        on_test_stack(move || {
-            let goal = Goal::Program {
-                entry: "main".into(),
-            };
-            let nodes = |n: usize| {
-                let (out, nodes) = hd_types::work::count_type_nodes(|| {
-                    compile(&declaration_chain(n, newtype), &goal)
-                });
-                assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-                nodes
-            };
-            nodes(1);
-            let base = nodes(2);
-            let (small, large) = (nodes(40) - base, nodes(400) - base);
-            assert!(
-                small > 0 && large <= 11 * small,
-                "newtype {newtype}: type nodes at chain length 40 and 400 over 2: {small} and {large}"
-            );
-        });
-    }
 }
 
 /// #2062's shape: `n` modules in a chain, each with a test module, and

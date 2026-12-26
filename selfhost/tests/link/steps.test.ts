@@ -17,7 +17,9 @@ const PACKAGE = resolve(import.meta.dirname, "../..");
 /** The programs that are counted: their levels, and each shape of
  * `src/bin/NAME.hd` with its smaller size. Four times the size may take `most`
  * times the steps: a sort takes slightly more than four, and the counts have no
- * noise. A body of one block is little more than the sort of its rows. */
+ * noise. A body of one block is little more than the sort of its rows, so it
+ * starts where the sort's growth is near four: `texts` takes 4.52 times the steps
+ * from 1000, 4.29 from 4000 and 4.19 from 16000. */
 const PROGRAMS = {
   link_steps: {
     most: 4.2,
@@ -35,7 +37,7 @@ const PROGRAMS = {
   emit_steps: {
     most: 4.5,
     levels: ["debug"],
-    shapes: { moves: 1000, drives: 1000, texts: 1000, cases: 1000, breaks: 1000 },
+    shapes: { moves: 1000, drives: 1000, texts: 4000, cases: 1000, breaks: 1000 },
   },
 };
 
