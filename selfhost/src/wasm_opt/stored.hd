@@ -119,7 +119,9 @@ impl Edits:
                 .Op(_) => pass
                 .GlobalGet(g) if values =>
                     match self.values.get(&g):
-                        .Some(constant) => f.body[k] = *constant
+                        .Some(constant) =>
+                            f.body[k] = *constant
+                            f.cleaned = false
                         .None => pass
                 .Call(to, _) if ways => any = any || self.ways.contains_key(&to)
                 .Glue(g) if masks => any = any || self.masks.contains_key(&g)
@@ -127,6 +129,7 @@ impl Edits:
                 _ => pass
         if !any:
             return
+        f.cleaned = false
         let mut e = edit(f, 0)
         for k in 0..e.body.len():
             match e.body[k]:
@@ -405,6 +408,22 @@ tests:
                     _ => out.push(i.text())
             out
         assert_equal(named(&thin), named(&whole))
+
+    it("a function that a choice changes has its own passes again, and no other"):
+        site := Site { at: .None, tail: false }
+        after := fn(body: List[Ins]):
+            let mut f = Func { body, cleaned: true }
+            edits().apply(&mut f)
+            f.cleaned
+        assert_equal(
+            [
+                after([.Glue(10), i32c(1), .Op(plain(op.I32_ADD))]),
+                after([.Call(11, site)]),
+                after([.GlobalGet(20)]),
+                after([.Glue(12), .Call(12, site), .GlobalGet(21)]),
+            ],
+            [false, false, false, true],
+        )
 
     it("the last function that a symbol has is the one that is read"):
         let (first, bytes) = stored(&sample())

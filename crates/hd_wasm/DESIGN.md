@@ -3057,6 +3057,13 @@ stored emits nothing and starts no other instance.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.
+- **Passes of one function** (`clean.hd`). An optimized unit's functions have
+  the passes that read nothing else (`pkg.wasm_opt.alone`: folded constants
+  and the local rules) where they are emitted, and the store keeps what
+  those leave. A link runs them again on the functions that its own choices
+  change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
+  splits its passes the same way: it simplifies a module before it writes
+  the summary and the bitcode that every link starts from.
 - **By address** (`taken.hd`): the job that owns a body leaves in it what
   the body does with the parameters whose types may live by address
   (`Body.taken`). Whoever emits the function, or a call of it, asks its own

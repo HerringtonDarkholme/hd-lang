@@ -4,10 +4,11 @@
 ## nothing: whole-root aliases, mutations and unknown calls may mark extra
 ## parameters.
 ##
-## Cost: the resolved calls, their argument edges, and the demanded values
-## and locals with their operands. A body's stores and control flow are
-## indexed once, when a value of it is first demanded. A program with no
-## find call reads no body.
+## Cost: two walks of the resolved calls, and the demanded values and locals
+## with their operands: a parameter's are its argument at each call of its
+## function. A body's stores, control flow and parameters are indexed once, when
+## a value of it is first demanded. A program with no find call reads no body.
+use std.cmp.max
 use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
@@ -57,7 +58,11 @@ struct Control:
 # One body, shared by the instances that run it.
 struct Group:
     body: *Body
+    # The instances that run it, by number.
+    runs: List[u32] = []
     params: Map[u32, *List[u32]] = {}
+    # The function and the place there of each parameter.
+    place: Map[u32, (u32, usize)]? = .None
     stores: (*LocalStores)? = .None
     control: (*Control)? = .None
 
@@ -74,6 +79,17 @@ impl Group:
         found := box(own)
         self.params[sub] = found
         found
+
+    # The function whose parameter `local` is, and which one.
+    fn place(&mut self, local: u32) -> (u32, usize)?:
+        if self.place.is_none():
+            let mut place: Map[u32, (u32, usize)] = {}
+            for sub in 0..max(self.body.sub_root.len(), 1):
+                own := self.params(word(sub))
+                for k in 0..own.len():
+                    place[own[k]] = (word(sub), k)
+            self.place = .Some(place)
+        self.place.as_ref()?.get(&local).copied()
 
     fn stores(&mut self, work: &mut Useful) -> *LocalStores:
         match self.stores:
@@ -104,6 +120,17 @@ impl Group:
         self.control = .Some(found)
         found
 
+# The calls of each function, a list a function that starts in `first`: each
+# call's group and row, and the next one's place.
+struct Callers:
+    first: Map[(u32, u32), u32] = {}
+    calls: List[(u32, u32, u32)] = []
+
+impl Callers:
+    fn add(&mut self, to: (u32, u32), group: u32, row: u32) -> void:
+        at := word(self.calls.len())
+        self.calls.push((group, row, self.first.insert(to, at).unwrap_or(NONE)))
+
 fn push_value(nodes: &mut List[Node], group: u32, value: u32) -> void:
     if value != NONE && !is_const(value):
         nodes.push(.Value(group, value))
@@ -124,7 +151,9 @@ pub fn useful[F < FnMut(u32) -> bool](
         if !by_body.contains_key(&s.body.id):
             by_body[s.body.id] = word(groups.len())
             groups.push(Group { body: s.body.body })
-        instances[s.id] = (by_body[&s.body.id], s.sub)
+        at := by_body[&s.body.id]
+        groups[usize(at)].runs.push(s.id)
+        instances[s.id] = (at, s.sub)
     let mut queue: List[Node] = []
     for s in selected:
         if usize(s.id) >= calls.len():
@@ -147,26 +176,18 @@ pub fn useful[F < FnMut(u32) -> bool](
                 .None => pass
     if queue.is_empty():
         return out
-    # Only the edges between bodies are built ahead. The order values are
-    # first marked in cannot change what is marked, so the map's order is
-    # free.
-    let mut edges: Map[Node, List[Node]] = {}
+    # The order values are first marked in cannot change what is marked, so a
+    # map's order is free.
+    let mut callers = Callers {}
     for s in selected:
         if usize(s.id) >= calls.len():
             continue
         let (g, _) = instances[&s.id]
         for (row, target) in &calls[usize(s.id)]:
             out.calls += 1
-            let .Some((to, sub)) = callee(ids, &instances, target) else:
-                continue
-            if s.body.body.tags[usize(*row)] == CLOSURE:
-                continue
-            args := s.body.body.call_args(usize(*row))
-            own := groups[usize(to)].params(sub)
-            for k in 0..(if own.len() < args.len(): own.len() else: args.len()):
-                if !is_const(args[k]):
-                    edges.get_or_insert(.Local(to, own[k]), []).push(.Value(g, args[k]))
-            edges.get_or_insert(.Value(g, *row), []).push(.Result(to, sub))
+            match callee(ids, &instances, target):
+                .Some(to) if s.body.body.tags[usize(*row)] != CLOSURE => callers.add(to, g, *row)
+                _ => pass
     let mut seen: Set[Node] = Set::new()
     let mut read: Set[u32] = Set::new()
     let mut ops: List[Operand] = []
@@ -176,7 +197,7 @@ pub fn useful[F < FnMut(u32) -> bool](
         if !seen.insert(node):
             continue
         out.nodes += 1
-        let mut next = edges.remove(&node).unwrap_or([])
+        let mut next: List[Node] = []
         g := node.group()
         b := groups[usize(g)].body
         match node:
@@ -184,6 +205,16 @@ pub fn useful[F < FnMut(u32) -> bool](
                 read.insert(g)
                 for (row, _) in groups[usize(g)].stores(&mut out).of(usize(local)):
                     next.push(.Value(g, row))
+                match groups[usize(g)].place(local):
+                    .Some((sub, k)) =>
+                        let at = callers.first.get(&(g, sub)).copied().unwrap_or(NONE)
+                        while at != NONE:
+                            let (from, row, after) = callers.calls[usize(at)]
+                            match groups[usize(from)].body.call_arg(usize(row), k):
+                                .Some(arg) => push_value(&mut next, from, arg)
+                                .None => pass
+                            at = after
+                    .None => pass
             .Result(_, sub) =>
                 match b.sub_root.get(usize(sub)):
                     .Some(root) => push_value(&mut next, g, root)
@@ -195,6 +226,15 @@ pub fn useful[F < FnMut(u32) -> bool](
                 if i >= b.len():
                     continue
                 operands_of(b, g, i, &mut ops, &mut next)
+                if b.tags[i] != CLOSURE:
+                    for run in &groups[usize(g)].runs:
+                        let .Some(own) = calls.get_ref(usize(*run)) else:
+                            continue
+                        let .Some(target) = own.get(&row) else:
+                            continue
+                        match callee(ids, &instances, target):
+                            .Some((to, sub)) => next.push(.Result(to, sub))
+                            .None => pass
                 if !b.label_inst.is_empty():
                     match groups[usize(g)].control(&mut out).breaks.get(&row):
                         .Some(rows) =>
