@@ -73,10 +73,7 @@ fn lists_cases_in_content_order_with_their_exports() {
 #[test]
 fn a_case_of_a_renamed_registration_function_is_listed_on_its_line() {
     let mut sources = MemorySources::default();
-    sources.insert(
-        "a.hd",
-        "use std.testing.{it as case}\n\ntests:\n    case(\"holds\"):\n        assert(true)\n",
-    );
+    sources.insert("a.hd", include_str!("programs/test_plan/renamed.hd"));
     let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Tests {
