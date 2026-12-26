@@ -391,7 +391,7 @@ one source and one compiler. The profiles `dev` and `release` do not make it
   compiler and no tool beside `rustc`, so `cargo install hd-lang` has it too.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
   message, arithmetic wraps, and an address reaches only the instance's own
-  reservation, as on Wasmtime. `tests/instructions.rs` runs each instruction
+  reservation, as on Wasmtime. `crates/hd_native/tests/instructions.rs` runs each instruction
   that the translator knows, on Node too, and compares the results; the
   translator refuses a module with any other.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same

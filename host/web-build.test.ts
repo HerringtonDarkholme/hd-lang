@@ -41,6 +41,12 @@ test(
         recursive: true,
       });
       copyFileSync(new URL("../tools/hd.toml", import.meta.url), join(root, "tools/hd.toml"));
+      // The tools' package requires the compiler's.
+      mkdirSync(join(root, "selfhost"));
+      copyFileSync(new URL("../selfhost/hd.toml", import.meta.url), join(root, "selfhost/hd.toml"));
+      cpSync(new URL("../selfhost/src", import.meta.url), join(root, "selfhost/src"), {
+        recursive: true,
+      });
       copyFileSync(
         new URL("../tools/tasks/std-assets.hd", import.meta.url),
         join(root, "tools/tasks/std-assets.hd"),
