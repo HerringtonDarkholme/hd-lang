@@ -1,0 +1,153 @@
+## Checks of the runner against the compiler and the engines, each on programs
+## that the suite does not have: that a case which must fail does.
+use pkg.conformance.case.{Fixture, crash}
+use pkg.conformance.judge.{Judge, Ran}
+use pkg.conformance.settings.Settings
+use pkg.conformance.suite.{SPEC, Suite, text}
+use std.encoding.{Deserialize, Serialize}
+
+let PROGRAMS: string = "crates/hd_driver/tests/programs/conformance"
+
+@derive(Eq, Debug, Serialize, Deserialize)
+pub enum Probe:
+    ## A runtime case needs an entry or test cases.
+    Entries
+    ## The checked runtime finds a leak and a double free, which the run of the
+    ## suite's checked mode counts on.
+    Audit
+    ## A body that a checked build stored is not one of a build that is not.
+    Profiles
+    ## `pending-first-poll` runs the entry again with each tick pending.
+    PendingPoll
+    ## A scenario that replaces the execution drives its own steps.
+    Scenarios
+    ## A lifted instance's unit that one program stored is emitted again alike
+    ## by another.
+    LiftedUnits
+    ## A closure that is a type argument keys its unit by its captures' layout.
+    ClosureLayouts
+
+## Runs a probe, whose builds share the run's store in turn.
+pub fn run_probe!(settings: &Settings, probe: Probe) -> Ran $ Suite:
+    verdict := match probe:
+        .Entries => entries!(settings)
+        .Audit => audit!(settings)
+        .Profiles => profiles!(settings)
+        .PendingPoll => pending_poll!(settings)
+        .Scenarios => scenarios!(settings)
+        .LiftedUnits =>
+            # Both hold the same `depth`, whose lifted `walk` keeps the sibling
+            # `down`'s parameter, so the second takes the first one's units. The
+            # checked link emits a unit that it takes once more and compares.
+            # Its report names that parameter by its owner's path, since the two
+            # programs number it apart.
+            alike!(
+                settings,
+                [
+                    "lang/functions/closure-types/closures-in-generic-local-functions-beside-a-sibling-have-their-own-types.hd",
+                    "lang/functions/declarations/generic-local-recursion-through-closure.hd",
+                ],
+            )
+        .ClosureLayouts =>
+            # The `scaled` of each passes its one closure to `through`: one
+            # shares a changed local's cell and the other copies it. So the
+            # second `through` has the first one's name and not its code.
+            alike!(
+                settings,
+                [
+                    "lang/functions/closure-types/a-closure-sharing-a-cell-solves-a-type-parameter.hd",
+                    "lang/functions/closure-types/a-closure-copying-its-capture-solves-a-type-parameter.hd",
+                ],
+            )
+    let mut judge = Judge::new(settings.clone(), "probe")
+    judge.done!(verdict)
+
+fn program!(name: string) -> Result[string, string] $ Suite:
+    text!("$PROGRAMS/$name.hd").map_err(crash)
+
+# That the runtime case of `source` has the verdict `expected`, `pass` or a
+# bucket.
+fn expect!(
+    settings: &Settings,
+    name: string,
+    source: string,
+    expected: string,
+) -> Result[void, string] $ Suite:
+    let mut judge = Judge::new(settings.clone(), "probe/$name")
+    f := Fixture::single(source, settings.checked)
+    is_now(name, judge.runtime!(&f, "accept"), expected)
+
+fn is_now(name: string, verdict: Result[void, string], expected: string) -> Result[void, string]:
+    found := verdict.err().unwrap_or("pass")
+    if found == expected: .Ok(()) else: .Err("$name gives $found and not $expected")
+
+fn entries!(settings: &Settings) -> Result[void, string] $ Suite:
+    for (name, expected) in [
+        ("private_main_panics", "fail:missing-entry-point"),
+        ("main_pass", "pass"),
+        ("registered_test", "pass"),
+        ("main_panics", "fail:runtime-exit"),
+        ("failing_test", "fail:runtime-exit"),
+    ]:
+        expect!(settings, name, program!(name)?, expected)?
+    .Ok(())
+
+fn audit!(settings: &Settings) -> Result[void, string] $ Suite:
+    # A `Buffer` frees its storage and not the values written into it, so the
+    # inner one is lost. The other program copies the bits of an owner, whose
+    # second free must fail.
+    for (name, report) in [
+        ("buffer_lost_with_contents", "blocks leaked:"),
+        ("two_alias_free", "double free of the block"),
+    ]:
+        let mut judge = Judge::new(settings.clone(), "probe/$name")
+        f := Fixture { ...Fixture::single(program!(name)?, true), package: "std" }
+        is_now(name, judge.program!(&f, "main", "panic").map(fn(_r): pass), "pass")?
+        if !judge.wrote.contains(report):
+            return .Err("$name does not report `$report`: ${judge.wrote}")
+    .Ok(())
+
+fn profiles!(settings: &Settings) -> Result[void, string] $ Suite:
+    source := program!("room_cache")?
+    let n: usize = 0
+    for checked in [false, true, false, true]:
+        n += 1
+        name := "room_cache $n"
+        let mut judge = Judge::new(settings.clone(), "probe/$name")
+        live := if checked: 1 else: 0
+        f := Fixture {
+            ...Fixture::single("# expect-stdout: $live\n$source", checked),
+            package: "std",
+            primary: "rt_tests/room_cache.hd",
+        }
+        ran := judge.program!(&f, "rt_tests.room_cache", "accept")
+        is_now(name, ran.map(fn(_r): pass), "pass")?
+    .Ok(())
+
+fn pending_poll!(settings: &Settings) -> Result[void, string] $ Suite:
+    source := program!("pending_ticks")?
+    # Both runs print the same: under `pending-tick` each tick is pending once,
+    # then the calls resume in order.
+    printed := "# expect-stdout: first 0\n# expect-stdout: second 1\n$source"
+    expect!(settings, "pending_ticks", printed, "pass")?
+    failing := source.replace("assert_equal(calls, 2", "assert_equal(calls, 3")
+    expect!(settings, "pending_ticks with 3 calls", failing, "fail:runtime-exit")
+
+fn scenarios!(settings: &Settings) -> Result[void, string] $ Suite:
+    # The program never pends, so the drive that cancels it fails its first
+    # step. The two others trap, which the `accept` expectation fails.
+    steps := program!("scenario_steps")?
+    for name in ["cancellation-cleanup", "competing-drivers", "reentrant-poll"]:
+        text := "# fixture-runtime-scenario: $name\n$steps"
+        expect!(settings, name, text, "fail:runtime-exit")?
+    # The test hosts take no runtime profile, so none can hold a tick pending.
+    tested := "${program!("pending_ticks")?}\ntests:\n    it(\"runs\"):\n        pass\n"
+    expect!(settings, "pending_ticks with tests", tested, "unsupported:RunCase")
+
+# That the cases at `paths` pass in turn in checked builds.
+fn alike!(settings: &Settings, paths: List[string]) -> Result[void, string] $ Suite:
+    for path in paths:
+        let mut judge = Judge::new(settings.clone(), path)
+        f := Fixture::single(text!("$SPEC/$path").map_err(crash)?, true)
+        is_now(path, judge.runtime!(&f, "accept"), "pass")?
+    .Ok(())

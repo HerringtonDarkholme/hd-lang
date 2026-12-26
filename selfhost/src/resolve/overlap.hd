@@ -1,0 +1,92 @@
+## The heads of implementations, found by the constructors that they name.
+use pkg.resolve.names.Names
+use pkg.resolve.unify.{Head, HeadKey, common, head_key}
+
+type Key = (HeadKey?, HeadKey?)
+
+## A head, and the unit of a program that holds it.
+pub struct Placed:
+    pub head: Head
+    pub unit: usize
+
+## The heads added so far by the constructors of the target and of the first
+## trait argument. One without a constructor fits every key.
+pub struct HeadIndex:
+    pub heads: List[Placed]
+    ## The templates for every tuple or union, which have no head here: the
+    ## kind of each, and its definition.
+    pub templates: List[(u8, u32)]
+    by: Map[Key, List[usize]]
+    by_self: Map[HeadKey?, List[usize]]
+    by_arg: Map[HeadKey?, List[usize]]
+
+pub fn head_index() -> HeadIndex:
+    HeadIndex { heads: [], templates: [], by: {}, by_self: {}, by_arg: {} }
+
+impl HeadIndex:
+    pub fn add(&mut self, names: *mut Names, head: Head, unit: usize) -> void:
+        j := self.heads.len()
+        key := key_of(names, &head)
+        self.heads.push(Placed { head, unit })
+        self.by.get_or_insert(key, []).push(j)
+        self.by_self.get_or_insert(key._0, []).push(j)
+        self.by_arg.get_or_insert(key._1, []).push(j)
+
+    ## The heads that one of these constructors may unify with, in the order
+    ## they were added. Cost: those heads.
+    pub fn fitting(&self, key: Key) -> List[usize]:
+        let (s, a) = key
+        let lists = match (s.is_some(), a.is_some()):
+            (true, true) =>
+                [
+                    self.by.get(&key),
+                    self.by.get(&(s, .None)),
+                    self.by.get(&(.None, a)),
+                    self.by.get(&(.None, .None)),
+                ]
+            (true, false) => [self.by_self.get(&s), self.by_self.get(&.None)]
+            (false, true) => [self.by_arg.get(&a), self.by_arg.get(&.None)]
+            (false, false) => return [for i in 0..self.heads.len() => i]
+        let mut out: List[usize] = []
+        for l in &lists:
+            for found in *l:
+                out.extend(found.clone())
+        out.sort()
+        out
+
+    ## The first head that has an instance in common with `b`, of a unit that
+    ## `with_unit` allows, and `b`'s target there. `arity` is the count of the
+    ## parameters of `b`'s implementation.
+    pub fn meets(
+        &self,
+        names: *mut Names,
+        b: &Head,
+        arity: usize,
+        with_unit: fn(usize) -> bool,
+    ) -> (&Placed, u32)?:
+        for i in self.fitting(key_of(names, b)):
+            a := &self.heads[i]
+            if a.head.def == b.def || !with_unit(a.unit):
+                continue
+            for shared in common(names, &a.head, b, arity):
+                return .Some((a, shared))
+        .None
+
+## The constructors that `h` is found by.
+pub fn key_of(names: *mut Names, h: &Head) -> Key:
+    args := names.pool.list_items(h.args)
+    (head_key(names, h.target), args.first().and_then(fn(t): head_key(names, t)))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.resolve.world.new_store
+
+    it("a head is compared with those of its own constructors alone"):
+        names := new_store().names
+        none := names.pool.list(&[])
+        mine := fn(def: u32): names.pool.intern_ty(&.Adt(.Declared(def), none))
+        let mut index = head_index()
+        for i in 0..200u32:
+            head := Head { def: i, target: mine(1), args: names.pool.list(&[mine(1000 + i)]) }
+            assert_equal(index.fitting(key_of(names, &head)).len(), 0)
+            index.add(names, head, 0)

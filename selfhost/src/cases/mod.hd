@@ -1,0 +1,13 @@
+## The stage cases: programs in hd under `tests/cases/<topic>/` of a crate,
+## each with what the compiler's stages show for it in a baseline under
+## `tests/baselines/<topic>/` (#675).
+##
+## - `case`: a case's header, and the program that it makes.
+## - `dump`: a view's rows, each below the source line that it is about.
+## - `views`: the views that need only hd.
+## - `diff`: the lines that differ.
+## - `run`: which cases run, one case, and the baselines that no case has.
+##
+## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
+## Blessing writes baselines, never a case.
+pub use self.{case, run}

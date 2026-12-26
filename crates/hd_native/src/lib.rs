@@ -13,7 +13,6 @@
 //! they do, it reserves the addresses that a 32-bit address and its offset
 //! reach, so a load needs no bounds check.
 
-#[cfg(not(native))]
 use hd_stages::Program;
 use hd_syntax::columns::Column;
 #[cfg(not(native))]
@@ -54,6 +53,48 @@ pub trait Host: Send {
 /// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
+/// Whether this build holds the machine code of `program`. cost: O(1).
+#[must_use]
+pub fn holds(program: Program) -> bool {
+    BUILT && Made::of(program).is_some()
+}
+
+/// A stage that has machine code: each that a build runs.
+#[derive(Clone, Copy)]
+enum Made {
+    Front,
+    Opt,
+    Code,
+    Packages,
+    HostAbi,
+}
+
+impl Made {
+    /// `program`'s, if it has some. Every build compiles this, so a program
+    /// that comes or goes shows here, and not first in a release.
+    fn of(program: Program) -> Option<Made> {
+        match program {
+            Program::Front => Some(Made::Front),
+            Program::Opt => Some(Made::Opt),
+            Program::Code => Some(Made::Code),
+            Program::Packages => Some(Made::Packages),
+            Program::HostAbi => Some(Made::HostAbi),
+            // Each runs for a command or a test of its own.
+            Program::Syntax
+            | Program::Lex
+            | Program::Lint
+            | Program::Diag
+            | Program::Doc
+            | Program::Lsp
+            | Program::AbiModel
+            | Program::TirView
+            | Program::Cases
+            | Program::Conformance
+            | Program::Hd => None,
+        }
+    }
+}
+
 /// The instance of a build without the stages: there is none.
 #[cfg(not(native))]
 pub enum Instance {}
@@ -62,8 +103,8 @@ pub enum Instance {}
 impl Instance {
     /// None: this build runs the module of every program.
     #[must_use]
-    pub fn new(_: Program, _: Box<dyn Host>) -> Option<Result<Instance, String>> {
-        None
+    pub fn new(program: Program, _: Box<dyn Host>) -> Option<Result<Instance, String>> {
+        Made::of(program).and(None)
     }
 
     /// # Errors

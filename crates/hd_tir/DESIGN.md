@@ -92,8 +92,8 @@ that built the module's unit checks it from what it holds.
   it, the invariant that a body breaks, a body that stands for an error which
   the module does not have, and how many bodies it finished. A module whose
   job line is `whole` gives its bodies with an error too, for a query that
-  reads them, and one whose line is `facts 0` or `facts 1` gives what the
-  linter or a query reads of it (`SourceFacts::read`).
+  reads them, one whose line is `lint` gives what the linter finds in it, and
+  one whose line is `facts 1` what a completion or a rename reads.
 - **Places.** An entry outlives the run that made it, and an edit of comments
   and blank lines keeps it. So a place in the module's file is a code line and
   a distance from its start (`selfhost/src/check/code_lines.hd`), and one at
@@ -152,8 +152,7 @@ that built the module's unit checks it from what it holds.
   local `fn` lowers as a named `Closure` value with closure captures and
   a self-visible name (`fn.local.capture-rules`). A generic local `fn` is
   checked once over its own type parameters, which continue the body
-  owner's parameter numbers; its sub-body is generic
-  (`sub_flags::GENERIC`), its defining `Closure` makes no value, and each
+  owner's parameter numbers; its sub-body is generic, its defining `Closure` makes no value, and each
   use is a `Closure` that names its type arguments and takes the
   declaration's captures, which collection instantiates like any generic
   item (`selfhost/src/tir/lift.hd`). The four-word instantiation record gains an optional
@@ -215,8 +214,7 @@ design:
   union of their rows. Each site joins into a *join variable*
   (`Ck::join_target`, `selfhost/src/check/joined.hd`). Each later value meets
   the type so far, and at the site's top level two function types meet
-  at the union of their rows (`Ck::lct_meet`,
-  `types.lct.row-union-every-site`).
+  at the union of their rows (`types.lct.row-union-every-site`).
   Nested sites that share the variable (an `else if` chain, an `if`
   inside a list) widen the same one. Anything holding function values
   (rather than being one) keeps its own type
@@ -328,7 +326,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   template is checked in the type's module. The result is part of that
   module's `check` entry. No interface carries template bodies. The
   driver lowers each foreign template module from source once per run
-  (`template_mods`) and checks it under a fresh body context built from
+  and checks it under a fresh body context built from
   its scope, the opt-in module's items, and both units' closures. An
   opt-in module's check key takes the template text hash of each
   non-std template module in its closure whose trait the module's text
@@ -348,7 +346,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   Ordinary checking infers the walker, describer or source type at each
   `walk`, `describe` or `build` call, however the template obtains it,
   and records each call's Structure method and walker/describer/source
-  type (`structure_calls`); a finish-time obligation pass then holds
+  type; a finish-time obligation pass then holds
   each member's type to the bounds of that implementation's `member[F]`
   (`annot.walker.obligation`). A failing member is one
   `member-not-derivable` at the opt-in naming it; every other diagnostic
@@ -437,8 +435,8 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   required at the closure (`unsatisfied-trait-bound`), and the item's
   body calls it, bang for a suspending one, so its row joins the case's
   row and the item's result is `T`. An `it_each`, `it_prop` or
-  `it_prop_with` body gets the fixed result through
-  `registration_body_result` and runs under the std case body, which
+  `it_prop_with` body gets the fixed result
+  and runs under the std case body, which
   takes the registration's generics and parameters, so the case passes
   the call's arguments, defaults included, unchanged. For a
   result other than `void`, collection roots the `std.rt` status
@@ -661,7 +659,7 @@ holds.
 | `RowAdapt` | `fn ... $ R1` → `fn ... $ R2`, supertrait-only entailment | typed `TyList` of `(required K, whole supplier H)` pairs | wrap the callable, projecting checked suppliers from its invocation context and forwarding uncovered row-tail entries |
 | `Supertrait` | child trait value → parent trait value | none: the target type names the parent | re-table: load the parent's vtable from the child's |
 | `SuspendFnToCtor` | `fn!` type → constructor type | none | none, or a thin adapter |
-| `ClosureToFn` | a closure's own type → its signature's function type (`fn.closure.coerce`) | `NONE`, or `CLOSURE_IN_FRAME` after the passes | a new closure object whose payload is the value's image, which takes the value's counts |
+| `ClosureToFn` | a closure's own type → its signature's function type (`fn.closure.coerce`) | `NONE`, or after the passes that its object is in the frame | a new closure object whose payload is the value's image, which takes the value's counts |
 | `Identity` | `T` → `T` | none | none: a least-common-type slot whose value needed no conversion |
 | `RefToTraitValue` | `&S` or `&mut S` → `Tr`, inside a trait value reference's `get`, or inside a counted provider reference | none | box the reference itself, with a dispatch table at `S`'s impl that reads through it or passes it per slot (crates/hd_wasm/DESIGN.md §15.2, "Trait value references") |
 | `RefAsProvider` | `&dyn K` or `&mut dyn K` → `K`, the provider slot of a requirement key | none | the reference is the payload; the vtable is the one its `get` returns, which no call reads (crates/hd_wasm/DESIGN.md §15.2, "Providers of reference traits") |
@@ -950,7 +948,7 @@ block runs only when the callee invokes it.
 
 In a test module (including one integration test file), a top-level
 `it` / `it_each` / `it_prop` / `it_prop_with` trailing call goes through
-the same registration as `tests:` blocks (`check_tests`): name and
+the same registration as `tests:` blocks: name and
 options from the argument list, the block as a `TestCase` body. Any
 other top-level trailing call lowers as an ordinary call.
 
@@ -1014,7 +1012,7 @@ impl TirBuilder {
   pushes the constant with its class variable as its type
   (`TirBuilder::const_value`). Before `close` the checker's final pass
   resolves every `consts` type, as it resolves instruction types
-  (`finish_with`, `selfhost/src/check/body.hd`). No placeholder bits and
+  (`selfhost/src/check/body.hd`). No placeholder bits and
   no operand rewrite are needed, since the `Ref` names the row whatever
   its type turns out to be.
 - **Captures.** A closure's captures are collected while its body is
@@ -1102,7 +1100,7 @@ The verifier checks each of these:
 18. A `LoanBegin` with `loan_word::RESULT` takes the guard returned by
     its call, even when that result is discarded. It follows the call's
     result regions through copies, joins and moves. A `LoanClose` with
-    `loan_word::TRANSFER` passes a live guard to the caller on a return
+    `LOAN_TRANSFER` passes a live guard to the caller on a return
     edge. The backward holder walk visits the returned value first so
     that another dying holder cannot close the same guard twice. Each
     edge visits the same holder rows as an ordinary close, plus the
@@ -1186,7 +1184,7 @@ from the solver, so neither is checked again.
   - 2: only block lists.
   - 3: that no type is body-local, and no `Hole` or `Poison` in a module
     without errors. The second half runs in the driver's
-    `ModuleFinish` (`poison_sites` in `selfhost/src/tir/verify.hd`), not in `finish`: an import's error
+    `ModuleFinish` (`selfhost/src/tir/verify.hd`), not in `finish`: an import's error
     is reported at the unit, outside the body that reads its poisoned
     name. It fires when neither the module nor the run so far reported
     an error.
@@ -1250,8 +1248,7 @@ from the solver, so neither is checked again.
   variant of its scrutinee's enum or optional. A `SwitchInt` must have a
   default. Its cases are `(constant Ref, Block)` pairs, and a range is not
   encoded; the structure generator emits this switch.
-- **13.** A `Builtin` choice's value is the `BuiltinImpl` plus one
-  (`choice_of`), 0 when the solver answered with none, or `u32::MAX` or
+- **13.** A `Builtin` choice's value is the `BuiltinImpl` plus one, 0 when the solver answered with none, or `u32::MAX` or
   `u32::MAX - 1` while the checker still holds it. A named impl must
   answer the callee's trait.
 - **Cost.** It runs on every `finish` of a builder that verifies: the

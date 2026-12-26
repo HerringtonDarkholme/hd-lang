@@ -32,7 +32,7 @@ use crate::{HD_FAILURE, disk, fail};
 mod native;
 
 /// The commands that are still in Rust. The program has every other one.
-pub(crate) const IN_RUST: [&str; 6] = ["--repl", "--version", "doc", "fix", "lsp", "test"];
+pub(crate) const IN_RUST: [&str; 5] = ["--repl", "--version", "doc", "fix", "lsp"];
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {

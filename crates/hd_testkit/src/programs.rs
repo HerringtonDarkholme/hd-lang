@@ -1943,6 +1943,33 @@ pub fn tested_module_chain(n: usize) -> MemorySources {
     src
 }
 
+/// `n` modules in one unit, since each uses the next: each has a type with a
+/// derive and a derivation block beside it, which the linter compares.
+#[must_use]
+pub fn derives_in_a_ring(n: usize) -> MemorySources {
+    let mut src = MemorySources::default();
+    src.insert("src/probe.hd", include_str!("programs/probe.hd"));
+    let one = include_str!("programs/ring.hd");
+    for i in 0..n {
+        let next = format!("_{}", (i + 1) % n);
+        let text = one
+            .replace("_next", &next)
+            .replace("_this", &format!("_{i}"));
+        src.insert(&format!("src/m_{i}.hd"), &text);
+    }
+    src
+}
+
+/// `n` functions, each with facts of every kind that a lint reads.
+#[must_use]
+pub fn linted_bodies(n: usize) -> String {
+    let (shared, body) = include_str!("programs/linted_bodies.hd")
+        .split_once("# body\n")
+        .unwrap_or_default();
+    let bodies = (0..n).map(|i| body.replace("f_0", &format!("f_{i}")));
+    shared.to_owned() + &bodies.collect::<String>()
+}
+
 /// `n` modules, each calling the one before.
 #[must_use]
 pub fn module_chain(n: usize, holds: Holds) -> MemorySources {

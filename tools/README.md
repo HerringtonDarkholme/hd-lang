@@ -35,6 +35,7 @@ bash scripts/hd-tools.sh check-sloppy
 bash scripts/hd-tools.sh check-sloppy --update
 bash scripts/hd-tools.sh check-rule-citations
 bash scripts/hd-tools.sh check-removed-forms
+bash scripts/hd-tools.sh cli-conformance [--hd /path/to/hd]
 ```
 
 The launcher selects `HD` when set, then `target/release/hd`,
@@ -42,7 +43,8 @@ The launcher selects `HD` when set, then `target/release/hd`,
 code by default, with two jobs and a ten-minute command limit.
 `build-web-compiler` has a forty-minute overall limit for its two
 fifteen-minute Cargo links and bounded optimizer.
-`fuzz-programs` keeps its debug profile and one-hour limit.
+`fuzz-programs` keeps its debug profile and one-hour limit, and
+`cli-conformance` has an hour too.
 `HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
@@ -53,6 +55,20 @@ release workflow runs them on stage0, the last release
 Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
 wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them in
 release mode, matching the task launcher.
+
+`cli-conformance` runs the CLI cases of the conformance suite
+(`spec/conformance/cli-cases.tsv`) against the launcher's compiler, or the one
+that `--hd` names, and applies the rule of `KNOWN_FAILURES.tsv`. The tested
+`hd` needs the `testing` feature for the native release cases, and
+`--features wasmtime` for the cases of that engine. The head of
+`src/conformance/cli_suite.hd` lists the variables that choose cases, engines
+and jobs; name the cases in a local run:
+
+```sh
+cargo build -p hd_command --features wasmtime,testing
+HD_CONFORMANCE_ONLY=dep-add,fmt HD=hd \
+  bash scripts/hd-tools.sh cli-conformance --hd target/debug/hd
+```
 
 `generate-bench` creates the 10,000-line benchmark package:
 

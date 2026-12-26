@@ -1662,28 +1662,8 @@ mod instantiation_chain_tests {
     }
 }
 
-mod secondary_label_codec_tests {
+mod overlap_codec_tests {
     use super::*;
-
-    #[test]
-    fn header_and_module_label_transport_keeps_anchors() {
-        let labels = vec![(
-            "app.other".to_owned(),
-            hd_iface::anchor::Anchor {
-                decl: 2,
-                member: 1,
-                tok: 3,
-                count: 4,
-            },
-            "other implementation".to_owned(),
-        )];
-        let (got, clean) = labels_round_trip(&labels);
-        assert!(clean);
-        assert_eq!(got.len(), labels.len());
-        assert_eq!(got[0].0, labels[0].0);
-        assert_eq!(got[0].1, labels[0].1);
-        assert_eq!(got[0].2, labels[0].2);
-    }
 
     #[test]
     fn missing_overlap_endpoint_leaves_graph_uncached() {

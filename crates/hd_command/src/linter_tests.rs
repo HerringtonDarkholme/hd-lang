@@ -5,22 +5,19 @@
 use hd_base::SliceSort as _;
 use hd_cache::MemoryStore;
 use hd_diag::{Code, Severity};
-use hd_driver::{
-    Dependency, Executor, Goal, Host, Output, Packages, build_packages,
-    build_packages_with_analysis,
-};
+use hd_driver::{Dependency, Executor, Goal, Host, Output, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 use hd_testkit::CountingStore;
 
 use super::{Level, Linter};
 
-fn linter() -> Linter {
-    Linter::new(Vec::new())
-}
-
-fn lint(linter: &Linter, host: &Host<'_>, packages: &Packages<'_>) -> Output {
-    let out = build_packages_with_analysis(host, "app", packages, &Goal::Analyze, Some(linter));
+fn lint(host: &Host<'_>, packages: Packages<'_>) -> Output {
+    let packages = Packages {
+        lints: true,
+        ..packages
+    };
+    let out = build_packages(host, "app", &packages, &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());
     out
 }
@@ -38,16 +35,9 @@ fn files(out: &Output) -> Vec<&str> {
 /// one did.
 #[test]
 fn a_body_is_linted_once_inferred_parallel_or_warm() {
-    let (shared, body) = include_str!("tests/programs/linter/bodies.hd")
-        .split_once("# body\n")
-        .expect("the marker");
-    let mut source = shared.to_owned();
-    for i in 0..64 {
-        source.push_str(&body.replace("f_0", &format!("f_{i}")));
-    }
+    let source = hd_testkit::programs::linted_bodies(64);
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
-    let linter = linter();
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {
         let store = MemoryStore::default();
         let host = Host {
@@ -56,7 +46,7 @@ fn a_body_is_linted_once_inferred_parallel_or_warm() {
         };
         let mut found = Vec::new();
         for _ in 0..2 {
-            let out = lint(&linter, &host, &Packages::default());
+            let out = lint(&host, Packages::default());
             let count = |code| (out.analysis_diags.code.iter().filter(|&&c| c == code)).count();
             assert_eq!(count(Code::UnusedLocalBinding), 65, "{executor:?}");
             assert_eq!(count(Code::RedundantLetMut), 64, "{executor:?}");
@@ -87,7 +77,6 @@ fn a_run_lints_the_root_modules_it_reaches_and_no_dependency() {
     remote.insert("src/lib.hd", annotated);
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let linter = linter();
     for selected in [true, false, true] {
         let packages = Packages {
             check_roots: selected.then(|| vec!["src/main.hd".to_owned()]),
@@ -101,7 +90,7 @@ fn a_run_lints_the_root_modules_it_reaches_and_no_dependency() {
             }],
             ..Packages::default()
         };
-        let out = lint(&linter, &host, &packages);
+        let out = lint(&host, packages);
         let all = ["src/helper.hd", "src/unreached.hd"];
         assert_eq!(files(&out), if selected { &all[..1] } else { &all });
     }
@@ -122,59 +111,20 @@ fn a_derivation_block_is_held_against_a_sibling_modules_derives() {
     );
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let packages = Packages {
+    let packages = || Packages {
         check_roots: Some(vec!["src/lib.hd".to_owned()]),
         ..Packages::default()
     };
-    let plain = build_packages(&host, "app", &packages, &Goal::Analyze);
+    let plain = build_packages(&host, "app", &packages(), &Goal::Analyze);
     assert!(plain.diags.is_empty(), "{}", plain.render());
-    let linter = linter();
     for _ in 0..2 {
-        let out = lint(&linter, &host, &packages);
+        let out = lint(&host, packages());
         let found = &out.analysis_diags;
         assert_eq!(found.code, [Code::DerivationLineDrift]);
         assert_eq!(
             found.get_text(found.message[0]),
             "`Probe` configures member lines for `Session` that its `@derive(Echo)` does not"
         );
-    }
-}
-
-/// The derives of a unit are indexed once for all its modules: twice the
-/// modules, each with a derive, are twice the lookups.
-#[test]
-fn a_units_derives_are_indexed_once_for_its_modules() {
-    let ring = include_str!("tests/programs/linter/ring.hd");
-    let work = |modules: usize| {
-        let mut sources = MemorySources::default();
-        for i in 0..modules {
-            let next = format!("_{}", (i + 1) % modules);
-            let text = ring.replace("_next", &next);
-            sources.insert(
-                &format!("src/m_{i}.hd"),
-                &text.replace("_this", &format!("_{i}")),
-            );
-        }
-        // Less the work of checking alone, which derives too.
-        let store = MemoryStore::default();
-        let host = hd_testkit::serial_host(&sources, &store);
-        let packages = Packages::default();
-        let count = |run: &dyn Fn() -> Output| {
-            let (out, work) = hd_iface::work::count_derive_work(run);
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            work
-        };
-        let linter = linter();
-        let linted = count(&|| lint(&linter, &host, &packages));
-        let plain = MemoryStore::default();
-        let host = hd_testkit::serial_host(&sources, &plain);
-        let checked = count(&|| build_packages(&host, "app", &packages, &Goal::Analyze));
-        linted - checked
-    };
-    let counts = [20, 40, 80].map(work);
-    assert!(counts[0] > 0, "{counts:?}");
-    for pair in counts.windows(2) {
-        assert!(pair[1] <= pair[0] * 21 / 10, "{counts:?}");
     }
 }
 
@@ -188,7 +138,7 @@ fn a_quoted_clone_is_the_deprecated_derive() {
     );
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let out = lint(&linter(), &host, &Packages::default());
+    let out = lint(&host, Packages::default());
     assert_eq!(out.analysis_diags.code, [Code::DeprecatedDeriveClone]);
 }
 
@@ -206,19 +156,18 @@ fn a_public_main_is_advice_by_the_runs_scope_and_entries() {
     sources.insert("src/unreached.hd", "pub fn main() -> void: pass\n");
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let linter = linter();
-    let whole = lint(&linter, &host, &Packages::default());
+    let whole = lint(&host, Packages::default());
     assert_eq!(files(&whole), ["src/helper.hd", "src/unreached.hd"]);
     let selected = Packages {
         check_roots: Some(vec!["src/main.hd".to_owned()]),
         ..Packages::default()
     };
-    assert_eq!(files(&lint(&linter, &host, &selected)), ["src/helper.hd"]);
+    assert_eq!(files(&lint(&host, selected)), ["src/helper.hd"]);
     let named = Packages {
         entries: vec!["main".to_owned(), "unreached".to_owned()],
         ..Packages::default()
     };
-    assert_eq!(files(&lint(&linter, &host, &named)), ["src/helper.hd"]);
+    assert_eq!(files(&lint(&host, named)), ["src/helper.hd"]);
 
     sources.insert(
         "src/main.hd",
@@ -241,7 +190,7 @@ fn a_public_main_is_advice_by_the_runs_scope_and_entries() {
         ..Packages::default()
     };
     let host = hd_testkit::serial_host(&sources, &store);
-    let out = lint(&linter, &host, &packages);
+    let out = lint(&host, packages);
     assert_eq!(files(&out), ["src/helper.hd", "src/unreached.hd"]);
 }
 
@@ -254,7 +203,7 @@ fn a_warm_run_takes_the_same_lookups_at_ten_times_the_modules() {
     let run = |sources: &MemorySources, store: &CountingStore| {
         store.reset();
         let host = hd_testkit::serial_host(sources, store);
-        let out = lint(&linter(), &host, &Packages::default());
+        let out = lint(&host, Packages::default());
         (store.gets(), store.bytes(), out)
     };
     let mut warm = Vec::new();

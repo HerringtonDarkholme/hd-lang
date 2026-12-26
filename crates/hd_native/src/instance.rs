@@ -1,8 +1,6 @@
 //! One run of a stage.
 #![allow(unsafe_code)]
 
-use std::alloc::Layout;
-
 use hd_stages::Program;
 // `codegen/main.rs` compiled these, and no manifest names them.
 extern crate hd_code_root as code;
@@ -17,7 +15,7 @@ use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 #[cfg(unix)]
 use super::fault::bounds;
 use super::fault::{Watched, watch};
-use super::{Column, Host};
+use super::{Column, Host, Made};
 
 /// What a resumed instance is told: to go on, or to end now.
 enum Turn {
@@ -36,7 +34,13 @@ const STACK: usize = (16 << 20) + (32 << 20);
 /// page more for the last access's own bytes.
 const REACH: usize = (8 << 30) + (64 << 10);
 
-/// The memories behind one reservation: the heap, then the buffer.
+/// The room before the heap, which the stage's context ends (`rt::Stage`).
+const FRONT: usize = 64 << 10;
+
+const RESERVED: usize = FRONT + 2 * REACH;
+
+/// The memories behind one reservation: the context, the heap, then the
+/// buffer.
 struct Reserved(*mut u8);
 
 // SAFETY: it is addresses, which any thread may use, and one owner's.
@@ -44,13 +48,26 @@ unsafe impl Send for Reserved {}
 
 impl Reserved {
     fn new() -> Result<Reserved, String> {
-        let base = reserve(2 * REACH).ok_or("no addresses for a stage's memory")?;
+        let base = reserve(RESERVED).ok_or("no addresses for a stage's memory")?;
         Ok(Reserved(base))
     }
 
+    fn heap(&self) -> *mut u8 {
+        // SAFETY: the reservation holds the front and both memories.
+        unsafe { self.0.add(FRONT) }
+    }
+
     fn exchange(&self) -> *mut u8 {
-        // SAFETY: the reservation is twice as long.
-        unsafe { self.0.add(REACH) }
+        // SAFETY: as above.
+        unsafe { self.0.add(FRONT + REACH) }
+    }
+
+    /// The zeroed memory of a stage's context, of `size` bytes, or none when
+    /// the system has none.
+    fn context(&self, size: usize) -> Option<*mut Base> {
+        assert!(size <= FRONT, "a stage's context has no room");
+        // SAFETY: it is in the front.
+        commit(self.0, FRONT).then(|| unsafe { self.heap().sub(size) }.cast())
     }
 }
 
@@ -58,7 +75,7 @@ impl Drop for Reserved {
     fn drop(&mut self) {
         // SAFETY: `reserve` made it with this length, and the instance that
         // used it is gone.
-        unsafe { release(self.0, 2 * REACH) };
+        unsafe { release(self.0, RESERVED) };
     }
 }
 
@@ -102,23 +119,14 @@ impl rt::Host for Calls {
     }
 }
 
-/// The machine code of `program`, which those that a build runs have.
-fn stage(program: Program) -> Option<&'static Stage> {
-    match program {
-        Program::Front => Some(&front::STAGE),
-        Program::Opt => Some(&opt::STAGE),
-        Program::Code => Some(&code::STAGE),
-        Program::Packages => Some(&packages::STAGE),
-        Program::HostAbi => Some(&host_abi::STAGE),
-        // Each runs for a command of its own, and is small.
-        Program::Syntax
-        | Program::Format
-        | Program::Lex
-        | Program::Lint
-        | Program::Diag
-        | Program::Doc
-        | Program::AbiModel
-        | Program::TirView => None,
+/// The machine code of a stage.
+fn stage(made: Made) -> &'static Stage {
+    match made {
+        Made::Front => &front::STAGE,
+        Made::Opt => &opt::STAGE,
+        Made::Code => &code::STAGE,
+        Made::Packages => &packages::STAGE,
+        Made::HostAbi => &host_abi::STAGE,
     }
 }
 
@@ -140,7 +148,7 @@ impl Instance {
     /// When the system has no memory for its stack.
     #[must_use]
     pub fn new(program: Program, host: Box<dyn Host>) -> Option<Result<Instance, String>> {
-        stage(program).map(|stage| Instance::of(stage, host))
+        Made::of(program).map(|made| Instance::of(stage(made), host))
     }
 
     fn of(stage: &'static Stage, host: Box<dyn Host>) -> Result<Instance, String> {
@@ -154,7 +162,7 @@ impl Instance {
         let fiber = fiber.map_err(|(why, _)| format!("{why}"))?;
         let watched = Watched {
             stage: stage.name,
-            memory: (start, start + 2 * REACH),
+            memory: (start, start + RESERVED),
             #[cfg(unix)]
             guard: bounds(fiber.stack().guard_range()),
         };
@@ -185,29 +193,6 @@ impl Drop for Instance {
     }
 }
 
-/// The zeroed memory of a stage's context.
-struct Context(*mut Base, Layout);
-
-impl Context {
-    fn new(size: usize) -> Result<Context, String> {
-        // Its globals are of 16 bytes at most.
-        let layout = Layout::from_size_align(size, 16).map_err(|why| format!("{why}"))?;
-        // SAFETY: it holds a `Base` at least, so its size is not zero.
-        let at = unsafe { std::alloc::alloc_zeroed(layout) };
-        if at.is_null() {
-            std::alloc::handle_alloc_error(layout);
-        }
-        Ok(Context(at.cast(), layout))
-    }
-}
-
-impl Drop for Context {
-    fn drop(&mut self) {
-        // SAFETY: `new` made it so.
-        unsafe { std::alloc::dealloc(self.0.cast(), self.1) };
-    }
-}
-
 /// The stage's `main`, on the fiber.
 ///
 /// cost: the stage's work, and a copy of its data segments.
@@ -218,38 +203,39 @@ fn run(
     switch: &mut Switch,
 ) -> Result<(), String> {
     let mut calls = Calls { host, switch };
-    let context = Context::new(stage.context)?;
-    let c = context.0;
+    let context = memory.context(stage.context);
+    let c = context.ok_or_else(|| format!("no memory for the `{}` stage", stage.name))?;
+    let heap = memory.heap();
     // SAFETY: the context's globals are numbers, and its first part is written
-    // before anything reads it. `calls`, `memory` and `context` outlive the
-    // stage's run below, which alone uses the pointers. The reservation covers
+    // before anything reads it. `calls` and `memory` outlive the stage's run
+    // below, which alone uses the pointers. The reservation covers
     // every address that a load or a store makes, and `commit` the pages it
     // may use.
     unsafe {
         c.write(Base {
-            heap: memory.0,
+            heap,
             exchange: memory.exchange(),
             pages: stage.pages,
             host: &raw mut calls,
             commit,
             error: String::new(),
         });
-        for (base, pages) in [memory.0, memory.exchange()].into_iter().zip(stage.pages) {
+        for (base, pages) in [heap, memory.exchange()].into_iter().zip(stage.pages) {
             if !commit(base, (pages as usize) << 16) {
                 return Err(format!("no memory for the `{}` stage", stage.name));
             }
         }
         for (at, bytes) in stage.data {
-            let to = memory.0.add(*at as usize);
+            let to = heap.add(*at as usize);
             to.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
         }
-        (stage.start)(c);
+        (stage.start)(heap);
     }
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: as above.
         unsafe {
-            (stage.init)(c);
-            (stage.poll)(c, 0)
+            (stage.init)(heap);
+            (stage.poll)(heap, 0)
         }
     }));
     // SAFETY: `base` was written above, and nothing holds the text.

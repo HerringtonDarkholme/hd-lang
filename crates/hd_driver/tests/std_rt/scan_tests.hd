@@ -3,8 +3,7 @@
 # SIMD128 body for each scan primitive, and that body must give what the
 # primitive's hd reference body gives. Only std may declare a primitive,
 # so the conformance runner adds this file to std as
-# `std.rt_tests.scan_tests` (crates/hd_driver/tests/conformance.rs,
-# `STD_RT_TESTS`).
+# `std.rt_tests.scan_tests` (selfhost/src/conformance/std_tests.hd).
 use std.format.debug
 use std.testing.Choices
 use std.text.Utf8Error

@@ -11,6 +11,7 @@ pub use self.{
     layout,
     lexer,
     names,
+    panics,
     parser,
     skim,
     std_manifest,

@@ -40,7 +40,7 @@
 // run's record adds `updates`, its recorded snapshots (`encodeUpdates`).
 //
 // `judge` handles results for a runner that reads these records itself
-// (the playground; `hd test` judges them in test_cmd.rs).
+// (the playground; `hd test` judges them in selfhost/src/command/test_report.hd).
 
 import { EndCase, heapBuffer } from "./core.ts";
 import type { Host, Sink } from "./core.ts";

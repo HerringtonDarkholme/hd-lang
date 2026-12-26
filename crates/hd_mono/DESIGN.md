@@ -627,7 +627,7 @@ impl's bounds and tuple-template member steps
 The result names the impl and its concrete type arguments. Collection asks
 the solver inside its own stage (`pkg.program.build`).
 
-`select` and `normalize_concrete` keep their answers in one **selection
+`select` and `normalize` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared
 across programs. It is not the solver's proof memo: a selection assumes
 a proof and does not make one, so a selection entry and a proof entry
@@ -766,7 +766,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_iface::assoc`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`selfhost/src/resolve/assoc.hd`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <
@@ -980,7 +980,7 @@ program and linear in output size.
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value
-(`selfhost/src/check/fnref.hd`, `item_value`: the item plus its instantiated
+(`selfhost/src/check/fnref.hd`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
 (crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
@@ -1043,7 +1043,7 @@ constant, so emission pushes that value directly and creates no default
 instance (`scalar_constant`). Other defaults have shared body instances;
 the call feeds earlier arguments to them once, in declaration order
 (`fn.default.eval`). It lends each earlier argument that does not copy
-as a shared borrow (`fn.default.earlier-borrows`, `Env::default_borrows`):
+as a shared borrow (`fn.default.earlier-borrows`):
 the default body owns none of them, and the call consumes its arguments
 as any call does.
 
@@ -1273,7 +1273,7 @@ lookup.
 
 ### 13.19 Development Fixture Roots
 
-`collect_fixtures` shares ordinary collection's work queue, specialization,
+Collection of a fixture shares ordinary collection's work queue, specialization,
 layout planning and depth limits. It accepts zero or many explicit roots;
 their keys are returned in `Collected.extra`. Module initialization bodies
 are collected as usual. Ordinary calls supply any generic instantiations,

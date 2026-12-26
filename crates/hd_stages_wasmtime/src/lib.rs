@@ -150,6 +150,19 @@ impl Ops {
 /// now when there is none.
 pub type File = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
+/// Whether this `hd` holds `program` as its own machine code (`hd_native`), so
+/// that it reads no image of it.
+#[must_use]
+pub fn holds(program: Program) -> bool {
+    #[cfg(feature = "native")]
+    return hd_native::holds(program);
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = program;
+        false
+    }
+}
+
 /// The stages' programs, each loaded and linked once for the process, by its
 /// first call: a command that links nothing takes no time for the code stage.
 pub struct Stages {
@@ -229,7 +242,8 @@ impl Stages {
 fn load(name: &str, path: &Path) -> Result<hd_run_wasmtime::Stage, String> {
     let _span = hd_base::trace::span("phase", || format!("selfhost {name} load"));
     let native = hd_run::artifact::Native::open(path)?;
-    // SAFETY: hd built this image into its own cache directory, or into a
+    // SAFETY: hd built this image into its own cache directory, or its release
+    // did into its installation, or into a
     // folder this process made that only its user can open, or a test into
     // its checkout's `target`. Each publishes a new file for every build and
     // never rewrites a mapped one.

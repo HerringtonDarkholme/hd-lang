@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use hd_iface::Named;
 use hd_stages::fields::{Answer, Job};
 
 use crate::selfhost::start_doc;
@@ -125,12 +124,12 @@ pub(crate) struct Package<'a> {
     /// Full module paths visible to external importers, from the checker.
     pub(crate) doc_pages: &'a [String],
     /// The run's unit interfaces, by unit path.
-    pub(crate) ifaces: &'a [(String, Arc<[u8]>)],
+    pub(crate) ifaces: &'a [(String, hd_driver::CacheSection)],
     /// `--private`: the private items and members too.
     pub(crate) private: bool,
     /// The scope of each module, by its full path: what `` [`NAME`] ``
     /// links resolve in (`cli.doc.link.scope`).
-    pub(crate) scopes: &'a [(String, Vec<(String, Named)>)],
+    pub(crate) scopes: &'a [(String, Vec<u8>)],
     /// The package's dependencies: each key after `dep.` and the root
     /// module of its package.
     pub(crate) deps: &'a [(String, String)],
@@ -157,15 +156,7 @@ impl Package<'_> {
         modules(job, self.std);
         job.list(self.scopes, |job, (module, names)| {
             job.text(module);
-            job.list(names, |job, (name, named)| {
-                job.text(name);
-                let (module, item) = match named {
-                    Named::Item { module, name } => (module, Some(name.as_str())),
-                    Named::Module(path) => (path, None),
-                };
-                job.text(module);
-                job.maybe(item);
-            });
+            job.bytes(names);
         });
         job.list(self.ifaces, |job, (unit, blob)| {
             job.text(unit);

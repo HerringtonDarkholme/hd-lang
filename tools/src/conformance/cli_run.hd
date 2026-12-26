@@ -1,0 +1,527 @@
+## Runs one command-line case: copies it to a fresh directory, runs the lines
+## of its `expect.txt` there, and judges each (`spec/conformance/README.md`,
+## "CLI Cases").
+use pkg.conformance.cli_engine.{Mode, Route, explicit_engine, select}
+use pkg.conformance.cli_expect.{Step, parse}
+use pkg.conformance.cli_judge.{Judge, Ran}
+use pkg.conformance.cli_release.{Libraries, Release, config, inside}
+use pkg.conformance.cli_session.{Session, converse, session}
+use pkg.metrics_temp.remove
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    copy_dir_all,
+    create_dir_all,
+    lstat,
+    read_bytes,
+    read_text,
+    remove_dir_all,
+    remove_file,
+    stat,
+    symlink,
+    walk,
+    write_text,
+}
+use std.host.Sys
+use std.net.{Net, TcpListener, listen}
+use std.path.Path
+use std.process.{ChildOutput, Command, Process, ProcessOutput}
+use std.task.{TimedOut, apply, join, race, timeout}
+use std.time.{Clock, Duration, elapsed, monotonic, s}
+
+# A step that runs longer is stopped, and fails.
+LIMIT := 60s
+
+# The directory of a case's local remotes, which is no part of its input
+# ("Local Remotes").
+REMOTES := "remotes"
+
+## The `hd` that the cases test, and what it can do.
+pub struct Tested:
+    pub hd: Path
+    ## Whether it was built with Wasmtime.
+    pub wasmtime: bool
+    ## The engine it takes when nothing names one.
+    pub engine: string
+
+## What a run of the suite shares between its cases.
+pub struct Runner:
+    ## The directory of the cases.
+    pub suite: Path
+    ## Where the cases run; the caller removes it.
+    pub root: Path
+    pub tested: Tested
+    ## The engine of a command that names none, in a mode that sets none.
+    pub fallback: string
+    ## PATH for `hd`, with the pinned Node first, when there is one.
+    pub path: string? = .None
+    ## `HD_JOBS` for `hd`, when the caller set one.
+    pub jobs: string? = .None
+    ## Whether `git` runs.
+    pub git: bool = true
+    pub windows: bool = false
+    pub libraries: *Libraries
+    pub judge: *Judge
+
+## How a case ended.
+@derive(Eq, Debug)
+pub enum Verdict:
+    Pass
+    Fail(why: string)
+    ## This machine lacks a program that the case needs.
+    Unsupported(why: string)
+    ## The tested `hd` was built without, or with, the engine that the case
+    ## is about.
+    UnsupportedOptionalEngine(why: string)
+
+## A step that was run.
+pub struct Done:
+    pub index: usize
+    pub route: Route? = .None
+    ## Whether the step itself names its engine.
+    pub explicit: bool = false
+    pub took: Duration = 0s
+    ## What it returned, when the run compares engines.
+    pub ran: Ran? = .None
+
+pub struct Report:
+    pub name: string
+    pub verdict: Verdict
+    pub steps: List[Done] = []
+
+@error
+enum Stopped:
+    @error("$error")
+    Late(@from error: TimedOut)
+    @error("$why")
+    Broken(why: string)
+
+# cost: one or two runs of a one-line program, which also build the images
+# that every later command shares, in `cache`.
+## Asks `hd` which engines it has: it runs a program without Node on PATH only
+## when Wasmtime is its own choice.
+pub fn probe!(hd: Path, cache: Path, jobs: string?) -> Result[Tested, string] $ Process + FsWrite:
+    create_dir_all!(cache).map_err(fn(error): "$error")?
+    program := cache.join("probe.hd")
+    write_text!(program, "use std.console.println\nprintln(\"ran\")\n")
+        .map_err(fn(error): "$error")?
+    ask := fn!(engine: List[string]) -> Result[ProcessOutput, string]:
+        command := Command::new("$hd")
+            .arg("$program")
+            .args(engine)
+            .env("PATH", "$cache")
+            .env("HD_CACHE", "$cache")
+            .env_remove("HD_ENGINE")
+        set_jobs(command, jobs)
+        command.run!().map_err(fn(error): "the tested hd does not start: $error")
+    if ask!([])?.stdout.trim() == "ran":
+        return .Ok(Tested { hd, wasmtime: true, engine: "wasmtime" })
+    named := ask!(["--engine", "wasmtime"])?
+    if named.stdout.trim() == "ran":
+        return .Ok(Tested { hd, wasmtime: true, engine: "node" })
+    if !named.stderr.contains("wasmtime"):
+        return .Err("the tested hd runs no program: ${named.stderr.trim()}")
+    .Ok(Tested { hd, wasmtime: false, engine: "node" })
+
+# Gives `hd` the caller's `HD_JOBS`: the task that runs this has its own.
+fn set_jobs(command: *mut Command, jobs: string?) -> void:
+    if jobs.is_some():
+        command.env("HD_JOBS", jobs.expect("a count"))
+    else:
+        command.env_remove("HD_JOBS")
+
+# A step that names `--engine wasmtime` needs the engine whatever its
+# command: `hd` refuses the name when it reads it, also for `hd build`.
+fn needs_wasmtime(steps: &List[Step]) -> bool:
+    steps.any(fn(step): explicit_engine(&step.words) == .Some("wasmtime"))
+
+# A git command of the runner itself, with no configuration of the machine.
+fn git(windows: bool, args: List[string]) -> *mut Command:
+    Command::new("git")
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", if windows: "NUL" else: "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("LC_ALL", "C")
+
+fn finish!(command: *mut Command) -> Result[void, string] $ Process:
+    done := command.run!().map_err(fn(error): "$error")?
+    if done.status != 0:
+        return .Err(done.stderr)
+    .Ok(())
+
+# Points git at no configuration of the machine, and sends every remote URL
+# that `hd` tries to the case's local remotes in `remotes`, a directory that
+# may not exist: a test never reaches the network, and a repository that the
+# case has no stream for fails at once. Git reads the rewrites from the
+# environment, so no file is left behind.
+fn offline(command: *mut Command, remotes: Path, windows: bool) -> void:
+    base := "$remotes".replace("\\", "/")
+    rooted := if base.starts_with("/"): base else: "/$base"
+    local := "file://$rooted/"
+    command.env("GIT_CONFIG_GLOBAL", if windows: "NUL" else: "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_COUNT", "3")
+    for (index, from) in ["https://", "ssh://git@", "git@"].into_iter().enumerate():
+        command.env("GIT_CONFIG_KEY_$index", "url.$local.insteadOf")
+            .env("GIT_CONFIG_VALUE_$index", from)
+
+fn drain!(source: *mut dyn ChildOutput) -> Result[List[u8], string]:
+    let mut bytes: List[u8] = []
+    while true:
+        chunk := source.read!(8192).map_err(fn(error): "$error")?
+        if chunk.is_empty():
+            return .Ok(bytes)
+        bytes.extend(chunk)
+
+# Runs a server of an editor with its session.
+fn hold!(command: *mut Command, held: *Session) -> Result[Ran, string] $ Process:
+    let mut child = command.input(.Piped)
+        .stdout(.Piped)
+        .stderr(.Piped)
+        .spawn!()
+        .map_err(fn(error): "spawn failed: $error")?
+    input := child.take_stdin().ok_or("no input pipe")?
+    output := child.take_stdout().ok_or("no output pipe")?
+    errors := child.take_stderr().ok_or("no error pipe")?
+    let (lines, stderr) = join!(converse(&*held, input, output), drain(errors))
+    done := child.wait!().map_err(fn(error): "$error")?
+    .Ok(Ran { status: done.status, signal: done.signal, stdout: lines?.to_utf8(), stderr: stderr? })
+
+fn finished!(command: *mut Command, held: *Session?) -> Result[Ran, Stopped] $ Process + Clock:
+    apply!(timeout(LIMIT, cleanup=.Some(5s))):
+        if held.is_some():
+            return hold!(command, held.expect("a session")).map_err(fn(why): Stopped.Broken(why))
+        done := command.output_bytes!().map_err(fn(error): Stopped.Broken("spawn failed: $error"))?
+        .Ok(
+            Ran {
+                status: done.status,
+                signal: done.signal,
+                stdout: done.stdout,
+                stderr: done.stderr,
+            },
+        )
+
+fn served!(release: *Release, listener: *mut dyn TcpListener) -> Result[void, string]:
+    release.serve!(listener)
+    .Err("the release server stopped")
+
+# One case on one engine choice: where its files are, and what it has done.
+struct Case:
+    runner: *Runner
+    name: string
+    mode: Mode
+    # Whether the run compares engines, so that the case shares no compiled
+    # program and each step's output is kept.
+    compared: bool
+    source: Path
+    directory: Path
+    cache: Path
+    remotes: Path
+    done: *mut List[Done] = box([])
+
+## Runs the case `name` in fresh directories, which it removes again.
+pub fn run_case!(
+    runner: *Runner,
+    name: string,
+    mode: Mode,
+    compared: bool,
+) -> Report $ Process + FsRead + FsWrite + Clock + Sys + Net:
+    root := runner.root
+    case := box(
+        Case {
+            runner,
+            name,
+            mode,
+            compared,
+            source: runner.suite.join(name),
+            directory: root.join("cases").join(name),
+            cache: root.join("caches").join(name),
+            remotes: root.join("remotes").join(name),
+        },
+    )
+    verdict := case.verdict!()
+    for tree in [case.directory, case.cache, case.remotes]:
+        if lstat!(tree).is_ok_and(fn(entry): entry.is_some()):
+            # What is left goes with the root.
+            _ := remove!(tree, $.use(FsRead), $.use(FsWrite))
+    let mut steps: List[Done] = []
+    while (step := case.done.pop()).is_some():
+        steps.push(step.expect("a step"))
+    steps.reverse()
+    Report { name, verdict, steps }
+
+impl Case:
+    fn verdict!(*self) -> Verdict $ Process + FsRead + FsWrite + Clock + Sys + Net:
+        match self.judge!():
+            .Ok(verdict) => verdict
+            .Err(why) => .Fail(why)
+
+    fn judge!(*self) -> Result[Verdict, string] $ Process + FsRead + FsWrite + Clock + Sys + Net:
+        tested := &self.runner.tested
+        text := read_text!(self.source.join("expect.txt")).map_err(fn(error): "expect.txt: $error")?
+        steps := parse(text).map_err(fn(error): "$error")?
+        release := config!(self.source)?
+        if release.as_ref().is_some_and(fn(found): found.without_wasmtime == tested.wasmtime):
+            return .Ok(
+                .UnsupportedOptionalEngine(
+                    if tested.wasmtime:
+                        "this case checks a build without Wasmtime"
+                    else:
+                        "native release delivery needs a Wasmtime-enabled build"
+                )
+            )
+        if !tested.wasmtime && needs_wasmtime(&steps):
+            return .Ok(
+                .UnsupportedOptionalEngine(
+                    "explicit --engine wasmtime needs an hd built with --features wasmtime",
+                ),
+            )
+        if !self.runner.git && self.needs_git!(&steps)?:
+            return .Ok(.Unsupported("needs git on PATH"))
+        self.copy!(&steps)?
+        let .Some(found) = release else:
+            self.prepare!(.None)?
+            self.steps!(steps, .None, .None)?
+            return .Ok(.Pass)
+        served_release := box(Release::new!(box(found), self.runner.libraries)?)
+        served_release.prepare!(self.directory)?
+        self.prepare!(.Some(served_release))?
+        using! listener = listen!("127.0.0.1", 0).map_err(fn(error): "$error")?
+        let (host, port) = listener.local_address().map_err(fn(error): "$error")?
+        race!(
+            self.steps(steps, .Some(served_release), .Some("http://$host:$port")),
+            served(served_release, listener),
+        )?
+        .Ok(.Pass)
+
+    fn needs_git!(&self, steps: &List[Step]) -> Result[bool, string] $ FsRead:
+        for step in steps:
+            for (_, path) in &step.files:
+                if [".git", ".gitignore"].contains(&Path(path).file_name().unwrap_or("")):
+                    return .Ok(true)
+        found := stat!(self.source.join(REMOTES)).map_err(fn(error): "$error")?
+        .Ok(found.is_some())
+
+    # Copies the case's input. Only compiled files, which their content
+    # names, are shared: fixture files, fetched dependencies and execution
+    # state stay private to the case. A case about the cache shares nothing,
+    # and a comparison of engines only the images of `hd`'s own programs, so
+    # each engine compiles the case itself.
+    fn copy!(&self, steps: &List[Step]) -> Result[void, string] $ FsRead + FsWrite:
+        create_dir_all!(self.runner.root.join("cases")).map_err(fn(error): "$error")?
+        copy_dir_all!(self.source, self.directory).map_err(fn(error): "copy case: $error")?
+        input := self.directory.join(REMOTES)
+        if stat!(input).map_err(fn(error): "$error")?.is_some():
+            remove_dir_all!(input).map_err(fn(error): "copy case: $error")?
+        if steps.any(fn(step): step.words.first() == .Some("cache")):
+            return .Ok(())
+        # The images of the programs that `hd` itself runs.
+        images := "native/stages"
+        stores := if self.compared: [images] else: [images, "obj"]
+        for store in stores:
+            shared := self.runner.root.join("shared").join(store)
+            link := self.cache.join(store)
+            create_dir_all!(shared).map_err(fn(error): "$error")?
+            create_dir_all!(link.parent().unwrap_or(link)).map_err(fn(error): "$error")?
+            linked := symlink!(shared, link)
+            # A Windows account without the right to make links keeps a store
+            # for each case.
+            if !self.runner.windows:
+                linked.map_err(fn(error): "shared $store: $error")?
+        .Ok(())
+
+    # Makes the repositories that the case has as `git fast-import` streams,
+    # and removes the files that describe the case.
+    fn prepare!(&self, release: *Release?) -> Result[void, string] $ Process + FsRead + FsWrite:
+        self.build_remotes!(release)?
+        if release.is_some():
+            release.expect("a release")
+                .pin_source!(self.remotes, self.directory)
+                .map_err(fn(why): "source pins: $why")?
+        self.build_repository!().map_err(fn(why): "local repository: $why")?
+        for name in ["repository.fi", "native-release.json", "expect.txt"]:
+            _ := remove_file!(self.directory.join(name))
+        .Ok(())
+
+    # cost: two git commands for each repository of the case.
+    # Turns each `remotes/REPOSITORY.fi` into a bare repository whose `HEAD`
+    # names `refs/heads/main`.
+    fn build_remotes!(
+        &self,
+        release: *Release?,
+    ) -> Result[void, string] $ Process + FsRead + FsWrite:
+        streams := self.source.join(REMOTES)
+        if stat!(streams).map_err(fn(error): "remotes: $error")?.is_none():
+            return .Ok(())
+        for entry in walk!(streams).map_err(fn(error): "remotes: $error")?:
+            below := entry.path.strip_prefix(streams).unwrap_or(entry.path)
+            if entry.kind != .File || below.extension() != .Some("fi"):
+                continue
+            name := "${below.with_extension("")}"
+            into := "${self.remotes.join(name)}"
+            create_dir_all!(self.remotes).map_err(fn(error): "$error")?
+            finish!(
+                git(
+                    self.runner.windows,
+                    [
+                        "init",
+                        "--bare",
+                        "--quiet",
+                        "--initial-branch=main",
+                        "--object-format=sha1",
+                        into,
+                    ],
+                ),
+            )
+                .map_err(fn(why): "git init $name: $why")?
+            bytes := match release:
+                .Some(served) =>
+                    served.stream(read_text!(entry.path).map_err(fn(error): "$name.fi: $error")?)?
+                .None =>
+                    read_bytes!(entry.path).map_err(fn(error): "$name.fi: $error")?
+            finish!(
+                git(self.runner.windows, ["--git-dir=$into", "fast-import", "--quiet"])
+                    .stdin_bytes(bytes),
+            )
+                .map_err(fn(why): "git fast-import $name.fi: $why")?
+        .Ok(())
+
+    # cost: three git commands for a case with a `repository.fi`.
+    # The history of the case's own directory.
+    fn build_repository!(&self) -> Result[void, string] $ Process + FsRead:
+        bytes := match read_bytes!(self.source.join("repository.fi")):
+            .Ok(bytes) => bytes
+            .Err(FsError.NotFound(_)) => return .Ok(())
+            .Err(error) => return .Err("$error")
+        here := "${self.directory}"
+        windows := self.runner.windows
+        finish!(git(windows, ["-C", here, "init", "--quiet", "--initial-branch=main"]))?
+        finish!(git(windows, ["-C", here, "fast-import", "--quiet"]).stdin_bytes(bytes))?
+        finish!(git(windows, ["-C", here, "reset", "--hard", "--quiet", "main"]))
+
+    fn working_directory!(&self) -> Result[Path, string] $ FsRead + FsWrite:
+        text := match read_text!(self.source.join("working-directory.txt")):
+            .Ok(text) => text
+            .Err(FsError.NotFound(_)) => return .Ok(self.directory)
+            .Err(error) => return .Err("$error")
+        below := Path(text.trim())
+        if !inside(below):
+            return .Err("working-directory.txt must name a relative subdirectory")
+        _ := remove_file!(self.directory.join("working-directory.txt"))
+        .Ok(self.directory.join("$below"))
+
+    # Runs the steps in order, up to the first one that fails.
+    fn steps!(
+        *self,
+        steps: List[Step],
+        release: *Release?,
+        base: string?,
+    ) -> Result[void, string] $ Process + FsRead + FsWrite + Clock:
+        working := self.working_directory!()?
+        for index in 0..steps.len():
+            line := steps[index].words.join(" ")
+            self.step!(index, &steps[index], working, release, base)
+                .map_err(fn(why): "`hd $line`: $why")?
+        .Ok(())
+
+    fn step!(
+        &self,
+        index: usize,
+        step: &Step,
+        working: Path,
+        release: *Release?,
+        base: string?,
+    ) -> Result[void, string] $ Process + FsRead + Clock:
+        chosen := select(&step.words, &self.mode, self.runner.fallback)
+        start := monotonic()
+        let held: *Session? = match step.lsp_session:
+            .Some(path) => .Some(box(session!(self.directory, path)?))
+            .None => .None
+        command := self.command(chosen.words, working)
+        if base.is_some():
+            command.env("HD_TEST_NATIVE_RELEASE_BASE", base.expect("an address"))
+        if chosen.env.is_some():
+            command.env("HD_ENGINE", chosen.env.expect("an engine"))
+        let found: Result[Ran, string] = match finished!(command, held):
+            .Ok(ran) => .Ok(ran)
+            .Err(.Late(_)) => .Ok(Ran { timed_out: true })
+            .Err(.Broken(why)) => .Err(why)
+        kept := if self.compared: found.clone().ok() else: .None
+        self.done.push(
+            Done {
+                index,
+                route: chosen.route,
+                explicit: explicit_engine(&step.words).is_some(),
+                took: elapsed(start),
+                ran: kept,
+            },
+        )
+        ran := found?
+        self.runner.judge.step!(self.directory, step, &ran)?
+        if release.is_some():
+            said := string::from_utf8_lossy(ran.stdout) + string::from_utf8_lossy(ran.stderr)
+            release.expect("a release").judge!(index, self.directory, ran.status != 0, said)?
+        .Ok(())
+
+    # The tested `hd`, with what every step has in its environment.
+    fn command(&self, words: List[string], working: Path) -> *mut Command:
+        runner := &self.runner
+        command := Command::new("${runner.tested.hd}")
+            .args(words)
+            .current_dir(working)
+            .env("HD_CACHE", "${self.cache}")
+            .env_remove("HD_TEST_NATIVE_RELEASE_BASE")
+        offline(command, self.remotes, runner.windows)
+        if runner.path.is_some():
+            command.env("PATH", runner.path.expect("a path"))
+        set_jobs(command, runner.jobs)
+        command
+
+tests:
+    use std.fs.MemoryFs
+    use std.process.ScriptedProcess
+
+    fn said(stdout: string, stderr: string = "") -> ProcessOutput:
+        ProcessOutput { stdout, stderr, status: if stdout.is_empty(): 101 else: 0 }
+
+    fn probed!(answers: List[ProcessOutput]) -> Result[(bool, string), string]:
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        for answer in answers:
+            process.reply("/bin/hd", .Ok(answer))
+        $.with(FsWrite=fs, Process=process):
+            probe!(Path("/bin/hd"), Path("/work"), .None)
+                .map(fn(found): (found.wasmtime, found.engine))
+
+    it("an hd that runs a program without Node on PATH takes Wasmtime by itself"):
+        assert_equal(probed!([said("ran\n")]), .Ok((true, "wasmtime")))
+        no_node := said("", stderr="error: no `node` program is on PATH")
+        assert_equal(probed!([no_node, said("ran\n")]), .Ok((true, "node")))
+        refused := said("", stderr="error: this hd has no engine `wasmtime`")
+        assert_equal(probed!([no_node, refused]), .Ok((false, "node")))
+        assert(probed!([no_node, said("", stderr="error: broken")]).is_err())
+
+    it("a step needs Wasmtime when hd itself reads its name"):
+        for (line, needed) in [
+            ("hd main.hd --engine wasmtime", true),
+            ("hd other.hd -- --engine wasmtime", false),
+            ("hd build --engine wasmtime", true),
+            ("hd build --engine=wasmtime --release", true),
+            ("hd build --engine node", false),
+        ]:
+            steps := parse("run: hd fmt\nrun: $line\n").expect("steps")
+            assert_equal(needs_wasmtime(&steps), needed, reason=line)
+
+    it("every remote URL leads to the case's own remotes"):
+        for (remotes, local) in [("/w/r", "file:///w/r/"), ("C:\\w\\r", "file:///C:/w/r/")]:
+            command := Command::new("hd")
+            offline(command, Path(remotes), false)
+            for (index, from) in ["https://", "ssh://git@", "git@"].into_iter().enumerate():
+                let key: (string, string?) = (
+                    "GIT_CONFIG_KEY_$index",
+                    .Some("url.$local.insteadOf"),
+                )
+                assert(command.env.contains(&key), reason=remotes)
+                let value: (string, string?) = ("GIT_CONFIG_VALUE_$index", .Some(from))
+                assert(command.env.contains(&value))

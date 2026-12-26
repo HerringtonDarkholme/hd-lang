@@ -6,34 +6,6 @@ use hd_intern::PathKind;
 use hd_types::wire::Tables;
 
 impl Run<'_> {
-    /// The other units an interface names, with their deep hashes
-    /// (§4.11.3): `None` when one of them is not built.
-    fn mentions<'a>(
-        &self,
-        fid: UnitId,
-        items: impl IntoIterator<Item = &'a Item>,
-        exports: &[hd_iface::Export],
-    ) -> Option<Vec<(String, Hash128)>> {
-        let mut units = std::collections::BTreeSet::new();
-        for d in hd_iface::mentioned_defs(&self.pool, items, exports) {
-            if let Some(f) = self.item_unit(d)
-                && f != fid
-            {
-                units.insert(f.raw());
-            }
-        }
-        units
-            .into_iter()
-            .map(|f| {
-                let f = UnitId::from_raw(f);
-                Some((
-                    self.table.units[f.idx()].path.clone(),
-                    self.iface_of(f)?.deep_hash,
-                ))
-            })
-            .collect()
-    }
-
     /// The internal error for an interface of `fid` that names unit
     /// `named`, which `fid` does not reach: `named` may be built later, or
     /// wait for `fid`, so the run stops here instead. `None` when `fid`
@@ -55,35 +27,18 @@ impl Run<'_> {
         ))
     }
 
-    /// The units an interface entry's mention section names, with this
-    /// run's deep hashes: `None` when one is not built or is gone.
-    fn mentioned(&self, b: &[u8]) -> Option<Vec<(String, Hash128)>> {
-        let mut r = Reader::new(b);
-        let mut out = Vec::new();
-        for _ in 0..r.count() {
-            let path = r.str();
-            let f = self.table.unit_at(path)?;
-            out.push((path.to_owned(), self.iface_of(f)?.deep_hash));
-        }
-        r.ok().then_some(out)
-    }
-
     /// Re-emits a unit's stage-A diagnostics against this run's files,
     /// with the severity each was reported with.
     pub(crate) fn emit_iface_diags(&self, fi: usize, diags: &IfaceDiags) {
-        self.place_iface_diags(fi, diags, &mut lock(&self.diags));
+        let modules = &self.table.units[fi].modules;
+        self.place_module_diags(modules, diags, &mut lock(&self.diags));
     }
 
-    /// `diags` of unit `fi`, each placed in this run's files, onto `d`.
-    fn place_iface_diags(&self, fi: usize, diags: &IfaceDiags, d: &mut DiagBuf) {
-        self.place_module_diags(&self.table.units[fi].modules, diags, d);
-    }
-
-    /// [`Self::place_iface_diags`] of diagnostics that count their modules
-    /// in `modules`.
+    /// `diags`, which count their modules in `modules`, each placed in this
+    /// run's files, onto `d`.
     fn place_module_diags(&self, modules: &[ModuleId], diags: &IfaceDiags, d: &mut DiagBuf) {
-        // A replayed interface is of a unit whose modules all parse
-        // (`unit_iface`), so each anchor names a declaration of this run.
+        // The row of an interface is of a unit whose modules all parse, so each
+        // anchor names a declaration of this run.
         let place = |m: usize, anchor: &hd_iface::anchor::Anchor| {
             let mid = modules.get(m)?;
             self.span_index(mid.idx())
@@ -127,96 +82,11 @@ impl Run<'_> {
         }
     }
 
-    /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10). Its key
-    /// is F's own source and what F's header lowering read last time
-    /// (`crates/hd_cache/DESIGN.md` §5.3): the read list, an entry under
-    /// `reads_key`, names the modules it asked about and the units whose
-    /// interfaces it opened, and `iface_key` adds the run's answer for
-    /// each. A unit it never read, such as one a dependency uses
-    /// privately, stays out of the key.
-    pub(crate) fn unit_iface(&self, fi: usize) {
+    /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10): the build of the
+    /// interface of unit `fi`, which no row had. Holds its row and that of
+    /// what its uses report; the loop says when they are taken.
+    pub(crate) fn unit_iface(&self, fi: usize) -> graph::Ended {
         let unit = &self.table.units[fi];
-        let fid = unit.id;
-        // A unit whose direct uses all have a digest has every interface
-        // of its closure: O(direct uses), not O(closure).
-        if self.graph.uses[fi]
-            .iter()
-            .any(|&c| c != fid && self.digest(c).is_none())
-        {
-            self.blocked(Stage::UnitIface);
-            let _ = self.iface[fi].set(None);
-            return;
-        }
-        // A REPL input's interface carries every item it declares, for
-        // later inputs, which see them whatever their `pub`. Its session
-        // scope reads the earlier inputs outside the world, so its key
-        // keeps every unit of its closure.
-        let input = unit
-            .modules
-            .iter()
-            .any(|m| self.repl_number(m.idx()).is_some());
-        let mut reach_hashes = Vec::new();
-        if input {
-            for c in self
-                .closure(fid)
-                .iter()
-                .map(UnitId::from_raw)
-                .filter(|c| *c != fid)
-            {
-                let Some(i) = self.iface_of(c) else {
-                    self.blocked(Stage::UnitIface);
-                    let _ = self.iface[fi].set(None);
-                    return;
-                };
-                reach_hashes.push((self.table.units[c.idx()].path.as_str(), i.deep_hash));
-            }
-        }
-        let own = self.reads_key(fi);
-        // A module that does not parse leaves out its broken declarations
-        // (`grammar.recovery.item`). Its interface is built every run and
-        // never stored, so a warm run reports what a clean one does (#310):
-        // the key ignores comments, which can break the parse. An
-        // unchanged module's clean parse is a `parse` entry, so this
-        // parses only edited modules.
-        let broken = !self.unit_parses(fi);
-        if self.stop_source_error() {
-            let _ = self.iface[fi].set(None);
-            return;
-        }
-        if !input && !broken && self.take_reused(fi, own) {
-            return;
-        }
-        let key_of = |reads: &[(String, bool)]| {
-            if input {
-                iface_key(own, &reach_hashes)
-            } else {
-                let answers = self.read_answers(fid, reads);
-                let rows: Vec<(&str, Hash128)> =
-                    answers.iter().map(|(m, h)| (m.as_str(), *h)).collect();
-                iface_key(own, &rows)
-            }
-        };
-        // The unit's row of its source set's record (`rows`), checked
-        // against the key its read list answers to in this run.
-        if !broken
-            && let Some((key, row)) = self.rows.iface(&self.table, fi, own)
-            && let Some(reads) = decode_reads(&row[0])
-            && key_of(&reads) == key
-            && let sections = &row[1..]
-            && let Some(mentions) = self.iface_hit(fi, sections, None, None)
-        {
-            let m = unit.modules[0].idx();
-            self.keep_input(
-                m,
-                |e| &mut e.iface,
-                || sections.iter().map(|section| section.to_vec()).collect(),
-            );
-            self.keep_input(m, |e| &mut e.mentions, || mentions.clone());
-            if !input && let Some(diags) = sections.get(1).and_then(|d| decode_iface_diags(d)) {
-                self.leave_reused(fi, own, reads, key, diags, &mentions);
-            }
-            return;
-        }
         let mut unbuilt: Option<String> = None;
         let mut asked = resolve_trace::Asked::default();
         let job = self.unit_job(fi, unit_stage::UnitGoal::Entry);
@@ -239,34 +109,38 @@ impl Run<'_> {
             let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
             selfhost::UnitEntry::of(columns).map_err(bug)
         });
-        match entry {
+        let failed = match entry {
             // A named unit has no interface. Its own build stopped, or it
             // is out of order.
             Ok(_) if let Some(named) = &unbuilt => {
-                if let Some(bug) = self.out_of_order(fid, named) {
-                    self.stage::<()>(Stage::UnitIface, Err(bug));
-                } else {
+                let bug = self.out_of_order(unit.id, named);
+                if bug.is_none() {
                     self.blocked(Stage::UnitIface);
                 }
-                let _ = self.iface[fi].set(None);
+                bug
             }
             Ok(entry) => {
-                if self.stop_source_error() {
-                    let _ = self.iface[fi].set(None);
-                } else if let Err(e) = self.take_entry(fi, own, (input, broken), &entry, key_of) {
-                    self.stage::<()>(Stage::UnitIface, Err(e));
-                    let _ = self.iface[fi].set(None);
-                } else if let Some(iface) = self.iface_of(fid)
-                    && let Err(e) = self.trace_unit(fi, &iface, &entry, asked)
-                {
-                    self.stage::<()>(Stage::UnitIface, Err(e));
-                }
+                let row = rows::row(&entry.sections);
+                let uses = rows::row(&[&entry.use_diags]);
+                let mut found = Writer::default();
+                found.blob(&entry.reads);
+                found.bytes.extend_from_slice(entry.digest());
+                let ended = graph::Ended::Built(fi, found.bytes, row.len(), uses.len());
+                self.rows.make(rows::Kind::Interface, fi, row);
+                self.rows.make(rows::Kind::Header, fi, uses);
+                *lock(&self.built[fi]) = Some(Built {
+                    broken: entry.broken.clone(),
+                    trace: self.resolve_traces.is_some().then_some((entry, asked)),
+                });
+                return ended;
             }
-            Err(e) => {
-                self.stage::<()>(Stage::UnitIface, Err(e));
-                let _ = self.iface[fi].set(None);
-            }
+            Err(e) => Some(e),
+        };
+        if let Some(e) = failed {
+            self.stage::<()>(Stage::UnitIface, Err(e));
         }
+        let _ = self.iface[fi].set(None);
+        graph::Ended::Stopped(fi)
     }
 
     /// The front stage's job for unit `fi`, for `goal`
@@ -287,19 +161,8 @@ impl Run<'_> {
         tests: bool,
         checks: &[unit_stage::Checking],
     ) -> Vec<u8> {
-        // The jobs that build a unit, and those that take one module.
-        match goal {
-            unit_stage::UnitGoal::Entry => {
-                hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
-            }
-            unit_stage::UnitGoal::Module => {
-                hd_base::work::add(hd_base::work::Counter::StageModules, 1);
-            }
-            unit_stage::UnitGoal::Uses
-            | unit_stage::UnitGoal::Paths
-            | unit_stage::UnitGoal::Bodies
-            | unit_stage::UnitGoal::Plans
-            | unit_stage::UnitGoal::Hints => {}
+        if goal == unit_stage::UnitGoal::Entry {
+            hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
         }
         let unit = &self.table.units[fi];
         let mods: Vec<_> = mods
@@ -365,15 +228,11 @@ impl Run<'_> {
         let iface = |u: UnitId| {
             // A module's job reads its own unit's interface, which an
             // import of a test unit from outside never does
-            // ([`Self::iface`]). A unit whose build the job's task does not
+            // ([`Self::of_tests`]). A unit whose build the job's task does not
             // wait for has none, built or not.
-            if u.idx() == fi {
-                self.iface_of(u)
-            } else if self.may_read(self.table.units[fi].id, job.reads, u) {
-                self.iface(u.raw())
-            } else {
-                None
-            }
+            let read = u.idx() == fi
+                || !self.of_tests(u) && self.may_read(self.table.units[fi].id, job.reads, u);
+            read.then(|| self.held(u)).flatten()
         };
         if let Some(answer) = self.editor_answer(question, key) {
             return answer;
@@ -407,7 +266,7 @@ impl Run<'_> {
                             .iter()
                             .map(|m| self.table.modules[m.idx()].path.as_str())
                             .collect();
-                        unit_stage::dependency(&self.names(), &iface, &modules)
+                        unit_stage::dependency(iface, &modules)
                     });
             }
             "place" => {
@@ -419,10 +278,9 @@ impl Run<'_> {
                 format!("{unit} {usable} {test} {published} {outside}")
             }
             "iface" => flag(unit().is_some_and(|u| iface(u).is_some())),
-            "rank" => unit().map_or_else(none, |u| u.raw().to_string()),
             "deep" => unit()
-                .and_then(|u| self.iface_of(u))
-                .map_or_else(none, |i| format!("{:032x}", i.deep_hash.0)),
+                .and_then(|u| self.held(u))
+                .map_or_else(none, |i| format!("{:032x}", i.deep.0)),
             "hints" => loop {
                 if let Some(index) = self.held_index() {
                     break unit_stage::hint_rows(index, key);
@@ -669,389 +527,115 @@ impl Run<'_> {
             .keep_import_index(hd_iface::iface::ImportIndex::default());
     }
 
-    /// What the uses of unit `fi` report when they name nothing, for an
-    /// interface this run reused.
-    /// Or which of its paths name no module, for a unit it does not build
+    /// `HeaderCheck(F)`: what the uses of unit `fi` report when they name
+    /// nothing, of an interface that this run did not build. Or which of its
+    /// paths name no module, for a unit that the run builds no interface of
     /// ([`unit_stage::UnitGoal::Paths`]).
-    pub(crate) fn unit_use_diags(
-        &self,
-        fi: usize,
-        goal: unit_stage::UnitGoal,
-    ) -> Result<DiagBuf, NotImplemented> {
-        let unit = &self.table.units[fi];
-        let mut found = DiagBuf::default();
+    pub(crate) fn header_check(&self, fi: usize) -> graph::Ended {
+        let keys = self.looping.uses[fi].get();
+        let goal = match keys {
+            Some(_) => unit_stage::UnitGoal::Uses,
+            None => unit_stage::UnitGoal::Paths,
+        };
+        let path = &self.table.units[fi].path;
         let job = self.unit_job(fi, goal);
-        let [.., uses] = self.front((fi, Reads::Uses), &unit.path, job, &mut |_, _| {})?;
-        let uses = uses
-            .and_then(|bytes| decode_iface_diags(&bytes))
-            .ok_or_else(|| selfhost::resolve_bug(&unit.path, "its use diagnostics do not read"))?;
-        self.place_iface_diags(fi, &uses, &mut found);
-        Ok(found)
+        let found = self.front((fi, Reads::Uses), path, job, &mut |_, _| {});
+        let row = found.and_then(|[.., uses]| {
+            let uses = uses.ok_or_else(|| selfhost::resolve_bug(path, "it gave no uses"))?;
+            Ok(rows::row(&[uses]))
+        });
+        let Some(&keys) = keys else {
+            let row = self.stage(Stage::HeaderCheck, row);
+            if let Some(uses) = row.as_ref().and_then(rows::sections) {
+                self.emit_uses(fi, &uses[0]);
+            }
+            return graph::Ended::Pathed(fi);
+        };
+        self.computed(Stage::HeaderCheck);
+        let len = match row {
+            Ok(row) => {
+                self.rows.make(rows::Kind::Header, fi, Arc::clone(&row));
+                let uses = rows::sections(&row).unwrap_or_default();
+                uses.first()
+                    .is_some_and(|uses| self.report_uses(fi, uses, keys))
+                    .then_some(row.len())
+            }
+            Err(e) => {
+                self.stage::<()>(Stage::HeaderCheck, Err(e));
+                None
+            }
+        };
+        graph::Ended::Used(fi, len)
     }
 
-    /// Sets unit `fi`'s interface from the entry the front stage
-    /// gave, as a stored entry's is set, and stores the entry. An entry
-    /// that does not read is a bug of the stage.
-    fn take_entry(
+    /// Reports what the uses of unit `fi` were found to, `uses`, found under
+    /// `key`, and leaves it for later builds beside the interface of the key
+    /// `own`. Whether it reads.
+    pub(crate) fn report_uses(
         &self,
         fi: usize,
-        own: Hash128,
-        (input, broken): (bool, bool),
-        entry: &selfhost::UnitEntry,
-        key_of: impl FnOnce(&[(String, bool)]) -> Hash128,
-    ) -> Result<(), NotImplemented> {
-        let unit = &self.table.units[fi];
-        let bug =
-            |what: &str| selfhost::resolve_bug(&unit.path, &format!("its {what} does not read"));
-        let reads = decode_reads(&entry.reads).ok_or_else(|| bug("read list"))?;
-        let uses = decode_iface_diags(&entry.use_diags).ok_or_else(|| bug("use diagnostics"))?;
-        let mut found = DiagBuf::default();
-        self.place_iface_diags(fi, &uses, &mut found);
-        *lock(&self.use_found[fi]) = Some(found);
-        let key = key_of(&reads);
-        let mentions = self
-            .iface_hit(fi, &entry.sections, None, Some(&entry.broken))
-            .ok_or_else(|| bug("interface entry"))?;
-        let m = unit.modules[0].idx();
-        self.keep_input(m, |e| &mut e.iface, || entry.sections.to_vec());
-        self.keep_input(m, |e| &mut e.mentions, || mentions.clone());
-        if broken {
-            return Ok(());
-        }
-        let sections: [&Vec<u8>; 10] = entry.sections.each_ref();
-        self.rows
-            .record_iface(fi, (own, key), &entry.reads, &sections);
-        if !input && let Some(diags) = decode_iface_diags(&entry.sections[1]) {
-            self.leave_reused(fi, own, reads, key, diags, &mentions);
-        }
-        Ok(())
-    }
-
-    /// Sets unit `fi`'s interface from what an earlier build left in
-    /// [`Packages::reuse`] under its `reads_key` `own`, when the reads its
-    /// key was computed over answer the same in this run and each unit
-    /// it names has the same deep hash. Whether it did.
-    fn take_reused(&self, fi: usize, own: Hash128) -> bool {
-        let Some(kept) = self.reused.and_then(|r| r.get(&own)) else {
-            return false;
-        };
-        let unit = &self.table.units[fi];
-        let answers = self.read_answers(unit.id, &kept.reads);
-        let rows: Vec<(&str, Hash128)> = answers.iter().map(|(m, h)| (m.as_str(), *h)).collect();
-        if iface_key(own, &rows) != kept.key {
+        uses: &CacheSection,
+        (own, key): (Hash128, Hash128),
+    ) -> bool {
+        if !self.emit_uses(fi, uses) {
             return false;
         }
-        let same_deep = |(path, deep): &(String, Hash128)| {
-            self.table
-                .unit_at(path)
-                .and_then(|id| self.iface_of(id))
-                .is_some_and(|i| i.deep_hash == *deep)
-        };
-        if !kept.mentions.iter().all(same_deep) {
-            return false;
-        }
-        self.rows.promote_iface(fi, own, kept.key, &kept.encoded);
-        let iface = &kept.iface;
+        self.report_lock().ok(Stage::HeaderCheck);
+        // The bytes alone, without the record they are in.
+        if let Some(left) = &self.reusing
+            && let Some(left) = lock(left).get_mut(&own)
         {
-            let mut seen = lock(&self.reused_records);
-            seen.0 += iface.items.decoded();
-            seen.1 += iface.items.decoded_other();
+            left.header = Some((key, rows::row(&[uses])));
         }
-        self.emit_iface_diags(fi, &kept.diags);
-        self.note_iface(&unit.path, iface, false);
-        self.report_lock().ok(Stage::UnitIface);
-        self.iface_index.insert(unit.id, iface);
-        let _ = self.iface[fi].set(Some(Arc::clone(iface)));
+        let m = self.table.units[fi].modules[0].idx();
+        self.keep_input(m, |e| &mut e.header, || uses.to_vec());
         true
     }
 
-    /// Leaves unit `fi`'s interface, as this run read or built it, for
-    /// the later builds of an empty [`Packages::reuse`] this run fills.
-    fn leave_reused(
-        &self,
-        fi: usize,
-        own: Hash128,
-        reads: Vec<(String, bool)>,
-        key: Hash128,
-        diags: IfaceDiags,
-        mentions: &[(String, Hash128)],
-    ) {
-        let Some(left) = &self.reusing else {
-            return;
-        };
-        // A member-local addition is only for the root whose role changes.
-        if self.reused.is_some() && self.table.units[fi].package != 0 {
-            return;
+    fn emit_uses(&self, fi: usize, uses: &[u8]) -> bool {
+        if let Some(uses) = decode_iface_diags(uses) {
+            self.emit_iface_diags(fi, &uses);
+            return true;
         }
-        let Some(iface) = self.iface_of(self.table.units[fi].id) else {
-            return;
-        };
-        let Some(encoded) = self.rows.keep_iface(&self.table, fi) else {
-            return;
-        };
-        lock(left).insert(
-            own,
-            ReusedIface {
-                reads,
-                key,
-                iface,
-                encoded,
-                header: None,
-                diags,
-                mentions: mentions.to_vec(),
-            },
-        );
+        self.no_uses(fi);
+        false
     }
 
-    /// `diags`, reported in unit `fi`'s files, with each span as a
-    /// declaration-relative anchor, as an entry stores them.
-    pub(crate) fn anchored_diags(&self, fi: usize, diags: &DiagBuf) -> IfaceDiags {
-        self.anchored_module_diags(&self.table.units[fi].modules, diags)
+    pub(crate) fn no_uses(&self, fi: usize) {
+        let path = &self.table.units[fi].path;
+        let e = selfhost::resolve_bug(path, "its use diagnostics do not read");
+        self.stage::<()>(Stage::HeaderCheck, Err(e));
     }
 
-    /// [`Self::anchored_diags`] that count their modules in `modules`.
-    fn anchored_module_diags(&self, modules: &[ModuleId], diags: &DiagBuf) -> IfaceDiags {
-        let module_of = |file: FileId| modules.iter().position(|x| x.raw() == file.raw());
-        (0..diags.len())
-            .map(|i| {
-                let sp = diags.primary[i];
-                let m = module_of(sp.file).unwrap_or(0);
-                let fixes = diags.fixes[i];
-                let fixes = (fixes.start..fixes.start + fixes.len)
-                    .filter_map(|f| {
-                        let f = f as usize;
-                        let edits = diags.edits[diags.fix_edits[f].range()]
-                            .iter()
-                            .map(|e| {
-                                let m = module_of(e.span.file)?;
-                                let idx = modules[m].idx();
-                                let (anchor, lo, hi) =
-                                    edit_anchor(self.span_index(idx), &self.src(idx), e.span);
-                                Some((m, anchor, lo, hi, diags.get_text(e.text).to_owned()))
-                            })
-                            .collect::<Option<Vec<_>>>()?;
-                        Some(IfaceFix {
-                            title: diags.get_text(diags.fix_title[f]).to_owned(),
-                            exact: diags.fix_safety[f] == hd_diag::FixSafety::Exact,
-                            edits,
-                        })
-                    })
-                    .collect();
-                (
-                    m,
-                    diags.code[i],
-                    diags.severity[i],
-                    self.span_index(modules[m].idx()).of_span(
-                        &self.src(modules[m].idx()),
-                        sp.lo,
-                        sp.hi,
-                    ),
-                    diags.get_text(diags.message[i]).to_owned(),
-                    fixes,
-                    self.anchor_labels(diags, i),
-                )
-            })
-            .collect()
+    /// The interface of unit `f`, as this run holds it.
+    pub(crate) fn held(&self, f: UnitId) -> Option<&HeldIface> {
+        self.iface.get(f.idx())?.get()?.as_ref()
+    }
+
+    /// The interface of unit `f`, which the first ask decodes: each item
+    /// record still waits for its own first use (#213).
+    pub(crate) fn iface_of(&self, f: UnitId) -> Option<&Arc<UnitIface>> {
+        let held = self.held(f)?;
+        let read = || {
+            let path = &self.table.units[f.idx()].path;
+            let read = read_iface(&self.names(), path, held);
+            if read.is_none() {
+                let bug = selfhost::resolve_bug(path, "its interface entry does not read");
+                self.stage::<()>(Stage::UnitIface, Err(bug));
+            }
+            read.map(Arc::new)
+        };
+        held.made.get_or_init(read).as_ref()
     }
 
     fn span_index(&self, m: usize) -> &hd_iface::anchor::SpanIndex {
         self.span_indexes[m].get_or_init(|| hd_iface::anchor::SpanIndex::new(&self.src(m)))
     }
 
-    pub(crate) fn anchor_labels(&self, diags: &DiagBuf, row: usize) -> Vec<IfaceLabel> {
-        diags
-            .labels(row)
-            .iter()
-            .map(|(span, message)| IfaceLabel {
-                module: self.table.modules[span.file.idx()].path.clone(),
-                anchor: self.span_index(span.file.idx()).of_span(
-                    &self.src(span.file.idx()),
-                    span.lo,
-                    span.hi,
-                ),
-                message: message.clone(),
-            })
-            .collect()
-    }
-
     pub(crate) fn place_label(&self, label: &IfaceLabel) -> Option<Span> {
         let module = self.table.module(&label.module)?;
         self.span_index(module.idx())
             .resolve(&self.src(module.idx()), &label.anchor)
-    }
-
-    /// The run's answer for each read of a read list, for `iface_key`:
-    /// the module's unit, whether a use may name it and whether it is
-    /// test-only code, and, when the lowering opened its unit's
-    /// interface, that interface's deep hash and names hash.
-    fn read_answers(&self, fid: UnitId, reads: &[(String, bool)]) -> Vec<(String, Hash128)> {
-        reads
-            .iter()
-            .map(|(m, opened)| {
-                let mut k = hd_base::StableHasher::new("iface-read");
-                match self.table.unit_of_module(m) {
-                    Some(f) => {
-                        k.u8(1);
-                        k.str(&self.table.units[f.idx()].path);
-                        if *opened {
-                            let read = f != fid && self.leads_to(fid, f);
-                            match self.iface_of(f).filter(|_| read) {
-                                Some(i) => {
-                                    k.u8(1);
-                                    k.hash(i.deep_hash);
-                                    k.hash(i.names_hash);
-                                }
-                                None => k.u8(0),
-                            }
-                        }
-                    }
-                    None => k.u8(0),
-                }
-                k.u8(u8::from(self.table.usable(m)));
-                k.u8(u8::from(self.test_only(m)));
-                k.u8(self.table.published(m).map_or(2, u8::from));
-                (m.clone(), k.finish())
-            })
-            .collect()
-    }
-
-    /// `reads_key(F)` (`crates/hd_cache/DESIGN.md` §5.3): what unit
-    /// `fi`'s own source decides of its interface and its uses.
-    pub(crate) fn reads_key(&self, fi: usize) -> Hash128 {
-        let unit = &self.table.units[fi];
-        let apis: Vec<FileApi<'_>> = unit
-            .modules
-            .iter()
-            .map(|m| FileApi {
-                module: &self.table.modules[m.idx()].path,
-                role: ROLE,
-                api_text_hash: self.skim_of(m.idx()).file.api_text_hash,
-            })
-            .collect();
-        let semantic = reads_key(
-            self.toolchain,
-            self.package_key_of(unit.package),
-            &unit.path,
-            &apis,
-            self.roots_hash(fi),
-        );
-        let mut key = hd_base::StableHasher::new("iface-own-derivation-facts-v1");
-        key.hash(semantic);
-        for m in &unit.modules {
-            key.hash(self.doc_hash(m.idx()));
-        }
-        key.finish()
-    }
-
-    /// Only attached documentation affects generated metadata
-    /// (`FileSkim::doc_hash`).
-    fn doc_hash(&self, m: usize) -> Hash128 {
-        self.skim_of(m).file.doc_hash
-    }
-
-    /// The hash of the use roots of unit `fi`'s modules (`UseRoots`):
-    /// what a use's root names, which no read records.
-    fn roots_hash(&self, fi: usize) -> Hash128 {
-        let mut k = hd_base::StableHasher::new("use-roots");
-        for m in &self.table.units[fi].modules {
-            let r = self.table.use_roots(*m);
-            k.str(&r.pkg);
-            k.str(&r.base);
-            k.str(&r.floor);
-            k.u32(u32_of(r.deps.len()));
-            for (name, root) in &r.deps {
-                k.str(name);
-                k.str(root);
-            }
-            k.u32(u32_of(r.dev.len()));
-            for (name, root, back) in &r.dev {
-                k.str(name);
-                k.str(root);
-                k.u8(u8::from(*back));
-            }
-            k.u8(r.access as u8);
-            k.hash(self.skim_of(m.idx()).names.publication);
-        }
-        k.finish()
-    }
-
-    /// Sets unit `fi`'s interface from the sections of its `iface`
-    /// entry and the deep hashes of the units it names: `mentions`, or
-    /// else this run's interfaces'. Returns those, if the sections decode.
-    /// `built` marks an entry a ported stage gave in this run, and holds
-    /// the unit's broken names, which a stored entry never has.
-    fn iface_hit(
-        &self,
-        fi: usize,
-        sections: &[impl AsRef<[u8]>],
-        mentions: Option<&[(String, Hash128)]>,
-        built: Option<&[u8]>,
-    ) -> Option<Vec<(String, Hash128)>> {
-        let unit = &self.table.units[fi];
-        let names = self.names();
-        let (blob, dsec) = (sections.first()?.as_ref(), sections.get(1)?.as_ref());
-        let blob: Arc<[u8]> = Arc::from(blob);
-        // Each item record decodes on first use (#213).
-        let (mut items, exports) = hd_iface::decode_lazy(&names, blob.clone())?;
-        items.attach_docs(sections.get(8)?.as_ref())?;
-        let (Some(diags), Some(rows), Some(private), Some(looped), Some(module_uses)) = (
-            decode_iface_diags(dsec),
-            sections
-                .get(2)
-                .and_then(|b| hd_iface::anchor::decode(b.as_ref())),
-            sections
-                .get(3)
-                .and_then(|b| hd_iface::decode_private_names(&names, b.as_ref())),
-            sections
-                .get(4)
-                .and_then(|b| hd_iface::decode_private_names(&names, b.as_ref())),
-            sections
-                .get(5)
-                .and_then(|b| hd_iface::decode_module_uses(b.as_ref())),
-        ) else {
-            return None;
-        };
-        let mentions = match mentions {
-            Some(m) => m.to_vec(),
-            None => match sections.get(7) {
-                Some(b) => self.mentioned(b.as_ref())?,
-                None => self.mentions(unit.id, &items, &exports)?,
-            },
-        };
-        // The hash of the blob without the impls of private types, when
-        // it has any: sixteen bytes, or none.
-        let api_blob = sections
-            .get(6)
-            .and_then(|b| <[u8; 16]>::try_from(b.as_ref()).ok())
-            .map(|b| Hash128(u128::from_le_bytes(b)));
-        // The part a unit reads without naming this one, and the units
-        // whose functions it names: a section every entry has.
-        let (transitive, value_units) = decode_transitive(sections.get(9)?.as_ref())?;
-        let mut iface = hd_iface::unit_iface(
-            &unit.path,
-            items,
-            exports,
-            blob,
-            api_blob,
-            &mentions,
-            module_uses,
-        );
-        iface.spans = spans_of(&iface.items, &rows);
-        iface.private_names = private.into_iter().collect();
-        iface.loop_names = looped.into_iter().collect();
-        iface.names_hash = names_hash(sections.get(3)?.as_ref(), sections.get(4)?.as_ref());
-        iface.visible_hash = transitive;
-        iface.value_units = value_units;
-        if let Some(broken) = built {
-            let broken = hd_iface::decode_private_names(&names, broken)?;
-            iface.set_broken(&names, broken, &mentions);
-        }
-        self.emit_iface_diags(fi, &diags);
-        self.note_iface(&unit.path, &iface, built.is_some());
-        self.report_lock().ok(Stage::UnitIface);
-        self.iface_index.insert(unit.id, &iface);
-        let _ = self.iface[fi].set(Some(Arc::new(iface)));
-        Some(mentions)
     }
 
     /// Reads unit `fi` from the session when it is an earlier REPL
@@ -1062,19 +646,27 @@ impl Run<'_> {
         let Some(kept) = self.kept_unit(fi) else {
             return false;
         };
-        let (Some(iface), Some(mentions), Some(uses), Some(check)) = (
-            kept.iface.as_deref(),
-            kept.mentions.as_deref(),
-            (kept.header.as_ref())
-                .and_then(|h| h.first())
-                .and_then(|b| decode_iface_diags(b)),
-            kept.check.as_deref(),
+        let (Some(iface), Some(uses), Some(check)) =
+            (&kept.iface, &kept.header, kept.check.as_deref())
+        else {
+            return false;
+        };
+        let (Some(diags), Some(uses)) = (
+            decode_iface_diags(&iface.sections[1]),
+            decode_iface_diags(uses),
         ) else {
             return false;
         };
-        if self.iface_hit(fi, iface, Some(mentions), None).is_none() {
-            return false;
-        }
+        self.emit_iface_diags(fi, &diags);
+        lock(&self.counters)
+            .deep_hashes
+            .insert(self.table.units[fi].path.clone(), iface.deep);
+        self.report_lock().ok(Stage::UnitIface);
+        // This run's names, not those of the run that built it.
+        let _ = self.iface[fi].set(Some(HeldIface {
+            made: Arc::default(),
+            ..iface.clone()
+        }));
         self.report_lock().ok(Stage::HeaderCheck);
         self.emit_iface_diags(fi, &uses);
         let _ = self.init_runs[fi].set(Vec::new());
@@ -1083,16 +675,6 @@ impl Run<'_> {
         self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, CheckInput::Full);
         true
-    }
-
-    fn note_iface(&self, path: &str, iface: &UnitIface, built: bool) {
-        let mut c = lock(&self.counters);
-        if built {
-            c.ifaces_built.push(path.to_owned());
-        }
-        c.deep_hashes.insert(path.to_owned(), iface.deep_hash);
-        c.iface_blobs
-            .insert(path.to_owned(), hd_base::hash128(&iface.blob));
     }
 
     /// The number of the REPL input module `m` is, if it is one
@@ -1122,125 +704,24 @@ impl Run<'_> {
         self.lib_module().filter(|_| self.with_lib(m))
     }
 
-    /// Whether this run builds unit `f`: a REPL input's build builds the
-    /// units the input's closure holds (`cli.repl.uses.other`), so a
-    /// broken module it never reaches does not stop it, and those of
-    /// the runtime's, which the compiler roots after an entry
-    /// (`RT_SOURCE`); every other run builds them all.
+    /// Whether this run builds unit `f`: a run of one entry, or a check of some
+    /// files, builds what they reach, and a REPL input's what the input does
+    /// (`cli.repl.uses.other`), so a broken module that it never reaches does
+    /// not stop it. Every other run builds them all.
     pub(crate) fn builds(&self, f: UnitId) -> bool {
-        let scoped = self
-            .check_scope
-            .get()
-            .and_then(Option::as_ref)
-            .is_none_or(|(_, units)| units[f.idx()]);
-        scoped
-            && self
-                .repl_scope
-                .get_or_init(|| {
-                    let m = self.repl_inputs.input?;
-                    Some(
-                        self.reach_mask(
-                            std::iter::once(self.table.modules[m].unit)
-                                .chain(self.rt_units())
-                                .chain(self.language_units().iter().copied()),
-                        ),
-                    )
-                })
-                .as_ref()
-                .is_none_or(|s| s[f.idx()])
+        (self.looping.about.get()).is_some_and(|about| about.units[f.idx()])
     }
 
-    /// The units of [`rt_roots`], the hd the compiler roots after an
-    /// entry, when the run's std has them.
-    fn rt_units(&self) -> impl Iterator<Item = UnitId> + '_ {
-        rt_roots(&self.table, self.checked(), self.report())
-            .map(|m| self.table.modules[m.idx()].unit)
-    }
-
-    /// Whether this run builds module `m`: a module of a unit it builds,
-    /// which a REPL input's build also reached ([`repl_texts`]). A module
-    /// of such a unit that the input does not reach is empty for the run,
-    /// as are its items.
+    /// Whether this run builds module `m`: a module of a unit it builds, which
+    /// it also reaches. A module of such a unit that it does not reach is empty
+    /// for the run, as are its items.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
-        self.builds(self.table.modules[m].unit)
-            && self.reached.as_ref().is_none_or(|r| r[m])
-            && self
-                .check_scope
-                .get()
-                .and_then(Option::as_ref)
-                .is_none_or(|(reach, _)| reach[m])
+        (self.looping.about.get()).is_some_and(|about| about.modules[m])
     }
 
-    /// A narrowed run's scope: per module, whether the run reaches it, and
-    /// the units it builds. `None` when the run checks the whole package.
-    /// `hd check FILE` ([`Packages::check_roots`]) reaches through `use`s
-    /// from FILE's modules, `tests:` blocks included, as it filters its
-    /// output, and builds the reached modules' unit closures. A program
-    /// checks only the root package's modules its entry reaches through
-    /// `use`s (`cli.exe.reach`). Dependency interfaces are limited to the
-    /// real-use closure plus fixed language providers and runtime roots;
-    /// unscoped checks still include every module of the root package.
-    /// Cost: one walk over reached modules' uses, including fixed implicit roots.
-    pub(crate) fn check_scope(&self) -> Option<(Vec<bool>, Vec<bool>)> {
-        let n = self.table.modules.len();
-        let file_of = |m: usize| &self.table.files[self.table.modules[m].file.idx()];
-        let program = match &self.goal {
-            Goal::Program { entry } | Goal::Scenario { entry, .. } => {
-                let path = format!("{}.{entry}", hd_project::package_ident(&self.package));
-                Some(
-                    self.table
-                        .modules
-                        .iter()
-                        .position(|module| module.path == path)?,
-                )
-            }
-            // The engine's entry is a std module, whose units reach the rest.
-            Goal::Engine => Some(
-                self.table
-                    .modules
-                    .iter()
-                    .position(|module| module.path == ENGINE_MODULE)?,
-            ),
-            _ => None,
-        };
-        let mut stack: Vec<usize> = if let Some(entry) = program {
-            vec![entry]
-        } else {
-            match self.check_roots.as_ref().filter(|_| self.analyze()) {
-                Some(roots) => (0..n).filter(|&m| roots.contains(file_of(m))).collect(),
-                None => (0..n)
-                    .filter(|&m| self.table.modules[m].package == 0)
-                    .collect(),
-            }
-        };
-        // These are implicit program roots even when std is the root
-        // package itself. No package needs an all-interfaces exception.
-        if program.is_some() {
-            stack.extend(language_modules(&self.table));
-            stack.extend(rt_roots(&self.table, self.checked(), self.report()).map(ModuleId::idx));
-        }
-        let mut reach = vec![false; n];
-        while let Some(m) = stack.pop() {
-            if std::mem::replace(&mut reach[m], true)
-                || (program.is_some() && self.table.modules[m].package != 0)
-            {
-                continue;
-            }
-            let names = &self.skim_of(m).names;
-            let tests = names.tests.iter().filter(|_| program.is_none());
-            stack.extend(names.library.iter().chain(tests).map(|m| m.idx()));
-        }
-        let starts: Vec<UnitId> = (0..n)
-            .filter(|&m| reach[m])
-            .flat_map(|m| self.module_units(m))
-            .chain(self.rt_units())
-            .chain(self.language_units().iter().copied())
-            .collect();
-        let units = self.reach_mask(starts);
-        for (m, module) in self.table.modules.iter().enumerate() {
-            reach[m] |= module.package != 0;
-        }
-        Some((reach, units))
+    /// Whether this run checks the bodies of module `m`.
+    pub(crate) fn checks_module(&self, m: usize) -> bool {
+        (self.looping.about.get()).is_some_and(|about| about.checked[m])
     }
 
     /// The inputs before REPL input `m` that it sees, in order: not the
@@ -1295,7 +776,7 @@ impl Run<'_> {
             if code {
                 deps.extend(identifiers(&self.texts[k]).into_iter().filter_map(latest));
             }
-            for (path, _) in entries.mentions.iter().flatten() {
+            for path in entries.iface.iter().flat_map(HeldIface::mentions) {
                 let unit = self.table.unit_at(path);
                 let first = unit.and_then(|u| self.table.units[u.idx()].modules.first());
                 deps.extend(first.and_then(|m| self.repl_number(m.idx())));
@@ -1435,76 +916,24 @@ impl Run<'_> {
         }
     }
 
-    /// `src/lib.hd` lowered against its frozen interface, once per run.
-    /// Only the tasks of a REPL input whose session holds the library call
-    /// it ([`Run::with_lib`]): the input's closure holds the library's
-    /// unit, so its interface is built first. Another module's task may
-    /// run before that interface and would fix the result at `None` for the
-    /// whole run.
-    pub(crate) fn lib_scope(&self) -> Option<&LibScope> {
-        self.lib_scope
-            .get_or_init(|| {
-                let lib = self.lib_module()?;
-                let o = self.lower_module(lib, &mut DiagBuf::default())?;
-                let private = o
-                    .items
-                    .into_iter()
-                    .filter(|i| !i.public && !matches!(i.data, ItemData::Impl { .. }))
-                    .collect();
-                Some(LibScope {
-                    scope: o.scope,
-                    private,
-                })
-            })
-            .as_ref()
-    }
-
-    /// One module's items (private ones included), scope and kinds,
-    /// against its unit's frozen interface. Header diagnostics are the
-    /// unit interface's and use diagnostics its `HeaderCheck`'s, so
-    /// `diags` here is the caller's to drop.
-    pub(crate) fn lower_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
-        let module = &self.table.modules[m];
-        self.iface_of(module.unit)?;
-        self.stage(Stage::ModulePrep, self.front_module(m, diags))
-    }
-
-    /// [`Self::lower_module`] from the front stage: the module its unit's
-    /// build made, or the one module lowered over the unit's interface.
-    /// cost: the module's sections, written, copied and read once.
-    fn front_module(&self, m: usize, diags: &mut DiagBuf) -> Result<ModOut, NotImplemented> {
-        let module = &self.table.modules[m];
-        let fi = module.unit.idx();
-        let mid = [ModuleId::from_raw(u32_of(m))];
-        let tests = self.role(m) == "test";
-        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests, &[]);
-        let [items, docs, facts, uses, tested, ..] =
-            self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {})?;
-        let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
-        let read = |bytes: Option<Vec<u8>>| decode_iface_diags(&bytes?);
-        let out = hd_iface::module_wire::decode_module(&self.names(), module.file, sections)
-            .zip(read(uses))
-            .zip(read(tested));
-        let Some(((mut out, uses), tested)) = out else {
-            let why = "the module it gave does not read";
-            return Err(selfhost::resolve_bug(&module.path, why));
-        };
-        self.place_module_diags(&mid, &uses, diags);
-        self.place_module_diags(&mid, &tested, &mut out.test_diags);
-        Ok(out)
-    }
-
-    /// The scope of each module of the root package, as text (`hd doc`
-    /// links): the module's own declarations and the names its `use`s bind.
-    pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<(String, hd_iface::Named)>)> {
-        let names = self.names();
+    /// The scope of each module of the root package (`hd doc` links): the
+    /// module's own declarations and the names its `use`s bind.
+    pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<u8>)> {
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
-            if module.package != 0 || !self.parse_of(m).is_ok() {
+            if module.package != 0
+                || !self.parse_of(m).is_ok()
+                || self.iface_of(module.unit).is_none()
+            {
                 continue;
             }
-            if let Some(o) = self.lower_module(m, &mut DiagBuf::default()) {
-                out.push((module.path.clone(), o.scope.named(&names)));
+            let fi = module.unit.idx();
+            let mid = [ModuleId::from_raw(u32_of(m))];
+            let tests = self.role(m) == "test";
+            let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Scope, tests, &[]);
+            let given = self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {});
+            if let Some([Some(scope), ..]) = self.stage(Stage::ModulePrep, given) {
+                out.push((module.path.clone(), scope));
             }
         }
         out
@@ -1546,4 +975,29 @@ impl Run<'_> {
             .resolve(&self.src(target.idx()), anchor)
             .unwrap_or(fallback)
     }
+}
+
+/// The unit interface of `path` that `held` encodes.
+fn read_iface(names: &Names<'_>, path: &str, held: &HeldIface) -> Option<UnitIface> {
+    let [blob, _, anchors, private, looped, uses, docs, _] = &held.sections[..] else {
+        return None;
+    };
+    let whole = blob.range.clone();
+    let (mut items, exports) = hd_iface::decode_lazy_in(names, Arc::clone(&blob.bytes), whole)?;
+    items.attach_docs(docs)?;
+    let anchors = hd_iface::anchor::decode(anchors)?;
+    let rows = |bytes: &[u8]| {
+        Some(
+            hd_iface::decode_private_names(names, bytes)?
+                .into_iter()
+                .collect(),
+        )
+    };
+    let uses = hd_iface::decode_module_uses(uses)?;
+    let mut iface = hd_iface::unit_iface(path, items, exports, uses);
+    iface.spans = spans_of(&iface.items, &anchors);
+    iface.private_names = rows(private)?;
+    iface.loop_names = rows(looped)?;
+    iface.broken_names = rows(&held.broken)?;
+    Some(iface)
 }

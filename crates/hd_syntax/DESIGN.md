@@ -87,9 +87,9 @@ open same-line suites.
    from `line_first` and `line_indent`, including leading-dot and
    leading-`|>` continuation lines. Inside brackets a new line produces
    no layout.
-2. `open_suite` returns `SameLine` when the next token is on the same
-   line, `Indented` when the next line is deeper than the header, and
-   `Missing` otherwise. It records the references that the nested rules
+2. `open_suite` returns `SAME_LINE` when the next token is on the same
+   line, `INDENTED` when the next line is deeper than the header, and
+   `MISSING` otherwise. It records the references that the nested rules
    need ([Suites Inside Delimiters](../../spec/lang/01-lexical-structure.md#suites-inside-delimiters)).
 3. A same-line suite ends where the parser's inline statement ends. The
    parser calls `close_inline` there, since it is the one that knows
@@ -271,7 +271,7 @@ because they are header text; the interface keeps only whether a default
 exists and a fact's type, so the deep hash cuts off an edit inside them.
 
 The unit interface key uses these hashes instead of source hashes
-(`iface_key` in `crates/hd_cache/src/lib.rs`). So a body edit never
+(`Keys.read` in `selfhost/src/graph/keys.hd`). So a body edit never
 rebuilds its unit's interface. A private header edit rebuilds it, but
 the rebuilt blob's deep hash changes only if the public part changed.
 This two-level cutoff avoids Swift's over-invalidation, where adding a
@@ -283,7 +283,7 @@ private function recompiles every user
 `parse` builds `Parse::items` (`src/parse.rs`), the header nodes
 of top-level items, in source order. The list carries no names, kinds,
 parents, interface records or synthetic impls. The stages after it keep their own
-item tables (`crates/hd_iface/src/lower.rs`) and reads `Parse::items`
+item tables (`selfhost/src/resolve/lower.hd`) and reads `Parse::items`
 for a binary search.
 
 ### 4.7 The Stage Frame
