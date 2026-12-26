@@ -1,13 +1,10 @@
 //! What a translated stage runs on: its two memories, its calls out, and
 //! the instructions that are no operator of Rust's (`translate.rs`).
 //!
-//! It is compiled with the stage's parts and not with `hd_native`, which the
-//! parts are below, so `codegen/main.rs` compiles it. `context.rs` holds the
-//! stage's own globals.
+//! The stages' parts are above it and below `hd_native`, so
+//! `codegen/main.rs` compiles it.
 
 use std::fmt::Write as _;
-
-include!(concat!(env!("HD_NATIVE_OUT"), "/context.rs"));
 
 /// A column that a job gives, lent for the call.
 pub enum Column<'a> {
@@ -34,7 +31,23 @@ pub trait Host {
 /// panic, which frees nothing that the instance owns but its stack.
 pub struct Stopped(pub String);
 
-/// What every stage has; its globals follow (`C`).
+/// A translated stage.
+pub struct Stage {
+    pub name: &'static str,
+    /// The size of its context: a [`Base`], and its globals.
+    pub context: usize,
+    /// How many pages each memory starts with.
+    pub pages: [u32; 2],
+    /// Bytes of the heap at its start, by their address.
+    pub data: &'static [(u32, &'static [u8])],
+    /// Gives the globals of a zeroed context their first values.
+    pub start: unsafe fn(*mut Base),
+    pub init: unsafe fn(*mut Base),
+    /// Runs its task 0, which is `main`, and gives its status.
+    pub poll: unsafe fn(*mut Base, u32) -> u32,
+}
+
+/// What each stage's context has first.
 #[repr(C)]
 pub struct Base {
     pub heap: *mut u8,
@@ -115,8 +128,8 @@ fn done<T>(result: Result<T, String>) -> T {
 /// The imports, by name. The arguments and results of a package's call cross
 /// in the exchange buffer as LEB128 (`crates/hd_run_wasmtime/DESIGN.md`
 /// §17.3), and a lent list as its address and length.
-pub unsafe fn import_ask(c: *mut C, at: u32, length: u32) -> u32 {
-    let base = unsafe { &mut (*c).base };
+pub unsafe fn import_ask(c: *mut Base, at: u32, length: u32) -> u32 {
+    let base = unsafe { &mut *c };
     let mut left = done(unsafe { (*base.host).ask(base.lent(at, length)) });
     let (mut bytes, mut count) = ([0u8; 10], 0);
     loop {
@@ -132,16 +145,16 @@ pub unsafe fn import_ask(c: *mut C, at: u32, length: u32) -> u32 {
     }
 }
 
-pub unsafe fn import_answer(c: *mut C, at: u32, length: u32) {
-    let base = unsafe { &mut (*c).base };
+pub unsafe fn import_answer(c: *mut Base, at: u32, length: u32) {
+    let base = unsafe { &mut *c };
     let into = unsafe {
         std::slice::from_raw_parts_mut(base.heap.add(at as usize), length as usize)
     };
     done(unsafe { (*base.host).answer(into) });
 }
 
-unsafe fn give(c: *mut C, column: Column<'_>) {
-    let base = unsafe { &mut (*c).base };
+unsafe fn give(c: *mut Base, column: Column<'_>) {
+    let base = unsafe { &mut *c };
     let (mut tag, mut shift, mut at) = (0u32, 0, 0);
     loop {
         let byte = unsafe { *base.exchange.add(at) };
@@ -157,43 +170,43 @@ unsafe fn give(c: *mut C, column: Column<'_>) {
     done(unsafe { (*base.host).give(tag, column) });
 }
 
-pub unsafe fn import_bytes(c: *mut C, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Bytes((*c).base.lent(at, length))) }
+pub unsafe fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) {
+    unsafe { give(c, Column::Bytes((*c).lent(at, length))) }
 }
 
-pub unsafe fn import_halves(c: *mut C, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Halves((*c).base.lent(at, length))) }
+pub unsafe fn import_halves(c: *mut Base, at: u32, length: u32, _arguments: u32) {
+    unsafe { give(c, Column::Halves((*c).lent(at, length))) }
 }
 
-pub unsafe fn import_words(c: *mut C, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Words((*c).base.lent(at, length))) }
+pub unsafe fn import_words(c: *mut Base, at: u32, length: u32, _arguments: u32) {
+    unsafe { give(c, Column::Words((*c).lent(at, length))) }
 }
 
-pub unsafe fn import_string_lower(c: *mut C, length: u32) -> u32 {
+pub unsafe fn import_string_lower(c: *mut Base, length: u32) -> u32 {
     unsafe {
-        let text = (*c).base.text(length).to_lowercase();
-        (*c).base.put(text.as_bytes())
+        let text = (*c).text(length).to_lowercase();
+        (*c).put(text.as_bytes())
     }
 }
 
-pub unsafe fn import_string_upper(c: *mut C, length: u32) -> u32 {
+pub unsafe fn import_string_upper(c: *mut Base, length: u32) -> u32 {
     unsafe {
-        let text = (*c).base.text(length).to_uppercase();
-        (*c).base.put(text.as_bytes())
+        let text = (*c).text(length).to_uppercase();
+        (*c).put(text.as_bytes())
     }
 }
 
-pub unsafe fn import_hash_seed(c: *mut C) -> u64 {
-    unsafe { (*(*c).base.host).hash_seed() }
+pub unsafe fn import_hash_seed(c: *mut Base) -> u64 {
+    unsafe { (*(*c).host).hash_seed() }
 }
 
 /// A panic's report follows on standard error, and then a trap.
-pub unsafe fn import_panic(_c: *mut C) {}
+pub unsafe fn import_panic(_c: *mut Base) {}
 
-pub unsafe fn import_stderr(c: *mut C, length: u32) {
+pub unsafe fn import_stderr(c: *mut Base, length: u32) {
     unsafe {
-        let text = (*c).base.text(length);
-        let _ = (*c).base.error.write_str(&text);
+        let text = (*c).text(length);
+        let _ = (*c).error.write_str(&text);
     }
 }
 
@@ -215,14 +228,10 @@ impl Slot {
     }
 }
 
-unsafe extern "Rust" {
-    static hd_front_table: [Slot; SLOTS];
-}
-
-/// The function in slot `at`, whose type is `ty`.
+/// The function in slot `at` of `table`, whose type is `ty`.
 #[inline(always)]
-pub unsafe fn slot(at: u32, ty: u32) -> *const () {
-    match unsafe { hd_front_table.get(at as usize) } {
+pub fn slot<const N: usize>(table: &'static [Slot; N], at: u32, ty: u32) -> *const () {
+    match table.get(at as usize) {
         Some(slot) if slot.ty == ty => slot.function,
         _ => trap("it called a slot of the table that has no such function"),
     }

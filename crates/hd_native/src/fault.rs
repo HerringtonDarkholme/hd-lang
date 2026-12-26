@@ -13,6 +13,7 @@ use std::sync::Once;
 /// The addresses that only the instance on this thread uses.
 #[derive(Clone, Copy)]
 pub struct Watched {
+    pub stage: &'static str,
     /// Its memories, with what no page backs.
     pub memory: (usize, usize),
     /// The page below its stack; Windows tells a full one by itself.
@@ -63,9 +64,11 @@ pub fn watch<T>(watched: Watched, run: impl FnOnce() -> T) -> T {
 
 /// The parts of the internal error for `reason`, as the driver words one
 /// (`hd_driver`'s `diagnostics.rs`).
-fn message(reason: &'static str) -> [&'static str; 3] {
+fn message(stage: &'static str, reason: &'static str) -> [&'static str; 5] {
     [
-        "error: the compiler hit a bug in stage front (",
+        "error: the compiler hit a bug in stage ",
+        stage,
+        " (",
         reason,
         "); please report it\n",
     ]
@@ -113,8 +116,11 @@ mod system {
     ) {
         // SAFETY: the system gives a fault's own information.
         let address = unsafe { (*info).si_addr() }.addr();
-        if let Some(reason) = RUNNING.get().and_then(|watched| watched.reason(address)) {
-            for part in super::message(reason) {
+        let running = RUNNING.get();
+        if let Some((stage, reason)) =
+            running.and_then(|watched| Some((watched.stage, watched.reason(address)?)))
+        {
+            for part in super::message(stage, reason) {
                 // SAFETY: the text is there, and the process ends.
                 unsafe { libc::write(libc::STDERR_FILENO, part.as_ptr().cast(), part.len()) };
             }
@@ -175,7 +181,7 @@ mod system {
             }
             _ => return EXCEPTION_CONTINUE_SEARCH,
         };
-        for part in super::message(reason) {
+        for part in super::message(watched.stage, reason) {
             let _ = std::io::stderr().write_all(part.as_bytes());
         }
         // SAFETY: it only ends the process.

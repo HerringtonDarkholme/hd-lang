@@ -2,6 +2,7 @@
 //! `cargo test -p hd_native --profile dist`.
 
 use hd_native::{Host, Instance};
+use hd_stages::Program;
 use hd_syntax::columns::Column;
 
 /// Answers `next` once with `job`, and every other request with nothing.
@@ -30,9 +31,14 @@ impl Host for Once {
     }
 }
 
+fn new(host: Box<dyn Host>) -> Result<Instance, String> {
+    let none = || Err("this build runs the module".to_owned());
+    Instance::new(Program::Front, host).unwrap_or_else(none)
+}
+
 fn instance(job: Option<&[u8]>) -> Result<Instance, String> {
     let (job, held) = (job.map(<[u8]>::to_vec), Vec::new());
-    Instance::new(Box::new(Once { job, held }))
+    new(Box::new(Once { job, held }))
 }
 
 #[test]
@@ -48,7 +54,10 @@ fn an_instance_waits_for_its_next_job_and_ends_on_an_empty_one() -> Result<(), S
     }
     let mut ended = instance(Some(b""))?;
     assert!(!ended.resume()?);
-    assert_eq!(ended.resume(), Err("the front stage has ended".to_owned()));
+    assert_eq!(
+        ended.resume(),
+        Err("the `front` stage has ended".to_owned())
+    );
     Ok(())
 }
 
@@ -115,7 +124,7 @@ fn a_fault_of_the_stage_is_an_internal_error_that_names_it() -> std::io::Result<
     }
     if let Ok(harm) = std::env::var(HARM) {
         let harm = if harm == "memory" { "memory" } else { "stack" };
-        let ran = Instance::new(Box::new(Harms(harm))).and_then(|mut i| i.resume());
+        let ran = new(Box::new(Harms(harm))).and_then(|mut i| i.resume());
         panic!("it went on: {ran:?}");
     }
     for (harm, why) in [

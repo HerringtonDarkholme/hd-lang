@@ -192,13 +192,18 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
     );
     add(&[F64], F64, vec![I::F64Abs, I::F64Neg]);
     add(&[F32], F32, vec![I::F32Abs]);
-    add(&[I32], F32, vec![I::F32ReinterpretI32]);
+    add(
+        &[I32],
+        F32,
+        vec![I::F32ReinterpretI32, I::F32ConvertI32U, I::F32ConvertI32S],
+    );
     add(
         &[I64],
         F64,
         vec![I::F64ReinterpretI64, I::F64ConvertI64U, I::F64ConvertI64S],
     );
     add(&[I32], F64, vec![I::F64ConvertI32U, I::F64ConvertI32S]);
+    add(&[I64], F32, vec![I::F32ConvertI64U, I::F32ConvertI64S]);
     add(&[F32], F64, vec![I::F64PromoteF32]);
     add(&[F64], F32, vec![I::F32DemoteF64]);
     add(&[F64], I32, vec![I::I32TruncSatF64U, I::I32TruncSatF64S]);
@@ -733,9 +738,8 @@ fs.writeFileSync(1, out.join("\n") + "\n");
 
 /// The same in the program that the translated module is linked to.
 const IN_RUST: &str = r#"
-use hd_front_root as stage;
-use stage::rt::{Base, C, Column, Host, PAGES, Stopped, V};
-use stage::rt::{i8x16_bitmask, i8x16_bitmask_of_any_target};
+use hd_cases_root::STAGE;
+use hd_native_rt::{Base, Column, Host, Stopped, V, i8x16_bitmask, i8x16_bitmask_of_any_target};
 use std::fmt::Write as _;
 struct None_;
 impl Host for None_ {
@@ -754,24 +758,24 @@ fn main() {
     // Room for what `memory.grow` adds, which starts as zeros.
     let mut memories = [vec![0u8; 1 << 16], vec![0u8; 1 << 28]];
     let [heap, exchange] = &mut memories;
-    let mut context = Box::new(std::mem::MaybeUninit::<C>::zeroed());
-    let c = context.as_mut_ptr();
+    let layout = std::alloc::Layout::from_size_align(STAGE.context, 16).unwrap();
+    let c: *mut Base = unsafe { std::alloc::alloc_zeroed(layout) }.cast();
     let mut out = String::new();
     unsafe {
-        (&raw mut (*c).base).write(Base {
-            heap: heap.as_mut_ptr(), exchange: exchange.as_mut_ptr(), pages: PAGES,
+        c.write(Base {
+            heap: heap.as_mut_ptr(), exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
         });
-        for (at, bytes) in stage::DATA {
+        for (at, bytes) in STAGE.data {
             heap[*at as usize..][..bytes.len()].copy_from_slice(bytes);
         }
-        stage::rt::start(c);
-        stage::init(c);
+        (STAGE.start)(c);
+        (STAGE.init)(c);
         for n in 0..arguments[2].parse().unwrap() {
             for row in operands.chunks(48) {
                 heap[1024..1072].copy_from_slice(row);
                 heap[1072..1104].fill(0);
-                let poll = std::panic::AssertUnwindSafe(|| stage::poll(c, n));
+                let poll = std::panic::AssertUnwindSafe(|| (STAGE.poll)(c, n));
                 let ran = std::panic::catch_unwind(poll);
                 for byte in &heap[1072..1104] {
                     write!(out, "{byte:02x}").unwrap();
@@ -830,8 +834,14 @@ fn every_instruction_gives_what_node_gives() -> Result<()> {
         flags: vec!["-Copt-level=3".to_owned()],
         jobs: 2,
     };
-    compiler.compile(&translate::translate(&wasm, 2)?);
-    compiler.rustc("run", &out.join("run.rs"), &["root"], |_| ());
+    let sources = translate::translate("cases", &wasm, 2)?;
+    compiler.compile(&[("cases", sources)]);
+    compiler.rustc(
+        "run",
+        &out.join("run.rs"),
+        &["native_rt", "cases_root"],
+        |_| (),
+    );
     let (rows, count) = (out.join("operands"), cases.len().to_string());
     let node = run(Command::new(hd_testkit::node::binary())
         .arg(out.join("run.mjs"))

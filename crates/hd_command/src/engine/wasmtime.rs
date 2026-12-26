@@ -357,34 +357,42 @@ fn load(name: &str, path: &std::path::Path) -> Result<hd_run_wasmtime::Stage, St
     unsafe { hd_run_wasmtime::Stage::load(name, &native) }
 }
 
+impl Stages {
+    /// An instance of `program`, which waits for its first job: the machine
+    /// code that this `hd` holds, or else the image of its module.
+    fn start(
+        &self,
+        held: &OnceLock<stage::front::FrontStage>,
+        program: hd_stages::Program,
+    ) -> Result<stage::front::Running, String> {
+        stage::front::native(program).unwrap_or_else(|| {
+            let make = stage::front::FrontStage::new;
+            self.loaded(held, program, make)?.start()
+        })
+    }
+}
+
 impl hd_driver::selfhost::StageRunner for Stages {
     fn code(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let make = stage::front::FrontStage::new;
-        let loaded = self.loaded(&self.code, hd_stages::Program::Code, make)?;
-        Ok(Box::new(loaded.start()?))
+        Ok(Box::new(self.start(&self.code, hd_stages::Program::Code)?))
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        if let Some(running) = stage::front::native() {
-            return Ok(Box::new(running?));
-        }
-        let make = stage::front::FrontStage::new;
-        let loaded = self.loaded(&self.front, hd_stages::Program::Front, make)?;
-        Ok(Box::new(loaded.start()?))
+        Ok(Box::new(
+            self.start(&self.front, hd_stages::Program::Front)?,
+        ))
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let make = stage::front::FrontStage::new;
-        let loaded = self.loaded(&self.opt, hd_stages::Program::Opt, make)?;
-        Ok(Box::new(loaded.start_with(settings)?))
+        let running = self.start(&self.opt, hd_stages::Program::Opt)?;
+        Ok(Box::new(running.set(settings)?))
     }
 
     fn tool(
         &self,
         program: hd_stages::Program,
     ) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let loaded = self.loaded(&self.tool, program, stage::front::FrontStage::new)?;
-        Ok(Box::new(loaded.start()?))
+        Ok(Box::new(self.start(&self.tool, program)?))
     }
 }
 

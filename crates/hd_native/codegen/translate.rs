@@ -24,9 +24,8 @@ use wasmparser::{
 
 /// The crates' sources: the context and each part, by file name.
 pub struct Sources {
-    /// The fields of a stage's globals and what they start as.
-    pub context: String,
-    /// The small functions, which each part has copies of to inline.
+    /// The globals, the table's name, and the small functions, which each part
+    /// has copies of to inline.
     pub small: String,
     /// The others, in parts of about the same size.
     pub parts: Vec<String>,
@@ -58,6 +57,8 @@ struct Global {
 
 #[derive(Default)]
 struct Module<'a> {
+    /// The stage's name, which each of its symbols has.
+    stage: &'a str,
     types: Vec<FuncType>,
     /// The type of each function, the imports first.
     functions: Vec<u32>,
@@ -215,6 +216,12 @@ fn results(types: &[ValType]) -> Result<String> {
 }
 
 impl Module<'_> {
+    /// The symbol of `function`. The stage's other crates link to it, so it is
+    /// no name that a library could have.
+    fn name(&self, function: u32) -> String {
+        format!("hd_{}_{function}", self.stage)
+    }
+
     fn signature(&self, function: u32) -> &FuncType {
         &self.types[self.functions[function as usize] as usize]
     }
@@ -231,7 +238,7 @@ impl Module<'_> {
     /// `function`'s declaration, with `mutable` before each parameter's name.
     fn declaration(&self, function: u32, mutable: &str) -> Result<String> {
         let ty = self.signature(function);
-        let mut out = format!("fn {}(c: *mut C", name(function));
+        let mut out = format!("fn {}(c: *mut C", self.name(function));
         for (index, param) in ty.params().iter().enumerate() {
             let _ = write!(out, ", {mutable}l{index}: {}", rust(*param)?);
         }
@@ -239,12 +246,6 @@ impl Module<'_> {
         out.push_str(&results(ty.results())?);
         Ok(out)
     }
-}
-
-/// The symbol of `function`. The stage's other crates link to it, so it is
-/// no name that a library could have.
-fn name(function: u32) -> String {
-    format!("hd_front_{function}")
 }
 
 /// A value of the operand stack.
@@ -582,12 +583,12 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Writes the call `callee(c, ..)` of a function of type `ty`.
-    fn invoke(&mut self, callee: &str, ty: &FuncType) -> Result<()> {
+    /// Writes the call `callee(context, ..)` of a function of type `ty`.
+    fn invoke(&mut self, callee: &str, context: &str, ty: &FuncType) -> Result<()> {
         let arguments = self.arguments(ty.params().len())?;
         let call = format!(
             "{callee}({})",
-            [vec!["c".to_owned()], arguments].concat().join(", ")
+            [vec![context.to_owned()], arguments].concat().join(", ")
         );
         match ty.results() {
             [] => line!(self, "{call};"),
@@ -608,10 +609,10 @@ impl Writer<'_> {
         let module = self.module;
         let ty = module.signature(function);
         if let Some(import) = module.imports.get(function as usize) {
-            return self.invoke(&format!("import_{import}"), ty);
+            return self.invoke(&format!("import_{import}"), "c.cast()", ty);
         }
         self.calls.insert(function);
-        self.invoke(&name(function), ty)
+        self.invoke(&module.name(function), "c", ty)
     }
 
     fn call_indirect(&mut self, ty: u32) -> Result<()> {
@@ -623,8 +624,12 @@ impl Writer<'_> {
             let _ = write!(params, ", {}", rust(*param)?);
         }
         let pointer = format!("unsafe fn({params}){}", results(ty.results())?);
-        let found = format!("slot({slot}, {canonical})");
-        self.invoke(&format!("transmute::<*const (), {pointer}>({found})"), ty)
+        let found = format!("slot(&hd_{}_table, {slot}, {canonical})", module.stage);
+        self.invoke(
+            &format!("transmute::<*const (), {pointer}>({found})"),
+            "c",
+            ty,
+        )
     }
 
     /// A call whose result is the function's. Its frame stays until the
@@ -972,7 +977,11 @@ impl Writer<'_> {
             }
             Operator::F64ConvertI32S => self.unary(F64, "", " as i32 as f64")?,
             Operator::F64ConvertI64S => self.unary(F64, "", " as i64 as f64")?,
-            Operator::F32DemoteF64 => self.unary(F32, "", " as f32")?,
+            Operator::F32DemoteF64 | Operator::F32ConvertI32U | Operator::F32ConvertI64U => {
+                self.unary(F32, "", " as f32")?;
+            }
+            Operator::F32ConvertI32S => self.unary(F32, "", " as i32 as f32")?,
+            Operator::F32ConvertI64S => self.unary(F32, "", " as i64 as f32")?,
             // Rust's own casts saturate, and give 0 for NaN, as these do.
             Operator::I32TruncSatF64U => self.unary(I32, "", " as u32")?,
             Operator::I32TruncSatF64S => self.unary(I32, "", " as i32 as u32")?,
@@ -1110,11 +1119,12 @@ fn externs(m: &Module<'_>, functions: impl IntoIterator<Item = u32>) -> Result<S
 /// with them.
 const SMALL: usize = 100;
 
-/// Translates `wasm` into `count` parts.
+/// Translates `wasm`, the module of `stage`, into `count` parts.
 ///
 /// cost: one pass over the module.
-pub fn translate(wasm: &[u8], count: usize) -> Result<Sources> {
-    let m = read(wasm)?;
+pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
+    let mut m = read(wasm)?;
+    m.stage = stage;
     let first = m.imports.len();
     let numbered = |at: usize| u32::try_from(first + at).map_err(bad);
     let mut text = String::new();
@@ -1129,7 +1139,7 @@ pub fn translate(wasm: &[u8], count: usize) -> Result<Sources> {
         }
     }
     calls.retain(|f| !small.contains(f));
-    let small_text = externs(&m, calls)? + &text;
+    let small_text = globals(&m)? + &externs(&m, calls)? + &text;
     let (mut at, mut done, mut parts) = (0, 0, Vec::new());
     for part in 1..=count {
         let (mut text, mut calls, start) = (String::new(), BTreeSet::new(), numbered(at)?);
@@ -1145,25 +1155,27 @@ pub fn translate(wasm: &[u8], count: usize) -> Result<Sources> {
         calls.retain(|f| !own.contains(f) && !small.contains(f));
         parts.push(externs(&m, calls)? + &text);
     }
-    let mut context = String::from("#[repr(C)]\npub struct C {\npub base: Base,\n");
-    let mut starts = String::from("pub unsafe fn start(c: *mut C) {\n");
-    for (index, global) in m.globals.iter().enumerate().filter(|(_, g)| !g.constant) {
-        let _ = writeln!(context, "pub g{index}: {},", rust(global.ty)?);
-        let _ = writeln!(starts, "(*c).g{index} = {};", global.start);
-    }
-    let _ = write!(
-        context,
-        "}}\n{starts}}}\npub const PAGES: [u32; 2] = {:?};\n",
-        m.pages
-    );
-    let _ = writeln!(context, "pub const SLOTS: usize = {};", m.slots);
     Ok(Sources {
-        context,
         small: small_text,
         parts,
         root: root(&m, &small)?,
         data: m.data.iter().map(|d| d.1.to_vec()).collect(),
     })
+}
+
+/// The context that each function is given, and the table's declaration.
+fn globals(m: &Module<'_>) -> Result<String> {
+    let mut context = String::from("#[repr(C)]\npub struct C {\npub base: Base,\n");
+    let mut starts =
+        String::from("pub unsafe fn start(c: *mut Base) {\nlet c: *mut C = c.cast();\n");
+    for (index, global) in m.globals.iter().enumerate().filter(|(_, g)| !g.constant) {
+        let _ = writeln!(context, "pub g{index}: {},", rust(global.ty)?);
+        let _ = writeln!(starts, "(*c).g{index} = {};", global.start);
+    }
+    Ok(format!(
+        "{context}}}\n{starts}}}\nunsafe extern \"Rust\" {{ pub static hd_{}_table: [Slot; {}]; }}\n",
+        m.stage, m.slots
+    ))
 }
 
 /// The table's slots, the data segments and the entries.
@@ -1182,29 +1194,34 @@ fn root(m: &Module<'_>, small: &BTreeSet<u32>) -> Result<String> {
         .collect();
     named.extend([init, poll]);
     let mut out = externs(m, named.into_iter().filter(|f| !small.contains(f)))?;
-    let _ = writeln!(
-        out,
-        "pub unsafe fn init(c: *mut C) {{ {}(c) }}\npub unsafe fn poll(c: *mut C, id: u32) -> u32 {{ {}(c, id) }}",
-        name(init),
-        name(poll)
-    );
     let mut slots = vec!["Slot::EMPTY".to_owned(); usize::try_from(m.slots).map_err(bad)?];
     for (start, functions) in &m.elements {
         for (index, function) in functions.iter().enumerate() {
             let ty = m.canonical(m.functions[*function as usize]);
             slots[*start as usize + index] =
-                format!("Slot::of({} as *const (), {ty})", name(*function));
+                format!("Slot::of({} as *const (), {ty})", m.name(*function));
         }
     }
     let _ = writeln!(
         out,
-        "#[unsafe(no_mangle)] pub static hd_front_table: [Slot; SLOTS] = [\n{}\n];",
+        "#[unsafe(no_mangle)] pub static hd_{}_table: [Slot; {}] = [\n{}\n];",
+        m.stage,
+        m.slots,
         slots.join(",\n")
     );
-    out.push_str("pub static DATA: &[(u32, &[u8])] = &[");
-    for (index, (start, _)) in m.data.iter().enumerate() {
-        let _ = write!(out, "({start}, include_bytes!(\"data{index}\")), ");
-    }
-    out.push_str("];\n");
+    let data: Vec<String> = (m.data.iter().enumerate())
+        .map(|(index, (start, _))| format!("({start}, include_bytes!(\"data{index}\"))"))
+        .collect();
+    let _ = writeln!(
+        out,
+        "pub static STAGE: Stage = Stage {{ name: {:?}, context: size_of::<C>(), \
+         pages: {:?}, data: &[{}], start, init: |c| unsafe {{ {}(c.cast()) }}, \
+         poll: |c, task| unsafe {{ {}(c.cast(), task) }} }};",
+        m.stage,
+        m.pages,
+        data.join(", "),
+        m.name(init),
+        m.name(poll)
+    );
     Ok(out)
 }

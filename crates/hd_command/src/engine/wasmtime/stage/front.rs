@@ -197,15 +197,16 @@ impl hd_native::Host for NativeCall {
     }
 }
 
-/// Starts an instance of the front stage that this `hd` has as machine
-/// code, or none when it runs the stage's module: a build without the stage,
-/// and a work report, which counts the instructions that the module runs.
-pub(crate) fn native() -> Option<Result<Running, String>> {
+/// Starts an instance of `program` that this `hd` has as machine code, or none
+/// when it runs the program's module: a build without it, and a work report,
+/// which counts the instructions that the module runs.
+#[cfg_attr(not(feature = "dist"), expect(unused_variables))]
+pub(crate) fn native(program: hd_stages::Program) -> Option<Result<Running, String>> {
     #[cfg(feature = "dist")]
-    if hd_native::BUILT && !hd_base::work::on() {
+    if !hd_base::work::on() {
         let state = Arc::default();
         let host = Box::new(NativeCall(Arc::clone(&state)));
-        let instance = hd_native::Instance::new(host).map(Instance::Native);
+        let instance = hd_native::Instance::new(program, host)?.map(Instance::Native);
         return Some(instance.and_then(|instance| Running::new(instance, state)));
     }
     None
@@ -221,15 +222,6 @@ impl FrontStage {
     pub(crate) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
         let ops = Arc::new(Ops::of(name, stage.contract())?);
         Ok(FrontStage { stage, ops })
-    }
-
-    /// Starts an instance whose first job is `settings`, which gives
-    /// nothing.
-    pub(crate) fn start_with(&self, settings: Vec<u8>) -> Result<Running, String> {
-        let mut running = self.start()?;
-        let none = Given::Unit(Box::default());
-        running.run(settings, none, &mut |_| Vec::new())?;
-        Ok(running)
     }
 
     /// Starts an instance, which waits for its first job.
@@ -274,6 +266,14 @@ pub(crate) struct Running {
 }
 
 impl Running {
+    /// The instance once it has done a first job, `settings`, which gives
+    /// nothing.
+    pub(crate) fn set(mut self, settings: Vec<u8>) -> Result<Running, String> {
+        let none = Given::Unit(Box::default());
+        self.run(settings, none, &mut |_| Vec::new())?;
+        Ok(self)
+    }
+
     /// `instance`, once it waits for its first job.
     fn new(mut instance: Instance, state: Arc<Mutex<State>>) -> Result<Running, String> {
         if !instance.resume()? {

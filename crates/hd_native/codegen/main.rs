@@ -1,20 +1,21 @@
-//! Compiles hd's front stage to machine code for the target: its module is
-//! written as Rust (`translate.rs`) and compiled by the `rustc` that builds
-//! `hd` (`compile.rs`), as crates that this one links.
+//! Compiles the stages that every build runs to machine code for the target:
+//! each one's module is written as Rust (`translate.rs`) and compiled by the
+//! `rustc` that builds `hd` (`compile.rs`), as crates that this one links.
 //!
 //! A build that does not optimize this crate makes none: the release tests'
 //! (the workspace's `Cargo.toml`), or one with debug assertions, which runs its
 //! stages on Node (crates/README.md, "Wasmtime Engine").
 //!
-//! cost: five processor minutes for each build of a changed stage.
+//! cost: eight processor minutes for each build of changed stages.
 
 mod compile;
 mod translate;
 
 use compile::Compiler;
 
-/// How many crates hold the stage's functions.
-const PARTS: usize = 12;
+/// Each stage, and how many crates hold its functions: one for each 800 KB of
+/// its module.
+const STAGES: [(&str, usize); 3] = [("front", 12), ("opt", 7), ("code", 7)];
 
 fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|why| panic!("{name}: {why}"))
@@ -27,11 +28,14 @@ fn main() {
     if level == "0" || std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some() {
         return;
     }
-    let module = variable("DEP_HD_STAGES_FRONT");
-    println!("cargo::rerun-if-changed={module}");
-    let wasm = std::fs::read(&module).unwrap_or_else(|why| panic!("{module}: {why}"));
-    let sources = translate::translate(&wasm, PARTS)
-        .unwrap_or_else(|why| panic!("hd's front stage has no Rust form: {why}"));
+    let stages = STAGES.map(|(stage, parts)| {
+        let module = variable(&format!("DEP_HD_STAGES_{}", stage.to_uppercase()));
+        println!("cargo::rerun-if-changed={module}");
+        let wasm = std::fs::read(&module).unwrap_or_else(|why| panic!("{module}: {why}"));
+        let sources = translate::translate(stage, &wasm, parts)
+            .unwrap_or_else(|why| panic!("hd's {stage} stage has no Rust form: {why}"));
+        (stage, sources)
+    });
     let mut flags = vec![
         format!("--target={}", variable("TARGET")),
         format!("-Copt-level={level}"),
@@ -48,7 +52,7 @@ fn main() {
         flags,
         jobs: variable("NUM_JOBS").parse().unwrap_or(1),
     };
-    compiler.compile(&sources);
+    compiler.compile(&stages);
     println!("cargo::rustc-link-search={out}");
     println!("cargo::rustc-cfg=native");
 }

@@ -37,7 +37,7 @@ wasmtime = ["dep:hd_run_wasmtime", "dep:rustyline"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.
 # Debug builds keep Node even when tooling enables every feature.
-# It runs the front stage as machine code of its own (`hd_native`).
+# It runs the stages of a build as machine code of its own (`hd_native`).
 dist = ["wasmtime", "dep:hd_native"]
 # The generated scale check's self-test (#1880): a quadratic loop over the
 # package's source lines, run only with `HD_WORK` and `HD_PLANT_QUADRATIC` set, which the check

@@ -41,7 +41,7 @@ in each crate's `Cargo.toml`.
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
-| `hd_native` | The front stage as machine code, which the shipped `hd` runs in place of its module | [Stages As Machine Code](#stages-as-machine-code) |
+| `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -364,17 +364,17 @@ builds the optimizer and the code stage from `selfhost/` (or
 
 ## Stages As Machine Code
 
-A shipped `hd`, and one that `cargo install` builds, runs the front stage as
-machine code that `rustc` made (`hd_native`). Its module is the one that other
-builds run, so there is one source and one checker. The profiles `dev` and
-`release` do not make it (the workspace's `Cargo.toml`), so no daily build or
-test waits for it, and `cargo test -p hd_native --profile dist` tests it.
+A shipped `hd`, and one that `cargo install` builds, runs the front stage, the
+optimizer's and the code stage as machine code that `rustc` made
+(`hd_native`). Their modules are the ones that other builds run, so there is
+one source and one compiler. The profiles `dev` and `release` do not make it
+(the workspace's `Cargo.toml`), so no daily build or test waits for it, and
+`cargo test -p hd_native --profile dist` tests it.
 
-- **The build.** `hd_native`'s build script writes the module as Rust
-  (`codegen/translate.rs`), as thirteen library crates, and compiles them with
-  cargo's own `rustc` (`codegen/compile.rs`). It needs no C compiler and no
-  tool beside `rustc`, so `cargo install hd-lang` has it too. It takes five
-  processor minutes, once for each front stage.
+- **The build.** `hd_native`'s build script writes each module as Rust
+  (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
+  compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no C
+  compiler and no tool beside `rustc`, so `cargo install hd-lang` has it too.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
   message, arithmetic wraps, and an address reaches only the instance's own
   reservation, as on Wasmtime. `tests/instructions.rs` runs each instruction
@@ -383,12 +383,13 @@ test waits for it, and `cargo test -p hd_native --profile dist` tests it.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
   fiber as Wasmtime's. An access outside its memory, or a full stack, ends `hd`
   with an internal error that names the stage (`src/fault.rs`).
-- **A work report** (`HD_WORK`) counts the instructions of the module, so it
-  runs the module on Wasmtime.
+- **A work report** (`HD_WORK`) counts the instructions of the modules, so it
+  runs them on Wasmtime. So does every other stage, such as the formatter.
 
 A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
-module on Wasmtime. The first check of a small program by a new `hd` takes
-0.2 s, against 7.2 s, since nothing has to compile the module.
+module on Wasmtime, and a cold build of its optimizer's stage 26.9 s, against
+35.4 s. The first check of a small program by a new `hd` takes 0.2 s, against
+7.2 s, since nothing has to compile the modules.
 
 ## Pre-Commit Hook
 

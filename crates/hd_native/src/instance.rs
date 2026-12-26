@@ -1,11 +1,15 @@
-//! One run of the stage.
+//! One run of a stage.
 #![allow(unsafe_code)]
 
-use std::mem::MaybeUninit;
+use std::alloc::Layout;
 
-// `codegen/main.rs` compiled it, and no manifest names it.
-extern crate hd_front_root as stage;
-use stage::rt::{Base, C, PAGES, Stopped};
+use hd_stages::Program;
+// `codegen/main.rs` compiled these, and no manifest names them.
+extern crate hd_code_root as code;
+extern crate hd_front_root as front;
+extern crate hd_native_rt as rt;
+extern crate hd_opt_root as opt;
+use rt::{Base, Stage, Stopped};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 
 #[cfg(unix)]
@@ -38,7 +42,7 @@ unsafe impl Send for Reserved {}
 
 impl Reserved {
     fn new() -> Result<Reserved, String> {
-        let base = reserve(2 * REACH).ok_or("no addresses for the front stage's memory")?;
+        let base = reserve(2 * REACH).ok_or("no addresses for a stage's memory")?;
         Ok(Reserved(base))
     }
 
@@ -63,7 +67,7 @@ struct Calls {
     switch: *mut Switch,
 }
 
-impl stage::rt::Host for Calls {
+impl rt::Host for Calls {
     fn ask(&mut self, request: &[u8]) -> Result<usize, String> {
         loop {
             if let Some(length) = self.host.ask(request)? {
@@ -80,11 +84,11 @@ impl stage::rt::Host for Calls {
         self.host.answer(into)
     }
 
-    fn give(&mut self, tag: u32, column: stage::rt::Column<'_>) -> Result<(), String> {
+    fn give(&mut self, tag: u32, column: rt::Column<'_>) -> Result<(), String> {
         let column = match column {
-            stage::rt::Column::Bytes(list) => Column::Bytes(list),
-            stage::rt::Column::Halves(list) => Column::Halves(list),
-            stage::rt::Column::Words(list) => Column::Words(list),
+            rt::Column::Bytes(list) => Column::Bytes(list),
+            rt::Column::Halves(list) => Column::Halves(list),
+            rt::Column::Words(list) => Column::Words(list),
         };
         self.host.give(tag, column)
     }
@@ -93,6 +97,16 @@ impl stage::rt::Host for Calls {
         // The seed of a work report's instances (`hd_run_wasmtime`'s
         // `host/rt.rs`): no answer of the stage depends on it.
         0x5EED
+    }
+}
+
+/// The machine code of `program`, which three have.
+fn stage(program: Program) -> Option<&'static Stage> {
+    match program {
+        Program::Front => Some(&front::STAGE),
+        Program::Opt => Some(&opt::STAGE),
+        Program::Code => Some(&code::STAGE),
+        _ => None,
     }
 }
 
@@ -107,20 +121,27 @@ pub struct Instance {
 unsafe impl Send for Instance {}
 
 impl Instance {
-    /// Makes an instance, which starts with the first [`Instance::resume`].
+    /// Makes an instance of `program`, or none if this build runs its module.
+    /// It starts with the first [`Instance::resume`].
     ///
     /// # Errors
     /// When the system has no memory for its stack.
-    pub fn new(host: Box<dyn Host>) -> Result<Instance, String> {
+    #[must_use]
+    pub fn new(program: Program, host: Box<dyn Host>) -> Option<Result<Instance, String>> {
+        stage(program).map(|stage| Instance::of(stage, host))
+    }
+
+    fn of(stage: &'static Stage, host: Box<dyn Host>) -> Result<Instance, String> {
         let memory = Reserved::new()?;
         let start = memory.0.addr();
         let stack = FiberStack::new(STACK, false).map_err(|why| format!("{why}"))?;
         let fiber = Fiber::new(stack, move |turn, switch: &mut Switch| match turn {
-            Turn::Run => run(host, &memory, switch),
+            Turn::Run => run(stage, host, &memory, switch),
             Turn::End => Ok(()),
         });
         let fiber = fiber.map_err(|(why, _)| format!("{why}"))?;
         let watched = Watched {
+            stage: stage.name,
             memory: (start, start + 2 * REACH),
             #[cfg(unix)]
             guard: bounds(fiber.stack().guard_range()),
@@ -134,7 +155,7 @@ impl Instance {
     /// Why the stage stopped, with what it wrote to standard error.
     pub fn resume(&mut self) -> Result<bool, String> {
         if self.fiber.done() {
-            return Err("the front stage has ended".to_owned());
+            return Err(format!("the `{}` stage has ended", self.watched.stage));
         }
         match watch(self.watched, || self.fiber.resume(Turn::Run)) {
             Err(()) => Ok(true),
@@ -152,48 +173,75 @@ impl Drop for Instance {
     }
 }
 
+/// The zeroed memory of a stage's context.
+struct Context(*mut Base, Layout);
+
+impl Context {
+    fn new(size: usize) -> Result<Context, String> {
+        // Its globals are of 16 bytes at most.
+        let layout = Layout::from_size_align(size, 16).map_err(|why| format!("{why}"))?;
+        // SAFETY: it holds a `Base` at least, so its size is not zero.
+        let at = unsafe { std::alloc::alloc_zeroed(layout) };
+        if at.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        Ok(Context(at.cast(), layout))
+    }
+}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        // SAFETY: `new` made it so.
+        unsafe { std::alloc::dealloc(self.0.cast(), self.1) };
+    }
+}
+
 /// The stage's `main`, on the fiber.
 ///
 /// cost: the stage's work, and a copy of its data segments.
-fn run(host: Box<dyn Host>, memory: &Reserved, switch: &mut Switch) -> Result<(), String> {
+fn run(
+    stage: &'static Stage,
+    host: Box<dyn Host>,
+    memory: &Reserved,
+    switch: &mut Switch,
+) -> Result<(), String> {
     let mut calls = Calls { host, switch };
-    let mut context = Box::new(MaybeUninit::<C>::zeroed());
-    let c = context.as_mut_ptr();
-    // SAFETY: the context's globals are numbers, and `base` is written before
-    // anything reads it. `calls`, `memory` and `context` outlive the stage's
-    // run below, which alone uses the pointers. The reservation covers every
-    // address that a load or a store makes, and `commit` the pages it may use.
+    let context = Context::new(stage.context)?;
+    let c = context.0;
+    // SAFETY: the context's globals are numbers, and its first part is written
+    // before anything reads it. `calls`, `memory` and `context` outlive the
+    // stage's run below, which alone uses the pointers. The reservation covers
+    // every address that a load or a store makes, and `commit` the pages it
+    // may use.
     unsafe {
-        (&raw mut (*c).base).write(Base {
+        c.write(Base {
             heap: memory.0,
             exchange: memory.exchange(),
-            pages: PAGES,
+            pages: stage.pages,
             host: &raw mut calls,
             commit,
             error: String::new(),
         });
-        for (base, pages) in [(memory.0, PAGES[0]), (memory.exchange(), PAGES[1])] {
+        for (base, pages) in [memory.0, memory.exchange()].into_iter().zip(stage.pages) {
             if !commit(base, (pages as usize) << 16) {
-                return Err("no memory for the front stage".to_owned());
+                return Err(format!("no memory for the `{}` stage", stage.name));
             }
         }
-        for (at, bytes) in stage::DATA {
-            memory
-                .0
-                .add(*at as usize)
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+        for (at, bytes) in stage.data {
+            let to = memory.0.add(*at as usize);
+            to.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
         }
-        stage::rt::start(c);
+        (stage.start)(c);
     }
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: as above.
         unsafe {
-            stage::init(c);
-            stage::poll(c, 0)
+            (stage.init)(c);
+            (stage.poll)(c, 0)
         }
     }));
     // SAFETY: `base` was written above, and nothing holds the text.
-    let error = unsafe { std::ptr::read(&raw const (*c).base.error) };
+    let error = unsafe { std::ptr::read(&raw const (*c).error) };
     let (status, why) = match ran {
         Ok(0) => return Ok(()),
         Ok(status) => (status, String::new()),
@@ -211,7 +259,8 @@ fn run(host: Box<dyn Host>, memory: &Reserved, switch: &mut Switch) -> Result<()
         error.trim_end()
     };
     Err(format!(
-        "the `front` stage ended with status {status}: {why}"
+        "the `{}` stage ended with status {status}: {why}",
+        stage.name
     ))
 }
 

@@ -98,7 +98,7 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-# The machine code of the front stage takes five processor minutes to build, so
+# The machine code of the stages takes eight processor minutes to build, so
 # only a shipped `hd` holds it: `hd_native` makes none where it is not
 # optimized. `cargo install` has these profiles from no workspace, and holds it.
 [profile.release.package.hd_native]

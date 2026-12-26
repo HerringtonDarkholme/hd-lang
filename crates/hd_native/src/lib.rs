@@ -1,10 +1,10 @@
-//! hd's front stage as machine code, in the `hd` that users get
-//! (`hd_command`'s feature `dist`). `codegen/translate.rs` writes the stage's
-//! Wasm module as Rust, and `rustc` compiles it with the rest of `hd`, so it
-//! runs faster than Cranelift's code for the module and no user's machine
-//! compiles it.
+//! hd's front, optimizer and code stages as machine code, in the `hd` that
+//! users get (`hd_command`'s feature `dist`). `codegen/translate.rs` writes a
+//! stage's Wasm module as Rust, and `rustc` compiles it with the rest of `hd`,
+//! so it runs faster than Cranelift's code for the module and no user's
+//! machine compiles it.
 //!
-//! An [`Instance`] is one run of the stage's `main`, as
+//! An [`Instance`] is one run of a stage's `main`, as
 //! `hd_run_wasmtime::Resident` is on Wasmtime: it has its own memory, and its
 //! own stack on the thread that has the job. The same fiber as Wasmtime's
 //! switches to it.
@@ -13,8 +13,8 @@
 //! they do, it reserves the addresses that a 32-bit address and its offset
 //! reach, so a load needs no bounds check.
 
-// Its build script gives this one's the module.
-use hd_stages as _;
+#[cfg(not(native))]
+use hd_stages::Program;
 use hd_syntax::columns::Column;
 #[cfg(not(native))]
 use wasmtime_internal_fiber as _;
@@ -50,20 +50,20 @@ pub trait Host: Send {
     fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String>;
 }
 
-/// Whether this build holds the stage: only one that optimizes this crate does
+/// Whether this build holds the stages: only one that optimizes this crate does
 /// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
-/// The instance of a build without the stage: there is none.
+/// The instance of a build without the stages: there is none.
 #[cfg(not(native))]
 pub enum Instance {}
 
 #[cfg(not(native))]
 impl Instance {
-    /// # Errors
-    /// Always: this build has no stage.
-    pub fn new(_: Box<dyn Host>) -> Result<Instance, String> {
-        Err("this build of hd has no front stage of its own".to_owned())
+    /// None: this build runs the module of every program.
+    #[must_use]
+    pub fn new(_: Program, _: Box<dyn Host>) -> Option<Result<Instance, String>> {
+        None
     }
 
     /// # Errors
