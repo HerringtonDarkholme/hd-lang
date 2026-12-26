@@ -16,7 +16,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, ProgramEnv, TooDeep};
+use hd_mono::{Collected, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -28,24 +28,8 @@ use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message, Notes};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
+use super::starts::Starts;
 use super::{Env, lock};
-
-/// What a collection starts from (`pkg.mono.collect.Roots`).
-pub(super) struct Roots<'a> {
-    /// The entry; `None` for development fixtures, which have no host
-    /// boundary.
-    pub(super) entry: Option<DefId>,
-    pub(super) inits: &'a [DefId],
-    pub(super) extra: &'a [(DefId, TyList)],
-    /// Whether each init body is a root of the host boundary too.
-    pub(super) joined_inputs: bool,
-    /// Whether every table keeps every slot.
-    pub(super) open_world: bool,
-    /// The item whose polls a runtime test holds.
-    pub(super) held: Option<DefId>,
-    /// A test program that may be split ([`Collected::cuts`]).
-    pub(super) split: Option<super::chunks::Split<'a>>,
-}
 
 /// What one collection's answers gave: the bodies and the errors its result
 /// names by number.
@@ -93,12 +77,6 @@ impl Rows<'_> {
         Some(())
     }
 
-    pub(super) fn list(&mut self, list: TyList) -> Option<()> {
-        let row = self.tables.list(list).ok()?;
-        self.words.u32(row);
-        Some(())
-    }
-
     pub(super) fn defs(&mut self, defs: &[DefId]) {
         self.words.len_of(defs);
         for &def in defs {
@@ -113,6 +91,13 @@ impl Rows<'_> {
 
     pub(super) fn count(&mut self, n: usize) {
         self.words.u32(u32_of(n));
+    }
+
+    pub(super) fn column(&mut self, words: &[u32]) {
+        self.words.len_of(words);
+        for &word in words {
+            self.words.u32(word);
+        }
     }
 
     /// The rows of `table`, each after the byte `how` gives for it.
@@ -138,43 +123,29 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
 }
 
 impl Env<'_> {
-    /// Every instance `roots` reaches, or the stop at an instantiation
+    /// Every instance that `starts` reaches, or the stop at an instantiation
     /// limit.
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, roots: &Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, TooDeep>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
             let words = self.rows(w, |rows| {
-                match roots.entry {
-                    Some(entry) => rows.def(entry),
-                    None => rows.words.u32(NONE),
-                }
-                rows.defs(roots.inits);
-                rows.count(roots.extra.len());
-                for &(def, args) in roots.extra {
-                    rows.def(def);
-                    rows.list(args)?;
-                }
-                rows.words.u8(u8::from(roots.joined_inputs));
-                rows.words.u8(u8::from(roots.open_world));
-                rows.def(roots.held.unwrap_or(DefId::NONE));
+                self.run.write_starts(self.p, starts, rows);
+                let held = self.run.scenario_hold(self.p);
+                rows.def(held.map_or(DefId::NONE, |(item, _)| item));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
             // Which types a program writes is asked where the link reads it.
             let gates = &self.run.gates;
             let optimized = Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED);
-            let closed = !roots.open_world
+            let closed = !self.run.open_world()
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
             w.u8(u8::from(closed));
-            w.u8(u8::from(roots.split.is_some()));
-            if let Some(split) = &roots.split {
-                split.write(w);
-            }
             Ok(())
         };
         let made = self.talk(
@@ -193,7 +164,7 @@ impl Env<'_> {
             },
             |r, told, _| {
                 let mut made = self.read_program(r, told, &given.borrow())?;
-                if let (Some(_), Ok(Ok(program))) = (&roots.split, &mut made) {
+                if let (Some(_), Ok(Ok(program))) = (&starts.price, &mut made) {
                     program.cuts = (0..r.count()).map(|_| r.u32()).collect();
                 }
                 Some(made)

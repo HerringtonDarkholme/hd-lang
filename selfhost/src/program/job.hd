@@ -16,12 +16,12 @@ use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.declarations.Declarations
-use pkg.mono.chunks.{Split, read_split}
-use pkg.mono.collect.{Roots, Stopped, collect}
+use pkg.mono.collect.{Stopped, collect}
 use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.stable.ZERO
+use pkg.mono.starts.{Plan, read_plan}
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
 use pkg.mono.loans.{Linking, find_missing, link_loans}
@@ -546,17 +546,22 @@ impl Stage:
     # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some((roots, held, closed)) = self.roots(r) else:
-            return flagged(FAILED, "the job does not read")
-        let split: Split? = if r.u8() != 0: .Some(read_split(r)) else: .None
-        if !r.ok():
+        let .Some((plan, held, closed)) = self.plan(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
-        made := collect(build.pool, build.paths, env, env, &roots, build.wasm64)
+        started := match plan.start(build.pool, env):
+            .Ok(started) => started
+            .Err(stop) =>
+                let mut out = writer()
+                out.u8(MADE)
+                self.stopped(&Stopped { stop }, &mut out)
+                return out.bytes
+        roots := &started.roots
+        made := collect(build.pool, build.paths, env, env, roots, build.wasm64)
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -607,12 +612,14 @@ impl Stage:
                 tables := build.tables()
                 pool := build.pool
                 merging := env.merging(&*program)
+                starts := started.finish(&*program, build.pool, build.paths, env)
                 if !tell(
                     program,
                     &found,
                     &loans,
                     &slots,
                     &merging,
+                    &starts,
                     build.pool,
                     build.paths,
                     build.told,
@@ -621,7 +628,7 @@ impl Stage:
                     &mut out,
                 ):
                     return flagged(DECLINED, "a program with no wire form")
-                match &split:
+                match started.split():
                     .Some(split) =>
                         cuts := split.cuts(&*program)
                         out.len(cuts.len())
@@ -703,18 +710,14 @@ impl Stage:
         out.append(made)
         out.bytes
 
-    fn roots(&self, r: &mut Reader) -> (Roots, u32, bool)?:
+    # A collection's plan, whose calls a runtime test holds, and whether no
+    # later input of a session extends an optimized program.
+    fn plan(&self, r: &mut Reader) -> (Plan, u32, bool)?:
         t := self.build.read(r)?
-        let mut roots = Roots { entry: t.def(r.u32()) }
-        for _ in 0..r.count():
-            roots.inits.push(t.def(r.u32())?)
-        for _ in 0..r.count():
-            roots.extra.push((t.def(r.u32())?, t.list(r.u32())?))
-        roots.joined_inputs = r.u8() != 0
-        roots.open_world = r.u8() != 0
-        held := t.def(r.u32()).unwrap_or(NONE)
+        plan := read_plan(r, &t)?
+        held := t.def_or_none(r.u32())?
         closed := r.u8() != 0
-        if r.ok(): .Some((roots, held, closed)) else: .None
+        if r.ok(): .Some((plan, held, closed)) else: .None
 
     # Why collection stopped, a byte, its words, and the instruction it was
     # at: tables, its item's row or `NONE`, whether its node is a derive
@@ -1114,6 +1117,7 @@ impl Asker for Family:
                 defs := [for _ in 0..r.u32() => tables.def(r.u32()).unwrap()]
                 reading := CallAttrs { builtin: .Some(0) }
                 items := [for d in defs => (
+                    NONE,
                     HAS_ITEM,
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
@@ -1168,7 +1172,7 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
     let mut w = writer()
     item := function(paths.item("app", "main", "g"), result, call)
     declaring(talk.pool, talk.paths)
-        .write(talk.pool, talk.paths, talk.told, &[(HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, talk.told, &[(NONE, HAS_ITEM, item)], &mut w)
     w.bytes
 
 # An item that is an ordinary function, which gives no guard back.

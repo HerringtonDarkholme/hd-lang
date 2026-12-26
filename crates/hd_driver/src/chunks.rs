@@ -1,10 +1,7 @@
 //! A test program's chunks (#2035, `docs/compiler/engines-and-test-runner.md`
 //! §19.1): the package's running test cases, split into programs whose
 //! defined functions are close to what their own cases reach. Collection
-//! chooses the cuts (`selfhost/src/mono/chunks.hd`), from what [`Split`] says
-//! of the cases.
-
-use hd_base::wire::Writer;
+//! chooses the cuts (`selfhost/src/mono/chunks.hd`).
 
 /// What a chunk is worth, in function-instances: one defined function in
 /// one case's fresh instance, the unit of per-instance work that grows with
@@ -31,42 +28,4 @@ impl ChunkPrice {
         page: 80_000_000 / 4,
         relink: 30_000 / 4,
     };
-}
-
-/// What collection reads to split a test program (`pkg.mono.chunks.Split`).
-/// Roots are named by their places: the entry is 0, and then the extra ones.
-pub(super) struct Split<'a> {
-    pub(super) price: ChunkPrice,
-    /// Each case's module, body and report, or `u32::MAX`, in content order.
-    pub(super) cases: Vec<[u32; 3]>,
-    /// Each init unit's bodies, by their places among the inits.
-    pub(super) units: Vec<Vec<u32>>,
-    /// The units that each unit depends on, and each module's.
-    pub(super) deps: &'a [Vec<u32>],
-    pub(super) groups: &'a [Vec<u32>],
-    /// The roots that every chunk holds: the runtime and the host's providers.
-    pub(super) base: Vec<u32>,
-}
-
-impl Split<'_> {
-    pub(super) fn write(&self, w: &mut Writer) {
-        fn column(w: &mut Writer, words: &[u32]) {
-            w.len_of(words);
-            for &word in words {
-                w.u32(word);
-            }
-        }
-        w.u64(self.price.page);
-        w.u64(self.price.relink);
-        w.len_of(&self.cases);
-        self.cases.iter().flatten().for_each(|&word| w.u32(word));
-        w.len_of(&self.units);
-        for (bodies, deps) in self.units.iter().zip(self.deps) {
-            column(w, bodies);
-            column(w, deps);
-        }
-        w.len_of(self.groups);
-        self.groups.iter().for_each(|group| column(w, group));
-        column(w, &self.base);
-    }
 }

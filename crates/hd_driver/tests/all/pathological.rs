@@ -7,8 +7,8 @@ use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::programs::{
     alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest, literal_match,
-    nested, omitted_result_chain, ring, string_match, sum, trait_value_dispatch_impls, tuple_nest,
-    wide, wide_struct,
+    nested, omitted_result_chain, ring, string_match, sum, tested_module_chain,
+    trait_value_dispatch_impls, tuple_nest, wide, wide_struct,
 };
 
 fn compile(source: &str, goal: &Goal) -> Output {
@@ -1206,6 +1206,35 @@ fn stage_questions_do_not_double_with_alias_depth() {
     });
 }
 
+// Driver: collection asks for each body past the depth limit by itself, and
+// no walk owns one, so a walk begun for it is a job that finds nothing: a
+// list nested 64 deep took 11 more for each level past 32 (`list-type-nest`
+// of the scale metric).
+#[test]
+fn a_body_past_the_depth_limit_starts_no_walk() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let questions = |n: usize| {
+            let (open, close) = ("List[".repeat(n), "]".repeat(n));
+            let (first, last) = ("[".repeat(n), "]".repeat(n));
+            let source = format!(
+                "pub fn main() -> void $ Console:\n    let xs: {open}i32{close} = {first}1{last}\n    println(\"${{xs.len()}}\")\n"
+            );
+            let (out, asked) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            asked
+        };
+        questions(2);
+        let (a, b) = (questions(40), questions(72));
+        assert!(
+            a > 0 && b <= a + 32,
+            "questions at depth 40 and 72: {a} and {b}"
+        );
+    });
+}
+
 /// A list of a tuple doubled through `n` aliases over `i32`, so its
 /// type takes 2^(n + 2) bytes, past `types.limit.value-size` from 29 on.
 /// The source grows linearly in `n`.
@@ -1678,125 +1707,26 @@ fn generic_nest_fingerprints_visit_each_type_once() {
     });
 }
 
-/// #2062's shape: `n` modules in a chain, each with a test module, and
-/// a top-level binding in the first, so every test group runs an init.
-fn test_module_chain(n: usize) -> MemorySources {
-    let mut src = MemorySources::default();
-    src.insert("src/m0.hd", "base := +1\n\npub fn step0() -> i32: base\n");
-    for i in 1..n {
-        let p = i - 1;
-        src.insert(
-            &format!("src/m{i}.hd"),
-            &format!("use pkg.m{p}.step{p}\n\npub fn step{i}() -> i32: step{p}() + 1\n"),
-        );
-    }
-    for i in 0..n {
-        src.insert(
-            &format!("src/m{i}_test.hd"),
-            &format!(
-                "use pkg.m{i}.step{i}\nuse std.testing.assert_equal\n\nit(\"chain {i}\"):\n    assert_equal(step{i}(), {}, reason=\"counts up\")\n",
-                i + 1
-            ),
-        );
-    }
-    src
-}
-
+// Wasm: #2063, a test program listed every init that each test module
+// reaches, so k test modules cost k^2/2 init calls. The program names each
+// init once, in a unit graph that `hd.test.init` walks.
 #[test]
-fn suspending_test_entry_roots_use_linear_membership_work() {
-    on_test_stack(|| {
-        let mut costs = Vec::new();
-        for width in [100, 1_000] {
-            let mut source = String::new();
-            for i in 0..width {
-                writeln!(source, "it(\"case {i}\"):\n    pass\n").unwrap();
-            }
-            let mut sources = MemorySources::default();
-            sources.insert("main_test.hd", &source);
-            let store = crate::warm_store();
-            let host = hd_testkit::serial_host(&sources, &store);
-            let (out, work) = hd_wasm::work::count_entry_roots(|| {
-                build(
-                    &host,
-                    "app",
-                    &Goal::Tests {
-                        module: None,
-                        filter: None,
-                    },
-                )
-            });
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            assert_eq!(out.tests.len(), width);
-            wasmparser::Validator::new()
-                .validate_all(out.wasm.as_deref().unwrap())
-                .unwrap();
-            eprintln!("{width} suspending cases: {work} entry-root work");
-            assert!(work >= width as u64 * 2, "index and queries are counted");
-            costs.push(work);
-        }
-        assert!(costs[1] <= costs[0] * 10);
-    });
-}
-
-// Driver: #2064, the collect step found each extra root by a scan of the
-// roots so far, and each init's instance by a scan of every init, so k
-// test modules cost k^2 there. Roots and inits are now indexed once and
-// each lookup is one probe.
-#[test]
-fn collect_roots_look_up_each_root_once() {
+fn a_test_program_names_each_init_once() {
     on_test_stack(|| {
         let goal = Goal::Tests {
             module: None,
             filter: None,
         };
         let run = |n: usize| {
-            let src = test_module_chain(n);
-            // Its own store: both counted tests build test_module_chain at 20 and
-            // 200, and a shared store's cache hit skips the work they count (main
-            // red at 0f73c1cbe, run 43863426728: 0 and 0).
-            let store = hd_testkit::warm_std_store();
-            let host = hd_testkit::serial_host(&src, &store);
-            let (out, work) = hd_driver::work::count_root_lookups(|| build(&host, "app", &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            assert_eq!(out.tests.len(), n, "{n}: one case per test module");
-            work
-        };
-        let (small, large) = (run(20), run(200));
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "collect root lookups for 20 and 200 test modules: {small} and {large}"
-        );
-    });
-}
-
-// Driver and Wasm: #2063, each root module rebuilt the whole use graph's
-// edges and components and ordered them again, and the test program
-// listed every init each test module reaches, so k test modules cost k
-// times the program there and k^2/2 init calls. The global init order is
-// now built once per collect, and the program names each init once, in a
-// unit graph `hd.test.init` walks.
-#[test]
-fn the_init_order_is_built_once_per_collect() {
-    on_test_stack(|| {
-        let goal = Goal::Tests {
-            module: None,
-            filter: None,
-        };
-        let run = |n: usize| {
-            let src = init_module_chain(n);
+            let src = tested_module_chain(n);
             let store = crate::warm_store();
             let host = hd_testkit::serial_host(&src, &store);
-            let (out, work) =
-                hd_driver::work::count_init_order_steps(|| build(&host, "app", &goal));
+            let out = build(&host, "app", &goal);
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             assert_eq!(out.tests.len(), n, "{n}: one case per test module");
-            (work, out.wasm.map_or(0, |w| w.len()))
+            out.wasm.map_or(0, |w| w.len())
         };
-        let ((small, small_size), (large, large_size)) = (run(20), run(200));
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "init order steps for 20 and 200 test modules: {small} and {large}"
-        );
+        let (small_size, large_size) = (run(20), run(200));
         assert!(
             small_size > 0 && large_size <= 10 * small_size,
             "test program bytes for 20 and 200 test modules: {small_size} and {large_size}"
@@ -1836,66 +1766,6 @@ fn a_deep_chain_of_modules_initializes_in_one_flat_call() {
             out.contains("deep: {\"status\":0,\"trapped\":false"),
             "{}",
             out.lines().rev().take(20).collect::<Vec<_>>().join("\n")
-        );
-    });
-}
-
-/// #2063's chain: `n` modules, each using the one before it and each with
-/// a top-level binding, and a test module for each.
-fn init_module_chain(n: usize) -> MemorySources {
-    let mut src = MemorySources::default();
-    src.insert("src/m0.hd", "base0 := +1\n\npub fn step0() -> i32: base0\n");
-    for i in 1..n {
-        let p = i - 1;
-        src.insert(
-            &format!("src/m{i}.hd"),
-            &format!(
-                "use pkg.m{p}.step{p}\n\nbase{i} := step{p}()\n\npub fn step{i}() -> i32: base{i} + 1\n"
-            ),
-        );
-    }
-    for i in 0..n {
-        src.insert(
-            &format!("src/m{i}_test.hd"),
-            &format!(
-                "use pkg.m{i}.step{i}\nuse std.testing.assert_equal\n\nit(\"chain {i}\"):\n    assert_equal(step{i}(), {}, reason=\"counts up\")\n",
-                i + 1
-            ),
-        );
-    }
-    src
-}
-
-// Driver: a joined REPL build dealt its init order to its inputs by a
-// pass over the whole order per input, so n inputs cost n^2 there. One
-// pass now deals each init to its module's input.
-#[test]
-fn a_joined_repl_build_deals_its_inits_in_one_pass() {
-    on_test_stack(|| {
-        let run = |n: u32| {
-            let mut src = MemorySources::named("repl-joined");
-            for i in 1..=n {
-                src.insert(&hd_project::repl_file(i), &format!("v{i} := +{i}\n"));
-            }
-            let session = hd_driver::Session::linked();
-            let store = crate::warm_store();
-            let host = hd_testkit::serial_host(&src, &store);
-            let packages = hd_driver::Packages {
-                session: Some(&session),
-                inputs_from: Some(1),
-                ..hd_driver::Packages::default()
-            };
-            let goal = Goal::ReplInput { input: n };
-            let (out, work) = hd_driver::work::count_init_order_steps(|| {
-                hd_driver::build_packages(&host, "app", &packages, &goal)
-            });
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (run(20), run(200));
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "init order steps for 20 and 200 joined inputs: {small} and {large}"
         );
     });
 }

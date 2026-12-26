@@ -37,7 +37,7 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::{Collected, HostItems, ProgramEnv};
+use hd_mono::{Collected, HostItems};
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
 };
@@ -50,6 +50,7 @@ pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
+use starts::{Starts, What};
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
 // holds the no-op twin of each hook the run calls.
@@ -85,6 +86,7 @@ mod rows;
 pub mod selfhost;
 mod skims;
 mod stamps;
+mod starts;
 mod stdlib;
 mod table_stage;
 #[cfg(feature = "testing")]
@@ -106,7 +108,7 @@ pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
 const ALLOC_MODULE: &str = "std.rt.alloc";
 const REPORT_MODULE: &str = "std.rt.checked_report";
 /// The [`ENTRY_MODULE`] functions an entry's glue hands a root's result to,
-/// plain, `Error` and `dyn Error` (`report_fn`).
+/// plain, `Error` and `dyn Error` (`pkg.mono.starts.report`).
 const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entry_status_dyn_ref"];
 
 /// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
@@ -230,33 +232,6 @@ const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
 /// The caller's clock, for stage times only (never in an output).
 pub trait Clock: Sync {
     fn now_ns(&self) -> u64;
-}
-
-/// The extra roots of one collection, in the order `pkg.mono.collect`
-/// reports their instances (`Collected::extra`), with each root's
-/// position: adding a root and finding its instance are one hash probe
-/// each, so a build with r extra roots spends O(r) here, not O(r^2).
-#[derive(Default)]
-struct ExtraRoots {
-    roots: Vec<(DefId, TyList)>,
-    at: HashMap<(DefId, TyList), usize>,
-}
-
-impl ExtraRoots {
-    /// Adds `r` after the roots so far unless it is already one.
-    fn insert(&mut self, r: (DefId, TyList)) {
-        work::root_lookup();
-        if let hd_base::hash::hash_map::Entry::Vacant(e) = self.at.entry(r) {
-            e.insert(self.roots.len());
-            self.roots.push(r);
-        }
-    }
-
-    /// `r`'s position among the roots.
-    fn position(&self, r: (DefId, TyList)) -> Option<usize> {
-        work::root_lookup();
-        self.at.get(&r).copied()
-    }
 }
 
 /// A clock that reads zero: the browser and deterministic tests.
@@ -1397,10 +1372,7 @@ struct CollectOut {
     collected: Collected,
     order: Vec<hd_base::InstId>,
     prog_key: Hash128,
-    roots: Roots,
-    /// The `std.rt.host_provider` instance per entry row key whose host
-    /// provider is installed behind a reference (req.ref.host.reference-values).
-    host_refs: Vec<(Ty, Hash128)>,
+    starts: Starts,
 }
 
 /// Module `m`'s skim: its text's skim `file`, with the module paths it
@@ -1529,69 +1501,6 @@ fn written_refs(
         }
     }
     (out, errors)
-}
-
-/// The roots a program's exports poll.
-enum Roots {
-    /// All collected own fixture bodies, independent of executable exports.
-    #[cfg(feature = "fixtures")]
-    Fixture(Vec<Hash128>),
-    /// `main`, its report and the inits it reaches.
-    Main {
-        def: DefId,
-        key: Hash128,
-        /// The entry module's own init bodies, the inits that may
-        /// `block_on`: its whole init, or its runs in a module cycle.
-        entry_inits: Vec<Hash128>,
-        report: Option<Hash128>,
-    },
-    /// A script: its first own init body, which runs with its entry
-    /// providers after the inits before it. `own` holds every own body:
-    /// its whole init, or its runs in a module cycle. The inits after the
-    /// first then run in order, the own ones with the entry providers.
-    Script {
-        def: DefId,
-        key: Hash128,
-        own: Vec<Hash128>,
-        /// The report function of a result that `?` makes
-        /// (`module.init.script-try.reference-values`).
-        report: Option<Hash128>,
-    },
-    /// The inputs of a joined REPL build ([`Packages::inputs_from`]), in
-    /// order, each a script.
-    Inputs(Vec<JoinedInput>),
-    /// Each running case (item, instance, report), and the init units
-    /// ([`hd_wasm::Entry::Tests`]).
-    Tests {
-        cases: Vec<(DefId, Hash128, Option<Hash128>)>,
-        units: Vec<Vec<Hash128>>,
-        deps: Vec<Vec<u32>>,
-        groups: Vec<Vec<u32>>,
-    },
-    /// A scenario's `main`, its report and the inits it reaches: like
-    /// `Main`, but linked with the scenario exports.
-    Scenario {
-        def: DefId,
-        key: Hash128,
-        /// The entry module's own init bodies, the inits that may
-        /// `block_on`: its whole init, or its runs in a module cycle.
-        entry_inits: Vec<Hash128>,
-        report: Option<Hash128>,
-        /// The entry module's top-level cleanup function, called by
-        /// `hd.scenario.cleanup`; `None` when it declares none.
-        cleanup: Option<Hash128>,
-    },
-}
-
-/// One input of a joined REPL build: its number, its first own init body
-/// and that body's instance, every init it runs, in order, and its own
-/// ones (as [`Roots::Script`]'s `own`).
-struct JoinedInput {
-    number: u32,
-    def: DefId,
-    key: Hash128,
-    inits: Vec<Hash128>,
-    own: Vec<Hash128>,
 }
 
 /// A module's `tests:` blocks after checking: the case items and the
@@ -1971,7 +1880,7 @@ struct Run<'a> {
     /// Each type's `canon` digest, for the instance store keys
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
-    own_canons: Mutex<hd_mono::layout::CanonMemo>,
+    type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
     /// ([`Packages::body_fuel`]).
     body_fuel: Option<u64>,
@@ -3715,7 +3624,7 @@ fn run_setup<'r>(
             packages.verify_tir,
         ),
         summaries: gates.runs(Step::Summarize).then(Box::default),
-        own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
+        type_contents: Mutex::default(),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -4677,12 +4586,6 @@ impl Run<'_> {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
 
-    /// The runtime module whose inits run first: the report's, which
-    /// starts its observer, when the build links it.
-    fn init_runtime(&self) -> &str {
-        &self.runtime().init
-    }
-
     /// What every program links of the runtime ([`Runtime`]).
     fn runtime(&self) -> &Runtime {
         // ruled out: `Run::with_env` has it before any step of a program.
@@ -4953,7 +4856,7 @@ impl Run<'_> {
     /// Reports collection's stop at an instantiation limit
     /// (`types.generic.instantiation-depth.error`) on the call that would
     /// exceed it, in the module that holds the calling body's source: a
-    /// derive instance's is its template's ([`ProgramEnv::source_span`]).
+    /// derive instance's is its template's ([`Env::source_span`]).
     fn too_deep(&self, env: &Env<'_>, deep: &hd_mono::TooDeep) {
         let span = deep.at.and_then(|at| env.source_span(at)).unwrap_or(Span {
             file: FileId::from_raw(u32::MAX),
@@ -8148,7 +8051,7 @@ impl Run<'_> {
             let _ = self.written[mi].set(index);
         }
         let index_uses = self.records_uses(mi);
-        let fresh_facts = self.probing(mi) || index_uses;
+        let fresh_facts = self.probing(mi) || self.annotates(mi) || index_uses;
         let (cached, _owed) =
             if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
                 (None, None)
@@ -9185,15 +9088,8 @@ impl Run<'_> {
         // run (`module.init.cycle.step`).
         for cycles in self.init_runs.iter().filter_map(OnceLock::get) {
             for runs in cycles {
-                let per_module = runs_per_module(runs);
-                for r in runs {
-                    let init = hd_check::init::default_body_def(
-                        &names,
-                        names.item(&r.module, "init"),
-                        "init",
-                    );
-                    let alone = per_module.get(r.module.as_str()) == Some(&1);
-                    let def = self.run_def(r, alone, &|_| init);
+                for (r, def) in runs.iter().zip(self.run_defs(runs)) {
+                    let init = self.init_def(&r.module);
                     if def == init {
                         continue;
                     }
@@ -9236,16 +9132,6 @@ impl Run<'_> {
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
-    }
-
-    /// Whether module `module`'s `check` entry says it has an init body; a module with
-    /// no entry may still have one in this run.
-    fn entry_has_init(&self, module: &str) -> bool {
-        let checked = self
-            .table
-            .module(module)
-            .and_then(|m| self.check[m.idx()].get());
-        checked.and_then(Option::as_ref).is_none_or(|c| c.has_init)
     }
 
     /// The path node of module `m`.
@@ -9544,6 +9430,8 @@ impl Run<'_> {
             return;
         }
         let names = self.names();
+        // A root in no module has no body, which is refused below.
+        let module = |path: &str| self.table.module(path).map_or(0, ModuleId::idx);
         let (entry_key, roots) = match &self.goal {
             Goal::Fixture { modules } => (
                 (modules.iter())
@@ -9555,27 +9443,28 @@ impl Run<'_> {
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
                 let entry_module = format!("{}.{entry}", hd_project::package_ident(&self.package));
                 let root = names.item(&entry_module, "main");
-                (entry_module, vec![(root, String::new())])
+                let at = module(&entry_module);
+                (entry_module, vec![(root, at)])
             }
             // An input is a script: its init is the root.
             Goal::ReplInput { input } => {
                 let entry_module =
                     hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let root = hd_check::init::default_body_def(
-                    &names,
-                    names.item(&entry_module, "init"),
-                    "init",
-                );
-                (entry_module, vec![(root, String::new())])
+                let root = self.init_def(&entry_module);
+                let at = module(&entry_module);
+                (entry_module, vec![(root, at)])
             }
-            Goal::Tests { module, filter } => {
-                let cases: Vec<(DefId, String)> = self
+            Goal::Tests {
+                module: only,
+                filter,
+            } => {
+                let cases: Vec<(DefId, usize)> = self
                     .test_plan()
                     .into_iter()
                     .filter_map(|(m, r)| {
                         let body = r.body.as_ref().filter(|_| r.ignore.is_none())?;
                         let path = &self.table.modules[m].path;
-                        Some((names.item(path, body), path.clone()))
+                        Some((names.item(path, body), m))
                     })
                     .collect();
                 if cases.is_empty() {
@@ -9583,7 +9472,7 @@ impl Run<'_> {
                 }
                 let key = format!(
                     "test:{}:{}",
-                    module.as_deref().unwrap_or("*"),
+                    only.as_deref().unwrap_or("*"),
                     filter.as_deref().unwrap_or("")
                 );
                 (key, cases)
@@ -9592,7 +9481,7 @@ impl Run<'_> {
                 let root = names.item(ENGINE_MODULE, "step");
                 (
                     ENGINE_MODULE.to_owned(),
-                    vec![(root, ENGINE_MODULE.to_owned())],
+                    vec![(root, module(ENGINE_MODULE))],
                 )
             }
             Goal::Analyze | Goal::CheckTests => return,
@@ -9703,8 +9592,8 @@ impl Run<'_> {
             );
             return;
         };
-        if let Goal::Fixture { modules } = &self.goal {
-            self.collect_fixture(sp, p, pkey, modules);
+        if matches!(self.goal, Goal::Fixture { .. }) {
+            self.collect_fixture(sp, p, pkey);
             return;
         }
         if matches!(
@@ -9713,8 +9602,6 @@ impl Run<'_> {
         ) {
             let _ = (self.entry_roots).set(roots.iter().map(|(def, _)| *def).collect());
         }
-        let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
         // A script has no `main`: its top-level statements are its module
         // initialization, and that is the whole entry behavior.
         let (main, _) = roots[0];
@@ -9727,16 +9614,18 @@ impl Run<'_> {
             .is_none_or(|m| self.skim_of(m).file.public_main.is_some());
         let has_main = self.body_of(p, main).is_some()
             && (public || !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. }));
-        let script = match self.goal {
-            Goal::Program { .. } | Goal::Scenario { .. } => !has_main,
-            Goal::ReplInput { .. } => true,
-            Goal::Tests { .. }
-            | Goal::Engine
-            | Goal::Fixture { .. }
-            | Goal::Analyze
-            | Goal::CheckTests => false,
+        let what = match self.goal {
+            Goal::ReplInput { .. } if self.repl_inputs.joined => What::Inputs,
+            Goal::ReplInput { .. } => What::Script,
+            Goal::Program { .. } | Goal::Scenario { .. } if !has_main => What::Script,
+            Goal::Program { .. } => What::Main,
+            Goal::Scenario { .. } => What::Scenario,
+            _ => What::Tests,
         };
-        let root = if script { init_of(&entry_key) } else { main };
+        let root = match what {
+            What::Script => self.init_def(&entry_key),
+            _ => main,
+        };
         // A body the ownership passes refused reads as missing: say why.
         if let Some(what) = lock(&p.bodies.own_error).clone() {
             self.stage::<()>(
@@ -9759,18 +9648,16 @@ impl Run<'_> {
             return;
         }
         self.with_env(p, |env| {
-            let Some(mut out) = self.collect_roots(
-                p,
-                env,
-                &entry_key,
-                &roots,
-                (script, root),
-                pkey,
-                self.test_chunks,
-            ) else {
+            let split = |_: &ChunkPrice| what == What::Tests;
+            let starts = Starts {
+                what,
+                cases: roots,
+                price: self.test_chunks.filter(split),
+            };
+            let Some(mut out) = self.collect_program(p, env, starts, pkey) else {
                 return;
             };
-            if let Some((cases, chunks)) = self.split_tests(p, env, &entry_key, &roots, &out) {
+            if let Some((cases, chunks)) = self.split_tests(p, env, &out) {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
@@ -9783,248 +9670,17 @@ impl Run<'_> {
         });
     }
 
-    /// The collection of a program whose roots are `roots` (and, for a
-    /// script, its init `root`): every init their modules reach, their
-    /// report functions, host providers and the runtime's items, collected
-    /// from `root` (`pkg.mono.collect`). `None` once a stop is reported.
-    fn collect_roots(
+    /// The collection of the program that starts from `starts`, all that it
+    /// reaches (`pkg.mono.collect`). `None` once a stop is reported.
+    fn collect_program(
         &self,
         p: &ProgramTables,
         env: &Env<'_>,
-        entry_key: &str,
-        roots: &[(DefId, String)],
-        (script, root): (bool, DefId),
-        pkey: Hash128,
-        price: Option<ChunkPrice>,
+        starts: Starts,
+        prog_key: Hash128,
     ) -> Option<CollectOut> {
-        let names = self.names();
-        let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
-        // An earlier REPL input's init ran in its own build, so it is
-        // left out here (`Run::is_kept`), before its bodies are decoded.
-        let kept_module = |m: &str| self.table.module(m).is_some_and(|k| self.is_kept(k.idx()));
-        let has_init = |m: &str| {
-            !kept_module(m) && self.entry_has_init(m) && self.body_of(p, init_of(m)).is_some()
-        };
-        // The init groups each root module reaches, in order, and their union.
-        // Each list keeps first-reach order and a set answers membership,
-        // so the groups cost the inits they list, not that times the
-        // roots or the inits seen.
-        let mut root_modules: Vec<String> = Vec::new();
-        let mut seen_modules: HashSet<&str> = HashSet::default();
-        for (_, m) in roots {
-            let m: &str = if m.is_empty() { entry_key } else { m };
-            if seen_modules.insert(m) {
-                root_modules.push(m.to_owned());
-            }
-        }
-        let mut all_inits: Vec<DefId> = Vec::new();
-        let mut seen_inits: HashSet<DefId> = HashSet::default();
-        // The entry module's own init bodies, in order: its whole init, or
-        // one body per run when its module cycle's statements split it.
-        // Only they may `block_on`, and a script runs them with its entry
-        // providers.
-        let mut own: Vec<DefId> = Vec::new();
-        // A joined build's one root is its last input, whose init order
-        // every input's inits are split from.
-        let mut order: Vec<(DefId, &str)> = Vec::new();
-        // The linear backend's runtime (crates/hd_wasm/DESIGN.md §23.16)
-        // runs its module's inits first, in every root's group.
-        let runtime = self.init_runtime();
-        let graph = self.init_graph();
-        let mut query = InitQuery::new(&graph);
-        let runtime_inits: Vec<DefId> =
-            match self.root_init_order(&graph, &mut query, runtime, &init_of, &has_init) {
-                Ok(o) => o.into_iter().map(|(d, _)| d).collect(),
-                Err(e) => {
-                    self.stage::<()>(Stage::Collect, Err(e));
-                    return None;
-                }
-            };
-        all_inits.extend(&runtime_inits);
-        seen_inits.extend(runtime_inits.iter().copied());
-        // A test program names each unit's inits once and each group's
-        // root units ([`Self::test_init_units`]); every other plan has one
-        // root module.
-        let tests_plan = match &self.goal {
-            Goal::ReplInput { .. } if self.repl_inputs.joined => false,
-            Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Scenario { .. } => false,
-            _ => true,
-        };
-        let mut test_units: Option<TestUnits<'_>> = None;
-        if tests_plan {
-            let units = match self.test_init_units(
-                &graph,
-                &mut query,
-                runtime,
-                &root_modules,
-                &init_of,
-                &has_init,
-            ) {
-                Ok(u) => u,
-                Err(e) => {
-                    self.stage::<()>(Stage::Collect, Err(e));
-                    return None;
-                }
-            };
-            for (d, module) in units.bodies.iter().flatten() {
-                if seen_inits.insert(*d) {
-                    all_inits.push(*d);
-                    if *module == entry_key {
-                        own.push(*d);
-                    }
-                }
-            }
-            test_units = Some(units);
-        }
-        for m in root_modules.iter().filter(|_| !tests_plan) {
-            let defs = match self.root_init_order(&graph, &mut query, m, &init_of, &has_init) {
-                Ok(o) => o,
-                Err(e) => {
-                    self.stage::<()>(Stage::Collect, Err(e));
-                    return None;
-                }
-            };
-            if self.repl_inputs.joined {
-                order.clone_from(&defs);
-            }
-            for (d, module) in &defs {
-                if seen_inits.insert(*d) {
-                    all_inits.push(*d);
-                    if *module == entry_key {
-                        own.push(*d);
-                    }
-                }
-            }
-        }
-        // A script's root is its first own body; the rest run after it.
-        let root = match own.first() {
-            Some(first) if script => *first,
-            _ => root,
-        };
-        // Extra roots: the other cases, then each distinct report function.
-        // `extra` keeps the order collection reports their instances in;
-        // `ExtraRoots::at` maps each root to its position, so adding a root and
-        // finding its instance are one probe each, not a scan of the roots.
-        let mut extra = ExtraRoots::default();
-        for (d, _) in &roots[1..] {
-            extra.insert((*d, TyList::EMPTY));
-        }
-        // A scenario's cleanup function is an extra root, so its instance
-        // is collected even though no case calls it.
-        if matches!(self.goal, Goal::Scenario { .. }) {
-            let def = names.item(entry_key, "cleanup_ran");
-            if self.body_of(p, def).is_some() {
-                extra.insert((def, TyList::EMPTY));
-            }
-        }
-        let reports: Vec<Option<(DefId, TyList)>> = roots
-            .iter()
-            .enumerate()
-            .map(|(i, (d, _))| {
-                let d = if script && i == 0 { &root } else { d };
-                // A REPL input reports no result. A script's result is
-                // `Result[void, dyn Error]` when its top level uses `?`
-                // (`module.init.script-try.reference-values`), else `void`: its entry is
-                // its init.
-                if matches!(self.goal, Goal::ReplInput { .. }) {
-                    return None;
-                }
-                self.report_fn(env.ret(*d).unwrap_or(Ty::VOID))
-            })
-            .collect();
-        for r in reports.iter().flatten() {
-            extra.insert(*r);
-        }
-        // A host provider of a key whose trait has a `&self` or `&mut self`
-        // method is installed behind a new object (req.ref.host.reference-values): one
-        // `std.rt.host_provider` instance per such key of a root's row. A
-        // script's or a REPL input's root is one of its init bodies.
-        let mut host_refs: Vec<(Ty, (DefId, TyList))> = Vec::new();
-        let mut host_ref_keys: HashSet<Ty> = HashSet::default();
-        let host_provider = names.item(ENTRY_MODULE, "host_provider");
-        let rooted: Vec<DefId> = std::iter::once(root)
-            .chain(roots.iter().map(|(d, _)| *d))
-            .chain(all_inits.iter().copied())
-            .collect();
-        for keys in env.root_keys(&rooted) {
-            for key in keys {
-                let TyData::TraitValue { .. } = self.pool.get(key) else {
-                    continue;
-                };
-                work::root_lookup();
-                if !host_ref_keys.insert(key) {
-                    continue;
-                }
-                let r = env
-                    .host_bridge(key)
-                    .map_or((host_provider, self.pool.list(&[key])), |bridge| {
-                        (bridge.adapter, self.pool.list(&[bridge.wire]))
-                    });
-                host_refs.push((key, r));
-                extra.insert(r);
-            }
-        }
-        for (module, name) in &self.runtime().functions {
-            let r = (names.item(module, name), TyList::EMPTY);
-            if self.body_of(p, r.0).is_some() {
-                extra.insert(r);
-            }
-        }
-        let split = price.zip(test_units.as_ref()).map(|(price, units)| {
-            // The entry's place is 0.
-            let place = |r: (DefId, TyList)| extra.position(r).map(|i| u32_of(i + 1));
-            let module_at: HashMap<&str, u32> =
-                root_modules.iter().map(String::as_str).zip(0..).collect();
-            let init_at: HashMap<DefId, u32> = all_inits.iter().copied().zip(0..).collect();
-            let runtime = self.runtime().functions.iter();
-            let runtime = runtime.map(|(module, name)| (names.item(module, name), TyList::EMPTY));
-            chunks::Split {
-                price,
-                cases: roots
-                    .iter()
-                    .zip(&reports)
-                    .enumerate()
-                    .map(|(i, ((d, m), report))| {
-                        let m: &str = if m.is_empty() { entry_key } else { m };
-                        let body = if i == 0 {
-                            Some(0)
-                        } else {
-                            place((*d, TyList::EMPTY))
-                        };
-                        let report = report.and_then(place);
-                        [
-                            module_at[m],
-                            body.unwrap_or(u32::MAX),
-                            report.unwrap_or(u32::MAX),
-                        ]
-                    })
-                    .collect(),
-                units: units
-                    .bodies
-                    .iter()
-                    .map(|bodies| bodies.iter().map(|(d, _)| init_at[d]).collect())
-                    .collect(),
-                deps: &units.deps,
-                groups: &units.groups,
-                base: runtime
-                    .chain(host_refs.iter().map(|(_, r)| *r))
-                    .filter_map(place)
-                    .collect(),
-            }
-        });
         let reach = phase("collect: reach");
-        let collected = env.collect(&collect_stage::Roots {
-            entry: Some(root),
-            inits: &all_inits,
-            extra: &extra.roots,
-            joined_inputs: self.session.is_some(),
-            // A REPL input's tables serve later inputs' calls too, as
-            // the link's open world does (`hd_wasm` `Facts::open_world`).
-            open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
-            held: self.scenario_hold(p).map(|(item, _)| item),
-            split,
-        });
+        let collected = env.collect(&starts);
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
         // not decode fails the stage as a whole entry would.
@@ -10038,106 +9694,19 @@ impl Run<'_> {
         } else {
             collected
         };
-        let collected = self.stage(Stage::Collect, collected)?;
-        let collected = match collected {
-            Ok(c) => c,
+        let collected = match self.stage(Stage::Collect, collected)? {
+            Ok(collected) => collected,
             Err(deep) => {
                 self.too_deep(env, &deep);
                 return None;
             }
         };
-        let key_of_extra = |r: &(DefId, TyList)| {
-            extra
-                .position(*r)
-                .and_then(|i| collected.extra.get(i).copied())
-        };
-        // An init's instance, when this module runs it: a session leaves
-        // out the inits earlier modules ran. The set is built once, so each
-        // lookup is one probe, not a scan of every init.
-        let run_inits: HashSet<Hash128> = collected.inits.iter().copied().collect();
-        let key_of_init = |d: &DefId| {
-            work::root_lookup();
-            collected
-                .table
-                .get(*d, hd_mono::Sub::Body(0), TyList::EMPTY)
-                .map(|id| collected.table.key[id.idx()])
-                .filter(|k| run_inits.contains(k))
-        };
-        let entry_inits: Vec<Hash128> = own.iter().filter_map(key_of_init).collect();
-        let host_refs: Vec<(Ty, Hash128)> = host_refs
-            .iter()
-            .filter_map(|(k, r)| key_of_extra(r).map(|h| (*k, h)))
-            .collect();
-        let plan = match &self.goal {
-            Goal::ReplInput { .. } if self.repl_inputs.joined => {
-                match self.joined_inputs(&order, &key_of_init) {
-                    Ok(inputs) => Roots::Inputs(inputs),
-                    Err(e) => {
-                        self.stage::<()>(Stage::Collect, Err(e));
-                        return None;
-                    }
-                }
-            }
-            Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Scenario { .. } if script => {
-                Roots::Script {
-                    def: root,
-                    key: collected.table.key[0],
-                    own: entry_inits,
-                    report: reports[0].as_ref().and_then(key_of_extra),
-                }
-            }
-            Goal::Program { .. } => Roots::Main {
-                def: root,
-                key: collected.table.key[0],
-                entry_inits,
-                report: reports[0].as_ref().and_then(key_of_extra),
-            },
-            Goal::Scenario { .. } => Roots::Scenario {
-                def: root,
-                key: collected.table.key[0],
-                entry_inits,
-                report: reports[0].as_ref().and_then(key_of_extra),
-                cleanup: {
-                    let def = names.item(entry_key, "cleanup_ran");
-                    if self.body_of(p, def).is_some() {
-                        key_of_extra(&(def, TyList::EMPTY))
-                    } else {
-                        None
-                    }
-                },
-            },
-            _ => Roots::Tests {
-                cases: roots
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (d, _))| {
-                        let key = if i == 0 {
-                            collected.table.key[0]
-                        } else {
-                            key_of_extra(&(*d, TyList::EMPTY)).unwrap_or(Hash128(0))
-                        };
-                        (*d, key, reports[i].as_ref().and_then(key_of_extra))
-                    })
-                    .collect(),
-                units: test_units.as_ref().map_or_else(Vec::new, |u| {
-                    u.bodies
-                        .iter()
-                        .map(|ds| ds.iter().filter_map(|(d, _)| key_of_init(d)).collect())
-                        .collect()
-                }),
-                deps: test_units
-                    .as_ref()
-                    .map_or_else(Vec::new, |u| u.deps.clone()),
-                groups: test_units.map_or_else(Vec::new, |u| u.groups),
-            },
-        };
         let order = collected.table.content_order();
         Some(CollectOut {
             collected,
             order,
-            prog_key: pkey,
-            roots: plan,
-            host_refs,
+            prog_key,
+            starts,
         })
     }
 
@@ -10153,8 +9722,6 @@ impl Run<'_> {
         &self,
         p: &ProgramTables,
         env: &Env<'_>,
-        entry_key: &str,
-        roots: &[(DefId, String)],
         full: &CollectOut,
     ) -> Option<(Vec<u32>, Vec<CollectOut>)> {
         let cuts = &full.collected.cuts;
@@ -10178,21 +9745,17 @@ impl Run<'_> {
             .zip(
                 cuts.iter()
                     .map(|&at| at as usize)
-                    .chain(std::iter::once(roots.len())),
+                    .chain(std::iter::once(full.starts.cases.len())),
             )
             .collect();
         let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
-                let roots = &roots[lo..hi];
-                let mut c = self.collect_roots(
-                    p,
-                    env,
-                    entry_key,
-                    roots,
-                    (false, roots[0].0),
-                    full.prog_key,
-                    None,
-                )?;
+                let starts = Starts {
+                    what: What::Tests,
+                    cases: full.starts.cases[lo..hi].to_vec(),
+                    price: None,
+                };
+                let mut c = self.collect_program(p, env, starts, full.prog_key)?;
                 // The whole program's pass ran over the full collection.
                 c.collected
                     .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
@@ -10207,13 +9770,7 @@ impl Run<'_> {
     /// Roots the case's declarations at their declared types. It is not an
     /// executable: no Termination conversion or host providers are installed.
     #[cfg(feature = "fixtures")]
-    fn collect_fixture(
-        &self,
-        sp: &dyn Spawn,
-        p: &ProgramTables,
-        pkey: Hash128,
-        modules: &[String],
-    ) {
+    fn collect_fixture(&self, sp: &dyn Spawn, p: &ProgramTables, pkey: Hash128) {
         let names = self.names();
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
@@ -10280,83 +9837,25 @@ impl Run<'_> {
                     .is_some_and(|s| !s.generics.is_empty())
                     || env.parent(d).is_some_and(|(_, n)| n != 0)
             };
-            let mut roots: Vec<(DefId, TyList)> = definitions
-                .iter()
-                .copied()
+            // Their modules do not matter: the program starts from the case's.
+            let cases = (definitions.iter().copied())
                 .filter(|d| !generic(*d))
-                .map(|d| (d, TyList::EMPTY))
+                .map(|d| (d, 0))
                 .collect();
-            // Code generation can introduce allocator/count calls even when the
-            // source has none. Their bodies are collected but retained only when
-            // the emitted fixture reaches them.
-            for (m, n) in &self.runtime().functions {
-                let d = names.item(m, n);
-                if self.body_of(p, d).is_some() {
-                    roots.push((d, TyList::EMPTY));
-                }
-            }
-            let init_of =
-                |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
-            let has_init =
-                |m: &str| self.entry_has_init(m) && self.body_of(p, init_of(m)).is_some();
-            // The runtime's inits first, then each module's; a set drops the
-            // ones two reach.
-            let graph = self.init_graph();
-            let mut query = InitQuery::new(&graph);
-            let mut inits = Vec::new();
-            let mut seen: HashSet<DefId> = HashSet::default();
-            let runtime = self.init_runtime();
-            let package = hd_project::package_ident(&self.package);
-            let own: Vec<String> = modules.iter().map(|m| format!("{package}.{m}")).collect();
-            for m in std::iter::once(runtime).chain(own.iter().map(String::as_str)) {
-                let Some(order) = self.stage(
-                    Stage::Collect,
-                    self.root_init_order(&graph, &mut query, m, &init_of, &has_init),
-                ) else {
-                    return;
-                };
-                inits.extend(
-                    order
-                        .into_iter()
-                        .map(|(d, _)| d)
-                        .filter(|d| seen.insert(*d)),
-                );
-            }
-            let result = env.collect(&collect_stage::Roots {
-                entry: None,
-                inits: &inits,
-                extra: &roots,
-                joined_inputs: false,
-                open_world: false,
-                held: None,
-                split: None,
-            });
-            let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
-                Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "a module's check entry did not decode",
-                ))
-            } else if let Some(what) = lock(&p.bodies.own_error).clone() {
-                Err(NotImplemented::bug(Stage::Collect, what))
-            } else {
-                result
+            let starts = Starts {
+                what: What::Fixture,
+                cases,
+                price: None,
             };
-            let Some(result) = self.stage(Stage::Collect, result) else {
+            let Some(mut out) = self.collect_program(p, env, starts, pkey) else {
                 return;
-            };
-            let collected = match result {
-                Ok(c) => c,
-                Err(deep) => {
-                    self.too_deep(env, &deep);
-                    return;
-                }
             };
             // Which declaration slots have an instance: one pass over the
             // instances, then one read per definition. A std instance, as the
             // runtime's allocator, lies past the program's slots and is no
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
-            for d in &collected.table.item {
+            for d in &out.collected.table.item {
                 crate::work::root_lookup();
                 if let Some(x) = present.get_mut(d.raw() as usize) {
                     *x = true;
@@ -10395,22 +9894,6 @@ impl Run<'_> {
             }
             notes.sort_stable();
             let _ = self.fixture_notes.set(notes);
-            let keep = collected
-                .table
-                .item
-                .iter()
-                .enumerate()
-                .filter(|(_, d)| module_nodes.contains(&names.module_node(**d)))
-                .map(|(i, _)| collected.table.key[i])
-                .collect();
-            let order = collected.table.content_order();
-            let mut out = CollectOut {
-                collected,
-                order,
-                prog_key: pkey,
-                roots: Roots::Fixture(keep),
-                host_refs: Vec::new(),
-            };
             if self.own_program(p, env, &mut out).is_none() {
                 return;
             }
@@ -10420,7 +9903,7 @@ impl Run<'_> {
     }
 
     #[cfg(not(feature = "fixtures"))]
-    fn collect_fixture(&self, _: &dyn Spawn, _: &ProgramTables, _: Hash128, _: &[String]) {
+    fn collect_fixture(&self, _: &dyn Spawn, _: &ProgramTables, _: Hash128) {
         self.stage::<()>(
             Stage::Collect,
             Err(NotImplemented::new(
@@ -10561,389 +10044,35 @@ impl Run<'_> {
         out
     }
 
-    /// The `std.rt.entry` function that turns a root's result into its exit
-    /// status (module.entry.exit-report), or `None` for `void`: the
-    /// `Error` form for a `Result` (its cause chain is printed; its error
-    /// type implements `Error` by module.entry.termination.result).
-    fn report_fn(&self, ret: Ty) -> Option<(DefId, TyList)> {
-        let pool = &self.pool;
-        let names = self.names();
-        if ret == Ty::VOID || ret == Ty::NEVER {
-            return None;
-        }
-        let rt = |n: &str| names.item(ENTRY_MODULE, n);
-        let [status, status_error, status_dyn_ref] = ENTRY_STATUS_FNS;
-        let known = &self.known;
-        let Some((def, args)) = pool.adt(ret) else {
-            return Some((rt(status), pool.list(&[ret])));
-        };
-        if def != known.result {
-            return Some((rt(status), pool.list(&[ret])));
-        }
-        let a = pool.list_items(args);
-        let (ok, err) = (a[0], a[1]);
-        let error = known.error;
-        let reference = match pool.get(err) {
-            TyData::Ref { inner, .. } => Some(inner),
-            _ => None,
-        };
-        if reference.is_some_and(
-            |inner| matches!(pool.get(inner), TyData::TraitValue { def, .. } if def == error),
-        ) {
-            Some((rt(status_dyn_ref), pool.list(&[ok])))
-        } else {
-            Some((rt(status_error), args))
-        }
-    }
-
-    /// The inputs a joined build runs ([`Packages::inputs_from`]). `order`
-    /// is the init order its last input reaches. Each init goes to the
-    /// first input whose uses reach its module, so it runs when it ran as
-    /// the session first ran its inputs one at a time
-    /// (`module.init.cycle.once`). Its place among that input's inits is
-    /// the same too: an input's init order is the last one's, cut to the
-    /// modules the input reaches.
-    fn joined_inputs(
-        &self,
-        order: &[(DefId, &str)],
-        key_of: &dyn Fn(&DefId) -> Option<Hash128>,
-    ) -> hd_base::StageResult<Vec<JoinedInput>> {
-        // Each module's first input, by its place in `inputs`: a module is
-        // walked once, when the first input reaches it.
-        let repl = &self.repl_inputs;
-        let inputs: Vec<(u32, usize)> = repl
-            .sorted
-            .iter()
-            .filter(|(n, _)| repl.builds(*n))
-            .copied()
-            .collect();
-        let mut owner: Vec<Option<usize>> = vec![None; self.table.modules.len()];
-        for (i, &(_, m)) in inputs.iter().enumerate() {
-            let mut stack = vec![m];
-            while let Some(x) = stack.pop() {
-                if owner[x].is_none() {
-                    owner[x] = Some(i);
-                    stack.extend(self.use_edges(x));
-                }
-            }
-        }
-        // One pass over `order` deals each init to its module's input, so
-        // the split costs the inits plus the inputs, not their product.
-        let mut inits: Vec<Vec<Hash128>> = vec![Vec::new(); inputs.len()];
-        let mut own: Vec<Vec<(DefId, Hash128)>> = vec![Vec::new(); inputs.len()];
-        for (d, module) in order {
-            let Some((m, i)) = self
-                .table
-                .module(module)
-                .and_then(|k| Some((k.idx(), owner[k.idx()]?)))
-            else {
-                continue;
-            };
-            if let Some(k) = key_of(d) {
-                inits[i].push(k);
-                if m == inputs[i].1 {
-                    own[i].push((*d, k));
-                }
-            }
-        }
-        crate::work::init_order_steps(order.len() + inputs.len());
-        let mut out = Vec::with_capacity(inputs.len());
-        for ((&(number, _), inits), own) in inputs.iter().zip(inits).zip(own) {
-            let Some(&(def, key)) = own.first() else {
-                return Err(NotImplemented::new(
-                    Stage::Collect,
-                    "a joined REPL input without its own init",
-                ));
-            };
-            out.push(JoinedInput {
-                number,
-                def,
-                key,
-                inits,
-                own: own.into_iter().map(|(_, k)| k).collect(),
-            });
-        }
-        Ok(out)
-    }
-
-    /// The program's module cycles (`module.init.cycle`) and one global
-    /// initialization order over them, built once per collect: each cycle
-    /// after the cycles it uses (`module.init.cycle.once`), ties by the
-    /// least module identity (`module.init.cycle.ready-order`). Every
-    /// root's order is this one restricted to the cycles the root reaches:
-    /// a cycle ready in the restriction is ready in the whole graph, since
-    /// it uses only reached cycles, so the least-identity choice is the
-    /// same in both. One pass over the use graph: Tarjan's components,
-    /// then Kahn's order with a heap keyed by each cycle's least identity.
-    /// Cost: O(modules + uses) for the edges and components, plus
-    /// O(cycles log cycles + edges log edges) for the heap and the
-    /// deduplicated cycle edges.
-    fn init_graph(&self) -> InitGraph {
-        let n = self.table.modules.len();
-        let edges: Vec<Vec<usize>> = (0..n).map(|m| self.use_edges(m)).collect();
-        let starts: Vec<usize> = (0..n).collect();
-        let (cycles, comp) = strongly_connected(&edges, &starts);
-        let mut steps = n + cycles.len();
-        let deps: Vec<Vec<usize>> = cycles
-            .iter()
-            .enumerate()
-            .map(|(c, ms)| {
-                let mut d: Vec<usize> = ms
-                    .iter()
-                    .flat_map(|m| &edges[*m])
-                    .map(|w| comp[*w])
-                    .filter(|x| *x != c)
-                    .collect();
-                steps += d.len();
-                d.sort_stable();
-                d.dedup();
-                d
-            })
-            .collect();
-        let name: Vec<&str> = cycles
-            .iter()
-            .map(|ms| {
-                ms.iter()
-                    .map(|m| self.table.modules[*m].path.as_str())
-                    .min()
-                    .unwrap_or("")
-            })
-            .collect();
-        // Each cycle's count of dependencies not yet ordered, and the
-        // cycles that wait on it; the ready cycles by least identity.
-        let mut waiting: Vec<usize> = deps.iter().map(Vec::len).collect();
-        let mut users: Vec<Vec<usize>> = vec![Vec::new(); cycles.len()];
-        for (c, ds) in deps.iter().enumerate() {
-            for &d in ds {
-                users[d].push(c);
-            }
-        }
-        let mut ready: std::collections::BinaryHeap<std::cmp::Reverse<(&str, usize)>> = (0..cycles
-            .len())
-            .filter(|c| waiting[*c] == 0)
-            .map(|c| std::cmp::Reverse((name[c], c)))
-            .collect();
-        let mut pos = vec![0; cycles.len()];
-        let mut next_pos = 0;
-        while let Some(std::cmp::Reverse((_, c))) = ready.pop() {
-            pos[c] = next_pos;
-            next_pos += 1;
-            for &u in &users[c] {
-                waiting[u] -= 1;
-                if waiting[u] == 0 {
-                    ready.push(std::cmp::Reverse((name[u], u)));
-                }
-            }
-        }
-        crate::work::init_order_steps(steps);
-        InitGraph {
-            comp,
-            cycles,
-            deps,
-            pos,
-        }
-    }
-
-    /// The init bodies a program root module `entry` reaches, in
-    /// initialization order ([`reached_cycles`]). A test run also
-    /// initializes the modules its `tests:` block uses
-    /// (`module.init.tests`): those uses make no edge of the use graph
-    /// (`module.cycle.test-code`), so they are further roots, and the union
-    /// of what the roots reach runs in the one ready order
-    /// (`module.init.cycle.ready-order`).
-    fn root_init_order<'a>(
-        &'a self,
-        graph: &InitGraph,
-        query: &mut InitQuery<'a>,
-        entry: &str,
-        init_of: &dyn Fn(&str) -> DefId,
-        has_init: &dyn Fn(&str) -> bool,
-    ) -> hd_base::StageResult<Vec<(DefId, &'a str)>> {
-        let roots = self.init_roots(entry);
-        let mut out = Vec::new();
-        for c in reached_cycles(graph, query, &roots) {
-            out.extend_from_slice(self.cycle_bodies_once(graph, query, c, init_of, has_init)?);
-        }
-        Ok(out)
-    }
-
-    /// The modules a root module `entry`'s initialization starts from:
-    /// itself, and in a test run the modules its `tests:` block uses
-    /// (`module.init.tests`; [`Self::root_init_order`]).
-    fn init_roots(&self, entry: &str) -> Vec<usize> {
-        let Some(m) = self.table.module(entry).map(ModuleId::idx) else {
+    /// The modules whose initialization a test run of module `m` starts from
+    /// too, those that its `tests:` block uses (`module.init.tests`).
+    fn tests_use(&self, m: usize) -> Vec<usize> {
+        if !matches!(self.goal, Goal::Tests { .. }) || self.role(m) != "test" {
             return Vec::new();
-        };
-        let mut roots = vec![m];
-        // The runtime's inits include those of every module whose functions
-        // emitted code calls ([`Runtime`]), as std.rt.loan,
-        // which no hd code uses.
-        if entry == self.init_runtime() {
-            for (path, _) in &self.runtime().functions {
-                if let Some(id) = self.table.module(path).map(ModuleId::idx)
-                    && !roots.contains(&id)
-                {
-                    roots.push(id);
-                }
-            }
         }
-        if matches!(self.goal, Goal::Tests { .. }) && self.role(m) == "test" {
-            roots.extend(
-                self.skim_of(m)
-                    .test_uses
-                    .iter()
-                    .filter_map(|u| self.table.module_of_use(u))
-                    .map(ModuleId::idx),
-            );
-        }
-        roots
-    }
-
-    /// The init bodies of cycle `c` ([`Self::cycle_bodies`]), computed
-    /// once per collect.
-    fn cycle_bodies_once<'q, 'a>(
-        &'a self,
-        graph: &InitGraph,
-        query: &'q mut InitQuery<'a>,
-        c: usize,
-        init_of: &dyn Fn(&str) -> DefId,
-        has_init: &dyn Fn(&str) -> bool,
-    ) -> hd_base::StageResult<&'q [(DefId, &'a str)]> {
-        if query.bodies[c].is_none() {
-            let bodies = self.cycle_bodies(graph, query, c, init_of, has_init)?;
-            query.bodies[c] = Some(bodies);
-        }
-        Ok(query.bodies[c].as_deref().unwrap_or_default())
-    }
-
-    /// A test program's init units ([`hd_wasm::Entry::Tests`]): every
-    /// cycle some test module's group reaches, each once, the runtime's
-    /// first (`crates/hd_wasm/DESIGN.md` §23.16) and then the rest in the
-    /// global order, with each unit's direct dependencies and each group's
-    /// root units. A group's run order is its reached units by number:
-    /// the runtime's, then the global order restricted to the rest.
-    /// Cost: O(cycles + edges + roots) plus a sort of the reached cycles,
-    /// where a list per group cost O(groups x reached).
-    fn test_init_units<'a>(
-        &'a self,
-        graph: &InitGraph,
-        query: &mut InitQuery<'a>,
-        runtime: &str,
-        root_modules: &[String],
-        init_of: &dyn Fn(&str) -> DefId,
-        has_init: &dyn Fn(&str) -> bool,
-    ) -> hd_base::StageResult<TestUnits<'a>> {
-        let runtime_roots: Vec<usize> = self
-            .table
-            .module(runtime)
+        (self.skim_of(m).test_uses.iter())
+            .filter_map(|u| self.table.module_of_use(u))
             .map(ModuleId::idx)
-            .into_iter()
-            .collect();
-        let first = reached_cycles(graph, query, &runtime_roots);
-        let group_roots: Vec<Vec<usize>> =
-            root_modules.iter().map(|m| self.init_roots(m)).collect();
-        let all: Vec<usize> = group_roots.iter().flatten().copied().collect();
-        let rest = reached_cycles(graph, query, &all);
-        let mut unit_of = vec![u32::MAX; graph.cycles.len()];
-        let mut order: Vec<usize> = Vec::with_capacity(first.len() + rest.len());
-        for c in first.into_iter().chain(rest) {
-            if unit_of[c] == u32::MAX {
-                unit_of[c] = u32_of(order.len());
-                order.push(c);
-            }
-        }
-        let deps = order
-            .iter()
-            .map(|c| graph.deps[*c].iter().map(|d| unit_of[*d]).collect())
-            .collect();
-        let groups = group_roots
-            .iter()
-            .map(|ms| {
-                let mut g: Vec<u32> = runtime_roots
-                    .iter()
-                    .chain(ms)
-                    .map(|m| unit_of[graph.comp[*m]])
-                    .collect();
-                g.sort_stable();
-                g.dedup();
-                g
-            })
-            .collect();
-        let mut bodies = Vec::with_capacity(order.len());
-        for c in order {
-            bodies.push(
-                self.cycle_bodies_once(graph, query, c, init_of, has_init)?
-                    .to_vec(),
-            );
-        }
-        Ok(TestUnits {
-            bodies,
-            deps,
-            groups,
-        })
+            .collect()
     }
 
-    /// The init bodies of cycle `c`, in order, each with its module's path.
-    fn cycle_bodies<'a>(
-        &'a self,
-        graph: &InitGraph,
-        query: &mut InitQuery<'a>,
-        c: usize,
-        init_of: &dyn Fn(&str) -> DefId,
-        has_init: &dyn Fn(&str) -> bool,
-    ) -> hd_base::StageResult<Vec<(DefId, &'a str)>> {
-        let mut paths: Vec<&'a str> = graph.cycles[c]
-            .iter()
-            .map(|m| self.table.modules[*m].path.as_str())
-            .filter(|p| has_init(p))
-            .collect();
-        paths.sort_stable();
-        if paths.is_empty() {
-            return Ok(Vec::new());
+    /// The body that runs each of a cycle's `runs`: its module's whole init
+    /// when it is the module's one run, else the run's own body.
+    fn run_defs(&self, runs: &[InitRun]) -> Vec<DefId> {
+        let mut per_module: HashMap<&str, usize> = HashMap::default();
+        for r in runs {
+            *per_module.entry(&r.module).or_default() += 1;
         }
-        let unit = self.table.modules[graph.cycles[c][0]].unit.idx();
-        if query.indexed.insert(unit) {
-            // A unit's cycle runs, by the cycle of their first module.
-            for runs in self.init_runs[unit].get().into_iter().flatten() {
-                if let Some(m) = runs.first().and_then(|r| self.table.module(&r.module)) {
-                    query.runs_of.insert(graph.comp[m.idx()], runs);
-                }
-            }
-        }
-        let Some(&runs) = query.runs_of.get(&c) else {
-            // A cycle of one module runs its whole init in source order
-            // (`module.init.source-order-single`).
-            if let [p] = paths[..] {
-                return Ok(vec![(init_of(p), p)]);
-            }
-            return Err(NotImplemented::new(
-                Stage::Collect,
-                "a module cycle without its init order",
-            ));
-        };
-        let per_module = runs_per_module(runs);
-        Ok(runs
-            .iter()
+        (runs.iter())
             .map(|r| {
-                let alone = per_module.get(r.module.as_str()) == Some(&1);
-                (self.run_def(r, alone, init_of), r.module.as_str())
+                let init = self.init_def(&r.module);
+                if per_module[r.module.as_str()] == 1 {
+                    return init;
+                }
+                let run = format!("run{}", r.start);
+                (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
-            .collect())
-    }
-
-    /// The body that runs `r`, one of a cycle's runs: its module's whole
-    /// init when it is the module's one run (`alone`), else the run's own
-    /// body.
-    fn run_def(&self, r: &InitRun, alone: bool, init_of: &dyn Fn(&str) -> DefId) -> DefId {
-        let init = init_of(&r.module);
-        if alone {
-            return init;
-        }
-        self.names().member(
-            init,
-            hd_intern::PathKind::Hidden,
-            &format!("run{}", r.start),
-        )
+            .collect()
     }
 
     /// Read checked signatures after the task graph on cold and warm runs.
@@ -11595,183 +10724,20 @@ impl Run<'_> {
             let names = self.names();
             let path = |d: DefId| names.path(d);
             let body = |id| self.collected_body(p, &c.collected, id);
-            let inits = &c.collected.inits;
-            let entry = match &c.roots {
-                #[cfg(feature = "fixtures")]
-                Roots::Fixture(roots) => hd_wasm::Entry::Fixture {
-                    roots: roots.clone(),
-                },
-                Roots::Main {
-                    def,
-                    key,
-                    entry_inits,
-                    report,
-                } => hd_wasm::Entry::Main {
-                    main: *def,
-                    key: *key,
-                    inits: inits
-                        .iter()
-                        .map(|k| (*k, !entry_inits.contains(k)))
-                        .collect(),
-                    report: *report,
-                    worker: c.collected.worker,
-                    step: c.collected.step,
-                },
-                // This whole-history build runs every
-                // init, so the first own body is among them.
-                Roots::Script {
-                    def,
-                    key,
-                    own,
-                    report,
-                } => {
-                    // The inits before the script's root body, then those after
-                    // it: the later runs of its module cycle and the cycles
-                    // after it. ruled out: the root is the entry's first own
-                    // init body, and `pkg.mono.collect` pushes every init's
-                    // instance into `inits` in order, so `key` is there. A `?`
-                    // report ends the script, so no init may follow it; none
-                    // does, as no module may use an entry module
-                    // (`module.path.main-no-use`, `cli.exe.entry-no-use`,
-                    // `cli.task.program-use`), so its cycle is itself alone and
-                    // `init_graph`'s order puts it after every cycle it uses
-                    // (`module.init.cycle.once`).
-                    let before = inits.iter().take_while(|k| *k != key);
-                    let after: Vec<_> = inits.iter().skip_while(|k| *k != key).skip(1).collect();
-                    debug_assert!(inits.contains(key), "a script's init that is not run");
-                    debug_assert!(
-                        report.is_none() || after.is_empty(),
-                        "a script using `?` whose module cycle runs inits after it"
-                    );
-                    hd_wasm::Entry::Script {
-                        init: *def,
-                        key: *key,
-                        before: before.map(|k| (*k, true)).collect(),
-                        after: after.into_iter().map(|k| (*k, !own.contains(k))).collect(),
-                        report: *report,
-                    }
-                }
-                Roots::Inputs(inputs) => {
-                    // The inits no input reaches through its uses, as the
-                    // linear runtime's, which the compiler roots: they run
-                    // first, before the first input's.
-                    let mut first: Vec<(Hash128, bool)> = inits
-                        .iter()
-                        .filter(|k| !inputs.iter().any(|i| i.inits.contains(k)))
-                        .map(|k| (*k, true))
-                        .collect();
-                    let mut out = Vec::new();
-                    for i in inputs {
-                        // As `Roots::Script`'s split, over the input's own inits.
-                        let Some(at) = i.inits.iter().position(|k| *k == i.key) else {
-                            self.stage::<()>(
-                                Stage::Link,
-                                Err(NotImplemented::bug(
-                                    Stage::Link,
-                                    "a joined REPL input whose init is not run",
-                                )),
-                            );
-                            return None;
-                        };
-                        out.push(hd_wasm::ReplInput {
-                            number: i.number,
-                            init: i.def,
-                            key: i.key,
-                            before: std::mem::take(&mut first)
-                                .into_iter()
-                                .chain(i.inits[..at].iter().map(|k| (*k, true)))
-                                .collect(),
-                            after: i.inits[at + 1..]
-                                .iter()
-                                .map(|k| (*k, !i.own.contains(k)))
-                                .collect(),
-                        });
-                    }
-                    hd_wasm::Entry::Inputs(out)
-                }
-                Roots::Tests {
-                    cases,
-                    units,
-                    deps,
-                    groups,
-                } => hd_wasm::Entry::Tests {
-                    cases: cases.clone(),
-                    step: c.collected.step,
-                    case_items: {
-                        hd_wasm::work::entry_roots(cases.len());
-                        cases.iter().map(|case| case.0).collect()
-                    },
-                    units: units.clone(),
-                    graph: test_graph_words(groups, deps),
-                    unit_offsets: u32_of(
-                        groups.len() + groups.iter().map(Vec::len).sum::<usize>() + 1,
-                    ),
-                    runtime_inits: {
-                        // One pass over the instance table for the inits the
-                        // groups name, not a scan of it per init.
-                        let table = &c.collected.table;
-                        let runtime = names.module(hd_iface::known::RUNTIME_MODULE);
-                        let wanted: HashSet<Hash128> = units.iter().flatten().copied().collect();
-                        table
-                            .key
-                            .iter()
-                            .zip(&table.item)
-                            .filter(|(k, item)| {
-                                wanted.contains(*k) && {
-                                    let mut module = names.module_node(**item);
-                                    let mut inside = false;
-                                    while module.get().is_some() && !inside {
-                                        inside = module == runtime;
-                                        module = names.paths.parent(module);
-                                    }
-                                    inside
-                                }
-                            })
-                            .map(|(k, _)| *k)
-                            .collect()
-                    },
-                },
-                Roots::Scenario {
-                    def,
-                    key,
-                    entry_inits,
-                    report,
-                    cleanup,
-                } => hd_wasm::Entry::Scenario {
-                    main: *def,
-                    key: *key,
-                    inits: inits
-                        .iter()
-                        .map(|k| (*k, !entry_inits.contains(k)))
-                        .collect(),
-                    report: *report,
-                    cleanup: *cleanup,
-                    hold: self.scenario_hold(p),
-                },
-            };
             let c_tables = self.c_link_tables(env);
-            // The entry poll creates the contract roots from its requirement
-            // row. A returned handle and an unused declaration are not roots.
-            // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
-            // per row key, no work for fixed targets or host-free packages.
+            // The contract of the engine is that of the values which the host
+            // gives the entry. A returned handle and an unused declaration are
+            // none. No work for fixed targets or host-free packages.
             let features = if self.host_contract_key.is_some()
                 && self.features != HostTargets::fixed(self.features.default)
             {
-                let roots = entry.provider_roots();
-                self.features.for_module(
-                    roots
-                        .into_iter()
-                        .flat_map(|def| env.root_keys(&[def]))
-                        .flatten()
-                        .filter_map(|key| {
-                            let wire = env.host_bridge(key).map_or(key, |bridge| bridge.wire);
-                            let (def, _) = self.pool.trait_value_parts(wire);
-                            self.host_index
-                                .declared
-                                .get(&self.package_trait_path(def)?)?;
-                            Some(c_tables.contains_key(&def))
-                        }),
-                )
+                self.features
+                    .for_module(c.collected.traits.iter().filter_map(|&def| {
+                        self.host_index
+                            .declared
+                            .get(&self.package_trait_path(def)?)?;
+                        Some(c_tables.contains_key(&def))
+                    }))
             } else {
                 self.features.default
             };
@@ -11786,19 +10752,21 @@ impl Run<'_> {
             };
             let input = hd_wasm::Input {
                 pool: &self.pool,
-                env,
+                span: &|at| env.source_span(at),
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
                 result: self.known.result,
-                entry,
+                roots: c.starts.roots(),
+                held: self.scenario_hold(p),
+                runs: !matches!(self.goal, Goal::Fixture { .. }),
+                inputs: self.repl_inputs.joined,
                 gates: self.gates,
                 checked: self.checked(),
                 report: self.report(),
                 features,
-                host_refs: &c.host_refs,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -11993,6 +10961,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             "an owned form's stored hash is not its encoding's"
         );
         Some(wired)
+    }
+    fn type_content(&self, t: Ty) -> Option<Hash128> {
+        self.run.type_content(t)
     }
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
@@ -12339,75 +11310,6 @@ fn encode_runs(cycles: &[Vec<InitRun>]) -> Vec<u8> {
     w.bytes
 }
 
-/// The cycles the modules `roots` reach, in initialization order
-/// (spec/lang/10-modules.md, "Initialization Order"): the global order
-/// of [`Self::init_graph`] restricted to them. Cost: O(r log r + e)
-/// for the r cycles reached and their e edges.
-fn reached_cycles(graph: &InitGraph, query: &mut InitQuery<'_>, roots: &[usize]) -> Vec<usize> {
-    query.now += 1;
-    let now = query.now;
-    let mut stack: Vec<usize> = Vec::new();
-    for &m in roots {
-        let c = graph.comp[m];
-        if query.mark[c] != now {
-            query.mark[c] = now;
-            stack.push(c);
-        }
-    }
-    let mut reached: Vec<usize> = Vec::new();
-    let mut edges = 0;
-    while let Some(c) = stack.pop() {
-        reached.push(c);
-        edges += graph.deps[c].len();
-        for &d in &graph.deps[c] {
-            if query.mark[d] != now {
-                query.mark[d] = now;
-                stack.push(d);
-            }
-        }
-    }
-    crate::work::init_order_steps(reached.len() + edges);
-    reached.sort_stable_by_key(|c| graph.pos[*c]);
-    reached
-}
-
-/// How many of a cycle's `runs` each module has: a module with one run
-/// runs its whole init. One pass, so a lookup per run is one probe.
-fn runs_per_module(runs: &[InitRun]) -> HashMap<&str, usize> {
-    let mut per_module: HashMap<&str, usize> = HashMap::default();
-    for r in runs {
-        *per_module.entry(r.module.as_str()).or_default() += 1;
-    }
-    per_module
-}
-
-/// A test program's unit graph as [`hd_wasm::Entry::Tests`] lays it out:
-/// the group offsets, the groups' root units, the unit offsets and the
-/// units' dependencies, each offset a word index. Linear in the groups,
-/// roots, units and edges.
-fn test_graph_words(groups: &[Vec<u32>], deps: &[Vec<u32>]) -> Vec<u32> {
-    // `hd.test.init`'s descending sweep needs each dependency numbered first.
-    debug_assert!((deps.iter().zip(0..)).all(|(d, u)| d.iter().all(|&x| x < u)));
-    let roots: usize = groups.iter().map(Vec::len).sum();
-    let edges: usize = deps.iter().map(Vec::len).sum();
-    let mut words: Vec<u32> = Vec::with_capacity(groups.len() + roots + deps.len() + edges + 2);
-    let mut next = groups.len() + 1;
-    for g in groups {
-        words.push(u32_of(next));
-        next += g.len();
-    }
-    words.push(u32_of(next));
-    words.extend(groups.iter().flatten());
-    let mut next = words.len() + deps.len() + 1;
-    for d in deps {
-        words.push(u32_of(next));
-        next += d.len();
-    }
-    words.push(u32_of(next));
-    words.extend(deps.iter().flatten());
-    words
-}
-
 /// What every program of a build links of the runtime
 /// (`selfhost/src/emit/runtime.hd`).
 #[derive(Default)]
@@ -12416,55 +11318,6 @@ struct Runtime {
     init: String,
     /// The functions that emitted code calls, each with its module.
     functions: Vec<(String, String)>,
-}
-
-/// A test program's init units ([`Run::test_init_units`]): each unit's
-/// init bodies, its direct dependencies, and each group's root units.
-struct TestUnits<'a> {
-    bodies: Vec<Vec<(DefId, &'a str)>>,
-    deps: Vec<Vec<u32>>,
-    groups: Vec<Vec<u32>>,
-}
-
-/// A program's module cycles and their one initialization order
-/// ([`Run::init_graph`]).
-struct InitGraph {
-    /// Each module's cycle.
-    comp: Vec<usize>,
-    /// Each cycle's modules.
-    cycles: Vec<Vec<usize>>,
-    /// The cycles each cycle uses directly, without repeats.
-    deps: Vec<Vec<usize>>,
-    /// Each cycle's position in the global initialization order.
-    pos: Vec<usize>,
-}
-
-/// The state of the init order queries of one collect
-/// ([`reached_cycles`]): a visit mark per cycle, so a query
-/// costs what it reaches, and each cycle's bodies, computed once.
-struct InitQuery<'a> {
-    /// The query that last reached each cycle.
-    mark: Vec<usize>,
-    /// The current query.
-    now: usize,
-    /// Each cycle's init bodies, once computed.
-    bodies: Vec<Option<Vec<(DefId, &'a str)>>>,
-    /// The units whose cycle runs `runs_of` holds.
-    indexed: HashSet<usize>,
-    /// A multi-module cycle's runs, by the cycle.
-    runs_of: HashMap<usize, &'a [InitRun]>,
-}
-
-impl InitQuery<'_> {
-    fn new(graph: &InitGraph) -> Self {
-        Self {
-            mark: vec![0; graph.cycles.len()],
-            now: 0,
-            bodies: vec![None; graph.cycles.len()],
-            indexed: HashSet::default(),
-            runs_of: HashMap::default(),
-        }
-    }
 }
 
 fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
@@ -13140,8 +11993,8 @@ impl Env<'_> {
     }
 }
 
-impl ProgramEnv for Env<'_> {
-    fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
+impl Env<'_> {
+    pub(crate) fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
             return Some(self.run.item_span(at.item, 0));
@@ -13155,7 +12008,7 @@ impl ProgramEnv for Env<'_> {
         let source = self.run.src(module.idx());
         Some(source.span(source.parse.tree.node(at.node)))
     }
-    fn generic_rows(&self, def: DefId) -> Vec<bool> {
+    pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self
             .sig(def)
             .map(|s| &s.generics)
@@ -13178,7 +12031,7 @@ impl ProgramEnv for Env<'_> {
         rows.extend(own.into_iter().flatten().map(|g| g.row));
         rows
     }
-    fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
+    pub(crate) fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
         let ItemData::Method { owner, .. } = &self.p.items.get(def)?.data else {
             return None;
         };
@@ -13193,7 +12046,7 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
-    fn generics_owner(&self, def: DefId) -> DefId {
+    pub(crate) fn generics_owner(&self, def: DefId) -> DefId {
         // A declared item is never a default or facts body: the item
         // table answers for every function, with no decode.
         if self.p.items.get(def).is_some() {
@@ -13222,7 +12075,7 @@ impl ProgramEnv for Env<'_> {
         }
         def
     }
-    fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)> {
+    pub(crate) fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)> {
         let it = self.p.items.get(impl_)?;
         match &it.data {
             ItemData::Impl {
@@ -13236,9 +12089,6 @@ impl ProgramEnv for Env<'_> {
             )),
             _ => None,
         }
-    }
-    fn path_hash(&self, def: DefId) -> Hash128 {
-        self.run.names().path_hash(def)
     }
 }
 

@@ -614,7 +614,8 @@ struct Uses['a]:
     g: &'a Gen['a]
     sol: &'a Solution
     nodes: Nodes? = .None
-    base: usize
+    # The nodes that the body is made from.
+    made_from: (usize, usize)
     scopes: Map[Origin, Scope?] = {}
     by_set: List[(*mut Within)?]
 
@@ -649,7 +650,7 @@ impl['a] Uses['a]:
         found := match self.declared(o):
             .Some((n, temp)) =>
                 if self.nodes.is_none():
-                    self.nodes = .Some(Nodes::new(self.g.f.src, self.base))
+                    self.nodes = .Some(Nodes::new(self.g.f.src, self.made_from))
                 match &self.nodes:
                     .Some(nodes) if self.provided(o) => nodes.provider(n)
                     .Some(nodes) => nodes.scope(n, temp)
@@ -837,11 +838,11 @@ pub fn unscoped(
     g: &Gen,
     sol: &Solution,
     skip: &Seen[u32],
-    base: usize,
+    made_from: (usize, usize),
     returned: &Seen[u32],
     words: &Words,
 ) -> List[Row]:
-    let mut uses = Uses { g, sol, base, by_set: List::filled(sol.count(), .None) }
+    let mut uses = Uses { g, sol, made_from, by_set: List::filled(sol.count(), .None) }
     let mut out: List[Row] = []
     b := g.f.b
     let i: usize = 0

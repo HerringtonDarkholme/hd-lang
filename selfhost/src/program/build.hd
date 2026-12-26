@@ -467,16 +467,13 @@ impl Build:
             .Some(known) => return known
             .None => pass
         self.declare(&[def])
-        match self.items.get(&def):
-            .Some(known) => known.value
-            .None => box(unknown_item())
+        self.kept(self.items, &def).unwrap_or_else(fn(): box(unknown_item()))
 
     ## Works out the facts of the items among `defs` the stage does not have.
     ## It asks for their declarations in one question, then in one for those
-    ## of what they are members of, which most items share. An item with no
-    ## declaration of its own, as a default's body has none, is one its asker
-    ## names alone: its answer reads that body, and so does whoever uses one
-    ## asked with it.
+    ## of what they are members of, which most items share. The answer for an
+    ## item with no declaration of its own, as a default's body has none, reads
+    ## that body: whoever uses the item reads it, and no one else.
     pub fn declare(&self, defs: &List[u32]) -> void:
         let mut items = self.items
         let mut wanted: List[u32] = [for d in defs if !items.contains_key(d) => *d]
@@ -538,7 +535,8 @@ impl Build:
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
-        let (mut r, note) = self.ask("item", &tables, &words)
+        # Each item has a note of its own, so the answer has none.
+        let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
@@ -546,7 +544,7 @@ impl Build:
             return false
         let mut raws = self.raws
         let k = 0
-        for raw in found:
+        for (note, raw) in found:
             let value: *Raw = box(raw)
             raws[defs[k]] = Kept { value, note }
             k += 1
@@ -1308,6 +1306,7 @@ tests:
             let mut tables = table_telling(told)
             let mut words = writer()
             for _ in 0..r.count():
+                words.u32(NONE)
                 words.u8(0)
                 own := t.def(r.u32()).unwrap()
                 words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))

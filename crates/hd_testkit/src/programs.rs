@@ -1916,6 +1916,33 @@ pub enum Holds {
     ItsOwnTrait,
 }
 
+/// `n` modules, each using the one before it and each with a top-level
+/// binding, and a test module for each (#2063).
+#[must_use]
+pub fn tested_module_chain(n: usize) -> MemorySources {
+    let mut src = MemorySources::default();
+    src.insert("src/m0.hd", "base0 := +1\n\npub fn step0() -> i32: base0\n");
+    for i in 1..n {
+        let p = i - 1;
+        src.insert(
+            &format!("src/m{i}.hd"),
+            &format!(
+                "use pkg.m{p}.step{p}\n\nbase{i} := step{p}()\n\npub fn step{i}() -> i32: base{i} + 1\n"
+            ),
+        );
+    }
+    for i in 0..n {
+        src.insert(
+            &format!("src/m{i}_test.hd"),
+            &format!(
+                "use pkg.m{i}.step{i}\nuse std.testing.assert_equal\n\nit(\"chain {i}\"):\n    assert_equal(step{i}(), {}, reason=\"counts up\")\n",
+                i + 1
+            ),
+        );
+    }
+    src
+}
+
 /// `n` modules, each calling the one before.
 #[must_use]
 pub fn module_chain(n: usize, holds: Holds) -> MemorySources {

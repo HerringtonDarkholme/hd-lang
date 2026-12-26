@@ -116,6 +116,45 @@ fn edits_emit_only_their_readers(n: usize) {
     );
 }
 
+/// `n` functions whose second parameter has a default, `first` the first
+/// one's, and a `main` that calls each without it.
+fn defaults_program(n: usize, first: &str) -> Vec<(String, String)> {
+    let mut main = String::from("fn twice(x: i64) -> i64:\n    x * 2\n");
+    for i in 0..n {
+        let by = if i == 0 { first } else { "1" };
+        let _ = write!(
+            main,
+            "\nfn step{i}(x: i64, by: i64 = twice({by})) -> List[i64]:\n    [x, by, {i}]\n"
+        );
+    }
+    main += "\npub fn main() -> void $ Console:\n    let mut s: usize = 0\n";
+    for i in 0..n {
+        let _ = writeln!(main, "    s = s + step{i}({i}).len()");
+    }
+    main += "    println(\"$s\")\n";
+    vec![("main.hd".into(), main)]
+}
+
+/// An edit of one default argument emits its own body and `main`, which
+/// runs it, at any number of defaults. A stage asks for what it reads of all
+/// of them in one question, and each unit reads its own alone.
+#[test]
+fn an_edit_of_one_default_emits_its_readers_alone() {
+    for n in [8, 32] {
+        let store = hd_testkit::warm_std_store();
+        let cold = build(&store, &defaults_program(n, "1"));
+        assert!(own_emitted(&cold).len() > n, "n = {n}");
+        let edited = defaults_program(n, "3");
+        let warm = build(&store, &edited);
+        let emitted = &warm.counters.units_emitted;
+        assert_eq!(emitted.len(), 2, "n = {n}: {emitted:?}");
+        assert_eq!(
+            warm.wasm,
+            build(&hd_testkit::warm_std_store(), &edited).wasm
+        );
+    }
+}
+
 /// `n` functions `step0` .. and `note`, whose body is `note`, none of them
 /// inlined, and a `main` that calls each.
 fn release_program(n: usize, note: &str) -> Vec<(String, String)> {

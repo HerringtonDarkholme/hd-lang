@@ -1466,7 +1466,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   `main!` that suspends. `block_on` drives with the same checks. It
   hands the outer driver a rewake after an abandon, and after taking host
   completions, which may belong to the outer driver's tasks.
-- **Scenarios.** `Entry::Scenario` is `main`'s entry with
+- **Scenarios.** `Entry.Scenario` is `main`'s entry with
   `hd.scenario.cleanup`. Its held call answers every poll Pending, and
   flags the frame active for `reentrant-poll`. A direct step of the held
   call builds the frame through the cold constructor. A runtime profile's
@@ -2426,7 +2426,7 @@ anchors and panic reporting keep their behavior.
 
 ### 23.34 Development Fixture Retention
 
-`Entry::Fixture` gives the linker private instance roots. Every collected
+`Entry.Fixture` gives the linker private instance roots. Every collected
 instance defined in the case module is retained, including closure bodies,
 named generic instantiations and generated suspension parts, even if a
 constant branch or cross-function fold removes its last caller. Their

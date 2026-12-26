@@ -24,6 +24,7 @@ use pkg.mono.program.{
     TargetKind,
     VTable,
 }
+use pkg.mono.starts.Starts
 use pkg.mono.whole.Driven
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
@@ -113,7 +114,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..5:
+    for _ in 0..6:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -403,6 +404,19 @@ impl ProgramFile:
             out.push(Several { key, ty, written, words })
         if self.ok(): .Some(out) else: .None
 
+    ## What the program's host runs, but the traits of what it gives, which only
+    ## the driver reads.
+    pub fn starts(&mut self) -> Starts?:
+        self.s.r.seek(self.parts[5])
+        let mut out = Starts {}
+        out.polled = [for _ in 0..self.s.r.count() => self.def()?]
+        out.steps = self.flag()
+        for _ in 0..self.s.r.count():
+            key := self.ty()?
+            out.refs.push((key, self.s.r.hash()))
+        out.entry = read(&mut new_in(self.s.r.blob(), []))?
+        if self.ok(): .Some(out) else: .None
+
     ## What the program's tables are made from: a collected program with no
     ## instance, the targets its host may call, and the methods it calls
     ## through a trait value; what is driven there; the types whose existing
@@ -520,6 +534,12 @@ tests:
             runtime: runtime.clone(),
             floats: [.None, .Some(key(1)), .None],
         }
+        starts := Starts {
+            polled: [items[1]],
+            steps: true,
+            refs: [(text, key(8))],
+            entry: .Fixture([key(1)]),
+        }
         let mut told = box(Told::new())
         let mut w = writer()
         assert(
@@ -529,6 +549,7 @@ tests:
                 &loans,
                 &[slot],
                 &merging,
+                &starts,
                 pool,
                 paths,
                 told,
@@ -568,6 +589,11 @@ tests:
         let (tables, driven, _, _) = file.for_tables().unwrap()
         assert_equal((tables.dyn_methods.len(), driven.awaited.len()), (1, 1))
         assert(driven.ready.contains(&key(0)))
+
+        runs := file.starts().unwrap()
+        assert_equal([for d in &runs.polled => names.display(*d)], ["app/main/f1"])
+        assert_equal((runs.steps, runs.refs), (true, [(text_there, key(8))]))
+        assert_equal(runs.entry, .Fixture([key(1)]))
 
         bindings := file.bindings().unwrap()
         assert_equal(bindings.slots.len(), 1)
