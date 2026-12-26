@@ -67,6 +67,8 @@ mod contexts;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
+#[cfg(any(test, feature = "testing"))]
+use front::encode_overlaps;
 use front::{
     GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
     split_sections,
@@ -3998,12 +4000,12 @@ impl Run<'_> {
         self.gates.checked()
     }
 
-    /// Whether this checked build links the checked report's hooks.
     /// The stage report, its wait timed under `HD_TRACE`.
     fn report_lock(&self) -> std::sync::MutexGuard<'_, PipelineReport> {
         hd_base::trace::wait(hd_base::trace::Wait::Report, || lock(&self.report))
     }
 
+    /// Whether this checked build links the checked report's hooks.
     fn report(&self) -> bool {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
@@ -5178,9 +5180,8 @@ impl Run<'_> {
             let generic = |d: DefId| {
                 p.items
                     .get(d)
-                    .expect("fixture definition")
-                    .sig()
-                    .is_some_and(|s| !s.generics.is_empty())
+                    .and_then(|item| item.sig())
+                    .is_none_or(|s| !s.generics.is_empty())
                     || env.parent(d).is_some_and(|(_, n)| n != 0)
             };
             // Their modules do not matter: the program starts from the case's.

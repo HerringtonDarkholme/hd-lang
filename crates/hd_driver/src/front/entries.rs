@@ -335,7 +335,7 @@ pub(crate) fn decode_iface_diags(b: &[u8]) -> Option<IfaceDiags> {
     let mut out = Vec::new();
     for _ in 0..r.count() {
         let m = r.u32() as usize;
-        let code = Code::from_name(r.str()).unwrap_or(Code::Unsupported);
+        let code = Code::from_name(r.str())?;
         let severity = if r.u8() == 0 {
             Severity::Error
         } else {

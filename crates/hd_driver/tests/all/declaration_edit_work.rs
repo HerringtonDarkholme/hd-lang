@@ -149,7 +149,8 @@ fn a_body_edit_reads_no_declaration_again() {
         };
         let cold = read("", "some");
         assert_eq!(read("", "many"), 0, "k = {k}: an edit in a body");
-        let edited = read("pub struct Added:\n    pub by: W\n\n", "many");
+        let added = include_str!("programs/declaration_edit_work/added.hd");
+        let edited = read(added, "many");
         assert!(
             cold > 0 && (cold..=cold + 5).contains(&edited),
             "k = {k}: {cold} type rows, then {edited}"

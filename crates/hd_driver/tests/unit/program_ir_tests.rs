@@ -51,19 +51,7 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
 /// the checker stored: a run that decodes no column has only this.
 #[test]
 fn a_stored_body_says_what_the_driver_asks_of_it() {
-    let entry = checked_module(
-        "pub fn main() -> void $ Console:\n    \
-             println(\"${counted([1, 2], 3)}\")\n\
-         \n\
-         fn counted(items: List[i32], step: i32) -> usize:\n    \
-             let mut total = 0\n    \
-             let mut add = fn(k: usize) -> usize:\n        \
-                 total += k\n        \
-                 total + usize(step)\n    \
-             let spare = 0\n    \
-             _ := spare - 1\n    \
-             add(items.len())\n",
-    );
+    let entry = checked_module(include_str!("programs/stored_body.hd"));
     let pool = InternPool::new();
     let paths = PathTable::new();
     let syms = ShardedInterner::default();
@@ -110,11 +98,9 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
 #[test]
 fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
     let decoded = |n: usize| {
-        let steps = "    total += total * 2\n".repeat(n);
-        let entry = checked_module(&format!(
-            "pub fn main() -> void $ Console:\n    println(\"${{sum(1)}}\")\n\n\
-             fn sum(from: i32) -> i32:\n    let mut total = from\n{steps}    total\n"
-        ));
+        let step = "    total += total * 2\n";
+        let source = include_str!("programs/longer_body.hd").replace(step, &step.repeat(n));
+        let entry = checked_module(&source);
         let largest = body_index(&entry).expect("program body index");
         let largest = largest.into_iter().map(|(_, range)| &entry[range]);
         let bytes = largest.max_by_key(|b| b.len()).expect("a body").to_vec();
