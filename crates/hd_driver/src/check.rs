@@ -1,11 +1,10 @@
 //! What the driver reads of hd's checker, which is hd code
-//! (`selfhost/src/check`) that the front stage runs: the frame of a module's
-//! checked bodies, errors and facts ([`ported`]), and the few questions about
-//! types and declarations that later passes ask in Rust.
+//! (`selfhost/src/check`) that the front stage runs: the facts that tools ask
+//! of it ([`comparison`]), and the few questions about types and declarations
+//! that later passes ask in Rust.
 
 pub mod comparison;
 pub mod init;
-pub mod ported;
 pub mod tests;
 
 use hd_base::Span;

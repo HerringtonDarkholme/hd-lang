@@ -144,18 +144,17 @@ impl SourceFacts {
     /// `tables`, or `None` when they do not read. Cost: the facts.
     #[must_use]
     pub fn read(
-        bytes: &[u8],
+        r: &mut Reader<'_>,
         tables: &hd_types::wire::Tables,
         syms: &hd_intern::ShardedInterner,
         file: hd_base::FileId,
     ) -> Option<Self> {
-        let mut r = Reader::new(bytes);
         let mut out = Self::default();
         let node = |r: &mut Reader<'_>| NodeIdx::from_raw(r.u32());
         let bit = |of: u8, k: u8| of >> k & 1 != 0;
         for _ in 0..r.count() {
             out.comparisons.push(Comparison {
-                node: node(&mut r),
+                node: node(r),
                 left: primitive(r.u8())?,
                 right: primitive(r.u8())?,
             });
@@ -163,7 +162,7 @@ impl SourceFacts {
         for _ in 0..r.count() {
             let body = tables.def(r.u32())?;
             let local = LocalId::from_raw(r.u32());
-            let (at, name, of) = (node(&mut r), node(&mut r), r.u8());
+            let (at, name, of) = (node(r), node(r), r.u8());
             out.bindings.push(Binding {
                 body,
                 local,
@@ -174,13 +173,13 @@ impl SourceFacts {
                 mutability: bit(of, 2).then(|| Mutability {
                     primitive: bit(of, 3),
                     address_taken: bit(of, 4),
-                    pattern: node(&mut r),
+                    pattern: node(r),
                 }),
             });
         }
         for _ in 0..r.count() {
             let mut pattern = VariantPattern {
-                node: node(&mut r),
+                node: node(r),
                 variant: r.str().to_owned(),
                 fields: Vec::new(),
                 subs: Vec::new(),
@@ -189,22 +188,22 @@ impl SourceFacts {
                 pattern.fields.push(r.str().to_owned());
                 pattern
                     .subs
-                    .push(Some(node(&mut r)).filter(|n| *n != NodeIdx::NONE));
+                    .push(Some(node(r)).filter(|n| *n != NodeIdx::NONE));
             }
             out.patterns.push(pattern);
         }
         for _ in 0..r.count() {
-            out.unreachable.push(node(&mut r));
+            out.unreachable.push(node(r));
         }
         for _ in 0..r.count() {
             out.parameter_writes.push(ParameterWrite {
-                body: node(&mut r),
-                parameter: node(&mut r),
-                write: node(&mut r),
+                body: node(r),
+                parameter: node(r),
+                write: node(r),
             });
         }
         for _ in 0..r.count() {
-            let (at, selected, of) = (node(&mut r), r.u32(), r.u8());
+            let (at, selected, of) = (node(r), r.u32(), r.u8());
             out.discarded.push(DiscardedExpression {
                 node: at,
                 effect_free: bit(of, 0),
@@ -219,7 +218,7 @@ impl SourceFacts {
             });
         }
         for _ in 0..r.count() {
-            out.nested_steps.push(node(&mut r));
+            out.nested_steps.push(node(r));
         }
         for _ in 0..r.count() {
             // An alias's target is lowered for no item.
@@ -245,9 +244,9 @@ impl SourceFacts {
         }
         for _ in 0..r.count() {
             out.mentions.push(Mention {
-                node: node(&mut r),
+                node: node(r),
                 local: LocalId::from_raw(r.u32()),
-                declared: node(&mut r),
+                declared: node(r),
                 ty: r.str().to_owned(),
             });
         }

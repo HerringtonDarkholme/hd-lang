@@ -41,13 +41,14 @@ pub struct IfaceOut:
     pub visible: Hash128
     pub names: Hash128
 
-# A hash of what `w` holds after `tag` (`StableHasher::new`).
-fn tagged(tag: string) -> Writer:
+## A hash of what the writer holds after `tag` (`StableHasher::new`), which
+## [`finish`] gives.
+pub fn tagged(tag: string) -> Writer:
     let mut w = writer()
     w.str(tag)
     w
 
-fn finish(w: &Writer) -> Hash128:
+pub fn finish(w: &Writer) -> Hash128:
     xxh3_128(&w.bytes)
 
 fn generic_types(gs: &List[Generic], tys: &mut List[u32]) -> void:

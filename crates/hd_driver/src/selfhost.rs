@@ -372,9 +372,8 @@ impl Held<'_> {
             .map(drop)
     }
 
-    /// What the checker gives for `job`, of the unit at `path`: one table for
-    /// each of its `modules`, made from the build this instance holds of the
-    /// unit. `HD_WORK`'s `stage_bodies` counts the bodies.
+    /// What the checker gives for `job`, of the unit at `path`: each of its
+    /// `modules`, made from the build this instance holds of the unit.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -384,7 +383,7 @@ impl Held<'_> {
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<crate::check::ported::Ported>, NotImplemented> {
+    ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::bodies(names, bytes, modules)
         })
@@ -477,8 +476,8 @@ fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
 
 impl Held<'_> {
     /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`crate::check::ported::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`crate::check::ported::Flow::part`] of
+    /// gave of each: for `unit`, [`crate::joint::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`crate::joint::Flow::part`] of
     /// those of a package.
     ///
     /// # Errors
@@ -492,7 +491,7 @@ impl Held<'_> {
     }
 
     /// How the statements of the modules of a cycle run, whose
-    /// [`crate::check::ported::Flow::part`]s are `parts`, or why none can run next.
+    /// [`crate::joint::Flow::part`]s are `parts`, or why none can run next.
     ///
     /// # Errors
     /// As [`Self::check`]'s.

@@ -6,15 +6,15 @@
 ## rustc's checks read the resolver's tables in place, as the ported ones
 ## will; until then a module crosses once, for the one check of it.
 use pkg.resolve.anchor.encode_diags
-use pkg.resolve.diag.{Diag, Diags}
+use pkg.resolve.diag.{Diag, Diags, Severity}
 use pkg.resolve.iface.encode_docs
 use pkg.resolve.item.encode_items
-use pkg.resolve.resolver.Written
+use pkg.resolve.resolver.{USE_CODES, Written}
 use pkg.resolve.scope.{ITEM, MODULE, ModuleScope, PRELUDE}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.uses.tests_block
-use pkg.resolve.world.UnitIn
+use pkg.resolve.world.{ModIn, UnitIn}
 use pkg.types.wire.{TableWriter, Writer, table_writer, writer}
 
 # A binding of no item, or of one whose head kind nothing recorded.
@@ -51,6 +51,12 @@ pub fn parts_of(built: &UnitOut) -> Parts:
     parts
 
 impl Parts:
+    ## Whether a `use` of the file `file` has an error, which the check of the
+    ## unit's headers reports.
+    pub fn use_errors(&self, file: usize) -> bool:
+        rows_of(&self.use_diags, file)
+            .any(fn(d): d.severity == .Error && USE_CODES.contains(&d.code))
+
     ## The names that the headers of the unit's file `file` write.
     pub fn written_in(&self, file: usize) -> List[Written]:
         rows_of(&self.written, file)
@@ -80,22 +86,26 @@ pub fn module_out(unit: &UnitIn, built: &UnitOut, parts: &Parts, k: usize) -> Mo
     src := unit.mods[k].src
     mine := &built.modules[k]
     items := encode_items(built.unit.names, mine, &[], &[])
-    let mut test_diags = [for d in &built.test_diags[k].rows => d.clone()]
-    if unit.mods[k].with_tests:
-        # The rules over whole modules report with the module's own.
-        match tests_block(src):
-            .Some(at) =>
-                for d in &built.diags.rows:
-                    if d.span.file == at.file && at.lo <= d.span.lo && d.span.hi <= at.hi:
-                        test_diags.push(d.clone())
-            .None => pass
     ModuleOut {
         items,
         docs: encode_docs(mine),
         facts: facts(built, parts, k, src.file),
         use_diags: alone(src, rows_of(&parts.use_diags, src.file)),
-        test_diags: alone(src, test_diags),
+        test_diags: alone(src, test_errors(&unit.mods[k], built, k)),
     }
+
+## What the `tests:` block of the module `m` reports, the `k`th of the build
+## `built`, which no interface has: its uses and its headers. Cost: for a module
+## with its block, one look at each diagnostic of the build.
+pub fn test_errors(m: &ModIn, built: &UnitOut, k: usize) -> List[Diag]:
+    let mut out = [for d in &built.test_diags[k].rows => d.clone()]
+    if m.with_tests:
+        # The rules over whole modules report with the module's own.
+        for at in tests_block(m.src):
+            for d in &built.diags.rows:
+                if d.span.file == at.file && at.lo <= d.span.lo && d.span.hi <= at.hi:
+                    out.push(d.clone())
+    out
 
 # The diagnostics `rows` of `src`, as of a unit's only module.
 fn alone(src: *Src, rows: List[Diag]) -> List[u8]:

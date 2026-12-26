@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::check::init::InputBinding;
-use crate::check::ported::{Flow, Joint, Ported, Written};
+use crate::joint::Joint;
+use crate::unit_stage::CheckedModule;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -947,29 +947,6 @@ struct IfaceFix {
     edits: Vec<(usize, hd_iface::anchor::Anchor, u32, u32, String)>,
 }
 
-/// A module's TIR and body diagnostics after `Body(m)`, the hidden
-/// methods its derivations add (`crates/hd_tir/DESIGN.md` §4.13.9), and the
-/// results and rows inferred for its private callables (§4.13.1).
-struct BodyOut {
-    bodies: Vec<Written>,
-    /// Those of `@cfg` functions, by index.
-    configured: Vec<(usize, BuildProfile)>,
-    diags: DiagBuf,
-    derived: Vec<Item>,
-    inferred: Vec<crate::check::ported::Inferred>,
-    dbg: Vec<crate::check::DbgRef>,
-    bindings: Vec<InputBinding>,
-    /// What the checks of several modules read of it: its part of its
-    /// unit's, the bindings that only their statement stores, and its flow.
-    joint: Joint,
-    constants: Vec<DefId>,
-    /// What the passes ask of its bodies ([`joint::BodyFacts`]).
-    passed: Vec<u8>,
-    flow: Flow,
-    /// The C tables of its host traits ([`c_tables`]).
-    c_tables: Vec<u8>,
-}
-
 /// Only a fetched or freshly stored entry can populate a check row.
 #[derive(Clone, Copy)]
 enum CheckInput {
@@ -983,7 +960,7 @@ enum CheckInput {
 struct CheckOut {
     /// Absent when a compact row suffices for every remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The module's flow (the entry's section 5, [`joint::encode_flow`]),
+    /// The module's flow (the entry's section 5, [`joint::Flow`]),
     /// which `InitOrder` and the check of the crossing closures read.
     summary: Box<[u8]>,
     content: Hash128,
@@ -1614,9 +1591,8 @@ struct JoinedInput {
     own: Vec<Hash128>,
 }
 
-/// A module's `tests:` blocks after checking: the case items and the
-/// registrations.
-type TestsOut = (Vec<Item>, Vec<crate::check::tests::TestReg>);
+/// What the check stage gave of a module, until its check takes it.
+type GivenModule = Mutex<Option<CheckedModule>>;
 
 /// A user template of a unit's interface: its declaring module's path
 /// and its trait, `None` for a tuple template.
@@ -2023,9 +1999,9 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
-    /// Per module: what the ported check stage gave of it and of those it is
-    /// checked with, whose first it is ([`Run::ported_bodies`]).
-    ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
+    /// Per module: what the check stage gave of it and of those it is checked
+    /// with, whose first it is, until each is taken ([`Run::given`]).
+    given: Vec<OnceLock<Result<Vec<GivenModule>, NotImplemented>>>,
     /// Per module: what its text is known by to the stages ([`Run::file_key`]).
     file_keys: Vec<OnceLock<String>>,
     /// Per unit: its modules that one job checks ([`Run::checked_together`]).
@@ -2046,10 +2022,7 @@ struct Run<'a> {
     /// (declaring module path, trait), found on first use; the trait is
     /// `None` for a tuple template.
     unit_templates: Vec<OnceLock<Vec<UnitTemplate>>>,
-    body: Vec<OnceLock<Option<BodyOut>>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module, in a test run: the checked `tests:` blocks (a miss).
-    tests: Vec<OnceLock<TestsOut>>,
     /// Per module, in a test run: the registrations its check entry holds.
     regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
@@ -2089,7 +2062,7 @@ struct Run<'a> {
     told: Vec<OnceLock<ide::Told>>,
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
-    input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
+    input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<joint::BodyFacts>>,
@@ -3661,7 +3634,7 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
-        ported: (0..n).map(|_| OnceLock::new()).collect(),
+        given: (0..n).map(|_| OnceLock::new()).collect(),
         file_keys: (0..n).map(|_| OnceLock::new()).collect(),
         together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
@@ -3669,9 +3642,7 @@ fn run_setup<'r>(
         resolve_traces: packages.resolve_trace.then(Default::default),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
-        body: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        tests: (0..n).map(|_| OnceLock::new()).collect(),
         regs: (0..n).map(|_| OnceLock::new()).collect(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
@@ -3916,42 +3887,6 @@ fn run_output(
             ..positions::ModuleInput::default()
         })
         .collect();
-    // Keep only source columns, not the whole checked TIR. A cold build
-    // already has them in BodyOut; a relink has its decoded raw bodies.
-    // Never ask the lazy body table to decode solely for positions.
-    // Analysis emits no program. If a client asks for positions, read
-    // locations from the check entry as on a warm hit (#3214).
-    if !run.analyze() {
-        for (m, slot) in run.body.iter().enumerate() {
-            let Some(Some(BodyOut {
-                bodies, configured, ..
-            })) = slot.get()
-            else {
-                continue;
-            };
-            if run.check[m]
-                .get()
-                .and_then(Option::as_ref)
-                .is_none_or(|c| c.has_errors)
-            {
-                continue;
-            }
-            // BodyOut records configured indices in append order. Retain
-            // only the active profile under the same key as write_bodies.
-            let mut profiles = configured.iter().copied().peekable();
-            for (index, body) in bodies.iter().enumerate() {
-                let path = PathId::from_raw(body.item.raw());
-                let mut hash = run.paths.hash(path);
-                if let Some((_, profile)) = profiles.next_if(|&(i, _)| i == index) {
-                    if profile != run.build_profile {
-                        continue;
-                    }
-                    hash = cfg_body_key(hash, profile);
-                }
-                position_inputs[m].insert_written(hash, run.paths.display(path).to_string(), body);
-            }
-        }
-    }
     let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
@@ -5137,36 +5072,6 @@ impl Run<'_> {
                 .intern(node, hd_intern::PathKind::Module, segment);
         }
         node
-    }
-
-    /// What keeps [`StdModules`] from finding everything in std module `m`'s entry: an
-    /// item or body with a path under another module, or an impl outside the unit
-    /// interface. A build reports this when it checks the module.
-    fn std_entry_stray(&self, m: usize, items: &[Item], bodies: &[Written]) -> Option<String> {
-        if !self.reads_on_first_use(m) {
-            return None;
-        }
-        let node = self.module_node(m);
-        let names = self.names();
-        let defs = items
-            .iter()
-            .map(|i| i.def)
-            .chain(bodies.iter().map(|b| b.item));
-        for def in defs {
-            if names.module_node(def) != node {
-                return Some(format!("`{}`", names.path(def)));
-            }
-        }
-        let iface = self.iface_of(self.table.modules[m].unit)?;
-        for item in items
-            .iter()
-            .filter(|i| matches!(i.data, ItemData::Impl { .. }))
-        {
-            if !iface.items.defs().contains(&item.def) {
-                return Some(format!("the impl `{}`", names.path(item.def)));
-            }
-        }
-        None
     }
 
     /// Whether module `m`'s entry waits until something asks for it. A root module
@@ -8495,30 +8400,6 @@ pub fn messages(o: &Output) -> Vec<String> {
         .collect();
     v.dedup();
     v
-}
-
-/// Joins a module's derived methods to its items: each derived
-/// implementation lists its derive instances among its methods; its
-/// `Structure`'s methods stay hidden members, which `impl_method` finds
-/// for a call of `Structure` (`crates/hd_mono/DESIGN.md` §12.3).
-fn add_derived_methods(names: &Names<'_>, items: &mut Vec<Item>, derived: &[Item]) {
-    for d in derived {
-        let ItemData::Method { owner, .. } = d.data else {
-            continue;
-        };
-        if d.def != names.member(owner, hd_intern::PathKind::Member, names.text(d.name)) {
-            continue;
-        }
-        if let Some(ItemData::Impl { methods, .. }) = items
-            .iter_mut()
-            .find(|i| i.def == owner)
-            .map(|i| &mut i.data)
-            && !methods.iter().any(|(n, _)| *n == d.name)
-        {
-            methods.push((d.name, d.def));
-        }
-    }
-    items.extend(derived.iter().cloned());
 }
 
 /// Constant-time policy; captured once and passed through every checking context.

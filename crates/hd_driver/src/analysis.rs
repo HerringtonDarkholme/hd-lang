@@ -367,6 +367,7 @@ fn decode_cache(
         for _ in 0..r.count() {
             findings.add_label(diag_rows::read_span(r, lines, file), r.str());
         }
+        Some(())
     })?;
     r.ok().then_some(findings)
 }

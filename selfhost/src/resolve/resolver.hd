@@ -107,9 +107,9 @@ pub struct ModScopes:
     pub scope: *ModuleScope
     pub test_scope: (*ModuleScope)?
 
-# The codes a `use` that names nothing reports while scopes are built.
-# `re-export-loop` is none of them: it depends only on the unit's source.
-let USE_CODES: List[string] = [
+## The codes a `use` that names nothing reports while scopes are built.
+## `re-export-loop` is none of them: it depends only on the unit's source.
+pub let USE_CODES: List[string] = [
     "unknown-import",
     "private-import",
     "unknown-module",

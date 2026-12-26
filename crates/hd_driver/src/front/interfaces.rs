@@ -2,6 +2,8 @@
 //! the entry it gives, and what a REPL session keeps of its inputs.
 
 use super::*;
+use hd_intern::PathKind;
+use hd_types::wire::Tables;
 
 impl Run<'_> {
     /// The other units an interface names, with their deep hashes
@@ -436,7 +438,7 @@ impl Run<'_> {
                     .table
                     .module(key)
                     .and_then(|m| self.input_bindings[m.idx()].get())
-                    .and_then(|b| encode_bindings(b, &self.names()).ok())
+                    .cloned()
                     .unwrap_or_default();
             }
             // `src/lib.hd`, whose scope a REPL input's is nested in.
@@ -1375,32 +1377,32 @@ impl Run<'_> {
                 let first = unit.and_then(|u| self.table.units[u.idx()].modules.first());
                 deps.extend(first.and_then(|m| self.repl_number(m.idx())));
             }
-            // The declarations its bindings' types name, which a later
-            // input reads the bindings by: the paths a type's wire table
-            // holds, each with its ancestors, so each input module among
-            // them.
-            let tables = self.names();
-            let mut written =
-                hd_types::wire::TableWriter::new(tables.pool, tables.paths, tables.syms);
-            for b in self.input_bindings[k].get().into_iter().flatten() {
-                let _ = written.ty(b.ty);
-                // Include each checked binder, even in destructuring patterns.
-                let name = tables
-                    .paths
-                    .segment(hd_base::PathId::from_raw(b.def.raw()))
-                    .to_owned();
-                names.entry(name).or_default().push(number);
-            }
-            for path in written.paths() {
-                let Some(m) = self.module_nodes.get(&path) else {
-                    continue;
+            // Each checked binder, even in destructuring patterns; and the
+            // modules of the declarations that the bindings' types name, which
+            // a later input reads the bindings by.
+            let stored = self.input_bindings[k].get().map_or(&[][..], Vec::as_slice);
+            let mut r = Reader::new(stored);
+            let tables = Tables::read(&mut r, &self.pool, &self.paths, &self.syms);
+            if let Some(tables) = tables.filter(|_| !stored.is_empty()) {
+                for _ in 0..r.count() {
+                    let def = tables.def(r.u32()).unwrap_or(DefId::NONE);
+                    let _ = (r.u32(), r.u8());
+                    let name = self.paths.segment(PathId::from_raw(def.raw()));
+                    names.entry(name.to_owned()).or_default().push(number);
+                }
+                let declared = |p: &&PathId| {
+                    !matches!(self.paths.kind(**p), PathKind::Package | PathKind::Module)
                 };
-                if let Some(n) = self.repl_number(m.idx()) {
-                    deps.insert(n);
-                } else {
-                    entries
-                        .providers
-                        .push(self.table.modules[m.idx()].path.clone());
+                let modules: BTreeSet<usize> = (tables.paths.iter().filter(declared))
+                    .filter_map(|p| self.module_nodes.get(&self.paths.def_module(*p)))
+                    .map(|m| m.idx())
+                    .collect();
+                for m in modules {
+                    if let Some(n) = self.repl_number(m) {
+                        deps.insert(n);
+                    } else {
+                        (entries.providers).push(self.table.modules[m].path.clone());
+                    }
                 }
             }
             deps.remove(&number);

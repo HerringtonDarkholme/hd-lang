@@ -395,6 +395,11 @@ fn split_test_uses(
             outside.push(span)
     (outside, inside)
 
+## Where each code line of a file starts (`HeaderSkeleton.code_lines`), from its
+## tokens alone.
+pub fn code_line_starts(tokens: &TokenBuf) -> List[u32]:
+    [for (start, _) in code_lines(tokens) => start]
+
 # The code lines: each line on which a token or a documentation comment
 # starts, as (line start, content end).
 fn code_lines(tokens: &TokenBuf) -> List[(u32, u32)]:

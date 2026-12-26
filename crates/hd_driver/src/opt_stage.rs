@@ -260,7 +260,7 @@ impl Env<'_> {
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
         let body = made;
-        hd_base::stage_log::made();
+        hd_base::stage_log::made(1);
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert((def, args), lifted);
         }
