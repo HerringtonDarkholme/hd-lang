@@ -58,7 +58,7 @@ use pkg.inline.policy.{
 use pkg.inline.price.{RowCost, leaf, sized}
 use pkg.inline.program.{Hashed, Hint}
 use pkg.inline.sites.{Asking, Facts, choose, facts}
-use pkg.inline.stack.{Stack, stack}
+use pkg.inline.stack.{MAX_DEPTH, Stack, solving, stack}
 use pkg.mono.folds.{
     specialize,
     collapse,
@@ -256,8 +256,7 @@ impl[C < RowCost] Inliner[C]:
         args: u32,
         hash: Hash128,
     ) -> Hash128:
-        always := self.policy.env.inline_hint(b.item) == .Always
-        let mut active = stack(b.item, args, false, always)
+        let mut active = stack(b.item, args)
         self.run(pool, b, hash, &mut active)
 
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
@@ -553,6 +552,10 @@ impl[C < RowCost] Inliner[C]:
             .Folded(copy) => return .Take(asking, copy)
             .Kept => return .Skip
             .Plain => pass
+        # A lifted function or a closure is keyed by the item it is written
+        # in, whose body this is.
+        if key.local() && active.root(def, args):
+            return .Skip
         # A function at other type arguments is another instance, up to a
         # bound on the copies of one function.
         match active.cycle(def, args):
@@ -563,6 +566,9 @@ impl[C < RowCost] Inliner[C]:
         if release:
             match self.memo.known((def, args)):
                 .Settled(copy) =>
+                    match active.joined(def, args):
+                        .Some(at) => self.found_cycle(active, at)
+                        .None => pass
                     self.memo.note(self.policy.env, (def, args))
                     return match copy:
                         .Some(copy) => .Take(asking, copy)
@@ -951,7 +957,7 @@ impl[C < RowCost] Inliner[C]:
         let (_, ready) = prepared(&self.policy, pool, def, args)?
         let mut b = ready.body
         always := self.policy.env.inline_hint(def) == .Always
-        let mut active = stack(def, args, true, always)
+        let mut active = solving(def, args, always)
         hash := self.run(pool, &mut b, ready.hash, &mut active)
         if self.fold_flag(pool, &mut b, hash).is_some(): .Some(box(b)) else: .None
 
@@ -1032,16 +1038,21 @@ impl[C < RowCost] Inliner[C]:
 
     # Where a call of `first` goes when it is a forwarder, followed to the
     # first item that is none; `.None` when it is none, or its chain comes
-    # back to an item already on it, at any type arguments. Each item's
-    # link is found once.
+    # back to an instance already on it or takes one item at more than
+    # `MAX_DEPTH` type arguments. An item met again at others is another
+    # instance: taken for the first, whether a chain had an end depended on
+    # where it was entered first. Each instance's link is found once.
     fn forward(&mut self, pool: *mut Pool, first: Instance, awaited: bool) -> Forward?:
         let mut path: List[Instance] = []
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Set[Instance] = Set::new()
+        let mut copies: Map[u32, usize] = {}
         let mut read: List[u32] = []
         let mut out = Forward { target: first, through: [], hashes: [] }
         while true:
             at := out.target
-            if !seen.insert(at._0):
+            depth := copies.get(&at._0).copied().unwrap_or(0) + 1
+            copies[at._0] = depth
+            if !seen.insert(at) || depth > MAX_DEPTH:
                 for p in &path:
                     self.memo.forwards[(p._0, p._1, awaited)] = Step { link: .None, read: true }
                 self.policy.env.reads_bodies(&read)
