@@ -10014,7 +10014,7 @@ impl Run<'_> {
             }
         });
         let reach = phase("collect: reach");
-        let collected = env.collect(collect_stage::Roots {
+        let collected = env.collect(&collect_stage::Roots {
             entry: Some(root),
             inits: &all_inits,
             extra: &extra.roots,
@@ -10322,7 +10322,7 @@ impl Run<'_> {
                         .filter(|d| seen.insert(*d)),
                 );
             }
-            let result = env.collect(collect_stage::Roots {
+            let result = env.collect(&collect_stage::Roots {
                 entry: None,
                 inits: &inits,
                 extra: &roots,

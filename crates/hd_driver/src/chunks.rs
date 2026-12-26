@@ -52,7 +52,9 @@ impl Split<'_> {
     pub(super) fn write(&self, w: &mut Writer) {
         fn column(w: &mut Writer, words: &[u32]) {
             w.len_of(words);
-            words.iter().for_each(|&word| w.u32(word));
+            for &word in words {
+                w.u32(word);
+            }
         }
         w.u64(self.price.page);
         w.u64(self.price.relink);
