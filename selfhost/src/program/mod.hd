@@ -19,6 +19,7 @@ pub use self.{
     owning,
     passes,
     reads,
+    settings,
     removal,
     sites,
     sources,

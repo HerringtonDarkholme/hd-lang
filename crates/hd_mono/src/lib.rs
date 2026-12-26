@@ -41,12 +41,6 @@ use crate::layout::{CanonMemo, LayoutEnv, canon};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
-    /// The run's tables, by which a recording names its ids
-    /// (`hd_tir::replay`); `None` records nothing.
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        None
-    }
-
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
@@ -81,12 +75,6 @@ pub trait ProgramEnv: LayoutEnv {
     fn suspends(&self, def: DefId) -> bool;
     /// Whether the selected parameter representation uses the owned cold ABI.
     fn cold_transfers(&self, def: DefId, ty: Ty) -> bool;
-    /// The ownership pipeline's value-parameter decision. Codegen only lowers
-    /// the recorded convention to the concrete count walk.
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode;
-    /// TIR's single function-value input convention; codegen only lowers
-    /// its count ownership to concrete physical walks.
-    fn function_input(&self, ty: Ty) -> hd_tir::own::FunctionInput;
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
@@ -235,11 +223,6 @@ pub fn class_ref(pool: &InternPool) -> Ty {
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether `t` is a trait value, readonly or `mut`.
-pub fn is_trait_value(pool: &InternPool, t: Ty) -> bool {
-    matches!(pool.get(t), TyData::TraitValue { .. })
 }
 
 /// Whether a call of a member of trait `trait_` at `Self = self_ty` goes

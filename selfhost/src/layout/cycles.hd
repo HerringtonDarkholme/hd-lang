@@ -139,7 +139,7 @@ fn growth() -> Growth:
 impl Growth:
     # Whether `def` lies on a growing cycle, where `members` gives a
     # declaration's member types over its own parameters.
-    fn grows(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
+    fn grows(&mut self, pool: *mut Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
         for index in self.uses(pool, def, members).edges.keys():
             self.walk.start((def, *index))
             while true:
@@ -166,10 +166,10 @@ impl Growth:
                     return
 
     # Whether a member of `def` is a projection of a parameter of it.
-    fn projects(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
+    fn projects(&mut self, pool: *mut Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
         self.uses(pool, def, members).projects
 
-    fn uses(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> *Uses:
+    fn uses(&mut self, pool: *mut Pool, def: u32, members: fn(u32) -> List[u32]) -> *Uses:
         match self.uses.get(&def):
             .Some(known) => return *known
             .None => pass
@@ -204,7 +204,7 @@ impl Growth:
         made
 
     # The parameters that `t` names, each once.
-    fn named(&mut self, pool: &Pool, t: u32) -> List[Param]:
+    fn named(&mut self, pool: *mut Pool, t: u32) -> List[Param]:
         let mut work = [(t, false)]
         while true:
             let .Some((u, ready)) = work.pop() else:
@@ -229,7 +229,7 @@ impl Growth:
         self.named[&t].clone()
 
 # The height of `t`'s structure, kept in `known`: a fact of the type alone.
-fn rank(pool: &Pool, known: &mut Map[u32, u32], t: u32) -> u32:
+fn rank(pool: *mut Pool, known: &mut Map[u32, u32], t: u32) -> u32:
     let mut work = [(t, false)]
     while true:
         let .Some((u, ready)) = work.pop() else:
@@ -407,40 +407,40 @@ tests:
         assert_equal(found, VALUE | OBJECT | RECURSIVE | UNKNOWN)
 
     it("a declaration grows only on a cycle that wraps its parameter"):
-        let mut pool = new_pool()
+        let mut pool = box(new_pool())
         param := fn(pool: &mut Pool, k: u32) -> u32: pool.intern_ty(&.Param(k, 0))
         of := fn(pool: &mut Pool, k: u32, t: u32) -> u32:
             args := pool.list(&[t])
             pool.intern_ty(&.Adt(.Declared(k), args))
         let mut p: List[u32] = [0]
         for k in 1u32..7:
-            p.push(param(&mut pool, k))
+            p.push(param(&mut *pool, k))
         both := pool.list(&[p[1], p[1]])
         pair := pool.product(both, NONE)
         # 1 holds itself at a pair of its parameter, and 2 holds 1. 3 and 4
         # hold each other, and only 4 wraps. 5 holds itself unchanged, under a
         # fixed argument, and wrapped in what forgets it. 6 holds its
         # parameter.
-        grown := of(&mut pool, 1, pair)
-        inner := of(&mut pool, 6, p[4])
-        third := of(&mut pool, 3, inner)
-        held := of(&mut pool, 6, p[5])
+        grown := of(&mut *pool, 1, pair)
+        inner := of(&mut *pool, 6, p[4])
+        third := of(&mut *pool, 3, inner)
+        held := of(&mut *pool, 6, p[5])
         declared := [
             [],
-            [p[1], of(&mut pool, 6, grown)],
-            [of(&mut pool, 1, p[2])],
-            [of(&mut pool, 4, p[3])],
-            [of(&mut pool, 6, third)],
-            [of(&mut pool, 5, p[5]), of(&mut pool, 5, u32(I32)), of(&mut pool, 6, held)],
+            [p[1], of(&mut *pool, 6, grown)],
+            [of(&mut *pool, 1, p[2])],
+            [of(&mut *pool, 4, p[3])],
+            [of(&mut *pool, 6, third)],
+            [of(&mut *pool, 5, p[5]), of(&mut *pool, 5, u32(I32)), of(&mut *pool, 6, held)],
             [p[6]],
         ]
         let mut g = growth()
         let members: fn(u32) -> List[u32] = fn(def: u32) -> List[u32]: declared[usize(def)].clone()
-        found := [for k in 1u32..7 => g.grows(&pool, 7 - k, members)]
+        found := [for k in 1u32..7 => g.grows(pool, 7 - k, members)]
         assert_equal(found, [false, false, true, true, false, true])
 
-    it("each declaration's members are read once"):
-        let mut pool = new_pool()
+    it("each declaration's members are read once, which may intern types"):
+        let mut pool = box(new_pool())
         n := 5000u32
         let mut held: List[List[u32]] = [[]]
         for k in 1..n + 1:
@@ -453,10 +453,12 @@ tests:
         reads := box(0u32)
         let members: fn(u32) -> List[u32] = fn(def: u32) -> List[u32]:
             let mut reads = reads
+            let mut pool = pool
             *reads += 1
+            _ := pool.intern_ty(&.Param(n + 1 + def, 0))
             held[usize(def)].clone()
         for k in 1..n + 1:
-            assert(!g.grows(&pool, k, members))
+            assert(!g.grows(pool, k, members))
         assert_equal(*reads, n)
 
     it("a list node is on a cycle only where its link can be written"):

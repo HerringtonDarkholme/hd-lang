@@ -259,6 +259,13 @@ impl Types:
     pub fn mutable_ref(&mut self, t: u32) -> bool:
         self.lay(t).ref_mutable(t)
 
+    ## [`target`], [`ownership`] and [`mutable_ref`] of a reference.
+    pub fn pointer(&mut self, t: u32) -> (u32, bool, bool, bool)?:
+        cx := self.lay(t)
+        let .Ref(target, fat, whole) = cx.kind(t) else:
+            return .None
+        .Some((target, fat, whole, cx.ref_mutable(t)))
+
     pub fn single_counted_address(&mut self, t: u32) -> bool:
         !self.open(t) && self.lay(t).direct(t)
 
@@ -477,6 +484,11 @@ impl Types:
         match self.pool.get(u):
             .Ref(_, _, _) => false
             _ => self.copies(u) != .Yes
+
+    ## Whether what a function value's input strips to holds a thin reference.
+    pub fn input_thin(&mut self, t: u32) -> bool:
+        u := self.strip(t)
+        self.lay(u).holds(u, THIN)
 
     ## Whether a cold call moves its argument in: it holds a `Drop` value by
     ## value, or may in an instance. A parameter bound by `Copy` holds none.

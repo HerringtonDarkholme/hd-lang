@@ -4,8 +4,7 @@
 //!
 //! A link asks once, for each instance whose unit the store does not
 //! hold ([`Link`]): their settled TIR
-//! bodies (`hd_tir::wire`), what the program answers about their types
-//! (`hd_layout::rows`), each call's target, and the link's facts. The
+//! bodies (`hd_tir::wire`), each call's target, and the link's facts. The
 //! answer is one unit per instance, in the form the unit store keeps, or a
 //! refusal, which ends the build. Both cross as one blob
 //! ([`Link::encode`], [`read_units`]), so no call crosses per function.
@@ -23,8 +22,8 @@
 //! under a recording of its own, and lists each instance the part holds a fact of ([`Reads`]); the
 //! unit is stored with both (`crates/hd_wasm/DESIGN.md` §23.44). So the
 //! stage reports nothing, and a read it might forget to report cannot
-//! exist. The rows of a type are the one part made for the link and not
-//! recorded: they are a function of the type's declarations and closure
+//! exist. What the emitter asks of a type (`pkg.emit.asking`) is the one part
+//! not recorded: it is a function of the type's declarations and closure
 //! representations and the link's mutation targets, which the unit's key
 //! or a read instance's content holds.
 //!
@@ -33,17 +32,17 @@
 //! the answer is O(the units' bytes).
 
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind, VTableId};
-use hd_tir::ir::{Body, BodyKind, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
+use hd_tir::ir::{Body, BodyKind, Callee as IrCallee, Coercion, Tag};
 use hd_types::wire::{TableWriter, Tables};
-use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyData, TyList};
 
 use crate::emit::{ctx, dyn_value};
 use crate::module::wire::{Out, Stored, Wire};
@@ -51,7 +50,7 @@ use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -233,15 +232,6 @@ pub(crate) struct Reads {
     pub(crate) summaries: crate::SummaryReads,
 }
 
-/// What development tools call a type and its counts, and the path of each
-/// of its values (`hd_layout::value_paths`).
-struct Shown {
-    ty: Ty,
-    name: String,
-    subject: String,
-    paths: Vec<String>,
-}
-
 /// What one link asks of a ported emitter.
 pub struct Link<'a> {
     options: u32,
@@ -249,11 +239,10 @@ pub struct Link<'a> {
     float_ops: crate::FloatOps,
     /// The runtime's retain of any address.
     retain: Hash128,
-    rows: Vec<Row>,
+    /// The types whose existing objects the program writes, where it is known
+    /// ([`hd_mono::Whole`]).
+    written: Option<Arc<HashSet<Ty>>>,
     bodies: Vec<&'a Body>,
-    /// The types of their instructions and locals, once each: what a walk that
-    /// asks about types reads, since a body names few and each many times.
-    types: Vec<Ty>,
     /// The vtable walks of each body's coercions: a function of its types
     /// and the slots the program keeps.
     body_paths: Vec<Paths>,
@@ -279,8 +268,6 @@ pub struct Link<'a> {
     /// The name of each type a type test or `TypeId` names, and the name
     /// it shows.
     type_ids: Vec<(Ty, String, String)>,
-    /// With origins, what development tools read of each type.
-    shown: Vec<Shown>,
     /// The runtime's test for a collection that traces a frame.
     marking: Hash128,
     insts: Vec<Inst>,
@@ -452,7 +439,7 @@ impl Making<'_, '_> {
             let at = i as usize;
             let kind = b.record(b.data[at][1]).first().copied();
             if let Some(evidence) = b.row_adaptation(at) {
-                let mut seen = hd_base::HashSet::default();
+                let mut seen = HashSet::default();
                 let mut walks = Vec::new();
                 for &[required, supplier] in pool.list_items(evidence).as_chunks::<2>().0 {
                     if !seen.insert(required) {
@@ -506,6 +493,8 @@ pub struct TableAsks<'a> {
     pub steps: bool,
     /// What collection found of them ([`hd_mono::Collected::for_tables`]).
     pub collected: &'a [u8],
+    /// As [`Link::written`].
+    pub written: Option<&'a HashSet<Ty>>,
 }
 
 impl<'a> TableAsks<'a> {
@@ -520,6 +509,7 @@ impl<'a> TableAsks<'a> {
             open: m.open_world,
             steps: input.entry.steps(),
             collected: &input.collected.for_tables,
+            written: input.collected.whole.written.as_deref(),
         }
     }
 }
@@ -542,13 +532,43 @@ impl Program {
     }
 }
 
-/// Whether an object that holds a value of type `t` can be on a cycle, and
-/// whether releasing one may reach the same glue again ([`crate::cycle`]).
+/// Why the emitter made no unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub why: String,
+    /// The limit of the language that the link's types broke first.
+    pub limit: Option<Broken>,
+}
+
+/// What breaks a limit of the language, so that it has no layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Broken {
+    /// A value of the type is too large.
+    TooLarge(Ty),
+    /// So are a closure's captures together.
+    Captures,
+    /// The vector type has no such number of lanes.
+    Lanes(Ty),
+}
+
+/// What development tools call a type: its printed name, what a count of a
+/// value of it counts, and the path of each of its values.
 #[must_use]
-pub fn cycles(pool: &InternPool, env: &dyn hd_mono::ProgramEnv, t: Ty) -> (bool, bool) {
+pub fn shown(
+    pool: &InternPool,
+    env: &dyn hd_mono::ProgramEnv,
+    t: Ty,
+) -> (String, String, Vec<String>) {
+    let counted = crate::layout::tracked(pool, env, t) || crate::layout::holds_drop(pool, env, t);
+    let subject = if counted {
+        crate::views::count_subject(pool, env, t)
+    } else {
+        String::new()
+    };
     (
-        crate::cycle::holding(pool, env, &[t]),
-        crate::cycle::recursive_object(pool, env, t),
+        hd_mono::printed_type_name(pool, env, t),
+        subject,
+        crate::layout::value_paths(pool, env, t),
     )
 }
 
@@ -557,7 +577,7 @@ pub fn cycles(pool: &InternPool, env: &dyn hd_mono::ProgramEnv, t: Ty) -> (bool,
 pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
-    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, String>>>;
+    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, Refused>>>;
     /// The program's tables that `asks` asks for, or the host leaf of a
     /// step's call.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
@@ -596,13 +616,10 @@ impl<'a> Link<'a> {
             link.insts.push(inst);
             link.reads_of.push(Reads { insts, summaries });
         }
-        link.types = distinct(&link.bodies);
-        link.lent = lent(input, ids, &link.types);
+        link.lent = lent(input, ids, &distinct(&link.bodies));
         link.fn_rows = fn_rows(input, &link.bodies);
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
-        link.rows = link.layouts(input);
-        link.shown = link.shown(input);
         Ok(link)
     }
 
@@ -614,18 +631,25 @@ impl<'a> Link<'a> {
     }
 
     /// Asks for `shims` too, whose units the answer holds after the
-    /// instances'. Cost: the types
-    /// under them, twice, and one row for each `Drop` hook among those.
+    /// instances'. Cost: one row for each type that the program has a `Drop`
+    /// hook of.
     pub(crate) fn ask_shims(&mut self, input: &Input<'_>, m: &Module, shims: AskShims) {
         self.shims = shims;
-        for row in self.layouts(input) {
-            if let Some(hook) = self.hook(input, m, row.ty) {
+        let mut hooks: Vec<_> = input.collected.drop_glue.iter().collect();
+        hooks.sort_stable_by_key(|&(_, key)| *key);
+        for (&ty, &key) in hooks {
+            if let Some(hook) = self.hook(input, m, ty, key) {
                 self.hook_at.insert(hook.ty, hook.callee);
                 self.hooks.push(hook);
             }
         }
-        self.rows = self.layouts(input);
-        self.shown = self.shown(input);
+    }
+
+    /// The types whose existing objects the program writes; `None` when any
+    /// may be.
+    #[must_use]
+    pub fn written(&self) -> Option<&HashSet<Ty>> {
+        self.written.as_deref()
     }
 
     /// Whether an answer of `n` units holds what this link asks for.
@@ -635,9 +659,9 @@ impl<'a> Link<'a> {
         n == least || self.shims.had.is_some() && n > least
     }
 
-    /// The `Drop` hook of type `t`, its instance's row added to the callees.
-    fn hook(&mut self, input: &Input<'_>, m: &Module, t: Ty) -> Option<Hook> {
-        let key = *input.collected.drop_glue.get(&t)?;
+    /// The `Drop` hook `key` of type `t`, its instance's row added to the
+    /// callees.
+    fn hook(&mut self, input: &Input<'_>, m: &Module, t: Ty, key: Hash128) -> Option<Hook> {
         let id = m.inst(key)?;
         let table = &input.collected.table;
         let call = hd_mono::CallTarget {
@@ -699,9 +723,8 @@ impl<'a> Link<'a> {
             options,
             float_ops: input.float_ops,
             retain: input.runtime.retain,
-            rows: Vec::new(),
+            written: input.collected.whole.written.clone(),
             bodies: Vec::new(),
-            types: Vec::new(),
             body_paths: Vec::new(),
             body_calls: Vec::new(),
             callees: Vec::new(),
@@ -713,7 +736,6 @@ impl<'a> Link<'a> {
             fn_rows: Vec::new(),
             key_ids: Vec::new(),
             type_ids: Vec::new(),
-            shown: Vec::new(),
             marking: input.runtime.cycle.marking,
             insts: Vec::new(),
             reads_of: Vec::new(),
@@ -722,50 +744,6 @@ impl<'a> Link<'a> {
             hooks: Vec::new(),
             hook_at: HashMap::default(),
         }
-    }
-
-    /// The rows of each type the link names. Cost: each type's cycle facts
-    /// are memoized for the link.
-    fn layouts(&self, input: &Input<'_>) -> Vec<Row> {
-        let bit = |on: bool, b: u32| if on { b } else { 0 };
-        let link = self;
-        let named: Vec<Ty> = (link.types.iter().copied())
-            .chain((link.bodies.iter()).flat_map(|b| b.consts.iter().map(|c| c.0)))
-            .chain(
-                link.callees
-                    .iter()
-                    .flat_map(|(c, _)| c.params.iter().copied().chain([c.ret])),
-            )
-            .chain(link.asks().map(|i| i.ret))
-            .chain(link.insts.iter().flat_map(|i| i.consts.iter().map(|c| c.1)))
-            .chain(
-                (link.insts.iter())
-                    .flat_map(|i| i.aggregates.iter())
-                    .flat_map(|v| parts(input, v)),
-            )
-            .chain((link.insts.iter()).flat_map(|i| i.adapts.iter().flat_map(|a| a.params.clone())))
-            .chain((link.fn_rows.iter()).flat_map(|(t, _)| signature(input, *t)))
-            .chain(link.asks().flat_map(|i| called(input.pool, i)))
-            .chain(link.bodies.iter().flat_map(|b| referents(input, b)))
-            .chain(opened(input, &link.types))
-            .chain(link.shims.asked.iter().map(|s| s.0))
-            .filter(|t| !matches!(input.pool.get(*t), hd_types::TyData::Poison))
-            .collect();
-        let mut rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
-        for row in &mut rows {
-            use hd_layout::rows::flags as shape;
-            if row.flags & shape::SHALLOW != 0 {
-                continue;
-            }
-            let (pool, env, t) = (input.pool, input.env, row.ty);
-            row.flags |= bit(crate::cycle::object(pool, env, t), shape::CYCLE_OBJECT)
-                | bit(crate::cycle::holding(pool, env, &[t]), shape::CYCLE_VALUE)
-                | bit(
-                    crate::cycle::recursive_object(pool, env, t),
-                    shape::RECURSIVE,
-                );
-        }
-        rows
     }
 
     /// Instance `id`'s part, which names its body, boundary and callees by
@@ -961,11 +939,6 @@ impl<'a> Link<'a> {
             .flat_map(|i| std::iter::once(i).chain(i.adapts.iter().flat_map(|a| &a.call)))
     }
 
-    /// The types that the calls of asked instance `n` name beyond its body's.
-    pub(crate) fn call_types(&self, pool: &InternPool, n: usize) -> Vec<Ty> {
-        self.insts.get(n).map_or_else(Vec::new, |i| called(pool, i))
-    }
-
     /// Adds `ct`'s callee to the link's table, once for each of its type
     /// arguments: a row-polymorphic function is one instance for every row
     /// (`req.poly.one-body`), and what a call passes it depends on the row.
@@ -1017,7 +990,7 @@ impl<'a> Link<'a> {
                     .flatten()
                     .flat_map(|d| d.row.iter().map(|r| &r.0))
             }));
-        let mut seen = hd_base::HashSet::default();
+        let mut seen = HashSet::default();
         (rows.flatten().copied())
             .chain(self.bodies.iter().flat_map(|b| named_keys(input.pool, b)))
             .filter(|k| seen.insert(*k))
@@ -1029,7 +1002,7 @@ impl<'a> Link<'a> {
     /// names, once each.
     fn type_ids(&self, input: &Input<'_>) -> Vec<(Ty, String, String)> {
         let (pool, env) = (input.pool, input.env);
-        let mut seen = hd_base::HashSet::default();
+        let mut seen = HashSet::default();
         let mut out = Vec::new();
         for inst in self.asks() {
             for (i, target) in &inst.calls {
@@ -1077,36 +1050,6 @@ impl<'a> Link<'a> {
             .collect()
     }
 
-    /// What development tools call the counts and the values of each type
-    /// the link names: with origins, those of each type that counts or has
-    /// several values. A const argument and a requirement row are arguments
-    /// of a named type, not types of values.
-    fn shown(&self, input: &Input<'_>) -> Vec<Shown> {
-        if self.options & options::ORIGINS == 0 {
-            return Vec::new();
-        }
-        let (pool, env) = (input.pool, input.env);
-        (self.rows.iter())
-            .filter(|row| !matches!(pool.get(row.ty), TyData::Const(_) | TyData::Row(_)))
-            .filter_map(|row| {
-                let paths = crate::layout::value_paths(pool, env, row.ty);
-                let counted = crate::layout::tracked(pool, env, row.ty)
-                    || crate::layout::holds_drop(pool, env, row.ty);
-                let subject = if counted {
-                    crate::views::count_subject(pool, env, row.ty)
-                } else {
-                    String::new()
-                };
-                (counted || paths.len() > 1).then(|| Shown {
-                    ty: row.ty,
-                    name: hd_mono::printed_type_name(pool, env, row.ty),
-                    subject,
-                    paths,
-                })
-            })
-            .collect()
-    }
-
     /// What instance `k`'s part was made from.
     pub(crate) fn reads_of(&self, k: usize) -> &Reads {
         &self.reads_of[k]
@@ -1123,8 +1066,8 @@ impl<'a> Link<'a> {
         self.insts.is_empty()
     }
 
-    /// The request's bytes: the version, the type tables, the types and
-    /// declarations it names by row, then the options, layout rows,
+    /// The request's bytes: the version, the build's `settings`, the type
+    /// tables, the types and declarations it names by row, then the options,
     /// bodies, boundaries, callees, addressed bindings and instances, each
     /// type and declaration by its position in those lists. A body with no
     /// wire form costs only the instances made from it ([`Request`]).
@@ -1133,6 +1076,7 @@ impl<'a> Link<'a> {
     /// A type that no cache entry can hold.
     pub fn encode(
         &self,
+        settings: &[u8],
         pool: &InternPool,
         paths: &PathTable,
         syms: &ShardedInterner,
@@ -1158,14 +1102,11 @@ impl<'a> Link<'a> {
             key.put(&mut o);
         }
         self.retain.put(&mut o);
-        let mut rows = Writer::default();
-        hd_layout::rows::write(&self.rows, &mut rows, &mut |t| Some(o.ty(t)));
-        o.w.bytes.extend_from_slice(&rows.bytes);
         o.w.len_of(&self.bodies);
         // The top-level bindings a body can refer to: every path its form
         // names.
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
-        let named: hd_base::HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
+        let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
         for paths in &self.body_paths {
             paths.put(&mut o);
         }
@@ -1188,7 +1129,7 @@ impl<'a> Link<'a> {
             c.taken.put(&mut o);
             c.transfers.put(&mut o);
         }
-        let started: hd_base::HashSet<Hash128> = (self.insts.iter())
+        let started: HashSet<Hash128> = (self.insts.iter())
             .flat_map(|i| {
                 (i.consts.iter().map(|c| c.0)).chain(i.aggregates.iter().map(|v| v.binding))
             })
@@ -1228,13 +1169,6 @@ impl<'a> Link<'a> {
             o.w.str(name);
             o.w.str(shown);
         }
-        o.w.len_of(&self.shown);
-        for shown in &self.shown {
-            shown.ty.put(&mut o);
-            o.w.str(&shown.name);
-            o.w.str(&shown.subject);
-            shown.paths.put(&mut o);
-        }
         self.marking.put(&mut o);
         o.w.len_of(&self.insts);
         for i in &self.insts {
@@ -1267,6 +1201,7 @@ impl<'a> Link<'a> {
         }
         let mut w = Writer::default();
         w.u32(VERSION);
+        w.blob(settings);
         let tys = (o.tys.iter().map(|&t| tw.ty(t))).collect::<StageResult<Vec<u32>>>()?;
         let defs: Vec<u32> = defs.iter().map(|&d| tw.def(d)).collect();
         tw.write(&mut w);
@@ -1436,7 +1371,7 @@ fn lent(input: &Input<'_>, ids: &[InstId], types: &[Ty]) -> Vec<Lent> {
         return Vec::new();
     }
     let (pool, env) = (input.pool, input.env);
-    let mut seen = hd_base::HashSet::default();
+    let mut seen = HashSet::default();
     let mut out = Vec::new();
     let mut add = |ty: Ty, dynamic: bool, exclusive: bool| {
         if seen.insert((ty, dynamic)) {
@@ -1469,7 +1404,7 @@ fn lent(input: &Input<'_>, ids: &[InstId], types: &[Ty]) -> Vec<Lent> {
 /// and of each context type they make or open, once each. Cost: one pass
 /// over the bodies' tags.
 fn fn_rows(input: &Input<'_>, bodies: &[&Body]) -> Vec<(Ty, Keys)> {
-    let mut seen = hd_base::HashSet::default();
+    let mut seen = HashSet::default();
     let mut out = Vec::new();
     for b in bodies {
         for (i, tag) in b.tags.iter().enumerate() {
@@ -1556,78 +1491,6 @@ fn distinct(bodies: &[&Body]) -> Vec<Ty> {
     out
 }
 
-/// The types that code reads out of a value of one of `types` and a layout
-/// of that type does not show: what a suspension or a pointer to one gives,
-/// and a trait value under two references. Cost: one pass over them.
-fn opened(input: &Input<'_>, types: &[Ty]) -> Vec<Ty> {
-    let (pool, suspend) = (input.pool, input.env.suspend_def());
-    let mut out = Vec::new();
-    let given = |t: Ty| match pool.get(t) {
-        TyData::Adt(AdtId::Declared(def), args) if def == suspend => {
-            pool.list_items(args).first().copied()
-        }
-        _ => None,
-    };
-    for &t in types {
-        out.extend(given(t));
-        if let TyData::Adt(_, args) = pool.get(t) {
-            out.extend(pool.list_items(args).iter().filter_map(|&t| given(t)));
-        }
-        let mut at = t;
-        while let TyData::Ref { inner, .. } = pool.get(at) {
-            if matches!(
-                pool.get(inner),
-                TyData::Ref { .. } | TyData::TraitValue { .. }
-            ) {
-                out.push(inner);
-            }
-            at = inner;
-        }
-    }
-    out
-}
-
-/// The types of the values constant `v` holds behind an address, and its
-/// own (`emit::const_value`).
-fn parts(input: &Input<'_>, v: &InitValue) -> Vec<Ty> {
-    use hd_tir::ir::const_value::{BOX, FIELDS, LIST, SCALAR};
-    let (pool, env) = (input.pool, input.env);
-    let mut out = vec![v.ty];
-    let mut words = v.words.as_slice();
-    let next = |words: &mut &[u32]| {
-        let (head, rest) = words.split_first()?;
-        *words = rest;
-        Some(*head)
-    };
-    let mut stack = vec![v.ty];
-    // cost: each word and each part once.
-    while let Some(t) = stack.pop() {
-        match (next(&mut words), pool.get(t)) {
-            (Some(SCALAR), _) => words = words.get(2..).unwrap_or_default(),
-            (Some(LIST), TyData::Adt(_, args)) => {
-                out.extend(pool.list_items(args));
-                let n = next(&mut words).unwrap_or(0) as usize;
-                words = words.get(2 * n..).unwrap_or_default();
-            }
-            (Some(BOX), TyData::Ref { inner, .. }) => {
-                out.push(inner);
-                stack.push(inner);
-            }
-            (Some(FIELDS), _) => {
-                let n = next(&mut words).unwrap_or(0);
-                stack.extend(
-                    (0..n)
-                        .rev()
-                        .filter_map(|f| hd_layout::field_ty(pool, env, t, f)),
-                );
-            }
-            // The emitter says why such words are no constant.
-            _ => return out,
-        }
-    }
-    out
-}
-
 fn put_dyn(d: &DynCall, o: &mut Out) {
     d.slot.put(o);
     d.drive.put(o);
@@ -1643,111 +1506,9 @@ fn put_dyn(d: &DynCall, o: &mut Out) {
     d.steps.put(o);
 }
 
-/// The parameter and result types of function value type `t`.
-fn signature(input: &Input<'_>, t: Ty) -> Vec<Ty> {
-    let (pool, env) = (input.pool, input.env);
-    let hd_types::TyData::Fn { params, result, .. } =
-        pool.get(hd_layout::strip_newtype(pool, env, pool.fn_view(t)))
-    else {
-        return Vec::new();
-    };
-    let mut all = pool.list_items(params).to_vec();
-    all.push(result);
-    all
-}
-
 fn put_row((keys, open): &Keys, o: &mut Out) {
     keys.put(o);
     open.put(o);
-}
-
-/// The types of the bindings that the places of `b` start at, and those
-/// that they reach through a reference. A body that reads a field of a
-/// binding need hold no value of the binding's type. A layout only strips a
-/// reference's target, so its row says no more; a walk through the reference
-/// reads the target's own parts. Cost: O(steps) a distinct place.
-pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
-    let (pool, env) = (input.pool, input.env);
-    let mut seen = hd_base::HashSet::default();
-    let mut found = Vec::new();
-    for (i, &tag) in b.tags.iter().enumerate() {
-        if !matches!(tag, Tag::Read | Tag::Store | Tag::Ref | Tag::Drop) {
-            continue;
-        }
-        let word = b.data[i][0];
-        if word & hd_tir::ir::place::BARE_LOCAL != 0 || !seen.insert(word) {
-            continue;
-        }
-        let Some(p) = b.decode_place(word) else {
-            continue;
-        };
-        let root = match p.root {
-            PlaceRoot::Local(l) => Some(b.local_ty[l.idx()]),
-            PlaceRoot::Value(r) => b.value_ty(r.0),
-            PlaceRoot::Global(_, t) => {
-                found.push(t);
-                Some(t)
-            }
-            PlaceRoot::Ptr(_) => None,
-        };
-        if !p.proj.contains(&Proj::Deref) {
-            continue;
-        }
-        let mut at = root;
-        let mut steps = p.proj.iter();
-        while let (Some(t), Some(step)) = (at, steps.next()) {
-            at = match *step {
-                Proj::Deref => match pool.get(hd_layout::strip_newtype(pool, env, t)) {
-                    TyData::Ref { inner, .. } => {
-                        found.push(inner);
-                        Some(inner)
-                    }
-                    _ => None,
-                },
-                Proj::Variant(v) => match steps.next() {
-                    Some(Proj::Field(f)) => hd_layout::variants(pool, env, t)
-                        .and_then(|vs| vs.get(v as usize)?.get(*f as usize).copied()),
-                    _ => None,
-                },
-                Proj::Field(f) => match pool.get(t) {
-                    TyData::Adt(AdtId::Declared(def), args) if env.newtype_base(def).is_some() => {
-                        (env.newtype_base(def))
-                            .map(|base| hd_mono::subst(pool, env, def, args, base))
-                    }
-                    _ => hd_layout::members(pool, env, t)
-                        .ok()
-                        .and_then(|m| m.tys.get(f as usize).copied()),
-                },
-            };
-        }
-    }
-    found
-}
-
-/// What [`asked`] gives of each call of `inst`.
-fn called(pool: &InternPool, inst: &Inst) -> Vec<Ty> {
-    (inst.calls.iter())
-        .flat_map(|(_, target)| match target {
-            Target::Call(ct)
-            | Target::CrossingNumber { call: ct, .. }
-            | Target::Default { call: ct, .. } => asked(pool, ct),
-            _ => Vec::new(),
-        })
-        .collect()
-}
-
-/// The types a call's lowering asks about beyond its operands': its
-/// result under its own arguments, which the caller casts back
-/// ([`hd_mono::CallTarget`]) and whose type no body may hold, and what an
-/// intrinsic or a builtin operation names.
-fn asked(pool: &InternPool, ct: &hd_mono::CallTarget) -> Vec<Ty> {
-    let mut found = vec![ct.ret];
-    match &ct.kind {
-        TargetKind::Instance => {}
-        TargetKind::Intrinsic(_) => found.extend(pool.list_items(ct.args)),
-        TargetKind::Builtin { self_ty, .. } => found.push(*self_ty),
-    }
-    found
 }
 
 /// Whether instance `id` is a function of its own that never waits.
@@ -1799,9 +1560,12 @@ pub struct Request {
 impl Request {
     /// Gives each instance this request could not ask for its own reason, in
     /// place of what the stage says of the empty body it was sent.
-    pub fn settle(&self, units: &mut [Result<Unit, String>]) {
+    pub fn settle(&self, units: &mut [Result<Unit, Refused>]) {
         for (k, why) in &self.refused {
-            units[*k] = Err(why.clone());
+            units[*k] = Err(Refused {
+                why: why.clone(),
+                limit: None,
+            });
         }
     }
 }
@@ -1828,8 +1592,15 @@ fn put_bodies(bodies: &[&Body], w: &mut Writer, t: &mut TableWriter<'_>) -> Hash
     refused
 }
 
+/// What the stage's answer says of a unit (`pkg.emit.emitter`).
+const REFUSED: u8 = 0;
+const UNIT: u8 = 1;
+const TOO_LARGE: u8 = 2;
+const CAPTURES: u8 = 3;
+const LANES: u8 = 4;
+
 /// Reads the stage's answer: the steps it took, then the units `link` asks
-/// for, with each refusal's reason.
+/// for, with why it refused each other.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -1839,9 +1610,18 @@ pub fn read_units(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-) -> StageResult<Vec<Result<Unit, String>>> {
-    let read = || {
-        let r = &mut Reader::new(bytes);
+) -> StageResult<Vec<Result<Unit, Refused>>> {
+    let bug = |why: &str| {
+        NotImplemented::bug(
+            Stage::Emit,
+            format!("the `code` stage did not emit the link's units: {why}"),
+        )
+    };
+    let r = &mut Reader::new(bytes);
+    if r.u8() == 0 {
+        return Err(bug(r.str()));
+    }
+    let mut read = || {
         crate::work::emission(r.u64());
         let tables = Tables::read(r, pool, paths, syms)?;
         let n = r.count();
@@ -1850,28 +1630,33 @@ pub fn read_units(
         }
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
-            if r.u8() == 0 {
-                out.push(Err(r.str().to_owned()));
+            let status = r.u8();
+            if status == UNIT {
+                let tys = (0..r.count())
+                    .map(|_| tables.ty(r.u32()))
+                    .collect::<Option<Vec<_>>>()?;
+                out.push(Ok((r.blob().to_vec(), tys)));
                 continue;
             }
-            let tys = (0..r.count())
-                .map(|_| tables.ty(r.u32()))
-                .collect::<Option<Vec<_>>>()?;
-            out.push(Ok((r.blob().to_vec(), tys)));
+            let ty = r.u32();
+            let limit = match status {
+                REFUSED => None,
+                TOO_LARGE => Some(Broken::TooLarge(tables.ty(ty)?)),
+                CAPTURES => Some(Broken::Captures),
+                LANES => Some(Broken::Lanes(tables.ty(ty)?)),
+                _ => return None,
+            };
+            let why = r.str().to_owned();
+            out.push(Err(Refused { why, limit }));
         }
         (r.ok() && r.at_end()).then_some(out)
     };
-    read().ok_or_else(|| {
-        NotImplemented::bug(
-            Stage::Emit,
-            "the ported `emit` stage's answer does not hold the link's units",
-        )
-    })
+    read().ok_or_else(|| bug("the answer is of another form"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Request, Unit, put_bodies};
+    use super::{Refused, Request, Unit, put_bodies};
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
@@ -1910,13 +1695,19 @@ mod tests {
         assert_eq!(refused[&1], why);
 
         // The stage refuses the empty body in its own words.
-        let made = |n: u8| -> Result<Unit, String> { Ok((vec![n], Vec::new())) };
-        let mut units = vec![made(0), Err("a malformed body".to_owned()), made(2)];
+        let made = |n: u8| -> Result<Unit, Refused> { Ok((vec![n], Vec::new())) };
+        let refusal = |why: &str| -> Result<Unit, Refused> {
+            Err(Refused {
+                why: why.to_owned(),
+                limit: None,
+            })
+        };
+        let mut units = vec![made(0), refusal("a malformed body"), made(2)];
         let request = Request {
             bytes: w.bytes,
             refused: vec![(1, refused[&1].clone())],
         };
         request.settle(&mut units);
-        assert_eq!(units, [made(0), Err(why.to_owned()), made(2)]);
+        assert_eq!(units, [made(0), refusal(why), made(2)]);
     }
 }

@@ -1,0 +1,146 @@
+## What the emitter and the program's tables ask of types, answered from the
+## program's declarations, which the compiler gives (`pkg.program.build`):
+## a type's row when its layout is first read, whether an object of it can be
+## on a cycle, and how a function value takes one.
+##
+## Cost: one question for each declaration that a type names, one for the
+## types that the program writes, and each type's own answers once.
+use std.collections.Set
+use pkg.emit.layout.{
+    Answers,
+    CYCLE_OBJECT,
+    CYCLE_VALUE,
+    INPUT_OWNED,
+    INPUT_THIN,
+    INPUT_TRANSFER,
+    RECURSIVE,
+    Row,
+}
+use pkg.layout.answers.row
+use pkg.layout.cycles.{Cycles, OBJECT, RECURSIVE as RECURSES, VALUE, cycles}
+use pkg.mono.asked.asked
+use pkg.mono.declarations.Declarations
+use pkg.mono.env.{FactFold, FactFolds, Outcome}
+use pkg.mono.origins.{Item, Origin, Origins}
+use pkg.mono.value.Defaults
+use pkg.program.asker.Asker
+use pkg.program.build.{Build, new_build}
+use pkg.program.settings.read_settings
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+use pkg.types.wire.reader
+
+## What development tools call the counts of a type, and each of its values
+## by its path in the value (`hd_layout::value_paths`).
+pub struct Shown:
+    ## Its printed name.
+    pub name: string = ""
+    ## What a count of one counts; empty when none does.
+    pub subject: string = ""
+    pub paths: List[string] = []
+
+pub struct Asking:
+    pub build: Build
+    env: *dyn Declarations
+    cycles: Cycles? = .None
+
+## What answers for the build that `settings` describes
+## (`pkg.program.settings`), over a pool of its own; `.None` when they do not
+## read, or the compiler does not say what a program starts from.
+pub fn asking(asker: *mut dyn Asker, settings: List[u8]) -> Asking?:
+    let mut r = reader(settings)
+    given := read_settings(&mut r)
+    build := new_build(asker, given.whole, given.wasm64, false)
+    if !build.learn(&mut r):
+        return .None
+    program := asked(&build, given.pipeline, box(NoFolds {}))?
+    .Some(Asking { build, env: box(program) })
+
+impl Asking:
+    ## What development tools call a value of type `t`, and its counts.
+    pub fn shown(&self, t: u32) -> Shown:
+        let mut tables = self.build.tables()
+        let mut out = Shown {}
+        match tables.ty(&*self.build.pool, &*self.build.paths, t):
+            .Some(row) =>
+                let (mut r, _) = self.build.ask("e_shown", &tables, &[row])
+                out.name = r.str()
+                out.subject = r.str()
+                out.paths = [for _ in 0..r.count() => r.str()]
+                if !r.ok():
+                    self.build.decline("a type's names")
+            .None => self.build.decline("a type with no wire form")
+        out
+
+impl Answers for Asking:
+    fn row(&mut self, t: u32) -> Row:
+        row(self.build.pool, self.env, &self.build.known.types.vectors, t)
+
+    fn cycles(&mut self, t: u32) -> u32:
+        if self.cycles.is_none():
+            self.cycles = .Some(cycles_of(&self.build))
+        let .Some(cycles) = &mut self.cycles else:
+            return 0
+        found := cycles.of(self.build.pool, self.env, t)
+        let mut bits: u32 = 0
+        if found & VALUE != 0:
+            bits = bits | CYCLE_VALUE
+        if found & OBJECT != 0:
+            bits = bits | CYCLE_OBJECT
+        if found & RECURSES != 0:
+            bits = bits | RECURSIVE
+        bits
+
+    fn input(&mut self, t: u32) -> u32:
+        let mut types = self.build.types()
+        let mut bits: u32 = 0
+        if types.input_mode(t) == .Owned:
+            bits = bits | INPUT_OWNED
+        if types.input_transfers(t):
+            bits = bits | INPUT_TRANSFER
+        if types.input_thin(t):
+            bits = bits | INPUT_THIN
+        bits
+
+## The cycles of a link's types, whose written ones the compiler tells.
+pub fn cycles_of(build: &Build) -> Cycles:
+    let (mut r, _) = build.ask("e_written", &build.tables(), &[])
+    let written: Set[u32]? = .None
+    if r.u8() != 0:
+        let mut all: Set[u32] = Set::new()
+        match build.read(&mut r):
+            .Some(t) =>
+                for _ in 0..r.count():
+                    _ := all.insert(t.ty(r.u32()).unwrap_or(NONE))
+            .None => pass
+        written = .Some(all)
+    if !r.ok():
+        build.decline("the types that a program writes")
+    cycles(written)
+
+# The emitter makes no body, so it folds no fact into one.
+struct NoFolds:
+    pass
+
+impl FactFolds for NoFolds:
+    fn find(
+        &self,
+        _pool: *mut Pool,
+        _def: u32,
+        _args: u32,
+        _slot: usize?,
+        _promoted: u64,
+    ) -> Outcome[FactFold?]:
+        .Ok(.None)
+
+    fn context(
+        &self,
+        _pool: *mut Pool,
+        _def: u32,
+        _args: u32,
+        _defaults: &Defaults,
+        _params: &List[Origin],
+        _origins: &mut Origins,
+        _sources: &mut Map[Item, Origin],
+    ) -> Outcome[FactFold?]:
+        .Ok(.None)

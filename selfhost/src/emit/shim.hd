@@ -10,7 +10,7 @@
 ## Cost: each shim once, and the types under it once per portion.
 use pkg.emit.count.{CELL_DROP, RETAIN}
 use pkg.emit.emitter.Em
-use pkg.emit.request.{Call, Inst, Target}
+use pkg.emit.request.{Call, Inst, ORIGINS, Target}
 use pkg.emit.unit.{ShimRequest, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shims.{Request, Way, shim}
@@ -70,9 +70,8 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     inst.key = ask.key
     inst.lends = 1
     inst.args = [ask.ty]
-    match em.link.shown.get(&ask.ty):
-        .Some(shown) => inst.shown_args = [shown.name]
-        .None => pass
+    if em.link.on(ORIGINS):
+        inst.shown_args = [em.link.shown(ask.ty).name]
     inst.calls = calls
     made := em.instance(inst, .None)
     em.drop_body(at)

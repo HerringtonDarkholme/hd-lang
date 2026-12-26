@@ -19,7 +19,7 @@ test = false
 [features]
 # What `tests/unit` reaches inside the driver; the dev-dependency on itself
 # below turns it on for test builds.
-testing = ["hd_stages/testing", "hd_check/testing", "hd_types/testing", "hd_layout/testing", "hd_tir/test-utils", "hd_opt/test-utils"]
+testing = ["hd_stages/testing", "hd_check/testing", "hd_types/testing"]
 # Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
 # driver is serial only, which is what the browser build uses.
 threads = ["hd_sched/threads"]
@@ -88,7 +88,6 @@ workspace = true
 
 [dev-dependencies]
 hd_driver = { path = ".", features = ["testing"] }
-hd_tir = { path = "../hd_tir", features = ["test-utils"] }
 hd_run = { path = "../hd_run" }
 hd_testkit = { path = "../hd_testkit" }
 # A pool build called from another rayon pool's worker (`tests/all/recursive_layouts.rs`).

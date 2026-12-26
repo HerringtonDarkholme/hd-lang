@@ -1,6 +1,7 @@
 pub use self.{
     adapter,
     arith,
+    asking,
     closure,
     code,
     codec,
@@ -28,5 +29,4 @@ pub use self.{
     unit,
     value,
     vector,
-    view,
 }
