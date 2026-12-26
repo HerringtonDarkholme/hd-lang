@@ -566,6 +566,11 @@ pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
 pub fn not_known(ck: &mut Ck, t: u32, what: string, n: usize) -> Declined:
     if spoiled(ck, t):
         return REPORTED
+    # What a known type does stays open where a declaration has an error.
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    if !ck.names.pool.has_infer(found) && (ck.m.bounds.excused || ck.m.bounds.breaks()):
+        meet_declared(ck)
+        return REPORTED
     says := "the type of this $what is not known here: annotate the value it comes from"
     report(ck, "cannot-infer-type", n, says)
     _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
@@ -643,13 +648,10 @@ pub fn fixed_elements(
     n: usize,
 ) -> Result[(u32, u32), Declined]:
     to := told_type(ck, want, n)?
-    what := position(ck, n)
-    report(
-        ck,
-        "type-mismatch",
-        n,
-        "in $what: expected ${shown(ck, to)}, and $count elements do not fill its fixed ones",
-    )
+    fixed := ck.names.pool.product_parts(to).map(fn(p): p._0.len()).unwrap_or(0)
+    noun := if fixed == 1: "element" else: "elements"
+    message := "${shown(ck, to)} takes $fixed $noun before its rest, found $count"
+    report(ck, "type-mismatch", n, message)
     .Ok(error_value(ck, n))
 
 ## Reports that the literal `x` is no value of its type `t`.
@@ -768,7 +770,8 @@ pub fn no_value(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
 ## The last expression `n` of a `void` function has the value `v` of the type
 ## `t` (`fn.body.void-final`). That of std's `debug` is one to discard.
 pub fn void_final(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Declined]:
-    if spoiled(ck, t):
+    # An error in it may be why its type is not known.
+    if spoiled(ck, t) || (is_unknown(ck, t) && told_within(ck, n)):
         return .Ok(())
     if !is_const(v) && ck.b.body.tags[usize(v)] == CALL:
         match ck.b.body.callee(usize(v)):
@@ -946,7 +949,17 @@ fn fix(ck: &mut Ck, made: Fix) -> void:
 fn plain_mismatch(ck: &mut Ck, g: u32, w: u32, n: usize) -> void:
     what := position(ck, n)
     let (to, found) = shown_pair(ck, w, g)
-    report(ck, "type-mismatch", n, "in $what: expected $to, found $found${cold_note(ck, w, n)}")
+    let note = cold_note(ck, w, n)
+    # The sum of two values of a parameter that has no bound on its type.
+    match ck.names.pool.get(g):
+        .Assoc(out, trait_, self_ty, _) if (
+            trait_ == ck.names.item("std.ops", "Add")
+            && self_ty == w
+            && ck.names.display_name(out) == "Out"
+        ) =>
+            note = "; constrain `$to < Add[Out = $to]`"
+        _ => pass
+    report(ck, "type-mismatch", n, "in $what: expected $to, found $found$note")
 
 # What a mismatch adds where a suspension is wanted and the value at `n` is a
 # bang call: the call without its callee's bang gives one.
@@ -1026,7 +1039,7 @@ pub fn reference_equality(ck: &mut Ck, op: u8, sides: (usize, usize), n: usize) 
         ck,
         "reference-equality",
         n,
-        "`$sign` between two references may mean two things: write $places to compare the places they refer to, or `*a $sign *b` to compare the values",
+        "`$sign` between two references is ambiguous: write $places to compare the places they refer to, or `*a $sign *b` to compare the values",
     )
     let mut identity: List[Edit] = []
     let mut values: List[Edit] = []
@@ -1065,6 +1078,8 @@ pub enum Owing:
     Identity
     ## An operand of `is`, whose type was not known there.
     Operand
+    ## A value that a text shows, which its own report names.
+    Shown
     ## What the declaration's own check asks of it too, and reports.
     Declared
     ## The type whose method a call of a trait's own function takes. No bound
@@ -1149,7 +1164,12 @@ impl Failed:
             return .Ok(())
         if !self.first.insert((t, bound)) && why == .Method:
             return .Ok(())
-        let mut message = "${shown(ck, t)} does not implement ${shown(ck, bound)}${since(ck, goal, leaf)}"
+        hint := if trait_ == ck.names.known.display && why != .Shown:
+            debug_hint(ck, t, handed(ck, n))
+        else:
+            ""
+        lacks := "${shown(ck, t)} does not implement ${shown(ck, bound)}"
+        let mut message = lacks + (if hint.is_empty(): since(ck, goal, leaf) else: hint)
         if trait_ == ck.names.known.fn_trait && changes(&ck.names.pool, t):
             # `fn.trait.read-only`
             message = "this value's closure changes a capture, so its type implements only `FnMut`, but the bound is `Fn`; the bound must be `FnMut` to allow it"
@@ -1158,6 +1178,7 @@ impl Failed:
                 _ := self.written.insert((stmt, t))
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
+            .Shown => "unsatisfied-trait-bound"
             .Method => "unsatisfied-trait-bound"
             .Through => "unsatisfied-trait-bound"
             .Chosen => "unsatisfied-trait-bound"
@@ -1181,6 +1202,30 @@ impl Failed:
             return .Ok(())
         report(ck, code, n, message)
         .Ok(())
+
+## What shows a value of the type `t`, which has no `Display`, written as
+## `value`: nothing, unless it is optional or holds others.
+pub fn debug_hint(ck: &Ck, t: u32, value: string) -> string:
+    optional := ck.option_arg(t).is_some()
+    at := ck.shallow(t)
+    known := &ck.names.known
+    holds := match ck.names.pool.adt(at):
+        .Some((def, _)) => def == known.list || def == known.map
+        .None => ck.names.pool.product_parts(at).is_some()
+    if !optional && !holds:
+        return ""
+    "; use `debug($value)`" + (if optional: " or `unwrap_or(...)`" else: "")
+
+# The text of the value that `n` hands on: a name, or a call's first argument.
+fn handed(ck: &Ck, n: usize) -> string:
+    if ck.src.kind(n) == NAME_EXPR:
+        return ck.src.node_text(n)
+    if ck.src.kind(n) == CALL_EXPR:
+        for args in ck.src.child(n, ARGUMENT_LIST):
+            for first in ck.src.first_child(args):
+                for value in ck.src.first_child(first):
+                    return ck.src.node_text(value)
+    "..."
 
 ## That nothing proves `goal`, since `leaf`, itself or a bound of the one
 ## implementation that fits, does not hold.
@@ -1866,7 +1911,7 @@ fn closure(c: bool) -> void:
         source := "struct P:\n    n: i32\n\nfn f(a: *P, b: *P) -> bool: a == b\n"
         assert_equal(
             errors(source),
-            "4 reference-equality: `==` between two references may mean two things: write `a is b` to compare the places they refer to, or `*a == *b` to compare the values\n  fix: fn f(a: *P, b: *P) -> bool: a is b\n  fix: fn f(a: *P, b: *P) -> bool: *a == *b",
+            "4 reference-equality: `==` between two references is ambiguous: write `a is b` to compare the places they refer to, or `*a == *b` to compare the values\n  fix: fn f(a: *P, b: *P) -> bool: a is b\n  fix: fn f(a: *P, b: *P) -> bool: *a == *b",
         )
 
     it("lets a script's top level propagate a Result whose error is an Error"):

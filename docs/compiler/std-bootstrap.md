@@ -65,7 +65,7 @@ wins.
 
 ## Primitive Functions
 
-`hd_iface::intrinsics::INTRINSICS` lists every `@intrinsic("key")` std
+`selfhost/src/resolve/intrinsics.hd` lists every `@intrinsic("key")` std
 may name and the signature shapes the compiler implements for it
 (`trait.impl.intrinsic.shape`); lowering reports a declaration of another
 key or shape as `invalid-intrinsic`. The emitter writes the code of most

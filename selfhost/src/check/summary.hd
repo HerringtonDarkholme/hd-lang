@@ -25,7 +25,7 @@ use pkg.check.remote.public_result
 use pkg.resolve.known.runtime_module
 use pkg.resolve.names.Names
 use pkg.resolve.src.Span
-use pkg.syntax.kind.EXPR_STMT
+use pkg.syntax.kind.{CALL_EXPR, EXPR_STMT}
 use pkg.tir.body.is_call
 use pkg.tir.tag.{CLOSURE, ITEM_REF}
 use pkg.tir.topo.topology
@@ -364,7 +364,9 @@ fn dbg_uses(m: *Module, bodies: &List[Checked]) -> List[(Span, bool)]:
             else:
                 b.tags[i] == ITEM_REF && b.record(b.a[i])[0] == printer
             if named && b.syn[i] != NONE:
-                out.push((m.src.span(usize(b.syn[i])), called))
+                # The wrapper of a function value calls it too.
+                n := usize(b.syn[i])
+                out.push((m.src.span(n), m.src.kind(n) == CALL_EXPR))
     out
 
 tests:

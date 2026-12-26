@@ -136,11 +136,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Variant and payload field names in `LayoutEnv::enum_variants` order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute

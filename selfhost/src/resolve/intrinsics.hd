@@ -1,7 +1,7 @@
 ## The intrinsic table (`trait.impl.intrinsic.shape`): every key a std
 ## declaration may name in `@intrinsic("key")`, with the signature shapes
-## the compiler implements for it. `crates/hd_iface/src/intrinsics.rs` has
-## how the emitter lowers each.
+## the compiler implements for it. `src/program/intrinsics.hd` has how each
+## is lowered.
 ##
 ## A shape is written as text, one word per kind: the number of the
 ## function's own type parameters, the parameters (the receiver first),

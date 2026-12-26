@@ -36,6 +36,8 @@ use pkg.mono.instances.SourceAt
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
+use pkg.mono.remote.{interface, is_remote, served, type_number}
+use pkg.mono.rows.open_row
 use pkg.mono.subst.subst
 use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
@@ -43,6 +45,7 @@ use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
+use pkg.program.facts.ItemFacts
 use pkg.program.written.{Says, dispatcher, written}
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
@@ -50,55 +53,12 @@ use pkg.tir.root.root_places
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
 use pkg.types.answer.Builtin
+use pkg.types.crossing.crossing_code
 use pkg.types.intern.NONE
 use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, writer}
-
-# What the flags of a declaration's record say, a bit each.
-let HAS_BODY: u32 = 1
-let SUSPENDS: u32 = 2
-let NEWTYPE_IMPL: u32 = 4
-let PRIVATE_FIELD: u32 = 8
-let FACT_FIND: u32 = 16
-let STD: u32 = 32
-let DERIVED_STD: u32 = 64
-let WHERE_BOUNDED: u32 = 128
-let RAW_BUFFER: u32 = 256
-let VECTOR: u32 = 512
-let HAS_DROP: u32 = 1024
-let COLD_TRANSFER: u32 = 2048
-let HOST_KEY: u32 = 4096
-
-# What one record says of a declaration, each field as the question of
-# [`Declarations`] or [`ProgramEnv`] it answers.
-struct Declared:
-    flags: u32 = 0
-    generics_owner: u32
-    parent: (u32, usize)? = .None
-    impl_head: (u32, u32, usize)? = .None
-    trait_arity: usize = 0
-    generic_rows: List[bool] = []
-    bounded: List[bool]? = .None
-    trait_methods: List[u32] = []
-    supertraits: List[u32] = []
-    trait_assocs: List[u32] = []
-    params: List[u32]? = .None
-    ret: u32? = .None
-    # The row its signature declares, a row type; or the keys of an init,
-    # which has no signature.
-    row: u32 = NONE
-    keys: List[u32] = []
-    data_fields: List[u32]? = .None
-    enum_declared: List[List[u32]]? = .None
-    newtype_base: u32? = .None
-    intrinsic: string? = .None
-    builtin: u32? = .None
-
-impl Declared:
-    fn has(&self, flag: u32) -> bool:
-        self.flags & flag != 0
 
 # What the build says once: `std`'s items, and what its pipeline proves.
 struct Start:
@@ -136,7 +96,6 @@ pub struct Asked:
     start: *Start
     pipeline: *Pipeline
     folds: *dyn FactFolds
-    declared: *mut Map[u32, *Declared]
     nodes: *mut Map[Item, Found]
     # What the scans of an instance's sub-bodies ask for.
     traces: *mut Map[(u32, u32, u32), *Trace]
@@ -152,7 +111,6 @@ pub struct Asked:
     # parameters its call may pass by value and lend with no count.
     promoted: *mut Map[(u32, u32, bool, u64, u64), (u64, Held)?]
     rows: *mut Map[Item, List[u32]]
-    methods: *mut Map[Item, u32?]
     names: *mut Map[u32, (string, string, string)]
     lent: *mut Map[Item, u8?]
 
@@ -201,9 +159,6 @@ fn defs(r: &mut Reader, t: &Tables) -> List[u32]:
 fn types(r: &mut Reader, t: &Tables) -> List[u32]:
     [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
 
-fn flags(r: &mut Reader) -> List[bool]:
-    [for _ in 0..r.count() => r.u8() != 0]
-
 # A column of rows or words.
 fn column(r: &mut Reader) -> List[u32]:
     n := r.count()
@@ -219,41 +174,6 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
             match b.record(b.a[i]).get(0):
                 .Some(def) => into.push((def, EMPTY_LIST))
                 .None => pass
-
-# One record, whose rows are `t`'s.
-fn read_declared(r: &mut Reader, t: &Tables) -> Declared:
-    set := r.u32()
-    let mut d = Declared { flags: set, generics_owner: def_at(r, t) }
-    if r.u8() != 0:
-        up := def_at(r, t)
-        d.parent = .Some((up, usize(r.u32())))
-    if r.u8() != 0:
-        head := t.ty(r.u32()).unwrap_or(NONE)
-        args := t.list(r.u32()).unwrap_or(EMPTY_LIST)
-        d.impl_head = .Some((head, args, usize(r.u32())))
-    d.trait_arity = usize(r.u32())
-    d.generic_rows = flags(r)
-    if r.u8() != 0:
-        d.bounded = .Some(flags(r))
-    d.trait_methods = defs(r, t)
-    d.supertraits = types(r, t)
-    d.trait_assocs = defs(r, t)
-    if r.u8() != 0:
-        d.params = .Some(types(r, t))
-    d.ret = t.ty(r.u32())
-    d.row = t.ty(r.u32()).unwrap_or(NONE)
-    d.keys = types(r, t)
-    if r.u8() != 0:
-        d.data_fields = .Some(types(r, t))
-    if r.u8() != 0:
-        d.enum_declared = .Some([for _ in 0..r.count() => types(r, t)])
-    d.newtype_base = t.ty(r.u32())
-    if r.u8() != 0:
-        d.intrinsic = .Some(r.str())
-    op := r.u32()
-    if op != NONE:
-        d.builtin = .Some(op)
-    d
 
 fn read_start(r: &mut Reader, t: &Tables) -> Start:
     let mut out = Start {
@@ -324,7 +244,6 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             start: box(start),
             pipeline,
             folds,
-            declared: box({}),
             nodes: box({}),
             traces: box({}),
             absent: box(unsent()),
@@ -336,7 +255,6 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             exclusives: box({}),
             promoted: box({}),
             rows: box({}),
-            methods: box({}),
             names: box({}),
             lent: box({}),
         },
@@ -349,70 +267,23 @@ impl Asked:
     fn failed(&self, what: string) -> void:
         self.build.decline("$what the driver does not know")
 
-    # Takes the records of `wanted` that no earlier question took.
-    fn learn(&self, wanted: &List[u32]) -> void:
-        let mut declared = self.declared
-        let mut q = self.question()
-        let mut asked: List[u32] = []
-        for d in wanted:
-            if *d != NONE && !declared.contains_key(d):
-                asked.push(*d)
-        asked.sort()
-        asked.dedup()
-        if asked.is_empty():
-            return
-        for d in &asked:
-            q.def(*d)
-        let mut r = q.ask("c_declared")
-        let .Some(tables) = self.build.read(&mut r) else:
-            self.failed("declarations")
-            return
-        for d in &asked:
-            declared[*d] = box(read_declared(&mut r, &tables))
-        if !r.ok():
-            self.failed("declarations")
-
-    # Takes the methods of implementations in `wanted` that no earlier
-    # question took, each a trait's method's.
-    fn choose(&self, wanted: &List[Item]) -> void:
-        let mut methods = self.methods
-        let mut q = self.question()
-        let mut asked: List[Item] = []
-        for at in wanted:
-            if !methods.contains_key(at):
-                methods[*at] = .None
-                asked.push(*at)
-                q.def(at._0)
-                q.def(at._1)
-        if asked.is_empty():
-            return
-        let mut r = q.ask("c_methods")
-        let .Some(tables) = self.build.read(&mut r) else:
-            self.failed("methods")
-            return
-        for at in &asked:
-            methods[*at] = tables.def(r.u32())
-        if !r.ok():
-            self.failed("methods")
-
-    # Takes the records of what bodies name.
+    # Takes the declarations of what bodies name: those a call's own words
+    # do, then the methods it chose.
     fn meet(&self, called: Called) -> void:
-        self.choose(&called.methods)
-        let mut defs = called.defs
-        for at in &called.methods:
-            match self.methods.get(at):
-                .Some(.Some(own)) => defs.push(own)
-                _ => pass
-        self.learn(&defs)
+        self.build.declare(&[for d in &called.defs if *d != NONE => *d])
+        let mut chosen: List[u32] = []
+        for (impl_, method) in &called.methods:
+            match self.build.impl_method(impl_, method):
+                .Some(own) => chosen.push(own)
+                .None => pass
+        self.build.declare(&chosen)
 
-    fn of(&self, def: u32) -> *Declared:
-        match self.declared.get(&def):
-            .Some(known) => return *known
-            .None => pass
-        self.learn(&[def])
-        match self.declared.get(&def):
-            .Some(known) => *known
-            .None => box(Declared { generics_owner: def })
+    fn of(&self, def: u32) -> *ItemFacts:
+        self.build.item(def)
+
+    # Whether `def` is a body with no declaration, as a default's is.
+    fn bare(&self, def: u32) -> bool:
+        self.build.raw(def).item.is_none()
 
     # Adds every declaration `b` calls to `into`.
     fn callees(&self, b: &Body, into: &mut Called) -> void:
@@ -448,7 +319,7 @@ impl Asked:
         for row in column(r):
             def := t.def(row).unwrap_or(NONE)
             out.defs.push(def)
-            if !self.declared.contains_key(&def):
+            if self.build.held(def).is_none():
                 called.defs.push(def)
         out.types = [for row in column(r) => t.ty(row).unwrap_or(NONE)]
         out.lists = [for row in column(r) => t.list(row).unwrap_or(EMPTY_LIST)]
@@ -617,25 +488,25 @@ impl Asked:
 
 impl Declarations for Asked:
     fn data_fields(&self, def: u32) -> List[u32]?:
-        if def == NONE: .None else: self.of(def).data_fields.clone()
+        if def == NONE: .None else: self.build.data_fields(def)
 
     fn enum_declared(&self, def: u32) -> List[List[u32]]?:
-        if def == NONE: .None else: self.of(def).enum_declared.clone()
+        if def == NONE: .None else: self.build.enum_declared(def)
 
     fn std_kind(&self, def: u32) -> StdKind:
         if def != NONE && def == self.start.suspend: .Suspend else: .Other
 
     fn raw_buffer(&self, def: u32) -> bool:
-        def != NONE && self.of(def).has(RAW_BUFFER)
+        def != NONE && self.build.raw_buffer(def)
 
     fn is_vector(&self, def: u32) -> bool:
-        def != NONE && self.of(def).has(VECTOR)
+        def != NONE && self.build.is_vector(def)
 
     fn has_drop(&self, def: u32) -> bool:
-        def != NONE && self.of(def).has(HAS_DROP)
+        def != NONE && self.of(def).has_drop()
 
     fn newtype_base(&self, def: u32) -> u32?:
-        if def == NONE: .None else: self.of(def).newtype_base
+        if def == NONE: .None else: self.build.newtype_base(def)
 
     fn closure_repr(&self, pool: *mut Pool, t: u32) -> u32?:
         # A generic body's closure keeps the layout of its signature.
@@ -658,16 +529,17 @@ impl Declarations for Asked:
         .Some(found)
 
     fn generics_owner(&self, def: u32) -> u32:
-        self.of(def).generics_owner
+        self.build.generics_owner(def)
 
     fn parent(&self, def: u32) -> (u32, usize)?:
-        self.of(def).parent
+        # A body with no declaration is a member of nothing.
+        if self.bare(def): .None else: self.build.parent(def)
 
     fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
-        self.of(impl_).impl_head
+        self.build.impl_head(impl_)
 
     fn trait_arity(&self, trait_: u32) -> usize:
-        self.of(trait_).trait_arity
+        self.build.trait_arity(trait_)
 
     fn close(&self, pool: *mut Pool, t: u32) -> u32:
         if pool.has_opaque(t) || pool.has_assoc(t): self.build.close(pool, t) else: t
@@ -677,9 +549,7 @@ impl Planner for Asked:
         if !self.pipeline.has(F_PLAN):
             return .None
         d := self.of(def)
-        .Some(
-            box(plan_of(b, fn(): d.intrinsic.is_none() && !d.has(SUSPENDS), &self.pipeline.knobs)?)
-        )
+        .Some(box(plan_of(b, fn(): d.intrinsic.is_none() && !d.suspends(), &self.pipeline.knobs)?))
 
     fn spec_depth(&self) -> u32:
         self.pipeline.spec_depth()
@@ -689,7 +559,7 @@ impl ProgramEnv for Asked:
         self.build.paths.hash(def)
 
     fn declare(&self, defs: &List[u32]) -> void:
-        self.learn(defs)
+        self.build.declare(defs)
 
     fn option(&self) -> u32:
         self.start.option
@@ -698,18 +568,25 @@ impl ProgramEnv for Asked:
         self.start.suspend
 
     fn generic_rows(&self, def: u32) -> List[bool]:
-        self.of(def).generic_rows.clone()
+        if self.bare(def):
+            return []
+        item := self.of(def)
+        if item.row_params(): item.rows.clone() else: List::filled(item.arguments, false)
 
     fn bounded(&self, def: u32) -> List[bool]?:
-        self.of(def).bounded.clone()
+        .Some([for g in &self.build.raw(def).sig()?.generics => g.bound.is_some()])
 
     fn where_bounded(&self, def: u32) -> bool:
-        self.of(def).has(WHERE_BOUNDED)
+        self.build.raw(def).sig().is_some_and(fn(s): !s.wheres.is_empty())
 
     fn trait_methods(&self, trait_: u32) -> List[u32]:
-        all := self.of(trait_).trait_methods.clone()
-        self.learn(&all)
-        all
+        # A method the compiler lowers at each call has no slot, nor has an
+        # associated function, which has no receiver to dispatch on
+        # (`trait.dyn.member.assoc-function`).
+        let .Trait(all) = &self.of(trait_).data else:
+            return []
+        self.build.declare(all)
+        [for m in all if self.build.dispatches(*m) => *m]
 
     fn supertraits(&self, trait_: u32) -> List[u32]:
         self.of(trait_).supertraits.clone()
@@ -718,18 +595,49 @@ impl ProgramEnv for Asked:
         self.build.known.sealed.supplies(trait_)
 
     fn params(&self, def: u32) -> List[u32]?:
-        self.of(def).params.clone()
+        raw := self.build.raw(def)
+        let mut pool = self.build.pool
+        let .Some(sig) = raw.sig() else:
+            # A default's or a facts body's own; an init takes none.
+            return if raw.typed() && self.bare(def): .Some(raw.params.clone()) else: .None
+        known := &self.build.known
+        wire := known.sealed.wire
+        let mut out: List[u32] = []
+        for k in 0..sig.params.len():
+            t := pool.erase_fn_deps(sig.params[k]._1)
+            # Its body holds the code of a literal that crosses.
+            crosses := sig.crossing.any(fn(c): usize(c.param) == k && c.marker == wire)
+            out.push(
+                if crosses:
+                    crossing_code(
+                        &mut *pool,
+                        known.types.suspend,
+                        known.types.list,
+                        known.result,
+                        t,
+                    )
+                else:
+                    t
+            )
+        .Some(out)
 
     fn ret(&self, def: u32) -> u32?:
-        self.of(def).ret
+        raw := self.build.raw(def)
+        let mut pool = self.build.pool
+        match raw.sig():
+            .Some(sig) => .Some(pool.erase_fn_deps(sig.ret))
+            # A supplied function's; or a script's init's, which gives one when
+            # its top level uses `?` (`module.init.script-try.reference-values`).
+            .None =>
+                if raw.result == NONE: .None else: .Some(raw.result)
 
     fn suspends(&self, def: u32) -> bool:
-        self.of(def).has(SUSPENDS)
+        self.of(def).suspends()
 
     fn row_keys(&self, pool: *mut Pool, def: u32, args: u32) -> List[u32]:
         d := self.of(def)
         if d.row == NONE:
-            return d.keys.clone()
+            return self.build.raw(def).keys.clone()
         match self.rows.get(&(def, args)):
             .Some(known) => return known.clone()
             .None => pass
@@ -798,16 +706,21 @@ impl ProgramEnv for Asked:
         (self.build.known.templates.clone(), self.build.known.structure)
 
     fn has_body(&self, def: u32) -> bool:
-        self.of(def).has(HAS_BODY)
+        self.of(def).has_body()
 
     fn intrinsic(&self, def: u32) -> string?:
         self.of(def).intrinsic
 
     fn host_intrinsic(&self, def: u32) -> bool:
-        self.of(def).has(HOST_KEY)
+        self.of(def).lowering == .Host
 
     fn builtin(&self, def: u32) -> u32?:
-        self.of(def).builtin
+        match &self.build.raw(def).item?.data:
+            .Fn(_, attrs) =>
+                attrs.call.builtin.map(fn(op: u8) -> u32: u32(op))
+            .Method(_, _, _, call) =>
+                call.builtin.map(fn(op: u8) -> u32: u32(op))
+            _ => .None
 
     fn float_operator(&self, op: u32, ty: u32) -> u32?:
         let (pow32, pow64, rem) = self.start.floats
@@ -818,35 +731,40 @@ impl ProgramEnv for Asked:
         if op == P_REM && (ty == u32(F32) || ty == u32(F64)): .Some(rem) else: .None
 
     fn is_derived_newtype_impl(&self, impl_: u32) -> bool:
-        self.of(impl_).has(NEWTYPE_IMPL)
+        self.build.newtype_impl(impl_)
 
     fn impl_method(&self, impl_: u32, method: u32) -> u32?:
-        if !self.methods.contains_key(&(impl_, method)):
-            # A dispatch table asks for each method of the implementation.
-            let mut all = [(impl_, method)]
-            match self.of(method).parent:
-                .Some((trait_, _)) =>
-                    for m in &self.of(trait_).trait_methods:
-                        if *m != method:
-                            all.push((impl_, *m))
-                .None => pass
-            self.meet(Called { methods: all })
-        self.methods.get(&(impl_, method)).copied().unwrap_or(.None)
+        own := self.build.impl_method(impl_, method)?
+        # A dispatch table asks for each method of the implementation.
+        if self.build.held(own).is_none():
+            match &self.of(impl_).data:
+                .Impl(_, _, _, methods) => self.build.declare(&[for (_, m) in methods => *m])
+                _ => pass
+        .Some(own)
 
     fn trait_assocs(&self, trait_: u32) -> List[u32]:
-        self.of(trait_).trait_assocs.clone()
+        let .Some(item) = &self.build.raw(trait_).item else:
+            return []
+        match &item.data:
+            .Trait(data) => [for (_, def) in &data.assoc => def]
+            _ => []
 
     fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
         match self.build.pool.get(self_ty):
             .Adt(.Declared(def), _) if def == self.start.stub => pass
             _ => return false
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        q.ask("c_stub").u8() != 0
+        is_remote(&self.build, trait_)
 
     fn has_private_field(&self, def: u32) -> bool:
-        def != NONE && self.of(def).has(PRIVATE_FIELD)
+        # ruled out: an anonymous sum has no declaration.
+        if def == NONE:
+            return false
+        let .Some(item) = &self.build.raw(def).item else:
+            return false
+        match &item.data:
+            .Struct(fields, _) =>
+                fields.any(fn(f): !f.public)
+            _ => false
 
     fn host_bridge(&self, key: u32) -> HostBridge?:
         let mut q = self.question()
@@ -871,7 +789,14 @@ impl ProgramEnv for Asked:
         self.build.fixed_arguments(trait_, self_ty)
 
     fn transfer_adapter(&self, def: u32, _args: u32) -> bool:
-        self.of(def).has(COLD_TRANSFER)
+        # A summary lends no parameter that holds a `Drop` value, so only a
+        # cold convention needs the owned call body.
+        if !self.of(def).suspends():
+            return false
+        self.params(def)
+            .is_some_and(fn(all):
+                all.any(fn(t): self.build.transfers(def, *t))
+            )
 
     fn return_loan_parameter(&self, item: u32, args: u32) -> u8?:
         match self.lent.get(&(item, args)):
@@ -889,7 +814,15 @@ impl ProgramEnv for Asked:
         found
 
     fn source_is_std(&self, at: &SourceAt) -> bool:
-        self.of(at.item).has(if at.derived: DERIVED_STD else: STD)
+        if at.derived && self.build.raw(at.item).std_template():
+            return true
+        # The package its path begins with; one that a template of another
+        # package wrote is the template's.
+        paths := self.build.paths
+        let root = at.item
+        while paths.parent(root) != NONE:
+            root = paths.parent(root)
+        paths.segment(root) == "std"
 
     fn body(&self, def: u32) -> *Body?:
         self.fetch(&[(def, EMPTY_LIST)], &[], false)
@@ -897,14 +830,7 @@ impl ProgramEnv for Asked:
 
     fn shape_body(&self, def: u32) -> *Body?:
         d := self.of(def)
-        members := match d.parent:
-            .Some((_, count)) => count > 0
-            .None => false
-        own := match &d.bounded:
-            .Some(all) => !all.is_empty()
-            .None => false
-        generic := members || own
-        if !generic:
+        if d.arguments == 0 || self.bare(def):
             return self.body(def)
         match self.shapes.get(&def):
             .Some(known) => return *known
@@ -1004,7 +930,7 @@ impl ProgramEnv for Asked:
         want: u64,
         held: u64,
     ) -> (u64, Held)?:
-        if !self.pipeline.has(F_ARG_PROMOTE) || self.of(def).has(SUSPENDS):
+        if !self.pipeline.has(F_ARG_PROMOTE) || self.of(def).suspends():
             return .None
         key := (def, args, exclusive, want, held)
         match self.promoted.get(&key):
@@ -1044,15 +970,12 @@ impl ProgramEnv for Asked:
             _ => return .Err(.Driver(r.u32()))
         let .Some(tables) = self.build.read(&mut r) else:
             return bug("a family's names do not read")
-        # What its functions return is known once it is made.
-        let mut declared = self.declared
         let mut family: List[u32] = []
-        for row in column(&mut r):
-            let .Some(def) = tables.def(row) else:
+        for _ in 0..r.count():
+            let .Some(def) = tables.def(r.u32()) else:
                 return bug("a family's member has no name")
-            _ := declared.remove(&def)
             family.push(def)
-        self.declare(&family)
+        self.build.renew(&family)
         .Ok(.Some(family))
 
     fn dbg_body(
@@ -1090,7 +1013,7 @@ impl ProgramEnv for Asked:
         self.start.facts
 
     fn is_fact_find(&self, def: u32) -> bool:
-        self.start.facts && self.of(def).has(FACT_FIND)
+        self.start.facts && self.of(def).fact_lookup()
 
     fn fact_source(&self, _pool: *mut Pool, item: Item) -> Body?:
         factory(&self.build, item._0, item._1)
@@ -1153,11 +1076,16 @@ enum Written:
     Dispatcher
 
 impl Asked:
-    fn of_type(&self, kind: string, item: u32, ty: u32) -> Reader:
-        let mut q = self.question()
-        q.def(item)
-        q.ty(ty)
-        q.ask(kind)
+    # The traits that the program writes an implementation of, each once.
+    fn implemented(&self) -> List[u32]:
+        let mut r = self.question().ask("c_implemented")
+        let mut out: List[u32] = []
+        match self.build.read(&mut r):
+            .Some(t) => out = [for _ in 0..r.count() => def_at(&mut r, &t)]
+            .None => pass
+        if !r.ok():
+            self.failed("the traits of a program")
+        out
 
     # `b`, which the compiler wrote, after the ownership passes. The question
     # is tables, who reads the answer, the type's row or `NONE`, and the body.
@@ -1182,42 +1110,31 @@ impl Asked:
             .Some(all) if all.len() == 1 => .Ok(all[0].clone())
             _ => bug("a generated body does not read")
 
-# What a body says that the driver knows alone: each question is the
-# function's row, then the type's.
 impl Says for Asked:
-    # Two words.
     fn number(&self, item: u32, ty: u32) -> u64:
-        let mut r = self.of_type("c_number", item, ty)
-        found := r.u64()
-        if !r.ok():
-            self.failed("a number")
-        found
+        build := &self.build
+        match (build.item(item).intrinsic.clone(), build.pool.get(ty)):
+            (.Some("build_id"), _) =>
+                let mut r = self.question().ask("c_build")
+                found := r.u64()
+                if !r.ok():
+                    self.failed("the build's number")
+                found
+            # std asks for one only at the trait value of a remote trait.
+            (.Some("interface_of"), .TraitValue(def, args, _)) => interface(build, def, args)
+            _ => type_number(build, ty)
 
-    # A type, after its tables.
+    # `T` is `ty`; a step's `R`, its second parameter, is the open row, so the
+    # code takes the caller's context.
     fn code(&self, item: u32, ty: u32) -> u32:
-        let mut r = self.of_type("c_code", item, ty)
-        found := self.build.named(&mut r)
-        if !r.ok():
-            self.failed("crossing code")
-        found
+        let mut pool = self.build.pool
+        match self.params(item):
+            .Some(params) if !params.is_empty() =>
+                open := open_row(&mut *pool)
+                pool.subst_owner(params[0], item, &[ty, open])
+            _ =>
+                self.failed("crossing code")
+                NONE
 
-    # Tables, a count, and of each the trait's row, its arguments', the
-    # implementation's or `NONE`, and the interface number.
-    fn served(&self, item: u32, ty: u32) -> List[Served]:
-        let mut r = self.of_type("c_served", item, ty)
-        let mut out: List[Served] = []
-        match self.build.read(&mut r):
-            .Some(t) =>
-                for _ in 0..r.count():
-                    out.push(
-                        Served {
-                            trait_: def_at(&mut r, &t),
-                            args: t.list(r.u32()).unwrap_or(EMPTY_LIST),
-                            impl_: def_at(&mut r, &t),
-                            interface: r.u64(),
-                        },
-                    )
-            .None => pass
-        if !r.ok():
-            self.failed("the traits of a root")
-        out
+    fn served(&self, ty: u32) -> List[Served]:
+        served(&self.build, &self.implemented(), ty)

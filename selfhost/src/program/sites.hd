@@ -122,10 +122,7 @@ tests:
         text := u32(STRING)
         f := program.declare("f", Decl { params: [text, text, u32(I32)] })
         program.left[f] = Left { lent: 1, lends: 1 }
-        refer := program.declare(
-            "r",
-            Decl { intrinsic: .Some(("ptr_ref", 4, 1)), params: [u32(I32)] },
-        )
+        refer := program.declare("r", Decl { intrinsic: .Some("ptr_ref"), params: [u32(I32)] })
         open := Callee.TraitMethod(
             f,
             f,
@@ -172,7 +169,7 @@ tests:
         # Only a call that reads a pointer's target, or a build that names its
         # counts, asks what is quiet.
         length := program.call(
-            program.declare("l", Decl { intrinsic: .Some(("bytes_len", 0, 0)), params: [text] }),
+            program.declare("l", Decl { intrinsic: .Some("bytes_len"), params: [text] }),
             [],
         )
         at := program.call(refer, [])

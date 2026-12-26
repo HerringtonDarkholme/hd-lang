@@ -14,17 +14,18 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_iface::{ImplKind, ItemData};
 use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
-use hd_types::solver::{Declarations as _, ImplTable, MemberStep};
+use hd_types::solver::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyData, TyList};
+use hd_types::{Ty, TyList};
 
-use super::opt_answers::{flags, opt, unhex};
+use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
@@ -91,14 +92,6 @@ impl Rows<'_> {
         Some(())
     }
 
-    fn maybe_ty(&mut self, ty: Option<Ty>) -> Option<()> {
-        if let Some(ty) = ty {
-            return self.ty(ty);
-        }
-        self.words.u32(NONE);
-        Some(())
-    }
-
     fn list(&mut self, list: TyList) -> Option<()> {
         let row = self.tables.list(list).ok()?;
         self.words.u32(row);
@@ -115,17 +108,6 @@ impl Rows<'_> {
     fn types(&mut self, types: &[Ty]) -> Option<()> {
         self.words.len_of(types);
         types.iter().try_for_each(|&ty| self.ty(ty))
-    }
-
-    fn maybe_types(&mut self, types: Option<&[Ty]>) -> Option<()> {
-        opt(types, &mut self.words).map_or(Some(()), |types| self.types(types))
-    }
-
-    fn flags(&mut self, flags: &[bool]) {
-        self.words.len_of(flags);
-        for &on in flags {
-            self.words.u8(u8::from(on));
-        }
     }
 
     pub(super) fn count(&mut self, n: usize) {
@@ -333,12 +315,6 @@ impl Env<'_> {
     ) -> Option<()> {
         match kind {
             "c_start" => self.start(w),
-            "c_declared" => {
-                let defs = defs(r, t)?;
-                self.rows(w, |rows| {
-                    defs.iter().try_for_each(|&def| self.declared(def, rows))
-                })
-            }
             "c_nodes" => {
                 let scanned = r.u32() != 0;
                 let bodies = r.count();
@@ -392,8 +368,26 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_number" | "c_code" | "c_served" => {
-                self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w)
+            "c_build" => {
+                w.u64(self.build_id());
+                Some(())
+            }
+            // The traits of the implementations that the program writes.
+            "c_implemented" => {
+                let written =
+                    |kind: ImplKind, inherent: bool| kind == ImplKind::Written && !inherent;
+                let mut seen = HashSet::default();
+                let traits: Vec<DefId> = (self.p.items.impls(written))
+                    .filter_map(|item| match item.data {
+                        ItemData::Impl { trait_, .. } => Some(trait_),
+                        _ => None,
+                    })
+                    .filter(|&trait_| seen.insert(trait_))
+                    .collect();
+                self.rows(w, |rows| {
+                    rows.defs(&traits);
+                    Some(())
+                })
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
@@ -452,26 +446,6 @@ impl Env<'_> {
                 w.str(&self.type_name(def));
                 w.str(&self.printed_name(def));
                 w.str(&self.describe(def));
-            }
-            "c_methods" => {
-                let mut asked = Vec::new();
-                while !r.at_end() {
-                    asked.push((t.def(r.u32())?, t.def(r.u32())?));
-                }
-                self.rows(w, |rows| {
-                    for (impl_, method) in asked {
-                        let found = self.impl_method(impl_, method);
-                        rows.def(found.unwrap_or(DefId::NONE));
-                    }
-                    Some(())
-                })?;
-            }
-            "c_stub" => {
-                w.u8(u8::from(Env::stub_answers(
-                    self,
-                    t.def(r.u32())?,
-                    t.ty(r.u32())?,
-                )));
             }
             "c_bridge" => {
                 if let Some(bridge) = opt(self.host_bridge(t.ty(r.u32())?), w) {
@@ -562,42 +536,6 @@ impl Env<'_> {
         w.u8(1);
         w.u32(1);
         self.give_body(Some(&body), &body, given, w)
-    }
-
-    /// What the body that the stage writes for the function `item` of std at
-    /// `ty` holds and the driver alone knows (`pkg.program.written.Says`).
-    fn answer_written(&self, kind: &str, item: DefId, ty: Ty, w: &mut Message<'_>) -> Option<()> {
-        match kind {
-            "c_number" => {
-                let key = ProgramEnv::intrinsic(self, item)?;
-                w.u64(match &*key {
-                    "build_id" => self.build_id(),
-                    "type_number" => self.type_number(ty),
-                    _ => {
-                        // ruled out: std instantiates `interface_of` only at
-                        // the trait value of `remote::[T]` or of a remote
-                        // reference.
-                        let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
-                            return None;
-                        };
-                        self.interface(def, args)
-                    }
-                });
-                Some(())
-            }
-            "c_code" => self.write_ty(self.crossing_code(item, ty)?, w),
-            _ => self.rows(w, |rows| {
-                let served = self.served(ty);
-                rows.count(served.len());
-                for one in served {
-                    rows.def(one.trait_);
-                    rows.list(one.args)?;
-                    rows.def(one.impl_.unwrap_or(DefId::NONE));
-                    rows.words.u64(one.interface);
-                }
-                Some(())
-            }),
-        }
     }
 
     /// A byte that is 2, then the error's number.
@@ -812,68 +750,5 @@ impl Env<'_> {
             rows.words.u8(u8::from(self.run.summaries.is_some()));
             Some(())
         })
-    }
-
-    /// The record of `def` (`pkg.mono.asked.Declared`).
-    fn declared(&self, def: DefId, rows: &mut Rows<'_>) -> Option<()> {
-        let intrinsic = ProgramEnv::intrinsic(self, def);
-        let template = self.template_method(def).unwrap_or(def);
-        rows.words.u32(flags(&[
-            self.has_body(def),
-            ProgramEnv::suspends(self, def),
-            self.is_derived_newtype_impl(def),
-            self.has_private_field(def),
-            self.is_fact_find(def),
-            self.run.is_std_def(def),
-            self.run.is_std_def(template),
-            self.where_bounded(def),
-            self.raw_buffer(def),
-            self.vector(def).is_some(),
-            self.has_drop(def),
-            self.cold_transfer_adapter(def),
-            (intrinsic.as_deref()).is_some_and(hd_iface::intrinsics::crosses_host),
-        ]));
-        rows.def(self.generics_owner(def));
-        if let Some((owner, n)) = opt(self.parent(def), &mut rows.words) {
-            rows.def(owner);
-            rows.count(n);
-        }
-        if let Some((self_ty, args, n)) = opt(self.impl_head(def), &mut rows.words) {
-            rows.ty(self_ty)?;
-            rows.list(args)?;
-            rows.count(n);
-        }
-        rows.count(self.trait_arity(def));
-        rows.flags(&self.generic_rows(def));
-        if let Some(bounded) = opt(self.bounded(def), &mut rows.words) {
-            rows.flags(&bounded);
-        }
-        rows.defs(&self.trait_methods(def));
-        rows.types(self.supertraits(def))?;
-        rows.defs(&self.trait_assocs(def));
-        rows.maybe_types(self.params(def).as_deref())?;
-        rows.maybe_ty(self.ret(def))?;
-        let row = self
-            .sig(def)
-            .map(|s| self.run.pool.intern_ty(&TyData::Row(s.row)));
-        rows.maybe_ty(row)?;
-        // An init's keys are its checked body's.
-        rows.types(&if row.is_none() {
-            self.init_keys(def)
-        } else {
-            Vec::new()
-        })?;
-        rows.maybe_types(self.data_fields(def).as_deref())?;
-        if let Some(variants) = opt(self.enum_declared(def), &mut rows.words) {
-            rows.count(variants.len());
-            (variants.iter()).try_for_each(|payload| rows.types(payload))?;
-        }
-        rows.maybe_ty(self.newtype_base(def))?;
-        if let Some(key) = opt(intrinsic, &mut rows.words) {
-            rows.words.str(&key);
-        }
-        rows.words
-            .u32(self.builtin(def).map_or(NONE, |op| op as u32));
-        Some(())
     }
 }

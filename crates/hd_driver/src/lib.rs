@@ -883,20 +883,6 @@ impl Output {
         Positions::new(pool, self)
     }
 
-    /// The syntax tree for one output file, reusing the parse retained by
-    /// this build when it has one. A warm cache hit may retain only source
-    /// text; analysis clients then materialize syntax without rechecking a
-    /// body or changing the ordinary Check entry.
-    #[must_use]
-    pub fn source_parse(&self, file: usize) -> Option<Arc<hd_syntax::Parse>> {
-        let input = self.position_inputs.get(file)?;
-        if let Some(parse) = &input.parse {
-            return Some(Arc::clone(parse));
-        }
-        let text = self.texts.get(file)?;
-        Some(Arc::new(hd_syntax::parse(text.as_bytes())))
-    }
-
     fn file_name(&self, s: Span) -> String {
         s.file
             .get()
@@ -4307,8 +4293,7 @@ fn stored_output(
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept: a caller that needs one parses the text
-        // (`Output::source_parse`). The files share one empty input.
+        // No parse is kept. The files share one empty input.
         position_inputs: {
             let empty = Arc::new(positions::ModuleInput::default());
             vec![empty; n]
@@ -5322,7 +5307,10 @@ impl Run<'_> {
     /// Every task is added held, ranked by its critical path
     /// ([`Spawn::rank`], [`Self::task_cost`]), then released, so a long
     /// chain such as `std.http`'s check starts before short tasks that
-    /// became ready earlier (#2631).
+    /// became ready earlier (#2631). A unit's tasks run near each other
+    /// ([`Spawn::near`]): the thread that parsed its first module has the
+    /// tree its interface is read from, and the one that built its
+    /// interface has the build its modules are checked in.
     #[inline(never)]
     fn unit_graph(&self, sp: &dyn Spawn) {
         let g = &self.graph;
@@ -5404,6 +5392,9 @@ impl Run<'_> {
             let modules = &self.table.units[f.idx()].modules;
             deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
             let t = add(TaskKind::UnitIface(f.raw()), &deps);
+            if let Some(parse) = modules.iter().find_map(|m| parse_task[m.idx()]) {
+                sp.near(t, parse);
+            }
             iface_task[f.idx()] = Some(t);
         }
         if self.metadata_only {
@@ -5421,6 +5412,9 @@ impl Run<'_> {
             let mut deps = language_deps.clone();
             deps.extend(iface_task[f.idx()]);
             let hc = add(TaskKind::HeaderCheck(f.raw()), &deps);
+            if let Some(iface) = iface_task[f.idx()] {
+                sp.near(hc, iface);
+            }
             sp.edge(hc, pr);
         }
         // A program's collection crosses packages (`crates/hd_mono/DESIGN.md` §13.2): the
@@ -5483,6 +5477,9 @@ impl Run<'_> {
             deps.sort_stable_by_key(|t| t.0);
             deps.dedup();
             let prep = add(TaskKind::ModulePrep(u32_of(m)), &deps);
+            if let Some(iface) = iface_task[module.unit.idx()] {
+                sp.near(prep, iface);
+            }
             sp.edge(prep, pr);
             prep_task[m] = Some(prep);
         }
@@ -12983,9 +12980,6 @@ impl LayoutEnv for Env<'_> {
             StdKind::Other
         }
     }
-    fn raw_buffer(&self, def: DefId) -> bool {
-        def.get().is_some() && def == self.run.known.buffer
-    }
     fn vector(&self, def: DefId) -> Option<hd_mono::layout::Vector> {
         let k = &self.run.known;
         if def.get().is_none() {
@@ -13327,10 +13321,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-
     /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
     /// which borrows through the parameters in its mask across calls that
     /// may write, and which a call may run where
@@ -13340,45 +13330,6 @@ impl Env<'_> {
             .summaries
             .as_ref()?
             .exclusive(self.run, self.node(def, args))
-    }
-
-    /// Whether a function reference uses an owned call-body adapter for
-    /// its target's selected cold convention.
-    pub(crate) fn cold_transfer_adapter(&self, def: DefId) -> bool {
-        self.suspends(def)
-            && self
-                .params(def)
-                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers_declared(def, t)))
-    }
-
-    /// Whether `impl_` is a `@derive` implementation on a nominal
-    /// newtype: its methods forward to the base type's implementation,
-    /// so with erased newtypes calls use the base method directly and
-    /// no adapter instance is collected.
-    pub(crate) fn is_derived_newtype_impl(&self, impl_: DefId) -> bool {
-        let Some(it) = self.p.items.get(impl_) else {
-            return false;
-        };
-        let ItemData::Impl { self_ty, kind, .. } = &it.data else {
-            return false;
-        };
-        if *kind != hd_iface::ImplKind::Derived {
-            return false;
-        }
-        matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
-    }
-
-    /// The associated types a trait itself declares.
-    pub(crate) fn trait_assocs(&self, trait_: DefId) -> Vec<DefId> {
-        match self.p.items.get(trait_).map(|i| &i.data) {
-            Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The operation resolved at a compiler-supplied declaration.
-    pub(crate) fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
-        self.p.items.get(def)?.builtin()
     }
 
     /// The std items a host boundary calls: the host codecs of a
@@ -13656,7 +13607,14 @@ impl ProgramEnv for Env<'_> {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs
         // the owned call body.
-        self.cold_transfer_adapter(def)
+        // Its selected parameter representation decides that: a local
+        // reference keeps its borrowed convention, and a counted value
+        // arrives owned at the constructor and at a fused fresh entry.
+        let transfers =
+            |ty| self.value_parameter(ty) == hd_tir::own::Pass::Owned && !self.holds_drop_value(ty);
+        self.suspends(def)
+            && self.intrinsic(def).is_none()
+            && (self.params(def)).is_some_and(|ts| ts.into_iter().any(transfers))
     }
 
     fn suspends(&self, def: DefId) -> bool {
@@ -13855,15 +13813,6 @@ impl ProgramEnv for Env<'_> {
             }
             _ => None,
         }
-    }
-    fn has_private_field(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p.items.get(def).is_some_and(
-            |i| matches!(&i.data, ItemData::Struct(fs, _) if fs.iter().any(|f| !f.public)),
-        )
     }
     fn path_hash(&self, def: DefId) -> Hash128 {
         self.run.names().path_hash(def)

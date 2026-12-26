@@ -101,6 +101,7 @@ pub trait Spawn {
     fn edge(&self, from: TaskId, to: TaskId);
     fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
     fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32);
+    fn near(&self, task: TaskId, first: TaskId);
     fn release(&self, id: TaskId);
 }
 pub type Exec<'a> = dyn Fn(TaskId, TaskKind, &dyn Spawn) + Sync + 'a;
@@ -127,7 +128,8 @@ became ready; the driver reports a nonzero count as an internal error.
 - **Pool.** `run_pool` starts `threads` graph threads and a rayon pool
   of `threads` map workers, each with `WORKER_STACK`. The graph sits
   behind one mutex, held only to pop, add, edge, release or complete;
-  each graph thread pops the next ready task, in readiness order. A
+  each graph thread pops the next ready task, preferring its own
+  (6.3). A
   task's batched map (`par_map`) runs on the map pool, which the graph
   thread enters from outside and waits on without running other work.
   The run keeps at most `threads` threads busy: a running task holds one
@@ -168,6 +170,17 @@ Priority only affects speed, never output. `Run::unit_graph` adds tasks
 held, ranks them by critical path through `Spawn::rank` and
 `Run::task_cost`, then releases them. The pool and serial `Priority`
 order run the highest priority first, with creation order breaking ties.
+
+`Spawn::near(task, first)` says that `task` reuses what `first` left on the
+thread that ran it: a front stage's instance keeps the unit it built and
+the modules it read. When the first ready task is at home on another pool
+thread, a thread takes the first one at home on itself instead, and the
+other's only when it has none, so no thread waits while work is ready.
+`unit_graph` puts a unit's interface near the parse of
+its first module, and the unit's header checks and module jobs near its
+interface. Every task has one entry in the queue of all and at most one in
+its home's queue; the entry left behind is dead and dropped when met, so a
+pop stays O(log n).
 
 ### 6.4 Budgets, Cancellation And The Memory Cap
 

@@ -28,6 +28,7 @@ pub use self.{
     plan,
     program,
     told,
+    remote,
     rows,
     scalar,
     scan,

@@ -12,7 +12,6 @@ pub mod assoc;
 pub mod const_eval;
 pub mod facts;
 pub mod iface;
-pub mod intrinsics;
 pub mod known;
 pub mod lower;
 pub mod module_wire;
