@@ -1,5 +1,1358 @@
 # Changelog
 
+## v0.0.15 — 2026-12-26
+
+Changes since v0.0.14.
+
+### Breaking
+
+- Retired `cli.clean.cache.link-entries` (cli/command-line.md).
+- Retired `cli.clean.cache.foreign-entry-with-links` (cli/command-line.md).
+
+### Other changes
+
+- Self-host: the emit stage's replay input and the layout port (#3384 step 5, milestones 0-1) (`7a3b88b22`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-emit (`d3d3e0d59`).
+- Self-host: the layout recorder's off-test reads its program from a .hd file (`22343ad39`).
+- Merge lane/3384-node: the emit stage runs on the Node harness (#3384) (`0e0034b95`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-emit (`f85b50147`).
+- Merge lane/3384-node: the hd parser runs in the compiler (#3384) (`61002c790`).
+- Self-host: stored units in hd, and the emit stage in the compiler (#3384 step 5, milestone 3) (`7338a8d50`).
+- Merge lane/3384-node: the stage tests expect the ported parser (#3384) (`d09bfa129`).
+- Self-host emit: inlined frames, scalar kernels, build guards and jump tables (#3384 step 5) (`26099ba94`).
+- Self-host: the hd emitter counts values and walks places through references (`3e4827cd0`).
+- Merge origin/main into lane/3384-emit (`915f6d623`).
+- Self-host: why saturating range arithmetic emits Rust's code (`6442b0491`).
+- Self-host: the hd emitter lowers enum decisions (`e745a66c1`).
+- Self-host: the hd emitter lowers strings, raw pointers and binding stores (`4061df29c`).
+- Self-host: format the emitter (`6a3966416`).
+- Self-host: the hd emitter lowers values with Drop hooks (`dcb746d8e`).
+- Emit: a rebuild asks the ported emitter only for what an edit reaches (#3384) (`5717dba4f`).
+- Cycle facts: a type's answer no longer depends on which type was asked first (`3b5a4f127`).
+- Layout recorder: skip the types that still name a parameter (`c3c5bbacc`).
+- Loans: the pointer of a value kept in memory is lent from its slot (`0c1bdbfb2`).
+- Self-host harness: the emit stage counts what it skips and names what differs (#3384) (`5aba6a6f7`).
+- Self-host: the hd emitter counts a cleanup suite as a forbidden context (#3384) (`bcd54dac2`).
+- Cycle facts: the parameter walk names the events it skips (`32dce202e`).
+- Self-host: the Wasm optimizer's instruction facts, block structure and operand runs (#3384) (`8ff3f18ec`).
+- Self-host: the Wasm optimizer's liveness, zero facts, local coalescing and single uses (#3384) (`2c569bbb3`).
+- Self-host: the Wasm optimizer's local rules, shape rules and block cleanup (#3384) (`99cb1c1ab`).
+- Merge main 0d89540e8b into lane/3384-emit: the emit stage beside the check stage (#3384) (`2297eda62`).
+- check: named, default and spread arguments, and calls through an `Fn` bound (#3384) (`ba32d0c96`).
+- Merge E25's combined checker into lane/3384-check-rows: init, facts, defaults and errors (#3384) (`7cb3cf132`).
+- Selfhost check: closures that borrow, calls that pass a function beside a reference, and lifetime parameters (#3384) (`444e7db4e`).
+- Self-host: runs the Wasm optimizer's functions before and after a pass on Node (#3384) (`34ca4e515`).
+- Merge lane/3384-inline into lane/3384-inline-stage (#3384) (`42364d9a1`).
+- WIP Self-host: the runtime's functions in hd, checked but not yet run (#3384) (`57342d22c`).
+- The Wasm backend's row prices in hd (#3384) (`35d8f915a`).
+- Self-host: the hd emitter keeps cells, loans, closures, providers and values by address (#3384) (`60d6ca5c1`).
+- Merge lane/3384-check-budget: call proofs and least rows beside each body (#3384) (`bb09b7871`).
+- check: local functions, and closures that call themselves or write a row (#3384) (`7ae711fe1`).
+- Merge E25's combined checker into lane/3384-check-rows: loops, indexes, operators; arguments live in check/args.hd (#3384) (`652719232`).
+- The inliner shares its pool with the program it asks (#3384) (`200592eda`).
+- Merge the inliner's shared pool and row prices onto lane/3384-opt-stage (#3384) (`21e0e9694`).
+- Self-host: constant operands of counts, paired counts, quiet calls and inlined counts in the Wasm optimizer (#3384) (`0071e8eda`).
+- Merge lane/3384-emit 60d6ca5c1c into lane/3384-wasm-opt (#3384) (`0a04d5c8f`).
+- Merge lane/3384-check-bang: closures, function values and suspension (#3384) (`7ff234be0`).
+- Self-host: the optimizer test tool reads a count's kind from the function (#3384) (`4719668c7`).
+- Self-host: the runtime's functions run in an engine, on both targets (#3384) (`f7d9cb24b`).
+- Merge lane/3384-check-bang into lane/3384-check-loans: closures that capture local references (#3384) (`144124049`).
+- Self-host: a case that applies and one that must not for each ported optimizer pass (#3384) (`e84233720`).
+- Merge main 3022011fef into lane/3384-emit: the emit stage in a build without the Rust parser (#3384) (`d3c7c3a66`).
+- Self-host: static counts tests reject a computed operand (#3384) (`ff520d65a`).
+- The front stage checks the bodies of the units it resolved (#3384) (`f53f9280d`).
+- Merge lane/3384-emit into lane/3384-emit-rt (#3384) (`8e39b12f0`).
+- Self-host: buried drops, empty loops, minimum and maximum selects and frame shrink-wrapping (#3384) (`309aa16d6`).
+- The check stage names a body by its definition, its part and its node (#3384) (`2c5357ce1`).
+- Merge E34's closure regions into lane/3384-check-rows, with tests of the `Fn` and `FnMut` rules (#3384) (`a8f14be7b`).
+- Self-hosted checker: `using`, `using!` and auto-closing calls (#3384) (`34bb69c21`).
+- Self-host optimizer stage: a job that inlines, and what it asks (#3384) (`382494fbe`).
+- Selfhost resolve: an interface has one index, whether built or read (#3384) (`23ae695cc`).
+- Merge lane/3384-opt-stage into lane/3384-inline-stage (#3384) (`8e8e80355`).
+- Selfhost check: a skipped binding stays skipped past an arm that never completes (#3384) (`71744e2dd`).
+- Merge lane/3384-check-rows into lane/3384-check-2: arguments in one place, local functions, recursive closures, and moves by reference (#3384) (`ef6051fd9`).
+- Self-host ownership: helpers for the verifier's borrow rules (#3384) (`8135d636a`).
+- Selfhost check: a skipped binding stays skipped past an arm that never completes (#3384) (`5818dae37`).
+- Self-host: loop bases, strides, rotation, fills and first-trip peeling in the Wasm optimizer (#3384) (`078c241a1`).
+- Self-host: loop versioning takes range checks out of counted loops (#3384) (`edec87703`).
+- Merge lane/3384-check-bang into lane/3384-check-loans: promoted fields, and stores through a captured reference (#3384) (`f272021d6`).
+- Self-hosted checker: test that a closure's returns leave a skipped binding skipped (#3384) (`bbdd05a79`).
+- Inliner behaviour test: counted pointers, globals and their loans (#3384) (`9bece9b2a`).
+- Self-host: hand-written functions for the optimizer's Node runner (#3384) (`9c1afb0dd`).
+- Merge lane/3384-own-elab into lane/3384-own-verify (#3384) (`c5472d73a`).
+- Selfhost check: comprehensions, and loops that advance an iterator through a `&mut` (#3384) (`81f0c085e`).
+- wip: tasks, wakes and boundary codecs of the runtime in hd (#3384) (`af96999fc`).
+- Selfhost check: patterns in `let`, with and without `else`, in functions and at the top level (#3384) (`74425e2df`).
+- docs: log hd writing mistakes of the checker's module checks (#3384) (`61ec1d7ba`).
+- Selfhost check: test which paths skip a binding, whatever leaves the others (#3384) (`96d97260a`).
+- Merge lane/3384-own-elab into lane/3384-own-rest: the owned verifier and its judge (#3384) (`dab56032c`).
+- Merge lane/3384-check-loans into lane/3384-check-2: closures that capture local references for a call, and promoted fields (#3384) (`77e43fdbe`).
+- Self-host: the runtime's tasks, wakes and boundary codecs in hd, run in an engine (#3384) (`5e5e356cb`).
+- Selfhost check: `facts_of`, and the ordinary calls into std.meta (#3384) (`2188bf640`).
+- Selfhost check: generic local functions (#3384) (`c32399ae0`).
+- Merge lane/3384-check-2 into lane/3384-check-module: closures that borrow, local functions, `using`, and named arguments (#3384) (`56f00ce3e`).
+- Merge main: the optimizer, inliner and layout passes with the check stage's paths, `using` and calls (#3384) (`fc8812fc9`).
+- A missing name's `use` hint comes from hd's own std index (#3384) (`c1ca4120d`).
+- Merge main into lane/3384-emit; name the rebuild test's engine (#3384) (`5d9a45ee3`).
+- Merge E25's combined checker into lane/3384-check-rows: using, auto-closing calls, and closures that capture local references (#3384) (`db5913da5`).
+- Self-host ownership: self stores, lent parameters, loan ends, counts as one batch, and tail calls (#3384) (`1522f76ad`).
+- Merge main 68e4135739 into lane/3384-emit: the checker's operators, loops and bang calls (#3384) (`0417aee5d`).
+- Self-host ownership: the verifier's borrow, binding and return rules (#3384) (`2d249c205`).
+- Self-host: the exports, roots and host vtables of a program, from the program's section of a request (#3384) (`d018aadb3`).
+- Merge lane/3384-own-rest into lane/3384-opt-stage's tip: self stores, lent parameters, loan ends, counts and tail calls (#3384) (`f1f8e2fe6`).
+- Merge main into lane/3384-check-join (#3384) (`ef8bedf22`).
+- Merge commit 'f155542a48' into lane/3384-check-budget (`722745dbe`).
+- Selfhost: the generator of `Structure`'s bodies (#3384) (`fe56897e5`).
+- Selfhost check: receivers and loops through references, an implementation's borrows, and refusals that name their code (#3384) (`912ccf831`).
+- Literal functions, copy-updates, list spreads and suspending callables in the hd checker (#3384) (`a58946207`).
+- Self-host ownership: every pass in one call, the copy verifier, and a verdict on derive (#3384) (`0d8bf4e9d`).
+- Merge lane/3384-inline-stage: the stage's job that inlines (#3384) (`e4136b08e`).
+- Merge lane/3384-own-rest: every ownership pass in one call (#3384) (`6b529137e`).
+- Selfhost check: result paths (#3384) (`3c5f981db`).
+- Merge lane/3384-inline-stage into lane/3384-own-rest: the inliner's stage job (#3384) (`9d8acf11f`).
+- Merge main into lane/3384-own-verify (#3384) (`ef8eacad2`).
+- Merge lane/3384-check-module into lane/3384-check-loans: named arguments, local functions, `using` and the new frame (#3384) (`3a1e8e76f`).
+- Self-hosted checker: a closure in a default has the type arguments of its declaration (#3384) (`807c8911a`).
+- Merge lane/3384-check-module: the stage's new frame, `let` patterns and `facts_of` (#3384) (`2258a99aa`).
+- Selfhost check: stores through elements, `&mut e[k]`, open patterns, and methods of generic traits (#3384) (`e220457e6`).
+- Selfhost check: a pointer the callee can only keep is no access (#3384) (`93dd225ea`).
+- Merge main into lane/3384-own-verify (#3384) (`49ed89b39`).
+- Selfhost moves: a store through a binding leaves the binding bound once (#3384) (`b47be85f6`).
+- Merge main into lane/3384-own-rest (#3384) (`0038193f4`).
+- Merge lane/3384-check-budget into lane/3384-check-loans: stores through elements and `&mut e[k]` (#3384) (`827434b01`).
+- selfhost: the runtime's functions in hd run in compiled programs, under the real std (#3384) (`3497d8e18`).
+- Selfhost ownership: the passes hold no reference into the pool across a question (#3384) (`6f0665902`).
+- The optimizer's stage inlines in hd: the driver's answers to its job (#3384) (`d95aec16a`).
+- Self-host ownership: whole-program pointer-loan decisions (#3384) (`236dad76d`).
+- Merge lane/3384-own-rest into lane/3384-own-merge (#3384) (`c7b90fdcf`).
+- Self-hosted checker: templates see `Structure` and their own trait (#3384) (`9eb6d545f`).
+- Merge lane/3384-own-rest: main, and one retain less in a move (#3384) (`b97e8739b`).
+- Selfhost loan ends: ask a value's type only after its instruction may lend (#3384) (`8488f9110`).
+- The writing log's rows once each (#3384) (`fb684483d`).
+- Selfhost: how a member refers to its enclosing type (#3384) (`9398c0cc2`).
+- check-change: a branch's merge of main does not bring main's edits into its own change (#3384) (`c70334334`).
+- docs: log two hd writing mistakes of the check-change fix (#3384) (`4da4b7109`).
+- Merge lane/3384-check-2 into lane/3384-check-loans: closures in defaults keep their type arguments (#3384) (`0828f3780`).
+- Self stores: a fixture of the stores a pass can narrow, and its loop and rotation tests (#3384) (`968708470`).
+- Merge lane/3384-check-2 into lane/3384-check-join (#3384) (`cbac76f04`).
+- Merge lane/3384-own-rest into lane/3384-own-job: the pool lent for one lookup, and the self-store fixture (#3384) (`954262463`).
+- Merge main d25da4f2a4 (v0.0.14) into lane/3384-emit: the opt and emit stages side by side (#3384) (`748741214`).
+- Merge lane/3384-own-merge: the owned verifier's borrow rules (#3384) (`895556e61`).
+- Merge lane/3384-own-verify: the owned verifier's borrow, binding and return rules in hd (#3384) (`6d128c658`).
+- Merge main into lane/3384-own-pointer (#3384) (`bc273a72b`).
+- Merge main into lane/3384-check-join (#3384) (`eece75322`).
+- Self-hosted checker: the facts and the target of a derivation (#3384) (`b3ece843a`).
+- Rest tuples, loops with else, callable values and FnMut places in hd's checker (#3384) (`e5aecb70d`).
+- Merge lane/3384-own-pointer into lane/3384-loan-facts (#3384) (`f29397ab0`).
+- Selfhost pointer loans: the program's answers to the decisions (#3384) (`7f38c66df`).
+- Self-hosted checker: tests of a derivation's target and items (#3384) (`a43d5004c`).
+- Merge lane/3384-check-2 into lane/3384-check-loans: change checks that skip main's edits (#3384) (`0c65592ff`).
+- Self-hosted checker: a body with an error is refused, with hd's own diagnostics (#3384) (`3a0fe06e5`).
+- check-change fixtures: every Git command has an identity of its own (#3384) (`a8cd7a786`).
+- Merge lane/3384-check-2 into lane/3384-check-report: the check-change fixtures give Git an identity (#3384) (`8d122c45f`).
+- Merge lane/3384-check-2 into lane/3384-check-loans: the check-change fixtures name their own identity (#3384) (`751ad841b`).
+- Self-hosted checker: intrinsics, crossing calls, constant arguments and opaque results (#3384) (`53577b19d`).
+- The own job over the driver's answers: own/run, the proofs and the owned verifier (#3384) (`767efc062`).
+- Selfhost check: `Self::Out` is that of the implementation a call chooses (#3384) (`15f4b18ff`).
+- Merge 15f4b18ff7 into lane/3384-check-loans: Self::Out in a trait with parameters names the implementation in use (#3384) (`2de465dcc`).
+- Self-hosted checker: the facts of declarations, checked for their errors (#3384) (`95241e3b4`).
+- The check stage's frame carries a module's errors that belong to no body (#3384) (`bbf4773dd`).
+- The deep call chain's test counts the inliner's jobs (#3384) (`ac83c1f55`).
+- Selfhost check: projection types stand for what an implementation or a bound gives (#3384) (`0eb131caa`).
+- Merge lane/3384-check-loans into lane/3384-check-projection (#3384) (`7eb71de88`).
+- Selfhost ownership: generated programs run on an abstract heap (#3384) (`95a4b281e`).
+- Merge lane/3384-check-rows into lane/3384-check-loans's tip: literal functions, rest tuples, loops with else, callable values and generic local functions (#3384) (`801573086`).
+- Merge lane/3384-check-calls into lane/3384-check-decls: opaque bounds for the declaration checks (#3384) (`8fd652217`).
+- Merge lane/3384-own-pointer: the pointer rules of the ownership passes in hd (#3384) (`8c4b6c79b`).
+- Merge lane/3384-own-job: the ownership passes as a job of the stage (#3384) (`ca876f5a3`).
+- Merge lane/3384-check-report: the check stage reports hd's own diagnostics (#3384) (`f468f4198`).
+- Merge lane/3384-own-job into lane/3384-own-programs (#3384) (`c08f84e8b`).
+- Merge lane/3384-check-report: a body's errors in the hd checker and its frame (#3384) (`a8946bf93`).
+- The staged conformance run keeps a record: what passed, failed and was declined, by case (#3384) (`15f6f7b41`).
+- Selfhost check: the projection, loan and named-argument work of lane/3384-check-projection (#3384) (`8ca5e2b02`).
+- Merge lane/3384-check-2: more of the checker's bodies in hd, and refusals that name their code (#3384) (`c993f10ed`).
+- Selfhost check: operators with several implementations, on number parameters, and `is` (#3384) (`d27581f14`).
+- Merge lane/3384-check-module: declaration facts, derivations and templates in hd (#3384) (`5b072d7fb`).
+- Selfhost check: a module's declarations are checked outside any body (#3384) (`f3ad40b59`).
+- No question about the type of a word that names no value (#3384) (`14d0790d6`).
+- Selfhost ownership: the abstract heap runs on the build's own answers (#3384) (`13a14cd56`).
+- Self-hosted checker reports operands, joins, missing keys and wrong exits (#3384) (`e70db87d8`).
+- Self-hosted checker: a disposed trait value names its own trait (#3384) (`c731188fa`).
+- Self-hosted checker: a promoted integer in a literal is read, not lent (#3384) (`aacc90885`).
+- Self-hosted checker: a derivation's facts say why they are left (#3384) (`dcaf98e86`).
+- AGENTS: the previous release compiles this repository's hd code (`a9d190039`).
+- A REPL input's session scope is nested in hd (#3384) (`a4d4ca811`).
+- Selfhost ownership: generated programs with boxes, enums and matches (#3384) (`2b631df6e`).
+- Selfhost check: a chain of places is walked once for its types (#3384) (`4066b6769`).
+- Merge lane/3384-check-join: the front stage checks the bodies it resolved, and hd builds std's import index (#3384) (`dd9aa05aa`).
+- Merge lane/3384-opt-jobs: the real compiler runs hd's inliner and cleanup (#3384) (`7d69c6c7f`).
+- Selfhost ownership: generated programs make and call closures (#3384) (`4a85e957e`).
+- Selfhost check: a type that holds itself through a projection is refused (#3384) (`1273472ff`).
+- Merge lane/3384-check-loans into lane/3384-check-projection: chains of places are walked once (#3384) (`1373986d5`).
+- The Rust checker takes the facts of declarations and derivations from the check stage (#3384) (`26fabbc6f`).
+- Merge lane/3384-emit: hd emits Wasm for a release link's units (#3384) (`1eb611750`).
+- Methods of number families on a type parameter, and arguments that join (#3384) (`ab5cc526d`).
+- Merge lane/3384-check-loans: borrows, result paths and stores through elements in hd's checker (#3384) (`4dda4f7fc`).
+- Merge lane/3384-check-rows-2: closures, rows and bounds in hd's checker (#3384) (`90a1d0f05`).
+- CI: the port's package tests get 280 s (`677937599`).
+- Selfhost ownership: values that are not copied, and a sweep by seed (#3384) (`f7ea64691`).
+- Merge lane/3384-check-module: a declined derivation names its reason (#3384) (`085f02955`).
+- Merge 5b072d7fba into lane/3384-check-report: operators, derived facts and `Self::Out` of the chosen implementation (#3384) (`e0d5e9d08`).
+- Selfhost check: coherence, member conflicts and owed members of declarations (#3384) (`f12b3ddd9`).
+- Merge lane/3384-check-loans: long place chains are typed in one walk (#3384) (`9caf3ebfb`).
+- Selfhost ownership: the machine follows real bodies (#3384) (`a2918a29c`).
+- The front-stage test counts the files a hint parses (#3384) (`1ea139e7a`).
+- Two checker tests expect the reworded reasons, and a copy-update asks once a field (#3384) (`def59a01c`).
+- Selfhost check: the call budget counts the containment check's two types (#3384) (`7a850f662`).
+- Merge lane/3384-check-rows-2: its tests expect the reworded reasons (#3384) (`8e4b4a723`).
+- Self-hosted checker: the error of a name that nothing declares (#3384) (`4b599f699`).
+- Merge lane/3384-check-report into lane/3384-check-borrows: the checker reports its own errors (#3384) (`aa8c05e17`).
+- Merge lane/3384-hint-count: a hint's index parses std without column requests (#3384) (`4c2419183`).
+- Merge main c993f10ed1; a body with no wire form declines its own units (#3384) (`f9afcf8db`).
+- Selfhost ownership: the machine takes a local's count at its last reference (#3384) (`f920cc48c`).
+- Merge lane/3384-own-programs into the batch: generated bodies and a machine for the ownership passes (#3384) (`9343182e0`).
+- Merge the batch 4c24191833 into lane/3384-emit-evidence (#3384) (`c95502cd0`).
+- Merge the batch 4c24191833 into lane/3384-check-budget (#3384) (`859b5d334`).
+- Merge 26fabbc6f8 into lane/3384-check-report: the real compiler asks for derived and declaration facts (#3384) (`9974a1dfe`).
+- Merge lane/3384-check-calls into main's tip: intrinsics, crossing calls, constant arguments and opaque results in hd's checker (#3384) (`95ae973ce`).
+- hd parser: no token is not a reserved word (#3384) (`f144319f3`).
+- Selfhost ownership: the machine counts nothing for a local reference (#3384) (`3fd606ae4`).
+- An hd without Wasmtime runs the ported stages in Node (#3384) (`7cec88c64`).
+- Self-hosted checker: the error of a type that stands for a value (#3384) (`4926ae1d3`).
+- Merge lane/3384-check-decls into E27's tip: a module's declarations in hd's checker (#3384) (`12de4c671`).
+- Merge lane/3384-emit-rt into main's tip: the runtime's functions in hd's emitter (#3384) (`36a3511a8`).
+- Merge lane/3384-check-report into lane/3384-check-codes: a body's errors in the hd checker (#3384) (`d6bb0a5b9`).
+- Self-hosted checker: a test that an unknown name hides no other error (#3384) (`47661d4f0`).
+- Selfhost check: answers that a method's `where` bounds give stay in its body (#3384) (`1fe62fe8b`).
+- Selfhost ownership: an address the machine was given owns nothing (#3384) (`4af2c644e`).
+- Merge lane/3384-loan-facts into the batch: a whole program's pointer-loan decisions over the emitter's context (#3384) (`dcd546786`).
+- Merge the batch 4c24191833 into lane/3384-check-projection (#3384) (`3b64f568d`).
+- hd's checker reports tuple patterns, spreads, tasks and missing references (#3384) (`56edafa72`).
+- Stage0 is v0.0.14, and CI builds the compiler's stages with it (#3384) (`2ad7106a3`).
+- The release workflow runs its tools on the last release (#3384) (`8c060842e`).
+- A loop's condition of another type is an error again, at its node (#3384) (`a852dc82c`).
+- Selfhost check: calling a value of a bare `Apply` parameter gives its projection (#3384) (`cde5387f4`).
+- The Node stage runner's tests read a real source, and its starts state their cost (#3384) (`5015684d1`).
+- The own job asks once about a cold parameter, a binding and a receiver (#3384) (`8d94651c6`).
+- Merge main into lane/3384-repl-scope (#3384) (`a8cf69b01`).
+- A function value's adapter has no body to own (#3384) (`92674774b`).
+- The optimizer's stage owns a body in hd: the driver's answers (#3384) (`fc7041b4e`).
+- Merge lane/3384-own-job: three more answers kept for a job (#3384) (`2793eb3f1`).
+- Merge the batch tip into lane/3384-own-stage (#3384) (`ca493cddb`).
+- Self-hosted checker: the errors of a pattern and of what the arms leave (#3384) (`a6c071569`).
+- Merge lane/3384-check-projection: types such as S::Out become what they stand for (#3384) (`7e604bd69`).
+- Merge E25's corrected reports 56edafa729 into lane/3384-check-borrows (#3384) (`66991245a`).
+- Merge lane/3384-own-programs: owned bodies run on an abstract heap, and the own job's hd half (#3384) (`68e427c0b`).
+- Merge lane/3384-emit-rt: the runtime's functions in hd (#3384) (`283134e4c`).
+- CI: the runtime's Node tests get 150 s (`b124998f0`).
+- Selfhost ownership: what the verifier and the machine find together (#3384) (`f2fcce49e`).
+- Merge lane/3384-stage0: the last release builds the stages and runs the release's tools (#3384) (`f751a34db`).
+- Merge the batch tip 4c24191833, whose emit stage runs on Node too (#3384) (`07f911388`).
+- Selfhost ownership: the machine runs no exit release that is only stated (#3384) (`0da2728dc`).
+- Merge the batch tip f751a34db1; stage0 builds the emit stage too (#3384) (`14ec89dfd`).
+- Merge a852dc82c9 (lane/3384-check-budget) into lane/3384-check-module (#3384) (`0b7d06f91`).
+- Self-hosted checker: nested crossing literals are read once, and classes carry a mark (#3384) (`5ffa728b6`).
+- Self-hosted checker: one word for a call through a bound, and lookups in place of scans (#3384) (`e91a03723`).
+- Merge the batch 4c24191833, by 859b5d3343, into lane/3384-check-report (#3384) (`19836c7a2`).
+- Selfhost check: use-of-moved-value and move-out-of-place are reported (#3384) (`ac3571987`).
+- One writer for an interface's bytes in hd's tests (#3384) (`e779a77e4`).
+- Remove two unused imports of the interface writer (#3384) (`0d633d66f`).
+- Revert "Self-hosted checker: a disposed trait value names its own trait" (#3384) (`7974ac0f7`).
+- Merge lane/3384-check-calls into the batch f751a34db1: intrinsics, crossing calls, constant arguments and opaque results (#3384) (`1d48e7fa0`).
+- CI: lane/batch saves the Rust build caches (`3e8180355`).
+- Selfhost check: a bound that a type does not meet is an error (#3384) (`630543936`).
+- A script builds the compiler's hd stages with stage0 (#3384) (`98f9867f6`).
+- Every build of hd holds the stages that stage0 built (#3384) (`97655861a`).
+- Merge the batch f751a34db1 into lane/3384-check-budget (#3384) (`bfbc296cc`).
+- Cleanup: the install pins name 0.0.14, and no doc cites closed #3389 (`be153f079`).
+- The browser's std loses its tests by the skim, with no parser (#3384) (`b923ba441`).
+- The formatter runs as an hd program (#3384) (`28aef2ba6`).
+- Selfhost check: a template body that names a module's binding is an error (#3384) (`2eae484ba`).
+- Merge lane/3384-node-stage 97655861a2: builds hold the stages stage0 built (#3384) (`37f9671d6`).
+- A template that the check stage gives is noted as the Rust checker notes it (#3384) (`d4a26a7c3`).
+- Merge lane/3384-fmt 28aef2ba6e: the formatter runs as an hd program (#3384) (`7dba5fc8f`).
+- Selfhost emit: a move's path may leave the fields a type declares (#3384) (`44796a600`).
+- Merge lane/ci-cache: lane/batch saves the CI caches, and the cleanup (`dc708303c`).
+- Merge lane/3384-node-stage: every hd holds the stages the last release built (#3384) (`eb51078d3`).
+- Merge lane/3384-loan-facts: a whole program's pointer loans over the emitter's layouts (#3384) (`bd3f74cd0`).
+- WIP selfhost check: which header errors hd reports itself (#3384) (`0a5a89c6e`).
+- WIP selfhost check: codes of calls, pipes and misuse (#3384) (`630db6326`).
+- Merge main bd3f74cd00: the emitter's move paths, pointer loans, and stages that stage0 builds (#3384) (`a8b25cd25`).
+- The page's compiler parses with the hd syntax stage (#3384) (`8eca9f335`).
+- Selfhost: the runtime's Node tests are plain .ts files (#3384) (`a3f5a2f9c`).
+- A formatter that fails is replaced for the next text (#3384) (`11a048dad`).
+- The Rust formatter is deleted (#3384) (`9230389b9`).
+- selfhost/doc: port hd_doc text rules and the item reader (#3384) [skip ci] (`d4a564a1e`).
+- WIP: the stage runner moves into hd_stages (#3384) (`56a346e81`).
+- selfhost/doc: the Markdown module page, unmark, nest_headings, plain (#3384) [skip ci] (`c5ab1728e`).
+- selfhost/doc: re-export index, module Markdown build and `hd doc NAME` lookup (#3384) [skip ci] (`9c57fcaa0`).
+- Selfhost ownership: the machine runs a closure's body when it is called (#3384) (`21adf52d7`).
+- stage0: Windows' own tar unpacks the release's zip (#3384) (`8ad3eefef`).
+- selfhost/doc: HTML helpers - highlight, examples, template slots, page links (#3384) [skip ci] (`00b91c8be`).
+- Port the linter's registry, policy, site allows and syntax rules to hd [skip ci] (`ac5423266`).
+- Merge cloud/own-machine-closures: the ownership machine runs closure bodies (#3384) (`caa398bca`).
+- Merge lane/3384-fmt 9230389b9f: the Rust formatter is deleted (#3384) (`4747a13b5`).
+- A template's notes read the callee of calls alone (#3384) (`2333170f2`).
+- Merge lane/3384-fmt: hd fmt is the hd formatter, and the Rust one is deleted (#3384) (`71fe4a90e`).
+- hd_stages runs the stages on Node, for hd and for tests (#3384) (`3e2e5c0f5`).
+- selfhost/doc: hd doc NAME browse, includes, std comparison executable, Markdown file set (#3384) [skip ci] (`c5c9efb13`).
+- Merge main into lane/3384-repl-scope (#3384) (`841d6b661`).
+- Port the linter's checked-fact, derivation and main-site rules to hd, with tests [skip ci] (`08973bc46`).
+- Resolver design: what a kept REPL scope takes (#3384) (`5496dfbbb`).
+- selfhost/doc: hover entry, directory tests, formatting (#3384) [skip ci] (`fb3be0b2b`).
+- CI: what builds the syntax stage is an input of the conformance shards (#3384) (`099320dcb`).
+- Merge main into cloud/wasm-optimizer-hd (#3384) [skip ci] (`52b1b9605`).
+- Merge main into the call-error work: the check stage's frame moves to give.hd (#3384) [skip ci] (`75c286470`).
+- Merge origin/main, by cloud/checker-errors 19836c7a, into cloud/borrow-errors-hd (#3384) [skip ci] (`26ca5cf29`).
+- Merge lane/3384-node-stage: the page's compiler parses with the hd syntax stage (#3384) (`385743b97`).
+- The whole-repository test of the syntax stage asks git for its files (#3384) (`ff3b29478`).
+- Merge main (4c24191833), by a852dc82c9, into the declaration errors (#3384) [skip ci] (`4f153b8ea`).
+- Merge lane/3384-node-stage 8eca9f3356 into the parser's callers (#3384) (`b62c79f5d`).
+- An hd without the Rust parser builds its other stages with the hd one (#3384) (`1f6cc7a00`).
+- Merge branch 'lane/3384-parser-callers' into lane/3384-parser-delete (`c0a60651b`).
+- hd_project's tests parse with the hd syntax stage (#3384) (`14159817a`).
+- Tests that parse take the parser from hd_testkit (#3384) (`0c94252b9`).
+- Merge main 385743b97c into lane/3384-parser-callers (#3384) (`d88a3fabf`).
+- Merge cloud/linter-hd: the linter's rules in hd (#3384) (`16fcea1bc`).
+- Merge cloud/docs-tool-hd: hd doc's Markdown, names and lookup in hd (#3384) (`9c3fde1f5`).
+- Selfhost doc: a line may start with a character of several bytes (#3384) (`4f3f3b8a9`).
+- Selfhost doc: a cut-short @include line stays text (#3384) (`158712431`).
+- Merge lane/3384-parser-callers d88a3fabf1 into lane/3384-parser-delete (#3384) (`af90da5fe`).
+- selfhost wasm_opt: byte search, count tests, tables, tail calls and init constants (#3384) [skip ci] (`109a3fba8`).
+- Self-host: the hd emitter makes adapters, default calls, providers and dynamic calls (#3384) [skip ci] (`41ef1f163`).
+- Merge claude/project-thread-tctp8k: the hd emitter makes adapters, providers and dynamic calls (#3384) (`158a62874`).
+- Self-hosted checker: a method against its trait's, extra methods, projections without end (#3384) [skip ci] (`084794202`).
+- HD_WORK's lexed_bytes counts what a stage lexes (#3384) (`8f1417b78`).
+- selfhost check: report more type mismatches and wrong `?` exits (#3384) [skip ci] (`06b616a5c`).
+- selfhost check: match a call's arguments by their forms, and report a call of no function [skip ci] (`7dfa922f8`).
+- The check stage's test counts the body whose error hd reports (#3384) (`d28871ae0`).
+- Self-host: the hd emitter makes constants, ended arguments and the other rare forms (#3384) [skip ci] (`221da1c77`).
+- Self-hosted checker: references stored in declarations, result paths that name nothing (#3384) [skip ci] (`2c6d403c1`).
+- hd_wasm: the request's walk says why one call and which targets (#3384) (`0a564ea97`).
+- Merge local main 385743b97c into lane/3384-check-budget (#3384) (`e86212de8`).
+- Merge cloud emitter work: constants, ended arguments and the other rare forms (#3384) (`7bf7abed1`).
+- Merge lane/3384-parser-callers: every caller but E38's takes the hd parser (#3384) (`4604e581a`).
+- selfhost wasm_opt: the whole optimizer as one step, on 64-bit heaps too (#3384) [skip ci] (`96b481d43`).
+- selfhost check: report identity, tuple stores, contexts and top-level needs (#3384) [skip ci] (`918609502`).
+- Self-host: the hd emitter makes std.simd vectors (#3384) [skip ci] (`b9a3fe2ab`).
+- Self-hosted checker: what @step, literal functions and @error types owe (#3384) [skip ci] (`260880fc6`).
+- Merge cloud/wasm-optimizer: a suspending body's frame needs its liveness, coalescing and constant folds (#3384) [skip ci] (`0ffb10dd2`).
+- Merge lane/3384-parser-callers 8f1417b785 into lane/3384-parser-delete (#3384) (`a2d81349c`).
+- Selfhost check: the packages test writes interfaces with the shared writer (#3384) (`36bfd93c5`).
+- Merge claude/project-thread-tctp8k: the hd emitter makes adapters, providers and dynamic calls (#3384) (`e4075c188`).
+- Merge cloud emitter work: constants, ended arguments and the other rare forms (#3384) (`97b6ba3b8`).
+- Merge lane/3384-parser-callers: every caller but E38's takes the hd parser (#3384) (`c2b3480f7`).
+- A file's skim reads the tokens it was lexed to, and no part of it again (#3384) (`154eef77c`).
+- Self-hosted checker: which facts a place holds, enum tags, wire names (#3384) [skip ci] (`9fac15f62`).
+- Merge lane/3384-repl-scope: a REPL input's scope is nested in hd (#3384) (`9ada4f5af`).
+- self-host check: tests for each rule of mismatches, exits and requirements [skip ci] (`49e56b814`).
+- Record whether an instance's parameters transfer their count (#3384) [skip ci] (`6caa444b0`).
+- selfhost wasm_opt: planted bugs are caught, and static counts run as emitted (#3384) [skip ci] (`6921aa442`).
+- selfhost check: report the errors of members, methods, spreads and closure parameters [skip ci] (`7e57c7424`).
+- The use paths of an unbuilt module are judged in hd (#3384) (`509c82fcd`).
+- Self-hosted checker: what a derive template asks of members (#3384) [skip ci] (`0b88ddd4b`).
+- Merge lane/next 9ada4f5af6 into lane/3384-check-budget (#3384) (`700ace331`).
+- The page's host type-checks, and the web build's test has the stage host (#3384) (`fde54b11d`).
+- Selfhost formatter: a counted test for nested brackets and suites (#3384) (`c376189b5`).
+- Selfhost check: a declaration that holds itself has the one error (#3384) (`aff386d8f`).
+- A checked body from the stage has no diagnostics (#3384) (`7435d478e`).
+- Scale check: a formatter's copies are judged against its text too (#3384) (`321a80ac4`).
+- Selfhost check: four walks that were quadratic are linear (#3384) (`d83422eab`).
+- Self-hosted checker: the errors of patterns, arms, names and types in a body (#3384) [skip ci] (`32eba856a`).
+- Self-host: the hd emitter writes suspending bodies (#3384) [skip ci] (`612465164`).
+- [skip ci] Selfhost check: every place a local reference escapes, and guard bindings (#3384) (`c62dc6827`).
+- selfhost wasm_opt: folding reads a function's jump tables, and release builds are tested (#3384) [skip ci] (`0872b86da`).
+- Merge lane/3384-ci-fix: the page's host type-checks, and the scale check judges a formatter's copies against its text (#3384) (`13a515eca`).
+- Self-hosted checker: typed facts, shared enum data and row patterns (#3384) [skip ci] (`d4c379769`).
+- Selfhost check: count the steps that find a type that holds itself (#3384) (`fba76bf20`).
+- Short texts are lexed and highlighted by the hd lexer, in one instance (#3384) (`e9621e53f`).
+- Self-hosted checker: lifetimes that header proofs ask, and entry points (#3384) [skip ci] (`aeb1672c6`).
+- A unit names the vtables it needs, so hd emits every instance (#3384) [skip ci] (`08e6d5ed0`).
+- `hd lint` runs the linter in hd, and the Rust one is deleted (#3384) (`3475890bb`).
+- The linter tests' programs are .hd files (#3384) (`658e0bc21`).
+- The Rust parser is deleted: hd is the compiler's only parser (#3384) (`11311b7a1`).
+- Merge lane/next into lane/3384-parser-delete (#3384) (`1d953bf3a`).
+- A closure's function value in the frame has a wire form (#3384) [skip ci] (`a9c6f9917`).
+- The opt stage's rebuild test knows that a debug hd audits its hits (#3384) [skip ci] (`ff60b74b6`).
+- Merge cloud/wasm-optimizer-hd: the hd WebAssembly optimizer (#3384) [skip ci] (`e979c8a02`).
+- Selfhost emit: a refusal shows even for a unit with no stored form (#3384) [skip ci] (`8c511329d`).
+- Merge cloud/base-1225 into the emitter port (#3384) [skip ci] (`21a53a7cd`).
+- Merge cloud/wasm-optimizer-hd into the emitter port (#3384) [skip ci] (`883b50cb6`).
+- The derives of a unit are indexed once for its modules' lints (#3384) (`4be81c47e`).
+- Merge the emitter port, whose units the linker reads (#3384) [skip ci] (`097f2d958`).
+- WIP Merge lane/3384-parser-delete 1d953bf3a4; the skeleton comes from the syntax stage (#3384) (`4b3dbaf28`).
+- Self-hosted checker: results left out, defaults and `@inline(.Always)` (#3384) [skip ci] (`8e286276f`).
+- Self-hosted checker: names of variants, fields and parameters are found by index (#3384) [skip ci] (`e71b6d70e`).
+- A body whose closure lives in its maker's frame has a wire form (#3384) [skip ci] (`4562782d7`).
+- Revert "A body whose closure lives in its maker's frame has a wire form" (#3384) [skip ci] (`362817a9c`).
+- Merge cloud/base-1225 into the hd doc port (#3384) [skip ci] (`94c45b798`).
+- Selfhost link: symbols, static data, unit merge, program choices and inits (#3384) [skip ci] (`72c80ac28`).
+- Merge cloud/ready into the ownership stage's branch (#3384) [skip ci] (`7065627e1`).
+- Merge cloud/emit-evidence into the emitter port (#3384) [skip ci] (`ad93e3adb`).
+- Merge claude/project-thread-b97ljz into cloud/checker-all: type mismatches, joins, exits and rows (#3384) [skip ci] (`9e596ede4`).
+- Merge cloud/lexer-callers: the Rust parser is gone (#3384) [skip ci] (`e48f0f90d`).
+- Selfhost link: bulk operations, wide signatures, leaves, objects and folding (#3384) [skip ci] (`1367abb03`).
+- Merge cloud/lexer-callers: hd parses and lexes for every caller, and the Rust parser is gone (#3384) [skip ci] (`0d1214b1c`).
+- Selfhost link: the module writer, and the link as one step (#3384) [skip ci] (`56daeedbd`).
+- Merge claude/project-thread-7d3e54 into cloud/checker-all: hd reports the errors of calls (#3384) [skip ci] (`0b743b202`).
+- Merge claude/project-thread-2mynur into cloud/checker-all: hd reports the errors of patterns and names (#3384) [skip ci] (`a70aeff27`).
+- Read documentation text with a CommonMark parser in hd (#3384) [skip ci] (`cd5ceb951`).
+- [skip ci] Selfhost check: lifetimes in function types, `'static` parameters, and loops over `&mut` (#3384) (`41b9b5a58`).
+- selfhost: read hd.toml and hd.sum in hd (#3384) [skip ci] (`82f4cb711`).
+- selfhost: fetch versions with git into the cache, in hd (#3384) [skip ci] (`e0b6446fb`).
+- The linker written in hd links whole programs as a stage of hd (#3384) [skip ci] (`77d250e3e`).
+- The hd emitter makes the count shims (#3384) [skip ci] (`a48ec46e6`).
+- [skip ci] Selfhost check: two tests expect the code of a reported error (#3384) (`02a20fc05`).
+- Documentation in hd: HTML pages, links, search data (#3384) [skip ci] (`077d074ab`).
+- selfhost: select versions and plan the dependency commands in hd (#3384) [skip ci] (`437cc39b4`).
+- Selfhost link: tests of the merge, the program's choices, inits, wide signatures and leaves (#3384) [skip ci] (`328f7cabd`).
+- selfhost: a stage that serves hd's package commands (#3384) [skip ci] (`04cd6875e`).
+- Merge cloud/lint-stage: `hd lint` runs the linter in hd, and crates/hd_lint is gone (#3384) [skip ci] (`44c016cea`).
+- Merge claude/project-thread-b0obs6 into cloud/checker-all: hd reports the errors of declarations (#3384) [skip ci] (`7d3f4c79c`).
+- [skip ci] Selfhost check: function types of a field, and inner rows, are compared again (#3384) (`1b09c9da8`).
+- Merge cloud/check-calls into cloud/checker-all: one word for a call through a bound, and lookups in place of scans (#3384) [skip ci] (`69afb5039`).
+- Merge cloud/use-paths: the use paths of an unbuilt module are judged in hd (#3384) [skip ci] (`093b6c781`).
+- The Rust lexer and skim are deleted; std's tokens come from the last release (#3384) [skip ci] (`417107db5`).
+- The program entry's skim is optional, as every other skim is (#3384) [skip ci] (`5c51b4dc9`).
+- Selfhost link: tests of the whole link, its request and its answer; the stage suite answers --help (#3384) [skip ci] (`e063e0047`).
+- The hd emitter names origins, counts and locals for tools (#3384) [skip ci] (`10b806fb8`).
+- Merge cloud/ready into the emitter (#3384) [skip ci] (`2a87ed1e0`).
+- Merge the emitter port into the linker's branch (#3384) [skip ci] (`ab74dc717`).
+- Word reports and run --fix in hd: selfhost/src/diag replaces the Rust (#3384) (`c4bccca23`).
+- The page's smoke test expects the host's NFC for module paths only (#3384) [skip ci] (`2be9f2210`).
+- selfhost wasm_opt: wrong code fixed, no pass quadratic, its runner in CI (#3384) [skip ci] (`73c10aad1`).
+- Selfhost link: source maps, the count audit and REPL sessions (#3384) [skip ci] (`07a2f0eca`).
+- The reduced build's script knows that the front stage checks bodies (#3384) [skip ci] (`1bd41d0fa`).
+- selfhost wasm_opt: a counted test for live locals on nested loops (#3384) [skip ci] (`23c877093`).
+- Move the host bindings and the host call table to hd (#3384) [skip ci] (`9a4b2971d`).
+- Selfhost check: bounds at the written argument, opaque local results, and types left for the uses (#3384) [skip ci] (`a80e61817`).
+- Merge origin/cloud/ready into the linker port (#3384) [skip ci] (`133f358b6`).
+- Merge claude/project-thread-tctp8k: the hd emitter names origins, counts and locals (#3384) [skip ci] (`9ed3e4508`).
+- Documentation runs as an hd program, and hd_doc is gone (#3384) [skip ci] (`fbe7b3a08`).
+- The hd linker is the only one that runs: it is in every build (#3384) [skip ci] (`9758605f3`).
+- Run every body's ownership and inlining in the hd optimizer stage (#3384) [skip ci] (`80b04bbc1`).
+- Merge cloud/diag-stage c4bccca2: reports and `--fix` are worded and planned in hd (#3384) [skip ci] (`52ec895a8`).
+- Merge cloud/borrow-errors-hd: hd reports moves, borrows, lifetimes and escapes (#3384) [skip ci] (`7605b79ca`).
+- Ownership passes: a guarded arm's loan and a counted index verify, so a debug hd builds selfhost (#3384) [skip ci] (`65a6f3b3b`).
+- Count the inliner's work where it runs, in the hd stage (#3384) [skip ci] (`02b60f6c7`).
+- Merge cloud/docs-tool-hd fbe7b3a0: `hd doc` runs as an hd program (#3384) [skip ci] (`5fcd964cd`).
+- Selfhost check: chains of operators take no stack (#3384) [skip ci] (`8dd6a153e`).
+- Merge claude/project-thread-2mynur-host-abi 9a4b2971: host bindings are generated in hd (#3384) [skip ci] (`9060d7f32`).
+- Merge cloud/ready 52ec895a: reports and --fix are worded and planned in hd (#3384) (`77b1b16b6`).
+- Lower and verify owned bodies in the hd stage, and replay a kept answer's reads (#3384) [skip ci] (`9850d65c4`).
+- Merge the loan-begin fix: a debug hd builds selfhost (#3384) (`9dc6c3986`).
+- Merge cloud/wasm-optimizer-hd: the optimizer's wrong code fixed and no pass quadratic (#3384) [skip ci] (`278b3a77d`).
+- The emitter written in hd is the only one; the Rust one is deleted (#3384) [skip ci] (`d08f53fab`).
+- Merge cloud/ready 52ec895a80: reports and `--fix` are in hd too (#3384) [skip ci] (`3915bab04`).
+- Merge cloud/ready: reports and `--fix` in hd (#3384) [skip ci] (`895e65389`).
+- Selfhost check: entry modules, host traits and converted errors (#3384) [skip ci] (`7030430b2`).
+- Selfhost emit: comments name no deleted Rust function (#3384) [skip ci] (`530989b57`).
+- Delete the Rust linker: hd links every program (#3384) [skip ci] (`02a3238b6`).
+- hd reads hd.toml and fetches packages in hd (#3384) [skip ci] (`8a1ed5554`).
+- Merge origin/cloud/ready into claude/packages-hd (#3384) [skip ci] (`b51d8af9d`).
+- Package stage: hd's own lock and map types (#3384) [skip ci] (`cda5bd0c5`).
+- Merge the emitter branch: emitter, optimizer and linker are hd alone (#3384) [skip ci] (`dfc63b215`).
+- The page's build has its analysis hook back (#3384) [skip ci] (`ebd7127e8`).
+- Merge cloud/ready 52ec895a into the ownership stage [skip ci] (`15cd83cf7`).
+- Merge the linker branch: one emitter, one optimizer and one linker, all hd (#3384) [skip ci] (`de6c8ff66`).
+- Tell the optimizer's stage each type once [skip ci] (`1e7400fec`).
+- Test: the stage images are in obj/stages (#3384) [skip ci] (`e40837ae9`).
+- Check stage: a module's declarations end to end, unions and remote methods (#3384) [skip ci] (`f27aaa152`).
+- Merge the emitter branch ebd7127e (#3384) [skip ci] (`caab9890a`).
+- Field stores take their offset; host drives note their counts; docs name hd files (#3384) [skip ci] (`6607628b5`).
+- One code stage holds the emitter and the linker, and the page stores it packed (#3384) [skip ci] (`56cd84407`).
+- The page's packing passes the lint and the type check (#3384) [skip ci] (`694f641ab`).
+- Merge cloud/ready 5fcd964c: hd doc runs as an hd program (#3384) (`56c667651`).
+- Merge the linker branch 6607628b (#3384) [skip ci] (`cb354a4f1`).
+- Merge cloud/ready 5fcd964c into the emitter branch (#3384) [skip ci] (`0de13aa00`).
+- Inline in optimized checked builds, and read callees' bodies only where asked [skip ci] (`1f494fb2a`).
+- CI: a change to a stage that links run runs the conformance shards (#3384) [skip ci] (`34d9e536f`).
+- CI builds the code stage with the last release, not the emit stage (#3384) [skip ci] (`0a0060776`).
+- Merge claude/project-thread-b97ljz-loan-begin into cloud/ready: a verifying hd builds selfhost (#3384) [skip ci] (`8a7f4aead`).
+- Check stage: what bounds infer, derived traits of tuples, trait values (#3384) [skip ci] (`7547c3008`).
+- A stage's native image is made by its first call (#3384) [skip ci] (`43e7d1369`).
+- Doc items: a finished draft builds in a dev build of hd 0.0.14 (#3384) (`c71086c0d`).
+- Counts ask only for the shim they call; a link request describes call results (#3384) [skip ci] (`eb1b0b232`).
+- Merge cloud/ready: hd doc in hd, beside packages in hd (#3384) [skip ci] (`88f7bb997`).
+- Stage images live under the cache's `native` (#3384) [skip ci] (`9b9f1b03a`).
+- Merge the linker branch eb1b0b23 (#3384) [skip ci] (`de3c87266`).
+- A cache that takes no file changes no command, and `hd clean --cache` takes one (#3384) [skip ci] (`cd09dcc3e`).
+- Run the optimizer's stage in the browser compiler (#3384) [skip ci] (`ebae66d31`).
+- Check stage: errors of declarations end the bodies that use them (#3384) [skip ci] (`035994a18`).
+- Merge cloud/ready, where `hd doc` runs as an hd program (#3384) [skip ci] (`1782032f5`).
+- Merge cloud/ready 8a7f4aea: host bindings are generated in hd (#3384) (`36e04322f`).
+- Merge cloud/ready, where the host bindings are generated in hd (#3384) [skip ci] (`626df228c`).
+- Merge cloud/ready 5fcd964c into the ownership stage (#3384) [skip ci] (`77fcc06ff`).
+- Check stage: declarations inside a body, and a proof amid a body (#3384) [skip ci] (`70e291667`).
+- Merge claude/project-thread-dcr2k6 626df228: the Rust parser, lexer and linter are deleted (#3384) (`1c5238769`).
+- Two emitter bugs the CLI tests found, and tests that count stage calls (#3384) [skip ci] (`ce0e554fa`).
+- A shim asks for one shim a level, and link/run.ts runs programs of several modules (#3384) [skip ci] (`a24dfc3f7`).
+- Merge the emitter branch ce0e554f (#3384) [skip ci] (`b7cfdc003`).
+- The descriptor's glue mask is an address-wide number (#3384) [skip ci] (`37a44d700`).
+- Merge cloud/ready: host bindings and the loan fixes, beside packages in hd (#3384) [skip ci] (`171d59a81`).
+- stage0.sh says why a downloaded hd does not run (#3384) (`c29306028`).
+- Merge cloud/ready 8a7f4aea (#3384) [skip ci] (`180ba9a92`).
+- Merge the emitter branch 37a44d70 (#3384) [skip ci] (`d10b90e9c`).
+- stage0.sh replaces a kept folder that has no hd (#3384) (`df7e35fc2`).
+- Build the documentation with v0.0.14 beside other packages (#3384) [skip ci] (`5f202583c`).
+- hd checks step and literal functions, local const and row parameters, and @cfg pairs (#3384) [skip ci] (`ec78c0315`).
+- The folder of a command's own images builds without a warning on Windows (#3384) (`45dbcacb2`).
+- Merge cloud/docs-tool-hd into cloud/ready: v0.0.14 tests all of selfhost (#3384) [skip ci] (`c9e2ab294`).
+- A checked wasm64 build hooks the globals that can hold an address (#3384) [skip ci] (`b598731c8`).
+- Meter the stages' work and make the ownership stage linear (#3384) [skip ci] (`a3fc47062`).
+- Release: a match guard several paths reach learns from none of them (#3384) [skip ci] (`35855e44e`).
+- Merge cloud/ready c9e2ab29 (#3384) [skip ci] (`ed9557e3e`).
+- Merge cloud/ready 8a7f4aea into the ownership stage (#3384) [skip ci] (`12dd81426`).
+- Merge cloud/ready c9e2ab29 into the ownership stage (#3384) [skip ci] (`d6c3a7e4a`).
+- Merge claude/packages-hd into cloud/ready: hd.toml, hd.sum and packages in hd (#3384) [skip ci] (`a0e48fc0b`).
+- Merge cloud/ready, where v0.0.14 tests all of selfhost (#3384) [skip ci] (`883d9d8e3`).
+- Limits and count reasons survive the hd linker; driver baselines reviewed (#3384) [skip ci] (`0bd0b7848`).
+- Merge project-thread-tctp8k ed9557e3 (#3384) [skip ci] (`4cb531f05`).
+- Verify that each ownership count is stated once (#3384) [skip ci] (`72f2c4082`).
+- HD_PROFILE names the program's code, not the compiler's stages (#3384) (`847b30cc8`).
+- Merge claude/project-thread-b97ljz-guard-miscompile into cloud/ready: a shared match guard learns from no one path (#3384) [skip ci] (`c064fcb8d`).
+- A kept package answer makes the command read, and nothing else (#3384) [skip ci] (`0ff953541`).
+- Merge claude/project-thread-b97ljz-guard-miscompile 35855e44: a release build runs the arm a guarded match selects (#3398) (`bebe48c26`).
+- Merge claude/project-thread-zu4wx7 into cloud/ready: hd's emitter, optimizer and linker are the only ones (#3384) [skip ci] (`7ed47ed19`).
+- Merge piece 1 (883d9d8e) into cloud/ready: hd's lexer, parser, skim and linter are the only ones (#3384) [skip ci] (`21cf67550`).
+- Merge lane/batch 847b30cc into cloud/ready: what CI found in the pieces on main (#3384) [skip ci] (`bf9ba94a2`).
+- Own a body in hd only: the Rust ownership passes are gone (#3384) [skip ci] (`6d9fc78ae`).
+- Merge cloud/ready 0ff95354 into the ownership stage (#3384) [skip ci] (`fd5e03c50`).
+- A child reads and writes an open file to the end on Node (#3384) [skip ci] (`89a84221f`).
+- The web builder's test workspace has fzstd (#3384) [skip ci] (`3ab05a504`).
+- Selfhost: the runtime's Node tests have types (#3384) [skip ci] (`fec32a446`).
+- A test counts the steps of a whole link at two sizes (#3384) [skip ci] (`e6d49802a`).
+- hd checks more bodies and reports what inference leaves open (#3384) [skip ci] (`6498a2e75`).
+- The wait for a stage's Node allocates the same whichever thread is first (#3384) (`47f586d54`).
+- Bless what the hd inliner copies in three baselines (#3384) [skip ci] (`85766dece`).
+- A worker that compiles a stage's image takes no other task meanwhile (#3384) [skip ci] (`d3c01c686`).
+- Merge the linker thread's follow-ups: files given to a child, types, a step count (#3384) [skip ci] (`7012cee27`).
+- Three doc lines name files that exist (#3384) [skip ci] (`fe1e09979`).
+- hd assigns tuples, writes through nested index places and reports what is not writable (#3384) [skip ci] (`5371edf63`).
+- Delete the Rust resolver; hd's resolves every unit (#3384) [skip ci] (`9a4f10281`).
+- Merge cloud/ready, whose packages are read in hd (#3384) [skip ci] (`a8243a1f7`).
+- Three costs of a link grow with the program, not its square (#3384) [skip ci] (`dcd9fed22`).
+- The count audit leaves the copy helpers alone, as the Rust linker did (#3384) [skip ci] (`441e5e856`).
+- Merge lane/batch 47f586d5: work counts that do not follow the scheduler (#3384) [skip ci] (`6c9269ab2`).
+- Run an instance's folds and inlining as one hd job (#3384) [skip ci] (`63d30a4c7`).
+- hd checks auto-closing values, crossing parameters, joined borrows and remote roots (#3384) [skip ci] (`4eca2a363`).
+- Merge main 47f586d5, whose stages run outside HD_PROFILE (#3384) [skip ci] (`2f4152325`).
+- hd's linker checks every body after each step, in builds that verify (#3384) [skip ci] (`957f73b9e`).
+- hd checks conversions inside types, custom literal builders and right operands by implementation (#3384) [skip ci] (`1f7475bb2`).
+- hd follows the references that a default argument gives (#3384) [skip ci] (`efb746ba2`).
+- Delete the Rust optimizer passes that an hd job replaced (#3384) [skip ci] (`97f5ee3b7`).
+- hd checks names of a failed use, local generics as values and open variants (#3384) [skip ci] (`6cb4cf7a7`).
+- hd meets references in a join and reports results without a source (#3384) [skip ci] (`d59314bf7`).
+- hd checks functions with call sites and generic local functions as values, and spreads that convert (#3384) [skip ci] (`7084765f0`).
+- Merge the first borrow batch into cloud/checker-all (#3384) [skip ci] (`5a53b7bd7`).
+- selfhost: check trait values as receivers and what they keep in hd [skip ci] (`d277be267`).
+- Merge the first pattern batch into cloud/checker-all (#3384) [skip ci] (`5f5da5c87`).
+- tools: the program fuzzer generates programs that compile again (#3384) (`0fdf77447`).
+- Drop from hd_tir what only the Rust inliner used (#3384) [skip ci] (`fc1a45c00`).
+- Bless three WAT baselines after the cold failure of assert_equal (#3384) [skip ci] (`a89f30574`).
+- hd checks remote builtins, defaults before the rows they read, and a variant left of == (#3384) [skip ci] (`8b2310416`).
+- Merge the next borrow batches into cloud/checker-all (#3384) [skip ci] (`bcc3bb709`).
+- selfhost: check stores through a call's reference and a reference's own methods [skip ci] (`8854fdc12`).
+- hd makes the bodies of derived implementations (#3384) [skip ci] (`d9e9f02a7`).
+- hd calls the methods that embedded parts promote, and checks past a failed statement (#3384) [skip ci] (`a4259c4ba`).
+- hd finds the rows and the late captures of recursive local functions (#3384) [skip ci] (`afcdf920e`).
+- Merge cloud/checker-all into the pattern batches (#3384) [skip ci] (`3478b41a2`).
+- selfhost: check `'static` in the types a body writes [skip ci] (`5b035e8e7`).
+- Merge the borrow batch 8854fdc1 into cloud/checker-all; methods of trait values as values and forwarders with a row (#3384) [skip ci] (`f30e03a1e`).
+- Merge the borrow batch 5b035e8e into cloud/checker-all (#3384) [skip ci] (`3316fbb82`).
+- Log a Rust panic in facts_of of a module's name (#3384) [skip ci] (`593545d61`).
+- hd's resolver answers which declarations a lifecycle line marks (#3384) [skip ci] (`69547eff1`).
+- hd's checker records what the linter reads of a body (#3384) [skip ci] (`b0b4aed18`).
+- hd gives the driver the linter's facts of each module (#3384) [skip ci] (`b85c678fd`).
+- Merge cloud/checker-all into the ownership branch (#3384) [skip ci] (`51073c673`).
+- Merge claude/checker-derive into claude/checker-decls (#3384) [skip ci] (`a27ea97e0`).
+- Check methods of open types and the names of data literals in hd (#3384) [skip ci] (`183b09849`).
+- Merge lint facts and derived implementations into the checker (#3384) [skip ci] (`cc3e768c4`).
+- Pass a function where its inputs are one tuple of unknown arity in hd (#3384) [skip ci] (`2742b8c1f`).
+- Merge remote-tracking branch 'origin/claude/project-thread-p5xmhd' into claude/checker-decls (`395e6b532`).
+- Merge remote-tracking branch 'origin/claude/project-thread-2mynur-patterns2' into claude/checker-decls (`37aeffa4a`).
+- selfhost: check reference defaults of local functions [skip ci] (`5d213612c`).
+- Merge the pattern batch afcdf920 into cloud/checker-all; bodies with an error keep a row, f32 literals round once, spreads join optionals (#3384) [skip ci] (`f98421bfc`).
+- Merge remote-tracking branch 'origin/cloud/checker-all' into claude/checker-decls (`330e3b75c`).
+- Merge the last borrow batch into the checker (#3384) [skip ci] (`df0387ea4`).
+- hd's emitter reads one word of a record without copying the block (#3384) [skip ci] (`d24bac614`).
+- Merge cloud/checker-all; an `if` without `else` that gives no value has one error (#3384) [skip ci] (`f0e38ba3d`).
+- Merge claude/checker-decls df0387ea; test the missing `else` of a value (#3384) [skip ci] (`559c266d8`).
+- selfhost: check defaults of generic local functions [skip ci] (`99329fb5c`).
+- Merge claude/checker-decls into the ownership branch (#3384) [skip ci] (`b5b91d893`).
+- scripts/build-stages.sh reads and copies a stage's files with one process (#3384) (`21645cbc9`).
+- selfhost: check `'static` in the types that paths name [skip ci] (`e1a80004d`).
+- selfhost: follow a template's proof into each member's origins (`84ab4a4b5`).
+- Run the front stage in an instance per thread (#3384) [skip ci] (`41eeaf161`).
+- Merge main 0fdf774471, whose fuzzer generates programs that compile again (#3384) [skip ci] (`c8eaa2a28`).
+- Merge main 0fdf7744 (#3384) [skip ci] (`e48d4aa02`).
+- selfhost: let any closure keep a static reference (`220c85539`).
+- A function value's adapter has a unit key again (#3384) [skip ci] (`cc3125fde`).
+- The dataflow's states share what they have in common (#3384) [skip ci] (`9b627ae1f`).
+- A module's job reads the units its tests block uses (#3384) [skip ci] (`8e1259f4a`).
+- selfhost: let a default lend what outlives the call (`294f1762d`).
+- hd checks a chain of places, elements and calls from its root out (#3384) [skip ci] (`c3c8c7743`).
+- Merge the borrow batch 294f1762 into cloud/checker-all (#3384) [skip ci] (`f608d2154`).
+- The driver takes derived implementations and lint facts from hd's checker (#3384) [skip ci] (`e49cffe52`).
+- Merge remote-tracking branch 'origin/claude/project-thread-p5xmhd' into claude/checker-decls (`81d775436`).
+- hd checks a pipe step that is a type's name alone (#3384) [skip ci] (`444a5cd8d`).
+- Merge cloud/ready e48d4aa0 into the hd checker (#3384) [skip ci] (`6f4279bc5`).
+- Choose among several instantiations of a trait, and infer through projections of open types (#3384) [skip ci] (`27e07c859`).
+- hd checks top-level statements that wait for an inferred result (#3384) [skip ci] (`eed0c4293`).
+- selfhost: count the work of a chain of defaults (`3e5a985be`).
+- Merge the pattern batch 27e07c85 into cloud/checker-all (#3384) [skip ci] (`8be03ae25`).
+- Merge claude/checker-decls with cloud/ready into cloud/checker-all (#3384) [skip ci] (`d29380657`).
+- Merge cloud/ready e48d4aa0 (#3384) [skip ci] (`0d9f28343`).
+- Merge remote-tracking branch 'origin/claude/project-thread-p5xmhd' into claude/checker-decls (`552a203de`).
+- Merge the ownership and pattern batches into the hd checker (#3384) [skip ci] (`62d6f8160`).
+- Merge claude/checker-decls into the ownership branch (#3384) [skip ci] (`e586b4a94`).
+- Checks a function without a result type when a top-level statement reads it (#3384) [skip ci] (`b22e128fc`).
+- Merge the borrow batch e586b4a9 into cloud/checker-all (#3384) [skip ci] (`19aea450e`).
+- Merge claude/checker-decls 6f4279bc into the pattern batch (#3384) [skip ci] (`2bf18ad19`).
+- selfhost: an instruction's operands without a call per data word (#3384) (`5ac03c7df`).
+- selfhost: a settled callee's facts are asked once in the stage's life (#3384) (`51021bc98`).
+- hd checks a closure after the arguments that give its parameters' types (#3384) [skip ci] (`d448498e0`).
+- Merge cloud/checker-all 19aea450 into the pattern batch (#3384) [skip ci] (`a54fa268d`).
+- Checks rows of function values, closures before their arguments, and singles (#3384) [skip ci] (`0c47aff47`).
+- Merge the pattern batch a54fa268 into cloud/checker-all (#3384) [skip ci] (`1a901aa6a`).
+- selfhost: report stores to no place, `Fn` captures and too many references (`33d3e9ee1`).
+- Merge cloud/checker-all into the ownership branch (#3384) [skip ci] (`0f5681631`).
+- Reports a key that grows without end, and reads results of methods in error (#3384) [skip ci] (`0e6a5cc56`).
+- std: List.resize and truncate of plain values are bulk operations (#3384) (`a2247d981`).
+- hd reports a method that two bounds or two supertraits supply (#3384) [skip ci] (`b17a60fce`).
+- Merge cloud/ready e48d4aa0 into the resolver (#3384) [skip ci] (`857899c3f`).
+- Checks the test cases of a module in hd (#3384) [skip ci] (`062312694`).
+- selfhost: a body's topology, nesting and renumbering read their words directly (#3384) (`29792e3b9`).
+- Solve a body's reference uses once, and read one word of a record (#3384) [skip ci] (`0f61183c0`).
+- selfhost: check calls through `Fn` bounds and opaque function types (#3384) [skip ci] (`e80fd2195`).
+- Merge origin/cloud/checker-all into the test blocks of hd's checker (#3384) [skip ci] (`768d21b97`).
+- Merge cloud/checker-all 0e6a5cc5 into the ownership branch (#3384) [skip ci] (`75296868a`).
+- selfhost: the ownership passes' solvers run each transfer once where once is enough (#3384) (`71843ae29`).
+- selfhost: the solvers of an ownership pass share one body's address facts (#3384) (`8a72c66e8`).
+- selfhost: a callee and a single operand are read without a list (#3384) (`0921ea949`).
+- Inline a release build's bodies in parallel, and record what was asked (#3384) [skip ci] (`6c88a8847`).
+- hd_wasm: re-bless the case whose clear() is now a bulk truncate (#3384) (`486b94138`).
+- hd reports the last wrong programs of proofs, constants and closures (#3384) [skip ci] (`c41445da6`).
+- selfhost: the cleanup passes stop before their analyses when nothing can change (#3384) (`8b1f8ed55`).
+- Merge the ownership branch into cloud/checker-all (#3384) [skip ci] (`b953a1bf6`).
+- Merge the pattern branch into cloud/checker-all (#3384) [skip ci] (`39995f07d`).
+- Checks a REPL input in hd, and closes what its conformance runs showed (#3384) [skip ci] (`046566509`).
+- Merge the declaration branch into cloud/checker-all (#3384) [skip ci] (`5ca9fffe6`).
+- Reports a type that holds itself through a projection, and three more rules, in hd (#3384) [skip ci] (`f4696bc8c`).
+- hd reports the last errors that it left to Rust (#3384) [skip ci] (`e5afe0d7c`).
+- Merge lane/port-speed 51021bc9 into the ownership stage (#3384) (`673c9cddf`).
+- The template test names the check that declines (#3384) [skip ci] (`f382b888d`).
+- Merge cloud/checker-all 04656650 into the checker's errors (#3384) [skip ci] (`ac1f1f87d`).
+- hd keeps what each body and statement reads and runs (#3384) [skip ci] (`069f09b72`).
+- selfhost: a type's flags are read in place, and place moves ask only about reads that can move (#3384) (`62360dde0`).
+- Finds generic calls that grow without end in hd (#3384) [skip ci] (`47cda0552`).
+- Merge remote-tracking branch 'origin/cloud/checker-all' into claude/checker-decls (`258ac1090`).
+- Merge the pattern branch into cloud/checker-all (#3384) [skip ci] (`3175a5b63`).
+- hd_command's tests share the images of the compiler's programs (#3384) [skip ci] (`aa3f16ba9`).
+- Merge remote-tracking branch 'origin/cloud/checker-all' into claude/checker-decls (`701caccac`).
+- selfhost: a known type's record is not cloned with its row, and consumers gather operands once (#3384) (`b970c066c`).
+- selfhost: calls and renumberings read their records without an operand list (#3384) (`900c09c29`).
+- selfhost: check a REPL input's derivations for a type of an earlier input (#3384) (`3f00fe1a7`).
+- Merge claude/checker-decls 701cacca into the ownership branch (#3384) [skip ci] (`19a9e79e6`).
+- selfhost: a function name in parentheses is called as itself (#3384) (`2fc8046b9`).
+- Merge claude/project-thread-dcr2k6 into the checker branch (#3384) [skip ci] (`5696aef59`).
+- hd reports the last goals that it had no proof for (#3384) [skip ci] (`b5ce3f94e`).
+- hd calls a function in parentheses as by its name (#3384) [skip ci] (`0b4dacf25`).
+- hd reports hidden results that contain themselves (#3384) [skip ci] (`5dbb56c95`).
+- Merge lane/port-speed 8b1f8ed5 into the ownership stage (#3384) (`1afc6c920`).
+- The link runs its instances and its passes on several threads (#3384) [skip ci] (`421615054`).
+- selfhost: a pass builds the block structure only when it has work (#3384) (`ed1a3f33c`).
+- hd takes only a static reference where an alias writes it in a closure (#3384) [skip ci] (`6fe0e0879`).
+- Take a module from hd's checker alone when it left nothing (#3384) [skip ci] (`c01d7bf32`).
+- selfhost: check what crosses to a host in hd (#3384) (`eceb90699`).
+- hd reads the type arguments of a callee in parentheses (#3384) [skip ci] (`ff26b05b0`).
+- Merge claude/checker-decls c01d7bf3 into the declined bodies (#3384) [skip ci] (`253c19497`).
+- Merge claude/checker-decls c01d7bf3 into the ownership branch (#3384) [skip ci] (`254fc4483`).
+- Merge claude/project-thread-p5xmhd 254fc448 into claude/checker-decls (#3384) [skip ci] (`480682214`).
+- selfhost: the root uses are solved only for a caller that reads them (#3384) (`8537a0518`).
+- A function type keeps the lifetimes it writes through an alias (#3384) [skip ci] (`1ad9cca47`).
+- selfhost: a renumbering maps the operand words in one direct loop (#3384) (`02e3ced0f`).
+- The hd emitter finds its facts by index and once (#3384) [skip ci] (`9f0c2150d`).
+- Judge the modules of a unit, a cycle and a package together in hd (#3384) [skip ci] (`a0418b897`).
+- selfhost: end what an operator's error left open (#3384) (`d32d39350`).
+- Merge claude/checker-decls a0418b89 into the ownership branch (#3384) [skip ci] (`e8c3a9a52`).
+- Merge claude/project-thread-7d3e54 5696aef5 into claude/checker-decls (#3384) [skip ci] (`9565c9649`).
+- Merge the parallel link 42161505 into the emitter's work (#3384) [skip ci] (`11a977a17`).
+- Bless 14 WebAssembly baselines after the two merges [skip ci] (`c8135b541`).
+- Delete the Rust that no caller is left for [skip ci] (`838faa90e`).
+- Merge lane/port-speed ed1a3f33 into the ownership stage (#3384) [skip ci] (`a3cd4e1c5`).
+- Merge the hd emitter and linker, on several threads, and the packages in hd (#3384) (`8d1dd5dcb`).
+- selfhost: decide the forms no test has, with method hints (#3384) (`128137c81`).
+- Merge claude/checker-decls [skip ci] (`082c37b4e`).
+- The resolver asks once a run what the project says of a module (#3384) [skip ci] (`cfa3c3d66`).
+- Give bindings their solved rows and skip runtime storage in crossings (#3384) [skip ci] (`1fdeb4127`).
+- Accept the names the hd emitter gives six cases' merged locals (#3384) (`1f9003c62`).
+- HD_WORK counts the instructions that the stages run (#3384) [skip ci] (`4b1e147b9`).
+- The long program of the link's thread test is .hd files (#3384) [skip ci] (`376a6dadc`).
+- selfhost: an instruction's slots go to their list without a trait call (#3384) (`8c5428212`).
+- hd_command's tests: the module only a Unix test uses is Unix-only (#3384) (`a71d952fc`).
+- Check each module's bodies in its own job, and read a run's tables once (#3384) [skip ci] (`9096c91b1`).
+- Every world that answers a stage says itself where a module is (#3384) [skip ci] (`44833288d`).
+- Log the hd mistakes of the ownership and optimizer jobs [skip ci] (`06834f8a8`).
+- Name the locals of a function in the order they were made (#3384) [skip ci] (`7d3dd535f`).
+- Give a checked unit's hosts to its bodies, and no body to a declaration (#3384) [skip ci] (`4d067c942`).
+- What the driver says of an intrinsic is settled from the start (#3384) (`5b8a7903e`).
+- Merge claude/project-thread-dcr2k6 cfa3c3d6 into claude/checker-decls (#3384) [skip ci] (`f81c53566`).
+- selfhost: decide the calls that several implementations fit (#3384) (`84f7456d2`).
+- Merge claude/checker-decls f81c5356 into claude/project-thread-p5xmhd (#3384) [skip ci] (`244f1166d`).
+- The link's local rules ask whether they apply before they prepare (#3384) [skip ci] (`bfe781342`).
+- selfhost: a nesting table holds only the columns that are read (#3384) (`06b5fe744`).
+- Fix two hd_tir tests adapted with the deletion [skip ci] (`bebdd029c`).
+- Merge the faster emitter 7d3dd535 (#3384) [skip ci] (`56a0c22ff`).
+- selfhost: a loop's blocks are probed once, from no bit and every bit (#3384) (`d2018bb7c`).
+- Merge cloud/ready 376a6dad into the emitter's work (#3384) [skip ci] (`644d0e42b`).
+- Merge cloud/ready 376a6dad into the ownership stage (#3384) [skip ci] (`c80bcb7b2`).
+- Merge the resolver thread; a body of a refused declaration is refused for it (#3384) [skip ci] (`dd9c431e4`).
+- selfhost: keep a trait value reference's own methods, and check late forms (#3384) (`b5a6bebc1`).
+- The metrics fixtures' checks share one cache (#3384) [skip ci] (`1349f2788`).
+- hd_command's engine tests share the images of the compiler's programs (#3384) (`04cf687e2`).
+- Share what a module's bodies read of their callees, and one topology a body (#3384) [skip ci] (`a993dd353`).
+- An emitter's request writes its bodies against one type table (#3384) (`a965f01c1`).
+- hd_driver's stage tests pass the counter's new parameter (#3384) [skip ci] (`619c55880`).
+- selfhost: decide the last forms that the call and bound checks declined (#3384) (`19772e9ca`).
+- Cleanup: docs name the hd files that replaced Rust ones; 21 worktrees and 30 branches swept (`436bd888c`).
+- Merge claude/project-thread-dcr2k6 1349f278 into the checker's speed work (#3384) [skip ci] (`4e2110936`).
+- selfhost: the checker's step limit, REPL derivations and bound errors (#3384) [skip ci] (`f9fde1498`).
+- Give the selfhost test's native image its metered flag (#3384) [skip ci] (`d3a562e14`).
+- Merge cloud/ready 376a6dad into the resolver (#3384) [skip ci] (`d4d6775c6`).
+- Merge claude/project-thread-p5xmhd: the checker's last forms on calls, borrows and closures (#3384) [skip ci] (`aeba7a847`).
+- Merge claude/project-thread-tctp8k 644d0e42: stage instructions are counted, and locals are named in order (#3384) (`575999031`).
+- Merge claude/project-thread-tctp8k d3a562e1: the selfhost test's image takes the metered flag (#3384) (`b9db7269f`).
+- selfhost: name the implementations that a literal's default cannot choose from (#3384) (`891b48dbc`).
+- selfhost: expect the operand error of a type with no Eq at all (#3384) (`659abadf6`).
+- A counted stage always hashes with the same seed (#3384) [skip ci] (`8ac252694`).
+- Merge parallel checking into the checker branch (#3384) [skip ci] (`28a87cb91`).
+- selfhost: offer the ranked repairs of an error with more than one cure (#3384) (`6ae09a87e`).
+- Merge claude/checker-decls 28a87cb9 into claude/project-thread-p5xmhd (#3384) (`c1bfd9af6`).
+- A page starts the code stage once for each job [skip ci] (`2435e2468`).
+- Merge cloud/ready 8ac25269 into the link's speed work (#3384) [skip ci] (`eecffd036`).
+- Merge the emitter's branch d3a562e1 into the link's speed work (#3384) [skip ci] (`b551d1eee`).
+- hd_command's tests: counted runs find a counting image, and a pack's path is Windows' too (#3384) (`7d4c4baa1`).
+- Merge cloud/ready 8ac25269 into the ownership stage (#3384) [skip ci] (`438654250`).
+- Merge claude/project-thread-dcr2k6 d4d6775c, with cloud/ready 376a6dad, into the checker's speed work (#3384) [skip ci] (`590a47114`).
+- hd's checker takes a binding through its module's name (#3384) [skip ci] (`a70a2849a`).
+- Merge cloud/ready 8ac25269 into the checker's speed work (#3384) [skip ci] (`e2a1616c6`).
+- Merge cloud/ready 8ac25269, whose tests compile, into the resolver (#3384) [skip ci] (`0351656ff`).
+- hd_wasm: accept one case's locals, named in the order they were made (#3384) (`f86947fc8`).
+- Merge claude/project-thread-a222h5 2435e246 into the speed work (#3384) [skip ci] (`f1b58b56d`).
+- selfhost: name both closures of a mismatch, and end the fixes like Rust's (#3384) (`86c64b2ce`).
+- selfhost: a REPL input checked in its unit's build sees its session (#3384) [skip ci] (`954e07938`).
+- Merge lane/next f86947fc: the emitter's shared type table and the counted tests, into the speed work (#3384) [skip ci] (`3a391db74`).
+- Merge cloud/ready 8ac25269: a counted stage hashes with one seed (#3384) [skip ci] (`b18c04be0`).
+- Merge the checker's speed work and cloud/ready 8ac25269 (#3384) [skip ci] (`f500fea65`).
+- Merge claude/project-thread-p5xmhd: the ranked fix-its in hd (#3384) [skip ci] (`dd6eadca1`).
+- HD_WORK counts the optimizer stage's jobs apart (#3384) [skip ci] (`6f71b0439`).
+- Merge lane/port-speed 6f71b043 into the ownership stage (#3384) [skip ci] (`5378901a2`).
+- selfhost: a join no value can settle is left before the constant solve (#3384) [skip ci] (`cc1d64e1b`).
+- Link: read a function's code only where it is used (`3ef39e67f`).
+- hd's checker keeps the facts of declarations for the whole run (#3384) [skip ci] (`85fe57245`).
+- selfhost: the block structure is built with fewer reads (#3384) [skip ci] (`e9a2802aa`).
+- Measure the cost of the ported checker at two sizes (#3384) [skip ci] (`4b5e409e0`).
+- Merge claude/checker-decls dd6eadca into the checker's speed work (#3384) [skip ci] (`73f854edb`).
+- Merge claude/checker-decls 4b5e409e, the checker's cost tests (#3384) [skip ci] (`87a0def39`).
+- Merge claude/project-thread-dcr2k6 0351656f into the checker (#3384) [skip ci] (`f2a49ef78`).
+- Read a body once for its crossing closures (#3384) [skip ci] (`4da7882e5`).
+- Check with the ported checker alone (#3384) [skip ci] (`7b98f8229`).
+- Merge claude/project-thread-7d3e54: declared facts kept for a run (#3384) [skip ci] (`89782cbff`).
+- Merge claude/checker-decls 89782cbf into the switch to hd's checker (#3384) [skip ci] (`759e2f02f`).
+- selfhost: check on after an operand, text or type that is an error (#3384) (`a7cd961f8`).
+- Merge the link's speed work 3ef39e67 into the ownership stage 5378901a (#3384) [skip ci] (`36dc849f9`).
+- Merge claude/project-thread-a222h5 5378901a: hd's ownership passes (#3384) [skip ci] (`9a30ea271`).
+- Grow the checker's lists by doubling (#3384) [skip ci] (`10cd5b925`).
+- Merge branch 'claude/checker-decls' into claude/checker-delete (`21e50fb44`).
+- Merge claude/checker-decls 89782cbf into the ownership branch (#3384) (`f4aa35823`).
+- Name an operator's operand that no type is expected of (#3384) [skip ci] (`221bff43e`).
+- Merge claude/project-thread-p5xmhd f4aa3582: bodies go on after an error (#3384) [skip ci] (`bde133d38`).
+- selfhost: a type's layout reads the data declarations alone (#3384) [skip ci] (`33c5f9e72`).
+- Merge claude/checker-decls 89782cbf: hd's checker and its records (#3384) [skip ci] (`4808a0406`).
+- Judge a unit's modules together by its size, not by what an instance holds (#3384) [skip ci] (`c9da884e9`).
+- Collection's functions share one pool with a live program's answers (#3384) [skip ci] (`9319e89d7`).
+- Merge claude/project-thread-a222h5 33c5f9e7: the program's declarations are a trait of their own [skip ci] (`c61037f60`).
+- Check usize at the target's width and parts of a type at the depth limit (#3384) [skip ci] (`71b3dfb6f`).
+- Merge claude/project-thread-dcr2k6 4808a040: the new base and the hd resolver (#3384) [skip ci] (`a382a61f7`).
+- Drop the tests that count work inside the Rust checker (#3384) [skip ci] (`98fd27eaf`).
+- hd's checker allocates less in types, bounds and borrows (#3384) [skip ci] (`651a8f755`).
+- Merge claude/project-thread-dcr2k6 (#3384) [skip ci] (`077f261c2`).
+- selfhost: collection holds the driver's bodies by number and writes its result (#3384) [skip ci] (`da8c5c174`).
+- Merge claude/project-thread-dcr2k6 0351656f: the resolver runs in hd, and its Rust is deleted (#3384) (`2170cda4e`).
+- selfhost: a long format width and a bare carriage return in a literal are errors (#3384) (`94d9edd15`).
+- CI: the scale check warms the images that its counted runs use (#3384) (`7f07f2605`).
+- selfhost: the optimizer's stage collects a program, asking the driver (#3384) [skip ci] (`416851c30`).
+- The scale check names three superlinear shapes that it can now see (#3400, #3401, #3402) (`2d3961fa9`).
+- Merge claude/checker-decls a382a61f into the deletion (#3384) [skip ci] (`19e6fd12d`).
+- The bundle's trace names the questions it keeps, and two lint errors go (#3384) (`cef44cb0d`).
+- Merge lane/next: the resolver, the optimizer and the ownership passes run in hd, and their Rust is deleted (#3384) (`27c474f9b`).
+- Report each error with the code the spec names, and keep the later checks (#3384) [skip ci] (`ccf4d2411`).
+- The page's linker makes dev builds alone (#3384) [skip ci] (`9d0c4530e`).
+- selfhost: an operator in an implementation's own body finds the implementations (#3384) (`4fe4bf183`).
+- Merge claude/checker-decls (#3384) [skip ci] (`a976bf064`).
+- Merge claude/project-thread-p5xmhd 4fe4bf18 (#3384) [skip ci] (`352748b7a`).
+- One test of a key that no implementation takes (#3384) [skip ci] (`cb87731fd`).
+- Merge claude/checker-decls (#3384) [skip ci] (`6ee1809ba`).
+- hd's collector finds a program's instances (#3384) [skip ci] (`51c65ec3f`).
+- Give the facts that an editor asks for: a completion's members and every written name (#3384) [skip ci] (`cdbdfdc38`).
+- A stage's refusals are no longer counted (#3384) (`faba226c1`).
+- Take a comprehension as an item of a list literal (#3384) [skip ci] (`3f2f4eb8d`).
+- Syntax: long format counts, bare returns in strings, linear lookups (#3384) (`c133eaccb`).
+- Judge forms that were left to the Rust checker (#3384) [skip ci] (`dbd8c7a31`).
+- Ask hd's checker for the facts of a completion and of a references search (#3384) [skip ci] (`7408d99e0`).
+- Merge claude/checker-decls (#3384) [skip ci] (`efeeee890`).
+- A guard that two paths of a match run moves its temporaries on both (#3384) [skip ci] (`fc86ffe52`).
+- Merge the owner's batch faba226c: the resolver, the optimizer and the emitter together (#3384) [skip ci] (`63c2538a2`).
+- The optimizer's stage works out what a type is itself (#3384) [skip ci] (`56d17ada4`).
+- The stage folds SIMD reference calls itself, and the Rust pass goes (#3384) [skip ci] (`61db7c392`).
+- [skip ci] link: settle blocks and literals before the local rules (#3384) (`920dcb734`).
+- The emitter plans boundaries, short loans and copy reasons itself (#3384) [skip ci] (`1adc8c4e3`).
+- Merge lane/batch 27c474f9 (#3384) [skip ci] (`824ebc905`).
+- Answer hover in a body with an error from what hd's checker recorded (#3384) [skip ci] (`c3f7322fc`).
+- Record each name of a local for an editor, and judge more forms (#3384) [skip ci] (`7eec30822`).
+- Merge claude/checker-decls (#3384) [skip ci] (`4e481ac37`).
+- Merge claude/project-thread-a222h5 33c5f9e7 (#3384) [skip ci] (`397e41ef0`).
+- hd's checker copies no body state and asks types cheaper questions (#3384) [skip ci] (`149a94aed`).
+- Merge claude/project-thread-dcr2k6 63c2538a: the owner's batch faba226c, with the resolver and the checker's stages (#3384) [skip ci] (`4a0a7b274`).
+- The stage's job tests answer for declarations, not for types (#3384) [skip ci] (`10694933b`).
+- selfhost: a body lent to the emitter comes with its census (#3384) [skip ci] (`7d515ec26`).
+- Merge claude/project-thread-bohy43 397e41ef: the emitter plans boundaries, short loans and copy reasons itself (#3384) [skip ci] (`0884af637`).
+- Merge claude/checker-decls (#3384) [skip ci] (`5832f5d97`).
+- Settle the rows in an omitted result, and refuse a receiver outside a method (#3384) [skip ci] (`71c73562b`).
+- Parse with a fifth less work: a kept token, vectors in the hash, whole copies (#3384) [skip ci] (`65cc93990`).
+- Read the names of locals once (#3384) [skip ci] (`539ab3a3d`).
+- Report a proof past its limit once (#3384) [skip ci] (`1219d9bdc`).
+- selfhost: a coercion handed its source's count says the copy was stored (#3384) [skip ci] (`182522dfc`).
+- Report an `Fn` without its inputs, and keep a use of a broken default (#3384) [skip ci] (`df79c83b0`).
+- Report an unsupported form only in a program without errors (#3384) [skip ci] (`5d3cd1052`).
+- Merge claude/checker-decls (#3384) [skip ci] (`bed6523d3`).
+- [skip ci] link, emitter: fewer reruns, and units a third of the size (#3384) (`3caf6224d`).
+- Merge claude/project-thread-bohy43 182522df: repaired copy reasons of the emitter (#3384) [skip ci] (`65501576f`).
+- Add conformance cases for what v0.0.14 accepts or cannot finish (#3384) [skip ci] (`e5ddd71b8`).
+- [skip ci] Merge the emitter's request version 11, 182522df, into the link's speed work (#3384) (`8dcabb17b`).
+- Give each new conformance case one error (#3384) [skip ci] (`0013e6932`).
+- Report a loop over a float range once (#3384) [skip ci] (`701a75e8c`).
+- Merge claude/checker-decls (#3384) [skip ci] (`01f6ea914`).
+- Merge lane/batch faba226c: refusals are no longer counted (#3384) [skip ci] (`72a9a2e5f`).
+- Merge cloud/ready c133eacc: the syntax stage's fixes, over the batch's own (#3384) [skip ci] (`af170aa9b`).
+- A stage runs on the thread that has its job, on a stack of its own (#3384) (`36abfc2fd`).
+- Wrap every plain value that joins before an optional one (#3384) [skip ci] (`d9cee0f18`).
+- Add conformance cases for joined optionals and a trait's arguments (#3384) [skip ci] (`f6da173df`).
+- Merge claude/checker-decls (#3384) [skip ci] (`d9c34409e`).
+- Merge claude/project-thread-7d3e54 077f261c: the checker's speed work, second batch (#3384) [skip ci] (`7a3aba3db`).
+- [skip ci] link: walks that ask for Wasm's own codes read them in place (#3384) (`ef6de296b`).
+- Merge claude/project-thread-dcr2k6 65cc9399: the owner's batch faba226c and the parser's speed work (#3384) [skip ci] (`ff85aec3c`).
+- Merge lane/batch 36abfc2f: a stage runs on the thread that has its job (#3384) [skip ci] (`b2ff4bb56`).
+- [skip ci] Merge cloud/ready c133eacc into the link's speed work (#3384) (`2c59fb3eb`).
+- Merge claude/checker-decls: the owner's batch, with the resolver in hd (#3384) [skip ci] (`cc526d1da`).
+- Settle the storage rows in the hd emitter (#3384) [skip ci] (`323449124`).
+- Merge lane/batch 36abfc2f (#3384) [skip ci] (`847f0d10b`).
+- Merge the linker that leaves code stored, and the emitter's own count boundaries (#3384) (`22cfe4615`).
+- Let a closure for any bare type parameter read a local reference (#3384) [skip ci] (`cf6706f97`).
+- Add a conformance case for a closure of any bare type parameter (#3384) [skip ci] (`98a26e0c5`).
+- Merge claude/checker-decls (#3384) [skip ci] (`058ddbfd3`).
+- A guard that a match reaches two ways moves its values each time (#3384) [skip ci] (`56fa44bbc`).
+- Parse and resolve with 28% less work than before the two rounds (#3384) [skip ci] (`6ea0e0276`).
+- A guard that a match reaches two ways moves its values each time (#3384) [skip ci] (`38ae55b94`).
+- The local rules take a third sweep, and conformance has 900 s on CI (#3384) (`007a099f6`).
+- A guard that a match reaches two ways moves its values each time (#3384) [skip ci] (`7a75d66fb`).
+- hd_wasm: accept 102 cases after the link's rules moved (#3384) (`37cc1e53a`).
+- Baselines: `.own` shows rows as the passes leave them [skip ci] (`2a5daefdb`).
+- A folded SIMD constructor keeps no call-loan row [skip ci] (`778276a94`).
+- Merge lane/batch 36abfc2f: a stage runs on the thread that has its job (#3384) [skip ci] (`79d8d833b`).
+- The link drops no block before the first sweep of the local rules (#3384) (`808befc5f`).
+- The optimizer's stage finds what calls write and free itself (#3384) [skip ci] (`e518d6aa3`).
+- A body that its first sweep leaves as it is drops its blocks too (#3384) (`31b35012b`).
+- Give each reason that leaves a body its case, or rule it out (#3384) [skip ci] (`4dcdb474c`).
+- Merge claude/project-thread-dcr2k6 79d8d833: parsing and resolving with 28% less work (#3384) [skip ci] (`286359a6a`).
+- Add conformance cases for the forms the hd checker takes up (#3384) [skip ci] (`d73e2c0b4`).
+- Merge claude/checker-decls: each reason that leaves a body has its case, and the resolver's speed work (#3384) [skip ci] (`0dc0da884`).
+- A job asks all it asks before it writes its result (#3384) [skip ci] (`52ce6bd87`).
+- Delete the Rust checker, which hd's has replaced (#3384) [skip ci] (`0856b722e`).
+- hd's checker solves regions for half the bodies (#3384) [skip ci] (`36fb83f0b`).
+- Merge claude/project-thread-dcr2k6 (#3384) [skip ci] (`15fc56f7f`).
+- Merge claude/checker-decls (#3384) [skip ci] (`8161845b7`).
+- The tests of a callee's answers count its declaration too (#3384) [skip ci] (`dd0961faf`).
+- Merge claude/project-thread-a222h5 (#3384) [skip ci] (`1e088ff86`).
+- Take an open literal in an opaque type as its default (#3384) [skip ci] (`68ebc4849`).
+- Expect a row fixed inside another parameter's type to be taken (#3384) [skip ci] (`d3e3db442`).
+- [skip ci] link: the local rules settle whatever ran before them (#3384) (`7038fdb04`).
+- The instance collector is hd's; its Rust is gone (#3384) [skip ci] (`8c990ab87`).
+- The walk of what a value holds normalizes each part once (#3384) [skip ci] (`1945c55c3`).
+- An edit owns again only the callers that copied the callee (#3384) [skip ci] (`d3042d9c6`).
+- Report a map whose key lacks another bound, and more of what bodies left out (#3384) [skip ci] (`d5e7651bd`).
+- Merge claude/project-thread-a222h5 e518d6aa: the stage finds what calls write and free (#3384) [skip ci] (`f94f5f1cc`).
+- Merge claude/project-thread-a222h5 (#3384) [skip ci] (`ad9c98f08`).
+- Merge claude/checker-decls (#3384) [skip ci] (`797daf1b4`).
+- Merge cloud/ready 0884af63 (#3384) [skip ci] (`a28754b79`).
+- Ask a bound that teaches nothing once where a receiver is unknown (#3384) [skip ci] (`2ef8479a7`).
+- Merge claude/project-thread-7d3e54 797daf1b: the checker's speed work, third batch (#3384) [skip ci] (`f81196324`).
+- Delete what only compared hd's checker with the Rust one (#3384) [skip ci] (`0f1ac9736`).
+- Merge claude/checker-decls f8119632: more forms decided, and the checker's speed work, third batch (#3384) [skip ci] (`bab498eb9`).
+- The implementations of a context are in plain maps (#3384) [skip ci] (`e24939c8e`).
+- Say what the checker does without naming the deleted Rust one (#3384) [skip ci] (`f01bb28ec`).
+- A constant vector drops the loans of the call it replaces (#3384) (`1d1918d83`).
+- Refuse a use of a name that a top-level statement binds (#3384) [skip ci] (`51bb4dc16`).
+- Hold the refused `use` cases, and compile the stage test without the body recordings (#3384) [skip ci] (`1bd433dbe`).
+- Merge claude/checker-decls: comments, and a refused use (#3384) [skip ci] (`6d35a4fd3`).
+- Merge claude/project-thread-rbprhw a28754b7: the instance collector is hd's, and its Rust is gone (#3384) (`f735e3363`).
+- Merge claude/project-thread-a222h5 d3042d9c: an edit owns again only the callers that copied the callee (#3384) (`1754512eb`).
+- Merge lane/batch 1d1918d8: the link's speed work (#3384) [skip ci] (`128c618ba`).
+- Merge claude/project-thread-rbprhw 8c990ab8: hd's instance collector (#3384) [skip ci] (`cbe8bf866`).
+- How a call passes its arguments is answered in hd (#3384) [skip ci] (`7c2a086b3`).
+- Scan the whole program in hd's collection job (#3384) [skip ci] (`9fbe42168`).
+- A body crosses between Rust and hd as blocks, and a list of plain values clones as one (#3384) (`746637157`).
+- selfhost: nested type arguments and wide supertraits are read once (#3384) [skip ci] (`3dfe05a83`).
+- The collector's Rust side passes clippy (#3384) [skip ci] (`af89bc34c`).
+- Take a key, a range and a local function whose types a later use tells (#3384) [skip ci] (`e0f434ac4`).
+- Merge claude/checker-decls: open keys, ranges and local functions (#3384) [skip ci] (`46cff84ec`).
+- Merge claude/checker-decls (#3384) [skip ci] (`5e6bc62d8`).
+- Read the projections in requirement keys, and prove a bound on a function in a cycle (#3384) [skip ci] (`67639a523`).
+- The stage names the calls that the ownership walk follows (#3384) [skip ci] (`e9e32a2dc`).
+- Accept the baselines of a list clone that is one shared function (#3384) (`65f675119`).
+- Merge claude/checker-decls (#3384) [skip ci] (`7002f74a2`).
+- Take a value that never completes and a unit in a prefixed string (#3384) [skip ci] (`134be64b1`).
+- Merge lane/batch 1d1918d8: the linker branch and the emitter fix (#3384) [skip ci] (`18e164a2d`).
+- Count each body that hd's checker declines, also in a module with an error (#3384) [skip ci] (`9f15bc6bc`).
+- The collector asks for a row's scope before it lends the type table (#3384) [skip ci] (`32e7b8dd2`).
+- Take a method of a closure, and keep a bound owed for a function being inferred (#3384) [skip ci] (`7f32b1ca5`).
+- Merge claude/checker-decls (#3384) [skip ci] (`005b58bc2`).
+- hd fmt the optimizer stage (#3384) (`8503045a1`).
+- Merge claude/project-thread-rbprhw af89bc34: the clippy fixes this branch already has (#3384) (`57ee2415c`).
+- Choose among a parameter's bounds by the call, and by what a variant holds (#3384) [skip ci] (`bdbd9db36`).
+- Merge claude/checker-decls (#3384) [skip ci] (`8cf54ac3a`).
+- The collector's Rust side passes clippy (#3384) [skip ci] (`f5ffc8ef1`).
+- The regions of a value are a run, and one child is found alone (#3384) [skip ci] (`59ea9f04b`).
+- Merge claude/project-thread-dcr2k6 3dfe05a8 and claude/project-thread-a222h5 d3042d9c (#3384) [skip ci] (`a19231522`).
+- hd_opt needs hd_mono no more (#3384) [skip ci] (`53d8ecc4d`).
+- Name a newtype by Self, dispose of a value whose type a later use tells, and refuse a literal as never (#3384) [skip ci] (`59c52b22b`).
+- Merge claude/checker-decls (#3384) [skip ci] (`c080ad986`).
+- Take Self in a pattern, and refuse an implementation of a type that has no name (#3384) [skip ci] (`a7dce7de6`).
+- Merge claude/checker-decls (#3384) [skip ci] (`1fa7c91bd`).
+- Merge claude/project-thread-rbprhw af89bc34 (#3384) [skip ci] (`7cfc5af09`).
+- [skip ci] Merge lane/batch 31b35012 into the link's speed work (#3384) (`a97eca735`).
+- Refuse a function value whose result has no source, also in a short body (#3384) [skip ci] (`480b2b8b5`).
+- [skip ci] link: a value set aside is found by its local (#3384) (`a6882a0f3`).
+- [skip ci] Merge lane/batch 1d1918d8 into the link's speed work (#3384) (`a3b56974f`).
+- The backward walk sweeps a loop in order and stops at a set's first difference (#3384) (`d7b10db39`).
+- A signal without a waiter releases nothing, nor does a frame without a child (#3384) (`b148986f8`).
+- ci: the self-host tests take four cores, and Checks has 40 minutes (#3384) (`4e2cdad75`).
+- A module keeps the definition that its path names (#3384) [skip ci] (`f83c1fec4`).
+- Say once what is wrong with a constant argument, and place a format width's error (#3384) [skip ci] (`3bf8381e9`).
+- Say nothing of a body that uses a name declared twice (#3384) [skip ci] (`6a1d75a36`).
+- Merge claude/project-thread-a222h5 d3042d9c (#3384) [skip ci] (`8b8ba5b59`).
+- The checker shares one block structure with the marks and the loans (#3384) [skip ci] (`01255e7cf`).
+- Hold the checker fixes with conformance cases, and describe the hd checker in the docs (#3384) [skip ci] (`11e5b803e`).
+- Merge claude/checker-decls (#3384) [skip ci] (`4c152135d`).
+- Log what v0.0.14's checker gets wrong, and six mistakes of writing hd (#3384) [skip ci] (`329bc82dd`).
+- A counted load is read again after a mutable reference that may reach it (#3384) [skip ci] (`1f85f4bfe`).
+- Merge claude/project-thread-7d3e54 01255e7c: the checker's speed work, fourth batch (#3384) [skip ci] (`3277ea5d4`).
+- The stage makes every instance's body itself; hd_mono::instantiate goes (#3384) [skip ci] (`8855c509f`).
+- No reference is marked promoted any more (#3384) [skip ci] (`6fb411478`).
+- A literal that waits on the stack over a block is still a literal (#3384) (`8284727ec`).
+- Merge cloud/ready 128c618b (#3384) [skip ci] (`523355aac`).
+- Merge claude/checker-decls 523355aa: the checker's speed work, fourth batch, and cloud/ready 128c618b (#3384) [skip ci] (`9e7021e8a`).
+- Merge cloud/ready 128c618b: the emitter settles the storage rows itself (#3384) (`19e1661b4`).
+- selfhost: an item's unit and a node's own tokens are found without a list or a string (#3384) [skip ci] (`5523ae28d`).
+- Merge claude/project-thread-rbprhw 8855c509: the stage makes every instance's body (#3384) (`a5ec3c415`).
+- A supertrait's answer may write the pool; a body's one census is hd's test (#3384) [skip ci] (`f765659d2`).
+- Merge claude/project-thread-rbprhw 8855c509: every instance's body is made in hd (#3384) [skip ci] (`4021aba4d`).
+- The pointer loans' facts come from one body each (#3384) [skip ci] (`5279d1793`).
+- The release build has no local instance left to build (#3384) (`04537e175`).
+- Say once what is wrong with a pattern, a projection and a literal for a reference (#3384) [skip ci] (`2a4114e5f`).
+- Merge claude/checker-decls (#3384) [skip ci] (`1c1e12b04`).
+- Use a joined value itself where its conversion is none (#3384) [skip ci] (`0351d0f90`).
+- Say in the golden cases what hd's checker does (#3384) [skip ci] (`e30335519`).
+- Merge claude/project-thread-dcr2k6 5523ae28 (#3384) [skip ci] (`1b5172e66`).
+- Merge claude/checker-decls (#3384) [skip ci] (`560a3d5a0`).
+- Merge claude/checker-delete 9e7021e8 into the resolver's branch (#3384) [skip ci] (`e123ba9e1`).
+- Merge cloud/ready 128c618b: the emitter settles the storage rows (#3384) [skip ci] (`1c519676f`).
+- Report a missing trait after a type whose own trait is unknown (#3384) [skip ci] (`a824212f4`).
+- Merge claude/project-thread-dcr2k6 5523ae28: faster parsing and name lookup, and a counted load read again (#3384) (`ca71704cb`).
+- emit, link: read a batch where it lies, and walk only what can change (#3384) [skip ci] (`994e56e35`).
+- An item's closures are cut from one index of its body (#3384) [skip ci] (`6bf56e2ef`).
+- Say in four more golden cases what hd's checker does (#3384) [skip ci] (`b0662f198`).
+- Merge claude/checker-decls (#3384) [skip ci] (`99bf9f03d`).
+- One ownership job takes a whole component of the calls (#3384) [skip ci] (`ce0fd9a7f`).
+- Merge claude/project-thread-a222h5 f765659d: the calls a walk follows, from the stage (#3384) [skip ci] (`3d1cc5bb1`).
+- Syntax: a literal's bare carriage return is the batch's fix again (#3384) [skip ci] (`4f17cba7a`).
+- Merge claude/project-thread-rbprhw 8855c509: hd makes every instance's body (#3384) [skip ci] (`b04725bc4`).
+- Take the row that an earlier REPL input's functions have from its interface (#3384) [skip ci] (`6498fc541`).
+- Merge claude/checker-decls (#3384) [skip ci] (`c3da5e650`).
+- The bodies comparison reads what the hd checker says of its errors (#3384) (`aa90f7cde`).
+- The write_atomic baseline: a staging path that an error only reads is lent (#3384) [skip ci] (`c0d716c2d`).
+- Take hd's checker's answers into the golden files (#3384) [skip ci] (`4e366fb9f`).
+- The last uses of a body are solved once (#3384) (`33864f27b`).
+- Merge claude/project-thread-tctp8k a3b56974: the link's rules settle in any order (#3384) (`b21510205`).
+- selfhost: a closed trait call is solved once and a body verified on demand (#3384) [skip ci] (`324295851`).
+- selfhost: format deps/call.hd (#3384) [skip ci] (`924e7bf29`).
+- Remove names that the checker never reads (#3384) [skip ci] (`839028cab`).
+- Merge claude/project-thread-rbprhw 3d1cc5bb: the stage answers how calls pass their arguments (#3384) (`3f94adf5d`).
+- The pointer loans are decided in the program stage (#3384) [skip ci] (`3bc5cda95`).
+- Merge claude/project-thread-dcr2k6 5523ae28 (#3384) [skip ci] (`fe77ca9fe`).
+- Say who reports two files of one module (#3384) [skip ci] (`41d702803`).
+- Merge lane/batch aa90f7cd: the collector and the instance bodies, landed, and faster parsing (#3384) [skip ci] (`68ca493fc`).
+- Merge claude/project-thread-7d3e54 fe77ca9f (#3384) [skip ci] (`70a0ce495`).
+- Merge lane/batch aa90f7cd (#3384) [skip ci] (`827b12c34`).
+- The stage orders a release walk and solves what it writes in one job (#3384) [skip ci] (`272c51f7f`).
+- Baselines after the link's settling rules and the optimizer's merges (#3384) (`875baa887`).
+- wip (`927bd3efb`).
+- wip (`ca0f804bc`).
+- wip (`e1042fdc5`).
+- wip (`38507f0d7`).
+- Merge claude/checker-decls 827b12c3 with lane/batch aa90f7cd (#3384) [skip ci] (`3d87f15af`).
+- What passes by address is found with the body (#3384) [skip ci] (`4226aad55`).
+- rustfmt (#3384) [skip ci] (`c6146291e`).
+- Merge remote-tracking branch 'origin/lane/batch' into HEAD (`2aee9a339`).
+- Merge claude/project-thread-a222h5 b04725bc: hd owns a whole component, and makes every instance's body (#3384) [skip ci] (`459fc1fb9`).
+- The census test is hd's; one case waits for the hd checker (#3384) (`c0a166348`).
+- wip: tables by the hash of their form (`e68be1fae`).
+- Let a provider from $.use live as long as the block or function that has it (#3384) [skip ci] (`e34cf82e3`).
+- Add cases of a provider chosen in a block and used after it (#3384) [skip ci] (`612f6f1d2`).
+- The summaries a body reads are one question, and a kept call's price is found in hd (#3384) [skip ci] (`760fc4fba`).
+- What only the deleted passes called goes (#3384) [skip ci] (`a57d58625`).
+- wip (`2cb81d9e4`).
+- Rebless write-atomic: the literal's release is gone [skip ci] (`bb26c5433`).
+- The page is served the compiler as one Zstandard file: 3.6 MB, from 4.0 (#3384) (`d75e0cfd6`).
+- Delete the Rust that only the Rust checker called (#3384) [skip ci] (`d1d1fd154`).
+- Merge cloud/ready 994e56e3: the link walks only what can change (#3384) [skip ci] (`ca0e40818`).
+- Take the hd checker's answers into the merged golden files (#3384) [skip ci] (`0a295a65b`).
+- Merge claude/checker-decls (#3384) [skip ci] (`3f36375db`).
+- rustfmt (#3384) [skip ci] (`0c6ad0dd3`).
+- Merge lane/batch aa90f7cd into the ownership driver (#3384) [skip ci] (`d301db27e`).
+- wip (`9d3b7ac44`).
+- Merge cloud/ready 994e56e3: the emitter reads a batch in place (#3384) [skip ci] (`c9f90139d`).
+- Merge claude/project-thread-rbprhw 3d1cc5bb into the ownership driver (#3384) [skip ci] (`e2e26ac9d`).
+- Name a provider in the message of a reference that outlives it (#3384) [skip ci] (`18a80ba18`).
+- Merge claude/checker-decls (#3384) [skip ci] (`d50dbfd89`).
+- The emitter's step test measures text stores where a sort is near linear (#3384) (`ddfcdc429`).
+- Choose among implementations of IndexSet of one key type by the value (#3384) [skip ci] (`c14a3202b`).
+- Merge claude/project-thread-a222h5 b04725bc: one ownership job for a component (#3384) [skip ci] (`6e45f3efd`).
+- Merge branch 'wip/tables' into claude/project-thread-rbprhw (`4d357e847`).
+- The web builder's cold run may take 75 s in its test (#3384) (`de531924d`).
+- Merge lane/next de531924: the batch on CI, with its fixes (#3384) (`a020e02fe`).
+- Merge claude/checker-delete d50dbfd8 (#3384) [skip ci] (`dabbdf1f1`).
+- Merge lane/batch aa90f7cd into the link's branch (#3384) [skip ci] (`5db5e4f4c`).
+- Merge lane/batch de531924 into the link's branch (#3384) [skip ci] (`e11709e85`).
+- Hide a module's names behind type parameters, end a search for open layers, and ask what a member's clone asks (#3384) [skip ci] (`a5c4b9303`).
+- Merge lane/batch de531924 into claude/checker-decls (#3384) [skip ci] (`7451e8a24`).
+- Add cases of a hidden function, an open layer, IndexSet by value and a member's clone (#3384) [skip ci] (`d06681403`).
+- Merge claude/checker-decls 7451e8a2 with lane/batch de531924 (#3384) [skip ci] (`d79f035fa`).
+- Merge remote-tracking branch 'origin/lane/batch' into HEAD (`235d1590c`).
+- Two tests follow the wire: a body's definitions by path, and a unit's lists (#3384) [skip ci] (`15954fa41`).
+- Merge claude/project-thread-dcr2k6 dabbdf1f: the dead Rust of hd_iface and hd_types goes (#3384) [skip ci] (`83a1d5e27`).
+- Tables: ask before the pool is lent; rebless the merged list clones (#3384) [skip ci] (`f9ce54f12`).
+- Find the overlaps of a program in hd, and delete the Rust check (#3384) [skip ci] (`f8175c9fd`).
+- Baselines of the two merges together: the link's order, and a list clone that is one shared function (#3384) [skip ci] (`fcb5b037c`).
+- One entry too large for the cache no longer loses the build's others (#3384) (`621517cb1`).
+- CI keeps the stages between runs, and doc examples link on every core (#3384) (`933f5acb1`).
+- The program's tables are hd's, with their tests; the Rust that made them is gone (#3384) [skip ci] (`03547011d`).
+- A clippy finding (#3384) [skip ci] (`c1b2d1e1d`).
+- Small maps and sets of the checker are short lists (#3384) [skip ci] (`5957f84e4`).
+- What a body copies no longer depends on the bodies inlined before it (#3384) (`8fc1dd4be`).
+- Tests of hd share the compiler's compiled stages (#3384) (`c7b2f9539`).
+- One entry too large for the cache no longer loses the build's others (#3384) (`64b30edfd`).
+- CI keeps the stages between runs, and doc examples link on every core (#3384) (`674ee3ab3`).
+- Correct the test programs that v0.0.14 wrongly accepted (#3384) [skip ci] (`f2ce1e566`).
+- Merge claude/project-thread-bohy43 c1b2d1e1: the pointer loans and the program's scans, in hd (#3384) [skip ci] (`c64040d56`).
+- Merge claude/project-thread-a222h5 e2e26ac9: a component's walk in one job, and one question for its summaries (#3384) [skip ci] (`1e0d73571`).
+- Store a checked body as the bytes that the checker wrote (#3384) [skip ci] (`b3bfc3a31`).
+- Merge claude/project-thread-7d3e54 5957f84e: small maps and sets as short lists (#3384) [skip ci] (`306761eab`).
+- Merge claude/project-thread-dcr2k6 f2ce1e56: the overlaps of a program in hd (#3384) [skip ci] (`491be1cb0`).
+- Merge claude/checker-decls 306761ea: small maps and sets as short lists (#3384) [skip ci] (`bf4802522`).
+- Merge lane/batch de531924 (#3384) [skip ci] (`0733f1c15`).
+- link: workers finish what the link does not lower, and take code by place (#3384) [skip ci] (`8922c6fc6`).
+- What a body copies no longer depends on which body was inlined first (#3384) (`219f3e0d9`).
+- Tests that copy a cache leave its links; #3402's shape is linear (#3384) (`62500423b`).
+- Merge the batch 62500423b7 into the next one (#3384) (`96f806175`).
+- Format the new conformance cases (#3384) [skip ci] (`9ddb1ea9f`).
+- Store a checked body without decoding it (#3384) [skip ci] (`fb2a03fe2`).
+- CI: the stage cache's size is 2G, a form hd reads (#3384) (`839156887`).
+- Merge the batch 839156887b into the next one (#3384) (`fe08be16b`).
+- Merge claude/project-thread-tctp8k 8922c6fc67 (#3384) (`a4c69c319`).
+- A body's closures share one walk of its context keys (#3384) [skip ci] (`c78c3e376`).
+- hd_diag: delete what only the Rust checker used (#3384) [skip ci] (`da1590aa5`).
+- Name a called type parameter that is no number as unknown (#3384) [skip ci] (`163191106`).
+- A dynamic target at a row that calls nothing is not read as a call (#3384) [skip ci] (`c7140f9e3`).
+- Merge cloud/ready 8922c6fc: the link's workers finish their own code (#3384) [skip ci] (`45c2e8cf6`).
+- Merge lane/batch 83915688 (#3384) [skip ci] (`28ce23d97`).
+- Merge lane/batch 83915688: the stage cache, and copies that no order changes (#3384) [skip ci] (`9a2d30701`).
+- The Rust table of pipeline steps and the recorder of Rust passes go (#3384) [skip ci] (`b81d67ee0`).
+- Few types and places are asked for a body's pointer facts (#3384) [skip ci] (`3998db4c1`).
+- Merge lane/batch 83915688 (#3384) [skip ci] (`d43fe3913`).
+- Merge claude/project-thread-rbprhw 03547011: the program's tables are hd's (#3384) [skip ci] (`78e3e2431`).
+- Merge lane/batch de531924 into the ownership driver (#3384) [skip ci] (`b01feb288`).
+- Merge claude/checker-delete fb2a03fe: small maps as lists, bodies stored as written (#3384) [skip ci] (`e3537817a`).
+- Merge claude/project-thread-a222h5 e2e26ac9d0 (#3384) (`8e6a31d9d`).
+- Merge cloud/ready 8922c6fc: the link's jobs and lane/batch 83915688 (#3384) [skip ci] (`1a6b8923c`).
+- Merge claude/project-thread-bohy43 9a2d3070, and make handle tables from a worklist (#3384) [skip ci] (`4e78b9cbb`).
+- A REPL input finds the methods and the private traits of its session (#3384) [skip ci] (`99342047f`).
+- Merge claude/project-thread-dcr2k6 da1590aa (#3384) [skip ci] (`3eb90feed`).
+- hd_command's tests run the checker that every hd holds (#3384) [skip ci] (`fa93f754d`).
+- Merge claude/project-thread-rbprhw 03547011: the program's tables are hd's (#3384) [skip ci] (`325fea564`).
+- A module's text is hashed once a run for the stages that name it (#3384) [skip ci] (`8707ecd1c`).
+- A test of a long chain of handle traits (#3384) [skip ci] (`630655ed8`).
+- Loans and moves are followed only where their order needs it (#3384) [skip ci] (`8d8c0de80`).
+- The checker's dependency pass makes no list for each value (#3384) [skip ci] (`50675f696`).
+- Merge lane/batch 83915688 into the ownership driver (#3384) [skip ci] (`694cf60dd`).
+- A REPL input has its library's private items before its headers are read (#3384) [skip ci] (`689b24440`).
+- A REPL input reads the members of its library's private items (#3384) [skip ci] (`c4c410a82`).
+- Merge claude/checker-delete fb2a03fe: checked bodies stored as they were written (#3384) [skip ci] (`3ff91cc57`).
+- A REPL input has the methods of its library's private traits (#3384) [skip ci] (`0f3fe73d5`).
+- emit: ask about each type once, and make count shims on every thread (#3384) [skip ci] (`1a8e20c27`).
+- Merge claude/project-thread-7d3e54 50675f69 (#3384) [skip ci] (`0e7064633`).
+- emit: give the stage bodies as whole columns (#3384) [skip ci] (`c5b66cc31`).
+- Merge lane/batch 83915688 into the link's branch (#3384) [skip ci] (`cb5ed4dcc`).
+- Baselines: a program's handle tables follow its others (#3384) [skip ci] (`698c70ef8`).
+- Fewer lists for each body in the checker (#3384) [skip ci] (`193ca572f`).
+- CI: the web compiler and the site run beside Checks (#3384) (`4d2b5b968`).
+- Merge main 83915688 (#3384) [skip ci] (`53a404605`).
+- A rebuild asks again for what unchanged scans asked for, without their bodies (#3384) [skip ci] (`11b861296`).
+- Merge lane/batch a4c69c31: the last uses solved once, an item's closures from one index (#3384) [skip ci] (`08c08d07a`).
+- Closing a body passes over settled types (#3384) [skip ci] (`77f209b58`).
+- Merge lane/batch into the checker's speed branch (#3384) [skip ci] (`c0604dec6`).
+- Merge claude/checker-delete 0e706463 (#3384) [skip ci] (`90f89f2ec`).
+- Merge lane/batch a4c69c31, which holds the link's branch, into the ownership driver's (#3384) [skip ci] (`78bc1ae46`).
+- Checked bodies are written a block at a time (#3384) [skip ci] (`609f1f27d`).
+- Merge lane/batch a4c69c31 (#3384) [skip ci] (`1f3869825`).
+- Fix the merge of lane/batch and the checker port (#3384) [skip ci] (`658660d51`).
+- Merge the pipeline steps' Rust table and the recorder's deletion (#3384) [skip ci] (`2006132af`).
+- A finished body is renumbered once (#3384) [skip ci] (`eb4a2b7c3`).
+- Collection makes a callee's promoted copy itself (#3384) [skip ci] (`e1a1929f3`).
+- An edit of a deleted instruction goes with it (#3384) [skip ci] (`f2bc3527a`).
+- The bodies the compiler supplies are written in hd; crates/hd_structure is gone (#3384) [skip ci] (`a12318b66`).
+- Log a mistake in the REPL's session code (#3384) [skip ci] (`4a2862a69`).
+- Merge claude/project-thread-7d3e54 f2bc3527 (#3384) [skip ci] (`0b8d24e51`).
+- emit: ask what the calls of a link's bodies do in one job (#3384) [skip ci] (`9e8a16e9b`).
+- CI: a long list of changed files no longer skips the host jobs (#3384) (`cc69b5a9e`).
+- The loan walk goes past what no loan meets (#3384) [skip ci] (`d2205c0f5`).
+- The host leaf of a step is made outside the unit's record (#3384) [skip ci] (`65eb167f9`).
+- Merge claude/checker-delete 0e706463 (#3384) [skip ci] (`231990c01`).
+- A generated body's kept form is verified and counted as any other (#3384) [skip ci] (`14658bba3`).
+- The page holds one module of the compiler's stages (#3384) [skip ci] (#3384) [skip ci] (`9bada3e3c`).
+- Merge claude/project-thread-7d3e54 d2205c0f: the loan walk goes past what no loan meets (#3384) [skip ci] (#3384) [skip ci] (`3e3946fc7`).
+- A REPL input reads std's unreached modules when they are asked for (#3384) (`379230f67`).
+- A program that waits collects cycles only when a collection is due (#3384) (`7aa436b6c`).
+- The test of edits to what a scan read builds each text once from nothing (#3384) [skip ci] (`dc390585a`).
+- The import index test's program is a file (#3384) (`6a2e046dc`).
+- Merge the batch 6a2e046dcf into the next one (#3384) (`fdf82d612`).
+- Skim files and pack the std archive in hd, and delete the Rust (#3384) (`01e90d653`).
+- Merge claude/checker-delete 0b8d24e5: the speed thread and lane/batch a4c69c31 (#3384) [skip ci] (`8ca5f6b92`).
+- Merge cloud/ready 698c70ef: the program's tables (#3384) [skip ci] (`2790cf28c`).
+- Merge lane/batch 6a2e046d (#3384) [skip ci] (`a1148e7cf`).
+- The lock file drops a dependency that is gone (#3384) [skip ci] (`72dc9233d`).
+- Merge claude/project-thread-dcr2k6 8ca5f6b9: hd_structure is deleted, hd writes the bodies (#3384) [skip ci] (#3384) [skip ci] (`37c76e146`).
+- The emitter's helper is a small value (#3384) [skip ci] (#3384) [skip ci] (`3770afed1`).
+- Merge cloud/ready 698c70ef: the link reads what a kept scan left (#3384) [skip ci] (`c68b81e6d`).
+- Merge claude/project-thread-d50o16 7aa436b6c3: a wait collects only when due (#3384) (`df21fb4eb`).
+- Merge claude/project-thread-9x4mys 01e90d6535: the file skims and the std archive are hd's (#3384) (`eb85429c7`).
+- Read doc tests and include lines in hd, and delete the Rust (#3384) (`7e17afcb1`).
+- Tests on Wasmtime link one program, and the site parses its blocks (#3384) (`e0149cac1`).
+- Merge origin/main 6a2e046d into lane A (#3384) (`db03474e0`).
+- Merge remote-tracking branch 'origin/main' into claude/project-thread-049a2j (`0673ca590`).
+- The code stage lays types out itself (#3384) [skip ci] (`0e64ba72d`).
+- Merge main 6a2e046d into the code stage's layouts (#3384) [skip ci] (`b3c28d17c`).
+- Merge lane/batch fdf82d61 (#3384) [skip ci] (`3d2480964`).
+- Merge cloud/ready 698c70ef: the program's tables in hd (#3384) [skip ci] (`54fcb5460`).
+- A trait's implementation is chosen in hd, from the program's own rows (#3384) [skip ci] (`81b0c77e6`).
+- Merge lane/batch fdf82d61 (#3384) [skip ci] (`cefe6f954`).
+- The hd stages build at once, on every core (#3384) (`685fad92a`).
+- A host declaration test installs its own parser (#3384) (`fd76846e7`).
+- Merge claude/project-thread-miqoma 685fad92a7: the stages build at once, on every core (#3384) (`e7a6a74d3`).
+- Merge claude/project-thread-bohy43 72dc9233 into the ownership driver (#3384) [skip ci] (`6f3c752fc`).
+- A step's frame asks for no lending decision (#3384) [skip ci] (#3384) [skip ci] (`f4dada164`).
+- Cleanup: docs name the hd files that replaced Rust ones; 37 branches swept (`33c657da8`).
+- The trait that answered the Rust ownership passes is deleted (#3384) [skip ci] (`ebede33ac`).
+- The web parse test installs its parser and reads its programs from files (#3384) (`1901a556b`).
+- Merge claude/checker-delete f4dada16 into the ownership driver (#3384) [skip ci] (`4292b4ff8`).
+- Merge cloud/ready b3c28d17: the code stage lays types out (#3384) [skip ci] (`8f7a22596`).
+- emit: write an enum value by the leaves that hold its bytes (#3384) [skip ci] (`24ad44ea6`).
+- Merge claude/project-thread-049a2j 1901a556bb: tests on Wasmtime link one program (#3384) (`c053ba85f`).
+- The range prover reads all 64 bits of a usize constant on Wasm64 (#3385) (`87f08f8d9`).
+- A match that gives usize constants plans them at 64 bits on Wasm64 (#3385) (`2f5423b8e`).
+- Wasmtime lets a Wasm64 heap that cannot move pass 4 GiB (#3385) (`a43cbcc9e`).
+- usize.widening_mul gives the full product on Wasm64 (#3385) (`87b4df9c8`).
+- The checked report takes 64-bit addresses (#3385) (`a1880409c`).
+- 20 conformance cases run on Wasm64 too (#3385) (`a52ebb1a7`).
+- Merge claude/project-thread-9x4mys db03474e: doc tests and include lines are read in hd (#3384) (`f87481b54`).
+- Tests of hd make the compiler's images once, on every core (#3384) (`0a9b19c00`).
+- What Rust still asks of a type moves into hd_mono (#3384) [skip ci] (`7dea18fca`).
+- The code stage reads callees' signatures itself (#3384) [skip ci] (`bbb91a15a`).
+- Merge main 6a2e046d into the code stage's signatures (#3384) [skip ci] (`89ef9f1f9`).
+- Merge claude/project-thread-rbprhw b3c28d17: the program's tables and its layouts are hd's (#3384) (`6f77183b8`).
+- The pointer-loan matrix is 208 programs, not 978 (#3384) (`889b612af`).
+- Merge remote-tracking branch 'origin/main' into claude/project-thread-3t7owb (`401c2aa99`).
+- Merge cloud/ready b3c28d17 and main fdf82d61 into the ownership driver (#3384) [skip ci] (`8f774fe0d`).
+- Tasks run near the worker that built their unit (#3384) [skip ci] (`4578f52b0`).
+- Merge remote-tracking branch 'origin/claude/checker-delete' into claude/project-thread-7d3e54 (`6c2257514`).
+- Merge cloud/ready 8f7a2259 into the ownership driver (#3384) [skip ci] (`588dd04a0`).
+- wip: last of signatures (`86f3d1747`).
+- Merge cloud/ready 8f7a2259 into the code stage's signatures (#3384) [skip ci] (`797d9197c`).
+- Delete the Rust of hd_tir that only ported passes used (#3384) [skip ci] (`48d29c696`).
+- Merge claude/project-thread-xsc9tn 0a9b19c0: tests of hd make the compiler's images once (#3384) (`710894605`).
+- A body's closures record its context keys once, and lint reads an alias's uses (#3384) [skip ci] (`719803a42`).
+- Merge claude/project-thread-3t7owb 401c2aa9: the pointer-loan matrix is 208 programs (#3384) (`724d93985`).
+- The driver's tests share one checked std (#3384) (`fe0459eb2`).
+- Merge claude/checker-delete 719803a4 into the ownership driver (#3384) [skip ci] (`a43b90b5a`).
+- The driver's tests run the stages as machine code, as hd does (#3384) (`03fd1b3ef`).
+- Collection makes a callee's promoted copy itself, and hd_layout goes (#3384) [skip ci] (`cdac0900d`).
+- Merge claude/project-thread-bohy43 8f7a2259: the Rust pass recorder and step table go (#3384) (`7900fe630`).
+- Merge lane/tests: the faster tests of the batch before (#3384) (`f57e35bfe`).
+- Loop with for in the scheduler's tests (#3384) [skip ci] (`af7789dfb`).
+- Merge claude/project-thread-a222h5 48d29c69 into the code stage's signatures (#3384) [skip ci] (`324188193`).
+- The room test of tasks waits until the heap settles (#3399, #3384) (`3b8b098c7`).
+- Merge lane/fix-settle: the room test waits until the heap settles (#3384) (`9520ef9de`).
+- Merge lane/tests: the room test waits until the heap settles (#3384) (`c0cbddd02`).
+- Merge cloud/ready 8f7a2259: the code stage lays types out (#3384) [skip ci] (`a4a4b45ac`).
+- Merge lane/batch 33c657da (#3384) [skip ci] (`785110aa5`).
+- Merge claude/checker-delete 719803a4 into claude/project-thread-7d3e54 (#3384) [skip ci] (`543549c43`).
+- The checker's errors say what to write instead (#3384) [skip ci] (`b3ea0bfd6`).
+- Two command cases expect what the hd checker gives (#3384) [skip ci] (`4402c581c`).
+- Two helpers that the ownership passes no longer call go (#3384) [skip ci] (`b1b5672c6`).
+- Merge claude/project-thread-a222h5 a43b90b5a into the code stage's signatures (#3384) [skip ci] (`e52550d5a`).
+- Format hd_driver after the merge (#3384) [skip ci] (`32249cf4f`).
+- The checker asks each thing once and copies fewer lists (#3384) [skip ci] (`66b232832`).
+- Merge remote-tracking branch 'origin/claude/checker-delete' into claude/project-thread-rcc56t (`1f6204e37`).
+- Merge claude/project-thread-2i7xg1 fe0459eb: the driver's tests share one checked std (#3384) (`a927e0bac`).
+- Merge claude/project-thread-4qazxk 03fd1b3e: the driver's tests run the stages as machine code (#3384) (`d64f1c1e3`).
+- Merge claude/checker-delete 4402c581 into claude/project-thread-7d3e54 (#3384) [skip ci] (`802b7d126`).
+- Merge lane/tests: the driver's tests share one std and run machine code (#3384) (`0ae94fe25`).
+- The checker makes fewer lists (#3384) [skip ci] (`66c955cf3`).
+- A step's frame asks for no lending decision (#3384) (`79848296f`).
+- The replay of recorded Rust passes goes: nothing records any more (#3384) [skip ci] (`cd593fae3`).
+- Merge remote-tracking branch 'origin/main' into claude/project-thread-8uth5m (`f30e8dd01`).
+- A wrong argument of a local function names the function (#3384) [skip ci] (`ccba3e9a4`).
+- A token's symbol is asked beside the names, not of the file (#3384) [skip ci] (`bea63bfe8`).
+- A wrong argument of a local function's constant names the function (#3384) [skip ci] (`29a299a62`).
+- Merge claude/checker-delete 4402c581 into the ownership driver (#3384) [skip ci] (`e5e2315e8`).
+- Bless the checker's baselines for the changed messages (#3384) [skip ci] (`908145389`).
+- Wasmtime prints the checked report of a program with threads (#3385) (`404e943e7`).
+- CI: a checked Wasm64 sample of the conformance suite (#3385) (`1b273333e`).
+- A baseline shows the 64-bit line of a usize match on Wasm64 (#3385) (`8a014e328`).
+- The host cancel test cancels once the program waits (#3384) (`d1cd0db79`).
+- A stage works an item's facts out of its declaration (#3384) [skip ci] (`f8ffb7304`).
+- Merge lane/fix-ci: the host cancel test cancels once the program waits (#3384) (`142121c57`).
+- Two tests of the collector match what it does now (#3384) [skip ci] (`ac76cb491`).
+- A derivation lends no names while it asks for an item (#3384) [skip ci] (`0c07db893`).
+- Merge commit 'ac76cb491' into wip/tables (`4e018d8d0`).
+- What remote traits read of the program is worked out in hd (#3384) [skip ci] (`aa81313fa`).
+- Bless two of the driver's baselines for the changed messages (#3384) [skip ci] (`c1360ddc6`).
+- wasm_opt: tidy the moves of several values, and a step's frame asks no lending (#3384) [skip ci] (`54f15b5b6`).
+- A derivation lends no names while it asks for an item (#3384) [skip ci] (`aa04b17ce`).
+- Merge claude/project-thread-7d3e54 0c07db89: the speed thread's third batch (#3384) [skip ci] (`e98d294f4`).
+- Merge claude/checker-delete c1360ddc (#3384) [skip ci] (`4ddda4cd9`).
+- Merge lane/tests: the host cancel test cancels once the program waits (#3384) (`6a674aa68`).
+- Merge cloud/ready ac76cb49: signatures in the code stage, and hd_layout goes (#3384) [skip ci] (`96748bdb3`).
+- A loop over a known type has no error of its own beside a declaration's (#3384) [skip ci] (`4e2cff136`).
+- The baseline of the loop beside a declaration in error (#3384) [skip ci] (`8221f3e9b`).
+- Each box in a list is not used by all that uses the list (#3384) [skip ci] (`f7d9f3709`).
+- Merge cloud/ready ac76cb49: signatures and layouts are hd's, hd_layout goes (#3384) (`600948092`).
+- Merge claude/project-thread-8uth5m 8a014e32: Wasm64 holds past 4 GiB, and CI samples it (#3385) (`cdfc0112d`).
+- Merge cloud/ready ac76cb49 and claude/checker-delete 8221f3e9 into the ownership driver (#3384) [skip ci] (`4dc380c7e`).
+- Merge claude/project-thread-7d3e54 0c07db89 into the checker's branch, over cloud/ready and the ownership driver (#3384) [skip ci] (`358be75da`).
+- One baseline shows a release at the match that ends its value (#3384) [skip ci] (`68550f0e1`).
+- Merge claude/project-thread-tctp8k 96748bdb: a link's calls are one job, count shims on every thread (#3384) (`90226f767`).
+- A generated function's result reaches the code stage (#3384) [skip ci] (`08b16514b`).
+- The cancelled timer test takes a longer timer on a slow machine (#3384) (`b50717b16`).
+- Merge lane/tests: a longer timer on a slow machine (#3384) (`a87be3649`).
+- Merge lane/layout: a longer timer on a slow machine (#3384) (`5d5e4b361`).
+- The writing log shows a generic call that reads as no link (#3384) (`e5bda2c70`).
+- A wasm64 baseline loses a move of a literal (#3384) (`7decbf38b`).
+- Merge lane/layout: the writing log's link (#3384) (`37f33b7fe`).
+- Merge claude/project-thread-a222h5 08b16514 over the end of the replay code (#3384) [skip ci] (`d5820fb5b`).
+- Merge cloud/ready 96748bdb: the link asks about calls together (#3384) [skip ci] (`2d98a92c0`).
+- A row's keys are normalized before a provider is looked up (#3384) [skip ci] (`a4597d805`).
+- A checked build releases a list that starts from a constant (#3384) [skip ci] (`8147fd4a1`).
+- Drop tests of a box put in a list (#3384) [skip ci] (`e9c30800e`).
+- Merge cloud/ready 96748bdb: the link's questions, and the test-speed batch (#3384) [skip ci] (`1f98f440b`).
+- The merged tree builds: one way to make a step's host leaf (#3384) [skip ci] (`cd92df617`).
+- The link's bodies name hd_base's map entry, as the web build needs (#3384) (`22f82a61b`).
+- A stored output after the merge: a pair is set where it is made (#3384) [skip ci] (`6c3845c4d`).
+- The keys of a callee's row have their projections worked out (#3384) [skip ci] (`717ba85d4`).
+- Merge cloud/ready ac76cb49 into the collector's branch (#3384) [skip ci] (`fedc0ff64`).
+- The web build takes ported.rs's map entry from hd_base (#3384) [skip ci] (`f371d8e80`).
+- A stored output after the merge: url segments with fewer retains (#3384) [skip ci] (`8adafc05d`).
+- Merge claude/checker-delete 717ba85d: one fix of the keys of a row (#3384) [skip ci] (`c1155ecc4`).
+- Delete the Rust trait solver: its callers ask hd (#3384) [skip ci] (`c858eeea0`).
+- Merge claude/project-thread-rbprhw 6c3845c4: declarations are read in hd (#3384) [skip ci] (`285ba4e9e`).
+- A row's keys are normalized before a provider is looked up (#3384) [skip ci] (`e71fab736`).
+- wasm_opt: a local rule runs again only after an edit that gives it work (#3384) [skip ci] (`76da90d7f`).
+- Ask a trait's own unit for its template once (#3384) [skip ci] (`9d3aa997b`).
+- A row is compared by the keys that its projections stand for (#3384) [skip ci] (`a3a204015`).
+- Cases for a method's function parameter beside an associated type (#3384) [skip ci] (`e5b2dc6e4`).
+- Merge claude/checker-delete 717ba85d: a callee's keys with their projections worked out (#3384) [skip ci] (`f8e08ea80`).
+- Merge lane/batch 22f82a61: the checker on tables, link, Wasm64 and doc tests in hd (#3384) [skip ci] (`be15ce8e2`).
+- Name the hd module that checks a template's private functions (#3384) [skip ci] (`3a9d7acff`).
+- Only a decorator named `host` marks a file for host traits (#3384) [skip ci] (`755333a67`).
+- A box of a local reference keeps what the reference points into (#3384) [skip ci] (`664d2021d`).
+- A supplied function's first question asks for its owner too (#3384) [skip ci] (`c664faf20`).
+- Merge claude/checker-delete 3a9d7acf: the checker's hand-over, over the latest main (#3384) [skip ci] (`e98d55cba`).
+- A supplied function's first question asks for its owner too (#3384) [skip ci] (`7cba91364`).
+- A stored output after both sides changed it (#3384) [skip ci] (`76920f2e0`).
+- Merge claude/project-thread-rbprhw e98d55cb: the finished checker, lane/batch and the collector's fixes (#3384) [skip ci] (`988515533`).
+- Two stored outputs of the emitter follow the merge (#3384) [skip ci] (`86567370d`).
+- The dev form of widening_mul on usize checks its width (#3384) [skip ci] (`cfcb28abc`).
+- Merge claude/checker-delete 86567370: the checker's hand-over (#3384) [skip ci] (`4bd47013d`).
+- The walk that schedules the ownership jobs moves to hd (#3384) [skip ci] (`0db8c5ea3`).
+- Merge claude/checker-delete 86567370 into the trait solver's deletion (#3384) [skip ci] (`eb5d82a41`).
+- What a body's callers read of it is bytes that the driver does not read (#3384) [skip ci] (`0bc007d05`).
+- A row is spelled in the order of its keys' texts (#3384) (`ac11dca75`).
+- The checked report counts what every thread collected (#3384, #3385) (`597dd3e29`).
+- A baseline, and a collection that a loaded machine may ask for (#3384) (`4e76ce01c`).
+- Merge lane/batch 4e76ce01 into the checker's branch (#3384) [skip ci] (`ae565b827`).
+- Merge claude/project-thread-rcc56t 9d3aa997: less work in the checker (#3384) [skip ci] (`db3db1b21`).
+- Merge the trait solver's deletion eb5d82a4 into the ownership driver (#3384) [skip ci] (`4498ddb47`).
+- A read through a counted reference sees the part that was moved out (#3384) [skip ci] (`007212913`).
+- List what hd's checker refuses and v0.0.14 accepted (#3384) [skip ci] (`00144fc1d`).
+- Merge lane/batch 4e76ce01: a row is spelled in text order, and what every thread collected is counted (#3384) [skip ci] (`c6c1a91f8`).
+- Delete the Rust TIR verifier: each stage verifies its own bodies (#3384) [skip ci] (`e5140ec57`).
+- The tests' view of a body is printed by hd (#3384) [skip ci] (`c4eeae4cf`).
+- A read through a counted reference sees the part that was moved out (#3384) [skip ci] (`872e796d4`).
+- Merge lane/batch 4e76ce01c (#3384) [skip ci] (`f84f020dc`).
+- Merge origin/lane/batch b50717b16 (now main) into claude/project-thread-tctp8k (#3384) [skip ci] (`e5417f0d5`).
+- Merge lane/batch into the ownership driver (#3384) [skip ci] (`a632cecf0`).
+- Merge claude/project-thread-bohy43 into the ownership driver (#3384) [skip ci] (`1d1595cdc`).
+- wasm_opt: an edit of the drops wakes the exits, and one of zeros the folds (#3384) [skip ci] (`64a570d11`).
+- Merge origin/lane/batch 4e76ce01c into claude/project-thread-tctp8k (#3384) [skip ci] (`15ef2012a`).
+- Merge origin/cloud/ready 755333a67 into claude/project-thread-tctp8k (#3384) [skip ci] (`cd29fc056`).
+- The code stage works out what a body's calls do with counts itself (#3384) [skip ci] (`b3b693795`).
+- What an editor and hd doc read of a checked body is read in hd (#3384) [skip ci] (`34349e50d`).
+- The checker tells what the passes ask of checked bodies (#3384) [skip ci] (`64d26952d`).
+- Merge claude/checker-delete 86567370: hd's checker is the only one, and the Rust one goes (#3384) (`e079b9d17`).
+- check-change bans a new unsupported site, not an edit of an old one (#3384) (`f2cbba924`).
+- Merge claude/checker-delete 00144fc1: a faster checker, and what it now refuses (#3384) (`919e23e05`).
+- Merge claude/project-thread-rbprhw f84f020d: the replay of recorded passes goes, and wrong code fixed (#3384) (`eb42701bf`).
+- A type parameter in the tests' view has its declared name (#3384) [skip ci] (`f81a12805`).
+- Merge the leftovers, checker, collector, lane/batch and cloud/ready work into the facts piece (#3384) [skip ci] (`3e27ac5f0`).
+- Merge the comparison of rows by the keys that their projections stand for (#3384) [skip ci] (`bd90a4af4`).
+- Host declarations and C tables come from hd (#3384) [skip ci] (`2903275dc`).
+- The errors of a tests block come from hd (#3384) [skip ci] (`109c6a4a3`).
+- Merge cloud/ready cd29fc056 into the ownership driver (#3384) [skip ci] (`02272babf`).
+- Merge lane/batch f2cbba924: the checker as landed (#3384) [skip ci] (`136b92133`).
+- A browser build of the driver has no unused import (#3384) [skip ci] (`73291ab26`).
+- A script calls a trait method whose key names Self (#3384) [skip ci] (`cf95e885f`).
+- Merge lane/batch f2cbba92 (#3384) [skip ci] (`1d89e568c`).
+- The host declarations' job as clippy asks (#3384) [skip ci] (`b6225d818`).
+- Merge claude/project-thread-bohy43 cf95e885: the second verifier and printer in Rust are gone (#3384) [skip ci] (`b878ec91c`).
+- The crate hd_check is gone; the driver reads the hd checker itself (#3384) [skip ci] (`e51d5a2a1`).
+- A pointer's method as a value, and an operand of a literal's type (#3384) (`4d57d2715`).
+- Checking is linear in five more shapes (#3384, #3400) (`9afba3ca9`).
+- The tour, the playground and the page data expect what hd's checker says (#3384) (`f1e2cc2b8`).
+- Merge lane/batch f1e2cc2b: the checker as landed, and linear in five more shapes (#3384) [skip ci] (`3a6cefbe9`).
+- A unit reads its own declarations, not all asked for with them (#3384) [skip ci] (`ec029ff34`).
+- hd doc's pages do not depend on what ran before (#3384) (`0a5187f0f`).
+- fix(driver): no ownership walk for a body past the depth limit [skip ci] (`2461bfa8a`).
+- A place of a list literal shows its value at the REPL (#3384) (`acaef8e46`).
+- A program's thread closes the files it has, never one it gave away (#3384) (`b8c7e4927`).
+- Merge claude/project-thread-a222h5 2461bfa8: the walk that owns bodies is in hd, 18,000 lines of Rust gone (#3384) (`8288d6b9f`).
+- Merge claude/project-thread-bohy43 cf95e885: a script calls a trait method whose key names Self (#3384) (`36db7a5f4`).
+- hd builds without the website's stage (#3384) (`2e0a46e4b`).
+- Merge claude/checker-delete 3a6cefbe: hd_check is gone (#3384) (`636a71967`).
+- Every test build asks for hd_tir's builder (#3384) (`17c357fdc`).
+- Merge lane/fix 17c357fd: one feature set, and hd without the website's stage (#3384) (`4791c2085`).
+- BREAKING.md: what v0.0.15 breaks (#3384) (`ef15e67f7`).
+
 ## v0.0.14 — 2026-12-25
 
 Changes since v0.0.13.

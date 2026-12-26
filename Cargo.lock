@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "hd-lang"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_command",
  "hd_driver",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "hd_base"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hashbrown 0.17.2",
  "xxhash-rust",
@@ -775,14 +775,14 @@ dependencies = [
 
 [[package]]
 name = "hd_cache"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
 ]
 
 [[package]]
 name = "hd_command"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "hd_deps"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -834,14 +834,14 @@ dependencies = [
 
 [[package]]
 name = "hd_diag"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
 ]
 
 [[package]]
 name = "hd_driver"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "hd_host_abi"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_node",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "hd_iface"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -920,14 +920,14 @@ dependencies = [
 
 [[package]]
 name = "hd_intern"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
 ]
 
 [[package]]
 name = "hd_lsp"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_cache",
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "hd_mono"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_intern",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "hd_opt"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_tir",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "hd_project"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "hd_run"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "ctrlc",
  "hd_base",
@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "hd_run_wasmtime"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",
@@ -1039,14 +1039,14 @@ dependencies = [
 
 [[package]]
 name = "hd_sched"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "hd_stages"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_node",
@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "hd_stages_wasmtime"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_host_abi",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "hd_syntax"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "hd_tir"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_intern",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "hd_types"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_intern",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "hd_wasm"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_intern",
