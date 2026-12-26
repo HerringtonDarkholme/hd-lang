@@ -5,7 +5,7 @@
 ## ancestor, so the same scopes exit in the same order. No value, suite, loan
 ## operation, loop backedge or ordinary instruction moves.
 ##
-## Cost: one topology and nest, fixed row censuses, and a static ancestor
+## Cost: one topology, which the merge of returns gives, and one nest, fixed row censuses, and a static ancestor
 ## forest with path compression: the rows and the label edges.
 use std.testing.{assert, assert_equal}
 use pkg.opt.control.contexts.declaration
@@ -32,7 +32,7 @@ use pkg.tir.tag.{
     SWITCH_INT,
     SWITCH_TAG,
 }
-use pkg.tir.topo.topology
+use pkg.tir.topo.{Topology, topology}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, F64, I32, I8, NEVER, U64, VOID}
@@ -49,13 +49,15 @@ fn counted(
     values: fn(&Body) -> List[Value?],
     work: &mut usize,
 ) -> Result[bool, string]:
-    merged := merge(b, values, work)?
-    .Ok(voids(b, work) || merged)
+    let mut shape: Topology? = .None
+    merged := merge(b, values, &mut shape, work)?
+    .Ok(voids(b, shape, work) || merged)
 
-fn voids(b: &mut Body, work: &mut usize) -> bool:
+# `shape` is `b`'s topology, where the caller has it.
+fn voids(b: &mut Body, shape: Topology?, work: &mut usize) -> bool:
     if !untouched(b) || b.label_inst.is_empty():
         return false
-    redirected := b.tags.contains(&BREAK) && redirect(b, work)
+    redirected := b.tags.contains(&BREAK) && redirect(b, shape, work)
     clear_unused(b, work) || redirected
 
 # Whether `i` is a scope with no suite and no value.
@@ -83,11 +85,13 @@ fn forwards(b: &Body, work: &mut usize) -> bool:
             return true
     false
 
-fn redirect(b: &mut Body, work: &mut usize) -> bool:
+fn redirect(b: &mut Body, shape: Topology?, work: &mut usize) -> bool:
     if !forwards(b, work):
         return false
     n := b.len()
-    topo := topology(b)
+    topo := match shape:
+        .Some(topo) => topo
+        .None => topology(b)
     nst := nest(b, &topo)
     # After each executable member, without the owned blocks declared there
     # or the empty, unlabelled markers ordinary elimination left.
@@ -371,6 +375,38 @@ fn choice(ty: u32, made: fn(&mut TirBuilder, usize) -> u32) -> (Body, List[u32])
     root := b.close_block(rb, result, ty, 0)
     (b.finish(root, &[], &[]).unwrap(), values)
 
+# `break 'l 9` as the only way to `'l`, after a void landing that ends the
+# scope around it, with `landed`.
+fn one_way(landed: bool) -> Body:
+    i := u32(I32)
+    let mut b = builder(101, 0)
+    rb := b.open_block()
+    input := b.local(u32(BOOL), 0, L_PARAM, 0)
+    cond := b.get(input, READ_COPY, u32(BOOL), 0)
+    nine := b.const_value(i, 9)
+    b.body.label_inst.push(NONE)
+    result := b.open_scope()
+    body := b.open_block()
+    if landed:
+        label := b.open_loop()
+        scope := b.open_scope()
+        block := b.open_block()
+        ab := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        arms := b.record(&[b.close_block(ab, NONE, NEVER, 0), NONE])
+        _ := b.emit(IF, cond, arms, VOID, 0)
+        effect(&mut b, 9101)
+        suite := b.close_block(block, NONE, VOID, 0)
+        b.body.label_inst[usize(label)] = suite
+        _ := b.close_scope(scope, suite, VOID, 0)
+        effect(&mut b, 9102)
+    _ := b.emit(BREAK, 0, nine, NEVER, 0)
+    done := b.close_block(body, NONE, i, 0)
+    b.body.label_inst[0] = done
+    out := b.close_scope(result, done, i, 0)
+    root := b.close_block(rb, out, i, 0)
+    b.finish(root, &[], &[]).unwrap()
+
 # `if c: f(); break 'inner else: g(); break 'l 7` in `depth` scopes, then a
 # break with 9, after an effect with `effect_after`.
 fn landing(depth: usize, effect_after: bool) -> Body:
@@ -464,6 +500,23 @@ tests:
             assert_equal(values, [7u64, 9])
             assert_equal(b.label_inst.len(), 0)
             assert_equal(run(&mut b, unknown), .Ok(false))
+
+    it("asks for the values only where some join has two ways that may merge"):
+        # A call's value on either way, one way alone, and a void landing
+        # that an effect follows are each ruled out by the exits.
+        for (body, wanted) in [
+            (diamond(2, 0), 1usize),
+            (landing(2, false), 1),
+            (one_way(false), 0),
+            (one_way(true), 0),
+        ]:
+            let mut b = body
+            let asked = box(0usize)
+            solve := fn(x: &Body) -> List[Value?]:
+                *asked += 1
+                unknown(x)
+            _ := run(&mut b, solve)
+            assert_equal(*asked, wanted)
 
     it("keeps an unknown value, a suite, an earlier exit and a late effect"):
         for mode in [2u8, 3, 5, 6]:

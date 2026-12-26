@@ -8,7 +8,7 @@
 ## fixpoint, whatever recursion the user's methods hold.
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
-use pkg.inline.calls.{Site, inline_sites, known_call, plain_call}
+use pkg.inline.calls.{Site, inline_sites, known_call, plain_call, unshared}
 use pkg.inline.policy.{COPY_METADATA_BUDGET, bounded_metadata, lends_by_kind}
 use pkg.inline.unused.drop_unused
 use pkg.mono.stable.stable
@@ -119,7 +119,7 @@ fn specialize(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128, nested: boo
             continue
         match traversal(cx, pool, b, call, &callee, nested):
             .Some((copy, key)) =>
-                sites.push(Site { call, copy })
+                sites.push(Site { call, copy: unshared(copy) })
                 hashes.push(key)
             .None => pass
     copied := inline_all(b, sites)
@@ -322,7 +322,7 @@ fn copy_methods(
         if phase.by_site():
             remaining -= found.cost
         hashes.push(found.hash)
-        sites.push(Site { call, copy })
+        sites.push(Site { call, copy: unshared(copy) })
     copied := inline_all(b, sites)
     [for k in 0..copied.len() if copied[k] => hashes[k]]
 
