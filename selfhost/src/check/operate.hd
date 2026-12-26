@@ -399,10 +399,11 @@ pub fn narrow(ck: &mut Ck, takes: &List[u32], t: u32) -> void:
     if fits.len() == 1:
         ck.meet(t, fits[0])
 
-# Those of `takes` that the type `t` unifies with, each tried without a
-# trace. A signed literal, as `+0`, takes no unsigned type.
+# Those of `takes` that the type `t` unifies with, each once and tried without
+# a trace. A signed literal, as `+0`, takes no unsigned type.
 fn fitting(ck: &mut Ck, takes: &List[u32], t: u32) -> List[u32]:
     let mut fits: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
     found := ck.infer.resolve(&mut ck.names.pool, t)
     let mut signed: List[u32] = []
     for v in variables(&ck.names.pool, &[found]):
@@ -417,7 +418,7 @@ fn fitting(ck: &mut Ck, takes: &List[u32], t: u32) -> List[u32]:
                 match ck.shape(*v):
                     .Prim(p) if is_unsigned(p) => fits_all = false
                     _ => pass
-            if fits_all:
+            if fits_all && seen.insert(*k):
                 fits.push(*k)
         ck.infer.rollback(mark)
     fits
