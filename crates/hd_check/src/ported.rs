@@ -762,8 +762,7 @@ fn refused(key: Key, verify: bool) -> StageResult<Body> {
     let blk = b.open_block();
     let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, key.node);
     let root = b.close_block(blk, Some(p), Ty::POISON, key.node);
-    let body =
-        (b.finish(root, &[])).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
+    let body = (b.finish(root)).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
     Ok(body)

@@ -11,7 +11,7 @@ use hd_base::SliceSort as _;
 
 /// The block tree in preorder, with each loop's own instructions: a
 /// non-block's parent is `Topology::blk`, a block's `Topology::owner`.
-pub struct Nest {
+pub(crate) struct Nest {
     /// Each instruction's preorder number, or `NONE` under no root.
     entry: Vec<u32>,
     /// The last preorder number in each instruction's subtree.
@@ -22,7 +22,7 @@ pub struct Nest {
 
 impl Nest {
     #[must_use]
-    pub fn new(b: &Body, topo: &Topology) -> Self {
+    pub(crate) fn new(b: &Body, topo: &Topology) -> Self {
         let n = b.len();
         let parent: Vec<u32> = (0..n)
             .map(|i| match (b.tags[i], topo.is_root[i]) {
@@ -70,20 +70,20 @@ impl Nest {
 
     /// Instruction `i`'s preorder number, `NONE` under no root.
     #[must_use]
-    pub fn entry(&self, i: u32) -> u32 {
+    pub(crate) fn entry(&self, i: u32) -> u32 {
         self.entry[i as usize]
     }
 
     /// The last preorder number in instruction `i`'s subtree, `NONE`
     /// under no root.
     #[must_use]
-    pub fn exit(&self, i: u32) -> u32 {
+    pub(crate) fn exit(&self, i: u32) -> u32 {
         self.exit[i as usize]
     }
 
     /// The instructions in preorder.
     #[must_use]
-    pub fn preorder(&self) -> &[u32] {
+    pub(crate) fn preorder(&self) -> &[u32] {
         &self.order
     }
 }
@@ -92,7 +92,7 @@ impl Nest {
 /// none) by counting sort: group `k` is `items[at[k]..at[k + 1]]`, in
 /// index order. O(n).
 #[must_use]
-pub fn buckets(n: usize, key: impl Fn(usize) -> u32) -> (Vec<u32>, Vec<u32>) {
+pub(crate) fn buckets(n: usize, key: impl Fn(usize) -> u32) -> (Vec<u32>, Vec<u32>) {
     let mut at = vec![0u32; n + 1];
     for k in (0..n).map(&key).filter(|&k| (k as usize) < n) {
         at[k as usize + 1] += 1;
@@ -110,25 +110,4 @@ pub fn buckets(n: usize, key: impl Fn(usize) -> u32) -> (Vec<u32>, Vec<u32>) {
         }
     }
     (at, items)
-}
-
-/// A compressed row table of `n` rows from (row, value) pairs by counting
-/// sort: row `r`'s values are `out[at[r]..at[r + 1]]`, in pair order.
-/// O(n + pairs).
-#[must_use]
-pub fn csr(n: usize, pairs: impl Iterator<Item = (u32, u32)> + Clone) -> (Vec<u32>, Vec<u32>) {
-    let mut at = vec![0u32; n + 1];
-    for (r, _) in pairs.clone() {
-        at[r as usize + 1] += 1;
-    }
-    for k in 0..n {
-        at[k + 1] += at[k];
-    }
-    let mut fill = at.clone();
-    let mut out = vec![0u32; at[n] as usize];
-    for (r, v) in pairs {
-        out[fill[r as usize] as usize] = v;
-        fill[r as usize] += 1;
-    }
-    (at, out)
 }

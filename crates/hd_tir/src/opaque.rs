@@ -14,16 +14,6 @@ pub enum Error {
     TooComplex(DefId),
 }
 
-/// Reveal body results recursively. A cycle names the declaration whose
-/// hidden type would contain itself, rather than overflowing the compiler.
-pub fn reveal(
-    pool: &InternPool,
-    ty: Ty,
-    hidden: &dyn Fn(DefId, u32) -> Option<HiddenResult>,
-) -> Result<Ty, Error> {
-    reveal_with(pool, ty, &|owner, site, _| hidden(owner, site), &|_, _| 0)
-}
-
 /// Reveal using an occurrence's instantiated arguments for trait selection.
 pub fn reveal_with(
     pool: &InternPool,
@@ -331,9 +321,17 @@ impl TyMap for Reveal<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, reveal};
+    use super::{Error, HiddenResult};
     use hd_base::DefId;
     use hd_types::{InternPool, ParamRef, Ty, TyData, TyList};
+
+    fn reveal(
+        pool: &InternPool,
+        ty: Ty,
+        hidden: &dyn Fn(DefId, u32) -> Option<HiddenResult>,
+    ) -> Result<Ty, Error> {
+        super::reveal_with(pool, ty, &|owner, site, _| hidden(owner, site), &|_, _| 0)
+    }
 
     #[test]
     fn union_facts_bound_shared_width_and_depth() {

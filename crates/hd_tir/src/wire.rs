@@ -1315,52 +1315,6 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     })
 }
 
-/// A cached body's sub-body roots as syntax nodes, for nominal closure
-/// definition-site queries. Reads location metadata without interning types
-/// or decoding instructions. The caller caches this index, not each lookup.
-#[must_use]
-pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
-    let hashed = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-    let mut locations = Reader::new(bytes.get(4usize.checked_add(hashed)?..)?);
-    let syn = col(&mut locations)?;
-    if !locations.ok() {
-        return None;
-    }
-    let mut r = Reader::new(bytes.get(4..)?);
-    for _ in 0..r.count() {
-        r.u32();
-        r.u8();
-        r.blob();
-    }
-    for _ in 0..r.count() {
-        r.str();
-    }
-    for _ in 0..r.count() {
-        r.u8();
-        let n = r.count();
-        r.skip(n.checked_mul(4)?);
-    }
-    r.u32();
-    // kind, phase and instance mark, then tags, data, ty, extra,
-    // local_ty, local_name, local_flags.
-    r.u8();
-    r.u8();
-    r.u8();
-    for _ in 0..7 {
-        r.blob();
-    }
-    let roots = col(&mut r)?
-        .into_iter()
-        .map(|root| {
-            crate::ir::Ref(root)
-                .as_inst()
-                .and_then(|inst| syn.get(inst.0 as usize).copied())
-                .map_or(NodeIdx::NONE, NodeIdx::from_raw)
-        })
-        .collect();
-    r.ok().then_some(roots)
-}
-
 fn col(r: &mut Reader<'_>) -> Option<Vec<u32>> {
     read_col(r, 1, get_word)
 }
@@ -1450,46 +1404,6 @@ fn name_word(b: &mut Body, word: IdWord, t: &Tables) -> Option<()> {
     Some(())
 }
 
-/// Rewrites every run ID of a body through `def` and `ty`: the item, the
-/// type columns, the constants' types, and the ID words of each record,
-/// the ones the wire form remaps. A derive instance is its template's
-/// checked body with the template's parameters replaced this way
-/// (`crates/hd_tir/DESIGN.md` §4.13.9).
-///
-/// # Errors
-/// A tag whose ID words are not mapped yet, as for the wire form.
-pub fn map_ids(
-    b: &mut Body,
-    def: &dyn Fn(DefId) -> DefId,
-    ty: &dyn Fn(Ty) -> Ty,
-    list: &dyn Fn(TyList) -> TyList,
-) -> StageResult<()> {
-    for w in body_id_words(b)? {
-        match w {
-            IdWord::Def(at) => b.extra[at] = def(DefId::from_raw(b.extra[at])).raw(),
-            IdWord::Ty(at) => b.extra[at] = ty(Ty(b.extra[at])).0,
-            IdWord::List(at) => b.extra[at] = list(TyList(b.extra[at])).0,
-        }
-    }
-    b.item = def(b.item);
-    for frame in &mut b.inlined.frames {
-        frame[2] = def(DefId::from_raw(frame[2])).raw();
-    }
-    for t in b.ty.iter_mut().chain(b.local_ty.iter_mut()) {
-        *t = ty(*t);
-    }
-    for c in &mut b.consts {
-        c.0 = ty(c.0);
-    }
-    for t in &mut b.pointers.types {
-        *t = ty(*t);
-    }
-    for d in &mut b.pointers.defs {
-        *d = def(*d);
-    }
-    Ok(())
-}
-
 /// The TIR hash (§4.13.11): the hash of the body's wire bytes before the
 /// location columns, so it is a function of the body's content alone.
 #[must_use]
@@ -1530,7 +1444,7 @@ pub fn content_hash(bytes: &[u8]) -> Hash128 {
 
 #[cfg(test)]
 mod tests {
-    use super::{map_ids, read_body, tir_hash, write_body};
+    use super::{read_body, tir_hash, write_body};
     use crate::ir::{
         BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder,
         local_flags, map_body_types,
@@ -1590,7 +1504,7 @@ mod tests {
         let value = b.const_value(Ty::I32, 3);
         let made = b.coerce(Coercion::ClosureToFn, 1, value, Ty::I32, node);
         let root = b.close_block(block, Some(made), Ty::I32, node);
-        let mut body = b.finish(root, &[]).expect("a body");
+        let mut body = b.finish(root).expect("a body");
         body.anchors = vec![0, 252, 70_000, NONE];
         body.exit_tree = vec![[1, 2, 3]];
         let want = write_body(&body, &pool, &paths, &syms).expect("its stored form");
@@ -1625,7 +1539,7 @@ mod tests {
             let value = b.const_value(Ty::I32, 3);
             let made = b.coerce(kind, evidence, value, Ty::I32, node);
             let root = b.close_block(block, Some(made), Ty::I32, node);
-            b.finish(root, &[]).expect("a coercion's body")
+            b.finish(root).expect("a coercion's body")
         };
         let at = |b: &crate::ir::Body| (0..b.len()).position(|i| b.tags[i] == Tag::Coerce);
         let whole = coerced(Coercion::ClosureToFn, NONE);
@@ -1658,15 +1572,11 @@ mod tests {
         let block = builder.open_block();
         let value = builder.const_value(Ty::I32, 3);
         let root = builder.close_block(block, Some(value), Ty::I32, node);
-        let mut body = builder.finish(root, &[]).expect("valid constant body");
+        let mut body = builder.finish(root).expect("valid constant body");
         for kind in [BodyKind::Fn, BodyKind::Init, BodyKind::TestCase] {
             body.kind = kind;
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire body");
             let locations = 4 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
-            assert_eq!(super::read_closure_sources(&bytes), Some(vec![node]));
-            for end in [0, 3, locations, locations + 1] {
-                assert!(super::read_closure_sources(&bytes[..end]).is_none());
-            }
             for read_kind in [false, true] {
                 let complete =
                     super::read_locations(&bytes, read_kind).expect("complete locations");
@@ -1699,7 +1609,7 @@ mod tests {
                 let get = b.get(x, crate::ir::ReadMode::Use, ty, n);
                 b.emit(Tag::Return, get.0, crate::ir::NONE, Ty::NEVER, n);
                 let root = b.close_block(blk, None, Ty::NEVER, n);
-                let body = b.finish(root, &[]).expect("verifies");
+                let body = b.finish(root).expect("verifies");
                 let (bytes, _) =
                     super::write_body_knowing(&body, &pool, &paths, &syms, &[arg]).expect("write");
                 let mut r = super::Reader::new(&bytes[4..]);
@@ -1751,7 +1661,7 @@ mod tests {
         b.emit(Tag::Vector, splat, ops, point, n);
         b.emit(Tag::Return, call.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
+        let mut body = b.finish(root).expect("verifies");
         body.loan_slots = vec![
             crate::ir::LoanSlot {
                 call: call.0,
@@ -1852,7 +1762,7 @@ mod tests {
         let one = b.const_value(Ty::I32, 1);
         b.emit(Tag::Return, one.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
+        let mut body = b.finish(root).expect("verifies");
         let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
         body.instance = true;
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
@@ -1886,7 +1796,7 @@ mod tests {
         let get = b.get(x, crate::ir::ReadMode::Use, Ty::I32, n);
         b.emit(Tag::Return, get.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
+        let mut body = b.finish(root).expect("verifies");
         let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
         body.exit_drops = vec![(SubId::from_raw(0), LocalId::from_raw(0))];
         body.storage = vec![(SubId::from_raw(0), LocalId::from_raw(0), Storage::Static)];
@@ -1970,9 +1880,7 @@ mod tests {
         let nested = builder.local(reference, syms.intern("nested"), 0, node);
         builder.set(nested, nested_argument, node);
         let root = builder.close_block(block, None, Ty::VOID, node);
-        let mut body = builder
-            .finish(root, &[])
-            .map_err(|error| format!("{error:?}"))?;
+        let mut body = builder.finish(root).map_err(|error| format!("{error:?}"))?;
         let encode = |body: &crate::ir::Body| {
             write_body(body, &pool, &paths, &syms).map_err(|error| format!("{error:?}"))
         };
@@ -2035,9 +1943,7 @@ mod tests {
             builder.get(x, crate::ir::ReadMode::Copy, Ty::I32, node);
         }
         let root = builder.close_block(block, None, Ty::VOID, node);
-        let mut body = builder
-            .finish(root, &[])
-            .map_err(|error| format!("{error:?}"))?;
+        let mut body = builder.finish(root).map_err(|error| format!("{error:?}"))?;
         let hash = |body: &crate::ir::Body| {
             write_body(body, &pool, &paths, &syms)
                 .map(|bytes| super::content_hash(&bytes))
@@ -2098,7 +2004,7 @@ mod tests {
         );
         b.emit(Tag::Return, sum.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
+        let mut body = b.finish(root).expect("verifies");
         let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
         body.strings = vec!["piece".into()];
         body.label = "label".into();
@@ -2176,7 +2082,7 @@ mod tests {
                     b.emit(Tag::Store, at, value.0, Ty::VOID, n);
                 }
                 let root = b.close_block(block, None, Ty::VOID, n);
-                let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+                let body = b.finish(root).map_err(|e| format!("{e:?}"))?;
                 let (packed, words) = super::compact(&body).map_err(|e| format!("{e:?}"))?;
                 assert_eq!(matches!(packed, std::borrow::Cow::Borrowed(_)), !reverse);
                 assert_eq!(words.len(), 2 * width);
@@ -2235,7 +2141,7 @@ mod tests {
             );
             b.emit(Tag::Return, call.0, crate::ir::NONE, Ty::NEVER, n);
             let root = b.close_block(blk, None, Ty::NEVER, n);
-            let mut body = b.finish(root, &[]).expect("verifies");
+            let mut body = b.finish(root).expect("verifies");
             assert!(body.sub_param_locals(0).is_empty());
             // A dead callee record in front of every live one.
             let dead = paths.item("app", "main", "dead").raw();
@@ -2282,7 +2188,6 @@ mod tests {
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
             let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
             assert_eq!(back.extra.len() + 4, body.extra.len());
-            assert_eq!(super::read_closure_sources(&bytes), Some(vec![n; 4]));
             assert_eq!(back.sub_param_locals(0), &[0]);
             assert_eq!(back.sub_param_locals(1), &[0]);
             for sub in [2, 3] {
@@ -2317,7 +2222,7 @@ mod tests {
         let n = NodeIdx::from_raw(0);
         let blk = b.open_block();
         let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
-        b.words_record(&[7, 7, 7]);
+        b.body_mut().extra.extend([3, 7, 7, 7]);
         let want = Place {
             root: PlaceRoot::Local(x),
             proj: vec![Proj::Deref, Proj::Field(1)],
@@ -2333,7 +2238,7 @@ mod tests {
             n,
         );
         let root = b.close_block(blk, None, Ty::VOID, n);
-        let body = b.finish(root, &[]).expect("verifies");
+        let body = b.finish(root).expect("verifies");
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
         let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
         let Ref(k) = Ref(back.record(back.data[0][1])[0]);
@@ -2373,7 +2278,7 @@ mod tests {
         let sum = b.prim(crate::ir::PrimOp::Add as u32, &[read, one], Ty::I32, n);
         b.emit(Tag::Store, at, sum.0, Ty::VOID, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
-        let body = b.finish(root, &[]).expect("verifies");
+        let body = b.finish(root).expect("verifies");
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
         let (pool2, paths2, syms2) = (
             InternPool::new(),
@@ -2402,17 +2307,5 @@ mod tests {
             panic!("a global root");
         };
         assert_eq!(t, Ty(ty.0 + 100));
-        let mut moved = body;
-        map_ids(
-            &mut moved,
-            &|d| hd_base::DefId::from_raw(d.raw() + 100),
-            &|t| t,
-            &|l| l,
-        )
-        .expect("mapped");
-        let PlaceRoot::Global(d, _) = moved.decode_place(at).expect("place").root else {
-            panic!("a global root");
-        };
-        assert_eq!(d.raw(), counter.raw() + 100);
     }
 }

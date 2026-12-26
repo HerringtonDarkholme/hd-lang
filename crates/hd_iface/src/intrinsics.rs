@@ -13,7 +13,7 @@
 
 /// How an intrinsic is lowered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Lowering {
+pub enum Lowering {
     /// In place, over values it is given whole.
     Plain,
     /// The compiler supplies its code as an ordinary body at each instance,
@@ -210,7 +210,7 @@ pub(crate) static INTRINSICS: &[(&str, Lowering)] = &[
 
 /// How intrinsic `key` is lowered, or `None` when none has that key.
 #[must_use]
-pub(crate) fn lowering(key: &str) -> Option<Lowering> {
+pub fn lowering(key: &str) -> Option<Lowering> {
     INTRINSICS
         .binary_search_by(|(k, _)| (*k).cmp(key))
         .ok()

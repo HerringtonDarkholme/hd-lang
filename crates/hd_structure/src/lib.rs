@@ -1691,7 +1691,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let stage = self.cx.stage;
         let mut body = self
             .b
-            .finish(root, &[])
+            .finish(root)
             .map_err(|e| VerifyError::bug(stage, "generated structure TIR verifier", &e))?;
         // The backend reads no dependency map (`hd_types::Types::erase_fn_deps`).
         let pool = self.cx.names.pool;

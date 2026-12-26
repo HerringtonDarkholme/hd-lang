@@ -11,14 +11,10 @@ use hd_types::Ty;
 
 use crate::ir::{Body, NONE, u32_of};
 
-pub mod full_copy;
-
-pub mod loans;
+pub(crate) mod full_copy;
 
 pub mod promote;
 mod reason;
-pub(crate) mod splice;
-pub use splice::{BatchInsert, insert_batch};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;

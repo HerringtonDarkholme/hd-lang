@@ -12,7 +12,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, Callee, Proj, Ref, Role, Root, Tag, place, ref_word, u32_of};
+use crate::ir::{Body, Callee, Proj, Role, Root, Tag, place, ref_word, u32_of};
 
 /// The parameters of `b` among `candidates` (bit k: parameter k, the
 /// receiver first) that the body only reads through: every place rooted
@@ -107,7 +107,7 @@ fn only_deref(b: &Body, value: u32, lending: &mut Lazy<'_>) -> bool {
         .get_or_insert_with(|| Lending::new(b, lending.reads));
     let mut uses = ReadThroughUses::default();
     index.users(value).iter().all(|&(j, role)| {
-        crate::ir::flow::charge(1);
+        crate::ir::work::charge(1);
         let j = j as usize;
         index.reads_arg(b, j, role)
             || uses.permits(b, j, value)
@@ -174,7 +174,7 @@ impl<'a> Lending<'a> {
         let mut local_at = vec![0u32; n + 1];
         let mut stores = vec![0u32; n];
         for i in 0..b.len() {
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
             if let Some(l) = root(i) {
                 local_at[l + 1] += 1;
                 if b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole() {
@@ -239,7 +239,7 @@ impl<'a> Lending<'a> {
     /// the address. Each value and local is visited from its one source.
     fn lent(&self, b: &Body, v: u32) -> bool {
         self.users(v).iter().all(|&(j, role)| {
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
             let j = j as usize;
             match b.tags[j] {
                 Tag::Store if role == Role::Consume => self.binding_lent(b, j, v),
@@ -270,7 +270,7 @@ impl<'a> Lending<'a> {
             && b.data[at][1] == value
             && !b.cap_local.iter().any(|c| c.raw() as usize == l)
             && self.places[lo as usize..hi as usize].iter().all(|&j| {
-                crate::ir::flow::charge(1);
+                crate::ir::work::charge(1);
                 let j = j as usize;
                 let whole = b.view(b.data[j][0]).whole();
                 match b.tags[j] {
@@ -309,7 +309,7 @@ pub(super) struct ReadThroughUses {
 
 impl ReadThroughUses {
     pub(super) fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool {
-        crate::ir::flow::charge(1);
+        crate::ir::work::charge(1);
         let tag = b.tags[at];
         if matches!(
             tag,
@@ -320,7 +320,7 @@ impl ReadThroughUses {
             if place.root == Root::Value(value) {
                 return match tag {
                     Tag::Read => *self.places.entry(word).or_insert_with(|| {
-                        let mut steps = place.steps(b).inspect(|_| crate::ir::flow::charge(1));
+                        let mut steps = place.steps(b).inspect(|_| crate::ir::work::charge(1));
                         steps.next() == Some(Proj::Deref)
                             && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
                     }),
@@ -354,14 +354,14 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
     // than rescanning every earlier parameter read for each projection.
     let mut whole = vec![false; b.len()];
     for i in 0..b.len() {
-        crate::ir::flow::charge(1);
+        crate::ir::work::charge(1);
         if b.tags[i] != Tag::Read {
             continue;
         }
         let Some(p) = b.decode_place(b.data[i][0]) else {
             continue;
         };
-        crate::ir::flow::charge(p.proj.len());
+        crate::ir::work::charge(p.proj.len());
         if let crate::ir::PlaceRoot::Local(l) = p.root
             && p.proj.is_empty()
             && promoted.contains(&l.raw())
@@ -371,14 +371,14 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
         }
     }
     for i in 0..b.len() {
-        crate::ir::flow::charge(1);
+        crate::ir::work::charge(1);
         if b.tags[i] != Tag::Read {
             continue;
         }
         let Some(mut p) = b.decode_place(b.data[i][0]) else {
             continue;
         };
-        crate::ir::flow::charge(p.proj.len());
+        crate::ir::work::charge(p.proj.len());
         let through = match p.root {
             crate::ir::PlaceRoot::Local(l) => promoted.contains(&l.raw()),
             crate::ir::PlaceRoot::Value(v) => whole.get(v.0 as usize).copied().unwrap_or(false),
@@ -402,41 +402,6 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
         };
     }
     out
-}
-
-/// The arguments of `Call` `call` of `b` whose values the passes keep
-/// alive over the call (bit k: argument k): each a `Ref` of a frame local
-/// (`ref_word::FRAME`), or one that takes its local's count
-/// (`ref_word::TAKES`), as `make().method()` lends the temporary. A
-/// promoted copy lends a value with counted parts with no count only
-/// there: the frame local's `Drop`, or the taking `Ref`'s own, which
-/// releases the value it moved out of the local, follows the call. Any
-/// other `Ref` may outlive its local's `Drop`, which can come before the
-/// call.
-#[must_use]
-pub fn held_args(b: &Body, call: usize) -> u64 {
-    use crate::ir::ref_word::{FRAME, TAKES};
-    if b.tags[call] != Tag::Call {
-        return 0;
-    }
-    let args = b.call_args(call);
-    arg_mask(args, |_, v| {
-        Ref(v).as_inst().is_some_and(|i| {
-            let i = i.0 as usize;
-            b.tags[i] == Tag::Ref && b.data[i][1] & (FRAME | TAKES) != 0
-        })
-    })
-}
-
-/// The bit `k` of the mask is set when `pred(k, args[k])` holds, over the
-/// first 64 arguments (the width of a call's argument masks).
-#[must_use]
-pub fn arg_mask(args: &[u32], mut pred: impl FnMut(usize, u32) -> bool) -> u64 {
-    args.iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(k, &v)| pred(k, v))
-        .fold(0, |mask, (k, _)| mask | 1 << k)
 }
 
 #[cfg(test)]
@@ -482,11 +447,10 @@ mod projection_work_tests {
                     }
                 }
                 let root = b.close_block(block, None, Ty::VOID, n);
-                let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+                let body = b.finish(root).map_err(|e| format!("{e:?}"))?;
                 for through in [false, true] {
-                    let (mask, work) = crate::ir::flow::work::measure(|| {
-                        reading_params(&body, 1, through, &|_| None)
-                    });
+                    let (mask, work) =
+                        crate::ir::work::measure(|| reading_params(&body, 1, through, &|_| None));
                     assert_eq!(mask, u64::from(!escape));
                     // One body census, one user edge and one projection walk
                     // per whole read, even at width 1000 and depth 1000.
@@ -525,8 +489,8 @@ mod projection_work_tests {
                 ));
             }
             let root = b.close_block(block, None, Ty::VOID, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (copy, work) = crate::ir::flow::work::measure(|| promote(&body, 1, |_| Ty::STRING));
+            let body = b.finish(root).map_err(|e| format!("{e:?}"))?;
+            let (copy, work) = crate::ir::work::measure(|| promote(&body, 1, |_| Ty::STRING));
             assert_eq!(work, 2 * body.len() + 2 * width * (depth + 1));
             for value in projected {
                 let place = copy
@@ -564,9 +528,9 @@ mod projection_work_tests {
                 ));
             }
             let root = b.close_block(block, None, Ty::VOID, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let body = b.finish(root).map_err(|e| format!("{e:?}"))?;
             let mut index = ReadThroughUses::default();
-            let ((), visits) = crate::ir::flow::work::measure(|| {
+            let ((), visits) = crate::ir::work::measure(|| {
                 for r in reads {
                     assert!(index.permits(&body, r.0 as usize, reference.0));
                 }

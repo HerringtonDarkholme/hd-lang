@@ -84,7 +84,7 @@ fn fixture(width: usize, depth: usize, mode: u8, stale: bool) -> (Body, Vec<usiz
     }
     let outer = b.close_block(outer, None, Ty::VOID, n);
     (
-        b.finish(outer, &[])
+        b.finish(outer)
             .expect("ruled out: all blocks close and every operand is defined before use"),
         reads,
     )

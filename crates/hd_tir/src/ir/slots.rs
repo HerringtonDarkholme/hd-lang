@@ -60,7 +60,7 @@ impl Word {
     /// Whether the slot uses the value it names, as a value or a
     /// provider, rather than naming a block or a statement to run.
     #[must_use]
-    pub const fn uses_value(self) -> bool {
+    pub(crate) const fn uses_value(self) -> bool {
         matches!(self, Self::Value(_) | Self::Provider | Self::ProviderRef)
     }
 }

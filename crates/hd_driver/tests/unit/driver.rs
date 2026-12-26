@@ -1061,26 +1061,38 @@ mod main_capability_tests {
 mod verification_tests {
     use super::verifies_tir;
     use hd_base::DefId;
-    use hd_tir::ir::{BodyKind, TirBuilder};
+    use hd_tir::ir::{BodyKind, Ref, Tag, TirBuilder};
+    use hd_types::Ty;
+
+    /// An instruction no pass filled in, which is malformed.
+    fn hole(b: &mut TirBuilder) -> Ref {
+        b.emit(
+            Tag::Hole,
+            u32::MAX,
+            u32::MAX,
+            Ty::NEVER,
+            hd_base::NodeIdx::NONE,
+        )
+    }
 
     #[test]
     fn checked_body_verification_rejects_corruption_in_debug_checked_and_ci() {
         assert!(!verifies_tir(false, false, false));
         let mut ordinary = TirBuilder::new(DefId::NONE, BodyKind::Fn).with_verification(false);
-        let root = ordinary.reserve().as_ref();
-        assert_eq!(ordinary.finish(root, &[]).is_ok(), !cfg!(debug_assertions));
+        let root = hole(&mut ordinary);
+        assert_eq!(ordinary.finish(root).is_ok(), !cfg!(debug_assertions));
         for (debug, checked, requested) in [
             (true, false, false),
             (false, true, false),
             (false, false, true),
         ] {
-            // An unfilled reserved slot is malformed compiler IR. Exercise
+            // Exercise
             // CI's request independently of the compiler's debug assertions.
             let enabled = verifies_tir(debug, checked, requested);
             let mut builder = TirBuilder::new(DefId::NONE, BodyKind::Fn).with_verification(enabled);
-            let root = builder.reserve().as_ref();
+            let root = hole(&mut builder);
             assert!(
-                matches!(builder.finish(root, &[]), Err(errors) if errors.iter().any(|error| error.invariant == 14))
+                matches!(builder.finish(root), Err(errors) if errors.iter().any(|error| error.invariant == 14))
             );
         }
     }
