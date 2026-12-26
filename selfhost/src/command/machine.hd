@@ -183,6 +183,8 @@ pub fn remove_tree!(path: Path) -> Result[void, string] $ FsRead + FsWrite:
 ## A launcher for tests, of the version 9.8.7, which writes down each lock.
 pub struct FakeLauncher:
     pub locks: *mut List[string] = box([])
+    ## What `granted!` answers.
+    pub libraries: List[u8] = []
 
 impl Launcher for FakeLauncher:
     fn version(&self) -> string:
@@ -190,6 +192,20 @@ impl Launcher for FakeLauncher:
 
     fn releases(&self) -> string:
         "http://releases.test/"
+
+    fn target(&self) -> string?:
+        "x86_64-unknown-linux-gnu"
+
+    fn granted!(
+        &mut self,
+        members: List[string],
+        edited: (string, string)?,
+    ) -> Result[List[u8], string]:
+        match edited:
+            .Some((directory, text)) =>
+                self.locks.push("granted ${members.join(" ")} with $directory ${text.len()}")
+            .None => self.locks.push("granted ${members.join(" ")}")
+        .Ok(self.libraries.clone())
 
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]:
         .Ok(box(FakeLock { path, said: self.locks }))

@@ -1,7 +1,7 @@
 ## A machine for tests of `pkg.deps`: files in memory, and git's answers
 ## from a table.
 use pkg.deps.machine.{Machine, RunError}
-use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs}
 use std.path.Path
 use std.process.{Command, ProcessOutputBytes}
 
@@ -16,8 +16,10 @@ pub struct FakeMachine:
     pub commands: List[Command] = []
     ## Each key that a fetch started for.
     pub fetched: List[string] = []
-    ## What each URL answers.
+    ## What each address serves; any other one fails.
     pub served: Map[string, List[u8]] = {}
+    ## Each address that was asked for.
+    pub downloads: List[string] = []
     ## Each lock taken and given back, in order.
     pub locks: List[string] = []
     # The answers, each to a command whose line holds the text.
@@ -34,9 +36,40 @@ impl FakeMachine:
     pub fn reply(&mut self, text: string, reply: Reply) -> void:
         self.replies.push((text, reply))
 
+    ## Writes the file at `path`, and makes the directories to it.
+    pub fn put!(&mut self, path: string, text: string) -> void:
+        self.files.create_dir_all!(Path(path).parent().unwrap()).unwrap()
+        self.files.write_text!(Path(path), text).unwrap()
+
     ## The line of each command that was run.
     pub fn ran(&self) -> List[string]:
         self.commands.map(fn(c): line(c))
+
+## Files that keep each question about them.
+pub struct Counted:
+    pub files: *mut MemoryFs
+    pub asked: *mut List[string] = box([])
+
+impl FsRead for Counted:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        self.asked.push("read $path")
+        self.files.read_bytes!(path)
+
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        self.asked.push("read $path")
+        self.files.read_text!(path)
+
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        self.asked.push("list $path")
+        self.files.list_dir!(path)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.asked.push("stat $path")
+        self.files.stat!(path)
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        self.asked.push("canonicalize $path")
+        self.files.canonicalize!(path)
 
 fn line(command: &Command) -> string:
     "${command.program} ${command.args.join(" ")}"
@@ -63,6 +96,12 @@ impl Machine for FakeMachine:
     fn fetching(&mut self, key: string) -> void:
         self.fetched.push(key)
 
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
+        self.downloads.push(url)
+        match self.served.get(&url):
+            .Some(bytes) => self.write!(path, bytes.clone())
+            .None => .Err("http status: 404")
+
     fn scratch!(&mut self, parent: string) -> Result[string, string]:
         self.scratches += 1
         path := "$parent/${self.scratches}"
@@ -74,11 +113,6 @@ impl Machine for FakeMachine:
 
     fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
         self.files.write_bytes!(Path(path), bytes).map_err(fn(e): "$e")
-
-    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
-        match self.served.get(&url):
-            .Some(bytes) => self.write!(path, bytes.clone())
-            .None => .Err("nothing at $url")
 
     fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
         # A `MemoryFs` replaces a directory that is not empty.

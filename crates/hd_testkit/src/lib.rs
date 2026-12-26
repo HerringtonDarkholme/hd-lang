@@ -43,6 +43,8 @@ pub fn install_packages() {
         start: hd_stages::testing::packages,
         key: Hash128(0),
         toolchain: env!("CARGO_PKG_VERSION"),
+        target: "x86_64-unknown-linux-gnu",
+        download: None,
         kept: None,
     });
 }

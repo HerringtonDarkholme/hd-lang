@@ -13,6 +13,7 @@
 //! "Build Systems à la Carte", 2018, §4.2.2), as Shake and Bazel keep one
 //! per rule; `hd_cache::reads_key` is the driver's.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -24,8 +25,8 @@ use serde::de::DeserializeOwned;
 
 use crate::machine::Machine;
 use crate::wire::{
-    Change, Edits, FetchedSource, Job, ManifestError, Mode, Read, Refused, Release, Selection,
-    Settings, Source, Sum, SumError, Template,
+    Edits, FileIn, Installed, Job, Loaded, ManifestError, Mode, Read, Refusal, Settings, Sum,
+    SumError, Targets, Wanted,
 };
 
 /// How this process runs the stage.
@@ -36,11 +37,19 @@ pub struct Setup {
     pub key: Hash128,
     /// This toolchain's version (`module.toolchain.*`).
     pub toolchain: &'static str,
+    /// The target triple of this machine (`cli.host.c.file`).
+    pub target: &'static str,
+    /// Writes what an HTTPS address serves; `None` in an `hd` that loads no
+    /// C library, and so fetches none.
+    pub download: Option<Download>,
     /// Opens the store that keeps answers, when they are kept. A job opens
     /// it and drops it, since a store that stays open counts as another run
     /// to the build's own (`crates/hd_cache/DESIGN.md` §5.4).
     pub kept: Option<fn() -> Box<dyn CacheStore>>,
 }
+
+/// See [`Setup::download`].
+pub type Download = fn(&str, &mut dyn std::io::Write) -> Result<(), String>;
 
 /// Hears of a request, its answer and whether it only read.
 type Seen<'a> = dyn FnMut(&[u8], &[u8], bool) + 'a;
@@ -59,6 +68,11 @@ fn setup() -> Result<&'static Setup, String> {
         .get()
         .ok_or_else(|| failed("this program does not say how to run it (`hd_deps::install`)"))?;
     Ok(SETUP.get_or_init(installed))
+}
+
+/// See [`Setup::download`].
+pub(crate) fn downloads() -> Result<Option<Download>, String> {
+    Ok(setup()?.download)
 }
 
 /// The packages the user's commands reach: one instance of the stage,
@@ -192,6 +206,8 @@ impl Remote {
             cache: utf8(&self.cache)?,
             toolchain: setup.toolchain,
             windows: cfg!(windows),
+            target: setup.target,
+            fetches_assets: setup.download.is_some(),
         };
         serde_json::to_vec(&settings).map_err(|e| e.to_string())
     }
@@ -236,92 +252,57 @@ impl Remote {
         }
     }
 
-    /// Selects versions for `members`, the packages a command works on
-    /// first, as `hd.sum` holds `sum` (Version Selection,
-    /// `module.select.*`). `edited` is read in place of a member's
-    /// `hd.toml`, so that a command writes nothing before selection
-    /// succeeds (`cli.dep.unchanged-on-error`).
-    pub fn select(
+    /// Loads the packages in `directories`, each with every package it
+    /// reaches (Version Selection, `module.select.*`). `edited` is read in
+    /// place of a member's `hd.toml`, so that a command writes nothing before
+    /// selection succeeds (`cli.dep.unchanged-on-error`).
+    pub fn load(
         &mut self,
-        members: &[PathBuf],
+        directories: &[&Path],
         edited: Option<Edits<'_>>,
-        sum: &Sum,
         mode: Mode,
-    ) -> Result<Selection, String> {
-        let members = members
+    ) -> Result<Loaded, String> {
+        let directories = directories
             .iter()
-            .map(|m| utf8(m).map(str::to_owned))
+            .map(|d| utf8(d))
             .collect::<Result<Vec<_>, _>>()?;
-        self.kept(&Job::Select {
-            members: &members,
+        self.kept(&Job::Load {
+            directories: &directories,
             edited,
-            entries: &sum.entries,
             mode,
         })
     }
 
-    /// Plans `hd add` of the targets `words` (`cli.dep.add.*`); paths are
-    /// relative to the directory `from`.
-    pub fn add(
+    /// The file of each C library, or why it has none (`cli.host.c.file`).
+    /// `pins` holds the lines of `hd.sum`.
+    pub fn libraries(
         &mut self,
-        package: Edits<'_>,
-        words: &[String],
-        name: Option<&str>,
-        dev: bool,
-        from: &Path,
-    ) -> Result<Change, Refused> {
-        let from = utf8(from).map_err(stage)?;
-        self.change(&Job::Add {
-            package,
-            words,
-            name,
-            dev,
-            from,
+        wanted: &[Wanted<'_>],
+        pins: &BTreeMap<String, String>,
+    ) -> Result<Vec<Result<PathBuf, Refusal>>, String> {
+        self.kept(&Job::Libraries {
+            wanted,
+            entries: pins,
         })
     }
 
-    /// Plans `hd update [NAME[@QUERY]]` (`cli.dep.update.*`).
-    pub fn update(
+    /// Fetches each C library that is neither committed nor cached, and
+    /// gives the lines that `hd.sum` lacks (`cli.host.c.asset.*`).
+    pub fn fetch_libraries(
         &mut self,
-        package: Edits<'_>,
-        name: Option<&str>,
-        query: Option<&str>,
-    ) -> Result<Change, Refused> {
-        self.change(&Job::Update {
-            package,
-            name,
-            query,
+        wanted: &[Wanted<'_>],
+        pins: &BTreeMap<String, String>,
+    ) -> Result<Result<BTreeMap<String, String>, Refusal>, String> {
+        self.run(&Job::FetchLibraries {
+            wanted,
+            entries: pins,
         })
-    }
-
-    /// Plans `hd remove NAME` (`cli.dep.remove`).
-    pub fn remove(&mut self, package: Edits<'_>, name: &str) -> Result<Change, Refused> {
-        self.change(&Job::Remove { package, name })
-    }
-
-    fn change(&mut self, job: &Job<'_>) -> Result<Change, Refused> {
-        self.run::<Result<Change, Refused>>(job).map_err(stage)?
     }
 
     /// The package that the target `word` of `hd install` names, fetched
     /// with its dependencies when it is not a directory (`cli.install.*`).
-    pub fn install_source(&mut self, word: &str) -> Result<Source, String> {
-        self.run::<Result<Source, String>>(&Job::Install { word })?
-    }
-
-    /// The template that `word` names, for a package named `name`
-    /// (`cli.new.template.*`).
-    pub fn template(&mut self, word: &str, name: &str) -> Result<Template, String> {
-        self.run::<Result<Template, String>>(&Job::Template { word, name })?
-    }
-}
-
-/// A failure of the stage, as a command's.
-fn stage(message: String) -> Refused {
-    Refused {
-        code: None,
-        message,
-        usage: true,
+    pub fn install_source(&mut self, word: &str) -> Result<Installed, String> {
+        self.run::<Result<Installed, String>>(&Job::Install { word })?
     }
 }
 
@@ -335,6 +316,31 @@ fn shared<T>(job: impl FnOnce(&mut Remote) -> Result<T, String>) -> Result<T, St
     static SHARED: Mutex<Option<Remote>> = Mutex::new(None);
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
     job(shared.get_or_insert_with(|| Remote::new(PathBuf::new())))
+}
+
+/// What a command that starts in the directory `start` with the `-p` flags
+/// `names` works on.
+pub fn targets(start: &Path, names: &[String]) -> Result<Targets, String> {
+    let start = utf8(start)?;
+    shared(|stage| stage.kept::<Result<_, String>>(&Job::Targets { start, names }))?
+}
+
+/// The member that `hd run NAME` runs in the directory `start` with the
+/// `-p` flags `names`, or `None` where it runs the package around it.
+pub fn member_to_run(
+    start: &Path,
+    names: &[String],
+    name: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
+    let start = utf8(start)?;
+    shared(|stage| stage.kept::<Result<_, String>>(&Job::MemberToRun { start, names, name }))?
+}
+
+/// Whose the file at the absolute `path` is. The command line wrote its
+/// directory as `written`.
+pub fn file_in(path: &Path, written: &Path) -> Result<FileIn, String> {
+    let (path, written) = (utf8(path)?, utf8(written)?);
+    shared(|stage| stage.kept(&Job::File { path, written }))
 }
 
 /// Reads an `hd.toml`. When the stage itself fails, the error says so.
@@ -369,12 +375,6 @@ pub fn grant_problem(key: &str, grant: &hd_project::Grant) -> Option<String> {
     shared(|stage| stage.kept(&Job::GrantProblem { key, grant })).unwrap_or_else(Some)
 }
 
-/// The text of a workspace's `hd.toml` with `entry` in its list `key`, or
-/// `None` when it has no such list to add to.
-pub fn add_to_workspace_list(text: &str, key: &str, entry: &str) -> Result<Option<String>, String> {
-    shared(|stage| stage.run(&Job::AddToWorkspace { text, key, entry }))
-}
-
 /// Where an `hd.toml` lists the capabilities `names`, a byte offset, and
 /// the text to put there; those of tests and tasks when `development`.
 pub fn capability_insertion(
@@ -389,12 +389,6 @@ pub fn capability_insertion(
             development,
         })
     })
-}
-
-/// The release that the assets of the version `key`, `HOST_PATH@VERSION`,
-/// come from, or `None` when it has none (`cli.host.c.asset.*`).
-pub fn release_of(key: &str) -> Result<Option<Release>, String> {
-    shared(|stage| stage.kept::<Result<Option<Release>, String>>(&Job::Release { key }))?
 }
 
 /// The version of the package in a directory of a worktree, if a tag of
@@ -426,14 +420,6 @@ impl Sum {
                 entries: &self.entries,
             })
         })
-    }
-}
-
-impl FetchedSource {
-    /// The package to install.
-    #[must_use]
-    pub fn package(&self) -> &crate::Package {
-        &self.selection.packages[self.first]
     }
 }
 

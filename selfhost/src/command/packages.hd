@@ -9,16 +9,19 @@
 ## and one selection.
 use pkg.command.places.{cache_root, here}
 use pkg.command.report.{HD_FAILURE, Reporter, error_at}
+use pkg.deps.assets.{Assets, Wanted}
+use pkg.deps.cache.Cache
 use pkg.deps.commands.{Change, Package, Refused}
 use pkg.deps.machine.Machine
 use pkg.deps.remote.Remote
 use pkg.deps.select.{Edited, Request, Selection, select}
 use pkg.deps.sum.Sum
 use pkg.deps.workspace.{Manifests, Start, read_sum, shown_from}
-use pkg.diag.record.{Place, Report, error}
+use pkg.diag.record.{Place, Report, error, read_reports}
 use pkg.host.Launcher
 use pkg.project.manifest.parse_manifest
 use pkg.project.problems.{package_name_problem, problems}
+use pkg.types.wire.reader
 use std.collections.Set
 use std.console.{eprintln, println}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text, remove, rename, write_text}
@@ -190,9 +193,14 @@ fn selected!(
     shown: string,
     request: Request,
     remote: &mut Remote,
-) -> Result[Selection, List[Report]] $ FsRead + Machine:
-    selection := select!(request, remote)
+) -> Result[Selection, List[Report]] $ FsRead + Launcher + Machine:
+    members := request.members.clone()
+    edited := request.edited.clone().map(fn(e): (e.directory, e.text))
+    cache := remote.cache.clone()
+    let mut selection = select!(request, remote)
     if selection.problems.is_empty():
+        for (key, hash) in libraries!(&selection, cache, members, edited)?:
+            selection.sums[key] = hash
         return .Ok(selection)
     .Err(
         selection.problems.map(
@@ -205,6 +213,47 @@ fn selected!(
                 )
         )
     )
+
+## Fetches each C library of a release that the packages in `members` grant
+## and the cache lacks (`cli.dep.fetch-assets`), and gives the lines that
+## `hd.sum` lacks. The compiler is asked only when a library is missing.
+fn libraries!(
+    selection: &Selection,
+    cache: Cache,
+    members: List[string],
+    edited: (string, string)?,
+) -> Result[Map[string, string], List[Report]] $ FsRead + Launcher + Machine:
+    let .Some(target) = $.use(Launcher).target() else:
+        return .Ok({})
+    assets := Assets { cache, target }
+    if !assets.missing!(selection).map_err(plain)?:
+        return .Ok({})
+    answer := $.use(Launcher).granted!(members, edited).map_err(plain)?
+    wanted := granted(answer)?
+    match assets.fetch!(&wanted, &selection.sums):
+        .Ok(lines) => .Ok(lines)
+        .Err(why) => .Err([Report { code: why.code, message: why.message }])
+
+## The libraries that `Launcher.granted!` found, or its reports.
+fn granted(answer: List[u8]) -> Result[List[Wanted], List[Report]]:
+    let mut r = reader(answer)
+    reports := read_reports(&mut r)
+    if !reports.is_empty():
+        return .Err(reports)
+    let mut out: List[Wanted] = []
+    for _ in 0..r.count():
+        directory := r.str()
+        source := r.str()
+        out.push(
+            Wanted {
+                directory,
+                source: if source.is_empty(): .None else: .Some(source),
+                package: r.str(),
+                library: r.str(),
+                trait_path: r.str(),
+            }
+        )
+    if r.ok(): .Ok(out) else: .Err(plain("the answer of the compiler does not read"))
 
 fn manifest_file(shown: string, directory: string) -> string:
     shown_from(shown, "${Path(directory).join("hd.toml")}")
@@ -290,3 +339,19 @@ fn write_files!(files: &List[(Path, string)]) -> Result[void, string] $ FsRead +
     for (beside, path) in staged:
         rename!(beside, path).map_err(fn(e): "$e")?
     .Ok(())
+
+tests:
+    use pkg.types.wire.writer
+
+    it("the compiler's answer is its libraries, or what stops it"):
+        let mut w = writer()
+        w.len(0)
+        w.len(2)
+        for text in ["/p", "github.com/a/b@1.0.0", "b", "zip", "b.Zip", "/q", "", "q", "z", "q.Z"]:
+            w.str(text)
+        whole := w.bytes
+        found := granted(whole.clone()).unwrap()
+        assert_equal(found.map(fn(l): l.source), [.Some("github.com/a/b@1.0.0"), .None])
+        assert_equal(found.map(fn(l): "${l.directory} ${l.library}"), ["/p zip", "/q z"])
+        cut := granted(whole.slice(0, whole.len() - 1)).err().unwrap()
+        assert_equal(cut.map(fn(r): r.message), ["the answer of the compiler does not read"])

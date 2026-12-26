@@ -109,8 +109,11 @@ export function launcher(path: string, version: string) {
   const files = new LockFiles(path);
   return {
     version: () => version,
-    // A build that runs on Node fetches no release (`native_assets.rs`).
     releases: () => "https://github.com/",
+    // A build that runs programs on Node loads no C library, so nothing asks
+    // which are granted.
+    target: () => null,
+    granted: async () => ({ ok: false, error: "this build of hd loads no C library" }),
     lock_file: (file: string) => files.open({ lock_file: file }),
     existing_lock_file: (file: string) => files.open({ existing_lock_file: file }),
   };

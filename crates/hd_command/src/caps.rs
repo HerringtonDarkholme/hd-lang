@@ -10,7 +10,7 @@ use std::path::Path;
 use hd_deps::grant_problem;
 use hd_diag::Code;
 use hd_host_abi::schema::Contract;
-use hd_project::{Grant, GrantEntry, SourceSet as _};
+use hd_project::{Grant, SourceSet as _};
 use hd_run::{GrantValue, Grants};
 
 use crate::report::{Diag, Edit, Fix};
@@ -105,27 +105,16 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Vec::new();
     };
-    let manifest = match crate::disk::parse_manifest(text) {
-        Ok(read) => read.manifest,
-        Err(error) => {
-            return vec![
-                Diag::error(Some(Code::InvalidManifest), &error.message)
-                    .at("hd.toml", Some(error.line as usize)),
-            ];
-        }
-    };
-    let listed = |table: &[GrantEntry], selectors: &[String]| {
-        table
-            .iter()
-            .any(|e| e.grant.is_some() && selectors.contains(&e.key))
+    let listed = |table: &[(String, Grant)], selectors: &[String]| {
+        table.iter().any(|(key, _)| selectors.contains(key))
     };
     let missing: Vec<_> = out
         .entry_capabilities
         .iter()
         .filter(|need| {
-            !listed(&manifest.capabilities, &need.selectors)
+            !listed(&program.capabilities, &need.selectors)
                 && (need.entry == hd_driver::CapabilityEntry::Main
-                    || !listed(&manifest.dev_capabilities, &need.selectors))
+                    || !listed(&program.dev_capabilities, &need.selectors))
         })
         .collect();
     let production: Vec<_> = missing

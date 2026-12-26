@@ -43,6 +43,19 @@ pub trait Launcher:
     ## Where the releases of GitHub's repositories are: `https://github.com/`,
     ## and a server of the test's in a test build.
     fn releases(&self) -> string
+    ## The target triple of this machine, whose C libraries it can load;
+    ## `.None` for one that runs programs on Node, and loads none.
+    fn target(&self) -> string?
+    ## The C libraries of the host traits that the packages in `members`
+    ## grant, which only the compiler finds: it reads each package with every
+    ## one it reaches, and `edited`, the directory and the text of an
+    ## `hd.toml`, in place of its file. `pkg.command.packages` reads the bytes:
+    ## the diagnostics that stop it, or the libraries.
+    fn granted!(
+        &mut self,
+        members: List[string],
+        edited: (string, string)?,
+    ) -> Result[List[u8], string]
     ## Opens the lock file at `path`, made empty when there is none. Its
     ## directory must be there.
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]

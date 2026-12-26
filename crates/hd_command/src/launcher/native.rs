@@ -11,7 +11,7 @@ use hd_run_wasmtime::HostIo;
 use hd_run_wasmtime::native::wire::{self, Decoder, Encoder};
 use hd_run_wasmtime::native::{
     self, Bindings, Borrowed, Dispatched, Failure, Handles, HostError, HostResult, NativeCall,
-    pending,
+    PendingCall, pending,
 };
 
 use super::{Answer, Answered, Asked, Held, Value, launcher};
@@ -94,6 +94,19 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
     Ok(match name.as_str() {
         "version" => Asked::Version,
         "releases" => Asked::Releases,
+        "target" => Asked::Target,
+        "granted" => decoded(|d| {
+            let count = d.list_len()?;
+            let mut members = Vec::with_capacity(d.capacity(count));
+            for _ in 0..count {
+                members.push(d.string()?);
+            }
+            let edited = match d.tag(2)? {
+                0 => None,
+                _ => Some((d.string()?, d.string()?)),
+            };
+            Ok(Asked::Granted { members, edited })
+        })?,
         "lock_file" => Asked::LockFile(wire::text(args)),
         "existing_lock_file" => Asked::ExistingLockFile(wire::text(args)),
         "lock" => decoded(|d| Ok(Asked::Lock(d.bool()?)))?,
@@ -115,15 +128,25 @@ fn ask_launcher(
 ) -> Dispatched {
     let Launcher(traits) = wire::provider(provider)?;
     let asked = asked(&traits.launcher, method, args)?;
+    let answered = match launcher(asked) {
+        Answer::Now(answered) => answered,
+        Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
+    };
     let mut out = Encoder::new(handles);
     let handle = |out: &mut Encoder<'_>, held| {
         let traits = Arc::clone(traits);
         let number = traits.handle;
         out.handle(Box::new(File { held, traits }), number, ask_file)
     };
-    match launcher(&asked) {
+    match answered {
         // `version` and `releases`, whose type is no `Result`.
         Ok(Value::Text(text)) => out.string(&text),
+        Ok(Value::Known(text)) => {
+            out.tag(usize::from(text.is_some()));
+            if let Some(text) = text {
+                out.string(&text);
+            }
+        }
         Ok(Value::File(held)) => {
             out.tag(0);
             handle(&mut out, held)?;
@@ -154,15 +177,22 @@ fn ask_file(
         // `dispose!`, whose type is no `Result`.
         Answer::Now(_) if disposes => return Ok(native::Answer::Ready(Vec::new())),
         Answer::Now(answered) => NativeCall::Ready(Ok(answered)),
-        Answer::Later(wait) => {
-            // An abandoned wait ends with the lock's holder, and its file
-            // with it.
-            let (call, completion) = pending(|| ());
-            // cost: one thread for each wait on another process.
-            std::thread::spawn(move || completion.complete(Ok(wait())));
-            NativeCall::Pending(call)
-        }
+        // An abandoned wait ends with the lock's holder, and its file with
+        // it.
+        Answer::Later(wait) => NativeCall::Pending(later(wait)),
     };
+    answer(call, handles)
+}
+
+/// The call that ends with `wait`.
+fn later(wait: Box<dyn FnOnce() -> Answered + Send>) -> PendingCall<Answered> {
+    let (call, completion) = pending(|| ());
+    Answer::later(wait, move |answered| completion.complete(Ok(answered)));
+    call
+}
+
+/// Answers a method whose type is a `Result` that holds no file.
+fn answer(call: NativeCall<Answered>, handles: &mut Handles) -> Dispatched {
     let encoded = |answered: Answered, handles: &mut Handles| {
         let mut out = Encoder::new(handles);
         encode(&answered, &mut out)?;
@@ -186,7 +216,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
         Value::Nothing(()) => (),
         Value::Bool(value) => out.bool(*value),
         Value::Bytes(bytes) => out.bytes(bytes),
-        Value::Text(_) | Value::File(_) | Value::Maybe(_) => {
+        Value::Text(_) | Value::Known(_) | Value::File(_) | Value::Maybe(_) => {
             return Err(HostError(
                 "the launcher gave an answer of another type".into(),
             ));
@@ -224,7 +254,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
             std::fs::write(path, text).expect("write");
         }
-        let program = crate::disk::load_package(&dir, "main")?;
+        let program = crate::disk::load_package(&dir)?;
         let wasm = crate::build_stage(&program, &mut crate::report::Reporter::stderr(false))
             .map_err(|_| "it does not build")?;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;

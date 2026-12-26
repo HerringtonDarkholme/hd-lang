@@ -1,0 +1,391 @@
+## The C libraries of a package's `[host]` entries on this machine
+## (`cli.host.c.file`, `cli.host.c.asset.*`): one the package commits in
+## `native/TARGET/`, or an asset of the release that a fetched version
+## comes from, which `hd.sum` pins and the cache holds in
+## `native/SHA256/`. A library is never read from anywhere else, and only
+## [`Assets.fetch!`] uses the network.
+##
+## Prior art: Go's `modfetch.downloadZip`, which verifies a download before
+## it renames it into the cache.
+##
+## Cost: a lookup asks for at most two paths of each library. A fetch reads
+## each library's bytes once, to hash them, and the checksum file of its
+## release when no line of `hd.sum` pins it.
+use pkg.deps.cache.Cache
+use pkg.deps.commands.release_of
+use pkg.deps.machine.Machine
+use pkg.deps.select.Selection
+use pkg.deps.sources.has
+use pkg.deps.sum.asset_key
+use std.crypto.sha256.sha256
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{FsRead, canonicalize, read_bytes, read_text}
+use std.path.Path
+
+## A library that a `[host]` entry names.
+@derive(Deserialize)
+pub struct Wanted:
+    ## The directory of the package that declares the trait.
+    pub directory: string
+    ## Its `HOST_PATH@VERSION`, or `.None` for a local package.
+    pub source: string? = .None
+    ## Its name.
+    pub package: string
+    ## The entry's `c`.
+    pub library: string
+    pub trait_path: string
+
+## Why a library cannot be used.
+@derive(Serialize, Eq, Debug)
+pub struct Refusal:
+    pub code: string? = .None
+    pub message: string
+
+impl Refusal:
+    fn for_trait(self, path: string) -> Refusal:
+        Refusal { code: self.code, message: "${self.message}; trait `$path`" }
+
+fn refused(message: string) -> Refusal:
+    Refusal { message }
+
+## Where the asset of a library is.
+struct Release:
+    # Its key in `hd.sum`.
+    key: string
+    # The address of its release's files, and its name there.
+    base: string
+    asset: string
+
+pub struct Assets:
+    pub cache: Cache
+    ## The target triple of this machine.
+    pub target: string
+
+impl Assets:
+    ## The file name of `library`: `libNAME.so`, `libNAME.dylib` or
+    ## `NAME.dll`.
+    fn file(&self, library: string) -> string:
+        if self.target.contains("-windows-"):
+            "$library.dll"
+        else if self.target.contains("-apple-"):
+            "lib$library.dylib"
+        else:
+            "lib$library.so"
+
+    ## The library that the package in `directory` commits, if it does.
+    fn committed!(&self, directory: string, library: string) -> string? $ FsRead:
+        inside!(directory, "$directory/native/${self.target}/${self.file(library)}")
+
+    ## The release that has `library` of the version `source`.
+    fn release(&self, source: string?, library: string) -> Result[Release?, string]:
+        let .Some(source) = source else:
+            return .Ok(.None)
+        let .Some(release) = release_of(source)? else:
+            return .Ok(.None)
+        asset := "${self.target}-${self.file(library)}"
+        tag := release.tag.replace("/", "%2F")
+        base := "https://${release.repository}/releases/download/$tag"
+        .Ok(.Some(Release { key: asset_key(source, asset), base, asset }))
+
+    fn place(&self, hash: string, library: string) -> string:
+        "${self.cache.root}/native/$hash/${self.file(library)}"
+
+    ## The cached library that `sums` pins, if both are there.
+    fn cached!(
+        &self,
+        release: &Release,
+        library: string,
+        sums: &Map[string, string],
+    ) -> string? $ FsRead:
+        hash := sums.get(&release.key)?.strip_prefix("sha256:")?
+        inside!(self.cache.root, self.place(hash, library))
+
+    ## The file of a library, which is there already, or why it cannot be
+    ## used.
+    pub fn find!(
+        &self,
+        wanted: &Wanted,
+        sums: &Map[string, string],
+    ) -> Result[string, Refusal] $ FsRead:
+        path := wanted.trait_path
+        self.found!(wanted, sums).map_err(fn(why): why.for_trait(path))
+
+    fn found!(
+        &self,
+        wanted: &Wanted,
+        sums: &Map[string, string],
+    ) -> Result[string, Refusal] $ FsRead:
+        library := wanted.library
+        match self.committed!(wanted.directory, library):
+            .Some(path) => return .Ok(path)
+            .None => ()
+        release := self.release(wanted.source, library).map_err(refused)?
+        detail := match &release:
+            .Some(release) =>
+                match self.cached!(&release, library, sums):
+                    .Some(path) => return .Ok(path)
+                    .None => "no pinned cached library for ${release.base}/${release.asset}"
+            .None => "needs native/${self.target}/${self.file(library)} inside the package"
+        .Err(self.absent(wanted, detail))
+
+    ## Whether a library that a package of `selection` declares has to be
+    ## fetched, should the application grant its trait.
+    pub fn missing!(&self, selection: &Selection) -> Result[bool, string] $ FsRead:
+        for package in &selection.packages:
+            let .Some(host) = &package.manifest.host else:
+                continue
+            for entry in host.providers.clone().unwrap_or([]):
+                let .Some(library) = entry.c else:
+                    continue
+                if self.committed!(package.directory, library).is_some():
+                    continue
+                release := self.release(package.fetched, library)?
+                let .Some(release) = &release else:
+                    continue
+                if self.cached!(&release, library, &selection.sums).is_none():
+                    return .Ok(true)
+        .Ok(false)
+
+    ## Fetches each library of `wanted` that is neither committed nor
+    ## cached, and gives the lines that `hd.sum` lacks, those of assets that
+    ## `sums` does not pin. What an asset's bytes hash to must be its line,
+    ## or without one what its release's `SHA256SUMS` says.
+    pub fn fetch!(
+        &self,
+        wanted: &List[Wanted],
+        sums: &Map[string, string],
+    ) -> Result[Map[string, string], Refusal] $ FsRead + Machine:
+        let mut known = sums.clone()
+        let mut pins: Map[string, string] = {}
+        for w in wanted:
+            path := w.trait_path
+            match self.fetch_one!(w, &known).map_err(fn(why): why.for_trait(path))?:
+                .Some((key, hash)) if !known.contains_key(&key) =>
+                    known[key] = "sha256:$hash"
+                    pins[key] = "sha256:$hash"
+                _ => ()
+        .Ok(pins)
+
+    ## Fetches one library, if it has to be: its key in `hd.sum` and its
+    ## hash.
+    fn fetch_one!(
+        &self,
+        wanted: &Wanted,
+        sums: &Map[string, string],
+    ) -> Result[(string, string)?, Refusal] $ FsRead + Machine:
+        library := wanted.library
+        if self.committed!(wanted.directory, library).is_some():
+            return .Ok(.None)
+        release := self.release(wanted.source, library).map_err(refused)?
+        let .Some(release) = &release else:
+            return .Ok(.None)
+        if self.cached!(&release, library, sums).is_some():
+            return .Ok(.None)
+        scratch := self.cache.scratch!().map_err(refused)?
+        hash := self.fetched!(wanted, &release, scratch, sums)
+        removed := $.use(Machine).remove_tree!(scratch)
+        found := (release.key, hash?)
+        removed.map_err(refused)?
+        .Ok(.Some(found))
+
+    ## Puts the library in the cache, by way of the directory `scratch`, and
+    ## gives its hash.
+    fn fetched!(
+        &self,
+        wanted: &Wanted,
+        release: &Release,
+        scratch: string,
+        sums: &Map[string, string],
+    ) -> Result[string, Refusal] $ FsRead + Machine:
+        asset := release.asset
+        pinned := sums.get(&release.key).and_then(fn(h): h.strip_prefix("sha256:"))
+        expected := match pinned:
+            .Some(hash) => hash
+            .None => self.listed!(wanted, release, scratch)?
+        path := self.place(expected, wanted.library)
+        # Another library of the release may have the same bytes.
+        if inside!(self.cache.root, path).is_some():
+            return .Ok(expected)
+        file := "$scratch/library"
+        url := "${release.base}/$asset"
+        match $.use(Machine).download!(url, file):
+            .Ok(_) => ()
+            .Err(why) => return .Err(self.absent(wanted, "$url: $why"))
+        failed := fn(why: string): refused("cannot cache $asset: $why")
+        bytes := read_bytes!(Path(file)).map_err(fn(e): failed("$e"))?
+        actual := sha256(&bytes).to_hex()
+        if actual != expected:
+            message := "release asset $asset has hash sha256:$actual, expected sha256:$expected"
+            return .Err(Refusal { code: .Some("sum-mismatch"), message })
+        $.use(Machine).make_directories!("${self.cache.root}/native/$expected").map_err(failed)?
+        $.use(Machine).make_read_only!(file).map_err(failed)?
+        match $.use(Machine).rename!(file, path):
+            .Ok(_) => .Ok(expected)
+            # Another command has put the same bytes there, and some systems
+            # do not replace them.
+            .Err(_) if inside!(self.cache.root, path).is_some() => .Ok(expected)
+            .Err(why) => .Err(failed(why))
+
+    ## The hash that the release's `SHA256SUMS` lists for the asset, in the
+    ## form of `sha256sum`: a line `HASH  NAME`, or `HASH *NAME`.
+    fn listed!(
+        &self,
+        wanted: &Wanted,
+        release: &Release,
+        scratch: string,
+    ) -> Result[string, Refusal] $ FsRead + Machine:
+        url := "${release.base}/SHA256SUMS"
+        file := "$scratch/SHA256SUMS"
+        let read: Result[string, string] = match $.use(Machine).download!(url, file):
+            .Ok(_) =>
+                read_text!(Path(file)).map_err(fn(e): "$e")
+            .Err(why) => .Err(why)
+        name := release.asset
+        match read.and_then(fn(text): listed_hash(text, name)):
+            .Ok(hash) => .Ok(hash)
+            .Err(why) => .Err(self.absent(wanted, "$url for ${release.base}/$name: $why"))
+
+    fn absent(&self, wanted: &Wanted, detail: string) -> Refusal:
+        Refusal {
+            code: .Some("native-provider-missing"),
+            message: "package `${wanted.package}` has no C provider `${wanted.library}` for target `${self.target}`: $detail",
+        }
+
+## The hash that a checksum file has for the file `name`.
+fn listed_hash(text: string, name: string) -> Result[string, string]:
+    let mut found: string? = .None
+    for line in text.lines():
+        let .Some((hash, rest)) = line.split_once(" ") else:
+            continue
+        if rest != " $name" && rest != "*$name":
+            continue
+        hex := hash.len() == 64 && hash.chars().all(fn(c): c.is_ascii_hexdigit())
+        if found.is_some() || !hex:
+            return .Err("invalid or repeated target checksum")
+        found = .Some(hash.to_ascii_lowercase())
+    found.ok_or("no checksum for target asset")
+
+## The file at `path` when it lies in `directory`, with every link
+## followed: a pin or a link names no file elsewhere.
+fn inside!(directory: string, path: string) -> string? $ FsRead:
+    found := canonicalize!(Path(path)).ok()?
+    root := canonicalize!(Path(directory)).ok()?
+    if !found.starts_with(root) || !has!(found, .File):
+        return .None
+    .Some("$found")
+
+let SOURCE: string = "github.com/acme/tools/zip@1.2.0"
+let KEY: string = "$SOURCE/native/x86_64-unknown-linux-gnu-libzip.so"
+let BASE: string = "https://github.com/acme/tools/releases/download/zip%2Fv1.2.0"
+let URL: string = "$BASE/x86_64-unknown-linux-gnu-libzip.so"
+let BYTES: string = "a library"
+
+tests:
+    use pkg.deps.testing.FakeMachine
+    use std.fs.FsWrite
+    use std.testing.it_each
+
+    fn assets(target: string = "x86_64-unknown-linux-gnu") -> Assets:
+        Assets { cache: Cache { root: "/cache" }, target }
+
+    fn wanted(source: string? = .Some(SOURCE)) -> Wanted:
+        Wanted { directory: "/p", source, package: "zip", library: "zip", trait_path: "Zip" }
+
+    fn hash(text: string) -> string:
+        sha256(&text.to_utf8()).to_hex()
+
+    ## A machine with the package's directory, whose release serves `bytes`
+    ## and the checksum file `sums`.
+    fn machine!(bytes: string, sums: string) -> *mut FakeMachine:
+        machine := FakeMachine::new()
+        for directory in ["/p", "/cache"]:
+            machine.make_directories!(directory).unwrap()
+        machine.served[URL] = bytes.to_utf8()
+        machine.served["$BASE/SHA256SUMS"] = sums.to_utf8()
+        machine
+
+    ## What `fetch!` gives with `sums`, and then what `find!` does with the
+    ## lines it added too.
+    fn fetched!(
+        machine: *mut FakeMachine,
+        sums: Map[string, string] = {},
+    ) -> (Result[Map[string, string], Refusal], Result[string, Refusal]):
+        $.with(Machine=machine, FsRead=machine.files):
+            pins := assets().fetch!(&[wanted()], &sums)
+            let mut all = sums.clone()
+            for (key, pin) in pins.clone().unwrap_or({}):
+                all[key] = pin
+            (pins, assets().find!(&wanted(), &all))
+
+    it("the first fetch of an asset checks it against its release, and pins it"):
+        right := hash(BYTES)
+        sums := "${"0".repeat(64)}  other.so\n$right *x86_64-unknown-linux-gnu-libzip.so\n"
+        machine := machine!(BYTES, sums)
+        let (pins, found) = fetched!(machine)
+        assert_equal(pins, .Ok({ KEY: "sha256:$right" }))
+        assert_equal(found, .Ok("/cache/native/$right/libzip.so"))
+        assert_equal(machine.downloads.clone(), ["$BASE/SHA256SUMS", URL])
+
+        # A cached library that is pinned takes nothing.
+        let (again, _) = fetched!(machine, { KEY: "sha256:$right" })
+        assert_equal(again, .Ok({}))
+        assert_equal(machine.downloads.len(), 2)
+
+    it("a pin decides what the bytes must be, whatever the release says now"):
+        machine := machine!("other bytes", "")
+        let (pins, found) = fetched!(machine, { KEY: "sha256:${hash(BYTES)}" })
+        refusal := pins.err().unwrap()
+        assert_equal(refusal.code, .Some("sum-mismatch"))
+        assert_equal(
+            refusal.message,
+            "release asset x86_64-unknown-linux-gnu-libzip.so has hash sha256:${hash("other bytes")}, expected sha256:${hash(BYTES)}; trait `Zip`",
+        )
+        assert_equal(machine.downloads.clone(), [URL])
+        assert_equal(found.err().unwrap().code, .Some("native-provider-missing"))
+
+    it_each("a release without one checksum for the asset gives no library", [
+        ("", "no checksum for target asset"),
+        ("abc  x86_64-unknown-linux-gnu-libzip.so\n", "invalid or repeated target checksum"),
+        (
+            "${"0".repeat(64)}  x86_64-unknown-linux-gnu-libzip.so\n".repeat(2),
+            "invalid or repeated target checksum",
+        ),
+    ], body=fn!(row: (string, string)):
+        let (pins, _) = fetched!(machine!(BYTES, row._0))
+        assert_equal(
+            pins.err().unwrap().message,
+            "package `zip` has no C provider `zip` for target `x86_64-unknown-linux-gnu`: $BASE/SHA256SUMS for $URL: ${row._1}; trait `Zip`",
+        )
+    )
+
+    it("a committed library wins, and a link out of the package is none"):
+        machine := machine!(BYTES, "")
+        machine.make_directories!("/p/native/x86_64-unknown-linux-gnu").unwrap()
+        file := "/p/native/x86_64-unknown-linux-gnu/libzip.so"
+        machine.write!("/outside.so", BYTES.to_utf8()).unwrap()
+        machine.files.symlink!(Path("/outside.so"), Path(file)).unwrap()
+        let (_, linked) = fetched!(machine)
+        assert_equal(linked.is_err(), true)
+        machine.remove_tree!(file).unwrap()
+        machine.write!(file, BYTES.to_utf8()).unwrap()
+        let (pins, found) = fetched!(machine)
+        assert_equal(pins, .Ok({}))
+        assert_equal(found, .Ok(file))
+
+    it_each(
+        "a library's file has the name that its system gives one",
+        [
+            ("aarch64-apple-darwin", "libzip.dylib"),
+            ("x86_64-pc-windows-msvc", "zip.dll"),
+            ("aarch64-unknown-linux-gnu", "libzip.so"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(assets(target=row._0).file("zip"), row._1)
+    )
+
+    it("a local package has only the library it commits"):
+        machine := FakeMachine::new()
+        $.with(FsRead=machine.files):
+            assert_equal(
+                assets().find!(&wanted(source=.None), &{}).err().unwrap().message,
+                "package `zip` has no C provider `zip` for target `x86_64-unknown-linux-gnu`: needs native/x86_64-unknown-linux-gnu/libzip.so inside the package; trait `Zip`",
+            )

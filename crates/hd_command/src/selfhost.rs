@@ -209,9 +209,24 @@ pub(crate) fn install_packages() {
         start: start_packages,
         key: hd_base::hash128(hd_stages::PACKAGES),
         toolchain: disk::TOOLCHAIN,
+        target: crate::node::TARGET_TRIPLE,
+        download: DOWNLOAD,
         kept: Some(|| Box::new(crate::package_store())),
     });
 }
+
+/// How the package stage gets release assets, which only a Wasmtime run
+/// loads.
+#[cfg(feature = "wasmtime")]
+const DOWNLOAD: Option<hd_deps::stage::Download> = Some(|url, output| {
+    let url = url.strip_prefix(crate::launcher::RELEASES).map_or_else(
+        || url.to_owned(),
+        |path| format!("{}{path}", crate::launcher::releases()),
+    );
+    hd_run_wasmtime::release_asset::download(&url, output)
+});
+#[cfg(not(feature = "wasmtime"))]
+const DOWNLOAD: Option<hd_deps::stage::Download> = None;
 
 /// Starts the package stage. A command may need two instances, one per cache
 /// directory it names, which share the loaded image, and on Node a process.
@@ -517,16 +532,15 @@ fn image(program: Program) -> Result<Image, String> {
             what()
         ));
     }
-    let package = disk::package_name(&dir).map_err(|e| format!("{}: {e}", what()))?;
+    let sources = disk::load_package(&dir).map_err(|e| format!("{}: {e}", what()))?;
     let executable = format!("{name}-stage");
-    let Some(entry) = disk::executables(&dir, &package)
-        .into_iter()
+    let Some(entry) = (sources.executables.iter())
         .find(|e| e.name == executable)
-        .map(|e| e.file)
+        .map(|e| e.file.clone())
     else {
         return Err(format!("{} has no executable `{executable}`", what()));
     };
-    let mut sources = disk::load_package(&dir, &entry).map_err(|e| format!("{}: {e}", what()))?;
+    let mut sources = sources.with_entry(&entry);
     sources.only_program(&entry);
     let mut rep = Reporter::stderr(false);
     let key =
