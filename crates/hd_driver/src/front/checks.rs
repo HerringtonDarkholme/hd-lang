@@ -2,13 +2,13 @@
 //! package's result over all of them.
 
 use super::{
-    Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
-    ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
-    OwnerMap, Plans, Reader, Reads, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId,
-    UnitImpls, decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of,
-    unit_stage,
+    Arc, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind, ExtTask, Found, Goal,
+    Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Role,
+    Run, Spawn, Stage, TaskKind, UnitId, UnitImpls, Writer, decode_regs, is, join_sections, lock,
+    parse_key, u32_of, unit_stage,
 };
-use hd_types::wire::Tables;
+use crate::ide::Told;
+use crate::unit_stage::UnitGoal;
 
 impl Run<'_> {
     /// A module's cache claim covers its complete check and put on this
@@ -44,7 +44,7 @@ impl Run<'_> {
         // The map of a module's names is independent of the check entry.
         // Parse errors can depend on trivia that the check key omits, so
         // never cache them.
-        let maps = parses && self.asked_of(mi) == Some(unit_stage::Notes::Names);
+        let maps = parses && self.asked_of(mi) == Some(Told::Names);
         if maps
             && let Some(parts) = self.lookup(EntryKind::Uses, key)
             && let [map] = &parts[..]
@@ -132,6 +132,21 @@ impl Run<'_> {
         ok
     }
 
+    /// The answer to `lines M`: the length of the file of the module at the
+    /// place `m`, and where its code lines start.
+    pub(super) fn code_lines(&self, m: &str) -> Vec<u8> {
+        let mut w = Writer::default();
+        if let Some(m) = m.parse().ok().filter(|m| *m < self.skim.len()) {
+            let Lines { starts, len } = self.lines(m);
+            w.u32(len);
+            w.len_of(starts);
+            for at in starts {
+                w.u32(*at);
+            }
+        }
+        w.bytes
+    }
+
     /// The module's code lines, which place the `check` entry's positions.
     pub(crate) fn lines(&self, m: usize) -> Lines<'_> {
         Lines {
@@ -185,14 +200,9 @@ impl Run<'_> {
             modules = &alone;
         }
         let given = self.given[modules[0].idx()].get_or_init(|| {
-            let asks: Vec<_> = modules
-                .iter()
-                .map(|m| self.stage_asks(m.idx(), with_tests))
-                .collect();
-            let goal = unit_stage::UnitGoal::Bodies;
-            let job = self.modules_job(fi, modules, goal, with_tests, &asks);
-            self.checking((fi, m), |instance, serve| {
-                instance.check((unit.path.as_str(), &asks), job, serve)
+            let job = unit_stage::job(UnitGoal::Bodies, fi, modules, with_tests);
+            self.serving((fi, m), |instance, serve| {
+                instance.check((unit.path.as_str(), modules.len()), job, serve)
             })
             .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
         });
@@ -228,35 +238,6 @@ impl Run<'_> {
         })
     }
 
-    /// `run` in the instance unit `fi` belongs to, for a job of module `m` of
-    /// it that checks bodies: the unit has what the module's `tests:` block
-    /// uses.
-    fn checking<R>(
-        &self,
-        (fi, m): (usize, usize),
-        run: impl FnOnce(
-            &mut selfhost::Held<'_>,
-            &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        ) -> Result<R, NotImplemented>,
-    ) -> Result<R, NotImplemented> {
-        let unit = &self.table.units[fi];
-        let path = &unit.path;
-        let near = self.files.parsed_by(m);
-        let mut instance = self.files.stages.hold(Some(unit.id), near)?;
-        let reads = (fi, Reads::Every);
-        self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
-            let mut serve =
-                |request: &[u8]| match str::from_utf8(request).ok().and_then(|r| r.split_once(' '))
-                {
-                    Some((question @ ("universe" | "closure"), key)) if key == path => self
-                        .closure_answer(question, self.module_units(m))
-                        .into_bytes(),
-                    _ => serve(request),
-                };
-            run(instance, &mut serve)
-        })
-    }
-
     /// The member steps of the templates that module `m` declares
     /// (`docs/compiler/type-checking.md` (trait solver) §3.9), which one job of the
     /// front stage checks, over what the module's unit uses. No step depends
@@ -266,8 +247,8 @@ impl Run<'_> {
         let module = &self.table.modules[m];
         let fi = module.unit.idx();
         let only = [ModuleId::from_raw(u32_of(m))];
-        let job = self.modules_job(fi, &only, unit_stage::UnitGoal::Plans, false, &[]);
-        let given = self.checking((fi, m), |instance, serve| {
+        let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
+        let given = self.serving((fi, m), |instance, serve| {
             instance.plans(&self.names(), &module.path, job, serve)
         });
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
@@ -277,65 +258,6 @@ impl Run<'_> {
     /// block (`names.tests.module-items`).
     fn checked_with_tests(&self, m: usize) -> bool {
         self.role(m) == "test" && self.skim_of(m).file.has_tests_block
-    }
-
-    /// What the job for the bodies of module `m` asks of it, with its
-    /// `tests:` block or without.
-    fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
-        // A test module registers its cases at its top level, in every role.
-        let registers = with_tests || self.table.modules[m].role == Role::Test;
-        let names = self.names();
-        let binds = if registers {
-            self.runner_keys(m)
-                .into_iter()
-                .map(|def| (names.module_of(def), names.display_name(def).to_owned()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        unit_stage::Checking {
-            notes: self.stage_notes(m),
-            binds,
-            verify: self.verify_tir,
-            whole: self.renders_module(m),
-            // `src/lib.hd`'s are seen by every input whose session holds it
-            // (`cli.repl.package.lib`).
-            lasting: self.repl_number(m).is_some() || self.lib_module() == Some(m),
-        }
-    }
-
-    /// The units of a question about what `units` reach
-    /// ([`Self::unit_answer`]): those whose implementations neither their trait
-    /// nor their type leads to (`universe`), or all (`closure`).
-    pub(crate) fn closure_answer(
-        &self,
-        question: &str,
-        units: impl IntoIterator<Item = UnitId>,
-    ) -> String {
-        let reach = self.units_from(units);
-        let found = if question == "universe" {
-            &reach.loose
-        } else {
-            &reach.all
-        };
-        let paths: Vec<_> = (found.iter())
-            .map(|u| self.table.units[u as usize].path.as_str())
-            .collect();
-        paths.join(",")
-    }
-
-    /// The facts of module `m` that its check stage notes.
-    fn stage_notes(&self, m: usize) -> unit_stage::Notes {
-        use unit_stage::Notes;
-        if let Some(asked) = self.asked_of(m) {
-            asked
-        } else if self.lints(m) {
-            Notes::Lints {
-                main: self.main_line(m),
-            }
-        } else {
-            Notes::None
-        }
     }
 
     /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
@@ -348,7 +270,7 @@ impl Run<'_> {
         // module, so with none yet `PackageResult` decides
         // ([`Run::settle_poison`]). The entry is not stored: a stored one
         // would hide a compiler bug from the next run.
-        let unexplained = given.poisoned.filter(|_| !lock(&self.diags).has_errors());
+        let unexplained = given.poisoned.filter(|_| !self.has_errors());
         let parses = self.parses(m) && unexplained.is_none();
         if let Some(path) = unexplained {
             lock(&self.unexplained_poison).get_or_insert(path);
@@ -357,12 +279,8 @@ impl Run<'_> {
             let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
             self.put(EntryKind::Check, key, &parts);
         }
-        if let Some(rows) = &given.findings
-            && self.lints_found(m, parses.then_some(key), rows).is_none()
-        {
-            let why = "the linter's findings do not read";
-            let bug = selfhost::resolve_bug(&self.table.modules[m].path, why);
-            self.stage::<()>(Stage::ModuleFinish, Err(bug));
+        if let Some(rows) = &given.findings {
+            self.lints_found(m, parses.then_some(key), rows);
         }
         lock(&self.counters)
             .modules_checked
@@ -374,108 +292,6 @@ impl Run<'_> {
             CheckInput::Full
         };
         self.read_check(m, &given.sections, input)
-    }
-
-    /// The diagnostics of module `m`'s `check` entry (`Rows` of
-    /// `selfhost/src/check/kept.hd`): after each, whether it is at another
-    /// module's declaration, and its labels, each in the module's own file or at
-    /// a declaration. `None` when they do not read.
-    pub(crate) fn check_rows(&self, m: usize, bytes: &[u8]) -> Option<DiagBuf> {
-        let lines = self.lines(m);
-        let file = FileId::from_raw(u32_of(m));
-        let declaration = |r: &mut Reader<'_>| {
-            let slot = r.u32();
-            let mut tables = Reader::new(r.blob());
-            let tables = Tables::read(&mut tables, &self.pool, &self.paths, &self.syms)?;
-            Some(self.item_span(tables.def(r.u32())?, slot))
-        };
-        let mut r = Reader::new(bytes);
-        diag_rows::read_rows(&mut r, &lines, file, |r, buf| {
-            if r.u8() == 1 {
-                *buf.primary.last_mut()? = declaration(r)?;
-            }
-            for _ in 0..r.count() {
-                let at = match r.u8() {
-                    0 => diag_rows::read_span(r, &lines, file),
-                    _ => declaration(r)?,
-                };
-                buf.add_label(at, r.str());
-            }
-            Some(())
-        })
-    }
-
-    /// `module.dbg.release`: a release build rejects each reference to
-    /// `dbg` in the user's own code, with the call's statement deleted by
-    /// the fix-it. The references are the same in every profile, so this
-    /// reads them from the `check` entries here, where the profile is known,
-    /// and no entry depends on it. Only a program goal builds in release
-    /// (`Run::build_profile`); a test run keeps the test profile.
-    fn dbg_in_release(&self) {
-        if self.build_profile != BuildProfile::Release {
-            return;
-        }
-        let std = self.table.packages.len() - 1;
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let package = usize::from(module.package);
-            if package == std || self.fetched.get(package).copied().unwrap_or(false) {
-                continue;
-            }
-            let Some(refs) = self.dbg_refs[m].get() else {
-                continue;
-            };
-            for r in refs {
-                let what = if r.call { "call" } else { "use" };
-                let msg =
-                    format!("`dbg` is for debug builds; a release build rejects this {what} of it");
-                let mut diags = lock(&self.diags);
-                diags.error(Code::DbgInRelease, r.span, &msg);
-                if r.call
-                    && let Some(del) = self.statement_deletion(m, r.span)
-                {
-                    diags.add_fix(
-                        "delete the `dbg` statement",
-                        hd_diag::FixSafety::Suggestion,
-                        &[(del, "")],
-                    );
-                }
-            }
-        }
-    }
-
-    /// The span to delete to remove the statement that is the call at
-    /// `call`: the whole line when the statement is alone on it. `None` when
-    /// the call is no statement of its own, so deleting it would change types.
-    fn statement_deletion(&self, m: usize, call: Span) -> Option<Span> {
-        let src = self.src(m);
-        let stmt = src.root().descendants().find(|n| {
-            n.kind() == hd_syntax::SyntaxKind::ExprStmt
-                && n.children().next().is_some_and(|c| src.span(c) == call)
-        })?;
-        let span = src.span(stmt);
-        let text = self.texts[m].as_bytes();
-        let (mut lo, mut hi) = (span.lo as usize, span.hi as usize);
-        let line = text[..lo]
-            .iter()
-            .rposition(|&b| b == b'\n')
-            .map_or(0, |i| i + 1);
-        let alone_before = text[line..lo].iter().all(|b| matches!(b, b' ' | b'\t'));
-        let rest = text[hi..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .unwrap_or(text.len() - hi);
-        let alone_after = text[hi..hi + rest]
-            .iter()
-            .all(|b| matches!(b, b' ' | b'\t' | b'\r'));
-        if alone_before && alone_after {
-            lo = line;
-            hi = (hi + rest + 1).min(text.len());
-        }
-        Some(Span {
-            file: span.file,
-            lo: u32_of(lo),
-            hi: u32_of(hi),
-        })
     }
 
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
@@ -501,44 +317,23 @@ impl Run<'_> {
             return None;
         };
         let lines = self.lines(m);
-        let file = FileId::from_raw(u32_of(m));
-        let Some(buf) = self.check_rows(m, d.as_ref()) else {
-            let _ = self.check[m].set(None);
-            return None;
-        };
+        let mut meta_reader = Reader::new(meta.as_ref());
+        let content = meta_reader.hash();
+        let mut found = meta_reader.u8();
+        self.found(Found::Check, m, d.as_ref(), found & is::ERRORS != 0);
         // A module that does not parse has its parse errors besides.
-        let has_errors = buf.has_errors() || !self.parses(m);
-        lock(&self.diags).append(&buf);
+        if !self.parses(m) {
+            found |= is::ERRORS;
+        }
         let regs = sections
             .get(4)
             .map_or_default(|b| decode_regs(&mut Reader::new(b.as_ref()), &lines));
         let _ = self.regs[m].set(regs);
-        let mut dbg = Vec::new();
-        if let Some(b) = sections.get(6) {
-            let mut r = Reader::new(b.as_ref());
-            for _ in 0..r.count() {
-                let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
-                let call = r.u8() != 0;
-                dbg.push(crate::check::DbgRef {
-                    span: Span { file, lo, hi },
-                    call,
-                });
-            }
-        }
-        let _ = self.dbg_refs[m].set(dbg);
+        let dbg = sections.get(6).map_or(&[][..], AsRef::as_ref);
+        let _ = self.dbg_refs[m].set(dbg.into());
         if let Some(b) = sections.get(10) {
             let _ = self.input_bindings[m].set(b.as_ref().to_vec());
         }
-        let Some(joint) = sections
-            .get(8)
-            .and_then(|b| joint::decode_joint(b.as_ref(), &lines))
-        else {
-            let _ = self.check[m].set(None);
-            return None;
-        };
-        let mut meta_reader = Reader::new(meta.as_ref());
-        let content = meta_reader.hash();
-        let has_init = !meta_reader.at_end() && meta_reader.u8() != 0;
         // Like rustc's should_codegen, gate the work on the requested output.
         // Fresh bodies recorded closure origins during checking. A fetched
         // entry still supplies those locations to other modules' diagnostics.
@@ -556,12 +351,11 @@ impl Run<'_> {
         };
         let _ = self.check[m].set(Some(CheckOut {
             entry: retain.then(|| Arc::from(join_sections(sections))),
-            summary: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
+            flow: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
             content,
-            has_errors,
-            joint,
-            has_init,
+            found,
+            joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
         }));
         row
     }
@@ -596,32 +390,9 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
+        self.report_found();
         self.settle_unsupported();
         self.settle_poison();
-        self.unit_errors();
-        self.crossing_errors();
-        // `InitOrder(F)` reads the init summaries of the unit's modules,
-        // so it runs once they are checked.
-        let kept = self.kept.get();
-        let units: Vec<usize> = (0..self.table.units.len())
-            .filter(|f| !kept.is_some_and(|k| k[*f]) && self.builds(UnitId::from_raw(u32_of(*f))))
-            .collect();
-        // Coherence and every unit's init order are parts of one `graph`
-        // entry: a hit runs neither. Coherence runs here, after every
-        // interface and check, so the entry's key holds both kinds of part.
-        let orders: Vec<TaskId> = if self.graph_hit(&units) {
-            Vec::new()
-        } else {
-            let mut t = vec![sp.add(TaskKind::Coherence, &[])];
-            t.extend(
-                units
-                    .iter()
-                    .map(|f| sp.add(TaskKind::InitOrder(u32_of(*f)), &[])),
-            );
-            t
-        };
-        self.dbg_in_release();
-        self.dbg_in_dependencies();
         match &self.goal {
             Goal::Program { .. }
             | Goal::ReplInput { .. }
@@ -632,7 +403,7 @@ impl Run<'_> {
                 // A run with a query (`hd lsp`, the REPL's completion)
                 // answers it from the checks and builds no program.
                 if !lock(&self.diags).has_errors() && self.query.is_none() {
-                    sp.add(TaskKind::Ext(ExtTask::Collect), &orders);
+                    sp.add(TaskKind::Ext(ExtTask::Collect), &[]);
                 }
             }
             Goal::Analyze | Goal::CheckTests => {

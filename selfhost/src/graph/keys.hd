@@ -30,7 +30,8 @@ use pkg.graph.given.{
     USABLE,
     VERIFY,
 }
-use pkg.graph.reach.{Reaches, no_reaches, units_read}
+use pkg.graph.reach.units_read
+use pkg.graph.reaches.{Reaches, no_reaches}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.Digest
 use pkg.resolve.iface.{deep_hash, finish, tagged}
@@ -201,6 +202,15 @@ impl Keys:
             at := self.unit_at.get(path).copied()?
             mentions.push((*path, self.closed[at]?.deep))
         .Some(deep_hash(digest.api, &mentions))
+
+    ## The first unit that an interface of `digest` names and that is not
+    ## there, empty for none.
+    pub fn lacking(&self, digest: &Digest) -> string:
+        for path in &digest.mentions:
+            at := self.unit_at.get(path).copied()
+            if !at.is_some_and(fn(u: usize): self.closed[u].is_some()):
+                return *path
+        ""
 
     ## Takes the interface of unit `u`, whose uses' are there.
     pub fn close(&mut self, u: usize, digest: Digest, deep: Hash128) -> void:

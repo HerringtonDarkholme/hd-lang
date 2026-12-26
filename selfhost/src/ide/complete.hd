@@ -11,7 +11,7 @@ use pkg.check.body.Module
 use pkg.check.offered.is_deprecated
 use pkg.ide.context.{Context, context_at}
 use pkg.ide.names.bound
-use pkg.ide.placed.{Places, unit_places}
+use pkg.check.placed.{Places, unit_places}
 use pkg.ide.wire.{FIELD, ITEM, LOCAL, METHOD, MODULE, Candidate, Source, write_candidates}
 use pkg.lint.facts.SourceFacts
 use pkg.resolve.anchor.{Anchor, AnchorRow}

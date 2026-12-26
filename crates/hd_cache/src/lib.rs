@@ -67,21 +67,6 @@ pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
     k.finish()
 }
 
-/// `init_key(F) = H("init", toolchain, F, [(module, init summary hash)])`,
-/// the modules sorted by path: a part key of the `graph` entry
-/// (`InitOrder`'s statement order, one entry per unit here).
-#[must_use]
-pub fn init_key(toolchain: Hash128, unit: &str, modules: &[(&str, Hash128)]) -> Hash128 {
-    let mut k = StableHasher::new("init");
-    k.hash(toolchain);
-    k.str(unit);
-    for (m, h) in modules {
-        k.str(m);
-        k.hash(*h);
-    }
-    k.finish()
-}
-
 /// `prog_key = H("prog", toolchain, pipeline, profile, entry, [(module,
 /// content hash)])` (`crates/hd_mono/DESIGN.md` §11.3).
 #[must_use]
@@ -160,9 +145,5 @@ mod tests {
         let p = prog_key(tc, dev, checked, "pkg.main", &modules);
         assert_ne!(p, prog_key(tc, dev, release, "pkg.main", &modules));
         assert_ne!(package_key("a"), package_key("b"));
-        let i = init_key(tc, "pkg", &[("pkg.a", Hash128(1))]);
-        assert_ne!(i, init_key(tc, "pkg", &[("pkg.a", Hash128(2))]));
-        assert_ne!(i, init_key(tc, "pkg", &[("pkg.b", Hash128(1))]));
-        assert_ne!(i, init_key(tc, "app", &[("pkg.a", Hash128(1))]));
     }
 }

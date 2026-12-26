@@ -34,10 +34,12 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_tir::Body;
+use hd_tir::body::Names;
 use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables, Told};
 
 use super::Env;
+use super::opt_answers::Question;
 use super::own::reads::Reads;
 use super::own::walk;
 use super::own::{Expanded, Node};
@@ -50,7 +52,6 @@ pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
-const EFFECTS: u8 = 6;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
@@ -104,6 +105,11 @@ impl<'t> Message<'t> {
         self.told.learn(&made);
     }
 
+    /// Reads a body that the instance tells.
+    pub(super) fn read_body(&mut self, r: &mut Reader<'_>, names: Names<'_>) -> Option<Body> {
+        Body::read_told(r, names, self.told)
+    }
+
     /// Its bytes, for a job, which reads nothing.
     pub(super) fn finish(self) -> Vec<u8> {
         self.words.bytes
@@ -134,7 +140,7 @@ impl std::ops::DerefMut for Message<'_> {
 }
 
 /// What answers a job's question, with the types its instance keeps.
-type Answer<'a> = dyn FnMut(&str, &mut Told) -> Vec<u8> + 'a;
+type Answer<'a> = dyn FnMut(Question<'_>, &mut Told) -> Vec<u8> + 'a;
 
 thread_local! {
     /// Whether this thread runs a body's job, whose answers may start no
@@ -212,6 +218,7 @@ impl Env<'_> {
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
                 preparations: n()?,
+                taken: n()?,
                 simplified: n()?,
                 rows: n()?,
                 depth: n()?,
@@ -232,26 +239,11 @@ impl Env<'_> {
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
+        total.taken += work.taken;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
         Ok(Some(made))
-    }
-
-    /// The digest of what every call below `node` does, which the inliner
-    /// reads of its callees (`pkg.program.effects`): a function of the
-    /// program, as a query of rustc's is, never of the walk's timing.
-    /// Cost: a lookup, but for the first instance to reach a callee, whose
-    /// job reads each body below it that none has read yet.
-    pub(super) fn effects_digest(&self, node: Node) -> StageResult<Hash128> {
-        if let Some(found) = (self.run.summaries.as_ref()).and_then(|all| all.effects_of(node)) {
-            return Ok(super::own::effects_digest(&found));
-        }
-        let ask = |w: &mut Message<'_>| {
-            w.u8(EFFECTS);
-            (self.write_node(node, w)).ok_or_else(|| "an instance has no wire form".to_owned())
-        };
-        self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
     /// Each argument a call of finished `body` may keep past it, as (call,
@@ -349,14 +341,14 @@ impl Env<'_> {
     ) -> StageResult<T> {
         let made = self.talk(
             write,
-            &mut |request, told| self.stated_answer(request, told),
+            &mut |asked, told| self.stated_answer(asked, told),
             |r, _, _| read(r),
         );
         plain(what, made)
     }
 
     /// Runs a job that is about no one body, whose result names no type.
-    fn plain_job<T>(
+    pub(super) fn plain_job<T>(
         &self,
         what: &str,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
@@ -402,8 +394,9 @@ impl Env<'_> {
         )
     }
 
-    /// The settings an instance starts with (`selfhost/src/program/settings.hd`).
-    pub(super) fn opt_settings(&self) -> Vec<u8> {
+    /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
+    /// with `shares`, it takes copies from others and gives them its own.
+    pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut w = Writer::default();
@@ -419,6 +412,7 @@ impl Env<'_> {
         w.u32(knobs.max_insts);
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
+        w.u8(u8::from(shares));
         w.bytes
     }
 
@@ -446,7 +440,7 @@ impl Env<'_> {
         RUNNING.set(true);
         let made = self.talk(
             write,
-            &mut |request, told| self.stated_answer(request, told),
+            &mut |asked, told| self.stated_answer(asked, told),
             read,
         );
         RUNNING.set(false);
@@ -483,7 +477,7 @@ impl Env<'_> {
             instance
         } else {
             Instance {
-                stage: runner.opt(self.opt_settings())?,
+                stage: runner.opt(self.opt_settings(self.p.copies.shared))?,
                 told: Told::default(),
             }
         };
@@ -492,7 +486,7 @@ impl Env<'_> {
         write(&mut job)?;
         let words = job.finish();
         let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
-            answer(&String::from_utf8_lossy(request), told)
+            Question::read(request).map_or_default(|asked| answer(asked, told))
         });
         let Given::Unit(columns) = given? else {
             // ruled out: a job's columns stay the kind it was given.
@@ -503,7 +497,7 @@ impl Env<'_> {
         let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);
-        let reads = Reads::read(&mut r);
+        let reads = self.p.copies.reads(r.blob());
         match r.u8() {
             // What an answer did not say, which no pass can go on without.
             0 => return Err(format!("it has no answer for {}", r.str())),
@@ -518,16 +512,14 @@ impl Env<'_> {
         Ok(Made::Done(done))
     }
 
-    /// The answer to `request`, after what it read. One question may be about
+    /// The answer to `asked`, after what it read. One question may be about
     /// several items or callees, whose answers each state their own.
-    pub(super) fn stated_answer(&self, request: &str, told: &mut Told) -> Vec<u8> {
+    pub(super) fn stated_answer(&self, asked: Question<'_>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
-        let made = if let Some(words) = request.strip_prefix("own_summaries ") {
-            self.summaries_answer(words, told)
-        } else if let Some(words) = request.strip_prefix("item ") {
-            self.items_answer(words, told)
-        } else {
-            self.opt_answer(request, told)
+        let made = match asked.kind {
+            "own_summaries" => self.summaries_answer(asked.bytes, told),
+            "item" => self.items_answer(asked.bytes, told),
+            _ => self.opt_answer(asked, told),
         };
         // One with no words does not read, which the stage says.
         made.unwrap_or_else(|| Message::new(told).stated())

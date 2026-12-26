@@ -786,16 +786,17 @@ mod packed {
     /// | kind | why a stale location is safe |
     /// | --- | --- |
     /// | `check`, `uses`, `lint` | keyed by the module's sources and the interfaces it reads |
-    /// | `graph` | keyed by the rows and coherence inputs it holds |
+    /// | `graph` | an empty marker under the content of the unit rows it speaks of |
     /// | `parse` | an empty marker under the file's content key |
     /// | `link` | keyed by every module's check entry, or the toolchain's std |
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
     /// | `decls` | its key holds all that it was made from |
+    /// | `effects` | its reader checks each query of the program that it holds, and what each callee does |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 10] = [
+    const RECORDED: [EntryKind; 11] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -806,6 +807,7 @@ mod packed {
         EntryKind::Owned,
         EntryKind::Unit,
         EntryKind::Decls,
+        EntryKind::Effects,
     ];
 
     fn recorded(kind: u16) -> bool {
@@ -4568,7 +4570,6 @@ mod packed {
 
         /// Before this thread waits for a claim: whether it may. The only
         /// unfinished claims its task may hold are `graph` keys: a
-        /// package's, an ancestor of the coherence rows it reads, and a
         /// set's unit rows', claimed in key order (DESIGN.md §5.4, "Why
         /// claims cannot deadlock"). A claim of a task suspended below this
         /// one on the thread (a smaller [`crate::task`] depth: a pool ran

@@ -471,7 +471,7 @@ Inside one module, the checker computes it while it checks. But a module
 cycle that spans several modules of a unit, through a use loop, needs
 the bodies of all of them: a body-derived fact across modules.
 
-So `ModuleFinish` writes an **init summary** per module
+So the `check` entry holds an **init summary** per module, in its flow
 (`selfhost/src/check/summary.hd`), from the facts the checker records
 while it checks (never from TIR): for each function and top-level
 statement, the top-level bindings it reads directly, the same-unit
@@ -481,15 +481,16 @@ each named by one key (a trait's method, or a trait for all of its
 methods). The summary lists each key's methods in the module's impls once,
 so its size is linear in the module's facts and impl methods, not their
 product.
-`InitOrder(F)` reads the summaries of each module cycle of the unit,
-orders statements by
+One job per unit reads the summaries of its module cycles
+(`selfhost/src/check/together.hd`), orders statements by
 [Order Inside A Cycle](../../spec/lang/10-modules.md#order-inside-a-cycle),
-and reports `top-level-read-before-initialization`. Its key (`init_key`)
-is over the summaries, so a body edit that does not change what a
+and reports `top-level-read-before-initialization`. Its key is over the
+flows, so a body edit that does not change what a
 function reads reruns nothing. Groups never span units, so the fact
-stays inside one unit. The driver adds one `InitOrder` task per built
-unit; a unit with no module cycle does no work. A module with errors
-writes an empty summary, since the build stops before collection.
+stays inside one unit. The job starts when the last check of the unit
+ends; a unit with no module cycle whose modules have statements starts
+none, and neither does a cycle with an error, since the build stops before
+collection.
 
 #### 4.13.11 The Typed IR (TIR)
 

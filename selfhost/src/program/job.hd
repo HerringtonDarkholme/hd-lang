@@ -44,7 +44,7 @@ use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{run as own_body}
 use pkg.own.uncopied.Uncopied
-use pkg.program.memory.write_fields
+use pkg.program.memory.{read_mask, write_fields, write_mask}
 use pkg.program.calls.item_of
 use pkg.program.context_keys.context_keys
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
@@ -62,7 +62,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts}
 use pkg.program.start.start
-use pkg.program.stored.{Naming, Settings, naming, read_source}
+use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source}
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
@@ -134,7 +134,6 @@ let VALUE_SIZE: u8 = 6
 let NO_ENTRY: u8 = 7
 let LANE_COUNT: u8 = 8
 
-let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
@@ -295,8 +294,6 @@ impl Stage:
             self.collected(&mut r)
         else if kind == NAMES:
             self.names(&mut r)
-        else if kind == EFFECTS:
-            self.digest(&mut r)
         else if kind == WALK:
             self.walk(&mut r)
         else if kind == SITES:
@@ -359,20 +356,25 @@ impl Stage:
 
     # What each instance is stored under (`pkg.program.stored`): the settings
     # of a body that the program says, whether every program shares std's, and
-    # what then keys those, then tables, a count, and each one's item and
-    # arguments with where its body is from (`pkg.program.stored.read_source`).
-    # The result has for each its name across builds, whether a build may
-    # store it, and then its key.
+    # what then keys those, whether the inlined bodies' keys are asked too, then
+    # tables, a count, and each one's item and arguments with where its body is
+    # from (`pkg.program.stored.read_source`). The result has for each its name
+    # across builds, whether a build may store it, and then its key; and the
+    # same of its inlined body.
     fn names(&self, r: &mut Reader) -> List[u8]:
         program := r.hash()
         let shared: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
         settings := Settings { program, shared }
+        inlined := r.u8() != 0
         build := &self.build
         let .Some(t) = build.read(r) else:
             return flagged(FAILED, "the job does not read")
         nodes := [for _ in 0..r.count() => (t.def(r.u32()), t.list(r.u32()), read_source(r))]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
+        if inlined:
+            self.prepare()
+            self.types.effects.keep_by(settings.clone(), self.naming)
         let mut naming = self.naming
         let mut out = writer()
         out.u8(MADE)
@@ -381,11 +383,16 @@ impl Stage:
                 return flagged(FAILED, "the job does not read")
             name := naming.name(build, &settings, def, args, &source)
             out.hash(name.id)
-            match name.key:
-                .Some(key) =>
-                    out.u8(1)
-                    out.hash(key)
-                .None => out.u8(0)
+            let form: Hash128? = match name.key:
+                .Some(key) if inlined =>
+                    .Some(inlined_key(key, self.types.effects.digest(def, args)))
+                _ => .None
+            for key in [name.key, form]:
+                match key:
+                    .Some(key) =>
+                        out.u8(1)
+                        out.hash(key)
+                    .None => out.u8(0)
         unknown := build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
@@ -451,7 +458,7 @@ impl Stage:
                 told.len(subs.len())
                 for k in &subs:
                     told.u32(word(*k))
-                for n in [work.preparations, work.simplified, work.rows, work.depth]:
+                for n in [work.preparations, work.taken, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
                 effects.tell_walk(&reached, equation.as_ref(), &mut told)
                 unknown := self.build.take_declined()
@@ -460,23 +467,6 @@ impl Stage:
                 out.append(&mut told.bytes)
             _ => pass
         out
-
-    # What all that an instance calls does, as one digest: tables, then the
-    # rows of its item and arguments.
-    fn digest(&self, r: &mut Reader) -> List[u8]:
-        let .Some(t) = self.build.read(r) else:
-            return flagged(FAILED, "the job does not read")
-        let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        found := self.types.effects.digest(def, args)
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        out.hash(found)
-        out.bytes
 
     # The folds and the inlining of `b`, the instance at `args`, in the order
     # `pkg.opt.stage` gives.
@@ -587,29 +577,30 @@ impl Stage:
             gates: self.folds.cleaner.gates,
         }
 
-    # Writes one owned body: the body, what its callers read of it, its `view`,
-    # and what its exclusive copy relies on, with the copy where that is not
-    # 0. The driver keeps the fields and the view as bytes
-    # (`pkg.program.memory`). The members of a recursive component reach what
-    # each other do, so none has its fields. Gives what has no wire form.
+    # Writes one owned body: the body, what its exclusive copy relies on, what
+    # its callers read of it, its `view`, and the copy, where it has one. The
+    # driver keeps each as bytes (`pkg.program.memory`). The members of a
+    # recursive component reach what each other do, so none has its fields. Gives
+    # what has no wire form.
     fn written(&self, made: &Output, recursive: bool, view: string, out: &mut Writer) -> string?:
         pool := &*self.build.pool
         paths := &*self.build.paths
         if !tell_body(&made.body, pool, paths, self.build.told, out):
             return .Some(unwritable(&made.body, pool, paths))
+        relies := match &made.exclusive:
+            .Some((relies, _)) => relies
+            .None => 0
+        write_mask(relies, out)
         if recursive:
             out.len(0)
         else:
             write_fields(&made.owned.param_fields, out)
+        write_mask(made.lends, out)
         out.str(view)
-        out.u64(made.lends)
         match &made.exclusive:
-            .Some((relies, copy)) =>
-                out.u64(relies)
-                if !tell_body(copy, pool, paths, self.build.told, out):
-                    return .Some(unwritable(copy, pool, paths))
-            .None => out.u64(0)
-        .None
+            .Some((_, copy)) if !tell_body(copy, pool, paths, self.build.told, out) =>
+                .Some(unwritable(copy, pool, paths))
+            _ => .None
 
     # The `own` view's line for an owned body: its kept parameters, by local,
     # those it borrows, the one every result is, whether a call of it may
@@ -810,7 +801,7 @@ impl Stage:
                 words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
             let (mut r, _) = build.ask("c_lent", &tables, &words)
             for (_, mask) in &mut lends:
-                *mask = r.u64()
+                *mask = read_mask(&mut r)
             if !r.ok():
                 build.decline("what an instance receives lent")
         out.decide_lending(
@@ -1271,9 +1262,10 @@ impl Asker for Family:
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
-            # No other stage has found one.
+            # No other stage has found one, and no build keeps one.
             "summaries" =>
                 for _ in 0..r.u32():
+                    w.u8(0)
                     w.u8(0)
             "summarized" => self.told += usize(r.u32())
             _ => return []
@@ -1292,6 +1284,7 @@ fn plain_settings() -> List[u8]:
         w.u8(on)
     for _ in 0..4:
         w.u32(0)
+    w.u8(0)
     w.bytes
 
 # The function `def` of no parameters.
@@ -1536,8 +1529,9 @@ tests:
             let (mut r, _) = made_by(&stage, own_job(&talk, &[body.clone()]))
             assert_equal(r.u8(), DONE)
             assert_equal(talk.read_body(&mut r).phase, ELABORATED)
-            # No reference parameter, and the `own` view's line.
-            assert_equal((r.count(), r.str()), (0, "summary kept [] writes\n"))
+            # No reference parameter, nothing lent, and the `own` view's line.
+            assert_equal([for _ in 0..3 => r.count()], [0, 0, 0])
+            assert_equal(r.str(), "summary kept [] writes\n")
         assert_equal([for (kind, n) in &table.asked => (*kind, *n)], [("item", 1)])
 
     # The answer about the first member names the type that the second tells.
@@ -1594,7 +1588,7 @@ tests:
             # No generic local function of its own.
             assert_equal(r.count(), 0)
             # The inliner's work.
-            for _ in 0..4:
+            for _ in 0..5:
                 _ := r.u64()
             assert(table.talk.reads(&mut r))
             # Its callee has no body, so the walk goes no further.

@@ -47,20 +47,6 @@ pub(crate) fn emission() {
     tally(&EMISSIONS, 1);
 }
 
-#[cfg(feature = "testing")]
-#[path = "../tests/support/context_work.rs"]
-mod contexts;
-#[cfg(feature = "testing")]
-pub use contexts::{ContextWork, count_context_work};
-#[cfg(feature = "testing")]
-pub(crate) use contexts::{context_graph_step, context_item_step};
-#[cfg(not(feature = "testing"))]
-#[inline]
-pub(crate) fn context_graph_step() {}
-#[cfg(not(feature = "testing"))]
-#[inline]
-pub(crate) fn context_item_step() {}
-
 /// Counts the questions the optimizer's stage asks on this thread.
 pub fn count_stage_asks<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&STAGE_ASKS, run)

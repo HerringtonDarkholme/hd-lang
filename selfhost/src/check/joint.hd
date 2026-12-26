@@ -6,16 +6,14 @@
 ## Each is about a cycle, which is within one unit. A unit of one module is
 ## judged with its bodies. The modules of another are not always checked in one
 ## run, so each gives its part, which the driver keeps with it, and a job judges
-## the parts of them all ([`answer`]). So do the jobs about a module cycle and
-## a package (`check.joined`).
+## the parts of them all (`check.together`).
 ##
 ## Cost: what the parts hold.
-use pkg.check.hosts
 use pkg.check.always.{Marked, copied_around, marked_in}
 use pkg.check.body.{Checked, Module}
 use pkg.check.circular.{Hides, circular_results, hides_of}
 use pkg.check.grow.{Part, growing, no_part, part_of, read_part, write_part}
-use pkg.check.joined.{Flow, Told, order, reached, read_flow}
+use pkg.check.joined.Told
 use pkg.resolve.diag.Diags
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.src.Span
@@ -86,7 +84,7 @@ pub fn judged(pool: &Pool, parts: &List[Joint]) -> Diags:
         out.error(t.code, parts[t.part].places()[t.place], t.message)
     out
 
-## The bytes of `part`, which a `unit` job reads: none when it says nothing.
+## The bytes of `part`, which [`read_joint`] reads: none when it says nothing.
 pub fn joint_bytes(names: *mut Names, part: &Joint) -> List[u8]:
     let mut out = writer()
     if !part.is_empty():
@@ -112,9 +110,9 @@ pub fn joint_bytes(names: *mut Names, part: &Joint) -> List[u8]:
         out.bytes.append(&mut rows.bytes)
     out.bytes
 
-# Reads the part that [`joint_bytes`] wrote. It does not read when it is not
-# of this compiler, whose cache the driver keeps apart.
-fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
+## Reads the part that [`joint_bytes`] wrote. It does not read when it is not
+## of this compiler, whose cache the driver keeps apart.
+pub fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
     if r.at_end():
         return no_joint()
     let mut out = Joint { grow: read_part(r) }
@@ -138,77 +136,6 @@ fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
         calls := [for _ in 0..r.count() => tables.def(r.u32()).unwrap()]
         out.marked.push(Marked { def, at: none, bad, calls })
     out
-
-# The first line of a job for each question.
-let UNIT: string = "unit\n"
-let ORDER: string = "order\n"
-let REACH: string = "reach\n"
-let HOSTS: string = "hosts\n"
-
-## The question of the job `job`, and where its parts start; `.None` for a job
-## that is no question about several modules.
-pub fn question(job: &List[u8]) -> (string, usize)?:
-    for line in [UNIT, ORDER, REACH, HOSTS]:
-        if job.starts_with(&line.to_utf8()):
-            return .Some((line, line.len()))
-    .None
-
-## Does the job `job` about the question `of` ([`question`]): a count, and for
-## each module a blob, its part.
-##
-## `unit`, for the parts of [`joint_bytes`], and `reach`, for those of
-## `pkg.check.joined.write_flow`, answer the errors: a count, and for each the
-## module's number, that of the place there, its code and its message.
-##
-## `order`, for the flows of the modules of a cycle, answers 0 and the runs: a
-## count, and for each the module's number, the numbers of its first statement
-## and of the one after its last, and where its instructions start and end,
-## `u32.MAX` when the last statement is in it. Or it answers 1 and an error, whose
-## place is a statement.
-##
-## `hosts` is about the packages, in one part (`pkg.check.hosts`).
-pub fn answer(job: &List[u8], of: (string, usize)) -> List[u8]:
-    let (line, start) = of
-    let mut r = reader(job.slice(start, job.len()))
-    let mut out = writer()
-    if line == HOSTS:
-        _ := r.count()
-        return hosts.answer(r.blob())
-    if line == UNIT:
-        names := new_names()
-        let mut parts: List[Joint] = []
-        for _ in 0..r.count():
-            parts.push(read_joint(&mut reader(r.blob()), names))
-        write_told(&judge(&names.pool, &parts), &mut out)
-        return out.bytes
-    let mut parts: List[Flow] = []
-    for _ in 0..r.count():
-        parts.push(read_flow(&mut reader(r.blob())))
-    if line == REACH:
-        write_told(&reached(&parts), &mut out)
-        return out.bytes
-    match order(&parts):
-        .Runs(runs) =>
-            out.u8(0)
-            out.len(runs.len())
-            for run in &runs:
-                out.len(run.part)
-                out.len(run.from)
-                out.len(run.to)
-                out.u32(run.first)
-                out.u32(run.end.unwrap_or(0xFFFF_FFFF))
-        .Stuck(told) =>
-            out.u8(1)
-            write_told(&[told], &mut out)
-    out.bytes
-
-fn write_told(found: &List[Told], w: &mut Writer) -> void:
-    w.len(found.len())
-    for t in found:
-        w.len(t.part)
-        w.len(t.place)
-        w.str(t.code)
-        w.str(t.message)
 
 tests:
     use std.testing.assert_equal
@@ -236,9 +163,8 @@ tests:
             src := box(Src::new(0, source.bytes().collect()))
             names := u.names
             # The first function is in one module and the second in another.
-            let mut job = writer()
-            job.bytes = UNIT.to_utf8()
-            job.len(2)
+            read := new_names()
+            let mut parts: List[Joint] = []
             for k in 0..2:
                 one := [bodies[bodies.len() - 2 + k].clone()]
                 rows := [(src, &one)]
@@ -251,9 +177,6 @@ tests:
                 }
                 bytes := joint_bytes(names, &part)
                 assert_equal(judge(&names.pool, &[part]), [])
-                job.blob(&bytes)
-            of := question(&job.bytes)
-            let mut r = reader(answer(&job.bytes, of.unwrap()))
-            assert_equal(r.count() > 0, true, reason=source)
-            _ := (r.u32(), r.u32())
-            assert_equal(r.str(), code)
+                parts.push(read_joint(&mut reader(bytes), read))
+            found := judge(&read.pool, &parts)
+            assert_equal(found[0].code, code, reason=source)

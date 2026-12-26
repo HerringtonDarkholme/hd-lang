@@ -40,6 +40,23 @@ pub struct Hashed:
     ## What the calls that may take the body asked of it.
     pub judged: *mut Judged = judged()
 
+## What a call of one instance copies.
+@derive(Clone)
+pub enum Candidate:
+    ## Nothing: the call stays.
+    Kept
+    Ready(copy: *Hashed)
+    ## A reader too costly until its caller's constants are known, and the
+    ## parameters it only reads through.
+    Reader(copy: *Hashed, refs: u64)
+
+impl Candidate:
+    ## The copy that any call may take.
+    pub fn ready(&self) -> (*Hashed)?:
+        match self:
+            .Ready(copy) => .Some(copy)
+            _ => .None
+
 ## A closure's code as a function body, whose first locals are its
 ## captures, with whether each shares its variable through a cell.
 pub struct ClosureCode:
@@ -163,6 +180,16 @@ pub trait Program:
         pass
     ## Notes reads of the checked bodies of `defs`.
     fn reads_bodies(&self, _defs: &List[u32]) -> void:
+        pass
+
+    ## What another worker of the build found that a call of `def`'s instance
+    ## at `args` copies, with the reads of that noted; `.None` where none has
+    ## said yet, or the build has one worker.
+    fn shared(&self, _def: u32, _args: u32) -> Candidate?:
+        .None
+    ## Tells the other workers `found`, which this one made, and which the
+    ## reads that `reads` names went into.
+    fn share(&self, _def: u32, _args: u32, _found: &Candidate, _reads: u32) -> void:
         pass
 
 ## The passes the inliner runs on a copy. Each is the pass its own module

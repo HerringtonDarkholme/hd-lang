@@ -151,7 +151,6 @@ impl<'a> Packages<'a> {
             pipeline,
             doc_scopes,
             lints,
-            resolve_trace,
             check_output,
             check_roots,
             query,
@@ -194,7 +193,6 @@ impl<'a> Packages<'a> {
             instruction_origins: *instruction_origins,
             doc_scopes: *doc_scopes,
             lints: *lints,
-            resolve_trace: *resolve_trace,
             query: query.is_some(),
             test_chunks: test_chunks.is_some(),
             checked: *checked,
@@ -325,9 +323,6 @@ pub(crate) struct Wants {
     doc_scopes: bool,
     /// What the linter finds, which a stored result holds when asked.
     lints: bool,
-    /// The resolve stage's traces (`Output::resolve_traces`), which only a
-    /// build of each unit gives.
-    resolve_trace: bool,
     /// An editor's query, which a stored result does not answer.
     query: bool,
     test_chunks: bool,
@@ -349,7 +344,6 @@ impl Wants {
             c_tables,
             instruction_origins,
             doc_scopes,
-            resolve_trace,
             query,
             test_chunks,
             checked,
@@ -360,7 +354,6 @@ impl Wants {
         (caller || !c_tables)
             && !instruction_origins
             && !doc_scopes
-            && !resolve_trace
             && !query
             && !test_chunks
             && !checked
