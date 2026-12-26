@@ -139,7 +139,7 @@ impl Calls:
         let of = value
         let on = self_ty
         if kind == CHOICE_BOUND:
-            if self.through_table(on, trait_):
+            if build.through_table(on, trait_):
                 kind = CHOICE_TRAIT_VALUE
                 of = 0
             else:
@@ -158,10 +158,6 @@ impl Calls:
                     of = def
                 _ => break
         .TraitMethod(trait_, method, on, args, kind, of)
-
-    fn through_table(&self, on: u32, trait_: u32) -> bool:
-        build := self.build.clone()
-        dispatches_through(build.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
 
     # The parameter `k` of `item`, one of `n`, as the backend reads it: past
     # the written ones, the call's own place.
@@ -435,7 +431,7 @@ impl Calls:
             .Ref(to, _, _) => to
             _ => self_ty
         item := build.item(method)
-        (self.through_table(self_ty, trait_) || types.open(value)) && item.in_slot()
+        (build.through_table(self_ty, trait_) || types.open(value)) && item.in_slot()
 
     fn intrinsic(&self, c: &Callee) -> *ItemFacts:
         match c:

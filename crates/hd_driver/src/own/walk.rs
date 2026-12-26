@@ -25,7 +25,7 @@ use super::Node;
 
 /// A walked node's inlined body: made in this walk, or the store's bytes,
 /// decoded when its component's passes run ([`Run::decoded`]).
-pub(super) enum Form {
+pub(crate) enum Form {
     Body(Box<Body>),
     Stored(CacheSection),
 }
@@ -101,6 +101,42 @@ impl Equation {
             }
         }
         Some(())
+    }
+}
+
+/// How a release walk owns its bodies, each named by its place in the walk.
+pub(crate) struct Order {
+    /// What each writes.
+    pub(crate) writes: Vec<Writes>,
+    /// The components of each level, callees first: their members, and
+    /// whether these call each other or one calls itself.
+    pub(crate) levels: Vec<Vec<(Vec<usize>, bool)>>,
+}
+
+impl Order {
+    /// The one of `n` bodies, as `walked` in `pkg.program.walk` writes it;
+    /// `None` unless it names each body once.
+    pub(crate) fn read(r: &mut Reader<'_>, n: usize) -> Option<Self> {
+        let writes = (0..n).map(|_| get_writes(r)).collect();
+        let mut left = vec![true; n];
+        let mut levels = Vec::new();
+        for _ in 0..r.count() {
+            let mut level = Vec::new();
+            for _ in 0..r.count() {
+                let recursive = r.u8() != 0;
+                let mut members = Vec::new();
+                for _ in 0..r.count() {
+                    let k = r.u32() as usize;
+                    if !std::mem::replace(left.get_mut(k)?, false) {
+                        return None;
+                    }
+                    members.push(k);
+                }
+                level.push((members, recursive));
+            }
+            levels.push(level);
+        }
+        (!left.contains(&true)).then_some(Self { writes, levels })
     }
 }
 

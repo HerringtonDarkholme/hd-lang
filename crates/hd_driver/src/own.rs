@@ -89,7 +89,7 @@ pub(super) fn count_report_label() -> String {
 pub(super) struct Summaries {
     by_item: std::sync::Mutex<HashMap<Node, Summary>>,
     /// The members of recursive strongly connected components, each with
-    /// its component's first member in path order: a call between two
+    /// its component's first member in the walk's order: a call between two
     /// members reads the component's fixed point
     /// (`pkg.program.component`).
     cycle: std::sync::Mutex<HashMap<Node, Node>>,
@@ -857,52 +857,6 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn retained_call_cost(&self, callee: &Callee) -> usize {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod {
-                trait_,
-                method,
-                self_ty,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => {
-                if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
-                    return 0;
-                }
-                let Some(item) = self.p.items.get(method) else {
-                    return 0;
-                };
-                let names = self.run.names();
-                // Use the existing member-path index, not impl_target's
-                // method scan and generic-argument unification. A missing
-                // member uses the trait's default declaration.
-                names
-                    .paths
-                    .find(
-                        hd_base::PathId::from_raw(owner),
-                        hd_intern::PathKind::Member,
-                        names.text(item.name),
-                    )
-                    .map(|path| DefId::from_raw(path.raw()))
-                    .filter(|&def| self.p.items.get(def).is_some())
-                    .unwrap_or(method)
-            }
-            Callee::TraitMethod { .. } => return 0,
-        };
-        // A retained runtime/cold boundary dominates a small automatic
-        // copy's budget. Explicit Always still overrides this price.
-        if self.inline_hint(def) == InlineHint::Never
-            || self
-                .intrinsic(def)
-                .is_some_and(|key| hd_wasm::intrinsic_boundary(&key).is_some())
-        {
-            hd_opt::inline::LOCALLY_HOT_THRESHOLD
-        } else {
-            0
-        }
-    }
-
     pub(super) fn derived_method(&self, def: DefId) -> bool {
         use hd_iface::ImplKind;
         let items = &self.p.items;
@@ -1602,30 +1556,6 @@ impl Env<'_> {
         Ok(Some(owned))
     }
 
-    /// What each inlined body of a walk writes.
-    fn written(&self, made: &HashMap<Node, Walked>) -> HashMap<Node, Writes> {
-        let equations = (made.iter()).filter_map(|(&n, walked)| match walked {
-            Ok(Some((.., facts))) => Some((n, facts.equation.as_ref()?)),
-            _ => None,
-        });
-        self.solved_walk(equations)
-    }
-
-    fn solved_walk<'e>(
-        &self,
-        equations: impl IntoIterator<Item = (Node, &'e walk::Equation)>,
-    ) -> HashMap<Node, Writes> {
-        let mut equations: Vec<_> = equations.into_iter().collect();
-        if equations.is_empty() {
-            return HashMap::default();
-        }
-        // The solution is one whatever the order; the job's bytes are too.
-        equations.sort_stable_by_cached_key(|(n, _)| self.run.stable_id(*n).0);
-        // A stage that fails here fails on the bodies too, and says so there.
-        let solved = self.solved_writes(&equations).unwrap_or_default();
-        equations.iter().map(|(n, _)| *n).zip(solved).collect()
-    }
-
     /// What the passes made of the body of instance `node` writes, where a walk
     /// has recorded that.
     pub(super) fn recorded_writes(&self, node: Node) -> Option<Writes> {
@@ -1637,11 +1567,10 @@ impl Env<'_> {
         all.recorded.memory(self.run, node)
     }
 
-    /// The first fields of the referent of reference parameter `k` that `node`
-    /// or its callees may touch, sorted; `None` for any part.
-    pub(super) fn param_fields(&self, node: Node, k: u32) -> Option<Vec<u32>> {
-        let all = self.run.summaries.as_ref()?;
-        all.recorded.fields(self.run, node, k)
+    /// The fields of each reference parameter's referent that instance `node`
+    /// may touch, as its summary has them.
+    pub(super) fn param_fields(&self, node: Node) -> hd_tir::own::ParamFields {
+        (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self.run, node))
     }
 
     /// What a call of instance `node` writes, as far as is recorded.
@@ -2009,10 +1938,6 @@ impl Env<'_> {
 thread_local! {
     /// The bodies each running [`reading`] call has read, innermost last.
     static READS: RefCell<Vec<Vec<DefId>>> = const { RefCell::new(Vec::new()) };
-    /// Whether this thread is owning a component: a nested
-    /// [`Run::owned_bottom_up`] then stays on it, so no other component's
-    /// job runs inside this one.
-    static OWNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether this thread is doing ownership work ([`OwnWork`]).
     static OWN_WORK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This thread's copies of the run's read-mostly answers it has read
@@ -2041,26 +1966,6 @@ impl OwnWork {
 impl Drop for OwnWork {
     fn drop(&mut self) {
         OWN_WORK.set(self.0);
-    }
-}
-
-/// A component is owned until dropped, panic or not: this thread's
-/// `OWNING` is set, then put back.
-struct Owning {
-    outer: bool,
-}
-
-impl Owning {
-    fn enter() -> Self {
-        Self {
-            outer: OWNING.replace(true),
-        }
-    }
-}
-
-impl Drop for Owning {
-    fn drop(&mut self) {
-        OWNING.set(self.outer);
     }
 }
 
@@ -2110,13 +2015,13 @@ fn thread_facts<R>(run: u64, f: impl FnOnce(&mut ThreadFacts) -> R) -> R {
 }
 
 /// One strongly connected component [`Run::owned_bottom_up`] owns: its
-/// members in path order, whether it is recursive, and their inlined
+/// members in the walk's order, whether it is recursive, and their inlined
 /// bodies, taken by the thread that owns it.
 type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
 
 /// A node's inlined body with its hash and what a release walk reads of it
 /// ([`Run::inline_recorded`]); `None` for one without a body to inline.
-type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
+pub(super) type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
 
 /// Each walked node's inlined body and its hash, and in dev where its owned
 /// form is stored ([`Run::owned_bottom_up`]).
@@ -2323,13 +2228,6 @@ impl Run<'_> {
         }
     }
 
-    /// Whether a node's owned form may have a key ([`Run::owned_key`]):
-    /// release keys a component's instead (`reuse`), so its walk probes
-    /// the store for none.
-    fn keys_owned(&self) -> bool {
-        self.summaries.is_none()
-    }
-
     /// The store key of instance `n`'s owned form in a dev build, or
     /// `None` where a build may not share it: an item's own body's
     /// ([`Run::owned_std_key`], [`Run::package_owned_key`]), or a generic
@@ -2421,7 +2319,7 @@ impl Run<'_> {
     /// folds and the inliner copy in. The key holds the first; the entry
     /// holds the bodies read, each by path and TIR hash, and the
     /// declarations they and the body name, each by deep hash
-    /// ([`Run::decl_rows`]), and [`Run::stored_owned`] takes it only
+    /// ([`Run::decl_rows`]), and [`Run::owned_from`] takes it only
     /// while each still hashes the same (rustc's red-green check of a
     /// query's recorded reads). Keyed:
     /// - the settings in [`Run::owned_std_key`]'s key, and the root
@@ -2433,7 +2331,7 @@ impl Run<'_> {
     /// callees' summaries, and a build that promotes arguments, which
     /// reads callees' owned bodies.
     pub(super) fn package_owned_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        if self.summarizes() || self.gates.runs(Step::ArgPromote) {
+        if self.summarizes() {
             return None;
         }
         self.package_key_any(def, b)
@@ -2589,7 +2487,7 @@ impl Run<'_> {
         (def, args): Node,
         supplied: Option<(Hash128, usize)>,
     ) -> Option<Hash128> {
-        if self.summarizes() || self.gates.runs(Step::ArgPromote) {
+        if self.summarizes() {
             return None;
         }
         self.instance_key_any(p, (def, args), supplied)
@@ -2605,8 +2503,7 @@ impl Run<'_> {
         if args == TyList::EMPTY {
             return None;
         }
-        let std = if supplied.is_none() && !self.summarizes() && !self.gates.runs(Step::ArgPromote)
-        {
+        let std = if supplied.is_none() && !self.summarizes() {
             self.lazy_body(p, def)
                 .and_then(|b| self.std_key_any(def, b))
                 .filter(|_| self.std_arguments(args))
@@ -2654,18 +2551,6 @@ impl Run<'_> {
         );
         k.hash(instance);
         Some(k.finish())
-    }
-
-    /// The owned form stored under `key` ([`Run::owned_key`]), when every
-    /// body its passes read still has the TIR hash they read.
-    pub(super) fn stored_owned(
-        &self,
-        p: &ProgramTables,
-        key: Hash128,
-        args: TyList,
-    ) -> Option<Stored> {
-        let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
-        self.owned_from(p, &sections, args)
     }
 
     /// The owned form an `owned` entry's sections hold, while the bodies
@@ -3060,9 +2945,10 @@ impl Run<'_> {
         }
     }
 
-    /// Owns the instances `roots` reach through the callee scan.
-    /// Independent dev bodies use a worklist. Other walks process
-    /// strongly connected components in callee-first order.
+    /// Owns the instances `roots` reach by their calls: dev bodies, which
+    /// read nothing of each other, from a worklist
+    /// ([`Run::own_independent`]), and release ones callees first
+    /// ([`Run::own_walk`]).
     /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
     /// "Where they are computed"), which its callers' passes read. Dev
     /// records none, and takes a body from the store while its key
@@ -3073,219 +2959,88 @@ impl Run<'_> {
     /// Each instance's body is its item's own, or a generic item's at its
     /// type arguments ([`Env::inlined_instance`]), and the passes run over
     /// it once: an item's own body is its lazy body's owned entry, a
-    /// generic instance's is kept for collection (`Run::instances`). Each
-    /// component's members are owned in path order and marked when it is
-    /// recursive. A body the walk leaves unowned is owned again by
+    /// generic instance's is kept for collection (`Run::instances`). A body
+    /// the walk leaves unowned is owned again by
     /// `Run::body_of` or `Env::owned_instance`, which report a refusal.
     ///
     /// The probes outlive the walk ([`Probes`]): collection asks for each
     /// body by its own call, and a body taken from the store ends its walk
     /// at once, so the callees of a stored body are probed when it is
     /// taken, for the walks collection starts next.
-    /// Cost: one store probe per dev node, and one lock per level's
-    /// component.
+    /// Cost: one store probe per dev node, and one lock per component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
-        let owned = |n: Node| self.is_owned(p, n);
-        let roots: Vec<Node> = roots.iter().copied().filter(|&n| !owned(n)).collect();
+        let unowned = roots.iter().copied().filter(|&n| !self.is_owned(p, n));
+        let roots: Vec<Node> = unowned.collect();
         if roots.is_empty() {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
         let _work = OwnWork::enter();
-        // A nested walk stays on its thread ([`OWNING`]), and its probes
-        // would record their reads on other threads than the reading
-        // that wants them ([`reading`]).
-        let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
-        if !nested && self.keys_owned() && !self.gates.runs(Step::ArgPromote) {
+        // No step that records its reads asks for a walk, which would read
+        // on other threads what the job's own reading wants
+        // ([`reading`]).
+        debug_assert!(READS.with_borrow(Vec::is_empty), "a walk inside a job");
+        if self.summaries.is_none() {
             self.own_independent(p, roots);
             return;
         }
-        self.with_env(p, |env| {
-            let keys = RefCell::new(HashMap::<Node, Hash128>::default());
-            let done = |n: Node| {
-                // A nested walk takes no probe: the reads it records are
-                // the ones its own thread makes.
-                let probe = {
-                    let mut probes = lock(&p.probes);
-                    probes.seen.insert(n);
-                    (!nested).then(|| probes.made.remove(&n)).flatten()
-                };
-                if owned(n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
-                    return true;
-                }
-                // A probe's lookup counts here, where a serial walk makes it.
-                let (key, stored) = if let Some(OwnedProbe { key, hit, stored }) = probe {
-                    if let Some(hit) = hit {
-                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
-                    }
-                    (key, stored)
-                } else {
-                    if !self.keys_owned() {
-                        return false;
-                    }
-                    let mut counters = lock(&self.counters);
-                    counters.owned_probes += 1;
-                    counters.owned_serial_probes += 1;
-                    drop(counters);
-                    let key = self.owned_key(env, n);
-                    (key, key.and_then(|key| self.stored_owned(p, key, n.1)))
-                };
-                let Some(key) = key else {
-                    return false;
-                };
-                let Some(stored) = stored else {
-                    keys.borrow_mut().insert(n, key);
-                    return false;
-                };
-                if !nested {
-                    self.probe_callees(p, &stored.callees);
-                }
-                self.take_stored(p, n, stored);
-                true
-            };
-            let inlined = RefCell::new(Inlined::default());
-            // Each entered node's callees, for its component's level.
-            let edges = RefCell::new(HashMap::<Node, Vec<Node>>::default());
-            // Each inlined node's memory equation, for its component.
-            let equations = RefCell::new(HashMap::<Node, walk::Equation>::default());
-            // The bodies of a release walk, inlined before it orders them.
-            let mut made = if nested || self.summaries.is_none() {
-                HashMap::default()
-            } else {
-                self.inline_reached(p, &roots)
-            };
-            // What each of them writes, solved at once.
-            let mut written = env.written(&made);
-            let mut callees = |n: Node| {
-                let key = keys.borrow().get(&n).copied();
-                // A refused body stays unowned: `owned_instance` reports it.
-                let (walked, read) = if key.is_some() {
-                    let (made, read) = reading(|| env.inlined_instance(n));
-                    (made.map(|made| made.map(Expanded::walked)), read)
-                } else {
-                    let walked = made.remove(&n).unwrap_or_else(|| {
-                        self.inline_recorded(p, env, n, || env.inlined_instance(n))
-                    });
-                    (walked, Vec::new())
-                };
-                let out = if let Ok(Some((form, hash, facts))) = walked {
-                    let store = key.map(|key| Store {
-                        key,
-                        reads: read,
-                        callees: facts.callees.clone(),
-                    });
-                    inlined.borrow_mut().insert(n, (form, hash, store));
-                    if let Some(equation) = facts.equation {
-                        equations.borrow_mut().insert(n, equation);
-                    }
-                    facts.callees
-                } else {
-                    Vec::new()
-                };
-                if !nested {
-                    self.probe_callees(p, &out);
-                }
-                edges.borrow_mut().insert(n, out.clone());
-                out
-            };
-            // The components to own, by level: a component's level is one
-            // above its highest callee component's in this walk, so the
-            // components of one level call none of each other's members.
-            let mut levels: Vec<Vec<Component>> = Vec::new();
-            let mut level_of: HashMap<Node, usize> = HashMap::default();
-            let names = self.names();
-            let mut canons = hd_mono::layout::CanonMemo::default();
-            // A member's path, then one digest of its type arguments.
-            let mut order = |n: &Node| {
-                let mut args = StableHasher::new("instance-order-v1");
-                for &t in self.pool.list_items(n.1) {
-                    args.hash(hd_mono::layout::canon(
-                        &self.pool,
-                        &|d| names.path_hash(d),
-                        &mut canons,
-                        t,
-                    ));
-                }
-                (names.path(n.0), args.finish())
-            };
-            let mut own = |members: &mut Vec<Node>, recursive: bool| {
-                members.sort_stable_by_cached_key(&mut order);
-                let indices: HashMap<_, _> = members
-                    .iter()
-                    .copied()
-                    .enumerate()
-                    .map(|(i, n)| (n, i))
-                    .collect();
-                if let Some(all) = &self.summaries {
-                    let mut made = equations.borrow_mut();
-                    // A nested walk found its bodies one at a time.
-                    let own: HashMap<_, _> = (members.iter())
-                        .filter(|m| !written.contains_key(*m))
-                        .filter_map(|m| Some((*m, made.remove(m)?)))
-                        .collect();
-                    written.extend(env.solved_walk(own.iter().map(|(n, e)| (*n, e))));
-                    for member in members.iter() {
-                        self.register(*member);
-                        // One with no body may write anything.
-                        let writes = written.remove(member).unwrap_or(Writes::EXTERNAL);
-                        all.recorded.set_memory(*member, writes);
-                    }
-                    if recursive {
-                        for &m in members.iter() {
-                            lock(&all.cycle).insert(m, members[0]);
+        // A stage that fails here leaves the bodies unowned.
+        if let Err(e) = self.with_env(p, |env| self.own_walk(p, env, &roots)) {
+            lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
+        }
+    }
+
+    /// Owns what a release walk from `roots` reaches, in the levels the
+    /// stage gives (`pkg.program.walk`): the components of one read only
+    /// what lower levels left, so they are owned at once on the task's
+    /// threads. Each writes only its members' entries, so the result is the
+    /// same at any thread count.
+    fn own_walk(&self, p: &ProgramTables, env: &Env<'_>, roots: &[Node]) -> StageResult<()> {
+        let mut made: Vec<(Node, Walked)> = self.inline_reached(p, roots).into_iter().collect();
+        // An order that no edit elsewhere in the program changes.
+        made.sort_stable_by_cached_key(|(n, _)| self.stable_id(*n).0);
+        let walk::Order { writes, levels } = env.ordered(&made)?;
+        if let Some(all) = &self.summaries {
+            for ((n, _), writes) in made.iter().zip(writes) {
+                self.register(*n);
+                all.recorded.set_memory(*n, writes);
+            }
+        }
+        // The driver of a component takes its bodies. A refused one stays
+        // unowned: `owned_instance` reports it.
+        let mut bodies: Vec<_> = (made.into_iter())
+            .map(|(n, walked)| {
+                let form = walked.ok().flatten().map(|(form, hash, _)| (form, hash));
+                (n, form)
+            })
+            .collect();
+        for level in levels {
+            let components: Vec<Component> = (level.into_iter())
+                .map(|(places, recursive)| {
+                    let mut inlined = Inlined::default();
+                    let mut members = Vec::with_capacity(places.len());
+                    for k in places {
+                        let (n, form) = &mut bodies[k];
+                        members.push(*n);
+                        if let Some((form, hash)) = form.take() {
+                            inlined.insert(*n, (form, hash, None));
                         }
                     }
-                }
-                let edges = edges.borrow();
-                let level = members
-                    .iter()
-                    .flat_map(|m| edges.get(m).into_iter().flatten())
-                    .filter(|c| !indices.contains_key(*c))
-                    .filter_map(|c| level_of.get(c))
-                    .map(|&l| l + 1)
-                    .max()
-                    .unwrap_or(0);
-                let mut inlined = inlined.borrow_mut();
-                let bodies = members
-                    .iter()
-                    .filter_map(|m| Some((*m, inlined.remove(m)?)))
-                    .collect();
-                for &m in members.iter() {
-                    level_of.insert(m, level);
-                }
-                if levels.len() <= level {
-                    levels.resize_with(level + 1, Vec::new);
-                }
-                levels[level].push(std::sync::Mutex::new(Some((
-                    std::mem::take(members),
-                    recursive,
-                    bodies,
-                ))));
-            };
-            hd_opt::inline::bottom_up(&roots, &done, &mut callees, &mut own);
-            // The passes over a component read only its callees' summaries
-            // and its own members' assumptions, so one level's components
-            // run on the task's threads (LLVM's CGSCC order, a level at a
-            // time). Each writes only its members' entries, so the result
-            // is the same at any thread count. A nested walk stays on its
-            // thread ([`OWNING`]). Dev passes read neither summaries nor,
-            // without argument promotion, a callee's owned body: all its
-            // components are one level.
-            if !self.summarizes() && !self.gates.runs(Step::ArgPromote) {
-                levels = vec![levels.into_iter().flatten().collect()];
-            }
-            for level in &levels {
-                if nested || level.len() == 1 {
-                    for c in level {
-                        self.own_component(p, env, c);
+                    if let Some(all) = self.summaries.as_ref().filter(|_| recursive) {
+                        lock(&all.cycle).extend(members.iter().map(|&m| (m, members[0])));
                     }
-                } else {
-                    hd_sched::par_map(level, |c| {
-                        self.with_env(p, |env| self.own_component(p, env, c));
-                    });
-                }
+                    std::sync::Mutex::new(Some((members, recursive, inlined)))
+                })
+                .collect();
+            if let [c] = &components[..] {
+                self.own_component(p, env, c);
+            } else {
+                hd_sched::par_map(&components, |c| {
+                    self.with_env(p, |env| self.own_component(p, env, c));
+                });
             }
-        });
+        }
+        Ok(())
     }
 
     /// Probes the store for each of `callees` that no walk has probed or
@@ -3302,9 +3057,6 @@ impl Run<'_> {
     /// cost: one probe per fresh callee, on the task's threads, and one
     /// store of each hit's owned form on this thread.
     fn probe_callees(&self, p: &ProgramTables, callees: &[Node]) {
-        if !self.keys_owned() {
-            return;
-        }
         let mut fresh = fresh_callees(p, callees);
         while fresh.len() >= PROBE_BATCH {
             let got = hd_sched::par_map(&fresh, |&c| {
@@ -3379,13 +3131,12 @@ impl Run<'_> {
 
     /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
     /// recursive one's borrows first (`pkg.program.component`), then the
-    /// passes over each member in path order; in dev each owned member is
+    /// passes over each member in the walk's order; in dev each owned member is
     /// stored with the bodies its inlining and its passes read.
     fn own_component(&self, p: &ProgramTables, env: &Env<'_>, c: &Component) {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let _owning = Owning::enter();
         let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).

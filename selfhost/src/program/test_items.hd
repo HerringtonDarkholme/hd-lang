@@ -142,7 +142,9 @@ impl Asker for Items:
         let mut r = reader(request.clone())
         t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
         let mut w = writer()
-        w.u32(if self.noted: u32(self.asked) - 1 else: NONE)
+        note := if self.noted: u32(self.asked) - 1 else: NONE
+        # Each of several summaries has a note of its own.
+        w.u32(if kind == "own_summaries": NONE else: note)
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes
@@ -177,22 +179,25 @@ impl Asker for Items:
                     w.u32(args)
                 .None => w.u8(0)
             return w.bytes
-        def := t.def(r.u32()).unwrap()
+        if kind != "own_summaries":
+            return []
+        nodes := [for _ in 0..r.count() => (r.u32(), r.u32())]
         plain := Left {}
-        left := self.left.get(&def).unwrap_or(&plain)
-        match kind:
-            "own_summary" =>
-                w.u8(if left.settled: 1 else: 0)
-                match left.loan:
-                    .Some(at) =>
-                        w.u8(1)
-                        w.u8(at)
-                    .None => w.u8(0)
-                w.u64(left.lent)
-                # No walk recorded what it writes.
-                w.u8(0)
-                if left.settled:
-                    w.u64(left.lends)
-                    w.u64(left.relies)
-            _ => return []
+        for (def, _) in nodes:
+            left := self.left.get(&t.def(def).unwrap()).unwrap_or(&plain)
+            w.u32(note)
+            w.u8(if left.settled: 1 else: 0)
+            match left.loan:
+                .Some(at) =>
+                    w.u8(1)
+                    w.u8(at)
+                .None => w.u8(0)
+            w.u64(left.lent)
+            # No walk recorded what it writes.
+            w.u8(0)
+            # Nor the fields it reaches.
+            w.len(0)
+            if left.settled:
+                w.u64(left.lends)
+                w.u64(left.relies)
         w.bytes

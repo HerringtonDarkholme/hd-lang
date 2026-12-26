@@ -12,13 +12,13 @@ use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
 use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{OwnCx, ParamFields, Summary, Tri, Uncopied};
-use hd_types::wire::{Tables, Told};
+use hd_types::wire::Told;
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_answers::opt;
-use super::opt_stage::{self, Made, Message};
-use super::own::{Marking, Settling};
+use super::opt_answers::{opt, unhex};
+use super::opt_stage::{self, Made, Message, Note};
+use super::own::{Marking, Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
 pub(super) struct Member {
@@ -327,40 +327,55 @@ impl Env<'_> {
         }))
     }
 
-    /// What the summary of an instance says of a call that runs it: all of
-    /// it once the instance is owned; before, what holds for one job.
-    pub(super) fn own_summary_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let k = if kind == "own_summary" { 0 } else { r.u32() };
-        let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-        match kind {
-            "own_summary" => {
-                let settled = self.settled(node);
-                w.u8(u8::from(settled));
-                if let Some(at) = opt(self.return_loan_layout(node.0, node.1), w) {
-                    w.u8(at);
-                }
-                w.u64(self.lent_mask(node));
-                if let Some(writes) = opt(self.recorded_writes(node), w) {
-                    super::own::walk::put_writes(w, writes);
-                }
-                if settled {
-                    let (lends, relies) = self.summary_masks(node);
-                    w.u64(lends);
-                    w.u64(relies);
-                }
-            }
-            "own_fields" => {
-                w.u8(u8::from(self.settled(node)));
-                rows(self.param_fields(node, k).as_deref(), w);
-            }
-            _ => return None,
+    /// What the summary of instance `node` says of a call that runs it: all
+    /// of it once the instance is owned; before, what holds for one job.
+    fn summary_words(&self, node: Node, w: &mut Writer) {
+        let settled = self.settled(node);
+        w.u8(u8::from(settled));
+        if let Some(at) = opt(self.return_loan_layout(node.0, node.1), w) {
+            w.u8(at);
         }
-        Some(())
+        w.u64(self.lent_mask(node));
+        if let Some(writes) = opt(self.recorded_writes(node), w) {
+            super::own::walk::put_writes(w, writes);
+        }
+        let fields = self.param_fields(node);
+        w.len_of(&fields);
+        for (k, fields) in &fields {
+            w.u32(*k);
+            rows(fields.as_deref(), w);
+        }
+        if settled {
+            let (lends, relies) = self.summary_masks(node);
+            w.u64(lends);
+            w.u64(relies);
+        }
+    }
+
+    /// The answer to a question about the summaries of several callees, a
+    /// count and their rows: each after the number of a note of its own, so
+    /// a job that reads one depends on no other. An unsettled one holds for
+    /// its job alone, whose own frame took its reads in: it needs no note.
+    pub(super) fn summaries_answer(
+        &self,
+        words: &str,
+        notes: &mut Vec<Note>,
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
+        let bytes = unhex(words)?;
+        let r = &mut Reader::new(&bytes);
+        let t = self.read_told(r, told)?;
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+            let answer = self.noted(notes, || {
+                let mut w = Writer::default();
+                self.owning(|| self.summary_words(node, &mut w));
+                let settled = w.bytes.first() == Some(&1);
+                (w.bytes, settled)
+            });
+            w.bytes.extend(answer);
+        }
+        r.ok().then_some(w.bytes)
     }
 }

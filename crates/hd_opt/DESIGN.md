@@ -71,7 +71,7 @@ constructor), so a `for` over a user iterator keeps no tag; and
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis). Under the `SUMMARIES` flag the driver owns
-bodies callees first, in `inline::bottom_up`'s order, and records their
+bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
 runs before the ownership passes. Suspension lowering does liveness in
 every pipeline, so no flag names it.
