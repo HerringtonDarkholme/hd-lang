@@ -31,7 +31,7 @@ A test of `hd_driver` picks its store by what it checks:
 
 | The test checks | Store |
 | --- | --- |
-| what a build produces, and nothing about reuse | `warm_store()` in `tests/all/main.rs`, one for all such tests |
+| what a build produces, and nothing about reuse | `warm_store()` in `crates/hd_driver/tests/all/main.rs`, one for all such tests |
 | what an edit reuses or makes again, or the program's own cold work | `hd_testkit::warm_std_store()`, empty over std's interfaces and checked bodies |
 | std's own checks, a claim or the order a build runs in | `MemoryStore::default()`, empty |
 
