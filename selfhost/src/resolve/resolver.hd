@@ -11,6 +11,7 @@
 ## + links) per unit, plus one world question per name a use binds.
 use std.collections.Set
 use std.mem.replace
+use pkg.resolve.job.lone_module
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL, bound_names, broken_names, decl_kind, head_name_span, heads}
 use pkg.resolve.hints.home_of
@@ -47,7 +48,7 @@ use pkg.resolve.uses.{
     use_decls,
 }
 use pkg.resolve.visible.{hidden_prefix, is_root_path}
-use pkg.resolve.world.{Answers, Iface, Library, ModIn, Questions, Session, Store, UnitIn, read_job}
+use pkg.resolve.world.{Answers, Iface, Library, ModIn, Questions, Session, Store, UnitIn}
 use pkg.syntax.kind.IMPL_DECL
 use pkg.types.intern.NONE
 
@@ -1128,9 +1129,7 @@ fn library(store: *mut Store, live: *mut dyn Questions, path: string) -> *mut Li
     match store.lib:
         .Some(known) => return known
         .None => pass
-    let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
-    let mut unit = taken
-    unit.over = true
+    let mut unit = lone_module(live, path).expect("the library is a module of the run")
     s := bind_scopes(&mut unit, store, true)
     let mut kinds = s.r.kinds.clone()
     for h in &s.heads[0]:
@@ -1325,7 +1324,8 @@ impl Exports:
 
 tests:
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store, read_bundle}
+    use pkg.resolve.texts.unit_of
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
     # What binding the scopes of a unit and naming its exports gave.
     struct ScopeStage:
@@ -1398,14 +1398,10 @@ tests:
     it("the paths of a unit that is not built name what does not exist"):
         text := "use pkg.gone\nuse pkg.away.{x}\nuse pkg.here.y\nuse pkg.here\nuse dep.none.z\nuse super.super.q\n"
         store := new_store()
-        let mut bundle = "unit app.m\nmodule app.m 0 ${text.len()}\n$text\nroots app app.m app none 0\n"
-        for (m, unit) in [("gone", "-"), ("away", "-"), ("here.y", "-"), ("here", "app.here")]:
-            bundle += "ask unit app.$m $unit\nask outside app.$m -\n"
-        bundle += "ask unit app app\nend\n"
-        units := match read_bundle(store.names, bundle.to_utf8()):
-            .Ok(units) => units
-            .Err(message) => panic(message)
-        let mut unit = units[0].clone()
+        let mut unit = unit_of("app.m", "app", &[("app.m", text)])
+        for (m, holder) in [("gone", "-"), ("away", "-"), ("here.y", "-"), ("here", "app.here")]:
+            unit.answers.unit["app.$m"] = holder
+        unit.answers.unit["app"] = "app"
         found := use_paths(&mut unit, store)
         # `pkg.gone` may be an item of `pkg`, which its interface decides.
         assert_equal(

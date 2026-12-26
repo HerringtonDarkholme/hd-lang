@@ -6,7 +6,6 @@
 //! `docs/compiler/type-checking.md` (trait solver)).
 
 pub mod content;
-pub mod context_map;
 pub mod impl_wire;
 pub mod impls;
 pub mod part_sets;

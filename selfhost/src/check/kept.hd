@@ -12,8 +12,9 @@
 ## before it:
 ##
 ## 0. the diagnostics ([`Rows`]);
-## 1. the hash of all that a program reads of the module, whether it has an
-##    initialization, and the hash of its items;
+## 1. the hash of all that a program reads of the module, what the run asks of
+##    it at once (`CHECKED` and the bits after it of `pkg.graph.together`), and
+##    the hash of its items;
 ## 2. its items, in the bytes of `encode_items`: those of its test cases and the
 ##    methods that its derivations add are among them, and a callable that
 ##    writes no result or row has the one that its body gives;
@@ -23,15 +24,15 @@
 ##    name, the name of its registration function, the name of its own, its
 ##    `ignore`, its `expect_panic` and why it can't run, each text or none, and
 ##    where its call starts;
-## 5. its flow: how many statements and how many crossing closures it has; the
-##    tables (`pkg.types.wire`), and a count and the bindings that only their
-##    statement stores; a blob of what the ownership passes ask of its bodies
-##    (`check.passed`); where each statement and each closure is; and a blob for
-##    the jobs that judge several modules (`check.joined`);
+## 5. its flow: how many statements and how many crossing closures it has,
+##    where each is, and a blob for the jobs that judge several modules
+##    (`check.together`); the tables (`pkg.types.wire`), and a count and the
+##    bindings that only their statement stores; and a blob of what the ownership
+##    passes ask of its bodies (`check.passed`);
 ## 6. a count and where it names `dbg`, each with whether it calls it there;
 ## 7. how its bodies' frames are named and where they stand (`check.frames`);
 ## 8. a count and the places of its part of its unit's checks (`check.joint`),
-##    and a blob, that part;
+##    and a blob, that part (`check.together`);
 ## 9. the C tables of its host traits: none, or a count, each one's library, and
 ##    a blob of the tables (`pkg.host_abi.c.encode`);
 ## 10. only for one with [`ModIn.lasting`], the tables, a count, and its
@@ -48,6 +49,7 @@ use pkg.check.frames.{Framed, write_frames}
 use pkg.check.header.{Apart, Declared}
 use pkg.check.instance.Derived
 use pkg.check.joined.{MUTABLE, SHORT, WRITTEN}
+use pkg.graph.together.{CHECKED, CROSSING, ERRORS, INITIALIZES, PART, PLACES, STATEMENTS}
 use pkg.check.joint.{Joint, joint_bytes}
 use pkg.check.part.{
     DEFAULT_PART,
@@ -162,14 +164,18 @@ impl Rows:
     # The slot of a declaration (`pkg.resolve.anchor`), whose place its own
     # module decides: the slot, a blob of tables, and its row there.
     fn item(&mut self, def: u32, slot: u32) -> void:
-        paths := &self.names.paths
-        let mut tables = table_writer()
-        row := tables.def(paths, def)
-        let mut head = writer()
-        tables.write(paths, &mut head)
-        self.w.u32(slot)
-        self.w.take_blob(head.bytes)
-        self.w.u32(row)
+        write_slot(self.names, def, slot, &mut self.w)
+
+## Writes a slot of the declaration `def`: the slot, a blob of tables, and its
+## row there.
+pub fn write_slot(names: &Names, def: u32, slot: u32, w: &mut Writer) -> void:
+    let mut tables = table_writer()
+    row := tables.def(&names.paths, def)
+    let mut head = writer()
+    tables.write(&names.paths, &mut head)
+    w.u32(slot)
+    w.take_blob(head.bytes)
+    w.u32(row)
 
 # A question that the checker leaves open, which is a bug of it: where, what it
 # is of, and which one.
@@ -417,10 +423,6 @@ fn entry_sections(
     )
     tables := c_tables(found)
     content.raw(&tables)
-    let mut meta = writer()
-    meta.hash(finish(&content))
-    meta.u8(if starts: 1 else: 0)
-    meta.hash(items_hash)
     let mut dbg_rows = writer()
     dbg_rows.len(summary.dbg.len())
     for (at, called) in &summary.dbg:
@@ -428,10 +430,27 @@ fn entry_sections(
         dbg_rows.u8(if called: 1 else: 0)
     let mut joint = writer()
     places := found.joint.places()
+    placed := !places.is_empty()
     joint.len(places.len())
     for at in places:
         e.lines.write_span(at, &mut joint)
-    joint.take_blob(joint_bytes(names, &found.joint))
+    part := joint_bytes(names, &found.joint)
+    let mut what = CHECKED
+    for (bit, on) in [
+        (ERRORS, errors),
+        (STATEMENTS, !summary.stmts.is_empty()),
+        (CROSSING, !summary.roots.is_empty()),
+        (PART, !part.is_empty()),
+        (PLACES, placed),
+        (INITIALIZES, starts),
+    ]:
+        if on:
+            what |= bit
+    joint.take_blob(part)
+    let mut meta = writer()
+    meta.hash(finish(&content))
+    meta.u8(what)
+    meta.hash(items_hash)
     let mut out = [
         [],
         meta.bytes,
@@ -496,12 +515,12 @@ fn flow_section(
     let mut w = writer()
     w.len(summary.stmts.len())
     w.len(summary.roots.len())
-    tables.write(&names.paths, &mut w)
-    w.append(rows.bytes)
     for places in [&summary.stmts, &summary.roots]:
         for at in places:
             lines.write_span(*at, &mut w)
     w.blob(&summary.flow)
+    tables.write(&names.paths, &mut w)
+    w.append(rows.bytes)
     w.bytes
 
 # The test cases, without the places of their calls when `lines` is `.None`.

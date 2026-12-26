@@ -2,12 +2,10 @@
 //! `crates/hd_iface/DESIGN.md` §4.13): the unit it gives, its answers to
 //! what the stage asks, and the interface entry it takes back.
 //!
-//! A unit crosses as a bundle, the form the equivalence harness writes to
-//! disk (`resolve_trace`), so the stage reads one format; in the compiler
-//! a module's line names its parse, which the stage holds. The answers
-//! follow on demand, one per module or unit asked about, since a unit
-//! reads a few of the interfaces its closure holds; rustc's query calls
-//! are such a boundary too. What comes back is the entry the store keeps
+//! A job names a unit and its modules by their places in the project
+//! (`Run::project`). The interfaces and the parses that it reads follow on
+//! demand, since a unit reads a few of the interfaces its closure holds;
+//! rustc's query calls are such a boundary too. What comes back is the entry the store keeps
 //! per unit (`Run::unit_iface`), so the driver reads it as it reads a
 //! stored one.
 
@@ -15,9 +13,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, ModuleId};
+use hd_base::{DefId, Hash128, ModuleId};
 use hd_iface::iface::{ImportIndex, Names};
-use hd_project::UseRoots;
 use hd_types::impls::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
@@ -25,7 +22,7 @@ use hd_stages::UnitColumns as Columns;
 
 use crate::front::graph::{HeldIface, SECTIONS};
 
-/// What the driver asks the stage for, the first line of its bundle.
+/// What the driver asks the stage for ([`job`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitGoal {
     /// The unit's interface entry ([`UnitEntry`]).
@@ -37,24 +34,15 @@ pub enum UnitGoal {
     /// first column alone.
     Bodies,
     /// What the templates that tuples and unions derive with, those of the
-    /// only module the bundle names, ask of each member ([`plans`]): the
+    /// only module the job names, ask of each member ([`plans`]): the
     /// first column alone.
     Plans,
-    /// One module of the unit, the only one the bundle names, as the
-    /// checks read it: five columns, its items, their documentation, its
-    /// facts, and what its uses and its `tests:` block report. Only a trace
-    /// asks (`resolve_trace`).
-    Module,
-    /// The names that the scope of the only module the bundle names binds
+    /// The names that the scope of the only module the job names binds
     /// (`scope_names` of `selfhost/src/front.hd`): the first column alone.
     Scope,
     /// Which use paths name no root or no module, for a unit the run
     /// builds no interface of: the last column of [`UnitEntry`] alone.
     Paths,
-    /// Std's import index (`selfhost/src/resolve/std_names.hd`), of the
-    /// unit of all std's modules: the last column alone. Any other job may
-    /// give that column too, when a hint made the stage build the index.
-    Hints,
 }
 
 impl UnitGoal {
@@ -64,9 +52,7 @@ impl UnitGoal {
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
             UnitGoal::Plans => "plans",
-            UnitGoal::Module => "module",
             UnitGoal::Scope => "scope",
-            UnitGoal::Hints => "hints",
             UnitGoal::Paths => "paths",
         }
     }
@@ -116,239 +102,22 @@ impl UnitEntry {
     }
 }
 
-/// A module of a unit, as a bundle gives it to the stage.
-pub(crate) struct ModLines<'a> {
-    pub path: &'a str,
-    pub tests: bool,
-    pub roots: &'a UseRoots,
-    /// For a REPL input: the modules its session is made of, in the order
-    /// they nest.
-    pub session: Option<&'a [Nested]>,
-    pub source: Source<'a>,
-    pub entering: &'a Entering,
-    /// What a job for bodies asks of the module.
-    pub check: Option<&'a Checking>,
-}
-
-/// What of a module depends on the program that a run starts, which only
-/// the driver knows.
-#[derive(Debug, Default)]
-pub(crate) struct Entering {
-    /// Whether its top level runs as entry behavior in this run
-    /// (`Run::runs_entry_behavior`).
-    pub runs: bool,
-    /// Whether its public `main` is an entry point (`Run::entry_module`).
-    pub module: bool,
-    /// Its path as its declarations print, when that is another
-    /// (`Run::printed_module`).
-    pub prints: Option<String>,
-    /// Its file, as a call site's record names it (`fn.caller.record`).
-    pub file: String,
-}
-
-/// A module whose top-level names a REPL input sees.
-pub(crate) struct Nested {
-    /// What declares them: `src/lib.hd`, or `repl#N`.
-    pub by: String,
-    pub module: String,
-    pub unit: String,
-}
-
-/// A module's text in a bundle.
-pub(crate) enum Source<'a> {
-    /// The text itself, for a bundle on disk.
-    Text(&'a str),
-    /// Its key ([`file_key`]): the stage holds its parse, or asks for the
-    /// text once (`source PATH`). For a module a query asked about, an
-    /// item whose parse errors left its tree whole is an item
-    /// (`Run::parse_of`).
-    Key { key: &'a str, asked: bool },
-}
-
 /// The name a stage holds a file's parse under for one run: its text's
 /// hash, since a parse is a function of the text alone, so two modules of
 /// one text have one parse.
-/// `HD_WORK`'s `stage_key_bytes` counts the bytes hashed.
-pub(crate) fn file_key(text: &str) -> String {
-    hd_base::work::add(hd_base::work::Counter::StageKeyBytes, text.len() as u64);
-    format!("{:032x}", hd_base::hash128(text.as_bytes()).0)
+pub(crate) fn file_key(source: Hash128) -> String {
+    format!("{:032x}", source.0)
 }
 
-/// The modules of the unit at `path` as a bundle's lines: each module's
-/// source or its key, use roots and, for a REPL input, session. The
-/// caller ends the unit with its answers, if any, and `end`.
-pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>>) -> Vec<u8> {
-    let mut bundle = Vec::new();
-    let mut head = format!("unit {path}\n");
-    for m in mods {
-        let tests = u8::from(m.tests);
-        match m.source {
-            Source::Key { key, asked } => {
-                let asked = u8::from(asked);
-                let _ = writeln!(head, "file {} {tests} {key} {asked}", m.path);
-            }
-            Source::Text(text) => {
-                let _ = writeln!(head, "module {} {tests} {}", m.path, text.len());
-                bundle.extend_from_slice(head.as_bytes());
-                bundle.extend_from_slice(text.as_bytes());
-                head.clear();
-                head.push('\n');
-            }
-        }
-        let Entering {
-            runs,
-            module,
-            prints,
-            file,
-        } = m.entering;
-        if *runs || *module {
-            let _ = writeln!(head, "entry {} {}", u8::from(*runs), u8::from(*module));
-        }
-        if let Some(prints) = prints {
-            let _ = writeln!(head, "prints {prints}");
-        }
-        if !file.is_empty() {
-            let _ = writeln!(head, "at {file}");
-        }
-        if let Some(check) = m.check {
-            match &check.notes {
-                Notes::None => {}
-                Notes::Lints { main } => {
-                    head.push_str("lint\n");
-                    if let Some(main) = main {
-                        let _ = writeln!(head, "{main}");
-                    }
-                }
-                Notes::Names => head.push_str("facts 1\nnames\n"),
-                Notes::Completion { offset } => {
-                    let _ = writeln!(head, "facts 1\ncomplete {offset}");
-                }
-            }
-            for (module, name) in &check.binds {
-                let _ = writeln!(head, "binds {module} {name}");
-            }
-            for (asked, line) in [
-                (check.verify, "verify\n"),
-                (check.whole, "whole\n"),
-                (check.lasting, "lasting\n"),
-            ] {
-                if asked {
-                    head.push_str(line);
-                }
-            }
-        }
-        roots(m.roots, &mut head);
-        if let Some(outer) = m.session {
-            nest_rows(outer, &mut head);
-        }
+/// The job for `goal` of the modules `modules` of unit `unit`, with their
+/// `tests:` blocks when `tested` (`read_line` of
+/// `selfhost/src/resolve/job.hd`).
+pub(crate) fn job(goal: UnitGoal, unit: usize, modules: &[ModuleId], tested: bool) -> Vec<u8> {
+    let mut line = format!("goal {} {unit} {}", goal.word(), u8::from(tested));
+    for m in modules {
+        let _ = write!(line, " {}", m.idx());
     }
-    bundle.extend_from_slice(head.as_bytes());
-    bundle
-}
-
-/// The host capability traits of the run's profile, a `host MODULE NAME` row
-/// each, which a unit with an entry module takes
-/// (`module.profile.definition`).
-pub(crate) fn host_rows(names: &Names<'_>, profile: &[DefId]) -> String {
-    let mut out = String::new();
-    for &def in profile {
-        let _ = writeln!(
-            out,
-            "host {} {}",
-            names.module_of(def),
-            names.display_name(def)
-        );
-    }
-    out
-}
-
-/// What a unit's job says of the hosts of the traits that its modules `mods`
-/// declare (`selfhost/src/check/boundary.hd`): a `bounds MODULE NAME` row for
-/// each host capability trait of the run's profile among them, and only when
-/// there is one a `provides MODULE NAME LIBRARY` row for each trait of a
-/// package's `[host]` table, `-` for one that no C library provides.
-pub(crate) struct BoundRows {
-    /// The first rows, by the module that declares the traits.
-    by_module: HashMap<ModuleId, String>,
-    provided: String,
-}
-
-impl BoundRows {
-    /// The rows of the profile's traits `bound`, each a module and a name,
-    /// and of the packages' traits `provided`, each its path and its library.
-    pub(crate) fn new<'a>(
-        module: impl Fn(&str) -> Option<ModuleId>,
-        bound: impl Iterator<Item = &'a str>,
-        provided: impl Iterator<Item = (String, Option<&'a str>)>,
-    ) -> Self {
-        let mut by_module = HashMap::<ModuleId, String>::default();
-        for path in bound {
-            if let Some((at, name)) = path.rsplit_once('.')
-                && let Some(m) = module(at)
-            {
-                let _ = writeln!(by_module.entry(m).or_default(), "bounds {at} {name}");
-            }
-        }
-        let mut rows = String::new();
-        for (path, library) in provided {
-            if let Some((at, name)) = path.rsplit_once('.') {
-                let library = library.unwrap_or("-");
-                let _ = writeln!(rows, "provides {at} {name} {library}");
-            }
-        }
-        Self {
-            by_module,
-            provided: rows,
-        }
-    }
-
-    /// The rows of a job of the modules `mods`.
-    pub(crate) fn of(&self, mods: impl Iterator<Item = ModuleId>) -> String {
-        let mut out: String = mods
-            .filter_map(|m| self.by_module.get(&m).map(String::as_str))
-            .collect();
-        if !out.is_empty() {
-            out.push_str(&self.provided);
-        }
-        out
-    }
-}
-
-/// What the roots of a module's use paths name: a `roots` row, then a
-/// `dep` or `dev` row per dependency.
-fn roots(r: &UseRoots, out: &mut String) {
-    let access = match r.access {
-        hd_project::DevAccess::None => "none",
-        hd_project::DevAccess::Unit => "unit",
-        hd_project::DevAccess::All => "all",
-    };
-    let _ = writeln!(
-        out,
-        "roots {} {} {} {access} {}",
-        r.pkg,
-        r.base,
-        r.floor,
-        u8::from(r.doc_test)
-    );
-    for (name, root) in &r.deps {
-        let _ = writeln!(out, "dep {name} {root}");
-    }
-    for (name, root, cyclic) in &r.dev {
-        let _ = writeln!(out, "dev {name} {root} {}", u8::from(*cyclic));
-    }
-}
-
-/// The session a REPL input's scope is nested in: `session` and its
-/// modules, then a `nest BY MODULE UNIT` row for each.
-fn nest_rows(outer: &[Nested], out: &mut String) {
-    out.push_str("session");
-    for n in outer {
-        let _ = write!(out, " {}", n.module);
-    }
-    out.push('\n');
-    for Nested { by, module, unit } in outer {
-        let _ = writeln!(out, "nest {by} {module} {unit}");
-    }
+    line.into_bytes()
 }
 
 /// Std's public exports of `name` and its modules of that name, a row a
@@ -387,41 +156,6 @@ pub(crate) fn dependency(iface: &HeldIface, modules: &[&str]) -> Vec<u8> {
     w.bytes
 }
 
-/// What a [`UnitGoal::Bodies`] job asks of a module besides its check.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Notes {
-    None,
-    /// What the linter finds. `main` is the line of the module's written
-    /// `main`, if it has one (`Run::main_line`).
-    Lints {
-        main: Option<String>,
-    },
-    /// The map of the names the module writes (`selfhost/src/ide/names.hd`).
-    Names,
-    /// What may be written at the byte `offset`
-    /// (`selfhost/src/ide/complete.hd`).
-    Completion {
-        offset: u32,
-    },
-}
-
-/// A module of a [`UnitGoal::Bodies`] job.
-#[derive(Clone, Debug)]
-pub(crate) struct Checking {
-    pub notes: Notes,
-    /// The capabilities that the test runner binds for its test cases, each
-    /// a module and a name; none when the job does not ask for them.
-    pub binds: Vec<(String, String)>,
-    /// Whether the stage holds each checked body to the verifier
-    /// (`pkg.tir.verify`).
-    pub verify: bool,
-    /// Whether the job gives the bodies of the module when it has an error
-    /// too, for a view of them.
-    pub whole: bool,
-    /// Whether later inputs of a session see its bindings.
-    pub lasting: bool,
-}
-
 /// What a check stage gave of a module (`write_module` of
 /// `selfhost/src/check/kept.hd`, which says what each part is).
 #[derive(Debug, Default)]
@@ -457,14 +191,14 @@ pub(crate) struct Open {
     pub why: String,
 }
 
-/// What a check stage gave of the modules that its job asked for as `modules`
-/// say. `None` when it does not read. Cost: one copy of each part.
-pub(crate) fn bodies(bytes: &[u8], modules: &[Checking]) -> Option<Vec<CheckedModule>> {
+/// What a check stage gave of its job's `count` modules. `None` when it does
+/// not read. Cost: one copy of each part.
+pub(crate) fn bodies(bytes: &[u8], count: usize) -> Option<Vec<CheckedModule>> {
     let mut r = Reader::new(bytes);
     let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
-    let mut out = Vec::with_capacity(modules.len());
-    for m in modules {
-        let mut module = CheckedModule {
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let module = CheckedModule {
             sections: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
             has_errors: r.u8() == 1,
             open: (0..r.count())
@@ -478,14 +212,9 @@ pub(crate) fn bodies(bytes: &[u8], modules: &[Checking]) -> Option<Vec<CheckedMo
             poisoned: some(r.str()),
             bodies: r.u32(),
             whole: (r.u8() == 1).then(|| [r.blob().to_vec(), r.blob().to_vec()]),
-            findings: None,
-            told: None,
+            findings: (r.u8() == 1).then(|| r.blob().to_vec()),
+            told: (r.u8() == 1).then(|| r.blob().to_vec()),
         };
-        match m.notes {
-            Notes::None => {}
-            Notes::Lints { .. } => module.findings = Some(r.blob().to_vec()),
-            Notes::Names | Notes::Completion { .. } => module.told = Some(r.blob().to_vec()),
-        }
         out.push(module);
     }
     (r.ok() && r.at_end()).then_some(out)
@@ -542,16 +271,8 @@ mod tests {
         w.u8(1);
         w.blob(b"bodies");
         w.blob(b"frames");
-        let one = w.bytes;
-        let module = Checking {
-            notes: Notes::None,
-            binds: Vec::new(),
-            verify: false,
-            whole: true,
-            lasting: false,
-        };
-        let asked = [module.clone(), module];
-        let given = bodies(&one, &asked[..1]).unwrap().remove(0);
+        let plain = [&*w.bytes, &[0, 0]].concat();
+        let given = bodies(&plain, 1).unwrap().remove(0);
         assert_eq!(given.sections, [b"rows".to_vec(), b"meta".to_vec()]);
         assert!(given.has_errors && given.broken.is_none() && given.findings.is_none());
         assert_eq!((given.open[0].at, &*given.open[0].why), ((3, 4), "a form"));
@@ -560,18 +281,16 @@ mod tests {
             (Some("app/g"), 7)
         );
         assert_eq!(given.whole.unwrap()[1], b"frames");
-        assert_eq!(bodies(&[&*one, &*one].concat(), &asked).unwrap().len(), 2);
-        let linted = Checking {
-            notes: Notes::Lints { main: None },
-            ..asked[0].clone()
-        };
-        let mut rows = Writer::default();
-        rows.blob(b"found");
-        let given = bodies(&[&*one, &*rows.bytes].concat(), &[linted]).unwrap();
+        assert_eq!(bodies(&[&*plain, &*plain].concat(), 2).unwrap().len(), 2);
+        w.u8(1);
+        w.blob(b"found");
+        w.u8(0);
+        let given = bodies(&w.bytes, 1).unwrap();
         assert_eq!(given[0].findings.as_deref(), Some(&b"found"[..]));
-        assert!(bodies(&one, &asked).is_none());
-        assert!(bodies(&one[..one.len() - 1], &asked[..1]).is_none());
-        assert!(bodies(&[&*one, b"x"].concat(), &asked[..1]).is_none());
+        assert!(given[0].told.is_none());
+        assert!(bodies(&plain, 2).is_none());
+        assert!(bodies(&plain[..plain.len() - 1], 1).is_none());
+        assert!(bodies(&[&*plain, b"x"].concat(), 1).is_none());
     }
 
     #[test]

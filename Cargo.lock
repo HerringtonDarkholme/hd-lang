@@ -870,8 +870,10 @@ version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
+ "hd_driver",
  "hd_iface",
  "hd_intern",
+ "hd_project",
  "hd_sched",
  "hd_syntax",
  "hd_testkit",

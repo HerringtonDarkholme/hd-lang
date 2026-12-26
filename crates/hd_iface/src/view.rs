@@ -44,14 +44,6 @@ impl<'a> Src<'a> {
             .map(move |n| (src.text(n.name_part(&src.parse.tokens)), n))
     }
     #[must_use]
-    pub(crate) fn first(&self, n: NodeRef<'_>) -> TokenIdx {
-        self.parse.tree.span_tokens(n.index()).0
-    }
-    #[must_use]
-    pub(crate) fn last(&self, n: NodeRef<'_>) -> TokenIdx {
-        self.parse.tree.span_tokens(n.index()).1
-    }
-    #[must_use]
     pub fn tkind(&self, t: TokenIdx) -> Option<TokenKind> {
         (t.get().is_some() && t.idx() < self.parse.tokens.len()).then(|| self.parse.tokens.kind(t))
     }
