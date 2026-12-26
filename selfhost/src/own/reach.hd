@@ -8,10 +8,10 @@
 ## Cost: one question an instruction, whether it names an origin, which few
 ## do; one run of each that does, in the body's order; then a worklist. A
 ## fact only grows, by at most one bit per candidate, and each growth runs
-## only the transfers that read it. A fact keeps only its nonzero words. A body whose one local
-## may hold a reference to each of `n` others, as a writer that is lent every
-## field of a wide record, still costs `n` sets of `n`, as in any solver
-## that propagates whole sets.
+## only the transfers that read it. A fact keeps only its nonzero words. A
+## body whose one local may hold a reference to each of `n` others, as a
+## writer that is lent every field of a wide record, still costs `n` sets of
+## `n`, as in any solver that propagates whole sets.
 use pkg.own.addresses.{address_read, holds, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.origins.{

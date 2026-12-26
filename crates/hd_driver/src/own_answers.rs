@@ -7,8 +7,6 @@
 //! What the members of the job's own component decide of each other, the
 //! stage works out as well (`pkg.program.component`).
 
-use std::sync::Arc;
-
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_tir::own::{Tri, Uncopied};
@@ -18,8 +16,9 @@ use hd_types::wire::Told;
 
 use super::Env;
 use super::opt_answers::unhex;
-use super::opt_stage::{self, Made, Message, Note, Notes};
-use super::own::reuse::Summary;
+use super::opt_stage::{self, Made, Message};
+use super::own::reads::Reads;
+use super::own::recorded::Summary;
 use super::own::{Marking, Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
@@ -60,7 +59,7 @@ impl Env<'_> {
     /// `recursive` when they call each other or one calls itself: the
     /// proofs, the conditional moves, the exits as statements, the vectors'
     /// legal forms and the tail calls are part of them. Gives each one's
-    /// result, or why the passes refused it.
+    /// result, or why the passes refused it. `reads` takes in what they read.
     ///
     /// # Errors
     /// The stage failed, or its result does not read.
@@ -68,6 +67,7 @@ impl Env<'_> {
         &self,
         members: &[Member],
         recursive: bool,
+        reads: &mut Reads,
     ) -> StageResult<Vec<StageResult<Decided>>> {
         let Some(first) = members.first() else {
             return Ok(Vec::new());
@@ -86,7 +86,8 @@ impl Env<'_> {
             }
             Ok(())
         };
-        let read = |r: &mut Reader<'_>, told: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told, read| {
+            reads.extend(&read);
             let owned = members.iter().map(|_| self.read_owned(r, told));
             owned.collect::<Option<Vec<_>>>()
         };
@@ -126,7 +127,7 @@ impl Env<'_> {
             silent: false,
         };
         let job = self.own_job(opt_stage::VERIFY, body, settled);
-        Ok(match self.staged(body, job, |_, _| Some(()))? {
+        Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
             Made::Refused(why) => Some(why),
         })
@@ -142,7 +143,7 @@ impl Env<'_> {
             silent: false,
         };
         let job = self.own_job(opt_stage::PRICE, body, settled);
-        Ok(match self.staged(body, job, |r, _| Some(r.u64()))? {
+        Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
             Made::Refused(_) => None,
         })
@@ -163,7 +164,7 @@ impl Env<'_> {
             silent: false,
         };
         let job = self.own_job(opt_stage::CALLS, body, settled);
-        let read = |r: &mut Reader<'_>, told: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;
             let n = r.count();
             let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
@@ -280,49 +281,43 @@ impl Env<'_> {
     }
 
     /// What the summary of instance `node` says of a call that runs it: all
-    /// of it once the instance is owned; before, what holds for one job.
-    fn summary_words(&self, node: Node, w: &mut Writer) {
+    /// of it once the instance is owned; before, what holds for one job. A
+    /// job asks before of its own component's members alone, whose own passes
+    /// write the rest, so only what the walk found is a read.
+    fn summary_words(&self, node: Node, w: &mut Writer, reads: &mut Reads) {
         let settled = self.settled(node);
         w.u8(u8::from(settled));
         // The construction of a suspension does not do what its poll does.
         if !self.run.summarizes() || self.suspends(node.0) {
             w.u8(0);
         } else {
-            self.write_memory(node, w);
+            self.write_memory(node, w, reads);
         }
-        w.blob(&self.param_fields(node));
         if settled {
-            let (lends, relies) = self.summary_masks(node);
+            w.blob(&self.param_fields(node, reads));
+            let (lends, relies) = self.summary_masks(node, reads);
             w.u64(lends);
             w.u64(relies);
+        } else {
+            w.blob(&[]);
         }
     }
 
     /// The answer to a question about the summaries of several callees, a
-    /// count and their rows: each after the number of a note of its own, so
-    /// a job that reads one depends on no other. An unsettled one holds for
-    /// its job alone, whose own frame took its reads in: it needs no note.
-    pub(super) fn summaries_answer(
-        &self,
-        words: &str,
-        which: Notes,
-        notes: &mut Vec<Arc<Note>>,
-        told: &mut Told,
-    ) -> Option<Vec<u8>> {
+    /// count and their rows: each after what it read, so a job that reads one
+    /// depends on no other.
+    pub(super) fn summaries_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         let t = self.read_told(r, told)?;
-        let mut w = Writer::default();
+        let mut w = Message::new(told);
         for _ in 0..r.count() {
             let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-            let answer = self.noted(notes, || {
-                let mut w = Writer::default();
-                self.summary_words(node, &mut w);
-                let settled = w.bytes.first() == Some(&1);
-                (w.bytes, settled || which == Notes::All)
-            });
-            w.bytes.extend(answer);
+            let (mut words, mut reads) = (Writer::default(), Reads::default());
+            self.summary_words(node, &mut words, &mut reads);
+            w.blob(reads.rows());
+            w.bytes.extend(words.bytes);
         }
-        r.ok().then_some(w.bytes)
+        r.ok().then(|| w.stated())
     }
 }
