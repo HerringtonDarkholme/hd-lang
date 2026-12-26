@@ -58,7 +58,7 @@ fn engine_of(config: EngineConfig, reuse: bool) -> Result<WasmtimeEngine, String
     let mut options = crate::engine::wasmtime_config(config);
     options.compiler_inlining(wasmtime::Inlining::No);
     if reuse {
-        crate::code_cache::configure_release(&mut options).map_err(|e| format!("{e:#}"))?;
+        crate::code_cache::configure_with(&mut options).map_err(|e| format!("{e:#}"))?;
     }
     let engine = wasmtime::Engine::new(&options).map_err(|e| format!("{e:#}"))?;
     Ok(WasmtimeEngine {

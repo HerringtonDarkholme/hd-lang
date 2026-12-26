@@ -1,4 +1,5 @@
-//! A release precompile's memory follows the code it compiles, not the
+//! The memory of a release precompile, and of a compile with the function
+//! cache on (`hd run`, `hd test`), follows the code it compiles, not the
 //! number of functions that code is split into (#2839). Its own test
 //! binary: the counting allocator sees every allocation of the process,
 //! and one test means nothing else allocates while it measures.
@@ -152,19 +153,42 @@ fn precompile_peak(wasm: &[u8]) -> (usize, usize) {
     (PEAK.load(Relaxed) - before, image.len())
 }
 
+/// The most bytes live at once while a dev engine compiles `wasm` on one
+/// thread with Cranelift's function cache on and no pack to read, over what
+/// was live before.
+fn cached_compile_peak(wasm: &[u8]) -> usize {
+    use hd_run_wasmtime::internals::code_cache::{compile_with_jobs, configure_with, salt};
+    let mut config =
+        hd_run_wasmtime::internals::wasmtime_config(hd_run_wasmtime::EngineConfig::default());
+    configure_with(&mut config).expect("incremental cache");
+    let engine = wasmtime::Engine::new(&config).expect("engine");
+    let salt = salt(&engine);
+    let packs = hd_cache::MemoryStore::default();
+    let before = LIVE.load(Relaxed);
+    PEAK.store(before, Relaxed);
+    let (module, _) = compile_with_jobs(&packs, &engine, salt, wasm, 1);
+    module.expect("compiles");
+    PEAK.load(Relaxed) - before
+}
+
 /// The same code in 48 functions and in 3,072: the peak stays a small
-/// multiple of the image whatever the split. Wasmtime 49's inlining
-/// pipeline kept every finished function's compiler context, its CLIF and
-/// compile scratch, until linking: 180 to 200 times the image (#2839).
+/// multiple of the image whatever the split. Wasmtime's inlining pipeline
+/// kept every finished function's compiler context, its CLIF and compile
+/// scratch, until linking: 180 to 200 times the image (#2839). A cached
+/// compile holds the pack's functions and its encoding besides.
 #[test]
-fn a_precompile_peak_follows_the_code_not_the_function_count() {
+fn a_compile_peak_follows_the_code_not_the_function_count() {
     for functions in [48, 384, 3_072] {
-        let (peak, image) = precompile_peak(&module(functions));
-        assert!(
-            peak <= image * 24,
-            "{functions} functions peaked at {} KB, over 24 times the {} KB image",
-            peak / 1024,
-            image / 1024,
-        );
+        let wasm = module(functions);
+        let (peak, image) = precompile_peak(&wasm);
+        let cached = cached_compile_peak(&wasm);
+        for (what, peak) in [("precompile", peak), ("cached compile", cached)] {
+            assert!(
+                peak <= image * 24,
+                "a {what} of {functions} functions peaked at {} KB, over 24 times the {} KB image",
+                peak / 1024,
+                image / 1024,
+            );
+        }
     }
 }

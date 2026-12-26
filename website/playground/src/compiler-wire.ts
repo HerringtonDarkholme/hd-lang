@@ -26,6 +26,7 @@ export const GOAL = {
   hover: 8,
   complete: 9,
   resolve: 10,
+  parse: 11,
 } as const;
 /**
  * The outcome byte of a `replOutcome` request: the module ended with status
