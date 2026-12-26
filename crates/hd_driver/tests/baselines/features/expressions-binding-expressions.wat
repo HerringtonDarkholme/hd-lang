@@ -17,20 +17,20 @@
     local.get $s.0
     select
   )
-  (func $bind_param (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
+  (func $bind_param (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)
     ;; 13 |     if (ys := xs).len() > 0: ys.len() else: 0
     local.get $xs.len
-    if
+    if (result i32)
       local.get $xs.len
-      local.set $t0
+    else
+      i32.const 0
     end
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
     call $rt:release_spilled
-    local.get $t0
   )
-  (func $bind_counted (param $s.0 i32) (param $s.1 i32) (result i32) (local $t.1 i32) (local $t.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $bind_counted (param $s.0 i32) (param $s.1 i32) (result i32) (local $t.1 i32) (local $t.0 i32) (local $t0 i32)
     ;; 10 |     if (t := s + "!").len() > 3: t.len() else: 0
     local.get $s.1
     i32.const 1
@@ -50,9 +50,10 @@
     local.get $t.1
     i32.const 3
     i32.gt_u
-    if
+    if (result i32)
       local.get $t.1
-      local.set $t1
+    else
+      i32.const 0
     end
     local.get $t.0
     global.get $heap_floor
@@ -61,6 +62,5 @@
       local.get $t.0
       call $rt:release_known
     end
-    local.get $t1
   )
 )

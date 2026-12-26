@@ -19,7 +19,7 @@ use pkg.tir.body.Body
 use pkg.tir.wire.read_body_in
 use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
-use pkg.types.wire.{Tables, read_tables, reader}
+use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
 pub let VERSION: u32 = 12
@@ -224,8 +224,10 @@ pub struct Link:
     ## The pool, the type answers and the layouts.
     pub cx: Cx
     pub paths: Paths
-    # Each body's bytes, whose rows are in the request's tables.
-    bodies: List[List[u8]]
+    # The request, and where each body's bytes lie in it: the first and the
+    # one past the last, both 0 once the body is taken.
+    request: Reader
+    bodies: List[(usize, usize)]
     tables: Tables
     ## The vtable walks of each body's coercions.
     pub body_paths: List[Walks]
@@ -303,6 +305,7 @@ impl Link:
             retain: Hash128 { lo: 0, hi: 0 },
             cx,
             paths,
+            request: reader([]),
             bodies: [],
             tables: Tables { paths: [], syms: [], rows: [], tags: [] },
             body_paths: [],
@@ -331,10 +334,14 @@ impl Link:
     pub fn on(&self, option: u32) -> bool:
         self.options & option != 0
 
-    ## The body of position `at`, whose bytes it takes out; `.None` when they
-    ## are not one, or gone.
+    ## The body of position `at`; `.None` when its bytes are not one, or it
+    ## was taken.
     pub fn take_body(&mut self, at: u32) -> Body?:
-        read_body_in(replace(&mut self.bodies[usize(at)], []), &self.tables)
+        let (start, end) = replace(&mut self.bodies[usize(at)], (0, 0))
+        if end == 0:
+            return .None
+        self.request.seek(start)
+        read_body_in(&mut self.request, end, &self.tables)
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
@@ -555,9 +562,11 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             variants.push(a.tys()?)
         fields := a.tys()?
         env.add(ty, strip, flags, variants, fields)
-    let mut bodies: List[List[u8]] = []
+    let mut bodies: List[(usize, usize)] = []
     for _ in 0..a.i.r.count():
-        bodies.push(a.i.r.blob())
+        start := a.i.r.pos() + 4
+        a.i.r.skip_blob()
+        bodies.push((start, a.i.r.pos()))
     let mut body_paths: List[Walks] = []
     for _ in 0..bodies.len():
         body_paths.push(a.paths()?)
@@ -649,6 +658,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             retain,
             cx,
             paths,
+            request: a.i.r,
             bodies,
             tables: t,
             body_paths,

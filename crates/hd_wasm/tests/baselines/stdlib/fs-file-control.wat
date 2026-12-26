@@ -12,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $construct (result i32 i64 i32 i32 i64 i32) (local $t0 i32)
+  (func $construct (result i32 i64 i32 i32 i64 i32)
     ;; 19 |     FileTimes::new()
     i32.const 0
     i64.const 0
@@ -20,8 +20,6 @@
     i32.const 0
     i64.const 0
     i32.const 0
-    local.set $t0
-    local.get $t0
   )
   (func $"impl MemoryOpenState #4.set_len" (param $t0 i32) (param $t4 i64) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
@@ -248,7 +246,6 @@
               end
               br 3
             end
-            unreachable
           end
           i32.const 0
           i32.const 0

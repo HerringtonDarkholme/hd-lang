@@ -1411,119 +1411,89 @@
 )
 == @build: checked release
 (module
-  (func $signed_to_unsigned (param $value i64) (result i32 i64) (local $t0 i32) (local $t1 i64)
+  (func $signed_to_unsigned (param $value i64) (result i32 i64)
     ;; 14 |     u64::try_from(value)
-    block
-      local.get $value
+    local.get $value
+    i64.const 0
+    i64.lt_s
+    if
+      i32.const 1
       i64.const 0
-      i64.lt_s
-      if
-        i32.const 1
-        local.set $t0
-        br 1
-      end
-      i32.const 0
-      local.get $value
-      local.set $t1
-      local.set $t0
+      return
     end
-    local.get $t0
-    local.get $t1
+    i32.const 0
+    local.get $value
   )
-  (func $narrow (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $narrow (param $value i64) (result i32 i32)
     ;; 8 |     i8::try_from(value)
     block
-      block
+      local.get $value
+      i64.const -128
+      i64.lt_s
+      i32.eqz
+      if
         local.get $value
-        i64.const -128
-        i64.lt_s
+        i64.const 127
+        i64.gt_s
         i32.eqz
-        if
-          local.get $value
-          i64.const 127
-          i64.gt_s
-          i32.eqz
-          br_if 1
-        end
-        i32.const 1
-        local.set $t0
-        br 1
+        br_if 1
       end
+      i32.const 1
       i32.const 0
-      local.get $value
-      i32.wrap_i64
-      i32.extend8_s
-      local.set $t1
-      local.set $t0
+      return
     end
-    local.get $t0
-    local.get $t1
+    i32.const 0
+    local.get $value
+    i32.wrap_i64
+    i32.extend8_s
   )
-  (func $target_width (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $target_width (param $value i64) (result i32 i32)
     ;; 17 |     usize::try_from(value)
-    block
-      local.get $value
-      i64.const 4294967295
-      i64.gt_u
-      if
-        i32.const 1
-        local.set $t0
-        br 1
-      end
+    local.get $value
+    i64.const 4294967295
+    i64.gt_u
+    if
+      i32.const 1
       i32.const 0
-      local.get $value
-      i32.wrap_i64
-      local.set $t1
-      local.set $t0
+      return
     end
-    local.get $t0
-    local.get $t1
+    i32.const 0
+    local.get $value
+    i32.wrap_i64
   )
-  (func $unsigned_to_signed (param $value i64) (result i32 i64) (local $t0 i32) (local $t1 i64)
+  (func $unsigned_to_signed (param $value i64) (result i32 i64)
     ;; 11 |     i64::try_from(value)
-    block
-      local.get $value
-      i64.const 9223372036854775807
-      i64.gt_u
-      if
-        i32.const 1
-        local.set $t0
-        br 1
-      end
-      i32.const 0
-      local.get $value
-      local.set $t1
-      local.set $t0
+    local.get $value
+    i64.const 9223372036854775807
+    i64.gt_u
+    if
+      i32.const 1
+      i64.const 0
+      return
     end
-    local.get $t0
-    local.get $t1
+    i32.const 0
+    local.get $value
   )
-  (func $through_bound (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $through_bound (param $value i64) (result i32 i32)
     ;; 23 |     generic::[i64, i32](value)
     block
-      block
-        local.get $value
-        i64.const -2147483648
-        i64.lt_s
-        i32.eqz
-        if
-          local.get $value
-          i64.const 2147483647
-          i64.gt_s
-          i32.eqz
-          br_if 1
-        end
-        i32.const 1
-        local.set $t0
-        br 1
-      end
-      i32.const 0
       local.get $value
-      i32.wrap_i64
-      local.set $t1
-      local.set $t0
+      i64.const -2147483648
+      i64.lt_s
+      i32.eqz
+      if
+        local.get $value
+        i64.const 2147483647
+        i64.gt_s
+        i32.eqz
+        br_if 1
+      end
+      i32.const 1
+      i32.const 0
+      return
     end
-    local.get $t0
-    local.get $t1
+    i32.const 0
+    local.get $value
+    i32.wrap_i64
   )
 )

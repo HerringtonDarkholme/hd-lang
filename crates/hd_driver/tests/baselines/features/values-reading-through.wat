@@ -31,15 +31,17 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $read_copy (param $r i32) (result i32) (local $copy.name.1 i32)
+  (func $read_copy (param $r i32) (result i32) (local $t0 i32)
     ;; 12 |     copy := *r
     local.get $r
     i32.load $heap offset=4
-    local.set $copy.name.1
+    local.set $t0
     ;; 13 |     r.name.len() + copy.name.len()
     local.get $r
     i32.load $heap offset=4
-    local.get $copy.name.1
+    ;; 12 |     copy := *r
+    local.get $t0
+    ;; 13 |     r.name.len() + copy.name.len()
     i32.add
   )
 )

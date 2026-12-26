@@ -551,42 +551,33 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $first (param $heap i32) (result i32 i32) (local $self.start i32) (local $self.end i32) (local $cursor.end i32) (local $cursor.span.items i32)
+  (func $first (param $heap i32) (result i32 i32) (local $self.end i32) (local $cursor.end i32)
     ;; 7 |     let mut cursor = heap.iter()
-    i32.const 0
     local.get $heap
     i32.load $heap offset=8
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $cursor.end
     local.get $heap
-    local.get $self.start
     local.get $self.end
-    i32.const 0
     local.set $heap
     local.set $self.end
-    local.set $self.start
-    local.set $cursor.span.items
     ;; 8 |     match cursor.next():
     block
-      local.get $heap
+      i32.const 0
       local.get $cursor.end
       i32.ge_u
       br_if 0
+      i32.const 0
+      local.tee $cursor.end
       local.get $heap
-      local.get $self.end
-      local.get $self.start
+      i32.const 0
       i32.sub
       i32.ge_u
       br_if 0
-      local.get $self.start
-      local.get $heap
-      i32.add
-      local.tee $heap
-      local.get $cursor.span.items
+      local.get $cursor.end
+      local.get $self.end
       i32.load $heap offset=8
       i32.ge_u
       if
@@ -598,16 +589,14 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $cursor.span.items
+      i32.const 1
+      local.get $self.end
       i32.load $heap
-      local.get $heap
+      local.get $cursor.end
       i32.const 4
       i32.mul
       i32.add
-      local.set $heap
     ;; 9 |         .Some(value) => .Some(*value)
-      i32.const 1
-      local.get $heap
       i32.load $heap
     ;; 8 |     match cursor.next():
       return

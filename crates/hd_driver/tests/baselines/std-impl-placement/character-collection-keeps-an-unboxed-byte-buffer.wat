@@ -169,20 +169,6 @@
         end
         br 0
       end
-      local.get $t0
-      i32.const 32
-      i32.add
-      call $"release_value[List[u8]]"
-      local.get $t0
-      i32.load $heap offset=8
-      local.tee $t2
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-      unreachable
     end
     local.get $t2
     local.get $t1
@@ -247,16 +233,14 @@
       local.get $t0
       local.get $t4
       i32.store $heap offset=20
+      local.get $t0
       i32.const 0
       i32.const 1
       i32.const 1
       call $room
-      local.set $t1
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
-      local.get $t0
-      local.get $t1
       i32.store $heap offset=32
       local.get $t0
       i32.const 0
@@ -372,22 +356,6 @@
         end
         br 0
       end
-      local.get $t0
-      i32.const 32
-      i32.add
-      call $"release_value[List[u8]]"
-      local.get $t0
-      i32.load $heap offset=8
-      local.tee $t2
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t2
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-      unreachable
     end
     local.get $t2
     local.get $t1

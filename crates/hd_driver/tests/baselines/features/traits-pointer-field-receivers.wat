@@ -58,7 +58,7 @@
     i64.const 1
     i64.add
     i64.store $heap
-    ;; 24 |         .Some(value)
+    ;; 20 |         if self.at >= self.end:
     i32.const 1
     ;; 22 |         value := self.at
     local.get $t0

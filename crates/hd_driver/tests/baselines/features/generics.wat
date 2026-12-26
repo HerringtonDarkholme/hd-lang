@@ -68,9 +68,8 @@
     ;; 19 |     out
     local.get $out.buffer.ptr
     local.get $t1
-    ;; 18 |     out.push(x)
-    i32.const 1
     ;; 17 |     let mut out: List[T] = []
+    i32.const 1
     local.get $t0
     i32.const 24
     i32.add
@@ -138,9 +137,14 @@
     local.get $s.0
     local.get $s.1
     call $"keep[string]"
-    local.tee $s.0
-    call $rt:release_spilled
+    local.set $s.0
+    local.set $s.1
+    local.set $t1
     local.get $s.0
+    local.get $t1
+    local.get $s.1
+    local.get $s.0
+    call $rt:release_spilled
     i32.add
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity

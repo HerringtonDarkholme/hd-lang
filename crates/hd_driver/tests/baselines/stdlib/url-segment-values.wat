@@ -3068,7 +3068,7 @@
     local.get $t3
     select
     local.set $t4
-    block
+    block (result i32)
       local.get $t3
       local.get $t4
       i32.load8_u $heap
@@ -3107,14 +3107,12 @@
             i32.store8 $heap
             local.get $t3
           end
-          local.set $t1
           br 2
         end
       end
       i32.const 301 ;; &"/"
       i32.const 1
       local.set $t5
-      local.set $t1
     end
     local.get $t2
     global.get $heap_floor
@@ -3125,6 +3123,7 @@
     else
       call $skipped_test
     end
+    local.set $t1
     block
       block
         block
@@ -3237,7 +3236,6 @@
             local.set $t2
             br 2
           end
-          unreachable
         end
         i32.const 3
         local.set $t1
@@ -3497,15 +3495,14 @@
     call $std/url_internal/url_encode_component'1
     local.set $text.1
     local.tee $text.0
-    local.get $text.1
     ;; 11 |     println(text)
+    local.get $text.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 10 |     text := encode_component("a/b +", .PathSegment)
+    ;; 12 |     println(decode_component(text).expect("encoded component"))
     local.get $text.0
     local.get $text.1
-    ;; 12 |     println(decode_component(text).expect("encoded component"))
     i32.const 0
     call $std/url_internal/url_decode_component'1
     local.set $value.1
@@ -3521,7 +3518,6 @@
             local.set $value.0
             br 2
           end
-          unreachable
         end
         i32.const 3
         local.set $text.1
@@ -3583,7 +3579,6 @@
             i32.store $heap offset=332
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -3750,7 +3745,6 @@
             i32.store $heap offset=308
             br 2
           end
-          unreachable
         end
         local.get $t0
         local.get $value.scheme.0
@@ -3987,6 +3981,8 @@
     else
       call $skipped_test
     end
+    ;; 10 |     text := encode_component("a/b +", .PathSegment)
+    local.get $t0
     ;; 16 |     println(url.path_segments().join("|"))
     local.get $t0
     i32.const 8
@@ -3994,7 +3990,6 @@
     call $"impl Url.path_segments"
     local.set $value.force_query
     local.set $text.1
-    local.set $text.0
     local.get $t0
     i32.const 8
     i32.add
@@ -4003,10 +3998,6 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=248
-    local.get $t0
-    ;; 16 |     println(url.path_segments().join("|"))
-    local.get $text.0
-    ;; 10 |     text := encode_component("a/b +", .PathSegment)
     i32.store $heap offset=256
     ;; 16 |     println(url.path_segments().join("|"))
     local.get $t0
@@ -4411,15 +4402,14 @@
               local.set $t7
             else
               local.get $t14
-              if
+              if (result i32)
                 local.get $t8
                 i32.const 43
                 i32.eq
-                local.set $t9
               else
                 i32.const 0
-                local.set $t9
               end
+              local.set $t9
               i32.const 32
               local.get $t8
               local.get $t9
@@ -4504,7 +4494,6 @@
               else
                 br 2
               end
-              unreachable
             end
             br 1
           end
@@ -4518,7 +4507,6 @@
                 else
                   br 2
                 end
-                unreachable
               end
               br 1
             end
@@ -4596,7 +4584,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32)
+  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -4677,13 +4665,11 @@
               call_indirect $table0 
               unreachable
             end
-            i32.const 1
-            local.get $t1
-            i32.lt_u
-            local.set $t3
             block
               block
-                local.get $t3
+                i32.const 1
+                local.get $t1
+                i32.lt_u
                 if
                   local.get $t2
                   i32.load8_u $heap offset=1
@@ -4749,12 +4735,13 @@
         end
         local.get $t2
       end
-      local.set $t3
       i32.const 0
       i32.const 8
       i32.const 4
       call $room
       local.set $t2
+      local.set $t3
+      local.get $t0
       i32.const 301 ;; &"/"
       i32.load8_u $heap
       local.tee $t4
@@ -4764,7 +4751,6 @@
       i64.and
       i32.wrap_i64
       local.set $t4
-      local.set $t5
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -4774,8 +4760,6 @@
       local.get $t0
       local.get $t1
       i32.store $heap offset=44
-      local.get $t0
-      local.get $t5
       i32.store8 $heap offset=8
       local.get $t0
       local.get $t4
@@ -4829,7 +4813,6 @@
                   local.set $t4
                   br 2
                 end
-                unreachable
               end
               i32.const 3
               local.set $t5
@@ -5318,15 +5301,14 @@
               local.set $t7
             else
               local.get $t14
-              if
+              if (result i32)
                 local.get $t8
                 i32.const 43
                 i32.eq
-                local.set $t9
               else
                 i32.const 0
-                local.set $t9
               end
+              local.set $t9
               i32.const 32
               local.get $t8
               local.get $t9
@@ -5411,7 +5393,6 @@
               else
                 br 2
               end
-              unreachable
             end
             br 1
           end
@@ -5425,7 +5406,6 @@
                 else
                   br 2
                 end
-                unreachable
               end
               br 1
             end

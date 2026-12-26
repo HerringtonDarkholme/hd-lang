@@ -504,7 +504,9 @@ pub fn new_em(link: Link) -> Em:
         steps: 0,
     }
 
-## The tags the emitter lowers: those of an elaborated body.
+# Whether the emitter lowers a tag, those of an elaborated body, by number.
+let LOWERS: List[bool] = [for t in 0..TAG_NAMES.len() => lowers(u8(t))]
+
 fn lowers(t: u8) -> bool:
     (
         t == tag.READ
@@ -1015,7 +1017,7 @@ impl Em:
         self.steps += u64(rows.len())
         for i in &rows:
             t := b.tags[usize(*i)]
-            if !lowers(t):
+            if !LOWERS[usize(t)]:
                 return .Err(TAG_NAMES[usize(t)])
             ty := b.ty[usize(*i)]
             if !self.classes.contains_key(&ty):

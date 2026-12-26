@@ -7,7 +7,8 @@
 ## value per dominator-tree scope: the write's frame is still open
 ## (structured control enters a frame only at its start), it is the local's
 ## last write in walk order, and no loop entered after it writes the local,
-## whose back edge would reach the read. A declared local starts zero: its
+## whose back edge would reach the read. The writes of fields that were pushed
+## together each find their own literal. A declared local starts zero: its
 ## zero is a write before the body's first instruction, so a local that only
 ## ever holds 0 reads as 0, and a branch on it folds.
 ##
@@ -38,6 +39,8 @@ use pkg.wasm_opt.ins.{
     i32c,
     i64c,
     ins,
+    ins1,
+    is_void,
     leaves,
     nonzero_address,
     number_const,
@@ -68,6 +71,13 @@ struct Frame:
     # A selected `if` no branch names: its arm takes its place, with no label
     # of its own.
     unwrapped: bool = false
+    # An `if` whose `then` arm never ends.
+    leaves: bool = false
+
+impl Frame:
+    # Whether nothing runs past the `end` when the code before it never ends.
+    fn never_ends(&self) -> bool:
+        self.is_loop || !self.targeted && (self.plain || self.leaves)
 
 # A local's last write, when what it wrote is a literal: the literal, the
 # write, the frame it holds in, and that frame's arm then: an `else` arm is
@@ -86,8 +96,28 @@ struct Written:
     exposed: List[(usize, u32)] = []
     # The literals that repeat what a tee wrote, by position.
     repeated: List[usize] = []
+    # While nothing follows the last `local.set`, `out.len()` then: how much
+    # of `out` ends with the push of the value under the one it took.
+    set_at: usize = NOWHERE
+    under: usize = 0
 
 impl Written:
+    # Writes `i`, a `local.set`; gives the literal it takes, if it takes one.
+    # Fields that are pushed together are set one after another, so the value
+    # may stand before the pushes of the sets in front.
+    fn set(&mut self, i: Ins) -> Ins?:
+        n := self.out.len()
+        k := if self.set_at == n: self.under else: n
+        self.out.push(i)
+        self.set_at = NOWHERE
+        if k == 0:
+            return .None
+        value := self.out[k - 1]
+        if literal(&value) || code(&value) == op.LOCAL_GET:
+            self.set_at = n + 1
+            self.under = k - 1
+        if literal(&value): .Some(value) else: .None
+
     # Takes the last instruction back, and gives its origin.
     fn pop(&mut self) -> u32?:
         _ := self.out.pop()
@@ -203,13 +233,18 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     # After an unconditional branch, what follows up to its frame's `else` or
     # `end` never runs, as LLVM's `SimplifyCFG` drops a block no edge
     # reaches: a selected arm that ends in a branch leaves the rest of the
-    # frame around it dead too, since the arm's `end` no longer joins.
+    # frame around it dead too, since the arm's `end` no longer joins. The
+    # same holds past the `end` of a frame that no way leads to; there an
+    # `unreachable` tells the validator, when the frame around it, the last of
+    # `gives`, ends with a value.
     let dead = false
+    let mut gives: List[bool] = [!f.results.is_empty()]
     let at: usize = 0
     while at < n:
         let i = f.body[at]
         c := code(&i)
         id := s.control(at).map_or(0, fn(r): ids[r])
+        let over = false
         if dead:
             if opens(c):
                 at = frames[id].end + 1
@@ -219,6 +254,10 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                 at += 1
                 changed = true
                 continue
+            if c == op.ELSE:
+                frames[id].leaves = true
+            else:
+                over = !frames[id].unwrapped && frames[id].never_ends()
             dead = frames[id].unwrapped || (frames[id].selected && c == op.ELSE)
         if opens(c):
             frame := &frames[id]
@@ -227,9 +266,11 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
             if frame.is_loop:
                 loops.push((frame.start, frame.end))
             gone.push(gone[gone.len() - 1])
+            gives.push(!is_void(&i))
         else if c == op.END:
             _ := joins.pop()
             _ := gone.pop()
+            _ := gives.pop()
             if frames[id].is_loop:
                 _ := loops.pop()
         else if c == op.ELSE:
@@ -259,11 +300,14 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
         else if writes_local(c):
             l := arg(&i)
             let mut value: Ins? = .None
-            match w.out.last():
-                .Some(last) =>
-                    if literal(&last):
-                        value = .Some(last)
-                .None => pass
+            if c == op.LOCAL_SET:
+                value = w.set(i)
+            else:
+                match w.out.last():
+                    .Some(last) =>
+                        if literal(&last):
+                            value = .Some(last)
+                    .None => pass
             # A plain block no branch names ends only by falling through, so
             # what it writes holds past its end: the fact belongs to the
             # nearest frame around that joins.
@@ -291,7 +335,13 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                     at += 1
                     moved += 1
                     continue
-                _ => w.out.push(i)
+                _ if c == op.LOCAL_TEE => w.out.push(i)
+                _ => pass
+        else if c == op.DROP && w.out.last().is_some_and(fn(i): literal(&i)):
+            _ := w.pop()
+            changed = true
+            at += 1
+            continue
         else if c == op.IF:
             match known(w.out.last()):
                 .Some(then) =>
@@ -303,6 +353,7 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                         frames[id].unwrapped = true
                         gone[gone.len() - 1] += 1
                         joins[joins.len() - 1] = joins[joins.len() - 2]
+                        gives[gives.len() - 1] = gives[gives.len() - 2]
                     frames[id].selected = true
                     changed = true
                     at = if then:
@@ -313,6 +364,16 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                             .None => frames[id].end
                     continue
                 .None => w.out.push(i)
+        else if c == op.BR_IF && known(w.out.last()).is_some():
+            taken := known(w.out.last()) == .Some(true)
+            _ := w.pop()
+            if taken:
+                w.out.push(ins1(op.BR, arg(&i)))
+                w.origins.copy(at, at + 1)
+            dead = taken
+            changed = true
+            at += 1
+            continue
         else if c == op.END && frames[id].unwrapped:
             at += 1
             continue
@@ -329,6 +390,14 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                 .None => w.out.push(i)
         dead = leaves(c)
         w.origins.copy(at, at + 1)
+        if over:
+            next := code_at(&f.body, at + 1)
+            typed := gives[gives.len() - 1]
+            dead = next != op.UNREACHABLE || !typed
+            if dead && typed && next != op.END && next != op.ELSE && at + 1 < n:
+                w.out.push(ins(op.UNREACHABLE))
+                w.origins.copy(at, at + 1)
+                changed = true
         at += 1
     f.body = w.out
     w.origins.finish(f)
@@ -747,6 +816,28 @@ tests:
             "i32 3; set 0; i32 12; call 0",
         )
 
+    it("each field of literals pushed together is known"):
+        assert_equal(
+            ran(
+                1,
+                3,
+                "i32 5; get 0; i32 7; i32 0; Drop; set 1; set 2; set 3; get 1; get 3; I32Add; call 0",
+            ),
+            "i32 5; get 0; i32 7; set 1; set 2; set 3; i32 12; call 0",
+        )
+        # A value that is computed, or taken, ends the row.
+        for body in [
+            "i32 5; get 0; I32Eqz; set 1; set 2; get 2; call 0",
+            "i32 5; i32 6; set 1; call 1; set 2; get 2; call 0",
+            "i32 5; get 0; set 1; set 2; get 1; call 0",
+        ]:
+            assert_equal(ran(1, 2, body), body)
+        # A tee's value stands at the top, not under a set.
+        assert_equal(
+            ran(0, 2, "i32 5; i32 6; set 0; tee 1; call 0"),
+            "i32 5; i32 6; set 0; tee 1; call 0",
+        )
+
     it("an arm a constant rules out goes"):
         assert_equal(
             ran(1, 1, "i32 0; set 1; get 1; If; get 0; call 0; Else; get 0; call 1; End"),
@@ -770,6 +861,46 @@ tests:
         let mut f = case(0, 1, "i32 3; tee 0; call 0; get 0; call 0")
         assert(run(&mut f, &[], false))
         assert_equal(text(&f), "i32 3; tee 0; call 0; i32 3; call 0")
+
+    it("a branch on a literal is a branch or nothing"):
+        assert_equal(
+            ran(1, 0, "Block; get 0; If; i32 1; BrIf 1; call 0; End; call 1; End"),
+            "Block; get 0; If; Br 1; End; call 1; End",
+        )
+        assert_equal(ran(1, 0, "Block; i32 0; BrIf 0; call 1; End"), "Block; call 1; End")
+
+    it("nothing runs past a frame that no way leaves"):
+        for (body, made) in [
+            (
+                "Block; Block; Br 1; End; call 0; End; call 1",
+                "Block; Block; Br 1; End; End; call 1",
+            ),
+            (
+                "Block; get 0; If; Br 1; Else; Return; End; call 0; End; call 1",
+                "Block; get 0; If; Br 1; Else; Return; End; End; call 1",
+            ),
+            ("Loop; Br 0; End; call 1", "Loop; Br 0; End"),
+            # The outer block ends there too.
+            ("Block; Block; Return; End; End; call 1", "Block; Block; Return; End; End"),
+            # A value is due at the end.
+            (
+                "get 0; If result 0; Block; Return; End; get 0; Else; i32 2; End; call 1",
+                "get 0; If result 0; Block; Return; End; Unreachable; Else; i32 2; End; call 1",
+            ),
+            # A branch joins, or one arm goes on.
+            (
+                "Block; get 0; BrIf 0; Return; End; call 1",
+                "Block; get 0; BrIf 0; Return; End; call 1",
+            ),
+            (
+                "get 0; If; Return; Else; call 0; End; call 1",
+                "get 0; If; Return; Else; call 0; End; call 1",
+            ),
+            ("get 0; If; Return; End; call 1", "get 0; If; Return; End; call 1"),
+        ]:
+            assert_equal(ran(1, 0, body), made)
+            let mut f = case(1, 0, made)
+            assert(!run(&mut f, &[], false))
 
     it("a division by a literal zero still traps"):
         assert_equal(ran(0, 1, "i32 3; i32 0; I32DivU; call 0"), "i32 3; i32 0; I32DivU; call 0")
