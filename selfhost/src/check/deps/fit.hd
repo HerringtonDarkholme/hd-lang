@@ -1,11 +1,10 @@
 ## Whether an implementation's method borrows its result only from where the
-## trait's method lets it (`trait.impl.lifetime.subtype`). A port of
-## `DepSig::align_trait_impl` and `Ck::fn_deps_fit` of `dep_results.rs`.
+## trait's method lets it (`trait.impl.lifetime.subtype`).
 ##
 ## The maps are compared slot by slot and not as the interned maps of function
-## types, as Rust hd does: an interned map is empty as soon as one result slot
-## has no input, so two methods that each return one `&'static` slot would
-## match whatever their other slots borrow.
+## types: an interned map is empty as soon as one result slot has no input, so
+## two methods that each return one `&'static` slot would match whatever their
+## other slots borrow.
 ##
 ## Cost: the slots of the two signatures, and each result slot against each
 ## parameter slot.

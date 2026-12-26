@@ -1,6 +1,5 @@
 ## The rule that what a public declaration writes names no private type
-## (`module.vis.signature`): `private-type-leak`, as `ItemCheck::leak` and
-## `header_leaks` of `crates/hd_check/src/header.rs`.
+## (`module.vis.signature`): `private-type-leak`.
 ##
 ## One error stands for a position, at the first private declaration it
 ## reaches: a type's own declaration first, then its parts in order.

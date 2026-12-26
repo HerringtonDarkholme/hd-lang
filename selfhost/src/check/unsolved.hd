@@ -13,7 +13,7 @@ use pkg.check.body.Ck
 use pkg.check.binds.unpicked
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
-use pkg.check.report.{is_unknown, report, shown}
+use pkg.check.report.{above, in_words, is_unknown, report, shown}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
@@ -209,10 +209,16 @@ fn learn(ck: &mut Ck, t: u32) -> void:
                 .Ok(.Proves(p)) => p.learned.clone()
                 .Ok(.Waits(some)) => some
                 _ => []
-            taken := [for x in learned if !held.contains(&x._0) => x]
+            # One that says what is known already teaches nothing.
+            taken := [for x in learned if !held.contains(&x._0) && !says_known(ck, x) => x]
             if !taken.is_empty() && ck.infer.unify_batch(&mut ck.names.pool, &taken).is_none():
                 again = true
         ck.untaught = left
+
+# Whether the variable of `x` stands for its type already.
+fn says_known(ck: &mut Ck, x: (u32, u32)) -> bool:
+    var := ck.names.pool.intern_ty(&.Infer(x._0))
+    ck.infer.resolve(&mut ck.names.pool, var) == ck.infer.resolve(&mut ck.names.pool, x._1)
 
 # The `@literal_default` implementation of `trait_`, asked for the open `t`.
 fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
@@ -224,7 +230,7 @@ fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
     let found: u32? = .None
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
         for item in ck.m.u.item(h.def):
             match &item.data:
                 .Impl(data) if data.literal_default => found = .Some(h.def)
@@ -267,7 +273,7 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
             # An operator's right operand is what is not known.
             continue
         shows := [for f in &fit => ck.names.pool.intern_ty(&.TraitValue(trait_, *f, []))]
-        named := [for v in shows => shown(ck, v)].join(", ")
+        named := in_words(ck, &shows)
         if trait_ == ck.names.known.iterable && !calls_by_name(ck, n):
             says := "nothing says which items this loop takes from ${shown(ck, t)}, which implements $named; use an item where its type is known"
             report(ck, "cannot-infer-type", n, says)
@@ -301,7 +307,7 @@ fn takes_literal(ck: &mut Ck, i: usize) -> bool:
 fn calls_by_name(ck: &mut Ck, n: usize) -> bool:
     if ck.src.kind(n) != CALL_EXPR:
         return false
-    callee := ck.parts(n)[0]
+    callee := ck.part(n, 0)
     ck.src.idents(callee).any(fn(t): ck.src.text(*t) == "into_iter")
 
 # The arguments of `trait_` in each implementation for the known `t` that
@@ -310,7 +316,17 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(args) }
     let mut out: List[u32] = []
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    let mut free: Set[u32] = Set::new()
+    # Whether nothing is known of the arguments, which then fit any.
+    any := args.iter()
+        .all(fn(a):
+            at := ck.shallow(*(*a))
+            ck.is_open(at) && ck.class(at) == GENERAL && free.insert(at)
+        )
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
+        if any && h.params == 0 && h.self_ty == t && ck.names.pool.list_len(h.args) == args.len():
+            out.push(h.args)
+            continue
         vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         its := [for a in ck.names.pool.list_items(h.args) => ck.names.pool.subst_owner(
             a,
@@ -330,16 +346,16 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
 # `trait_` that fit it.
 pub fn choices(ck: &mut Ck, trait_: u32, method: u32, fit: &List[u32], n: usize) -> string:
     of := ck.names.display_name(trait_)
-    let mut callee = ck.parts(n)[0]
+    let mut callee = ck.callee_of(n)
     while ck.src.kind(callee) == SUSPEND_EXPR || ck.src.kind(callee) == TYPE_ARGS_EXPR:
-        callee = ck.parts(callee)[0]
+        callee = ck.part(callee, 0)
     dot := ck.src.direct_token(callee, DOT)
     let (.Some(dot), .Some(list)) = (dot, ck.src.child(n, ARGUMENT_LIST)) else:
         return "write `$of::[..]::${ck.names.display_name(method)}(..)` to choose one"
     source := ck.src.text
     text := fn(lo: u32, hi: u32) -> string: source.slice(usize(lo), usize(hi))
-    recv := ck.src.span(ck.parts(callee)[0])
-    whole := ck.src.span(ck.parts(n)[0])
+    recv := ck.src.span(ck.part(callee, 0))
+    whole := ck.src.span(ck.callee_of(n))
     span := ck.src.span(list)
     given := text(span.lo + 1, span.hi - 1)
     values := if given.trim() == "":
@@ -391,7 +407,11 @@ fn unsolved(ck: &mut Ck, asked: List[Open], before: usize, says: string) -> void
             .Some(list) => holds_error(list, span.lo, span.hi)
             .None => false
         if !own && !others:
-            report(ck, "cannot-infer-type", x.at, says)
+            operand := if says == UNSOLVED && x.at != 0:
+                right_operand(ck.src, x.at, above(ck)[x.at])
+            else:
+                .None
+            report(ck, "cannot-infer-type", x.at, operand.unwrap_or(says))
             last = .Some(x.at)
         var := ck.shallow(x.var)
         _ := ck.infer.unify(&mut ck.names.pool, var, POISON)
@@ -443,16 +463,20 @@ pub fn untyped(ck: &mut Ck) -> void:
             report(ck, "cannot-infer-type", n, says)
             ck.m.reports.add_fix("write `pass`", true, ck.src.span(n), "pass")
             continue
-        right := above.is_some_and(
-            fn(p): BINARY.contains(&ck.src.kind(p)) && ck.src.children(p).last() == .Some(n)
-        )
-        if right:
-            span := ck.src.span(n)
-            text := ck.src.text.slice(usize(span.lo), usize(span.hi))
-            says := "$UNTYPED: `$text` is an operator's right operand, which gets no expected type from it"
-            report(ck, "cannot-infer-type", n, says)
-        else:
-            report(ck, "cannot-infer-type", n, UNTYPED)
+        operand := match above:
+            .Some(p) => right_operand(ck.src, n, p)
+            .None => .None
+        says := operand.unwrap_or(UNTYPED)
+        report(ck, "cannot-infer-type", n, says)
+
+# What to do about the value `n` in `p`, when it is the right operand of an
+# operator: no type is expected of it.
+fn right_operand(src: &Src, n: usize, p: usize) -> string?:
+    if !BINARY.contains(&src.kind(p)) || src.children(p).last() != .Some(n):
+        return .None
+    span := src.span(n)
+    text := src.text.slice(usize(span.lo), usize(span.hi))
+    .Some("$UNTYPED: `$text` is an operator's right operand, which gets no expected type from it")
 
 # Whether a part of `t` is open that no literal's default decides.
 fn undecided(ck: &mut Ck, t: u32) -> bool:
@@ -506,6 +530,23 @@ fn holder(src: &Src, around: &Map[usize, usize], n: usize, kinds: List[u16]) -> 
     if kinds.contains(&src.kind(p)): .Some(p) else: .None
 
 tests:
+    use pkg.check.alone.verdict_with_fns
+    it("a field of an unknown receiver asks a bound that teaches nothing once"):
+        source := """use std.ops.FnMut
+
+struct Of[T]:
+    x: T
+
+impl[T] Of[T]:
+    fn map[U, F < FnMut(&T) -> U](&self, mut f: F) -> Of[U]: Of { x: f(&self.x) }
+
+fn keep(v: i32) -> i32: v
+
+fn run(a: Of[i64]) -> i32:
+    a.map(keep).x.name
+"""
+        assert_equal(verdict_with_fns(source), "cannot-infer-type, type-mismatch")
+
     use std.testing.assert_equal
     use pkg.check.alone.{linear, told}
     use pkg.check.report.placed_errors
@@ -551,10 +592,14 @@ tests:
             # trait.resolve.many-apply
             (
                 "_ := p.pick(1)",
-                "2:10 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+                "2:10 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
             ),
             ("let _x: bool = p.pick(1)", ""),
-            ("x := p.pick(1)\n    let _y: i32 = x", ""),
+            # What the value meets later chooses nothing.
+            (
+                "x := p.pick(1)\n    let _y: i32 = x",
+                "2:10 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+            ),
         ]:
             source := "fn f(p: Money) -> void:\n    $body\n"
             assert_equal(placed_errors([], head, source), says, reason=body)
@@ -562,7 +607,7 @@ tests:
     it("does not let a literal's default choose between two instantiations"):
         head := "trait Pick[T]:\n    fn pick(self) -> T\n\npub struct Money: pass\n\nimpl Pick[i32] for Money:\n    fn pick(self) -> i32: 1\n\nimpl Pick[bool] for Money:\n    fn pick(self) -> bool: true\n\n"
         source := "fn f(p: Money) -> i32:\n    match p.pick():\n        1 => 2\n        _ => 3\n"
-        says := "2:11 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p)` or `Pick::[i32]::pick(p)`"
+        says := "2:11 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p)` or `Pick::[i32]::pick(p)`"
         assert_equal(placed_errors([], head, source), says)
 
     it("gives a type that only bounds know its literal default"):

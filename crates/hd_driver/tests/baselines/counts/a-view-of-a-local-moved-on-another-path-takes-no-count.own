@@ -136,14 +136,13 @@ fn make_text(n: usize) -> string:
 >   local $0 text: string [param read]
 >   local $1 $ref: List[string] [read assigned captured captured-assigned]
 >   local $2 kept: List[string] [:= read assigned]
->   local $5 item: string [read]
 >   local $7 capacity: usize [read]
 >   local $8 capacity: usize [read]
 >   local $10 size: usize [read]
 >   local $11 alignment: usize [read]
 >   local $12 bytes: u64 [:= read assigned]
 >   local $13 block: usize [:= read assigned]
->   %0 = Retain %84 Entry local $0 #0 : ()
+>   %0 = Retain %80 Entry local $0 #0 : ()
 fn keep(text: string) -> usize:
     kept := [text]
 >   %1 = Block - : ()
@@ -207,30 +206,26 @@ fn keep(text: string) -> usize:
 >   %59 = Scope %58 [] : List[string]
 >   %60 = Box #1 #0 : ()
 >   %61 = Store [$1] %59 : ()
->   %62 = Read move [$0] : string
->   %63 = Intrinsic Empty [] : ()
->   %64 = Coerce %62 [Identity -] : string
->   %65 = Ref mut local frame [$1] : &mut List[string]
->   %66 = Store [$5] %64 : ()
->   %67 = Read borrow [%65] : &mut List[string]
->   %68 = Coerce %67 [Identity -] : &mut List[string]
->   %69 = Read move [$5] : string
->   %70 = Intrinsic Empty [] : ()
->   %71 = Call std/collections.list/impl[T] List[T].push[string] (%68, %69) : ()
->   %72 = Break L1 - : never
->   %73 = Block - : ()
->   %74 = Scope %73 [] : ()
->   %75 = LoanEnd [%65] : ()
->   %76 = Read move [$1] : List[string]
->   %77 = Intrinsic Empty [] : ()
->   %78 = Store [$2] %76 : ()
->   %84 = Block %82 : usize
+>   %62 = Ref mut local frame [$1] : &mut List[string]
+>   %63 = Read borrow [%62] : &mut List[string]
+>   %64 = Coerce %63 [Identity -] : &mut List[string]
+>   %65 = Read move [$0] : string
+>   %66 = Intrinsic Empty [] : ()
+>   %67 = Call std/collections.list/impl[T] List[T].push[string] (%64, %65) : ()
+>   %68 = Break L1 - : never
+>   %69 = Block - : ()
+>   %70 = Scope %69 [] : ()
+>   %71 = LoanEnd [%62] : ()
+>   %72 = Read move [$1] : List[string]
+>   %73 = Intrinsic Empty [] : ()
+>   %74 = Store [$2] %72 : ()
+>   %80 = Block %78 : usize
     kept.len()
->   %79 = Read copy [$2 .len] : usize
->   %80 = Break L0 %79 : never
->   %81 = Block - : usize
->   %82 = Scope %81 [] : usize
->   %83 = Drop [$2] : ()
+>   %75 = Read copy [$2 .len] : usize
+>   %76 = Break L0 %75 : never
+>   %77 = Block - : usize
+>   %78 = Scope %77 [] : usize
+>   %79 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot
 >   summary kept [$0] writes
@@ -247,7 +242,7 @@ fn other_path(n: usize, early: bool) -> usize:
 >   %0 = Read copy [$0] : usize
 >   %1 = Call app/main/make_text[] (%0) : string
 >   %2 = Store [$2] %1 : ()
->   %86 = Block %85 : usize
+>   %84 = Block %83 : usize
     if early:
 >   %3 = Read copy [$1] : bool
 >   %9 = If %3 [%8 -] : ()
@@ -311,17 +306,15 @@ fn other_path(n: usize, early: bool) -> usize:
 >   %73 = Scope %72 [] : string
 >   %74 = Intrinsic StrEq [%73 "prefix"] : bool
 >   %75 = LoanEnd [%73] : ()
->   %76 = Coerce 1:usize [Identity -] : usize
->   %77 = Coerce 0:usize [Identity -] : usize
->   %78 = Prim Select [%74 %76 %77] : usize
+>   %76 = Prim Select [%74 1:usize 0:usize] : usize
     same + piece.len()
->   %79 = Read borrow [$2] : string
->   %80 = Call std/core/bytes_len[] (%79) : usize
->   %81 = Break L0 %80 : never
->   %82 = Block - : usize
->   %83 = Scope %82 [] : usize
->   %84 = Drop [$2] : ()
->   %85 = Prim Add [%78 %83] : usize
+>   %77 = Read borrow [$2] : string
+>   %78 = Call std/core/bytes_len[] (%77) : usize
+>   %79 = Break L0 %78 : never
+>   %80 = Block - : usize
+>   %81 = Scope %80 [] : usize
+>   %82 = Drop [$2] : ()
+>   %83 = Prim Add [%76 %81] : usize
 >   summary kept [] writes
 
 @inline(.Never)
@@ -414,12 +407,12 @@ fn moved_while_live(n: usize) -> usize:
 >   local $1 early: bool [param read]
 >   local $7 size: usize [:= read assigned]
 >   local $9 byte: u8 [read]
->   %0 = Retain %85 Entry local $0 #0 : ()
+>   %0 = Retain %83 Entry local $0 #0 : ()
 fn parameter_moved(piece: string, early: bool) -> usize:
     if early:
 >   %1 = Read copy [$1] : bool
 >   %7 = If %1 [%6 -] : ()
->   %85 = Block %84 : usize
+>   %83 = Block %82 : usize
         return keep(piece)
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -481,17 +474,15 @@ fn parameter_moved(piece: string, early: bool) -> usize:
 >   %72 = Scope %71 [] : string
 >   %73 = Intrinsic StrEq [%72 "prefix"] : bool
 >   %74 = Drop [%72] : ()
->   %75 = Coerce 1:usize [Identity -] : usize
->   %76 = Coerce 0:usize [Identity -] : usize
->   %77 = Prim Select [%73 %75 %76] : usize
+>   %75 = Prim Select [%73 1:usize 0:usize] : usize
     same + piece.len()
->   %78 = Read borrow [$0] : string
->   %79 = Call std/core/bytes_len[] (%78) : usize
->   %80 = Break L0 %79 : never
->   %81 = Block - : usize
->   %82 = Scope %81 [] : usize
->   %83 = Drop [$0] : ()
->   %84 = Prim Add [%77 %82] : usize
+>   %76 = Read borrow [$0] : string
+>   %77 = Call std/core/bytes_len[] (%76) : usize
+>   %78 = Break L0 %77 : never
+>   %79 = Block - : usize
+>   %80 = Scope %79 [] : usize
+>   %81 = Drop [$0] : ()
+>   %82 = Prim Add [%75 %80] : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes
 
@@ -508,7 +499,7 @@ fn moved_then_refilled(n: usize) -> usize:
 >   local $10 byte: u8 [read]
 >   %0 = Read copy [$0] : usize
 >   %1 = Call app/main/make_text[] (%0) : string
->   %91 = Block %90 : usize
+>   %89 = Block %88 : usize
     kept := keep(piece)
 >   %2 = Call app/main/keep[] (%1) : usize
 >   %3 = Store [$2] %2 : ()
@@ -573,22 +564,20 @@ fn moved_then_refilled(n: usize) -> usize:
 >   %73 = Scope %72 [] : string
 >   %74 = Intrinsic StrEq [%73 "prefix"] : bool
 >   %75 = LoanEnd [%73] : ()
->   %76 = Coerce 1:usize [Identity -] : usize
->   %77 = Coerce 0:usize [Identity -] : usize
->   %78 = Prim Select [%74 %76 %77] : usize
+>   %76 = Prim Select [%74 1:usize 0:usize] : usize
     kept + same + piece.len()
->   %79 = Read copy [$2] : usize
->   %80 = Prim Add [%79 %78] : usize
->   %81 = Read move [$1] : string
->   %82 = Intrinsic Empty [] : ()
->   %83 = Store [$4] %81 : ()
->   %84 = Read borrow [$4] : string
->   %85 = Call std/core/bytes_len[] (%84) : usize
->   %86 = Break L0 %85 : never
->   %87 = Block - : usize
->   %88 = Scope %87 [] : usize
->   %89 = Drop [$4] : ()
->   %90 = Prim Add [%80 %88] : usize
+>   %77 = Read copy [$2] : usize
+>   %78 = Prim Add [%77 %76] : usize
+>   %79 = Read move [$1] : string
+>   %80 = Intrinsic Empty [] : ()
+>   %81 = Store [$4] %79 : ()
+>   %82 = Read borrow [$4] : string
+>   %83 = Call std/core/bytes_len[] (%82) : usize
+>   %84 = Break L0 %83 : never
+>   %85 = Block - : usize
+>   %86 = Scope %85 [] : usize
+>   %87 = Drop [$4] : ()
+>   %88 = Prim Add [%78 %86] : usize
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:

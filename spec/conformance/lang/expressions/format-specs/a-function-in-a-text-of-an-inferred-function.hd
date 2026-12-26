@@ -1,0 +1,6 @@
+# test: a function in a text of an inferred function
+# Spec 05 Interpolation: expr.interp.display.
+fn one(x: i32) -> i32: x
+
+fn f():
+    _ := "a ${one}"  # diagnostic: unsatisfied-trait-bound

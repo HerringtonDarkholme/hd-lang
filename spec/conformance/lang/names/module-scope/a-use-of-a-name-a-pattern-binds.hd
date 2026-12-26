@@ -1,0 +1,8 @@
+# test: a use that imports a name a top-level pattern binds is a duplicate module name, on the use
+# Spec 03 Module Scope: names.module.unique.use.
+use std.http.{Method} # diagnostic: duplicate-module-name
+
+let (Method, other) = (1, 2)
+
+pub fn main() -> void:
+    pass

@@ -1,20 +1,15 @@
-## Which values the arms of a `match` take: a port of `Ck::usefulness`
-## (`crates/hd_check/src/pat.rs`), one pass over the matrix of patterns that
-## finds both a value no arm takes and an arm no value reaches, as rustc's
-## `compute_exhaustiveness_and_usefulness` does.
+## Which values the arms of a `match` take.
 ##
 ## A class of values splits on its first column: one class per variant or
 ## literal its rows name, and one for the values none names. Integers split at
 ## the bounds that the rows name, literals and ranges alike, into segments
-## (`flow.match.cover.integer`). The question is
-## exponential in the worst case (a match over a tuple of `bool`s encodes a
-## SAT formula), so the pass has a budget, and counts what Rust hd counts:
-## one plus its rows a class, and one plus the patterns read where a first
-## row is asked whether it takes everything. The two totals are equal on a
-## match that passes both checks. Neither pass then skips a class, so the
-## order of the classes, which differs, changes nothing. So a match the pass
-## completes within Rust hd's limit is one Rust hd completes too. Once a
-## match has an error, a class that could only repeat it is skipped.
+## (`flow.match.cover.integer`). The question is exponential in the worst case
+## (a match over a tuple of `bool`s encodes a SAT formula), so the pass has a
+## budget, and counts one plus its rows a class, and one plus the patterns read
+## where a first row is asked whether it takes everything. The two totals are
+## equal on a match that passes both checks. Neither pass then skips a class,
+## so the order of the classes, which differs, changes nothing. Once a match
+## has an error, a class that could only repeat it is skipped.
 ##
 ## Classes come from a work stack. Cost: at most `limit` steps. Memory: the
 ## classes on the stack, whose rows are counted before they are made, and
@@ -453,8 +448,7 @@ fn shown(v: &Verdict) -> string:
             "unreached [$unreached] left [$left]"
         .TooComplex => "too complex"
 
-# The match of `match_of_work` (`crates/hd_driver/tests/all/match_work.rs`),
-# whose work in Rust hd is exactly the number returned.
+# The match of `match_of_work`, whose work is exactly the number returned.
 fn match_of(g: usize, a: usize, b: usize) -> (Arms, u64):
     let mut m = Arms {}
     for _ in 0..g:
@@ -467,7 +461,7 @@ fn match_of(g: usize, a: usize, b: usize) -> (Arms, u64):
     (m, u64((2 * g + 9) * a + (3 * g + 11) * b + 8 * g + 16))
 
 tests:
-    it("counts the work Rust hd counts, to the step"):
+    it("counts its work to the step"):
         for (g, a, b) in &[(1usize, 1usize, 1usize), (1, 7, 3), (5, 20, 11), (40, 60, 30)]:
             let (m, work) = match_of(g, a, b)
             assert_equal(shown(&m.decide(0, work)), "covered in $work")

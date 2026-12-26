@@ -1,6 +1,5 @@
-## Whether each use of a value that may point into a local lies in that
-## local's scope (`ref.dep.scope`): a port of the scope part of
-## `dep_results.rs`.
+## Whether each use of a value that may point into a local lies in that local's
+## scope (`ref.dep.scope`).
 ##
 ## Cost: one pass over the function's syntax nodes, made when a use first
 ## needs a scope, then the origins of each use.
@@ -11,6 +10,7 @@ use pkg.syntax.kind.{
     CLOSURE_EXPR,
     COMPREHENSION_EXPR,
     COMPREHENSION_FOR,
+    CONTEXT_EXPR,
     FN_DECL,
     FOR_EXPR,
     LET_STMT,
@@ -59,6 +59,7 @@ fn is_anchor(kind: u16) -> bool:
         || kind == MATCH_ARM
         || kind == FOR_EXPR
         || kind == COMPREHENSION_FOR
+        || kind == CONTEXT_EXPR
     )
 
 pub fn within(nodes: (u32, u32), n: u32) -> bool:
@@ -97,6 +98,9 @@ impl Nodes:
                 else:
                     out.loops[p - base]
                 out.loops.push(around)
+            # About half of the nodes hold none.
+            if src.end(n) == n + 1:
+                continue
             loops := src.kind(n) == FOR_EXPR || src.kind(n) == WHILE_EXPR
             open.push(n)
             bodies.push(if loops: src.child(n, BLOCK).unwrap_or(n) else: n)
@@ -160,6 +164,27 @@ impl Nodes:
             at = next
         .None
 
+    ## The scope of the provider that `$.use` at `n` lends: the block of the
+    ## `$.with` that binds it, or the function or closure whose row has it.
+    ## Its caller or that `$.with` holds it all that time, so a block between
+    ## does not end it (`req.use.value.local`).
+    pub fn provider(&self, n: u32) -> Scope?:
+        if !self.holds(n):
+            return .None
+        let at: Above = (n, NONE)
+        while true:
+            p := usize(at._0)
+            kind := self.src.kind(p)
+            bound := kind == CONTEXT_EXPR && self.src.child(p, BLOCK) == .Some(usize(at._1))
+            next := self.anchor[p - self.base]
+            if bound || kind == CLOSURE_EXPR || kind == FN_DECL || next._0 == NONE:
+                lo := if bound: at._1 else: u32(p)
+                hi := u32(self.src.end(usize(lo)))
+                around := if bound: self.loop_of(lo) else: NO_LOOP
+                return .Some(Scope { lo, hi, around, binder: .None })
+            at = next
+        .None
+
     # The parent of a comprehension's `for`: the comprehension around it.
     fn above(&self, n: u32) -> u32:
         let at = self.loops[usize(n) - self.base]
@@ -183,6 +208,22 @@ tests:
                     return n
                 left -= 1
         0
+
+    it("a provider is in scope for the block or the function that has it (req.use.value.local)"):
+        source := "fn f() -> void $ K:\n    while true:\n        $.with(K = a):\n            if b: $.use(K) else: a\n        if b: $.use(K) else: a\n"
+        src := box(Src::new(0, source.to_utf8()))
+        nodes := Nodes::new(src, node(&*src, FN_DECL, 0))
+        let mut seen: List[(string, bool)] = []
+        # The `$.with` is the first context expression.
+        for k in 1..3:
+            s := nodes.provider(u32(node(&*src, CONTEXT_EXPR, k))).unwrap()
+            seen.push(
+                (
+                    src.node_text(usize(s.lo)).split("\n").next().unwrap_or("").trim(),
+                    s.around != NO_LOOP,
+                ),
+            )
+        assert_equal(seen, [("if b: $.use(K) else: a", true), ("fn f() -> void $ K:", false)])
 
     it("a binding is in scope to the end of its suite, and a loop's is made anew"):
         source := "fn f() -> void:\n    a := 1\n    while true:\n        b := a\n        g(b)\n    g(a)\n"

@@ -1,5 +1,5 @@
-## The trait solver: a port of `hd_types::solver`'s `Search`, its memos
-## and its entry point (§6, §7 and §8 of `crates/hd_check/DESIGN.md`).
+## The trait solver: a port of `hd_types::solver`'s `Search`, its memos and its
+## entry point (§6).
 ##
 ## [`Solver.solve`] answers one goal in a body's context. As in rustc's
 ## next solver, a goal is canonicalized first ([`canonicalize`]) and
@@ -328,13 +328,11 @@ impl Solver:
     # an open trait argument or a projection to normalize, may read the
     # candidate directory, so its answer depends on the universe.
     fn key_of(&self, pool: &Pool, cg: CanonGoal) -> MemoKey:
-        let params = pool.has_param(cg.self_ty)
-        let dir = cg.kind == INSTANTIATIONS
-        for a in pool.list_items(cg.args):
-            if pool.has_param(a):
-                params = true
-            if open_arg(pool, a) || pool.has_assoc(a):
-                dir = true
+        # A list has the marks of its items.
+        params := pool.has_param(cg.self_ty) || pool.has_param(cg.args)
+        let dir = cg.kind == INSTANTIATIONS || pool.has_assoc(cg.args)
+        for k in 0..pool.list_len(cg.args):
+            dir = dir || open_arg(pool, pool.list_at(cg.args, k))
         MemoKey {
             goal: cg,
             env: if params: self.env else: EMPTY_ENV,
@@ -695,6 +693,9 @@ impl Solver:
                 yes += 1
                 if first.is_none():
                     first = found
+                if yes > 1 && open_goal:
+                    # It stalls, whatever the other rows are.
+                    break
         self.read(&key, &r)
         if !self.charge(key, heads, root):
             return (leaf_outcome(.OutOfFuel), heads)
@@ -774,6 +775,10 @@ impl Solver:
     ) -> (u8, Head?):
         i := c.r()
         t := c.table
+        # Most rows of a trait that one type has for many arguments end here.
+        for k in 0..min(pool.list_len(t.head_args[i]), goal_args.len()):
+            if pool.are_apart(pool.list_at(t.head_args[i], k), goal_args[k]):
+                return (NO, .None)
         if family_excludes(pool, self.view, t, i, self_ty, r):
             return (NO, .None)
         owner := t.def[i]
@@ -1402,7 +1407,6 @@ fn clause_param(pool: &Pool, t: u32) -> (u32, u16)?:
 
 tests:
     use pkg.types.answer.Builtin
-    use pkg.types.context_map.context_maps
     use pkg.types.fuel.fuel
     use pkg.types.impls.{
         ImplRow,
@@ -1513,7 +1517,6 @@ tests:
             own: .None,
             units,
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(d: u32) -> usize: 0,
             hidden: box(unseen()),

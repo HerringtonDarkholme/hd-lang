@@ -5,4 +5,4 @@
 fn check() -> void:
     let callback = first
     callback = fn(value: i32) -> i32: value + 2
-> error: repl#2:185..217: type-mismatch: two different closures have distinct types (the first at repl#1:1:10, this one at repl#2:6:16)
+> error: repl#2:185..217: type-mismatch: in assignment: expected a closure of the type fn(i32) -> i32, whose type is its own, found closure fn(i32) -> i32; write that function type where the first closure's place is declared, as in `let f: fn(i32) -> i32 = ...`

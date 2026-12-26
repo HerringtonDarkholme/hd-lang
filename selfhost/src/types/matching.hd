@@ -1,6 +1,4 @@
-## Impl head matching (§3.4 of `crates/hd_check/DESIGN.md`): a port of
-## `hd_types::solver`'s `match_nodes`, `match_head` and
-## `match_row_parts`.
+## Impl head matching.
 ##
 ## A head pattern, its parameters owned by the impl, is matched against a
 ## goal type and binds the parameters. The answer is [`YES`], [`MAYBE`]

@@ -45,6 +45,11 @@ pub struct ModIn:
     ## Whether the check records what the linter reads (`check.noted`), and
     ## then whether it keeps that of a body with an error too.
     pub facts: bool? = .None
+    ## Whether it then records each name that the module's bodies write, not
+    ## only those of a declaration with a lifecycle line.
+    pub names: bool = false
+    ## The expression whose members it then records, for a completion.
+    pub receiver: usize? = .None
     ## The capabilities that the test runner binds for its test cases, each a
     ## module and a name (`module.testing.runner-provider`): none when the
     ## check leaves the cases out.
@@ -80,8 +85,11 @@ pub enum Goal:
     ## Which of its use paths name no root or no module, for a unit the run
     ## builds no interface of (`use_paths`).
     Paths
-    ## The function bodies of the modules it names, for the check stage.
+    ## The function bodies of the modules it names, checked.
     Bodies
+    ## What the templates that tuples and unions derive with ask of each
+    ## member (`pkg.check.plans`).
+    Plans
     ## One module of it, private items and all (`ModOut`).
     Module
     ## The import index of its modules, which are all of std's.
@@ -171,6 +179,8 @@ pub struct Answers:
     pub rank: Map[string, usize] = {}
     ## The most steps that the check of an item may take.
     pub fuel: u64 = BODY_FUEL
+    ## The width of `usize` in bits (`types.usize.behavior`).
+    pub usize_bits: u32 = 32
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
@@ -363,6 +373,7 @@ pub struct Iface:
     ## that has some.
     pub items: Map[u32, *Item] = {}
     pub generics: Map[u32, *List[Generic]] = {}
+    pub no_generics: *List[Generic] = box([])
     ## The records of an interface the driver gave, which `items` and
     ## `generics` are filled from.
     pub records: Records? = .None
@@ -460,15 +471,14 @@ impl Iface:
                 index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
             .None => []
 
-    ## The declared parameters of `def`, when it has some.
+    ## The declared parameters of `def`, an empty list for a declaration
+    ## without one. `.None` for what the unit does not declare.
     pub fn generics_of(&mut self, def: u32) -> (*List[Generic])?:
         match self.generics.get(&def).copied():
             .Some(g) => return .Some(g)
             .None => pass
-        if self.records.is_none():
-            return .None
         _ := self.item(def)?
-        self.generics.get(&def).copied()
+        .Some(self.generics.get(&def).copied().unwrap_or(self.no_generics))
 
     ## Adds `it`, the first item of its definition.
     pub fn keep(&mut self, it: *Item) -> void:
@@ -657,6 +667,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
         "goal uses" => Goal.Uses
         "goal paths" => Goal.Paths
         "goal bodies" => Goal.Bodies
+        "goal plans" => Goal.Plans
         "goal module" => Goal.Module
         "goal hints" => Goal.Hints
         _ => panic("expected a goal, found '$line'")
@@ -694,6 +705,7 @@ fn read_units(
             return .Err("expected a unit line, found '$line'")
         let mut mods: List[ModIn] = []
         let mut answers = Answers { live }
+        let whole = true
         let mut host: List[(string, string)] = []
         let mut bounds: List[(string, string)] = []
         let mut provided: List[(string, string, string)] = []
@@ -754,6 +766,14 @@ fn read_units(
             else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].facts = .Some(v[1] == "1")
+            else if v[0] == "names" && v.len() == 1 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].names = true
+            else if v[0] == "receiver" && v.len() == 2 && !mods.is_empty():
+                let .Ok(node) = v[1].parse::[usize]() else:
+                    return .Err("bad receiver line '$next'")
+                k := mods.len() - 1
+                mods[k].receiver = .Some(node)
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))
@@ -763,6 +783,10 @@ fn read_units(
                 let .Ok(steps) = v[1].parse::[u64]() else:
                     return .Err("bad fuel line '$next'")
                 answers.fuel = steps
+            else if v[0] == "wasm64":
+                answers.usize_bits = 64
+            else if v[0] == "modules" && v.len() == 2:
+                whole = v[1] == mods.len().to_string()
             else if v[0] == "bounds" && v.len() == 3:
                 bounds.push((v[1], v[2]))
             else if v[0] == "provides" && v.len() == 4:
@@ -809,5 +833,5 @@ fn read_units(
                     answers.iface[key] = answer == "1"
             else:
                 return .Err("unit ${w[1]}: unexpected line '$next'")
-        units.push(UnitIn { path: w[1], mods, answers, host, bounds, provided })
+        units.push(UnitIn { path: w[1], mods, answers, whole, host, bounds, provided })
     .Ok(units)

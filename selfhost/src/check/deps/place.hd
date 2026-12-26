@@ -1,9 +1,7 @@
 ## Where the storage of each place of a body starts and the steps to it, and
-## the loan that each instruction may take of it: a port of the path half of
-## `dep_results/constraints/exclusive.rs`.
+## the loan that each instruction may take of it.
 ##
-## Rust hd walks from a place through the reads it starts from each time it
-## asks. Here each step is interned, as rustc's `MovePathLookup` does it, and
+## Each step of a place is interned, as rustc's `MovePathLookup` does it, and
 ## one pass gives every read its path from its source's, so a chain of reads
 ## costs its length once.
 use pkg.resolve.src.Src
@@ -37,14 +35,10 @@ pub struct Places:
     pub loan: List[Path] = []
 
 pub fn is_mut(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, _) => mutable
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): k._0)
 
 pub fn is_mut_local(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, counted) => mutable && !counted
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): k._0 && !k._1)
 
 pub fn is_counted(pool: &Pool, t: u32) -> bool:
     match pool.get(t):
@@ -52,9 +46,7 @@ pub fn is_counted(pool: &Pool, t: u32) -> bool:
         _ => false
 
 pub fn is_uncounted(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, _, counted) => !counted
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): !k._1)
 
 # Whether two steps from one place reach separate storage: two fields.
 fn separates(a: u32, b: u32) -> bool:

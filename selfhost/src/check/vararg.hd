@@ -1,13 +1,11 @@
 ## The value of a call's vararg: the list of the separate arguments, or the
-## list that one spread passes on. A port of `Ck::pack_vararg` and the
-## vararg part of `Ck::spread_arg` (`crates/hd_check/src/call.rs`), and of
-## `Ck::list_of` (`crates/hd_check/src/literal_builder.rs`).
+## list that one spread passes on.
 ##
 ## Cost: one check and one call an argument.
 use pkg.check.args.First
 use pkg.check.body.{Ck, Declined, Spot}
 use pkg.check.lends.Lent
-use pkg.check.report.{error_value, report, spoiled}
+use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
@@ -87,13 +85,13 @@ pub fn vararg(
             return .Ok(error_value(ck, n)._0)
         if spread && takes.misplaced(i, args.len()):
             # `expr.call.spread.vararg`
-            let (_, given) = ck.expr(ck.parts(e)[0], .None)?
+            let (_, given) = ck.expr(ck.part(e, 0), .None)?
             if spoiled(ck, given):
                 return .Ok(error_value(ck, n)._0)
             says := "in spread: the vararg's tuple type has no rest element for a list"
             report(ck, "type-mismatch", e, says)
             return .Ok(error_value(ck, n)._0)
-        at := if spread: ck.parts(e)[0] else: e
+        at := if spread: ck.part(e, 0) else: e
         to := takes.at(i, spread)
         from := ck.b.here()
         let (r, t) = match first.early.remove(&at):
@@ -121,7 +119,7 @@ pub fn vararg(
 
 ## The value of the rest tuple type `t`: `items` fill its fixed elements, and
 ## the others go into a new list, or `tail` is the rest
-## (`expr.tuple.rest.collect`, `Ck::rest_tuple_value`).
+## (`expr.tuple.rest.collect`).
 pub fn rest_tuple(
     ck: &mut Ck,
     t: u32,
@@ -130,10 +128,14 @@ pub fn rest_tuple(
     n: usize,
 ) -> Result[u32, Declined]:
     let .Some((elems, rest)) = ck.names.pool.product_parts(t) else:
-        return .Err("rest of no tuple")
+        return .Err("ruled out: rest of no tuple (checked before)")
     fixed := elems.len()
     if items.len() < fixed || (tail.is_some() && items.len() != fixed):
-        return .Err("tuple of another length")
+        # `expr.tuple.rest.collect`, for a function's rest parameter too
+        let (of, found) = (shown(ck, t), items.len())
+        some := if fixed == 1: "1 element" else: "$fixed elements"
+        report(ck, "type-mismatch", n, "$of takes $some before its rest, found $found")
+        return .Err(REPORTED)
     last := match tail:
         .Some(v) => v
         .None => list_of(ck, &items.slice(fixed, items.len()), rest, n)?
@@ -145,7 +147,7 @@ pub fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32,
     syn := ck.syn(n)
     trait_ := ck.names.known.from_list_literal
     let .Some((_, args)) = ck.nominal(ty) else:
-        return .Err("vararg that is no list")
+        return .Err("ruled out: vararg that is no list (checked before)")
     targs := ck.names.pool.list_items(args)
     choice := ck.builder_choice(false)?
     count := ck.b.const_value(u32(USIZE), u64(items.len()))
@@ -184,7 +186,7 @@ tests:
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
             ("    label(1)\n", "type-mismatch"),
-            ("    label()\n", "tuple of another length"),
+            ("    label()\n", "type-mismatch"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"
             assert_equal(verdict_with_lists(source), says, reason=body)

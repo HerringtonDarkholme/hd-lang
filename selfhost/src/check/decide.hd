@@ -1,19 +1,16 @@
-## The decision tree of a `match`: a port of the second half of
-## `crates/hd_check/src/pat.rs` (Maranget's scheme,
-## `crates/hd_check/DESIGN.md` §7.2). The first row's first column with a
-## test decides, and each outcome continues with the rows it leaves, so no
-## test repeats on a path.
+## The decision tree of a `match` (Maranget's scheme). The first row's first
+## column with a test decides, and each outcome continues with the rows it
+## leaves, so no test repeats on a path.
 ##
 ## `useful.hd` has checked that the arms cover every value and that each is
-## reached, within Rust hd's limit.
+## reached, within the limit of its work.
 ##
-## The tree is built from a work stack, so its depth is not the native
-## stack's. Cost: each step costs the rows it splits and the parts their
-## patterns have there: a switch groups its rows by variant once, and each
-## case takes only its own rows, as rustc's `sort_candidate` does. The tree
-## can be larger than the check of its arms: each step takes the body's
-## fuel where Rust hd's takes it (`Ck::matrix`, `Ck::chain`), and the tree
-## stops when that runs out.
+## The tree is built from a work stack, so its depth is not the native stack's.
+## Cost: each step costs the rows it splits and the parts their patterns have
+## there: a switch groups its rows by variant once, and each case takes only
+## its own rows, as rustc's `sort_candidate` does. The tree can be larger than
+## the check of its arms: each step takes the body's fuel, and the tree stops
+## when that runs out.
 use std.mem.replace
 use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, REF_LOCAL, REF_MUT, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -179,7 +176,7 @@ pub struct Decision:
     # name binds all of it.
     start: usize
     root: u32
-    # The twin of each binding that a guard views (`Ck::decision_views`).
+    # The twin of each binding that a guard views.
     twins: Map[u32, Twin]
     stack: List[Step] = []
     ## The rows and the pattern parts looked at so far
@@ -432,7 +429,7 @@ impl Decision:
         b.emit(READ, at_place, READ_USE, column.ty, at)
 
     # Fills `twin` at its arm's first leaf: its column reads the same place on
-    # every path to the arm, which share the guard's block (`Ck::fill_twin`).
+    # every path to the arm, which share the guard's block.
     fn fill_twin(&self, b: &mut TirBuilder, twin: &Twin, column: &Column, at: u32) -> void:
         let .Some(place) = self.flat(b, column, true) else:
             panic("a guard binding's column reads no place")
@@ -450,8 +447,8 @@ impl Decision:
                 _ := b.fill(twin.store, UNREACHABLE, NONE, NONE, NEVER, NONE)
 
     # The place of `column`, rebuilt through each read of the decision that
-    # goes through a reference, or with `all` through every one (`Ck::flat`).
-    # `.None` for a value that the decision makes without reading it.
+    # goes through a reference, or with `all` through every one. `.None` for a
+    # value that the decision makes without reading it.
     fn flat(&self, b: &TirBuilder, column: &Column, all: bool) -> Place?:
         let mut place = Place { root: .Value(column.v), proj: [] }
         if column.place != NONE:
@@ -950,9 +947,9 @@ impl Decision:
         self.specialized(m, j, &parts, picked, &subs)
 
 # A reference of type `ty` to `place`, reached from the reference that the
-# matched value was read through (`Ck::pattern_place_ref`): each read the
-# place starts from is taken into its path, up to a dereference. `.None` for
-# a place that no reference leads to. Cost: the reads of its path.
+# matched value was read through: each read the place starts from is taken into
+# its path, up to a dereference. `.None` for a place that no reference leads
+# to. Cost: the reads of its path.
 fn borrow(b: &mut TirBuilder, given: Place, ty: u32, mutable: bool, at: u32) -> u32?:
     let mut place = given
     while !place.proj.iter().any(fn(p): is_deref(*p)):

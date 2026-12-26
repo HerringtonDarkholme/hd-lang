@@ -3,7 +3,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
@@ -23,6 +22,7 @@
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[string]" (func $"impl[T, 'a] Span[T, 'a].len[string]" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].len[usize]" (func $"impl[T] List[T].len[usize]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -78,20 +78,14 @@
       local.get $t3
       local.get $saved
       i32.store $heap offset=8
+      local.get $t3
+      local.set $saved
+      local.get $saved
       i32.const 972 ;; &"aa"
       i32.const 2
-      local.set $saved
-      local.set $t1
-      local.get $t1
-      call $retain
-      local.get $t3
-      local.set $t2
-      local.get $t2
-      local.get $t1
-      local.get $saved
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t2
+      local.set $saved
       local.get $t3
       local.set $saved
       local.get $saved
@@ -566,20 +560,14 @@
       local.get $t5
       local.get $removed.0
       i32.store $heap offset=8
+      local.get $t5
+      local.set $removed.0
+      local.get $removed.0
       i32.const 981 ;; &"new"
       i32.const 3
-      local.set $removed.0
-      local.set $t3
-      local.get $t3
-      call $retain
-      local.get $t5
-      local.set $t4
-      local.get $t4
-      local.get $t3
-      local.get $removed.0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t4
+      local.set $removed.0
       local.get $t5
       i32.load $heap
       local.set $removed.0
@@ -1316,7 +1304,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
@@ -1336,6 +1323,7 @@
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[string]" (func $"impl[T, 'a] Span[T, 'a].len[string]" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].len[usize]" (func $"impl[T] List[T].len[usize]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -1391,20 +1379,14 @@
       local.get $t3
       local.get $saved
       i32.store $heap offset=8
+      local.get $t3
+      local.set $saved
+      local.get $saved
       i32.const 1576 ;; &"aa"
       i32.const 2
-      local.set $saved
-      local.set $t1
-      local.get $t1
-      call $retain
-      local.get $t3
-      local.set $t2
-      local.get $t2
-      local.get $t1
-      local.get $saved
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t2
+      local.set $saved
       local.get $t3
       local.set $saved
       local.get $saved
@@ -1879,20 +1861,14 @@
       local.get $t5
       local.get $removed.0
       i32.store $heap offset=8
+      local.get $t5
+      local.set $removed.0
+      local.get $removed.0
       i32.const 1585 ;; &"new"
       i32.const 3
-      local.set $removed.0
-      local.set $t3
-      local.get $t3
-      call $retain
-      local.get $t5
-      local.set $t4
-      local.get $t4
-      local.get $t3
-      local.get $removed.0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t4
+      local.set $removed.0
       local.get $t5
       i32.load $heap
       local.set $removed.0

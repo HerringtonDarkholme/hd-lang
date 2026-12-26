@@ -1,18 +1,17 @@
 ## At which lifetimes the function values of a body take their inputs
-## (`fn.type.lifetime.input`, `fn.type.lifetime.call.written`): a port of
-## `Ck::written_inputs` and of `dep_results/fn_inputs.rs`.
+## (`fn.type.lifetime.input`, `fn.type.lifetime.call.written`).
 ##
 ## A function type keeps no lifetime names (`fn.type.lifetime.identity`), so
 ## they come from where a value does: a parameter's or a field's declared
 ## function type, through copies, conversions, constructions and captures, or
 ## the declared result of the call that returned it.
 ##
-## Rust hd walks back from each use of a function value. Here the parts that
-## the uses ask for are the nodes of one graph, made once, whose edges lead to
-## what each part is made of, as rustc's `ConstraintGraph` has them. What a
-## part's inputs need is propagated up the edges, and the variables of a part
-## are made one with a call's lifetime when the first call reaches it, so a
-## chain of copies costs its length once, however many calls read it.
+## The parts that the uses ask for are the nodes of one graph, made once, whose
+## edges lead to what each part is made of, as rustc's `ConstraintGraph` has
+## them. What a part's inputs need is propagated up the edges, and the
+## variables of a part are made one with a call's lifetime when the first call
+## reaches it, so a chain of copies costs its length once, however many calls
+## read it.
 ##
 ## Cost: the parts that hold a function value and the stores into them, the
 ## steps to each part, and for each input the lifetimes that it needs. The
@@ -331,7 +330,7 @@ pub struct FnValues:
     done: usize = 0
     stores: Map[u32, List[u32]] = {}
     # The lifetimes that a closure's written parameter types give its inputs,
-    # by its node (`Ck::closure_lifetimes`).
+    # by its node.
     pub closures: Map[u32, List[u16]] = {}
     # The closure of each sub-body, which an instance of it names.
     templates: Map[u32, u32] = {}
@@ -358,9 +357,9 @@ pub struct FnValues:
     needs: Map[(u32, usize), List[u32]] = {}
     # By part, one past the last input that has a variable.
     ends_at: Map[u32, usize] = {}
-    ## Why the body is left to Rust hd: a value holds a part of its own type,
-    ## which has no end, or a called function value has no type declared where
-    ## this looks, as one in a tuple or a list.
+    ## Why the body is left: a value holds a part of its own type, which has no
+    ## end, or a called function value has no type declared where this looks,
+    ## as one in a tuple or a list.
     pub left: string? = .None
     ## The parts, needs and limits that were looked at, for the cost tests.
     pub work: usize = 0
@@ -451,7 +450,7 @@ fn from(rec: &List[u16], lo: usize) -> List[u16]:
     if lo >= rec.len(): [] else: rec.slice(lo, rec.len())
 
 # The type of the part that `step` reads in a value of type `t`; `variant`
-# carries a variant's step to its field's (`Ck::part_ty`).
+# carries a variant's step to its field's.
 fn part_ty(ls: &mut Layouts, t: u32, step: u32, variant: &mut u32) -> u32?:
     if step == ELEMENT:
         let (def, args) = ls.u.names.pool.adt(t)?
@@ -526,7 +525,7 @@ fn spot(ls: &mut Layouts, t: u32, path: &List[u32]) -> Spot?:
 
 # The input slots of the function type declared in a field that a step of
 # `path` at or after `least` reads in a value of type `t`, each with the slot
-# of `t` that holds the struct's lifetime it writes (`Ck::field_inputs`).
+# of `t` that holds the struct's lifetime it writes.
 fn field_inputs(ls: &mut Layouts, t: u32, path: &List[u32], least: usize) -> List[(usize, usize)]?:
     let ty = t
     # The slots of `t` that the part reached so far lies in.
@@ -568,9 +567,9 @@ fn field_inputs(ls: &mut Layouts, t: u32, path: &List[u32], least: usize) -> Lis
             ty = f.ty
     .None
 
-# Where field `j` of `t` declares the function type that `rest` reaches in
-# it: each of that type's inputs that writes a lifetime of the struct's, with
-# the slot of `t` the lifetime is at (`Ck::field_record`).
+# Where field `j` of `t` declares the function type that `rest` reaches in it:
+# each of that type's inputs that writes a lifetime of the struct's, with the
+# slot of `t` the lifetime is at.
 fn field_record(
     ls: &mut Layouts,
     t: u32,
@@ -640,7 +639,7 @@ pub fn inputs_of(ls: &mut Layouts, dep: &DepSig) -> List[u32]:
 
 # The inputs of the function type in the field that step `at` of `path` reads
 # in the result of call `v`, by the call's map: each at the call's lifetime of
-# the slot that holds the struct's lifetime (`Ck::result_field_at`).
+# the slot that holds the struct's lifetime.
 fn result_field(
     ls: &mut Layouts,
     v: u32,
@@ -659,7 +658,7 @@ fn result_field(
 
 # The paths to each part of type `want` in a value of type `t`, through
 # references, lists, tuples and fields; not into a part of type `want`, nor
-# again into a type that is being entered (`Ck::parts_of_type`).
+# again into a type that is being entered.
 struct Search:
     want: u32
     known: Map[u32, (List[List[u32]])?] = {}
@@ -882,7 +881,7 @@ impl FnValues:
         out
 
     # What the part `path` of value `v` writes itself goes to `own`, and the
-    # parts it is made of to `next` (`Ck::trace_value`).
+    # parts it is made of to `next`.
     fn trace(
         &mut self,
         ls: &mut Layouts,
@@ -996,9 +995,9 @@ impl FnValues:
 
     # The part `path` of call `i`'s result when the callee's declared result
     # reaches it only through a type parameter or an associated type, as
-    # `fs[0]` does. The call gives that type one meaning, so the part is
-    # traced on into each argument's parts of the same type: more lifetimes,
-    # never fewer (`Ck::generic_result_parts`).
+    # `fs[0]` does. The call gives that type one meaning, so the part is traced
+    # on into each argument's parts of the same type: more lifetimes, never
+    # fewer.
     fn generic_result(
         &mut self,
         ls: &mut Layouts,
@@ -1040,7 +1039,7 @@ impl FnValues:
                 next.push((false, a, self.steps.all_before(at, tail)))
 
     # A parameter's part by its declared type, a binding's by what each store
-    # into it, or into the part, puts there (`Ck::trace_local`).
+    # into it, or into the part, puts there.
     fn local(
         &mut self,
         ls: &mut Layouts,
@@ -1091,7 +1090,7 @@ impl FnValues:
         .Some(())
 
     # Notes what each lifetime of call `c` is made of: what the call passed
-    # there (`Ck::needs_of`).
+    # there.
     fn meet(&mut self, ls: &mut Layouts, b: &Body, c: u32) -> void:
         if !self.met_calls.insert(c):
             return
@@ -1256,6 +1255,10 @@ impl FnValues:
                         work.push(m)
         out
 
+    ## Whether call `i` takes a function value that asks it for a lifetime.
+    pub fn asks_call(&self, i: u32) -> bool:
+        self.asks.contains_key(&i) || self.literals.contains_key(&i)
+
     ## The variables that call `i` makes one with its own lifetimes, as the
     ## function values it calls or takes write them. `inputs` holds the
     ## lifetimes at which a call of a function value passes its arguments.
@@ -1274,7 +1277,7 @@ impl FnValues:
 
     # The paths to each field of struct type `t` whose declared type is a
     # function type that writes a lifetime, through a reference at the top and
-    # through fields of struct types with lifetimes (`Ck::fn_field_paths`).
+    # through fields of struct types with lifetimes.
     fn fn_fields(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
         match self.known.fields.get(&t):
             .Some(known) => return *known
@@ -1311,7 +1314,7 @@ impl FnValues:
 
     # The parts of a value of type `t` that hold a function type whose inputs
     # take references: `t` itself, a tuple's element, a variant's field, or a
-    # struct's (`Ck::fn_paths`).
+    # struct's.
     fn fn_paths(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
         match self.known.paths.get(&t):
             .Some(known) => return *known
@@ -1334,7 +1337,7 @@ impl FnValues:
         self.known.paths[t] = found
         found
 
-    # What the callee `def` asks (`call_sig`, `Ck::input_fits`).
+    # What the callee `def` asks (`call_sig`).
     fn wanted(&mut self, ls: &mut Layouts, def: u32) -> *Wants:
         match self.known.wants.get(&def):
             .Some(known) => return *known
@@ -1518,7 +1521,7 @@ impl FnValues:
         .None
 
     # The declared type that function value `v` comes with, or the value or the
-    # local that it is a copy of (`Ck::callee_sources`).
+    # local that it is a copy of.
     fn source(&self, ls: &mut Layouts, b: &Body, v: u32, next: &mut List[(bool, u32)]) -> Source?:
         if is_const(v):
             return .None
@@ -1809,9 +1812,9 @@ fn read_field(ls: &mut Layouts, b: &Body, i: usize) -> Field?:
     .Some(f)
 
 # What the declared type `t`, whose function types write `rec`, lets a caller
-# pass at each input of the function type at `path`. `outs`, the lifetimes of
-# a result's or a parameter's slots, makes a written lifetime the body's own;
-# without it a parameter's is the callee's (`Ck::declared_allows`).
+# pass at each input of the function type at `path`. `outs`, the lifetimes of a
+# result's or a parameter's slots, makes a written lifetime the body's own;
+# without it a parameter's is the callee's.
 fn declared_allows(
     ls: &mut Layouts,
     t: u32,

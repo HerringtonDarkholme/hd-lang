@@ -1,0 +1,7 @@
+# test: self is no value
+# Spec 03 Names: names.type-as-value, names.self-type.impl.
+struct S:
+    a: i32
+
+impl S:
+    fn f(&self) -> S: Self  # diagnostic: type-used-as-value

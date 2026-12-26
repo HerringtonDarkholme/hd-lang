@@ -1,6 +1,5 @@
 ## Whether each top-level statement reads only bindings that an earlier one
-## initialized (`module.init.definite`), a port of
-## `hd_check::init::definite_init`.
+## initialized (`module.init.definite`).
 ##
 ## A statement reads what its instructions read and what each function or
 ## closure it names reads, through any number of calls. A call that a bound
@@ -13,6 +12,7 @@
 ## of each call. The bodies that read the last binding are met first, then
 ## those of the one before, so each body is visited once, for the latest
 ## binding that it reaches.
+use std.mem.replace
 use std.collections.Set
 use pkg.check.body.{Checked, ImplUse, Module}
 use pkg.check.init.INIT
@@ -151,12 +151,12 @@ fn take(m: &Module, def: u32, key: u32, only: u32?, f: &mut Facts) -> void:
     # A method that the trait fills has its body there, and one of another
     # module may call each method of the implementation.
     filled := !data.methods.any(fn(x: &(u32, u32)): only == .Some(x._0))
-    outside := names.module_node(data.trait_def) != names.module(m.path)
+    outside := names.module_node(data.trait_def) != m.node
     for (name, method) in &data.methods:
         if only.is_none() || only == .Some(name) || filled && outside:
             f.calls.push(method)
     written := data.kind == WRITTEN || data.kind == ERROR_IMPL
-    own := names.module_node(def) == names.module(m.path)
+    own := names.module_node(def) == m.node
     if written && (own || item.generics.is_empty()):
         return
     f.dispatch.push(key)
@@ -213,10 +213,10 @@ fn note(m: &Module, taken: &ImplUse, f: &mut Facts) -> void:
         take(m, taken.impl_, taken.trait_, .None, f)
 
 ## Refuses the `Init` body among the module's `bodies` for each of its
-## statements `stmts` that reads a binding before its initialization.
-## `first` is each statement's first instruction. A body that is left out
-## adds nothing, so one that the port declines is judged with the rest by
-## Rust hd. Gives what each statement and body reads and runs.
+## statements `stmts` that reads a binding before its initialization. `first`
+## is each statement's first instruction. A body that is left out adds nothing,
+## so one that the checker declines does not change them. Gives what each
+## statement and body reads and runs.
 pub fn refuse_late(
     m: *Module,
     bodies: &mut List[Checked],
@@ -285,7 +285,7 @@ pub fn refuse_late(
         .Err(_) => pass
     if !errors.rows.is_empty():
         c := &mut bodies[k]
-        c.body = .Err(REFUSED)
+        c.taken.draft = replace(&mut c.body, .Err(REFUSED)).ok()
         c.refusal = Refusal { rows: errors.rows }
     kept
 
@@ -328,6 +328,8 @@ tests:
             "a := g()\nb := f()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a\n",
             "a := b := g()\n\nfn g() -> i32:\n    1\n",
             "a := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a + f()\n",
+            # A read that is folded into the store after it.
+            "struct O:\n    n: i32\n\nimpl O:\n    fn add(&mut self) -> void: pass\n\nlet mut o = O { n: 5 }\no.n += 5\nlet mut a = O { n: 1 }\na.add()\n",
         ]:
             assert_equal(late(source), "", reason=source)
 

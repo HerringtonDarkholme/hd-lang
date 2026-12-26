@@ -1,0 +1,35 @@
+# test: a later use tells the type of a key
+# Spec 11 Requirement Keys: req.key.binding.identity.
+# expect-stdout: 111
+use std.console.{Console, println}
+
+trait Log[A]:
+    fn log(&self, a: A) -> i32
+
+struct P:
+    x: i32
+
+impl Log[i32] for P:
+    fn log(&self, a: i32) -> i32: self.x + a
+
+struct Bag[T]:
+    v: T?
+
+fn bag[T]() -> Bag[T]: Bag { v: .None }
+
+fn put[T](b: &mut Bag[T], t: T) -> void: b.v = .Some(t)
+
+fn need[T < Copy](b: &Bag[T]) -> i32 $ Log[T]:
+    match b.v:
+        .Some(x) => $.use(Log[T]).log(x)
+        .None => 100
+
+fn f() -> i32 $ Log[i32]:
+    let mut b = bag()
+    n := need(&b)
+    put(&mut b, +1)
+    n + need(&b)
+
+pub fn main() -> void $ Console:
+    $.with(Log[i32] = P { x: 10 }):
+        println("${f()}")

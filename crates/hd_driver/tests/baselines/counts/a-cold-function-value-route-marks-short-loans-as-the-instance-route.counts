@@ -48,8 +48,6 @@ fn viewed() -> fn!(*Map[string, string], string) -> usize:
 pub fn main!() -> void:
     values := box({ "key": "payload" })
 > app/main/main
->   retain string (stored)
->   retain string (stored)
 >   retain *mut Map[string, string] (stored)
 >   release counted reference (last use)
 >   release Suspend[usize] (last use)

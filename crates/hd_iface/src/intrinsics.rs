@@ -13,7 +13,7 @@
 
 /// How an intrinsic is lowered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lowering {
+pub(crate) enum Lowering {
     /// In place, over values it is given whole.
     Plain,
     /// The compiler supplies its code as an ordinary body at each instance,
@@ -43,7 +43,7 @@ use Lowering::{Body, Host, Plain, Raw, Reference, View};
 
 /// Every intrinsic key, sorted for a binary search. A static table: nothing
 /// builds it at run time.
-pub static INTRINSICS: &[(&str, Lowering)] = &[
+pub(crate) static INTRINSICS: &[(&str, Lowering)] = &[
     ("block_on", Plain),
     ("build_id", Body),
     ("bytes_at", Plain),
@@ -210,7 +210,7 @@ pub static INTRINSICS: &[(&str, Lowering)] = &[
 
 /// How intrinsic `key` is lowered, or `None` when none has that key.
 #[must_use]
-pub fn lowering(key: &str) -> Option<Lowering> {
+pub(crate) fn lowering(key: &str) -> Option<Lowering> {
     INTRINSICS
         .binary_search_by(|(k, _)| (*k).cmp(key))
         .ok()

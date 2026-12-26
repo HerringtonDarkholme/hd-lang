@@ -5,10 +5,9 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), a module's scope (`src/module_wire.rs`), the names and
-literals a body writes (`src/written.rs`, `src/literal.rs`,
-`src/const_eval.rs`), and the queries the checker and the tools share. It
-goes when the checker runs in hd (#3384).
+(`src/iface.rs`), a module's scope (`src/module_wire.rs`), the overlap check
+between units' implementations (`src/header.rs`), and the queries the driver
+and the tools share. It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -365,7 +364,7 @@ Every header rule runs in exactly one of three stages:
   `HeaderCheck(F)` checks only the items whose header names nothing but
   interface items. A private item, and an impl or public item that names
   one, gets its stage-B checks in its module's body task
-  (`hd_check::header::private_items`). Each item is checked in exactly
+  (`selfhost/src/check/header.hd`). Each item is checked in exactly
   one of the two places.
 - **Caching.** Stage A's diagnostics are their own section of the
   interface entry, outside every hash. Stage B's are the `HeaderCheck(F)`
@@ -462,7 +461,6 @@ pub struct ImplTable {                    // per unit, SoA
     pub by_trait: BTreeMap<u32, (u32, u32)>,  // trait -> range of rows
     pub by_key: Vec<u32>,                 // head index: rows per trait sorted by head key
     pub traits_by_key: HashMap<u64, Vec<DefId>>,  // inverse head index: each key's traits
-    pub names: OnceLock<NameIndex>,       // traits_by_key by method name, on first ask
 }
 pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, UnionAny, Fn, SuspendFn, Ref(u8), Param, Any }   // fast reject
 ```

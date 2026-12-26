@@ -1,0 +1,42 @@
+# test: a projection inside a union and a trait value
+# Spec 09 Associated Types: trait.assoc.projection, types.union.substitution.
+# expect-stdout: 1
+# expect-stdout: 7 5 2
+use std.console.{Console, println}
+
+trait As:
+    type Out
+    fn mk(&self) -> Self::Out
+
+trait Get[T]:
+    fn get(&self) -> T
+
+struct P: pass
+
+impl As for P:
+    type Out = i32
+    fn mk(&self) -> i32: 1
+
+struct G:
+    x: i32
+
+impl Get[i32] for G:
+    fn get(&self) -> i32: self.x
+
+fn same[T < As](t: &T, d: *dyn Get[T::Out]) -> *dyn Get[T::Out]: d
+
+fn hidden[T < As[Out = i32]](t: &T) -> impl Get[T::Out]: G { x: 5 }
+
+fn wrap[T < As](t: &T) -> (T::Out | bool): ._0(t.mk())
+
+fn count[T < As](t: &T, g: List[*dyn Get[T::Out]]) -> usize: g.len()
+
+pub fn main() -> void $ Console:
+    p := P {}
+    let d: *dyn Get[i32] = box(G { x: 7 })
+    let e: *dyn Get[i32] = same(&p, d)
+    let u: (i32 | bool) = wrap(&p)
+    match u:
+        ._0(k) => println("$k")
+        ._1(b) => println("$b")
+    println("${e.get()} ${hidden(&p).get()} ${count(&p, [d, e])}")

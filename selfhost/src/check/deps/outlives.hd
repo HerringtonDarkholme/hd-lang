@@ -1,7 +1,5 @@
 ## Which origins a proof's `'static` requirements reach
-## (`ref.generic.static.impl`): a port of `proof_statics`,
-## `written_escapes` and `line_up_goal` in `dep_results.rs`, for a goal that a
-## header writes, whose origins are the lifetimes its slots name.
+## (`ref.generic.static.impl`).
 ##
 ## A goal is one tuple, its subject and then its trait arguments, so that one
 ## line-up pairs a head's or a bound's slots with the goal's. A static leaf
@@ -99,7 +97,7 @@ pub struct Written:
 
 ## Whether the proof `proof` of the goal `goal`, which `declared` writes,
 ## asks a lifetime of `w` to be `'static` that is not (`written_escapes`).
-## `.None` when the port cannot tell.
+## `.None` when the checker cannot tell.
 pub fn escapes(
     ls: &mut Layouts,
     view: &ImplView,
@@ -119,7 +117,9 @@ pub fn escapes(
                 w.params[usize(index)].get(s).unwrap_or(0)
             _ => 0
         origins.push(if l == 0 || l == STATIC_LIFETIME: [] else: [u32(l)])
-    .Some(!statics(ls, view, proofs, proof, goal, origins)?.is_empty())
+    let mut seen = Seen {}
+    held := seen.set(origins)
+    .Some(!walk(ls, view, proofs, &mut seen, [(proof, goal, held)])?.is_empty())
 
 # What the head of an implementation binds at one goal: the origins of each
 # type parameter, by its number in the walk's sets, those of each lifetime,
@@ -136,9 +136,9 @@ struct Members:
     asked: List[Positional]
     starts: List[usize]
 
-struct Walk['a]:
-    ls: &'a mut Layouts
-    view: &'a ImplView
+# What the walks of a body's proofs found, which they share: a hundred bounds
+# of one argument mostly reach the same goals.
+struct Seen:
     # Each distinct set of origins, by its number.
     sets: List[*Origins] = []
     index: Map[Origins, u32] = {}
@@ -146,61 +146,7 @@ struct Walk['a]:
     # The parameter that each head is, below any wrappers.
     wrapped: Map[u32, u16?] = {}
 
-## The proofs of the goals that a body asks, and the implementations that
-## they name.
-pub struct Prover:
-    view: *ImplView
-    proofs: *Proofs
-    # What each proof asked of a goal with each set of origins.
-    asked: Map[(u32, u32, Origins), Set[u32]?] = {}
-
-pub fn prover(view: *ImplView, proofs: *Proofs) -> Prover:
-    Prover { view, proofs }
-
-impl Prover:
-    ## [`statics`] of the proof `proof`, walked once for calls that are alike.
-    pub fn statics(
-        &mut self,
-        ls: &mut Layouts,
-        proof: u32,
-        goal: u32,
-        origins: Origins,
-    ) -> Set[u32]?:
-        key := (proof, goal, origins)
-        match self.asked.get(&key):
-            .Some(known) => return known.clone()
-            .None => pass
-        found := statics(ls, &*self.view, &*self.proofs, proof, goal, key._2.clone())
-        self.asked[key] = found.clone()
-        found
-
-## The origins that the static requirements of the proof `proof` reach, from
-## those at each slot of its goal `goal`. `.None` when the proof names what
-## the units read do not hold.
-pub fn statics(
-    ls: &mut Layouts,
-    view: &ImplView,
-    proofs: &Proofs,
-    proof: u32,
-    goal: u32,
-    origins: Origins,
-) -> Set[u32]?:
-    let mut w = Walk { ls, view }
-    let mut out: Set[u32] = Set::new()
-    let mut met: Set[(u32, u32, u32)] = Set::new()
-    let mut work = [(proof, goal, w.set(origins))]
-    while true:
-        let .Some(at) = work.pop() else:
-            break
-        if !met.insert(at):
-            continue
-        let (p, actual, held) = at
-        let .Some(node) = proofs.parts(p) else:
-            continue
-        w.node(&node, actual, held, &mut out, &mut work)?
-    .Some(out)
-
-impl['a] Walk['a]:
+impl Seen:
     # The number of the set `given`, with each slot's lifetimes in order,
     # each once.
     fn set(&mut self, given: Origins) -> u32:
@@ -216,6 +162,69 @@ impl['a] Walk['a]:
         self.index[origins] = k
         k
 
+struct Walk['a]:
+    ls: &'a mut Layouts
+    view: &'a ImplView
+    seen: &'a mut Seen
+
+## A goal that a proof proves: the proof, the goal, and the number that the
+## prover gives the origins at its slots.
+pub type Proved = (u32, u32, u32)
+
+## The proofs of the goals that a body asks, and the implementations that
+## they name.
+pub struct Prover:
+    view: *ImplView
+    proofs: *Proofs
+    seen: Seen = Seen {}
+    # What each list of proofs asked.
+    asked: Map[List[Proved], Set[u32]?] = {}
+
+pub fn prover(view: *ImplView, proofs: *Proofs) -> Prover:
+    Prover { view, proofs }
+
+impl Prover:
+    ## The number of the origins `given`, for a [`Proved`].
+    pub fn origins(&mut self, given: Origins) -> u32:
+        self.seen.set(given)
+
+    ## The origins that the static requirements of the proofs `goals` reach,
+    ## from those at each slot of their goals. `.None` when a proof names
+    ## what the units read do not hold.
+    ##
+    ## Cost: each goal that the proofs reach, once for each set of origins;
+    ## nothing for a list that an earlier call gave.
+    pub fn statics(&mut self, ls: &mut Layouts, goals: List[Proved]) -> Set[u32]?:
+        match self.asked.get(&goals):
+            .Some(known) => return known.clone()
+            .None => pass
+        found := walk(ls, &*self.view, &*self.proofs, &mut self.seen, goals.clone())
+        self.asked[goals] = found.clone()
+        found
+
+fn walk(
+    ls: &mut Layouts,
+    view: &ImplView,
+    proofs: &Proofs,
+    seen: &mut Seen,
+    goals: List[Proved],
+) -> Set[u32]?:
+    let mut w = Walk { ls, view, seen }
+    let mut out: Set[u32] = Set::new()
+    let mut met: Set[Proved] = Set::new()
+    let mut work = goals
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !met.insert(at):
+            continue
+        let (p, actual, held) = at
+        let .Some(node) = proofs.parts(p) else:
+            continue
+        w.node(&node, actual, held, &mut out, &mut work)?
+    .Some(out)
+
+impl['a] Walk['a]:
     # One node of the proof, of the goal `actual` with the origins `held`:
     # what it asks to be `'static` itself, and the goals below it.
     fn node(
@@ -224,10 +233,10 @@ impl['a] Walk['a]:
         actual: u32,
         held: u32,
         out: &mut Set[u32],
-        work: &mut List[(u32, u32, u32)],
+        work: &mut List[Proved],
     ) -> void?:
         self.ls.u.work += 1
-        origins := self.sets[usize(held)]
+        origins := self.seen.sets[usize(held)]
         let .Some(row) = &node.row else:
             for k in &self.ls.of(actual).tops:
                 reach(&*origins, *k, out)
@@ -281,7 +290,7 @@ impl['a] Walk['a]:
         let (item, data) = of
         let (actual, held) = goal
         key := (item.def, actual, held)
-        match self.heads.get(&key):
+        match self.seen.heads.get(&key):
             .Some(found) => return *found
             .None => pass
         let mut out = Bindings {}
@@ -289,7 +298,7 @@ impl['a] Walk['a]:
             # The goal's slots are the parameter's.
             .Some(index) => out.types[index] = held
             .None =>
-                origins := self.sets[usize(held)]
+                origins := self.seen.sets[usize(held)]
                 let (table, r) = at
                 written := goal_lifetimes(
                     self.ls,
@@ -314,20 +323,20 @@ impl['a] Walk['a]:
                             add(types.get_or_insert(index, []), s, &from)
                         _ => pass
                 for (index, slots) in types:
-                    out.types[index] = self.set(slots)
+                    out.types[index] = self.seen.set(slots)
         made := box(out)
-        self.heads[key] = made
+        self.seen.heads[key] = made
         made
 
     # The one type parameter whose slots are those of the head `head` of
     # `item`: it stands once in the head, which has no slot of its own. Its
     # origins then pass as they are, however many types wrap it.
     fn sole(&mut self, item: *Item, head: u32) -> u16?:
-        match self.wrapped.get(&item.def):
+        match self.seen.wrapped.get(&item.def):
             .Some(known) => return *known
             .None => pass
         found := self.find_sole(&item.generics, item.def, head)
-        self.wrapped[item.def] = found
+        self.seen.wrapped[item.def] = found
         found
 
     fn find_sole(&mut self, generics: &List[Generic], def: u32, head: u32) -> u16?:
@@ -390,7 +399,7 @@ impl['a] Walk['a]:
                     .Decl(_) => return .None
                     _ => []
             )
-        .Some((actual, self.set(origins)))
+        .Some((actual, self.seen.set(origins)))
 
     # The goal of the bound at `step` of the plan of the row `at`, at the
     # arguments `args`, and its origins.
@@ -413,7 +422,7 @@ impl['a] Walk['a]:
         if bound_args == EMPTY_LIST:
             held := match bound.types.get(&index):
                 .Some(known) => *known
-                .None => self.set([])
+                .None => self.seen.set([])
             return .Some((actual, held))
         # The lifetime that the bound writes at each of its own slots
         # (`ref.lifetime.trait`).
@@ -435,13 +444,13 @@ impl['a] Walk['a]:
                             .unwrap_or([])
                     _ => []
             )
-        .Some((actual, self.set(origins)))
+        .Some((actual, self.seen.set(origins)))
 
     # What slot `s` of the type parameter `index` holds.
     fn held(&self, bound: *Bindings, index: u16, s: usize) -> List[u32]:
         match bound.types.get(&index):
             .Some(k) =>
-                self.sets[usize(*k)].get(s).map(fn(o): o.clone()).unwrap_or([])
+                self.seen.sets[usize(*k)].get(s).map(fn(o): o.clone()).unwrap_or([])
             .None => []
 
 # Adds what slot `k` holds to `out`.

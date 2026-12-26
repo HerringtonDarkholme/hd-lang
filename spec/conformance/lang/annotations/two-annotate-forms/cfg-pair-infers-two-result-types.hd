@@ -1,0 +1,9 @@
+# test: the bodies of a configured pair that writes no result type give one type
+# Spec 14 Build-Profile Bodies: annot.cfg.signature.
+@cfg(.Debug)
+fn selected():
+    1
+
+@cfg(.Release) # diagnostic: invalid-cfg-declaration
+fn selected():
+    true

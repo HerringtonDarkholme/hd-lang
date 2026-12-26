@@ -1,0 +1,3 @@
+# test: an empty list at the top level needs a type
+# Spec 05 Collection Literals: expr.collection.empty.error.
+names := [] # diagnostic: cannot-infer-type

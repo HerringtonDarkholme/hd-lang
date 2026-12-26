@@ -1,0 +1,12 @@
+# test: the bodies of a configured pair that writes no row need one row
+# Spec 14 Build-Profile Bodies: annot.cfg.signature.
+trait Logger:
+    fn level(&self) -> i32
+
+@cfg(.Debug)
+fn selected():
+    $.use(Logger).level()
+
+@cfg(.Release) # diagnostic: invalid-cfg-declaration
+fn selected():
+    1

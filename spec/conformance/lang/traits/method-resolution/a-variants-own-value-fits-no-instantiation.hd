@@ -1,0 +1,25 @@
+# test: a variants own value fits no instantiation
+# Spec 09 Method Resolution: trait.resolve.no-apply.
+enum Opt[T]:
+    No
+    So(v: T)
+
+enum One:
+    A(n: i32)
+
+enum Other:
+    B(n: i32)
+
+trait Put[T]:
+    fn put(&self, x: T) -> i32
+
+struct S: pass
+
+impl Put[Opt[One]] for S:
+    fn put(&self, x: Opt[One]) -> i32: 1
+
+impl Put[Opt[Other]] for S:
+    fn put(&self, x: Opt[Other]) -> i32: 2
+
+fn f(s: S) -> i32:
+    s.put(.So(.B("")))  # diagnostic: type-mismatch

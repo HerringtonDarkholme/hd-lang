@@ -1,6 +1,5 @@
-## What a list or map literal and a comprehension build with
-## (`crates/hd_check/src/literal_builder.rs`), and comprehensions
-## (`Ck::comprehension`).
+## What a list or map literal and a comprehension build with, and
+## comprehensions.
 ##
 ## `[for p in e if c => x]` is the loops and tests it reads as, around one
 ## push: std's builder trait makes the collection, empty, and takes each
@@ -8,11 +7,11 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.report.{mismatch, not_known, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call}
+use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call, waits}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -67,8 +66,8 @@ impl Builder:
         call := ck.builder_call(name, trait_, self.ty, targs, self.choice, args, syn)
         ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
 
-    ## Adds the items of a spread, whose item type is now final, which move
-    ## in with it (`Ck::builder_spread`). Items of another type each convert
+    ## Adds the items of a spread, whose item type is now final, which move in
+    ## with it. Items of another type each convert
     ## (`expr.list.spread.expected`).
     pub fn extend(&self, ck: &mut Ck, from: &Spread) -> Result[void, Declined]:
         item := ck.infer.resolve(&mut ck.names.pool, from.item)
@@ -122,8 +121,8 @@ pub struct Spread:
 
 let NEEDS_ITEMS: string = "in spread: expected an iterable value"
 
-## The spread of the operand `e` in a list literal of type `list`, whose
-## items join `elem` (`Ck::spread_operand`).
+## The spread of the operand `e` in a list literal of type `list`, whose items
+## join `elem`.
 pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spread, Declined]:
     joins := ck.joins.contains_key(&elem)
     let (value, found) = ck.expr(e, if joins: .None else: .Some(list))?
@@ -134,7 +133,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         of := ck.applied(ck.names.known.list, whole)
         return .Ok(Spread { value: ck.coerce(value, NEVER, of, e)?, ty: of, item: elem, at: e })
     if ck.is_open(ty) && ck.class(ty) == GENERAL:
-        return .Err("spread of an unknown type")
+        return .Err(not_known(ck, ty, "spread operand", e))
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
     goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
@@ -150,7 +149,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         .Fails(_, _) =>
             let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
             return .Ok(Spread { value: v, ty: t, item: t, at: e })
-        _ => return .Err("spread of no iterable value")
+        _ => return .Err(not_known(ck, ty, "spread operand", e))
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
         match ck.join_type(item, elem, e)?:
@@ -182,24 +181,35 @@ fn builds(
             if choice._0 == CHOICE_IMPL && !ck.opened.slots.is_empty():
                 # The proof gives what a hidden type of the result is so far,
                 # and an item has to be of that one (`fn.opaque.occurrence`).
-                heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+                heads := ck.m.bounds.heads(goal)
+                    .ok_or("ruled out: literal builder of a trait value (checked before)")?
                 own := [for _ in &targs => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-                for h in &heads:
+                for h in &*heads:
                     if h.def == choice._1 && matched(ck, h, t, &own).is_some():
                         return .Ok(.Some((own, choice)))
+            # A type with open parts that no implementation is of is not built.
+            if waits(choice._1) && !ck.is_open(ck.shallow(t)):
+                heads := ck.m.bounds.heads(goal)
+                    .ok_or("ruled out: literal builder of a trait value (checked before)")?
+                mark := ck.infer.snapshot()
+                fits := (&*heads).iter().any(fn(h): matched(ck, *h, t, &targs).is_some())
+                ck.infer.rollback(mark)
+                if !fits:
+                    return .Ok(.None)
             return .Ok(.Some((targs, choice)))
-    heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+    heads := ck.m.bounds.heads(goal)
+        .ok_or("ruled out: literal builder of a trait value (checked before)")?
     let mut met: List[(u32, List[u32])] = []
-    for h in &heads:
+    for h in &*heads:
         match matched(ck, h, t, &targs):
             .Some(vars) => met.push((h.def, vars))
             .None => pass
     let .Some((def, vars)) = met.pop() else:
         return .Ok(.None)
     if !met.is_empty():
-        return .Err("literal that two implementations build")
+        return .Err(UNPROVED)
     let .Some(block) = ck.m.u.item(def) else:
-        return .Err("literal std does not build")
+        return .Err("ruled out: literal std does not build (std declares it)")
     from := ck.owed.len()
     ck.owe(&block.generics, def, &vars)
     # As a written type's: what uses the value later repeats no error.
@@ -207,9 +217,9 @@ fn builds(
         ck.owed[k].why = .Written
     .Ok(.Some((targs, (CHOICE_IMPL, def))))
 
-## What the literal or comprehension `n` builds where a `want` is expected
-## (`Ck::literal_target`): the expected type, or what its optional holds, if
-## that is built from literals, and std's own collection if not.
+## What the literal or comprehension `n` builds where a `want` is expected: the
+## expected type, or what its optional holds, if that is built from literals,
+## and std's own collection if not.
 pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder, Declined]:
     of := if map: ck.names.known.map else: ck.names.known.list
     arity := if map: 2usize else: 1usize
@@ -250,7 +260,7 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
                 owed := ck.owed.len()
                 ck.owe(&block.generics, block.def, &targs)
                 ck.owed_by_call(owed, .None)
-            .None => return .Err("literal of another collection")
+            .None => return .Err("ruled out: literal of another collection (std declares it)")
     local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
     .Ok(Builder { local, ty, targs, map, choice })
 
@@ -266,7 +276,7 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
         else:
             element = .Some(c)
     let .Some(last) = element else:
-        return .Err("form of a comprehension")
+        return .Err("ruled out: form of a comprehension (the parser builds no other)")
     built := prepared(ck, n, map, want)?
     ck.scopes.push({})
     if !map && clauses.len() == 1 && ck.src.kind(clauses[0]) == COMPREHENSION_FOR:
@@ -281,8 +291,8 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
     _ := ck.scopes.pop()
     .Ok((ck.b.get(built.local, READ_USE, built.ty, ck.syn(n)), built.ty))
 
-# The clauses from number `at`, around the element `last` (`Ck::clauses`).
-# The parser bounds how deep they nest.
+# The clauses from number `at`, around the element `last`. The parser bounds
+# how deep they nest.
 fn within(
     ck: &mut Ck,
     clauses: &List[usize],
@@ -312,7 +322,7 @@ fn within(
 fn element_of(ck: &mut Ck, last: usize, built: &Builder) -> Result[void, Declined]:
     parts := if ck.src.kind(last) == MAP_ENTRY: ck.parts(last) else: [last]
     if parts.len() != built.targs.len():
-        return .Err("form of a comprehension")
+        return .Err("ruled out: form of a comprehension (the parser builds no other)")
     let mut item: List[u32] = []
     for k in 0..parts.len():
         item.push(ck.stored(parts[k], built.targs[k])?)
@@ -337,6 +347,9 @@ tests:
         ]:
             source := "${HEAD}fn f($takes) -> List[i32]:\n    $gives\n"
             assert_equal(verdict_with_lists(source), says, reason=gives)
+        # One is an item of a list as any value is.
+        source := "${HEAD}fn f(o: Ones) -> void:\n    _x := [[1], [for x in o => x], []]\n"
+        assert_equal(verdict_with_lists(source), "taken")
 
     it("advances an iterator through a `&mut`, and not through a `&`"):
         over := fn(takes: string) -> string:
@@ -363,8 +376,11 @@ tests:
             # types.lct.no-common
             ("_x := [if b: 1 else: true]", "no-common-type"),
             ("_x := [1, true]", "no-common-type"),
+            # A reference is built from no literal.
+            ("_x := [k].same([k])", "type-mismatch"),
+            ("_x := [1].same([1])", "type-mismatch"),
         ]:
-            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
+            source := "use std.collections.List\n\ntrait Same:\n    fn same(&self, other: &Self) -> void\n\nimpl[T] Same for List[T]:\n    fn same(&self, other: &Self) -> void: pass\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
             assert_equal(verdict_with_lists(source), says, reason=body)
 
     it("gives an item of a hidden type's own literal that one type"):

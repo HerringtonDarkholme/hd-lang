@@ -1299,7 +1299,7 @@ impl Env<'_> {
         let m = run.item_module(def)?.idx();
         let names = run.names();
         let path = &run.table.modules[m].path;
-        let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
+        let init = hd_check::init::default_body_def(&names, names.item(path, "init"), "init");
         // Its value depends on the init body, which each asker records,
         // whatever the answer, as it does whether the binding is constant.
         if !self.module_constants(m, init)?.contains(&def) {
@@ -2184,7 +2184,6 @@ impl hd_types::lookup::UnitContext for Run<'_> {
                 .collect()
         });
         Box::new(built.iter().filter_map(move |&u| {
-            hd_types::work::view_slots(1);
             let table = self.unit_impls(hd_base::UnitId::from_raw(u))?;
             table
                 .table
