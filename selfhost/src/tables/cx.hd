@@ -19,10 +19,10 @@ use pkg.emit.layout.{
     new_env,
 }
 use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
-use pkg.emit.tables.{ProgramTables, Table}
+use pkg.emit.tables.ProgramTables
 use pkg.emit.unit.ShimRequest
-use pkg.hash.xxh3.Hash128
-use pkg.host_abi.c
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.host_abi.c.{Table as CTable, decode as decode_c}
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
 use pkg.mono.env.ProgramEnv
@@ -60,7 +60,7 @@ pub struct Package:
     ## The source paths that name it to `hd host`.
     pub selectors: List[string] = []
     ## Its methods in C, where a C library provides them.
-    pub c: (*c.Table)? = .None
+    pub c: (*CTable)? = .None
 
 ## The names that a package's contract states.
 pub struct Names:
@@ -113,7 +113,9 @@ pub struct Cx:
     slot_rows: Map[u32, bool] = {}
     ## What the link takes.
     pub made: ProgramTables = ProgramTables {}
-    at: Map[Table, u64] = {}
+    ## The tables, each in its stored form, and one's number by its hash.
+    pub tables: List[List[u8]] = []
+    at: Map[Hash128, u64] = {}
     ## The numbered recursive types: one's definition is `.None` until it is
     ## built.
     pub named: List[LTy?] = []
@@ -122,7 +124,7 @@ pub struct Cx:
     pub handles: Map[(u32, bool), u64] = {}
     pub contract: Contract = Contract {}
     pub interfaces: Set[string] = Set::new()
-    pub c_tables: Map[string, *c.Table] = {}
+    pub c_tables: Map[string, *CTable] = {}
 
 pub fn new_cx(build: &Build, env: *dyn ProgramEnv, out: Collected) -> Cx:
     wide := build.wasm64
@@ -327,24 +329,26 @@ impl Cx:
         full := self.receiver(args)
         !self.env.row_keys(self.pool, m, full).is_empty()
 
-    ## The number of table `t`: that of an equal one made before.
-    pub fn table(&mut self, t: Table) -> u64:
-        match self.at.get(&t):
+    ## The number of the table stored as `form`: that of an equal one made
+    ## before.
+    pub fn table(&mut self, form: List[u8]) -> u64:
+        hash := xxh3_128(&form)
+        match self.at.get(&hash):
             .Some(k) => return *k
             .None => pass
         k := self.reserve()
-        self.at[t.clone()] = k
-        self.made.tables[usize(k)] = t
+        self.at[hash] = k
+        self.fill(k, form)
         k
 
     ## The number of a table that [`Cx.fill`] gives later: its own slots name
     ## it.
     pub fn reserve(&mut self) -> u64:
-        self.made.tables.push(Table {})
-        u64(self.made.tables.len() - 1)
+        self.tables.push([])
+        u64(self.tables.len() - 1)
 
-    pub fn fill(&mut self, k: u64, t: Table) -> void:
-        self.made.tables[usize(k)] = t
+    pub fn fill(&mut self, k: u64, form: List[u8]) -> void:
+        self.tables[usize(k)] = form
 
     pub fn package(&mut self, def: u32) -> *Package:
         match self.packages.get(&def):
@@ -359,7 +363,7 @@ impl Cx:
         let mut got = Package { host, trait_, selectors }
         bytes := r.blob()
         if !bytes.is_empty():
-            match c.decode(bytes):
+            match decode_c(bytes):
                 .Ok(tables) if tables.len() == 1 => got.c = .Some(box(tables[0].clone()))
                 _ => self.build.decline("a C table that does not read")
         if !r.ok():

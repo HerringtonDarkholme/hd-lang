@@ -12,7 +12,8 @@ use hd_tir::ir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;
-use crate::module::{Facts, Module, ShimRequest, Sym};
+use crate::module::{Facts, Module, ShimRequest};
+use crate::module::wire::{Out, Wire as _};
 use crate::ported::{Link, Reads, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
@@ -183,20 +184,26 @@ pub fn batches(weights: impl Iterator<Item = usize>, threads: usize) -> Vec<Rang
     out
 }
 
-/// The symbol of count shim `request`, whose function takes `width` values.
-pub(crate) fn shim_sym(
+/// Writes the symbol of count shim `request`, whose function takes `width`
+/// values (`Sym` of `selfhost/src/emit/sym.hd`): its shape's key, and for one
+/// that is not a cell's glue its kind and whether it runs a `Drop` hook, so
+/// that releasing nothing counted is not doing nothing.
+pub(crate) fn put_shim_sym(
     input: &Input<'_>,
     &(t, kind, portion, _, key): &ShimRequest,
     width: u32,
-) -> Sym {
+    o: &mut Out,
+) {
     use hd_layout::shims::{Portion, Shim};
+    if kind == Shim::CellDrop {
+        o.w.u8(2);
+        return key.put(o);
+    }
     let hooked = kind == Shim::Release
         && portion != Portion::Thin
         && hd_layout::holds_drop(input.pool, input.env, t);
-    match kind {
-        Shim::CellDrop => Sym::CellDrop(key),
-        _ => Sym::Shim(key, kind == Shim::Retain, width, hooked),
-    }
+    o.w.u8(1);
+    (key, kind == Shim::Retain, width, hooked).put(o);
 }
 
 /// The unit of each count shim that `m` waits for (`Module::shim_key`), and

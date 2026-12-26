@@ -5,13 +5,8 @@
 //! declared method's adapter slot, then direct supertraits' table addresses.
 //! Adapters read the receiver through its address using the method's ABI.
 
-use hd_base::{DefId, StageResult};
-use hd_mono::{SlotRecv, Target, TargetKind, VTable, VTableId};
+use hd_base::DefId;
 use hd_types::{InternPool, Ty, TyData, TyList};
-
-use crate::layout::{Leaf, kind, mem as mem_of, one_ref_first};
-use crate::module::{Module, TraitTable, Val};
-use crate::rt::{Helper, RefLayout, RefRead, TypeIdParts};
 
 pub(crate) fn is_dyn(pool: &InternPool, t: Ty) -> bool {
     matches!(pool.get(t), TyData::TraitValue { .. })

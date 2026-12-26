@@ -7,7 +7,7 @@
 ## that cross, with one question for each package, name and cyclic type.
 use std.collections.Set
 use pkg.emit.codec.{Coded, new_out}
-use pkg.emit.sym.{LTy, Sym}
+use pkg.emit.sym.{LTy, put_helper}
 use pkg.emit.tables.{Key, Root}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.dyn_graph.dyn_paths
@@ -111,11 +111,11 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let done: Made[void] = match asks.step:
         .Some((bytes, reply)) =>
             match step_leaf(&mut cx, bytes, reply):
-                .Ok(leaf) => .Ok(Sym.Helper(leaf).put(&mut made))
+                .Ok(leaf) => .Ok(put_helper(&leaf, &mut made))
                 .Err(why) => .Err(why)
         .None =>
             match whole(&mut cx, &asks.coercions, &asks.roots):
-                .Ok(_) => .Ok(cx.made.put(&mut made))
+                .Ok(_) => .Ok(cx.made.put_after(&cx.tables, &mut made))
                 .Err(why) => .Err(why)
     match done:
         .Ok(_) => pass

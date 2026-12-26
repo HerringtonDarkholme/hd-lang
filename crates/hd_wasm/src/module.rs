@@ -8,15 +8,13 @@
 #[path = "units.rs"]
 pub(super) mod units;
 
-use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
+use hd_base::{Hash128, WasmTarget};
 use hd_opt::steps::Gates;
 use hd_types::Ty;
 
-use crate::rt::Helper;
 
 pub(crate) mod wire;
 
@@ -114,14 +112,6 @@ impl DataAddr {
     #[must_use]
     pub const fn of(data: DataId) -> Self {
         Self { data, offset: 0 }
-    }
-    /// Absolute address `at` ([`DataId::ABS`]).
-    #[must_use]
-    pub const fn absolute(at: u32) -> Self {
-        Self {
-            data: DataId::ABS,
-            offset: at,
-        }
     }
 }
 
@@ -452,11 +442,6 @@ impl Module {
     /// no unit shares them, so no copy is made.
     pub fn facts_mut(&mut self) -> &mut Facts {
         Arc::make_mut(&mut self.facts)
-    }
-
-    /// What the link prepared, for a unit of its own ([`Module::emit_unit`]).
-    pub(crate) fn shared(&self) -> &Arc<Facts> {
-        &self.facts
     }
 
     /// Queues the count shim a merged unit asked for, unless another unit

@@ -17,12 +17,12 @@ mod cycle_graph;
 mod drive;
 mod emission;
 mod emit;
-mod layout;
 mod module;
 mod origins;
 pub mod ported;
 #[cfg(feature = "testing")]
 pub mod testing;
+use hd_layout as layout;
 use module::units;
 pub mod views;
 pub mod work;
@@ -1445,7 +1445,7 @@ fn const_globals(
     }
     let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
     let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
-    let stored = previous.map_or_default(Session::stored_bindings);
+    let stored = previous.map(Session::stored_bindings);
     // The cycle start that stores binding `h` of init `key`, which `reset`
     // says is no runtime module's: the session build's or program's first
     // init, a test
@@ -1496,7 +1496,7 @@ fn const_globals(
             let held = if m.addressed.contains_key(&h) {
                 previous.is_some_and(|p| p.has_binding(h))
             } else {
-                stored.contains(&h)
+                stored.is_some_and(|s| s.contains(&h))
             };
             if held {
                 continue;

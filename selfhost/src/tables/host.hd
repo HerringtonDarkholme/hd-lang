@@ -14,7 +14,7 @@
 use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy}
 use pkg.emit.layout.{VAL_F64, VAL_I32, VAL_I64}
 use pkg.hash.xxh3.Hash128
-use pkg.host_abi.c
+use pkg.host_abi.c.{Method as CMethod, Table as CTable}
 use pkg.host_abi.schema.Identity
 use pkg.host_abi.table.{Codec, HostMethod, HostTrait, Scalar, TABLE}
 use pkg.mono.rows.has_row_params
@@ -38,7 +38,7 @@ enum Source:
     ## Std's rows, each named by `prefix` and the method's own name.
     Abi(rows: Map[string, HostMethod], prefix: string)
     ## A C provider's.
-    C(rows: Map[string, c.Method])
+    C(rows: Map[string, CMethod])
     ## The trait's own signatures: every value in the exchange buffer.
     Own
 
@@ -69,8 +69,8 @@ fn rows_of(t: &HostTrait, prefix: string) -> Source:
             rows[m.name.slice(prefix.len(), m.name.len())] = m.clone()
     .Abi(rows, prefix)
 
-fn c_rows(t: &c.Table) -> Source:
-    let mut rows: Map[string, c.Method] = {}
+fn c_rows(t: &CTable) -> Source:
+    let mut rows: Map[string, CMethod] = {}
     for m in &t.methods:
         rows[m.name] = m.clone()
     .C(rows)
@@ -178,13 +178,13 @@ struct Frame:
     owner: u32
     # Its arguments, `Self` first.
     args: u32
-    slots: List[Helper]
+    slots: List[*Helper]
     supers: List[(u32, u32)]
     parents: List[u64] = []
 
 # The slots of `tree`'s own table and the numbers of its supertraits', and in
 # `methods` what a package's contract says of the called ones.
-fn walk(cx: &mut Cx, tree: &Tree, methods: &mut Methods) -> Made[(List[Helper], List[u64])]:
+fn walk(cx: &mut Cx, tree: &Tree, methods: &mut Methods) -> Made[(List[*Helper], List[u64])]:
     let mut made: Map[(u32, u32), u64] = {}
     let mut stack: List[Frame] = []
     this := cx.receiver(EMPTY_LIST)
@@ -208,9 +208,9 @@ fn walk(cx: &mut Cx, tree: &Tree, methods: &mut Methods) -> Made[(List[Helper], 
     .Ok((at.slots, at.parents))
 
 fn frame(cx: &mut Cx, tree: &Tree, owner: u32, args: u32, methods: &mut Methods) -> Made[Frame]:
-    let mut slots: List[Helper] = []
+    let mut slots: List[*Helper] = []
     for m in cx.out.slots(cx.env, owner):
-        slots.push(member(cx, tree, m, owner, args)?)
+        slots.push(box(member(cx, tree, m, owner, args)?))
     if tree.way.is_some_and(fn(w): w.package) && tree.enabled:
         for m in cx.env.trait_methods(owner):
             if cx.out.dyn_methods.contains(&m) && !links_body(cx, tree, m):
@@ -364,7 +364,7 @@ fn host_slot(
 # The slot of method `m` of a C provider's trait, of row `row`: each argument
 # an import's parameter, with no exchange buffer. A method that waits is the
 # pair of any other, whose completion crosses in the buffer.
-fn c_slot(cx: &mut Cx, to: &Import, row: &c.Method, m: u32, args: u32) -> Made[Helper]:
+fn c_slot(cx: &mut Cx, to: &Import, row: &CMethod, m: u32, args: u32) -> Made[Helper]:
     let (tys, ret) = cx.signature(m, .Some(args))
     if tys.len() != row.params.len():
         return .Err(.Bug("a C method's row is not its declaration's"))

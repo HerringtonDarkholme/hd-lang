@@ -18,8 +18,7 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_types::Ty;
 
-use super::{Global, Import, Part, ShimRequest, Sym, TraitTable};
-use crate::rt::Helper;
+use super::{ShimRequest, TraitTable};
 
 /// The writer of a unit: its bytes, and the types they name by index.
 #[derive(Default)]
@@ -29,20 +28,9 @@ pub(crate) struct Out {
     ty_at: hd_base::HashMap<Ty, u32>,
     /// The unit names something the module numbers: it is not stored.
     pub(super) unstorable: bool,
-    /// The bytes are for this link's linker ([`super::request`]), which has
-    /// the module's numbers, so such a name has a form.
-    linked: bool,
 }
 
 impl Out {
-    /// A writer for this link's own linker.
-    pub(super) fn linked() -> Self {
-        Self {
-            linked: true,
-            ..Self::default()
-        }
-    }
-
     /// Type `t`'s index among the types named so far.
     pub(crate) fn ty(&mut self, t: Ty) -> u32 {
         let next = u32::try_from(self.tys.len()).unwrap_or(u32::MAX);
@@ -58,19 +46,14 @@ impl Out {
 pub(crate) struct In<'a> {
     pub(super) r: Reader<'a>,
     pub(super) tys: &'a [Ty],
-    /// Whether the link's own linker wrote it, for the module whose numbers
-    /// it holds.
-    linked: bool,
 }
 
 impl<'a> In<'a> {
-    /// The reader of what this link's own linker wrote, whose types are
-    /// `tys`.
-    pub(super) fn linked(bytes: &'a [u8], tys: &'a [Ty]) -> Self {
+    /// The reader of `bytes`, whose types are `tys`.
+    pub(super) fn new(bytes: &'a [u8], tys: &'a [Ty]) -> Self {
         In {
             r: Reader::new(bytes),
             tys,
-            linked: true,
         }
     }
 }
@@ -445,11 +428,7 @@ impl Emitted {
     ///
     /// Cost: linear in what it asks for, not in its code.
     pub(crate) fn read(stored: Stored) -> Option<Self> {
-        let i = &mut In {
-            r: Reader::new(&stored.0),
-            tys: &stored.1,
-            linked: false,
-        };
+        let i = &mut In::new(&stored.0, &stored.1);
         if i.r.u32() != VERSION {
             return None;
         }
@@ -481,11 +460,7 @@ impl Emitted {
 
 /// What `bytes` hold over `tys`; `None` when they do not read.
 pub(crate) fn read<T: Wire>(bytes: &[u8], tys: &[Ty]) -> Option<T> {
-    let i = &mut In {
-        r: Reader::new(bytes),
-        tys,
-        linked: false,
-    };
+    let i = &mut In::new(bytes, tys);
     let got = T::get(i)?;
     (i.r.ok() && i.r.at_end()).then_some(got)
 }

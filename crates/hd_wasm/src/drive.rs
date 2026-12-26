@@ -5,15 +5,14 @@
 //! receive caller-local storage for host leaves. Keeping the sets separate
 //! avoids linking an async constructor merely for a synchronous call.
 
-use hd_base::{DefId, HashMap, InstId, StageResult};
+use hd_base::{DefId, HashMap, InstId};
 use hd_mono::{ProgramEnv, Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Callee, NONE, PlaceRoot, ReadMode, Ref, Tag, Topology};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
 use crate::Input;
-use crate::module::{Module, Sym, Val};
-use crate::rt::Helper;
+use crate::module::Module;
 
 /// Whether a dynamic call of `method`, of trait `trait_`, may use a drive
 /// slot: a bang method that is not generic, of a trait with no type

@@ -11,9 +11,7 @@ use hd_base::{Hash128, HashMap, InstId, NotImplemented, SliceSort as _, Stage, S
 use hd_mono::{Target, VTableId};
 
 use super::wire::{self, Emitted, Out, Wire};
-use super::{
-    DataAddr, DescriptorKey, Global, Module, Session, SessionFunction, SessionGlobal, Sym, Val,
-};
+use super::{DataAddr, Module, Session};
 use crate::emission::Made;
 use crate::ported::TableAsks;
 use crate::views::CountOperation;
@@ -59,7 +57,7 @@ pub(crate) fn encode(
     epoch: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Request> {
-    let mut o = Out::linked();
+    let mut o = Out::default();
     // How many types the request names, once it is written.
     0u32.put(&mut o);
     VERSION.put(&mut o);
@@ -100,11 +98,14 @@ pub(crate) fn encode(
     m.init_insts.put(&mut o);
 
     // The tables ask for count shims too, and a shim's unit for its parts'.
-    let program = input.ported.tables(&TableAsks {
-        coercions: asked.coercions,
-        roots: input.entry.provider_roots(),
-        ..TableAsks::new(input, m)
-    })?;
+    let program = {
+        let facts = m.shared_facts();
+        input.ported.tables(&TableAsks {
+            coercions: asked.coercions,
+            roots: input.entry.provider_roots(),
+            ..TableAsks::new(input, &facts)
+        })?
+    };
     for &request in &program.shims {
         m.queue_shim(request);
     }
@@ -114,7 +115,7 @@ pub(crate) fn encode(
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.
         let unit = emit::required(shims.remove(&request.4), "a requested count shim");
-        emission::shim_sym(input, &request, unit.width).put(&mut o);
+        emission::put_shim_sym(input, &request, unit.width, &mut o);
         settle(m, &unit);
         put_unit(&unit, &mut o);
         made += 1;
@@ -131,7 +132,7 @@ pub(crate) fn encode(
         .collect();
     const_inits.put(&mut o);
     o.w.bytes.extend(program.bytes);
-    crate::asked::put(input, m, &mut o);
+    crate::asked::put(input, reports_kinds(m), &mut o);
     labels(m, tools).put(&mut o);
     epoch.is_some().put(&mut o);
     if let Some(Epoch { previous, kept }) = epoch {
@@ -184,6 +185,17 @@ const fn audits(_: &Module) -> bool {
     false
 }
 
+/// Whether allocations report their kinds.
+#[cfg(feature = "checked-report")]
+fn reports_kinds(m: &Module) -> bool {
+    m.allocation_kind_reporting
+}
+
+#[cfg(not(feature = "checked-report"))]
+const fn reports_kinds(_: &Module) -> bool {
+    false
+}
+
 /// For a tool, what the link's preparation named: the static slots of
 /// bindings, and the bindings.
 fn labels(m: &Module, tools: bool) -> (Labels, BTreeMap<Hash128, String>) {
@@ -222,7 +234,7 @@ pub(crate) fn decode(
         let (len, rest) = answer.split_first_chunk::<4>()?;
         let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
         let (wasm, rest) = rest.split_at_checked(len)?;
-        let mut i = wire::In::linked(rest, tys);
+        let mut i = wire::In::new(rest, tys);
         let functions = Vec::<FunctionOrigins>::get(&mut i)?;
         let defined = Option::get(&mut i)?;
         if let Some(session) = session {

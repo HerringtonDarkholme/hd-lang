@@ -6,7 +6,7 @@
 ## `MAX_DEPTH` deep.
 use std.cmp.Ordering
 use std.collections.Set
-use pkg.host_abi.c
+use pkg.host_abi.c.{Num as CNum, Param as CParam, encode as encode_c}
 use pkg.host_abi.schema.{
     Field,
     Identity,
@@ -132,15 +132,15 @@ pub fn sections(cx: &mut Cx) -> Made[void]:
         let mut modules = [for m in cx.c_tables.keys() => *m]
         modules.sort()
         tables := [for m in &modules => (*cx.c_tables[m]).clone()]
-        cx.made.sections.push(("hd.c", c.encode(&tables)))
+        cx.made.sections.push(("hd.c", encode_c(&tables)))
     cx.made.lends = lends
     .Ok(())
 
 # The C number of each primitive that is one, by its number.
-let NUMS: List[c.Num] = [.I8, .I16, .I32, .I64, .U8, .U16, .U32, .U64, .Usize, .F32, .F64]
+let NUMS: List[CNum] = [.I8, .I16, .I32, .I64, .U8, .U16, .U32, .U64, .Usize, .F32, .F64]
 
 # The C number of `t`, when it is a number type.
-fn num_of(cx: &Cx, t: u32) -> c.Num?:
+fn num_of(cx: &Cx, t: u32) -> CNum?:
     match cx.pool.get(cx.strip(t)):
         .Prim(p) => NUMS.get(usize(p)).clone()
         _ => .None
@@ -149,7 +149,7 @@ fn num_of(cx: &Cx, t: u32) -> c.Num?:
 ## method lends its provider (`module.host.package.native-references`): one
 ## to a number, or to a sequence of numbers that crosses through `AsSpan`. The
 ## checker admits no other.
-pub fn lent(cx: &Cx, t: u32) -> c.Param?:
+pub fn lent(cx: &Cx, t: u32) -> CParam?:
     let .Ref(inner, mutable, false) = cx.pool.get(t) else:
         return .None
     match num_of(cx, inner):

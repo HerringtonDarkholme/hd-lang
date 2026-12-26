@@ -6,19 +6,16 @@
 
 use hd_base::{DefId, Hash128};
 
-use crate::module::Module;
 use crate::module::wire::{Out, Wire};
 use crate::{Entry, Input, Runtime};
 
-/// Writes the entry's section of `input`'s link.
-pub(crate) fn put(input: &Input<'_>, m: &Module, o: &mut Out) {
+/// Writes the entry's section of `input`'s link, whose allocations report
+/// their `kinds`.
+pub(crate) fn put(input: &Input<'_>, kinds: bool, o: &mut Out) {
     // The count shims come with the units: the entry asks for none itself.
     0u32.put(o);
     runtime(&input.runtime, o);
-    #[cfg(feature = "checked-report")]
-    m.allocation_kind_reporting.put(o);
-    #[cfg(not(feature = "checked-report"))]
-    false.put(o);
+    kinds.put(o);
     entry(&input.entry, o);
 }
 

@@ -31,7 +31,6 @@ use pkg.link.leaves
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
 use pkg.link.session
-use pkg.link.session.Epoch
 use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
@@ -122,9 +121,9 @@ pub fn link(input: Input) -> Result[Linked, string]:
         sections: replace(&mut input.made.sections, []),
     }
     let mut linked = write(&l, &options)?
-    match (options.epoch, replace(&mut linked.session, .None)):
-        (.Some(Epoch { previous: .Some(before), .. }), .Some(added)) =>
-            linked.session = .Some(added.after(before))
+    before := options.epoch.and_then(fn(e): e.previous)
+    match (before, replace(&mut linked.session, .None)):
+        (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
         (_, added) => linked.session = added
     .Ok(linked)
 

@@ -46,7 +46,7 @@ use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
 use crate::emit::{ctx, dyn_value};
 use crate::module::wire::{Out, Stored, Wire};
-use crate::module::{Address, InitValue, Module, ShimRequest};
+use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
@@ -521,7 +521,7 @@ pub struct TableAsks<'a> {
 
 impl<'a> TableAsks<'a> {
     /// What every ask of `input`'s link says.
-    pub(crate) fn new(input: &Input<'a>, m: &'a Module) -> Self {
+    pub(crate) fn new(input: &'a Input<'_>, m: &'a Facts) -> Self {
         TableAsks {
             coercions: Vec::new(),
             roots: Vec::new(),
