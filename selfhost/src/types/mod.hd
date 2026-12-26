@@ -1,8 +1,10 @@
 pub use self.{
     answer,
+    bytes_out,
     canon,
     few,
     fuel,
+    ids,
     impls,
     intern,
     matching,

@@ -762,7 +762,8 @@ fn units(request: Vec<u8>) -> Result<Vec<u8>, String> {
 /// The module that `request` asks for. The instance that links gives parts of
 /// its functions to a [`Crew`] of others.
 ///
-/// cost: one copy of the request and one of the answer, besides the crew's.
+/// cost: two copies of the request, one for its instance and one that the
+/// crew's jobs are cut from, and one of the answer, besides the crew's.
 fn module(mut request: Vec<u8>) -> Result<Vec<u8>, String> {
     let installed = installed().ok_or(NOT_INSTALLED)?;
     let mut stage = installed.runner.code()?;
@@ -770,7 +771,12 @@ fn module(mut request: Vec<u8>) -> Result<Vec<u8>, String> {
     // Two members a thread, so that a slow core leaves no thread idle for
     // long. Alone, the instance that links does the work itself.
     let members = if threads == 1 { 1 } else { 2 * threads };
-    let mut crew = Crew::new(&*installed.runner, members);
+    let kept = if members == 1 {
+        Vec::new()
+    } else {
+        request.clone()
+    };
+    let mut crew = Crew::new(&*installed.runner, members, kept);
     request.push(u8::try_from(crew.members.len()).unwrap_or(u8::MAX));
     let module = answer(&mut *stage, Asked::Module, request, &mut |jobs| {
         crew.run(jobs).unwrap_or_else(|why| {
@@ -789,34 +795,46 @@ fn module(mut request: Vec<u8>) -> Result<Vec<u8>, String> {
 /// instance's heap is its own, so what crosses is written out.
 struct Crew<'a> {
     runner: &'a dyn StageRunner,
+    /// The link's request, whose stored code its jobs leave out.
+    request: Vec<u8>,
     /// Each starts at its first job.
     members: Vec<Mutex<Option<Box<dyn Front>>>>,
     failed: Option<String>,
 }
 
 impl<'a> Crew<'a> {
-    fn new(runner: &'a dyn StageRunner, members: usize) -> Self {
+    fn new(runner: &'a dyn StageRunner, members: usize, request: Vec<u8>) -> Self {
         Crew {
             runner,
+            request,
             members: (0..members).map(|_| Mutex::default()).collect(),
             failed: None,
         }
     }
 
     /// The members' answers, one after another, to `jobs`, a list of one job
-    /// for each of the first ones.
+    /// for each of the first ones: its bytes, and its holes.
     ///
-    /// cost: two copies of each job and each answer.
+    /// cost: two copies of each job and each answer. The request's part of a
+    /// job is copied on its member's thread, as the jobs hold most of it.
     fn run(&self, jobs: &[u8]) -> Result<Vec<u8>, String> {
         let mut r = hd_base::wire::Reader::new(jobs);
         let n = r.count();
         let jobs: Vec<_> = (self.members.iter().take(n))
-            .map(|member| (member, r.blob()))
+            .map(|member| {
+                let job = r.blob();
+                let holes: Vec<[u32; 3]> = (0..r.count())
+                    .map(|_| [r.u32(), r.u32(), r.u32()])
+                    .collect();
+                (member, job, holes)
+            })
             .collect();
+        let form = || "it asks for a crew in another form".to_owned();
         if !r.ok() || jobs.len() != n {
-            return Err("it asks for a crew in another form".to_owned());
+            return Err(form());
         }
-        let answers = hd_sched::par_map(&jobs, |(member, job)| {
+        let answers = hd_sched::par_map(&jobs, |(member, job, holes)| {
+            let job = filled(job, holes, &self.request).ok_or_else(form)?;
             let _span =
                 hd_base::trace::span("phase", || format!("link: a part, {} bytes", job.len()));
             let mut member = member.lock().unwrap_or_else(PoisonError::into_inner);
@@ -824,22 +842,40 @@ impl<'a> Crew<'a> {
                 Some(stage) => stage,
                 none => none.insert(self.runner.code()?),
             };
-            answer(&mut **stage, Asked::Part, job.to_vec(), &mut |_| Vec::new())
+            answer(&mut **stage, Asked::Part, job, &mut |_| Vec::new())
         });
         Ok(answers.into_iter().collect::<Result<Vec<_>, _>>()?.concat())
     }
 }
 
+/// `job` with its holes filled: at each place, so many bytes from so far on in
+/// `request` (`Hole` of `selfhost/src/wasm_opt/stored.hd`).
+fn filled(job: &[u8], holes: &[[u32; 3]], request: &[u8]) -> Option<Vec<u8>> {
+    let whole = holes.iter().map(|&[_, _, len]| len as usize).sum::<usize>();
+    let mut out = Vec::with_capacity(job.len() + whole + 1);
+    let mut done = 0;
+    for &[at, from, len] in holes {
+        let (at, from) = (at as usize, from as usize);
+        out.extend_from_slice(job.get(done..at)?);
+        out.extend_from_slice(request.get(from..from.checked_add(len as usize)?)?);
+        done = at;
+    }
+    out.extend_from_slice(job.get(done..)?);
+    Some(out)
+}
+
 /// The answers of one crew of `members` instances of `runner`'s code stage to
-/// each of `lists`, one list of jobs after another.
+/// each of `lists`, one list of jobs after another, whose holes `request`
+/// fills.
 #[cfg(feature = "testing")]
 #[must_use]
 pub fn crew_answers(
     runner: &dyn StageRunner,
     members: usize,
+    request: &[u8],
     lists: &[Vec<u8>],
 ) -> Vec<Result<Vec<u8>, String>> {
-    let crew = Crew::new(runner, members);
+    let crew = Crew::new(runner, members, request.to_vec());
     lists.iter().map(|jobs| crew.run(jobs)).collect()
 }
 

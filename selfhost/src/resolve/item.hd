@@ -701,9 +701,9 @@ pub fn encode_items(
     let mut out = writer()
     body.tables.write(&names.paths, &mut out)
     out.len(items.len())
-    out.bytes.extend(index.bytes)
+    out.append(index.bytes)
     out.blob(&body.out.bytes)
-    out.bytes.extend(tail.bytes)
+    out.append(tail.bytes)
     out.bytes
 
 ## A unit's item records, each decoded when it is asked for
