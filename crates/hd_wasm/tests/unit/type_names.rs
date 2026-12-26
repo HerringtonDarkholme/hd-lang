@@ -17,11 +17,6 @@ fn inspect(input: &Input<'_>, _: &str, _: &Body) -> Option<Body> {
         counted: false,
     });
     for (ty, expected) in [(poison, "{poison}"), (reference, "&{poison}")] {
-        assert_eq!(hd_mono::type_name(input.pool, input.env, ty), expected);
-        assert_eq!(
-            hd_mono::printed_type_name(input.pool, input.env, ty),
-            expected
-        );
         assert_eq!(hd_mono::shown_type(input.pool, input.env, ty), expected);
     }
     CHECKS.set(CHECKS.get() + 1);

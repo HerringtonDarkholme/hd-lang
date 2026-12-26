@@ -2797,9 +2797,11 @@ object files.
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
   loan types, coinductive flags), the instance's key and its content: its
-  body without node indices (`hd_tir::wire::content_hash`), sub-body,
-  masks, entry root, call targets by stable names, loan rows, and its
-  slot facts (`Collected::slot_facts`): the kept slots of each trait whose
+  body without node indices (`hd_tir::wire::content_hash`), entry root, what
+  it and its callees receive lent, and what collection found of it, which it
+  hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
+  stable names, the closures its types reach with what each captures, its
+  loan rows, and its slot facts (`Collected.slot_facts`): the kept slots of each trait whose
   table layout its code reads and the final digest of each table it
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent

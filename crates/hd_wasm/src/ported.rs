@@ -37,7 +37,7 @@ use hd_base::hash::hash_map::Entry;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::{Sub, VTableId};
+use hd_mono::Sub;
 use hd_tir::ir::{Body, BodyKind};
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{InternPool, Ty};
@@ -150,7 +150,7 @@ pub type Emitted = (Unit, Vec<Hash128>);
 pub struct TableAsks<'a> {
     /// Each distinct coercion to a trait value that a unit names: collection's
     /// table for it, and its payload's type.
-    pub coercions: Vec<(VTableId, Ty)>,
+    pub coercions: Vec<(u32, Ty)>,
     /// The functions the entry runs, as it lists them.
     pub roots: Vec<DefId>,
     /// [`Input::host_refs`].

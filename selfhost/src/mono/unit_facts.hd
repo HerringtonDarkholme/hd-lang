@@ -1,0 +1,211 @@
+## What an instance's unit key holds of the collected program
+## (`crates/hd_wasm/DESIGN.md` §23.41), hashed by content: where its calls go,
+## the closures its types reach, its loans, and what the link decided for the
+## whole program. The driver adds what it alone knows, as the body's hash and
+## those of the declarations it names.
+##
+## Cost: one hash per distinct type and per distinct target, then one step per
+## call and per loan.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.Canons
+use pkg.mono.loans.{Lent, Linked}
+use pkg.mono.program.CallTarget
+use pkg.mono.stable.{Stable, ZERO, hash_set, stable}
+use pkg.mono.whole.Whole
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+
+pub struct UnitFacts:
+    pub pool: *mut Pool
+    pub paths: *mut Paths
+    pub canons: Canons
+    ## The tuple a closure's type is at run time (`Declarations.closure_repr`).
+    pub repr: fn(u32) -> u32?
+    # Of each type that names a function's, what `closures` gives.
+    reached: Map[u32, Hash128] = {}
+    ## The types visited, for the counted test.
+    pub work: usize = 0
+
+pub fn unit_facts(
+    pool: *mut Pool,
+    paths: *mut Paths,
+    canons: Canons,
+    repr: fn(u32) -> u32?,
+) -> UnitFacts:
+    UnitFacts { pool, paths, canons, repr }
+
+impl UnitFacts:
+    ## The digest of `t`.
+    pub fn canon(&mut self, t: u32) -> Hash128:
+        self.canons.of(self.pool, self.paths, t)
+
+    ## The representation of each closure type `t` reaches, nested ones and
+    ## those inside a representation too: its code and its captures, each a
+    ## value or the cell its owner shares. The owner's body decides those, and
+    ## neither the type's digest nor its owner's declaration holds them, so two
+    ## programs' closures of one owner, sub-body and signature differ here
+    ## alone. `ZERO` for a type that reaches none. A digest over the types'
+    ## graph, so a nest of n types costs n steps.
+    pub fn closures(&mut self, t: u32) -> Hash128:
+        if !self.pool.has_fn(t):
+            return ZERO
+        let mut stack: List[(u32, u32?, bool)] = [(t, .None, false)]
+        let mut open: Set[u32] = Set::new()
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((u, repr, ready)) = stack.pop() else:
+                break
+            if self.reached.contains_key(&u):
+                continue
+            let own = repr
+            if !ready:
+                # ruled out: a type that reaches itself. A closure's type holds
+                # what it captures, and a type is finite.
+                if !open.insert(u):
+                    continue
+                self.work += 1
+                own = self.captured(u)
+                stack.push((u, own, true))
+            kids.clear()
+            self.pool.children(u, &mut kids)
+            match own:
+                .Some(tuple) => kids.push(tuple)
+                .None => pass
+            if !ready:
+                for k in &kids:
+                    if self.pool.has_fn(*k):
+                        stack.push((*k, .None, false))
+                continue
+            let mut found: List[Hash128] = []
+            for k in &kids:
+                match self.reached.get(k):
+                    .Some(h) if *h != ZERO => found.push(*h)
+                    _ => pass
+            match own:
+                .Some(tuple) =>
+                    let mut h = stable("closure-repr")
+                    h.hash(self.canon(u))
+                    h.hash(self.canon(tuple))
+                    found.push(h.finish())
+                .None => pass
+            self.reached[u] = if found.is_empty():
+                ZERO
+            else:
+                let mut h = stable("closure-reprs")
+                hash_set(&mut h, &found)
+                h.finish()
+        self.reached.get(&t).copied().unwrap_or(ZERO)
+
+    ## [`UnitFacts.closures`] of each type of list `l`.
+    pub fn closures_in(&mut self, h: &mut Stable, l: u32) -> void:
+        h.u8(if self.pool.has_fn(l): 1 else: 0)
+        if self.pool.has_fn(l):
+            for k in 0..self.pool.list_len(l):
+                h.hash(self.closures(self.pool.list_at(l, k)))
+
+    # The run-time tuple of `t` when it is a closure's type that has one.
+    fn captured(&self, t: u32) -> u32?:
+        match self.pool.get(t):
+            .Closure(_, _, _, _, _, _) => (self.repr)(t)
+            _ => .None
+
+    ## Call target `c` by stable names, but not what its callee receives lent,
+    ## which the driver adds: its arguments are in the callee's key.
+    pub fn target(&mut self, c: &CallTarget) -> Hash128:
+        let mut h = stable("emit-target-v1")
+        h.hash(c.key)
+        h.hash(self.paths.hash(c.item))
+        h.hash(self.canon(c.ret))
+        h.hash(self.closures(c.ret))
+        self.closures_in(&mut h, c.args)
+        match &c.kind:
+            .Instance => h.u8(0)
+            .Intrinsic(name) =>
+                h.u8(1)
+                h.str(name)
+            .Builtin(self_ty, op) =>
+                h.u8(2)
+                h.u32(op.unwrap_or(NONE))
+                h.hash(self.canon(self_ty))
+                h.hash(self.closures(self_ty))
+        h.finish()
+
+    ## The loans of an instance: those `kept`, and what its accesses reach
+    ## through one.
+    pub fn loans(&mut self, h: &mut Stable, kept: &List[(u32, u32)], reached: &List[Lent]) -> void:
+        h.len(kept.len())
+        for (site, step) in kept:
+            h.u32(site)
+            h.u32(step)
+        h.len(reached.len())
+        for l in reached:
+            h.hash(self.canon(l.ty))
+            h.hash(self.closures(l.ty))
+            let e: u8 = if l.exclusive: 1 else: 0
+            h.u8(e | (if l.dynamic: 2 else: 0))
+
+    ## What every unit's key holds of the program `found` and `f` tell of,
+    ## whose instances have `keys`.
+    pub fn link(&mut self, found: &Whole, f: &Linked, keys: &List[Hash128]) -> Hash128:
+        let mut h = stable("emit-link-v1")
+        h.u8(if f.decisions.returned: 1 else: 0)
+        for methods in [&found.ready_slots, &found.driven, &found.blocking, &found.drive_only]:
+            hash_set(&mut h, &[for m in methods => self.paths.hash(*m)])
+        let mut lent: List[Hash128] = []
+        for (t, exclusive) in &f.decisions.lent:
+            let mut one = stable("lent")
+            one.hash(self.canon(*t))
+            one.u8(if *exclusive: 1 else: 0)
+            lent.push(one.finish())
+        hash_set(&mut h, &lent)
+        h.u8(if found.written.is_some(): 1 else: 0)
+        match &found.written:
+            .Some(types) =>
+                let mut all: List[Hash128] = []
+                for t in types:
+                    all.push(self.canon(*t))
+                hash_set(&mut h, &all)
+            .None => pass
+        for rows in [&found.cyclic, &found.ready]:
+            hash_set(&mut h, &[for k in rows => keys[usize(*k)]])
+        h.finish()
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.keys.canons
+    use pkg.types.pool.{EMPTY_LIST, FIXED, I32, STRING, new_pool}
+
+    it("a type's closures are hashed with what they capture, each type once"):
+        pool := box(new_pool())
+        let mut names = Paths::new()
+        item := names.item("app", "main", "f")
+        wrap := names.item("app", "main", "W")
+        paths := box(names)
+        sig := pool.intern_ty(&.Fn(EMPTY_LIST, u32(I32), 0, false, FIXED, 0))
+        held := pool.list(&[u32(STRING)])
+        closure := pool.intern_ty(&.Closure(item, 1, EMPTY_LIST, sig, held, false))
+        outer := pool.intern_ty(&.Closure(item, 2, EMPTY_LIST, sig, pool.list(&[closure]), false))
+        by_value := pool.product(pool.list(&[u32(I32), u32(STRING)]), NONE)
+        cell := pool.reference(u32(STRING), true, true)
+        by_cell := pool.product(pool.list(&[u32(I32), cell]), NONE)
+        around := pool.product(pool.list(&[u32(I32), closure]), NONE)
+        facts := fn(tuple: u32) -> UnitFacts:
+            repr := fn(t: u32) -> u32?:
+                .Some(if t == closure: tuple else: around)
+            UnitFacts { pool, paths, canons: canons(), repr }
+        let mut a = facts(by_value)
+        let mut b = facts(by_cell)
+        # Neither a plain type nor a function's signature holds one.
+        assert_equal((a.closures(u32(I32)), a.closures(sig)), (ZERO, ZERO))
+        assert(a.closures(closure) != b.closures(closure))
+        assert_equal(a.canon(closure), b.canon(closure))
+        # One inside another's captures counts too.
+        assert(a.closures(outer) != b.closures(outer))
+        for depth in [20usize, 2_000]:
+            let mut c = facts(by_value)
+            let t = closure
+            for _ in 0..depth:
+                t = pool.intern_ty(&.Adt(.Declared(wrap), pool.list(&[t, t])))
+            _ := c.closures(t)
+            assert(c.work <= depth + 8)

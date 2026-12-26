@@ -13,7 +13,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
-use hd_mono::ProgramEnv as _;
 use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
 use hd_wasm::ported::{CalleeBody, Program, TableAsks};
@@ -109,7 +108,7 @@ impl Env<'_> {
         self.rows(w, |rows| {
             rows.count(asks.coercions.len());
             for &(table, from) in &asks.coercions {
-                rows.count(table.0);
+                rows.count(table as usize);
                 rows.ty(from)?;
             }
             rows.defs(&asks.roots);

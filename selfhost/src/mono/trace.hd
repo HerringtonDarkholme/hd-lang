@@ -23,11 +23,9 @@
 ## A release build has none: its copies are chosen by both bodies of a call.
 ##
 ## Cost: a trace is linear in what its scan asked, and so is playing it.
-use pkg.hash.xxh3.Hash128
 use pkg.mono.cx.Cx
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.instances.SourceAt
-use pkg.mono.layout_hash.note_data
 use pkg.mono.links.read
 use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.stable.ZERO
@@ -79,8 +77,6 @@ let BINDING: u32 = 17
 ## each column.
 @derive(Eq, Debug)
 pub struct Trace:
-    ## The hash of what its code reads besides its own TIR.
-    pub reps: Hash128 = ZERO
     ## The depth of the deepest type its item's body writes closed.
     pub closed: u32 = 0
     ## Whether the compiler derived its body.
@@ -245,11 +241,10 @@ impl Tracer:
         self.trace.lists.push(args)
 
     ## The trace, where every step of the scan has a place in one.
-    pub fn finish(self, reps: Hash128, closed: u32, derived: bool) -> Trace?:
+    pub fn finish(self, closed: u32, derived: bool) -> Trace?:
         if !self.on:
             return .None
         let mut out = self.trace
-        out.reps = reps
         out.closed = closed
         out.derived = derived
         .Some(out)
@@ -288,7 +283,7 @@ impl Player:
         self.trace.nodes[self.node - 1]
 
 ## Records what a value of type `t` in instance `id` asks for: what its
-## glue and its layout read, the keys code looks up in it, and the trait
+## glue reads, the keys code looks up in it, and the trait
 ## tables it carries. Only the last is each instance's own, so a type that
 ## carries none is read once in the program.
 pub fn note_value(cx: &mut Cx, id: u32, t: u32) -> Outcome[void]:
@@ -297,7 +292,6 @@ pub fn note_value(cx: &mut Cx, id: u32, t: u32) -> Outcome[void]:
     users := cx.slot_users.len()
     note_slot_user(cx, id, t)
     cx.note_context(t)
-    note_data(cx.pool, cx.env, t, &mut cx.out.data)
     cx.note_drop(t, id)?
     if cx.slot_users.len() == users:
         _ := cx.plain.insert(t)
@@ -458,7 +452,6 @@ tests:
         assert(again.table.parent == first.table.parent)
         assert(again.table.origin == first.table.origin)
         assert(again.table.closed_depth == first.table.closed_depth)
-        assert(again.callee_reps == first.callee_reps)
         assert(again.slot_facts == first.slot_facts)
         assert_equal([for v in &again.vtables => v.digest], [for v in &first.vtables => v.digest])
         for k in 0..first.calls.len():

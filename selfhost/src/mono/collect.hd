@@ -18,7 +18,6 @@ use pkg.mono.origins.Item
 use pkg.mono.program.Collected
 use pkg.mono.rows.open_row
 use pkg.mono.scan.scan_instance
-use pkg.mono.stable.ZERO
 use pkg.mono.vtables.{exclusive_slots, fold_slot_facts}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
@@ -64,11 +63,10 @@ pub fn collect(
         .Ok(_) => pass
         .Err(stop) => return .Err(Stopped { stop, at: cx.at })
     n := cx.out.table.len()
-    while cx.out.callee_reps.len() < n:
-        cx.out.callee_reps.push(ZERO)
     fold_slot_facts(&mut cx)
     while cx.out.calls.len() < n:
         cx.out.calls.push({})
+    cx.out.canons = cx.canons
     .Ok(cx.out)
 
 fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:

@@ -47,7 +47,7 @@ use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
 use pkg.program.written.{Says, dispatcher, written}
 use pkg.structure.remote.Served
-use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
+use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
 use pkg.tir.root.root_places
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
@@ -312,7 +312,7 @@ impl Asked:
 
     # Reads what a scan asked for (`Given::give_trace` in the driver).
     fn read_trace(&self, r: &mut Reader, t: &Tables, called: &mut Called) -> Trace:
-        let mut out = Trace { reps: r.hash(), closed: r.u32(), derived: r.u8() != 0 }
+        let mut out = Trace { closed: r.u32(), derived: r.u8() != 0 }
         # The driver compared the bodies it read.
         _ := column(r)
         for row in column(r):

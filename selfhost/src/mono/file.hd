@@ -1,7 +1,7 @@
 ## The collected program's file (`pkg.mono.told`): its tables, its distinct
 ## call targets and its instances, each kind behind where every row starts,
-## then what the link reads of the whole program, its tables of methods, what
-## its host may call, and what the driver alone reads.
+## then what the link reads of the whole program, its tables of methods and what
+## its host may call.
 ##
 ## A job reads the instances it was asked for, the targets those name and the
 ## types these name, and no other row, as rustc reads a crate's metadata.
@@ -21,7 +21,6 @@ use pkg.mono.program.{
     TargetKind,
     VTable,
 }
-use pkg.mono.value.PROMOTED_SLOT
 use pkg.mono.whole.Driven
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
@@ -107,7 +106,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..4:
+    for _ in 0..3:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -211,8 +210,7 @@ impl ProgramFile:
             8 => .Some(.Dead)
             _ => .None
 
-    # An instance's row up to what its body holds folded in, but what a
-    # report alone reads.
+    # An instance's row, up to its calls.
     fn head(&mut self, row: u32) -> Instance?:
         of := Rows {
             starts: self.instances.starts,
@@ -227,19 +225,8 @@ impl ProgramFile:
             k if k != NONE => Sub.Body(u16(k))
             _ => .Adapter
         args := self.ty()?
-        _ := self.s.r.u32()
         lent := self.s.r.u64()
-        # The code that asked for it.
-        self.s.r.skip(9)
-        let promoted: u64 = 0
-        for _ in 0..self.s.r.count():
-            p := self.s.r.u32()
-            if self.s.r.u8() != 0:
-                self.s.r.skip(4)
-            else:
-                bits := self.s.r.u64()
-                if p == PROMOTED_SLOT:
-                    promoted = bits
+        promoted := self.s.r.u64()
         .Some(Instance { key, item, sub, args, lent, promoted, calls: [], kept: [], reached: [] })
 
     ## What a call reads of instance `row`: neither its calls nor its loans.
@@ -249,10 +236,6 @@ impl ProgramFile:
     ## Instance `row`; `.None` when there is none.
     pub fn instance(&mut self, row: u32) -> Instance?:
         let mut out = self.head(row)?
-        known := self.s.r.count()
-        self.s.r.skip(20 * known)
-        # What its code reads beside its own body.
-        self.s.r.skip(32)
         for _ in 0..self.s.r.count():
             at := self.s.r.u32()
             out.calls.push((at, self.reach()?))
@@ -398,12 +381,11 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.instances.FRESH
     use pkg.mono.loans.{Lent, Linked}
-    use pkg.mono.stable.ZERO
     use pkg.mono.told.tell
     use pkg.mono.value.{Defaults, promoted}
     use pkg.mono.whole.Whole
     use pkg.own.pointer.decide.Decisions
-    use pkg.types.pool.{EMPTY_LIST, I32, STRING, VOID, new_pool}
+    use pkg.types.pool.{EMPTY_LIST, I32, STRING, new_pool}
     use pkg.types.wire.{Told, table_writer, writer}
 
     fn key(n: u64) -> Hash128:
@@ -437,7 +419,6 @@ tests:
                 key(u64(k)),
             )
             all.table.lent.push(u64(k))
-            all.callee_reps.push(ZERO)
         first := call(1, items[1], .Instance)
         size := call(9, items[3], .Intrinsic("size_of"))
         lost := call(8, items[3], .Instance)
@@ -459,7 +440,9 @@ tests:
         }
         let mut told = box(Told::new())
         let mut w = writer()
-        assert(tell(&all, &found, &loans, pool, paths, told, table_writer(), &mut w))
+        assert(
+            tell(&mut all, &found, &loans, pool, paths, told, fn(_t): .None, table_writer(), &mut w)
+        )
 
         # The rows are read into a program of their own.
         into := box(new_pool())

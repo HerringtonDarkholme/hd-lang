@@ -1028,14 +1028,12 @@ fn link_prepared(
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
     // §23.41).
-    let bases = input
+    let keys = input
         .units
         .filter(|_| session.is_none() && previous.is_none())
-        .map(|store| units::Bases::new(input, store, &groups));
+        .map(|store| units::Keys::new(input, store, &groups, &m.shared_facts()));
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
-    let written = input.collected.whole.written.as_deref();
-    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
     let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
@@ -1160,10 +1158,10 @@ fn address_globals(
     session: bool,
     previous: Option<&Session>,
 ) -> StageResult<()> {
-    let loans = &input.collected.loans;
+    let c = input.collected;
     let mut seen = hd_base::HashSet::default();
     let globals: Vec<(DefId, Hash128, Ty)> = (input.order.iter())
-        .filter_map(|id| loans.addressed.get(id.idx()))
+        .filter_map(|id| c.addressed.get(id.idx()))
         .flatten()
         .map(|&(def, ty)| (def, input.env.path_hash(def), ty))
         .filter(|&(_, h, _)| seen.insert(h))
@@ -1182,7 +1180,7 @@ fn address_globals(
         // An object's slot follows a zero header (`ref.excl.alias.global`).
         // A session's bindings all have one, as a later input may write
         // one that this one only reads.
-        let object = session || loans.written.contains(&def);
+        let object = session || c.written.contains(&def);
         let header = if object { module::HEADER } else { 0 };
         let mut address = module::Address::Binding(h);
         if !held(h) {
@@ -1350,7 +1348,7 @@ fn const_globals(
                     binding: h,
                     ty,
                     words,
-                    written: input.collected.loans.written.contains(&def),
+                    written: input.collected.written.contains(&def),
                     reruns: !unit_of.is_empty(),
                 });
         }

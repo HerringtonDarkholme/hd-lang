@@ -9,14 +9,12 @@
 
 use hd_types::AdtId;
 pub mod layout;
-pub mod marks;
 pub mod rows;
 pub mod told;
 pub mod work;
 
 use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -31,34 +29,14 @@ pub use type_depth::type_argument_depth;
 use crate::layout::LayoutEnv;
 pub use crate::layout::Sub;
 
-/// What collection reads about the program (the driver implements it over
-/// TIR and interfaces).
+/// What the driver's program answers here and in the backend.
 pub trait ProgramEnv: LayoutEnv {
-    fn body(&self, def: DefId) -> Option<&Body>;
-    /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
-    /// running the passes over it.
-    fn has_body(&self, def: DefId) -> bool;
-    /// Per type parameter of the item itself: has a bound (A1, `crates/hd_mono/DESIGN.md`
-    /// §13.2: exact).
-    fn bounded(&self, def: DefId) -> Option<Vec<bool>>;
-    /// Whether a method has a `where` bound on its owner's parameters,
-    /// which keeps it off a vtable (`trait.dyn.member.where`).
-    fn where_bounded(&self, _def: DefId) -> bool;
     /// Per instance argument: is a row parameter (`$R`), including owner
     /// arguments. A trait owner's implicit `Self` is not a row parameter.
     fn generic_rows(&self, def: DefId) -> Vec<bool>;
-    /// The declared result type.
-    fn ret(&self, def: DefId) -> Option<Ty>;
-    /// The declared parameter types (`self` first for a method).
-    fn params(&self, def: DefId) -> Option<Vec<Ty>>;
-    /// Source parameter names (`self` first), when declaration metadata exists.
-    fn parameter_names(&self, _def: DefId) -> Option<Vec<String>>;
-
-    /// Whether the function suspends (`fn f!`).
-    fn suspends(&self, def: DefId) -> bool;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
-    fn cold(&self, _def: DefId) -> bool;
+    fn cold(&self, def: DefId) -> bool;
     /// Whether the function is marked `@inline(.Never)` or `@cold`: no
     /// build copies its body into a caller (`annot.inline.never`), the
     /// link's leaf and forwarder folds included.
@@ -74,53 +52,10 @@ pub trait ProgramEnv: LayoutEnv {
     fn generics_owner(&self, def: DefId) -> DefId;
     /// An impl's head: self type, trait arguments, parameter count.
     fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
-    /// The method of `impl_` that implements the trait method `method`.
-    fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId>;
-    /// A trait's own methods, in declaration order (the vtable shape),
-    /// without compiler-intrinsic members and the associated functions,
-    /// which a trait value cannot dispatch (trait.dyn.member.assoc-function).
-    fn trait_methods(&self, trait_: DefId) -> Vec<DefId>;
-    /// A trait's own parameter count, `Self` excluded.
-    fn trait_arity(&self, trait_: DefId) -> usize;
-    /// The compiler's lowering key of a body-less std function
-    /// (`@intrinsic("key")`, or a compiler-supplied item by name).
-    fn intrinsic(&self, def: DefId) -> Option<String>;
-    /// Shared-reference arguments read at a bodyless builtin call. A zero
-    /// mask is a value-only operation. Other calls have no such guarantee.
-    fn builtin_reads(&self, _def: DefId) -> Option<u64> {
-        None
-    }
-
-    /// The sequences the parameters of C-bound method `def` lend through
-    /// `AsSpan`, by parameter index with their element types, as the
-    /// checker resolved them (`module.host.package.c-references`).
-    fn c_spans(&self, _def: DefId) -> Vec<(u16, Ty)> {
-        Vec::new()
-    }
-    /// Public HD capability -> internal wire trait and ordinary generic
-    /// library adapter. Rich message state never crosses a host boundary.
-    fn host_bridge(&self, _key: Ty) -> Option<HostBridge>;
-
-    /// Data fields, for the struct types a program needs.
-    fn data_fields(&self, def: DefId) -> Option<Vec<Ty>>;
-    /// The names of `def`'s data fields, in [`ProgramEnv::data_fields`]'
-    /// order, for development tools that name a value's parts
-    /// (`value_paths` of `selfhost/src/layout/facts.hd`); `None` when unknown.
-    fn data_field_names(&self, _def: DefId) -> Option<Vec<String>>;
-    /// Variant and payload field names in `LayoutEnv::enum_variants` order,
-    /// for generated host interfaces. `None` when names are unavailable.
-    fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
     fn path_hash(&self, def: DefId) -> Hash128;
-    /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
-    /// a prelude name as written, any other declaration by its absolute
-    /// qualified name.
+    /// A declaration's name in a diagnostic: a prelude name as written, any
+    /// other declaration by its absolute qualified name.
     fn type_name(&self, def: DefId) -> String;
-    /// The source declaration name, without its package or module path.
-    fn source_type_name(&self, def: DefId) -> String;
-
-    /// The same declaration as it prints (trait.typeid.name.*): a package
-    /// root by its manifest name, a single-file program's by nothing.
-    fn printed_name(&self, def: DefId) -> String;
     /// The source position of a checked body's instruction, in the
     /// module that holds the body's source ([`SourceAt`]). A node of
     /// `NodeIdx::NONE` asks for the item's declaration anchor, when one
@@ -168,103 +103,50 @@ pub fn too_large(what: &str) -> hd_base::NotImplemented {
     )
 }
 
-/// How a call is lowered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TargetKind {
-    /// A direct call of a collected instance.
-    Instance,
-    /// A compiler lowering of a body-less std function, by intrinsic key.
-    Intrinsic(String),
-    /// A body-less method of a built-in family (`impl[N < Num] Display for
-    /// N`), or a method of a sealed trait's compiler-supplied impl
-    /// (`Inspectable.runtime_type`, `crates/hd_check/DESIGN.md` (trait solver) §3.9):
-    /// the method at a concrete self type.
-    Builtin {
-        self_ty: Ty,
-        op: Option<hd_base::BuiltinOp>,
-    },
-}
-
-/// Where one call goes: the callee instance's key, its item, arguments and
-/// result type under its own arguments (an erased result is cast back at
-/// the caller).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Where calls go: the callee's instance, its item, arguments and result type
+/// under its own arguments (an erased result is cast back at the caller).
+/// Each distinct target is one row.
+#[derive(Clone, Debug)]
 pub struct CallTarget {
-    pub key: Hash128,
+    /// `NONE` for a target that is no instance: an intrinsic, or a body-less
+    /// method of a built-in family.
+    pub callee: InstId,
     pub item: DefId,
     pub args: TyList,
     pub ret: Ty,
-    pub kind: TargetKind,
-    /// Bit k: the call passes its value argument k lent, with no count,
-    /// as Swift SIL's `@guaranteed` apply operand. Decided once, after the
-    /// whole-program pass ([`Collected::decide_lending`]); zero until then.
+    /// The receiver's type of a built-in family's method.
+    pub self_ty: Option<Ty>,
+    /// Bit k: the call passes its value argument k lent, with no count, as
+    /// Swift SIL's `@guaranteed` apply operand
+    /// ([`Collected::decide_lending`]).
     pub lends: u64,
 }
 
-/// What collection recorded for one instruction.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
-    Call(CallTarget),
-    /// The existing crossing-number helper, with its first scalar argument
-    /// resolved from the lifted code's full instance key. The remaining
-    /// arguments keep the ordinary call's ownership and ABI.
-    CrossingNumber {
-        call: CallTarget,
-        number: u64,
-    },
-    /// An omitted argument's default body (`crates/hd_mono/DESIGN.md` §13.13): its
-    /// instance, and whether the body makes a call, so emission brackets
-    /// it with the forbidden-context counter (§12.3).
-    Default {
-        call: CallTarget,
-        bracket: bool,
-        /// The body returns a local reference to a new object of its own
-        /// (`&mut []`, `ref.expr.allocate`), which the reference took:
-        /// the caller releases that object after the call.
-        owned: bool,
-    },
-    /// An omitted argument whose default body is one scalar constant, such
-    /// as `retries: i32 = 3`: the constant's bits, inlined at the call
-    /// with no default body instance (§13.13).
-    ConstDefault(u64),
-    /// A coercion to a trait value: its vtable's targets.
-    VTable(VTableId),
-    /// A trait method call at a trait-value receiver: it dispatches
-    /// through the receiver's table (`crates/hd_mono/DESIGN.md` §13.5,
-    /// trait.dyn.bound.reference-dispatch), so collection pushes nothing.
-    Dyn,
-    /// A closure's code instance.
-    Closure(Hash128),
-    /// At a `CallValue` its body's plan makes direct (`plan`, rule 1): the
-    /// callee is a known closure, whose code instance this is
-    /// (`crates/hd_opt/DESIGN.md` (known closure calls), options A1 and A2). Emission calls it directly,
-    /// the value passed as the environment, instead of reading the code
-    /// field.
-    KnownClosure(Hash128),
-    /// An instruction under a `threads_reachable()` guard that does not
-    /// run in this program (`module.rt.thread.reachable`): it is not
-    /// built, so it calls nothing and nothing is collected for it.
-    Dead,
+/// What an instance's unit key and the program's reach graph read of what
+/// collection recorded for its code (`selfhost/src/mono/unit_facts.hd`).
+#[derive(Debug, Default)]
+pub struct Unit {
+    /// Its key, where each of its instructions goes, the closures its types
+    /// reach, its slot facts and its loans, by content.
+    pub digest: Hash128,
+    /// The distinct call targets that its code names, as rows of
+    /// [`Collected::targets`] in the order of its instructions.
+    pub targets: Vec<u32>,
+    /// The closures' code that it names.
+    pub closures: Vec<InstId>,
+    /// Each instruction that makes a trait value, in order, with its table.
+    pub vtables: Vec<(u32, u32)>,
+    /// The types whose objects a loan may hold that its accesses reach.
+    pub reached: Vec<Ty>,
 }
 
-/// A node in [`Collected::vtables`]. IDs avoid recursive clone, comparison
-/// and drop of a deep graph, as well as duplicated diamond ancestors.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct VTableId(pub usize);
-
 /// One concrete instantiated trait's vtable (`crates/hd_mono/DESIGN.md`
-/// §13.5, §13.16). Direct-parent order and the runtime ABI are unchanged.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// §13.5, §13.16), as the program's reach graph reads it: the instances its
+/// slots call, and its parents' tables, which precede it.
+#[derive(Debug)]
 pub struct VTable {
-    pub trait_: DefId,
-    /// Per method that can have a slot, its target, or `None` for one that
-    /// keeps none (`Collected.keeps` of `selfhost/src/mono/program.hd`):
-    /// collection never resolves it.
-    pub slots: Vec<Option<CallTarget>>,
-    pub parents: Vec<VTableId>,
-    /// Own slot representations and ordered parent digests, computed once.
-    /// Never replay a parent's hash stream once per inheritance path.
-    digest: Hash128,
+    pub slots: Vec<InstId>,
+    pub parents: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -299,21 +181,15 @@ pub struct HostItems {
     pub boundary: hd_types::BoundaryItems,
 }
 
-/// The output of `Collect` (`crates/hd_mono/DESIGN.md` §11.3).
+/// The output of `Collect` (`crates/hd_mono/DESIGN.md` §11.3), as the driver
+/// reads it.
 #[derive(Debug, Default)]
 pub struct Collected {
     pub table: InstanceTable,
-    /// Per instance: each instruction's target.
-    pub calls: Vec<HashMap<u32, Target>>,
-    /// Shared concrete vtable DAG, in postorder. Parent IDs always precede
-    /// their child, so emission, hashing and destruction need no recursion.
+    pub targets: Vec<CallTarget>,
+    /// Per instance.
+    pub units: Vec<Unit>,
     pub vtables: Vec<VTable>,
-    /// Per instance: the hash of what its code reads besides its own TIR:
-    /// callees' representation summaries and signatures (walking skeleton,
-    /// SK-3) and the layouts of its types; each code key holds it.
-    pub callee_reps: Vec<Hash128>,
-    /// Data types the program builds or reads.
-    pub data: BTreeSet<DefIdOrd>,
     /// The init bodies' instances, in initialization order.
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
@@ -323,14 +199,10 @@ pub struct Collected {
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
-    /// Whether every method with a slot keeps it (`Collected.keeps`):
-    /// a REPL session's, whose later inputs call the tables built earlier.
+    /// Whether every method with a slot keeps it (`Collected.keeps` of
+    /// `selfhost/src/mono/program.hd`): a REPL session's, whose later inputs
+    /// call the tables built earlier.
     pub all_slots: bool,
-    /// Per instance, the slot facts its code reads besides its own TIR
-    /// (`Cx::fold_slot_facts`), also folded into its `callee_reps`: the
-    /// kept slots of each trait whose table layout it may read, and the
-    /// final digest of each table it builds. Zero for one that reads none.
-    pub slot_facts: Vec<Hash128>,
     /// A program that sends a crossing to a worker: `std.remote.worker_serve`
     /// and its instance, which a worker instance runs (`hd.worker`).
     pub worker: Option<(DefId, Hash128)>,
@@ -342,67 +214,22 @@ pub struct Collected {
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
-    /// The program as the stages read it (`pkg.mono.file`), which holds all of
-    /// this and what they alone read, but not what
+    /// The program as the stages read it (`pkg.mono.file`), but not what
     /// [`Collected::decide_lending`] decides later.
     pub file: Vec<u8>,
-    pub whole: Whole,
-    pub loans: Loans,
-}
-
-/// What the program's pointer loans are, decided once it is collected
-/// (`selfhost/src/mono/loans.hd`); an instance by its row.
-#[derive(Debug, Default)]
-pub struct Loans {
-    /// The loans elision keeps: the instruction that takes one, and the
-    /// step of its place it lies at.
-    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
-    /// Whether a kept loan can cross a return.
-    pub returned: bool,
-    /// The types whose objects a loan may hold, true where one may be
-    /// exclusive. Empty, no access checks a borrow state.
-    pub types: HashMap<Ty, bool>,
-    /// What each instance's accesses reach of them.
-    pub reached: Vec<Vec<Reached>>,
+    /// What every unit's emission reads of the whole program
+    /// (`selfhost/src/mono/whole.hd`, `selfhost/src/mono/loans.hd`), by
+    /// content.
+    pub link: Hash128,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: Vec<InstId>,
     /// The top-level bindings that a place writes, which an init's store of
     /// a whole one does not (`ref.excl.alias.global`).
     pub written: HashSet<DefId>,
     /// The bindings that each instance gives an address to, in its
     /// instruction order.
     pub addressed: Vec<Vec<(DefId, Ty)>>,
-}
-
-/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
-/// receiver call lends one of the objects the program converts to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reached {
-    pub ty: Ty,
-    pub exclusive: bool,
-    pub dynamic: bool,
-}
-
-/// What the link reads of a whole program, found once it is collected
-/// (`selfhost/src/mono/whole.hd`).
-#[derive(Debug, Default)]
-pub struct Whole {
-    /// The concrete types whose existing heap objects the program can write
-    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
-    /// link that is not an optimized release of a closed program.
-    pub written: Option<Arc<HashSet<Ty>>>,
-    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
-    /// one's code answers a call made while the same instance is evaluating
-    /// with `true`.
-    pub cyclic: HashSet<Hash128>,
-    /// The bang instances that complete at once (#2419): a bang call of one
-    /// is a plain call of its body, not a suspension point.
-    pub ready: HashSet<Hash128>,
-    /// The trait methods whose every implementation is one.
-    pub ready_slots: HashSet<DefId>,
-    /// The trait methods awaited through a trait value, those a `block_on`
-    /// drives there, and those with no other use there (§23.39).
-    pub driven: HashSet<DefId>,
-    pub blocking_driven: HashSet<DefId>,
-    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {
@@ -418,94 +245,37 @@ impl Collected {
 
     /// Decides once how each call passes its arguments and what each
     /// instance receives lent, after the whole-program pass: `lent` gives
-    /// what an item's instance at its arguments receives lent, every
-    /// [`CallTarget`] collection recorded gets its callee's mask, and
-    /// [`InstanceTable::lent`] each instance's own. Swift SIL fixes
-    /// `@owned` and `@guaranteed` on each apply operand before `IRGen` the
-    /// same way; emission reads only these. Cost: one query per instance
-    /// and per recorded target.
+    /// what an item's instance at its arguments receives lent. Swift SIL
+    /// fixes `@owned` and `@guaranteed` on each apply operand before `IRGen`
+    /// the same way; emission reads only these. Cost: one query per instance
+    /// and per distinct target.
     pub fn decide_lending(&mut self, lent: &dyn Fn(DefId, TyList) -> u64) {
         let t = &mut self.table;
         for k in 0..t.item.len() {
             t.lent[k] |= lent(t.item[k], t.args[k]);
         }
-        self.each_target(&mut |ct| ct.lends |= lent(ct.item, ct.args));
-    }
-
-    /// Runs `f` on every call target collection recorded.
-    fn each_target(&mut self, f: &mut dyn FnMut(&mut CallTarget)) {
-        for calls in &mut self.calls {
-            for target in calls.values_mut() {
-                match target {
-                    Target::Call(ct)
-                    | Target::CrossingNumber { call: ct, .. }
-                    | Target::Default { call: ct, .. } => f(ct),
-                    Target::ConstDefault(_)
-                    | Target::VTable(_)
-                    | Target::Dyn
-                    | Target::Closure(_)
-                    | Target::KnownClosure(_)
-                    | Target::Dead => {}
-                }
-            }
-        }
-        for v in &mut self.vtables {
-            v.slots.iter_mut().flatten().for_each(&mut *f);
+        for to in &mut self.targets {
+            to.lends |= lent(to.item, to.args);
         }
     }
 }
 
 pub use layout::InstanceTable;
-pub use rows::{has_row_params, open_row, rowless};
-
-/// A `DefId` ordered by its stable path hash, never by run ID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DefIdOrd(pub Hash128, pub u32);
-
-/// The printable name of `t`'s runtime identity (trait.typeid.name.*),
-/// which a `TypeId` holds as its key (its printable name is
-/// [`printed_type_name`]). Equality of `TypeId`s compares keys
-/// (`lib/std/meta.hd`), so the name spells exactly what runtime
-/// identity compares (trait.identity.*): each declaration by its qualified
-/// name, applied to its arguments; an inner `mut`, never the outer one;
-/// `T?` for `Option[T]`. Types are concrete here, aliases expanded.
-#[must_use]
-pub fn type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
-    let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, usize::MAX);
-    out
-}
-
-/// The printable name of `t` (trait.typeid.name.*): what `Display` for a
-/// `TypeId` prints. It spells `t` as `type_name` does, but each
-/// declaration by its printable name, so two types of different identity
-/// can print alike.
-#[must_use]
-pub fn printed_type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
-    let mut out = String::new();
-    name_into(pool, env, true, t, &mut out, usize::MAX);
-    out
-}
-
-fn def_name(env: &dyn ProgramEnv, printed: bool, def: DefId) -> String {
-    if printed {
-        env.printed_name(def)
-    } else {
-        env.type_name(def)
-    }
-}
+pub use rows::rowless;
 
 /// The longest type a diagnostic prints in full, in bytes; a longer one is
 /// cut there and ends in `...`. A type that nests 33 deep can have 2^33
 /// leaves (`instantiation-too-deep`, `crates/hd_mono/DESIGN.md` §13.4).
 pub const SHOWN_TYPE_MAX: usize = 120;
 
-/// `t` as `type_name` spells it, cut at `SHOWN_TYPE_MAX` bytes: the walk
-/// stops there, so its cost is bounded too, however large the type's tree.
+/// `t` as a diagnostic spells it, by qualified names: `T?` for `Option[T]`,
+/// aliases expanded. Cut at `SHOWN_TYPE_MAX` bytes: the walk stops there, so
+/// its cost is bounded too, however large the type's tree. The names a program
+/// reads are `pkg.mono.naming`'s.
 #[must_use]
 pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, SHOWN_TYPE_MAX);
+    name_into(pool, env, t, &mut out);
     if out.len() > SHOWN_TYPE_MAX {
         let mut cut = SHOWN_TYPE_MAX;
         while !out.is_char_boundary(cut) {
@@ -517,37 +287,31 @@ pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     out
 }
 
-/// Spells `t` into `out`, and stops once `out` is longer than `limit`.
-fn name_into(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    printed: bool,
-    t: Ty,
-    out: &mut String,
-    limit: usize,
-) {
-    if out.len() > limit {
+/// Spells `t` into `out`, and stops once `out` is longer than
+/// `SHOWN_TYPE_MAX`.
+fn name_into(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, out: &mut String) {
+    if out.len() > SHOWN_TYPE_MAX {
         return;
     }
     let list = |l: &[Ty], sep: &str, out: &mut String| {
         for (k, x) in l.iter().enumerate() {
-            if out.len() > limit {
+            if out.len() > SHOWN_TYPE_MAX {
                 return;
             }
             if k > 0 {
                 out.push_str(sep);
             }
-            name_into(pool, env, printed, *x, out, limit);
+            name_into(pool, env, *x, out);
         }
     };
     match pool.get(t) {
         TyData::Opaque { bound, .. } => {
             out.push_str("impl ");
-            name_into(pool, env, printed, bound, out, limit);
+            name_into(pool, env, bound, out);
         }
         // A closure's type is named by its item and sub-body.
         TyData::Closure { item, sub, .. } => {
-            out.push_str(&def_name(env, printed, item));
+            out.push_str(&env.type_name(item));
             out.push_str("#closure");
             out.push_str(&sub.to_string());
         }
@@ -556,7 +320,7 @@ fn name_into(
         // `Option[T]` is spelled `T?` (`types.option.sugar`).
         TyData::Adt(AdtId::Declared(def), args) if def == env.option() => {
             for &inner in pool.list_items(args) {
-                name_into(pool, env, printed, inner, out, limit);
+                name_into(pool, env, inner, out);
             }
             out.push('?');
         }
@@ -569,7 +333,7 @@ fn name_into(
                 if nested {
                     out.push('(');
                 }
-                name_into(pool, env, printed, member, out, limit);
+                name_into(pool, env, member, out);
                 if nested {
                     out.push(')');
                 }
@@ -582,7 +346,7 @@ fn name_into(
                 if i > 0 {
                     out.push_str(", ");
                 }
-                name_into(pool, env, printed, t, out, limit);
+                name_into(pool, env, t, out);
                 if rest && i + 1 == elems.len() {
                     out.push_str("...");
                 }
@@ -590,7 +354,7 @@ fn name_into(
             out.push(')');
         }
         TyData::Adt(AdtId::Declared(def), args) => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             if !pool.list_items(args).is_empty() {
                 out.push('[');
                 list(pool.list_items(args), ", ", out);
@@ -604,7 +368,7 @@ fn name_into(
             args,
             bindings,
         } => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             let args = pool.list_items(args);
             if !args.is_empty() || !bindings.is_empty() {
                 out.push('[');
@@ -613,10 +377,10 @@ fn name_into(
                     if k > 0 || !args.is_empty() {
                         out.push_str(", ");
                     }
-                    let n = def_name(env, printed, *a);
+                    let n = env.type_name(*a);
                     out.push_str(n.rsplit('.').next().unwrap_or(&n));
                     out.push_str(" = ");
-                    name_into(pool, env, printed, *b, out, limit);
+                    name_into(pool, env, *b, out);
                 }
                 out.push(']');
             }
@@ -629,7 +393,7 @@ fn name_into(
         } => {
             out.push(if counted { '*' } else { '&' });
             out.push_str(if mutable { "mut " } else { "" });
-            name_into(pool, env, printed, inner, out, limit);
+            name_into(pool, env, inner, out);
         }
         // Not inspectable (trait.inspectable.not.*), but a diagnostic
         // spells them, and a typed fact's identity names its pattern's
@@ -644,7 +408,7 @@ fn name_into(
             out.push_str(if suspends { "fn!(" } else { "fn(" });
             list(pool.list_items(params), ", ", out);
             out.push_str(") -> ");
-            name_into(pool, env, printed, result, out, limit);
+            name_into(pool, env, result, out);
             let keys = pool.row_data(row).keys;
             if !keys.is_empty() {
                 out.push_str(" $ ");
@@ -663,8 +427,8 @@ fn name_into(
         }
         TyData::Assoc { assoc, self_ty, .. } => {
             out.push('<');
-            name_into(pool, env, printed, self_ty, out, limit);
-            let n = def_name(env, printed, assoc);
+            name_into(pool, env, self_ty, out);
+            let n = env.type_name(assoc);
             out.push_str(">.");
             out.push_str(n.rsplit('.').next().unwrap_or(&n));
         }
@@ -675,12 +439,11 @@ fn name_into(
         // function's instance keeps a sibling's parameter
         // (`pkg.mono.program.lifted_args`), and a stored unit names it (#2423).
         TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
+            let _ = write!(out, "T{}@{}", p.index, env.type_name(p.owner));
         }
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
         }
-        TyData::Canon(_) if printed && rows::is_open_key(pool, t) => out.push_str("{open row}"),
         TyData::Canon(i) => {
             let _ = write!(out, "^{i}");
         }
@@ -695,64 +458,4 @@ pub struct TooDeep {
     /// `None` when the request has no instruction (a root, an adapter).
     pub at: Option<SourceAt>,
     pub message: String,
-}
-
-#[cfg(test)]
-mod lending_tests {
-    use super::*;
-
-    fn target(item: u32) -> CallTarget {
-        CallTarget {
-            key: Hash128(u128::from(item)),
-            item: DefId::from_raw(item),
-            args: TyList::EMPTY,
-            ret: Ty::VOID,
-            kind: TargetKind::Instance,
-            lends: 0,
-        }
-    }
-
-    /// Every call target collection records, in each place it keeps one,
-    /// and every instance get the mask decided for their item, so no
-    /// reader of the call sees an undecided one (#3309).
-    #[test]
-    fn every_recorded_call_carries_its_decided_lending() {
-        let mut c = Collected::default();
-        c.table.item = vec![DefId::from_raw(1), DefId::from_raw(2)];
-        c.table.args = vec![TyList::EMPTY; 2];
-        c.table.lent = vec![0; 2];
-        c.calls = vec![HashMap::from_iter([
-            (0, Target::Call(target(3))),
-            (
-                1,
-                Target::Default {
-                    call: target(4),
-                    bracket: false,
-                    owned: false,
-                },
-            ),
-            (
-                2,
-                Target::CrossingNumber {
-                    call: target(5),
-                    number: 0,
-                },
-            ),
-            (3, Target::Dyn),
-        ])];
-        c.vtables = vec![VTable {
-            trait_: DefId::from_raw(0),
-            slots: vec![Some(target(6)), None],
-            parents: Vec::new(),
-            digest: Hash128(0),
-        }];
-        // Each item's instance receives the parameter its number names.
-        c.decide_lending(&|item, _| 1 << item.raw());
-        assert_eq!(c.table.lent, vec![1 << 1, 1 << 2]);
-        let mut seen = Vec::new();
-        c.each_target(&mut |ct| seen.push((ct.item.raw(), ct.lends)));
-        hd_base::SliceSort::sort_stable(&mut seen[..]);
-        let want: Vec<(u32, u64)> = (3..=6).map(|k| (k, 1 << k)).collect();
-        assert_eq!(seen, want);
-    }
 }

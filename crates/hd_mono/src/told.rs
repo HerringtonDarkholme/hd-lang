@@ -1,21 +1,21 @@
-//! Reads what collection gave: the program's file, which `pkg.mono.told`
-//! writes (`selfhost/src/mono/told.hd` has the order) and later jobs read
-//! what they need of, what its scans asked for, and the bodies it made.
+//! Reads what collection gave: the program's file, which later jobs read what
+//! they need of (`selfhost/src/mono/file.hd`), then what the driver itself
+//! reads of the program (`selfhost/src/mono/told.hd` has the order), what its
+//! scans asked for, and the bodies it made.
 //!
 //! Cost: the output's size.
 
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{BuiltinOp, DefId, Hash128, InstId, NodeIdx, PathId};
+use hd_base::{DefId, Hash128, InstId, NodeIdx};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::ir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::layout::Sub;
-use crate::marks::Value;
-use crate::{CallTarget, Collected, DefIdOrd, Reached, Target, TargetKind, VTable, VTableId};
+use crate::{CallTarget, Collected, Unit, VTable};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -26,18 +26,15 @@ pub struct Stores<'a> {
 }
 
 struct Words<'a, 'r> {
-    pool: &'a InternPool,
-    paths: &'a PathTable,
     r: &'a mut Reader<'r>,
     t: Tables,
-    targets: Vec<CallTarget>,
     /// The bodies the driver gave, by number, and how many collection made
     /// itself, whose words come last.
     held: &'a [Arc<Body>],
     made: usize,
 }
 
-/// The bodies that the program's file names: those written for an item at a
+/// The bodies that the words name: those written for an item at a
 /// type, and an instance's own.
 struct Named {
     supplied: Vec<((DefId, Ty), At)>,
@@ -81,73 +78,23 @@ impl Words<'_, '_> {
         (0..n).map(|_| one(self)).collect()
     }
 
-    /// Every row of one kind, which stand in their order: where each starts
-    /// is for a reader of some of them.
-    fn rows(&mut self, mut one: impl FnMut(&mut Self) -> Option<()>) -> Option<()> {
-        let n = self.r.count();
-        self.r.skip(4 * (n + 1));
-        (0..n).try_for_each(|_| one(self))
+    fn row(&mut self) -> InstId {
+        InstId::from_raw(self.r.u32())
     }
 
-    /// The next of the file's parts after its rows, which `read` reads.
-    fn part<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
-        self.r.skip(4);
-        read(self)
-    }
-
-    fn target_row(&mut self) -> Option<CallTarget> {
-        let key = self.r.hash();
-        // Its instance's row, which the key gives.
-        self.r.skip(4);
-        let item = self.def()?;
-        let args = self.list()?;
-        let ret = self.ty()?;
+    fn target(&mut self) -> Option<CallTarget> {
+        let callee = self.row();
         let lends = self.r.u64();
-        let kind = match self.r.u8() {
-            0 => TargetKind::Instance,
-            1 => TargetKind::Intrinsic(self.r.str().to_owned()),
-            2 => TargetKind::Builtin {
-                self_ty: self.ty()?,
-                op: match self.r.u32() {
-                    NONE => None,
-                    op => Some(BuiltinOp::from_byte(u8::try_from(op).ok()?)?),
-                },
-            },
-            _ => return None,
-        };
         Some(CallTarget {
-            key,
-            item,
-            args,
-            ret,
-            kind,
+            callee,
+            item: self.def()?,
+            args: self.list()?,
+            ret: self.ty()?,
+            self_ty: match self.r.u32() {
+                NONE => None,
+                row => Some(self.t.ty(row)?),
+            },
             lends,
-        })
-    }
-
-    fn call(&mut self) -> Option<CallTarget> {
-        self.targets.get(self.r.u32() as usize).cloned()
-    }
-
-    fn target(&mut self) -> Option<Target> {
-        Some(match self.r.u8() {
-            0 => Target::Call(self.call()?),
-            1 => Target::CrossingNumber {
-                call: self.call()?,
-                number: self.r.u64(),
-            },
-            2 => Target::Default {
-                call: self.call()?,
-                bracket: self.flag(),
-                owned: self.flag(),
-            },
-            3 => Target::ConstDefault(self.r.u64()),
-            4 => Target::VTable(VTableId(self.r.u32() as usize)),
-            5 => Target::Dyn,
-            6 => Target::Closure(self.r.hash()),
-            7 => Target::KnownClosure(self.r.hash()),
-            8 => Target::Dead,
-            _ => return None,
         })
     }
 
@@ -181,24 +128,15 @@ impl Words<'_, '_> {
             k => Sub::Body(u16::try_from(k).ok()?),
         };
         let args = self.list()?;
-        let parent = InstId::from_raw(self.r.u32());
+        let parent = self.row();
         let lent = self.r.u64();
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
             derived: self.flag(),
             node: NodeIdx::from_raw(self.r.u32()),
         };
-        let defaults = self.all(|w| {
-            let p = w.r.u32();
-            let value = match w.r.u8() {
-                0 => Value::Scalar(w.r.u64()),
-                _ => Value::Variant(w.r.u32()),
-            };
-            Some((p, value))
-        })?;
-        let known = self.all(|w| Some((w.r.u32(), w.r.hash())))?;
         let t = &mut out.table;
-        if known.is_empty() && defaults.is_empty() {
+        if self.flag() {
             let id = InstId::from_raw(hd_tir::ir::u32_of(t.len()));
             t.plain.insert((item, sub, args), id);
         }
@@ -209,97 +147,44 @@ impl Words<'_, '_> {
         t.lent.push(lent);
         t.parent.push(parent);
         t.origin.push(origin);
-        t.known.push(known.into());
-        t.defaults.push(defaults.into());
-        out.callee_reps.push(self.r.hash());
-        out.slot_facts.push(self.r.hash());
-        let calls = self.all(|w| Some((w.r.u32(), w.target()?)))?;
-        out.calls.push(calls.into_iter().collect());
-        let kept = self.all(|w| Some((w.r.u32(), w.r.u32())))?;
-        if !kept.is_empty() {
-            let id = InstId::from_raw(hd_tir::ir::u32_of(out.calls.len() - 1));
-            out.loans.kept.insert(id, kept);
-        }
-        out.loans.reached.push(self.all(|w| {
-            Some(Reached {
-                ty: w.ty()?,
-                exclusive: w.flag(),
-                dynamic: w.flag(),
-            })
-        })?);
-        let addressed = self.all(|w| Some((w.def()?, w.ty()?)))?;
-        out.loans.addressed.push(addressed);
+        out.units.push(Unit {
+            reached: self.all(Self::ty)?,
+            ..Unit::default()
+        });
+        out.addressed.push(self.all(|w| Some((w.def()?, w.ty()?)))?);
         Some(())
     }
 
-    fn vtable(&mut self) -> Option<VTable> {
-        let trait_ = self.def()?;
-        let digest = self.r.hash();
-        let parents = self.all(|w| Some(VTableId(w.r.u32() as usize)))?;
-        let slots = self.all(|w| match w.r.u32() {
-            NONE => Some(None),
-            row => Some(Some(w.targets.get(row as usize)?.clone())),
-        })?;
-        // How each slot receives its value is for the tables' stage.
-        self.all(|w| Some(w.flag()))?;
-        Some(VTable {
-            trait_,
-            slots,
-            parents,
-            digest,
-        })
-    }
-
-    /// What the link reads of the whole program.
-    fn link(&mut self, out: &mut Collected) -> Option<()> {
-        let pool = self.pool;
+    /// The program, but the bodies it names, which come later.
+    fn program(&mut self, out: &mut Collected) -> Option<Named> {
+        out.targets = self.all(Self::target)?;
+        self.all(|w| w.instance(out))?;
+        let mut units = Reader::new(self.r.blob());
+        for unit in &mut out.units {
+            unit.digest = units.hash();
+            unit.targets = column(&mut units, Some)?;
+            unit.closures = column(&mut units, |row| Some(InstId::from_raw(row)))?;
+            let places = column(&mut units, Some)?;
+            unit.vtables = places.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+        }
+        if !units.ok() || !units.at_end() {
+            return None;
+        }
         out.all_slots = self.flag();
         out.threads = self.flag();
-        out.loans.returned = self.flag();
-        // A type is looked up as the backend reads one: with no function
-        // type's dependency map.
-        for (ty, exclusive) in self.all(|w| Some((w.ty()?, w.flag())))? {
-            out.loans.types.insert(ty, exclusive);
-            out.loans.types.insert(pool.erase_fn_deps(ty), exclusive);
-        }
-        if self.flag() {
-            let types = self.all(Self::ty)?;
-            let read = types.into_iter().flat_map(|t| [t, pool.erase_fn_deps(t)]);
-            out.whole.written = Some(Arc::new(read.collect()));
-        }
-        let mut methods = || Some(self.all(Self::def)?.into_iter().collect());
-        out.whole.ready_slots = methods()?;
-        out.whole.driven = methods()?;
-        out.whole.blocking_driven = methods()?;
-        out.whole.drive_only = methods()?;
-        // The methods called through a trait value, which the stages read.
-        self.all(Self::def)?;
-        let table = &out.table;
-        let mut keys = || {
-            let rows = self.all(|w| table.key.get(w.r.u32() as usize).copied())?;
-            Some(rows.into_iter().collect())
-        };
-        out.whole.cyclic = keys()?;
-        out.whole.ready = keys()?;
-        // So are the adapters that count a loan and the `Drop` hooks.
-        self.all(|w| Some(w.r.u32()))?;
-        self.all(|w| {
-            w.r.skip(4 + 16 + 4);
-            Some(())
-        })?;
+        out.link = self.r.hash();
+        out.ready = self.all(|w| Some(w.row()))?;
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.extra = self.all(|w| Some(w.r.hash()))?;
-        Some(())
-    }
-
-    /// What the driver alone reads, but the bodies, which come later.
-    fn rest(&mut self, out: &mut Collected) -> Option<Named> {
-        let paths = self.paths;
-        let order = |d: DefId| DefIdOrd(paths.hash(PathId::from_raw(d.raw())), d.raw());
-        out.data = self.all(Self::def)?.into_iter().map(order).collect();
-        out.loans.written = self.all(Self::def)?.into_iter().collect();
+        out.vtables = self.all(|w| {
+            Some(VTable {
+                parents: w.all(|w| Some(w.r.u32()))?,
+                slots: w.all(|w| Some(w.row()))?,
+            })
+        })?;
+        out.written = self.all(Self::def)?.into_iter().collect();
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
-        let bodies = self.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
+        let bodies = self.all(|w| Some((w.row(), w.body()?)))?;
         self.maybe(&mut out.worker, Self::root)?;
         self.maybe(&mut out.step, Self::root)?;
         Some(Named { supplied, bodies })
@@ -315,7 +200,6 @@ impl Words<'_, '_> {
 /// (`selfhost/src/mono/trace.hd`): only the stage reads the words.
 #[derive(Clone, Debug)]
 pub struct Trace {
-    reps: Hash128,
     closed: u32,
     derived: bool,
     /// The items whose own bodies the scan read.
@@ -335,8 +219,7 @@ impl Trace {
     /// not count.
     #[must_use]
     pub fn asks_as(&self, other: &Self) -> bool {
-        self.reps == other.reps
-            && (self.closed, self.derived) == (other.closed, other.derived)
+        (self.closed, self.derived) == (other.closed, other.derived)
             && (&self.reads, &self.defs) == (&other.reads, &other.defs)
             && (&self.types, &self.lists) == (&other.types, &other.lists)
             && self.words == other.words
@@ -346,7 +229,6 @@ impl Trace {
     /// not read.
     pub fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
         Some(Self {
-            reps: r.hash(),
             closed: r.u32(),
             derived: r.u8() != 0,
             reads: column(r, |row| t.def(row))?,
@@ -360,7 +242,6 @@ impl Trace {
 
     /// `None` when a type has no wire form.
     pub fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
-        w.hash(self.reps);
         w.u32(self.closed);
         w.u8(u8::from(self.derived));
         for defs in [&self.reads, &self.defs] {
@@ -400,40 +281,6 @@ pub struct Given {
     pub traces: Vec<(InstId, Trace)>,
 }
 
-/// The program whose file `bytes` are.
-fn read_program(
-    bytes: &[u8],
-    stores: Stores<'_>,
-    held: &[Arc<Body>],
-) -> Option<(Collected, Named, usize)> {
-    let Stores { pool, paths, syms } = stores;
-    let r = &mut Reader::new(bytes);
-    let t = Tables::read(r, pool, paths, syms)?;
-    let mut w = Words {
-        pool,
-        paths,
-        r,
-        t,
-        targets: Vec::new(),
-        held,
-        made: 0,
-    };
-    w.rows(|w| {
-        let target = w.target_row()?;
-        w.targets.push(target);
-        Some(())
-    })?;
-    let mut out = Collected::default();
-    w.rows(|w| w.instance(&mut out))?;
-    w.part(|w| w.link(&mut out))?;
-    out.vtables = w.part(|w| w.all(Words::vtable))?;
-    // What the program's host may call is for the tables' stage.
-    w.r.blob();
-    let named = w.part(|w| w.rest(&mut out))?;
-    let made = w.made;
-    (r.ok() && r.at_end()).then_some((out, named, made))
-}
-
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
 /// number; `None` when the words do not read.
 #[must_use]
@@ -444,10 +291,19 @@ pub fn read_collected(
     held: &[Arc<Body>],
 ) -> Option<Given> {
     let Stores { pool, paths, syms } = stores;
-    let file = r.blob();
-    let (mut out, named, made) = read_program(file, stores, held)?;
-    out.file = file.to_vec();
+    let mut out = Collected {
+        file: r.blob().to_vec(),
+        ..Collected::default()
+    };
     let t = Tables::read_told(r, pool, paths, syms, told)?;
+    let mut w = Words {
+        r,
+        t,
+        held,
+        made: 0,
+    };
+    let named = w.program(&mut out)?;
+    let Words { t, made, .. } = w;
     let traces = (0..r.count())
         .map(|_| Some((InstId::from_raw(r.u32()), Trace::read(r, &t)?)))
         .collect::<Option<_>>()?;

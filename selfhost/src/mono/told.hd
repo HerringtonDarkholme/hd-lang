@@ -1,19 +1,20 @@
-## What collection gives: the program as one file, which the driver keeps
-## (`crates/hd_mono/src/told.rs`) and each later job reads what it needs of
-## (`pkg.mono.file`), then what the scans asked for and the bodies made here.
-## A body the driver gave is named by its number there.
+## What collection gives: the program as one file, which the driver keeps and
+## each later job reads what it needs of (`pkg.mono.file`), then what the
+## driver itself reads of the program (`crates/hd_mono/src/told.rs`), what the
+## scans asked for and the bodies made here. A body the driver gave is named by
+## its number there.
 ##
 ## Cost: the output's size, each distinct target once.
 use std.mem.replace
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.BodyRef
-use pkg.mono.instances.SourceAt
-use pkg.mono.keys.Sub
+use pkg.mono.keys.{Sub, canons}
 use pkg.mono.loans.Linked
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
-use pkg.mono.stable.ZERO
+use pkg.mono.stable.{Stable, ZERO, stable}
 use pkg.mono.trace.Trace
-use pkg.mono.value.Value
+use pkg.mono.unit_facts.{UnitFacts, unit_facts}
+use pkg.mono.value.promoted_mask
 use pkg.mono.whole.Whole
 use pkg.tir.body.word
 use pkg.tir.wire.tell_body
@@ -25,14 +26,21 @@ struct Teller:
     pool: *mut Pool
     paths: *mut Paths
     tables: TableWriter
-    # The distinct targets, and the rows of them.
+    facts: UnitFacts
+    # The distinct targets, the rows of them, the digest of each and the last
+    # instance that named it.
     targets: Map[CallTarget, u32] = {}
+    digests: List[Hash128] = []
+    namers: List[u32] = []
     calls: Writer = writer()
     calls_at: List[u32] = []
     # Each instance's row, by its key.
     at: Map[Hash128, u32] = {}
     # The words after them.
     out: Writer = writer()
+    # Of each instance, the words the driver reads that name no type and no
+    # declaration.
+    units: Writer = writer()
     # The bodies made here, in the order their numbers were written.
     made: List[BodyRef] = []
     # Whether every type had a wire form.
@@ -65,6 +73,8 @@ impl Teller:
             .None => pass
         row := u32(self.targets.len())
         self.targets[*c] = row
+        self.digests.push(self.facts.target(c))
+        self.namers.push(NONE)
         callee := self.at.get(&c.key).copied().unwrap_or(NONE)
         words := [callee, self.def(c.item), self.list(c.args), self.ty(c.ret)]
         self.calls_at.push(word(self.calls.bytes.len()))
@@ -84,9 +94,10 @@ impl Teller:
                 self.calls.u32(op.unwrap_or(NONE))
         row
 
-    fn call_of(&mut self, c: &CallTarget) -> void:
+    fn call_of(&mut self, c: &CallTarget) -> u32:
         row := self.call(c)
         self.out.u32(row)
+        row
 
     fn def_of(&mut self, d: u32) -> void:
         row := self.def(d)
@@ -96,34 +107,60 @@ impl Teller:
         row := self.ty(t)
         self.out.u32(row)
 
-    fn target(&mut self, t: &Target) -> void:
+    # Writes `t`, and hashes it into `h`; the row of the call it makes, or
+    # `NONE`.
+    fn target(&mut self, t: &Target, h: &mut Stable) -> u32:
+        let row = NONE
+        let tag: u8 = 0
         match t:
             .Call(c) =>
                 self.out.u8(0)
-                self.call_of(&c)
+                row = self.call_of(&c)
             .CrossingNumber(c, number) =>
+                tag = 1
                 self.out.u8(1)
-                self.call_of(&c)
+                row = self.call_of(&c)
                 self.out.u64(number)
+                h.u64(number)
             .Default(c, bracket, owned) =>
+                tag = 2
                 self.out.u8(2)
-                self.call_of(&c)
+                row = self.call_of(&c)
                 self.flag(bracket)
                 self.flag(owned)
+                h.u8(if bracket: 1 else: 0)
+                h.u8(if owned: 1 else: 0)
             .ConstDefault(bits) =>
+                tag = 3
                 self.out.u8(3)
                 self.out.u64(bits)
+                h.u64(bits)
+            # The unit names the coercion, and each link's merge builds the
+            # table it takes there.
             .VTable(id) =>
+                tag = 4
                 self.out.u8(4)
                 self.out.u32(id)
-            .Dyn => self.out.u8(5)
+            .Dyn =>
+                tag = 5
+                self.out.u8(5)
             .Closure(key) =>
+                tag = 6
                 self.out.u8(6)
                 self.out.hash(key)
+                h.hash(key)
             .KnownClosure(key) =>
+                tag = 7
                 self.out.u8(7)
                 self.out.hash(key)
-            .Dead => self.out.u8(8)
+                h.hash(key)
+            .Dead =>
+                tag = 8
+                self.out.u8(8)
+        h.u8(tag)
+        if row != NONE:
+            h.hash(self.digests[usize(row)])
+        row
 
     fn flag(&mut self, on: bool) -> void:
         self.out.u8(if on: 1 else: 0)
@@ -140,16 +177,11 @@ impl Teller:
         if b.held == NONE:
             self.made.push(b)
 
-    fn source(&mut self, at: &SourceAt) -> void:
-        self.def_of(at.item)
-        self.flag(at.derived)
-        self.out.u32(at.node)
-
     # No target, or all of `list`.
     fn group(&mut self, list: &List[CallTarget]) -> void:
         self.flag(!list.is_empty())
         for c in list:
-            self.call_of(c)
+            _ := self.call_of(c)
 
     fn codecs(&mut self, c: &BoundaryCodecs) -> void:
         for key in [c.package_encode, c.package_decode, c.encode, c.decode, c.handle_ref]:
@@ -173,44 +205,51 @@ impl Teller:
                 self.group(&m.build)
             .None => pass
 
-    fn values(&mut self, all: &List[(u32, Value)]) -> void:
-        self.out.len(all.len())
-        for (p, value) in all:
-            self.out.u32(p)
-            match value:
-                .Scalar(bits) =>
-                    self.out.u8(0)
-                    self.out.u64(bits)
-                .Variant(tag) =>
-                    self.out.u8(1)
-                    self.out.u32(tag)
-
-    # Instance `k`, whose kept loans are `kept`.
+    # Instance `k`, whose kept loans are `kept`; and into `self.units` its
+    # digest, the calls and closures it names, each once in the order of its
+    # instructions, and the instructions that make a table.
     fn instance(&mut self, out: &Collected, k: usize, kept: &List[(u32, u32)], f: &Linked) -> void:
         t := &out.table
         self.out.hash(t.key[k])
         self.def_of(t.item[k])
-        self.out.u32(
-            match t.sub[k]:
-                .Body(n) => u32(n)
-                .Adapter => NONE
-        )
+        self.out.u32(sub_word(t.sub[k]))
         args := self.list(t.args[k])
-        for w in [args, t.parent[k]]:
-            self.out.u32(w)
+        self.out.u32(args)
         self.out.u64(t.lent[k])
-        self.source(&t.origin[k])
-        self.values(&t.defaults[k])
-        self.out.len(t.known[k].len())
-        for (p, key) in &t.known[k]:
-            self.out.u32(p)
-            self.out.hash(key)
-        for h in [out.callee_reps[k], out.slot_facts.get(k).unwrap_or(ZERO)]:
-            self.out.hash(h)
-        self.out.len(out.calls[k].len())
-        for (row, target) in &out.calls[k]:
-            self.out.u32(*row)
-            self.target(target)
+        self.out.u64(promoted_mask(&t.defaults[k]))
+        let mut h = stable("unit-program-v1")
+        h.hash(t.key[k])
+        self.facts.closures_in(&mut h, t.args[k])
+        # The kept slots of each trait whose table layout its code reads and
+        # the final digest of each table it builds: a table keeps only the slots
+        # some trait-value call names, so these depend on the whole program's.
+        h.hash(out.slot_facts.get(k).unwrap_or(ZERO))
+        let mut rows = [for at in out.calls[k].keys() => *at]
+        rows.sort()
+        self.out.len(rows.len())
+        h.len(rows.len())
+        let mut named: List[u32] = []
+        let mut closures: List[u32] = []
+        let mut tables: List[u32] = []
+        for at in &rows:
+            target := &out.calls[k][at]
+            self.out.u32(*at)
+            h.u32(*at)
+            row := self.target(target, &mut h)
+            if row != NONE:
+                if self.namers[usize(row)] != word(k):
+                    self.namers[usize(row)] = word(k)
+                    named.push(row)
+                continue
+            match target:
+                .VTable(id) => tables.extend([*at, id])
+                _ =>
+                    match target.key():
+                        .Some(key) =>
+                            match self.at.get(&key):
+                                .Some(to) => closures.push(*to)
+                                .None => pass
+                        .None => pass
         self.out.len(kept.len())
         for (site, step) in kept:
             self.out.u32(site)
@@ -221,11 +260,11 @@ impl Teller:
             self.ty_of(l.ty)
             self.flag(l.exclusive)
             self.flag(l.dynamic)
-        bindings := &f.addressed[k]
-        self.out.len(bindings.len())
-        for (d, t) in bindings:
-            self.def_of(d)
-            self.ty_of(t)
+        self.facts.loans(&mut h, kept, reached)
+        self.units.hash(h.finish())
+        for list in [&named, &closures, &tables]:
+            self.units.len(list.len())
+            self.units.words(list)
 
     # What the link reads of the whole program, whose lists of instances are
     # their rows.
@@ -257,10 +296,12 @@ impl Teller:
             self.ty_of(*t)
             self.out.hash(*key)
             self.out.u32(self.at.get(key).copied().unwrap_or(NONE))
-        for keys in [&out.inits, &out.extra]:
-            self.out.len(keys.len())
-            for key in keys:
-                self.out.hash(*key)
+        self.keys(&out.inits)
+
+    fn keys(&mut self, keys: &List[Hash128]) -> void:
+        self.out.len(keys.len())
+        for key in keys:
+            self.out.hash(*key)
 
     # The program's tables of methods, with how each slot receives its value.
     fn vtables(&mut self, out: &Collected) -> void:
@@ -272,7 +313,7 @@ impl Teller:
             self.out.len(v.slots.len())
             for s in &v.slots:
                 match s:
-                    .Some(c) => self.call_of(&c)
+                    .Some(c) => _ := self.call_of(&c)
                     .None => self.out.u32(NONE)
             self.out.len(v.recv.len())
             for r in &v.recv:
@@ -284,7 +325,7 @@ impl Teller:
         for ((d, t), c) in &out.host_defaults:
             self.def_of(d)
             self.ty_of(t)
-            self.call_of(c)
+            _ := self.call_of(c)
         self.out.len(out.boundary.len())
         for (t, c) in &out.boundary:
             self.ty_of(*t)
@@ -293,11 +334,62 @@ impl Teller:
         for k in &out.context_keys:
             self.ty_of(*k)
 
-    # What the driver alone reads.
-    fn rest(&mut self, out: &Collected, f: &Linked) -> void:
-        self.out.len(out.data.len())
-        for d in &out.data:
-            self.def_of(*d)
+    # What the driver reads: the targets in the order of their rows, the
+    # instances, then the whole program's.
+    fn driver(&mut self, out: &Collected, found: &Whole, f: &Linked) -> void:
+        # In the order of their rows, as a map keeps its keys.
+        targets := replace(&mut self.targets, {})
+        self.out.len(targets.len())
+        for (c, _) in &targets:
+            self.out.u32(self.at.get(&c.key).copied().unwrap_or(NONE))
+            self.out.u64(c.lends)
+            self.def_of(c.item)
+            args := self.list(c.args)
+            self.out.u32(args)
+            self.ty_of(c.ret)
+            self.ty_of(
+                match c.kind:
+                    .Builtin(self_ty, _) => self_ty
+                    _ => NONE
+            )
+        t := &out.table
+        self.out.len(t.len())
+        for k in 0..t.len():
+            self.out.hash(t.key[k])
+            self.def_of(t.item[k])
+            self.out.u32(sub_word(t.sub[k]))
+            args := self.list(t.args[k])
+            self.out.u32(args)
+            self.out.u32(t.parent[k])
+            self.out.u64(t.lent[k])
+            origin := t.origin[k]
+            self.def_of(origin.item)
+            self.flag(origin.derived)
+            self.out.u32(origin.node)
+            self.flag(t.known[k].is_empty() && t.defaults[k].is_empty())
+            self.out.len(f.lent[k].len())
+            for l in &f.lent[k]:
+                self.ty_of(l.ty)
+            self.bindings(&f.addressed[k])
+        self.out.take_blob(replace(&mut self.units, writer()).bytes)
+        self.flag(out.all_slots)
+        self.flag(out.threads)
+        self.out.hash(self.facts.link(found, f, &t.key))
+        self.column(&found.ready)
+        self.keys(&out.inits)
+        self.keys(&out.extra)
+        self.out.len(out.vtables.len())
+        for v in &out.vtables:
+            self.column(&v.parents)
+            let mut slots: List[u32] = []
+            for s in &v.slots:
+                match s:
+                    .Some(c) =>
+                        match self.at.get(&c.key):
+                            .Some(row) => slots.push(*row)
+                            .None => pass
+                    .None => pass
+            self.column(&slots)
         self.out.len(f.written.len())
         for d in f.written.iter():
             self.def_of(*d)
@@ -318,12 +410,17 @@ impl Teller:
                     self.out.hash(key)
                 .None => pass
 
+    fn bindings(&mut self, all: &List[(u32, u32)]) -> void:
+        self.out.len(all.len())
+        for (d, t) in all:
+            self.def_of(d)
+            self.ty_of(t)
+
     fn column(&mut self, rows: &List[u32]) -> void:
         self.out.len(rows.len())
         self.out.words(rows)
 
     fn trace(&mut self, t: &Trace) -> void:
-        self.out.hash(t.reps)
         self.out.u32(t.closed)
         self.flag(t.derived)
         reads := [for d in &t.reads => self.def(*d)]
@@ -360,8 +457,6 @@ impl Teller:
         parts.push(self.part())
         self.host(out)
         parts.push(self.part())
-        self.rest(out, f)
-        parts.push(self.part())
         let mut w = writer()
         self.tables.write(self.paths, &mut w)
         w.len(self.calls_at.len())
@@ -374,23 +469,32 @@ impl Teller:
             w.take_blob(part)
         w.bytes
 
+# The number of an instance's body, or `NONE` for an adapter.
+fn sub_word(sub: Sub) -> u32:
+    match sub:
+        .Body(n) => u32(n)
+        .Adapter => NONE
+
 ## Writes `out`, what its scans `found` and its `loans` after `w`: the
-## program's file, then with the rows of `tables` what its scans asked for,
-## then the bodies made here. Whether every type and body it names has a wire
-## form.
+## program's file, then with the rows of `tables` what the driver reads of it
+## and what its scans asked for, then the bodies made here. `repr` is
+## `UnitFacts`'s. Whether every type and body it names has a wire form.
 pub fn tell(
-    out: &Collected,
+    out: &mut Collected,
     found: &Whole,
     loans: &Linked,
     pool: *mut Pool,
     paths: *mut Paths,
     told: *mut Told,
+    repr: fn(u32) -> u32?,
     tables: TableWriter,
     w: &mut Writer,
 ) -> bool:
-    let mut t = Teller { pool, paths, tables: table_writer() }
+    facts := unit_facts(pool, paths, replace(&mut out.canons, canons()), repr)
+    let mut t = Teller { pool, paths, facts, tables: table_writer() }
     w.take_blob(t.file(out, found, loans))
     t.tables = tables
+    t.driver(out, found, loans)
     t.out.len(out.traces.len())
     for (id, trace) in &out.traces:
         t.out.u32(id)

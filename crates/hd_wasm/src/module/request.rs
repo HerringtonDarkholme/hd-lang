@@ -8,7 +8,6 @@
 //! cost: O(the units' bytes and the tables').
 
 use hd_base::{Hash128, HashMap, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
-use hd_mono::{Target, VTableId};
 
 use super::wire::{self, Emitted, Out, Wire};
 use super::{DataAddr, Module, Session};
@@ -124,7 +123,10 @@ pub(crate) fn encode(
     made.put(&mut o);
     o.w.bytes.extend(shims);
     m.slots.put(&mut o);
-    let mut ready: Vec<Hash128> = input.collected.whole.ready.iter().copied().collect();
+    let ready = input.collected.ready.iter();
+    let mut ready: Vec<Hash128> = ready
+        .map(|id| input.collected.table.key[id.idx()])
+        .collect();
     ready.sort_stable();
     ready.put(&mut o);
     let const_inits: Vec<_> = (m.const_inits.iter())
@@ -316,8 +318,8 @@ fn bug(what: &str) -> NotImplemented {
 /// The distinct coercions that the units name, each with its place.
 #[derive(Default)]
 struct Asked {
-    coercions: Vec<(VTableId, Ty)>,
-    at: HashMap<(VTableId, Ty), usize>,
+    coercions: Vec<(u32, Ty)>,
+    at: HashMap<(u32, Ty), usize>,
 }
 
 /// The places among `asked`'s coercions of those that instance `id`'s `unit`
@@ -328,13 +330,13 @@ fn tables(
     id: InstId,
     unit: &Emitted,
 ) -> StageResult<Vec<usize>> {
-    let calls = &input.collected.calls[id.idx()];
+    let made = &input.collected.units[id.idx()].vtables;
     (unit.tables.iter())
         .map(|ask| {
-            let Some(&Target::VTable(table)) = calls.get(&ask.at) else {
+            let Ok(at) = made.binary_search_by_key(&ask.at, |&(at, _)| at) else {
                 return Err(bug("a unit's vtable that its instance does not make"));
             };
-            let coercion = (table, ask.from);
+            let coercion = (made[at].1, ask.from);
             Ok(*asked.at.entry(coercion).or_insert_with(|| {
                 asked.coercions.push(coercion);
                 asked.coercions.len() - 1

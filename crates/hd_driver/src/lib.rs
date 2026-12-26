@@ -1005,9 +1005,6 @@ struct ProgramTables {
     /// never shared with a library-role context, nor one of theirs used
     /// here. Empty outside a test run.
     test_impls: ImplTable,
-    /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
-    /// made once from its item's decoded body.
-    closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
     /// The declarations with a `std.rt.Drop` implementation, found once on
     /// the first layout that asks.
     drop_impls: OnceLock<HashSet<DefId>>,
@@ -2097,7 +2094,7 @@ struct RunCaches {
     /// Checked-body pass-through result facts, independent of summary order.
     own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
     /// Each generic instance's body after the passes
-    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
+    /// (`Env::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
     instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
     /// For the `own` view, the sub-bodies of the generic local functions an
@@ -9238,7 +9235,6 @@ impl Run<'_> {
                 own_error: Mutex::new(None),
             },
             test_impls,
-            closure_reprs: Mutex::new(HashMap::default()),
             drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
             probes: Mutex::default(),
@@ -11299,10 +11295,7 @@ impl Run<'_> {
     /// held the trait to). A trait with a row the checker refused has none;
     /// its error stops the build. Cost: one pass over the host entries, then
     /// one visit per method and parameter of each table's trait.
-    fn c_link_tables(
-        &self,
-        env: &dyn hd_mono::ProgramEnv,
-    ) -> HashMap<DefId, hd_host_abi::c::Table> {
+    fn c_link_tables(&self, env: &Env<'_>) -> HashMap<DefId, hd_host_abi::c::Table> {
         let names = self.names();
         let name = |def: DefId| {
             let path = names.path(def);
@@ -12912,23 +12905,6 @@ impl LayoutEnv for Env<'_> {
             None
         }
     }
-    /// [`Env::closure_tuple`] with nothing left for the program to settle.
-    /// Cost: one pass over the body per closure type, memoized, and a job of
-    /// the `opt` stage for one that names a projection.
-    fn closure_repr(&self, t: Ty) -> Option<Ty> {
-        if let Some(known) = lock(&self.p.closure_reprs).get(&t) {
-            return *known;
-        }
-        let tuple = self.closure_tuple(t)?;
-        let types = self.run.pool.types();
-        let repr = if types.has_assoc(tuple) || types.has_opaque(tuple) {
-            self.closed_type(tuple)
-        } else {
-            Some(tuple)
-        };
-        lock(&self.p.closure_reprs).insert(t, repr);
-        repr
-    }
     fn option(&self) -> DefId {
         self.run.known.option
     }
@@ -13075,23 +13051,11 @@ impl Env<'_> {
     /// checks read the same answer as collection and emission. None once a
     /// stop is noted.
     pub(crate) fn root_keys(&self, defs: &[DefId]) -> Vec<Vec<Ty>> {
-        match self.told_types(defs, &[]) {
-            Ok((keys, _)) => keys,
+        match self.told_keys(defs) {
+            Ok(keys) => keys,
             Err(e) => {
                 lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 Vec::new()
-            }
-        }
-    }
-
-    /// `ty` with its projections and hidden types replaced; none once a
-    /// stop is noted.
-    fn closed_type(&self, ty: Ty) -> Option<Ty> {
-        match self.told_types(&[], &[ty]) {
-            Ok((_, closed)) => closed.into_iter().next()?,
-            Err(e) => {
-                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
-                None
             }
         }
     }
@@ -13155,7 +13119,7 @@ impl Env<'_> {
     /// The body whose types and calls collection's analyses read (exact
     /// parameters, permission sharing): a generic item's body as checked,
     /// not owned, since each of its instances is owned on its own
-    /// (`ProgramEnv::instance_body`); else [`ProgramEnv::body`]. The passes
+    /// (`Env::instance_body`); else [`Env::body`]. The passes
     /// add counts and read modes only.
     pub(crate) fn shape_body(&self, def: DefId) -> Option<&Body> {
         let generic = self.parent(def).is_some_and(|(_, n)| n > 0)
@@ -13317,43 +13281,6 @@ impl ProgramEnv for Env<'_> {
         let source = self.run.src(module.idx());
         Some(source.span(source.parse.tree.node(at.node)))
     }
-    fn host_bridge(&self, key: Ty) -> Option<hd_mono::HostBridge> {
-        let TyData::TraitValue { def, args, .. } = self.run.pool.get(key) else {
-            return None;
-        };
-        if args != TyList::EMPTY {
-            return None;
-        }
-        let names = self.run.names();
-        let path = names.path(def).replace('/', ".");
-        let bridge = hd_host_abi::provider_bridge(&path)?;
-        let (module, name) = bridge.wire_path.rsplit_once('.')?;
-        let wire = names.item(module, name);
-        self.p.items.get(wire)?;
-        let (module, name) = bridge.adapter.rsplit_once('.')?;
-        let adapter = names.item(module, name);
-        self.p.items.get(adapter)?;
-        Some(hd_mono::HostBridge {
-            wire: self.run.pool.bare_trait(wire),
-            adapter,
-        })
-    }
-    fn body(&self, def: DefId) -> Option<&Body> {
-        self.run.body_of(self.p, def).map(|b| &b.0)
-    }
-    fn has_body(&self, def: DefId) -> bool {
-        // Whether `def` has a body is a fact of the declarations, which
-        // every owned key holds: no read of the body's content is noted.
-        let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
-        self.p.body_entry(path, def).is_some_and(LazyBody::present)
-    }
-    fn bounded(&self, def: DefId) -> Option<Vec<bool>> {
-        self.sig(def)
-            .map(|s| s.generics.iter().map(|g| g.bound.is_some()).collect())
-    }
-    fn where_bounded(&self, def: DefId) -> bool {
-        self.sig(def).is_some_and(|s| !s.wheres.is_empty())
-    }
     fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self
             .sig(def)
@@ -13376,63 +13303,6 @@ impl ProgramEnv for Env<'_> {
         }
         rows.extend(own.into_iter().flatten().map(|g| g.row));
         rows
-    }
-    fn ret(&self, def: DefId) -> Option<Ty> {
-        if let Some(&ty) = lock(&self.p.supplied_rets).get(&def) {
-            return Some(ty);
-        }
-        if let Some(b) = self.default_body(def) {
-            return b.sub_root.first().map(|&r| b.ty[r as usize]);
-        }
-        if let Some(sig) = self.sig(def) {
-            return Some(self.low(sig.ret));
-        }
-        // A script's init returns `Result[void, dyn Error]` when its top
-        // level uses `?` (`module.init.script-try.reference-values`).
-        if let Some((b, _)) = self.run.body_of(self.p, def)
-            && b.kind == hd_tir::BodyKind::Init
-        {
-            return b.sub_root.first().map(|&r| b.ty[r as usize]);
-        }
-        None
-    }
-    fn parameter_names(&self, def: DefId) -> Option<Vec<String>> {
-        self.sig(def).map(|s| {
-            s.params
-                .iter()
-                .map(|(name, _)| {
-                    let text = self.run.names().text(*name).to_owned();
-                    if text.is_empty() {
-                        "_".to_owned()
-                    } else {
-                        text
-                    }
-                })
-                .collect()
-        })
-    }
-
-    fn params(&self, def: DefId) -> Option<Vec<Ty>> {
-        if let Some(b) = self.default_body(def) {
-            return Some(
-                (0..b.local_ty.len())
-                    .filter(|&l| b.local_flags[l] & hd_tir::ir::local_flags::PARAM != 0)
-                    .map(|l| b.local_ty[l])
-                    .collect(),
-            );
-        }
-        self.sig(def).map(|s| {
-            (0..s.params.len())
-                .map(|k| self.crossing_param(s, k, self.low(s.params[k].1)))
-                .collect()
-        })
-    }
-
-    fn suspends(&self, def: DefId) -> bool {
-        match self.sig(def) {
-            Some(s) => s.suspends,
-            None => self.init_suspends(def),
-        }
     }
     fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
         let ItemData::Method { owner, .. } = &self.p.items.get(def)?.data else {
@@ -13493,6 +13363,135 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
+    fn cold(&self, def: DefId) -> bool {
+        self.p
+            .items
+            .get(def)
+            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
+    }
+    fn never_inline(&self, def: DefId) -> bool {
+        self.p.items.get(def).is_some_and(|i| {
+            matches!(
+                i.inline(),
+                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD
+            )
+        })
+    }
+    fn path_hash(&self, def: DefId) -> Hash128 {
+        self.run.names().path_hash(def)
+    }
+    fn const_text(&self, p: hd_base::PathId) -> String {
+        self.run.names().paths.segment(p).to_owned()
+    }
+    fn type_name(&self, def: DefId) -> String {
+        if let Some(name) = self.prelude_name(def) {
+            return name.to_owned();
+        }
+        let names = self.run.names();
+        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
+        // A package name's `-` is written `_` (trait.typeid.name.package).
+        // The name is also the identity a `TypeId` compares, so a package
+        // that shares its name with an earlier one keeps its own module
+        // root here (`module.package.identity-part`).
+        format!("{}.{name}", module.replace('-', "_"))
+    }
+}
+
+/// What the stages' questions read of the program.
+impl Env<'_> {
+    /// Whether `def` has a body ([`Env::body`]), asked without running the
+    /// passes over it: a fact of the declarations, which every owned key
+    /// holds, so no read of the body's content is noted.
+    fn has_body(&self, def: DefId) -> bool {
+        let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
+        self.p.body_entry(path, def).is_some_and(LazyBody::present)
+    }
+    /// Public HD capability -> internal wire trait and ordinary generic
+    /// library adapter. Rich message state never crosses a host boundary.
+    fn host_bridge(&self, key: Ty) -> Option<hd_mono::HostBridge> {
+        let TyData::TraitValue { def, args, .. } = self.run.pool.get(key) else {
+            return None;
+        };
+        if args != TyList::EMPTY {
+            return None;
+        }
+        let names = self.run.names();
+        let path = names.path(def).replace('/', ".");
+        let bridge = hd_host_abi::provider_bridge(&path)?;
+        let (module, name) = bridge.wire_path.rsplit_once('.')?;
+        let wire = names.item(module, name);
+        self.p.items.get(wire)?;
+        let (module, name) = bridge.adapter.rsplit_once('.')?;
+        let adapter = names.item(module, name);
+        self.p.items.get(adapter)?;
+        Some(hd_mono::HostBridge {
+            wire: self.run.pool.bare_trait(wire),
+            adapter,
+        })
+    }
+    fn body(&self, def: DefId) -> Option<&Body> {
+        self.run.body_of(self.p, def).map(|b| &b.0)
+    }
+    /// The declared result type.
+    fn ret(&self, def: DefId) -> Option<Ty> {
+        if let Some(&ty) = lock(&self.p.supplied_rets).get(&def) {
+            return Some(ty);
+        }
+        if let Some(b) = self.default_body(def) {
+            return b.sub_root.first().map(|&r| b.ty[r as usize]);
+        }
+        if let Some(sig) = self.sig(def) {
+            return Some(self.low(sig.ret));
+        }
+        // A script's init returns `Result[void, dyn Error]` when its top
+        // level uses `?` (`module.init.script-try.reference-values`).
+        if let Some((b, _)) = self.run.body_of(self.p, def)
+            && b.kind == hd_tir::BodyKind::Init
+        {
+            return b.sub_root.first().map(|&r| b.ty[r as usize]);
+        }
+        None
+    }
+    /// Source parameter names (`self` first), when declaration metadata exists.
+    fn parameter_names(&self, def: DefId) -> Option<Vec<String>> {
+        self.sig(def).map(|s| {
+            s.params
+                .iter()
+                .map(|(name, _)| {
+                    let text = self.run.names().text(*name).to_owned();
+                    if text.is_empty() {
+                        "_".to_owned()
+                    } else {
+                        text
+                    }
+                })
+                .collect()
+        })
+    }
+    /// The declared parameter types (`self` first for a method).
+    fn params(&self, def: DefId) -> Option<Vec<Ty>> {
+        if let Some(b) = self.default_body(def) {
+            return Some(
+                (0..b.local_ty.len())
+                    .filter(|&l| b.local_flags[l] & hd_tir::ir::local_flags::PARAM != 0)
+                    .map(|l| b.local_ty[l])
+                    .collect(),
+            );
+        }
+        self.sig(def).map(|s| {
+            (0..s.params.len())
+                .map(|k| self.crossing_param(s, k, self.low(s.params[k].1)))
+                .collect()
+        })
+    }
+    /// Whether the function suspends (`fn f!`).
+    fn suspends(&self, def: DefId) -> bool {
+        match self.sig(def) {
+            Some(s) => s.suspends,
+            None => self.init_suspends(def),
+        }
+    }
+    /// The method of `impl_` that implements the trait method `method`.
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
         if !matches!(item.data, ItemData::Method { .. })
@@ -13511,6 +13510,9 @@ impl ProgramEnv for Env<'_> {
         matches!(self.p.items.get(def)?.data, ItemData::Method { owner, .. } if owner == impl_)
             .then_some(def)
     }
+    /// A trait's own methods, in declaration order (the vtable shape),
+    /// without compiler-intrinsic members and the associated functions,
+    /// which a trait value cannot dispatch (trait.dyn.member.assoc-function).
     fn trait_methods(&self, trait_: DefId) -> Vec<DefId> {
         match self.p.items.get(trait_).map(|i| &i.data) {
             // A method the compiler lowers at each call (`Inspectable`'s
@@ -13529,31 +13531,15 @@ impl ProgramEnv for Env<'_> {
             _ => Vec::new(),
         }
     }
-    fn trait_arity(&self, trait_: DefId) -> usize {
-        self.p.items.get(trait_).map_or(0, |i| i.generics.len())
-    }
-    fn cold(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
-    }
-    fn never_inline(&self, def: DefId) -> bool {
-        self.p.items.get(def).is_some_and(|i| {
-            matches!(
-                i.inline(),
-                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD
-            )
-        })
-    }
-    fn builtin_reads(&self, def: DefId) -> Option<u64> {
-        let reads = self.p.items.get(def)?.builtin_reads(&self.run.pool)?;
-        (!self.has_body(def)).then_some(reads)
-    }
+    /// The compiler's lowering key of a body-less std function
+    /// (`@intrinsic("key")`, or a compiler-supplied item by name).
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())
     }
+    /// The sequences the parameters of C-bound method `def` lend through
+    /// `AsSpan`, by parameter index with their element types, as the
+    /// checker resolved them (`module.host.package.c-references`).
     fn c_spans(&self, def: DefId) -> Vec<(u16, Ty)> {
         let Some(item) = def.get().and_then(|d| self.p.items.get(d)) else {
             return Vec::new();
@@ -13562,6 +13548,7 @@ impl ProgramEnv for Env<'_> {
             sig.spans.iter().map(|&(k, e)| (k, self.low(e))).collect()
         })
     }
+    /// Data fields, for the struct types a program needs.
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Struct(fs, _) => Some(fs.iter().map(|f| self.low(f.ty)).collect()),
@@ -13570,6 +13557,8 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
+    /// Variant and payload field names in `LayoutEnv::enum_variants` order,
+    /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, def: DefId) -> Option<Vec<(String, Vec<String>)>> {
         let ItemData::Enum { variants, .. } = &self.p.items.get(def.get()?)?.data else {
             return None;
@@ -13590,6 +13579,9 @@ impl ProgramEnv for Env<'_> {
                 .collect(),
         )
     }
+    /// The names of `def`'s data fields, in [`Env::data_fields`]'
+    /// order, for development tools that name a value's parts
+    /// (`value_paths` of `selfhost/src/layout/facts.hd`); `None` when unknown.
     fn data_field_names(&self, def: DefId) -> Option<Vec<String>> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Struct(fs, _) => {
@@ -13599,27 +13591,8 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
-    fn path_hash(&self, def: DefId) -> Hash128 {
-        self.run.names().path_hash(def)
-    }
-    fn const_text(&self, p: hd_base::PathId) -> String {
-        self.run.names().paths.segment(p).to_owned()
-    }
-    fn type_name(&self, def: DefId) -> String {
-        if let Some(name) = self.prelude_name(def) {
-            return name.to_owned();
-        }
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        // A package name's `-` is written `_` (trait.typeid.name.package).
-        // The name is also the identity a `TypeId` compares, so a package
-        // that shares its name with an earlier one keeps its own module
-        // root here (`module.package.identity-part`).
-        format!("{}.{name}", module.replace('-', "_"))
-    }
-    fn source_type_name(&self, def: DefId) -> String {
-        self.run.names().display_name(def).to_owned()
-    }
+    /// A declaration as it prints (trait.typeid.name.*): a package root by
+    /// its manifest name, a single-file program's by nothing.
     fn printed_name(&self, def: DefId) -> String {
         if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
@@ -13627,6 +13600,10 @@ impl ProgramEnv for Env<'_> {
         let names = self.run.names();
         let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         format!("{}.{name}", self.run.printed_module(&module))
+    }
+    /// The source declaration name, without its package or module path.
+    fn source_type_name(&self, def: DefId) -> String {
+        self.run.names().display_name(def).to_owned()
     }
 }
 

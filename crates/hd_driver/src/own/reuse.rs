@@ -309,7 +309,7 @@ impl Env<'_> {
     pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u8> {
         let (answer, _) = super::reading(|| self.return_loan_shape(item));
         // Std changes only with the toolchain, which keys the store.
-        if !self.run.is_std_def(item) && hd_mono::ProgramEnv::has_body(self, item) {
+        if !self.run.is_std_def(item) && self.has_body(item) {
             let id = self.run.names().path_hash(item);
             note_program(Kind::ReturnLoan, id, loan_answer(answer));
         }

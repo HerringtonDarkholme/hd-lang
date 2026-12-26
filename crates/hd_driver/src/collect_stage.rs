@@ -658,7 +658,7 @@ impl Env<'_> {
         self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
-                if let Some(body) = opt(ProgramEnv::body(self, def), w) {
+                if let Some(body) = opt(self.body(def), w) {
                     self.give_body(None, body, given, w)?;
                 }
                 continue;

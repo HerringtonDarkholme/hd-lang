@@ -2,7 +2,6 @@
 //! representation (`crates/hd_mono/DESIGN.md` §13.2, §13.3; `crates/hd_wasm/DESIGN.md` §15.1, §15.2;
 //! `docs/compiler/data-structures.md` §3.22).
 
-use crate::marks::Value;
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 use hd_base::{DefId, Hash128, InstId, StableHasher};
@@ -27,11 +26,6 @@ pub enum A1Class {
 /// type's own arguments, and the walk ends: O(the newtypes stripped).
 #[must_use]
 pub fn strip_newtype(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Ty {
-    // A closure's own type is the tuple of its code and its captures
-    // (`LayoutEnv::closure_repr`), or its signature's function value.
-    if let TyData::Closure { sig, .. } = pool.get(t) {
-        return env.closure_repr(t).unwrap_or(sig);
-    }
     let Some((mut def, mut args)) = pool.adt(t) else {
         return t;
     };
@@ -78,15 +72,6 @@ pub trait LayoutEnv {
     fn newtype_base(&self, def: DefId) -> Option<Ty>;
     /// The prelude enum `Option`, which `T?` names (`types.option.sugar`).
     fn option(&self) -> DefId;
-    /// The value a closure's own type `t` (`fn.closure.own-type`) is at run
-    /// time: the tuple of its code's table slot and its captures, a
-    /// shared one as its cell's `*mut T`, laid out as the closure's code
-    /// reads its environment. `None` keeps the signature's function value,
-    /// for an environment that has no bodies.
-    fn closure_repr(&self, t: Ty) -> Option<Ty> {
-        let _ = t;
-        None
-    }
 }
 
 /// Each type's `canon` digest, for one build: a type is encoded once, and
@@ -390,12 +375,6 @@ pub fn instance_key(
     h.finish()
 }
 
-/// The known closures of a specialized instance (`crates/hd_opt/DESIGN.md` (known closure calls), option
-/// A2): per parameter index the instance's caller always passes one closure
-/// literal for, that literal's code instance key, sorted by index. Empty
-/// for every other instance.
-pub(crate) type Known = Box<[(u32, Hash128)]>;
-
 /// The per-program instance table (`docs/compiler/data-structures.md` §3.22),
 /// in the collector's order (`selfhost/src/mono/instances.hd`).
 #[derive(Default, Debug)]
@@ -403,10 +382,6 @@ pub struct InstanceTable {
     pub item: Vec<DefId>,
     pub sub: Vec<Sub>,
     pub args: Vec<TyList>,
-    /// The known closures of a specialized instance; empty for a plain one.
-    pub known: Vec<Known>,
-    /// The omitted defaults and the marks each instance is specialized on.
-    pub defaults: Vec<Box<[(u32, Value)]>>,
     /// The instance that first requested it, `NONE` for a root. Collection
     /// is breadth-first, so the parents spell a shortest chain from a root.
     pub parent: Vec<InstId>,
@@ -480,30 +455,6 @@ mod tests {
         }
         fn option(&self) -> DefId {
             DefId::from_raw(7)
-        }
-    }
-
-    #[test]
-    fn a_closure_without_bodies_keeps_its_function_signature_layout() {
-        let pool = InternPool::new();
-        let signature = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[Ty::I32]),
-            result: Ty::BOOL,
-            row: hd_types::RowId::EMPTY,
-            suspends: false,
-            inputs: hd_types::Inputs::Fixed,
-            deps: hd_types::FnDeps::NONE,
-        });
-        for writes in [false, true] {
-            let closure = pool.intern_ty(&TyData::Closure {
-                item: DefId::from_raw(1),
-                sub: 1,
-                args: pool.list(&[Ty::STRING]),
-                sig: signature,
-                captures: pool.list(&[Ty::STRING]),
-                writes,
-            });
-            assert_eq!(strip_newtype(&pool, &Env, closure), signature);
         }
     }
 

@@ -13,7 +13,6 @@ use pkg.mono.env.{BodyRef, Outcome, bug}
 use pkg.mono.facts_of.fact_proof
 use pkg.mono.instances.source_of
 use pkg.mono.keys.Sub
-use pkg.mono.layout_hash.note_data
 use pkg.mono.origins.{Origin, UNKNOWN}
 use pkg.mono.plan.{BodyPlan, Source}
 use pkg.mono.program.{
@@ -29,7 +28,7 @@ use pkg.mono.program.{
     scalar_constant,
     trait_value_widens,
 }
-use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.stable.ZERO
 use pkg.mono.trace.{Tracer, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
@@ -63,7 +62,6 @@ struct Scan:
     ## Each value's proven facts.
     facts: *List[Origin]
     calls: Map[u32, Target] = {}
-    reps: Stable
     trace: Tracer
 
 ## Scans instance `id`.
@@ -75,7 +73,7 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     match cx.trace(id):
         .Some(trace) =>
             calls := play(cx, id, trace)?
-            record(cx, id, calls, trace.reps)
+            record(cx, id, calls)
             return .Ok(())
         .None => pass
     let mut scan = start(cx, id)?
@@ -100,7 +98,6 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             scan.trace.at(b.syn[i])
         ty := cx.subst(scan.item, scan.args, b.ty[i])
         if e.first && seen.insert(ty):
-            scan.reps.hash(cx.layout(ty))
             scan.trace.value(ty)
             note_value(cx, id, ty)?
         sub := rows.sub(i)
@@ -122,18 +119,15 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
         .None => pass
     dispatcher_arms(cx, &mut scan)
     if scan.sub == 0:
-        cx.hash_signature(scan.item, scan.args, &mut scan.reps)
         for (_, t, _, _) in &b.const_values:
             at := cx.subst(scan.item, scan.args, t)
             scan.trace.binding(at)
             cx.note_binding(at, id)?
-    scan.kind.hash_into(&mut scan.reps)
-    reps := scan.reps.finish()
     derived := b.kind == KIND_DERIVE_INSTANCE
-    match scan.trace.finish(reps, cx.out.table.closed_depth[usize(id)], derived):
+    match scan.trace.finish(cx.out.table.closed_depth[usize(id)], derived):
         .Some(trace) => cx.out.traces.push((id, trace))
         .None => pass
-    record(cx, id, scan.calls, reps)
+    record(cx, id, scan.calls)
     # A thread may start while this instance is scanned: the instance is
     # then scanned again at once, else when one does
     # (`module.rt.thread.reachable`).
@@ -144,14 +138,11 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             cx.unthreaded.push(id)
     .Ok(())
 
-fn record(cx: &mut Cx, id: u32, calls: Map[u32, Target], reps: Hash128) -> void:
+fn record(cx: &mut Cx, id: u32, calls: Map[u32, Target]) -> void:
     k := usize(id)
     while cx.out.calls.len() <= k:
         cx.out.calls.push({})
-    while cx.out.callee_reps.len() <= k:
-        cx.out.callee_reps.push(ZERO)
     cx.out.calls[k] = calls
-    cx.out.callee_reps[k] = reps
 
 # The instance's body and what its scan reads besides it.
 fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
@@ -217,7 +208,6 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
             plan,
             known,
             facts,
-            reps: stable("callee-reps"),
             trace,
         },
     )
@@ -262,7 +252,6 @@ fn call_value(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
             .None => return bug("a closure type's argument outside its owner's")
     key := cx.push(owner, .Body(u16(sub)), at, s.id)?
     s.trace.known(u32(i), owner, sub, at)
-    s.reps.hash(key)
     .Ok(.Some(.KnownClosure(key)))
 
 # A float operator at a type the target computes in software calls a
@@ -272,7 +261,6 @@ fn primitive(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32) -> Requested:
         .Some(def) =>
             target := cx.target(def, EMPTY_LIST, s.id)?
             s.trace.call(cx, NONE, &target)
-            cx.hash_target(&target, &mut s.reps)
         .None => pass
     .Ok(.None)
 
@@ -294,7 +282,6 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
             match cx.default_target(s.body, at, def, args, s.id)?:
                 .Some(found) =>
                     s.trace.stop()
-                    cx.hash_target(&found, &mut s.reps)
                     return .Ok(.Some(.Call(found)))
                 .None => pass
             let sources: List[Source?]? = .None
@@ -327,9 +314,7 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
         # intrinsic: ownership and the downcast's signature stay. A source
         # factory can change the proof without changing this body.
         out.kind = .Intrinsic("downcast_ref_proven")
-        s.reps.str("proven-dynamic-downcast-v1")
     s.trace.call(cx, at, &out)
-    cx.hash_target(&out, &mut s.reps)
     .Ok(.Some(.Call(out)))
 
 # Whether call `i`, a `downcast_ref`, asks for its receiver's one proven
@@ -375,7 +360,6 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
                 kind: .Intrinsic(key),
             }
             s.trace.call(cx, u32(i), &target)
-            cx.hash_target(&target, &mut s.reps)
             return .Ok(.Done(.Call(target)))
         .None => pass
     # A call at a trait-value receiver goes through the value's table,
@@ -386,9 +370,7 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
             all := cx.with_self(to.self_ty, &to.targs)
             target := cx.target(to.method, all, s.id)?
             s.trace.call(cx, u32(i), &target)
-            cx.hash_target(&target, &mut s.reps)
             return .Ok(.Done(.Call(target)))
-        s.reps.hash(cx.env.path_hash(to.method))
         note_dyn(cx, to.method)?
         s.trace.dyn_call(u32(i), to.method)
         # Only a build with copies reads it, which keeps no trace.
@@ -423,7 +405,6 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
         # ruled out: instantiation chooses again for each bound call at a
         # concrete receiver, and trait-value receivers dispatched above.
         return bug("an unresolved trait choice at a concrete receiver")
-    s.reps.hash(cx.env.path_hash(to.method))
     op := cx.env.builtin(to.method)
     target := CallTarget {
         key: ZERO,
@@ -461,8 +442,6 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
             match scalar_constant(body):
                 .Some(bits) =>
                     s.trace.constant(u32(i), bits)
-                    s.reps.u8(2)
-                    s.reps.u64(bits)
                     return .Ok(.Some(.ConstDefault(bits)))
                 .None => pass
             bracket = default_needs_bracket(body)
@@ -472,9 +451,6 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     args := cx.pool.list(&types)
     target := cx.target(rec[0], args, s.id)?
     s.trace.default(u32(i), rec[0], args, bracket, owned)
-    s.reps.u8(if bracket: 1 else: 0)
-    s.reps.u8(if owned: 1 else: 0)
-    cx.hash_target(&target, &mut s.reps)
     .Ok(.Some(.Default(target, bracket, owned)))
 
 # A closure literal's code instance. One that a specialized instance
@@ -590,8 +566,6 @@ fn crossing(cx: &mut Cx, s: &mut Scan, i: usize, def: u32, args: u32) -> Request
     ty := if cx.pool.list_len(args) > 0: cx.pool.list_at(args, 0) else: VOID
     number := number_crossing(cx, key, ty)
     target := cx.target(def, args, s.id)?
-    cx.hash_target(&target, &mut s.reps)
-    s.reps.u64(number)
     .Ok(.Some(.CrossingNumber(target, number)))
 
 fn number_crossing(cx: &mut Cx, key: Hash128, ty: u32) -> u64:
@@ -660,7 +634,6 @@ fn dispatcher_arms(cx: &Cx, s: &mut Scan) -> void:
     for i in 0..b.len():
         if b.tags[i] == CALL_VALUE && at < arms.len():
             s.calls[u32(i)] = .KnownClosure(arms[at])
-            s.reps.hash(arms[at])
             at += 1
 
 # A function reference's adapter (§13.11): its one call, of the item at the
@@ -668,39 +641,30 @@ fn dispatcher_arms(cx: &Cx, s: &mut Scan) -> void:
 fn scan_adapter(cx: &mut Cx, id: u32) -> Outcome[void]:
     item := cx.out.table.item[usize(id)]
     args := cx.out.table.args[usize(id)]
-    let mut reps = stable("callee-reps")
     for t in cx.signature(item):
-        at := cx.subst(item, args, t)
-        reps.hash(cx.layout(at))
-        note_data(cx.pool, cx.env, at, &mut cx.out.data)
-        note_slot_user(cx, id, at)
+        note_slot_user(cx, id, cx.subst(item, args, t))
     for key in cx.env.row_keys(cx.pool, item, args):
         note_slot_user(cx, id, key)
-    reps.u8(if cx.env.suspends(item): 1 else: 0)
-    target := adapter_target(cx, id, item, args, &mut reps)?
+    target := adapter_target(cx, id, item, args)?
     # A target emission lowers at each call is called from a body of one
     # `Call`, which goes through the ownership passes as every body does.
     let lowered = true
     match target.call():
-        .Some(c) =>
-            cx.hash_target(&c, &mut reps)
-            lowered = !c.is_instance() || cx.env.transfer_adapter(c.item, c.args)
+        .Some(c) => lowered = !c.is_instance() || cx.env.transfer_adapter(c.item, c.args)
         .None => pass
     if lowered:
         made := adapter_call_body(cx.pool, cx.env, item, args, &target)?
         body := cx.env.own_generated(cx.pool, made)?
         cx.out.bodies[id] = cx.adopt(body)
-    let kind: Sub = .Adapter
-    kind.hash_into(&mut reps)
     let mut calls: Map[u32, Target] = {}
     calls[0] = target
-    record(cx, id, calls, reps.finish())
+    record(cx, id, calls)
     .Ok(())
 
 # A trait member's arguments are `[Self, trait args..., own...]`, and its
 # implementation is selected at that `Self`: the reference carries no
 # evidence.
-fn adapter_target(cx: &mut Cx, id: u32, item: u32, args: u32, reps: &mut Stable) -> Outcome[Target]:
+fn adapter_target(cx: &mut Cx, id: u32, item: u32, args: u32) -> Outcome[Target]:
     let trait_ = NONE
     match cx.env.parent(item):
         .Some((owner, _)) if cx.env.impl_head(owner).is_none() => trait_ = owner
@@ -716,7 +680,6 @@ fn adapter_target(cx: &mut Cx, id: u32, item: u32, args: u32, reps: &mut Stable)
     if dispatches_through_table(cx.pool, cx.env, all[0], trait_):
         if runs_at_reference(cx.pool, cx.env, all[0], trait_, item):
             return .Ok(.Call(cx.target(item, args, id)?))
-        reps.hash(cx.env.path_hash(item))
         note_dyn(cx, item)?
         cx.dyn_shared.insert(item)
         return .Ok(.Dyn)

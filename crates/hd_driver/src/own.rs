@@ -495,9 +495,10 @@ impl Env<'_> {
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
     /// instances have no body here: its source body is a placeholder, and
     /// collection writes and owns any body one runs (a `dbg` body,
-    /// `ProgramEnv::dbg_body`). So none is stored or looked up.
+    /// `Env::dbg_body`). So none is stored or looked up.
     fn collection_writes(&self, def: DefId) -> bool {
-        ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
+        self.intrinsic(def)
+            .is_some_and(|k| !hd_tir::ir::simd_key(&k))
     }
 
     /// [`Env::inlined_instance`] without the run's layout cache in place.
@@ -565,7 +566,7 @@ impl Env<'_> {
     }
 
     /// Generic instance `node`'s body after the passes
-    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
+    /// (`Env::instance_body`), owned once by the bottom-up walk
     /// ([`Run::owned_bottom_up`]), or taken from the store there in dev;
     /// `None` when it has no body. One the walk left unowned is built
     /// here again, to report the passes' refusal.
@@ -591,7 +592,7 @@ impl Env<'_> {
     pub(super) fn recorded_writes(&self, node: Node) -> Option<Writes> {
         let all = self.run.summaries.as_ref()?;
         // The construction of a suspension does not do what its poll does.
-        if ProgramEnv::suspends(self, node.0) {
+        if self.suspends(node.0) {
             return None;
         }
         all.recorded.memory(self.run, node)
@@ -623,8 +624,8 @@ impl Env<'_> {
     /// member facts name its parameters and are reached at its arguments.
     /// Cost: the item's generics.
     pub(super) fn marking(&self, item: DefId, fact: bool, args: TyList) -> Marking {
-        let owner = ProgramEnv::generics_owner(self, item);
-        if args != TyList::EMPTY || ProgramEnv::generic_rows(self, owner).is_empty() {
+        let owner = self.generics_owner(item);
+        if args != TyList::EMPTY || self.generic_rows(owner).is_empty() {
             Marking::Instance
         } else if fact {
             Marking::ClosedFact
@@ -728,7 +729,7 @@ impl Env<'_> {
     /// Whether what the summary of instance `node` says is final: it has none,
     /// as a declaration with no body never does, or its component is owned.
     pub(super) fn settled(&self, node: Node) -> bool {
-        if !ProgramEnv::has_body(self, node.0) {
+        if !self.has_body(node.0) {
             return true;
         }
         if node.1 == TyList::EMPTY {
@@ -767,7 +768,7 @@ impl Env<'_> {
     pub(super) fn return_loan_shape(&self, item: DefId) -> Option<u8> {
         if !self.run.summarizes()
             || self.called_by_glue(item)
-            || ProgramEnv::suspends(self, item)
+            || self.suspends(item)
             || self.intrinsic(item).is_some()
         {
             return None;
@@ -874,7 +875,7 @@ fn close_reading() -> Vec<DefId> {
 /// Runs `f`, and returns the bodies it read through [`Run::lazy_body`].
 /// A body's owned form read under another's reading would hold its reads
 /// there; no dev build does, since only collection and release argument
-/// promotion read one (`ProgramEnv::body`).
+/// promotion read one (`Env::body`).
 pub(super) fn reading<T>(f: impl FnOnce() -> T) -> (T, Vec<DefId>) {
     open_reading();
     let out = f();

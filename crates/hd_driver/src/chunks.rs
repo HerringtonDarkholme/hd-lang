@@ -11,7 +11,7 @@
 //! new chunk costs.
 
 use hd_base::{Hash128, HashMap};
-use hd_mono::{CallTarget, Collected, Target};
+use hd_mono::Collected;
 
 /// What a chunk is worth, in function-instances: one defined function in
 /// one case's fresh instance, the unit of per-instance work that grows with
@@ -102,8 +102,7 @@ pub(crate) struct Program {
 }
 
 impl Program {
-    /// Cost: O(instances + calls + vtable slots + units + groups), with one
-    /// hash probe per call target.
+    /// Cost: O(instances + calls + vtable slots + units + groups).
     pub(crate) fn new(
         c: &Collected,
         units: &[Vec<Hash128>],
@@ -116,26 +115,12 @@ impl Program {
         let first_unit = n + u32_of(c.vtables.len());
         let first_group = first_unit + u32_of(units.len());
         let mut pairs: Vec<(u32, u32)> = Vec::new();
-        let call = |from: u32, t: &CallTarget, pairs: &mut Vec<(u32, u32)>| {
-            if let Some(&to) = index.get(&t.key) {
-                pairs.push((from, to));
-            }
-        };
-        for (i, calls) in (0..n).zip(&c.calls) {
-            for t in calls.values() {
-                match t {
-                    Target::Call(t)
-                    | Target::CrossingNumber { call: t, .. }
-                    | Target::Default { call: t, .. } => call(i, t, &mut pairs),
-                    Target::Closure(k) | Target::KnownClosure(k) => {
-                        if let Some(&to) = index.get(k) {
-                            pairs.push((i, to));
-                        }
-                    }
-                    Target::VTable(v) => pairs.push((i, vtable(v.0))),
-                    Target::Dyn | Target::Dead | Target::ConstDefault(_) => {}
-                }
-            }
+        for (i, unit) in (0..n).zip(&c.units) {
+            let named = unit.targets.iter().map(|&t| c.targets[t as usize].callee);
+            let called = named.chain(unit.closures.iter().copied());
+            pairs.extend(called.filter_map(|to| Some((i, to.get()?.raw()))));
+            let made = unit.vtables.iter().map(|&(_, v)| (i, vtable(v as usize)));
+            pairs.extend(made);
         }
         for (i, parent) in (0..n).zip(&c.table.parent) {
             if let Some(parent) = parent.get() {
@@ -143,12 +128,9 @@ impl Program {
             }
         }
         for (v, table) in c.vtables.iter().enumerate() {
-            for t in table.slots.iter().flatten() {
-                call(vtable(v), t, &mut pairs);
-            }
-            for parent in &table.parents {
-                pairs.push((vtable(v), vtable(parent.0)));
-            }
+            pairs.extend(table.slots.iter().map(|to| (vtable(v), to.raw())));
+            let parents = table.parents.iter().map(|&p| vtable(p as usize));
+            pairs.extend(parents.map(|p| (vtable(v), p)));
         }
         for (u, (bodies, deps)) in units.iter().zip(deps).enumerate() {
             let unit = first_unit + u32_of(u);

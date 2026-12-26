@@ -14,6 +14,7 @@ use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
+use pkg.mono.declarations.Declarations
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.links.links
 use pkg.mono.stable.ZERO
@@ -122,7 +123,7 @@ let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
-let TYPES: u8 = 13
+let KEYS: u8 = 13
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -230,8 +231,8 @@ impl Stage:
             self.sites(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
-        else if kind == TYPES:
-            self.type_answers(&mut r)
+        else if kind == KEYS:
+            self.required(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -536,22 +537,24 @@ impl Stage:
                     linking,
                     fn(def: u32) -> bool: asked_of.runtime(def)
                 )
-                unknown := build.take_declined()
-                if !unknown.is_empty():
-                    return flagged(DECLINED, unknown)
                 out.u8(COLLECTED)
                 tables := build.tables()
+                pool := build.pool
                 if !tell(
-                    &*program,
+                    program,
                     &found,
                     &loans,
                     build.pool,
                     build.paths,
                     build.told,
+                    fn(t): env.closure_repr(pool, t),
                     tables,
                     &mut out,
                 ):
                     return flagged(DECLINED, "a program with no wire form")
+                unknown := build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
 
@@ -707,17 +710,14 @@ impl Stage:
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
-    # For each of a count of items, the keys of the context it takes, a count
-    # and rows; then for each of a count of types, the row of the type with
-    # its opaque results opened and its projections normalized, `NONE` where
-    # that cannot be.
-    fn type_answers(&self, r: &mut Reader) -> List[u8]:
+    # For each of a count of items, the keys of the context it takes: a count
+    # and rows.
+    fn required(&self, r: &mut Reader) -> List[u8]:
         build := &self.build
         let .Some(t) = build.read(r) else:
             return flagged(FAILED, "the job does not read")
         defs := [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
-        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
-        if !r.ok() || defs.contains(&NONE) || tys.contains(&NONE):
+        if !r.ok() || defs.contains(&NONE):
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let mut tables = build.tables()
@@ -727,13 +727,6 @@ impl Stage:
             words.push(u32(keys.len()))
             for key in keys:
                 words.push(tables.ty(&*build.pool, &*build.paths, key).unwrap_or(NONE))
-        for ty in &tys:
-            shown := build.closed(*ty, false)
-            let named: u32? = if shown == NONE:
-                .None
-            else:
-                tables.ty(&*build.pool, &*build.paths, shown)
-            words.push(named.unwrap_or(NONE))
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -1289,22 +1282,18 @@ tests:
                 args := pool.list(&[t])
                 t = pool.intern_ty(&.Adt(.Declared(list), args))
                 let mut w = writer()
-                w.u8(TYPES)
+                w.u8(KEYS)
                 let mut tables = table_telling(talk.told)
-                row := tables.ty(&*pool, &*paths, t).unwrap()
+                _ := tables.ty(&*pool, &*paths, t).unwrap()
                 talk.tell(&tables, &mut w)
-                # No item, and one type.
+                # No item.
                 w.len(0)
-                w.len(1)
-                w.u32(row)
                 bytes += w.bytes.len()
                 made := stage.run(w.bytes)
                 bytes += made.len()
                 let (mut r, _) = result(made)
                 assert_equal(r.u8(), MADE)
-                named := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-                # It has nothing to open.
-                assert_equal(named.ty(r.u32()), .Some(t))
+                _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
             # The leaf, then a level each.
             assert_equal(talk.told.len(), depth + 1)
             sent.push(bytes)

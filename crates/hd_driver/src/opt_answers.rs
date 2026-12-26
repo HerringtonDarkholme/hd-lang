@@ -328,7 +328,7 @@ impl Env<'_> {
         let held = self.run.scenario_hold_target();
         w.u8(u8::try_from(flags(&[
             item.is_some(),
-            ProgramEnv::has_body(self, def),
+            self.has_body(def),
             self.has_drop(def),
             unsigned && self.init_suspends(def),
             typed.is_some(),
