@@ -2,6 +2,8 @@
 # Builds the stages that `selfhost/STAGES` lists, with stage0
 # (scripts/stage0.sh), for crates/hd_stages to embed. Run it before cargo in
 # a new checkout, and after an edit of a stage's inputs; cargo says when.
+# With `--hd` it leaves out `page`, the largest one, which only the website's
+# compiler holds (hd_stages' `page` feature).
 #
 # For each stage it writes to target/stages/:
 #   NAME.wasm    the module, which runs on V8 and on Wasmtime
@@ -20,7 +22,8 @@
 # again, 0.2 s.
 set -euo pipefail
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
-[[ $# -eq 0 ]] || { echo "build-stages.sh: it takes no arguments" >&2; exit 1; }
+[[ $# -eq 0 || "$*" == --hd ]] || { echo "build-stages.sh: it takes --hd or nothing" >&2; exit 1; }
+without="${1:+page}"
 out="$root/target/stages"
 mkdir -p "$out"
 cd "$root/selfhost"
@@ -65,6 +68,7 @@ stale=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
+  [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
   if [[ "$inputs" == *" of "* ]]; then
     made="$name.files"
