@@ -46,7 +46,7 @@ use super::selfhost::{self, Front, Given};
 /// What a job asks for (`pkg.program.job`).
 const INSTANCE: u8 = 0;
 pub(super) const OWN: u8 = 1;
-pub(super) const KEPT: u8 = 2;
+const CALLEES: u8 = 2;
 pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
@@ -262,6 +262,20 @@ impl Env<'_> {
         self.plain_job("the writes of a walk", ask, read)
     }
 
+    /// The instances whose bodies the calls of `bodies` run.
+    pub(super) fn callees_of(&self, bodies: &[Body]) -> StageResult<Vec<Node>> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(CALLEES);
+            w.len_of(bodies);
+            (bodies.iter()).try_for_each(|body| self.tell_body(body, w))
+        };
+        let facts = self.told_job("the callees of a body", ask, |r, told| {
+            let t = self.read_told(r, told)?;
+            walk::Facts::read(r, &t)
+        })?;
+        Ok(facts.callees)
+    }
+
     /// What each of a body's callees does (`super::own::sites`).
     pub(super) fn sites_job<T>(
         &self,
@@ -275,12 +289,22 @@ impl Env<'_> {
         self.plain_job("the calls of a body", ask, read)
     }
 
-    /// Runs a job that is about no one body.
+    /// Runs a job that is about no one body, whose result names no type.
     fn plain_job<T>(
         &self,
         what: &str,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        self.told_job(what, write, |r, _| read(r))
+    }
+
+    /// Runs a job that is about no one body.
+    fn told_job<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<T> {
         let failed = |why: String| {
             NotImplemented::bug(
@@ -288,7 +312,7 @@ impl Env<'_> {
                 format!("the `opt` stage failed on {what}: {why}"),
             )
         };
-        match self.run_job(write, |r, _| read(r)).map_err(failed)? {
+        match self.run_job(write, read).map_err(failed)? {
             Made::Done(done) => Ok(done),
             Made::Refused(why) => Err(failed(why)),
         }
@@ -338,7 +362,7 @@ impl Env<'_> {
     }
 
     /// The build's internal error for a stage that failed on `body`.
-    fn failed(&self, body: &Body, why: &str) -> NotImplemented {
+    pub(super) fn failed(&self, body: &Body, why: &str) -> NotImplemented {
         let item = self.run.names().path(body.item);
         NotImplemented::bug(
             Stage::Collect,
@@ -462,7 +486,7 @@ impl Env<'_> {
     }
 
     /// `made`, which a job made of `body`, once it holds as a body.
-    fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
+    pub(super) fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
         // The ownership passes' output is held to its own rules after them.
         let checked = made.phase == hd_tir::ir::Phase::Checked;
         if checked && let Some((invariant, what)) = broken(&mut made) {
@@ -530,7 +554,6 @@ impl Env<'_> {
                 "own_summary" | "own_fields" => {
                     answer.as_ref().is_none_or(|a| a.first() != Some(&1))
                 }
-                "own_lends" => true,
                 _ => false,
             };
         let none = once

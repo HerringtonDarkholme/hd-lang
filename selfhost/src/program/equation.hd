@@ -13,17 +13,7 @@ use pkg.inline.calls.known_call
 use pkg.own.memory_effects.{Call, HandleOrigin, Origin, Transfer, Writes, external}
 use pkg.program.freshness.{Addresses, Freshness, freshness_of}
 use pkg.program.sources.{Sources, sources_of}
-use pkg.tir.body.{
-    Body,
-    Callee,
-    KIND_FN,
-    L_PARAM,
-    Place,
-    READ_COPY,
-    READ_MOVE,
-    REF_MUT,
-    is_const,
-}
+use pkg.tir.body.{Body, Callee, KIND_FN, L_PARAM, Place, READ_COPY, READ_MOVE, REF_MUT, is_const}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.facts.in_place
 use pkg.tir.tag.{
@@ -286,14 +276,14 @@ fn written(make: fn(&mut TirBuilder, u32, u32) -> void) -> Writes:
     root := t.close_block(block, NONE, u32(VOID), NONE)
     let .Ok(b) = t.finish(root, &[], &[]) else:
         panic("a malformed body")
-    equation_of(&b, &Named {}).writes(
-        fn(k: usize) -> Writes:
+    equation_of(&b, &Named {})
+        .writes(fn(k: usize) -> Writes:
             match k:
                 7 => Writes::parameter(0)
                 8 => Writes::handle(0)
                 9 => external()
                 _ => Writes {}
-    )
+        )
 
 fn call(t: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
     t.call(&.Item(def, EMPTY_LIST), args, &.None, INT, NONE)
@@ -315,17 +305,15 @@ tests:
         )
         assert_equal(
             written(
-                fn(t, p, _l):
-                    store(t, &Place { root: .Local(p), proj: [.Deref, .Deref] }, one(t))
+                fn(t, p, _l): store(t, &Place { root: .Local(p), proj: [.Deref, .Deref] }, one(t))
             ),
             external(),
         )
         # What the store ends may run code.
         assert_equal(
-            written(
-                fn(t, p, _l):
-                    v := t.const_value(40, 1)
-                    store(t, &Place { root: .Local(p), proj: [.Deref] }, v)
+            written(fn(t, p, _l):
+                v := t.const_value(40, 1)
+                store(t, &Place { root: .Local(p), proj: [.Deref] }, v)
             ),
             external(),
         )
@@ -337,10 +325,9 @@ tests:
             (8, Writes::handle(0)),
             (9, external()),
         ]:
-            got := written(
-                fn(t, p, _l):
-                    v := t.get(p, READ_COPY, INT, NONE)
-                    _ := call(t, def, &[v])
+            got := written(fn(t, p, _l):
+                v := t.get(p, READ_COPY, INT, NONE)
+                _ := call(t, def, &[v])
             )
             assert_equal(got, expected, reason="item ${def}")
 
@@ -350,24 +337,22 @@ tests:
             (6, false, external()),
             (0, true, Writes::handle(0)),
         ]:
-            got := written(
-                fn(t, p, _l):
-                    h := if forwarded: t.get(p, READ_COPY, INT, NONE) else: call(t, def, &[])
-                    _ := call(t, 5, &[h])
-                    _ := call(t, 8, &[h])
+            got := written(fn(t, p, _l):
+                h := if forwarded: t.get(p, READ_COPY, INT, NONE) else: call(t, def, &[])
+                _ := call(t, 5, &[h])
+                _ := call(t, 8, &[h])
             )
             # An instance whose writes a handle rules out, beside the call.
             assert_equal(got, expected, reason="from ${def}")
 
     it("writes nothing through a fresh address"):
         for (def, expected) in [(1u32, Writes {}), (6, external())]:
-            got := written(
-                fn(t, _p, l):
-                    made := call(t, def, &[])
-                    t.set(l, made, NONE)
-                    v := t.get(l, READ_COPY, INT, NONE)
-                    _ := call(t, 2, &[v])
-                    one := t.const_value(INT, 1)
-                    store(t, &Place { root: .Ptr(v), proj: [] }, one)
+            got := written(fn(t, _p, l):
+                made := call(t, def, &[])
+                t.set(l, made, NONE)
+                v := t.get(l, READ_COPY, INT, NONE)
+                _ := call(t, 2, &[v])
+                one := t.const_value(INT, 1)
+                store(t, &Place { root: .Ptr(v), proj: [] }, one)
             )
             assert_equal(got, expected)

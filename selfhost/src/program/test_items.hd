@@ -7,7 +7,17 @@ use pkg.program.sites.read_callee
 use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Told, Writer, read_told, reader, table_telling, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Told,
+    Writer,
+    read_told,
+    reader,
+    table_telling,
+    writer,
+}
 
 ## One declaration: an ordinary function of no parameters but what it says.
 pub struct Decl:
@@ -26,6 +36,7 @@ pub struct Left:
     pub loan: u8? = .None
     pub lent: u64 = 0
     pub lends: u64 = 0
+    pub relies: u64 = 0
 
 pub struct Items:
     pool: *mut Pool
@@ -153,7 +164,7 @@ impl Asker for Items:
                 _ => .None
             let mut tables = self.tables()
             let rows: (u32, u32)? = runs.map(
-                fn(def: u32): (tables.def(&*self.paths, def), self.no_arguments(&mut tables)),
+                fn(def: u32): (tables.def(&*self.paths, def), self.no_arguments(&mut tables))
             )
             self.tell(&tables, &mut w)
             w.u32(NONE)
@@ -164,7 +175,6 @@ impl Asker for Items:
                     w.u32(args)
                 .None => w.u8(0)
             return w.bytes
-        k := if kind == "own_summary": 0u32 else: r.u32()
         def := t.def(r.u32()).unwrap()
         plain := Left {}
         left := self.left.get(&def).unwrap_or(&plain)
@@ -181,6 +191,6 @@ impl Asker for Items:
                 w.u8(0)
                 if left.settled:
                     w.u64(left.lends)
-            "own_lends" => w.u8(if left.lends >> u64(k) & 1 != 0: 1 else: 0)
+                    w.u64(left.relies)
             _ => return []
         w.bytes

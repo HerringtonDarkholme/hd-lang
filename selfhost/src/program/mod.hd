@@ -3,6 +3,7 @@ pub use self.{
     build,
     calls,
     cleaning,
+    component,
     cost,
     effects,
     env,

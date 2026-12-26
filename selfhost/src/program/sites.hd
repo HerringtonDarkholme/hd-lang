@@ -122,8 +122,18 @@ tests:
         text := u32(STRING)
         f := program.declare("f", Decl { params: [text, text, u32(I32)] })
         program.left[f] = Left { lent: 1, lends: 1 }
-        refer := program.declare("r", Decl { intrinsic: .Some(("ptr_ref", 4, 1)), params: [u32(I32)] })
-        open := Callee.TraitMethod(f, f, pool.generic_param(f, 0, false), EMPTY_LIST, CHOICE_BOUND, 0)
+        refer := program.declare(
+            "r",
+            Decl { intrinsic: .Some(("ptr_ref", 4, 1)), params: [u32(I32)] },
+        )
+        open := Callee.TraitMethod(
+            f,
+            f,
+            pool.generic_param(f, 0, false),
+            EMPTY_LIST,
+            CHOICE_BOUND,
+            0,
+        )
         # What may not copy moves in, and a text does not.
         inputs := pool.list(&[pool.generic_param(f, 0, false), text])
         value := pool.intern_ty(&.Fn(inputs, u32(I32), EMPTY_ROW, false, FIXED, NO_DEPS))
@@ -161,10 +171,10 @@ tests:
         assert(owned == [0] && r.ok())
         # Only a call that reads a pointer's target, or a build that names its
         # counts, asks what is quiet.
-        length := program.call(program.declare("l", Decl {
-            intrinsic: .Some(("bytes_len", 0, 0)),
-            params: [text],
-        }), [])
+        length := program.call(
+            program.declare("l", Decl { intrinsic: .Some(("bytes_len", 0, 0)), params: [text] }),
+            [],
+        )
         at := program.call(refer, [])
         for (asked, first, quiet) in [
             (0u8, (length, CALL, 1u32), false),

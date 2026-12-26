@@ -15998,8 +15998,6 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
-    /// What the owner of a component keeps while its passes run.
-    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -16566,15 +16564,7 @@ impl Env<'_> {
         if !family.index.contains_key(&method) {
             return Ok(None);
         }
-        // The bodies are independent: each is owned as it was generated.
-        let bodies = hd_sched::par_map(&family.bodies, |body| {
-            self.run.with_env(self.p, |env| {
-                env.owned_generated(body.clone(), own::Marking::Template)
-            })
-        });
-        bodies
-            .into_iter()
-            .collect::<StageResult<Vec<_>>>()
+        self.owned_family(family.bodies.clone(), own::Marking::Template)
             .map(Some)
     }
 

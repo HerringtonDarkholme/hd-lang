@@ -16,13 +16,7 @@ use pkg.program.effects.{Effects, effects}
 use pkg.program.facts.{DECLARED, HAS_BODY, IN_SLOT, ItemFacts, SUSPENDS, no_intrinsic}
 use pkg.program.test_items.{Decl, build_over, items}
 use pkg.program.types.pass_of
-use pkg.tir.body.{
-    Body,
-    CHOICE_BOUND,
-    CHOICE_IMPL,
-    CHOICE_TRAIT_VALUE,
-    Callee,
-}
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{CALL, DEFAULT_CALL}
 use pkg.types.intern.NONE
@@ -223,7 +217,10 @@ impl Calls:
                 if item.intrinsic.is_some():
                     return false
                 for k in 0..item.rows.len():
-                    if item.rows[k] && (k >= pool.list_len(args) || self.asks(pool.list_at(args, k))):
+                    if (
+                        item.rows[k]
+                        && (k >= pool.list_len(args) || self.asks(pool.list_at(args, k)))
+                    ):
                         return true
                 return false
             .None => pass
@@ -534,10 +531,10 @@ tests:
         build := build_over(program)
         cx := calls(&build, &effects(build.clone()))
         made := fn(name: string, kind: u8, of: u8) -> Callee:
-            def := program.declare(name, Decl {
-                intrinsic: .Some((name, kind, of)),
-                params: [u32(STRING)],
-            })
+            def := program.declare(
+                name,
+                Decl { intrinsic: .Some((name, kind, of)), params: [u32(STRING)] },
+            )
             program.call(def, [])
         plain := made("bytes_at", 0, 0)
         assert(cx.passes(&plain, 0, 1) == .Lent && cx.storage_only(&plain))
@@ -578,12 +575,15 @@ tests:
             hole := pool.generic_param(f, 0, false)
             held := pool.product(pool.list(&[u32(I32), hole]), NONE)
             types := [hole, pool.generic_param(f, 1, false), held]
-            _ := program.declare("f$n", Decl {
-                flags,
-                params: [for k in params => types[*k]],
-                result: result.map(fn(k: usize) -> u32: types[k]).unwrap_or(nothing),
-                bounded: [bound, false],
-            })
+            _ := program.declare(
+                "f$n",
+                Decl {
+                    flags,
+                    params: [for k in params => types[*k]],
+                    result: result.map(fn(k: usize) -> u32: types[k]).unwrap_or(nothing),
+                    bounded: [bound, false],
+                }
+            )
             assert_equal(cx.lets_go(&program.call(f, [nothing, nothing]), 0), goes)
 
     it("a mutable reference stores what shares a lifetime with its target"):
@@ -632,10 +632,10 @@ tests:
         build := build_over(program)
         let mut pool = build.pool
         near := pool.reference(u32(STRING), false, false)
-        f := program.declare("f", Decl {
-            flags: DECLARED | HAS_BODY | SUSPENDS,
-            params: [u32(STRING), u32(I32), near],
-        })
+        f := program.declare(
+            "f",
+            Decl { flags: DECLARED | HAS_BODY | SUSPENDS, params: [u32(STRING), u32(I32), near] },
+        )
         c := program.call(f, [])
         cx := calls(&build, &effects(build.clone()))
         let passes: List[Pass?] = [for k in 0..3 => cx.cold_passes(&c, k, 3)]

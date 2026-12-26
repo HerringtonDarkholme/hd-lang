@@ -2327,7 +2327,7 @@ is below.
   (`Cx::exclusive_slots`). Every other call, a function value's
   included, runs the plain body, and no borrow flag is needed.
   A caller that hands its own parameter on to a relied-on position gets
-  a copy too (`Env::forwarded_relies`).
+  a copy too (`pkg.program.component`).
 - **Checked by** fixtures covering invalidating alias calls, generic
   getter temporaries and early returns.
 

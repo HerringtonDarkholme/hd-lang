@@ -12,10 +12,9 @@
 //! answer ([`Ask`]); and what the passes wrote of each member. A later
 //! build takes it while every recorded answer is the same, and replays the
 //! writes. An entry the passes write of a member is the component's own
-//! work, a function of the key, so a query of it is not recorded; the
-//! entries other components or the walk write of a member are: its `read`
-//! entries, and its `memory` entry, which the walk solves before the
-//! passes run and its own passes read.
+//! work, a function of the key, so a query of it is not recorded; its
+//! `memory` entry, which the walk solves before the passes run and its own
+//! passes read, is.
 //!
 //! Where rustc differs: its queries record reads of other queries' results
 //! and mark them green bottom-up before reading. Here the walk still runs
@@ -74,15 +73,10 @@ pub enum Kind {
     Memory,
     /// `param_fields`'s row of parameter `k`.
     Fields,
-    /// `forwarded_relies`'s exclusive-copy mask.
+    /// The parameters an exclusive copy relies on.
     Exclusive,
     /// `lent_mask`'s `lent` entry.
     Lent,
-    /// A `read` entry, as `own_inlined` and `component_borrows` look one up.
-    Read,
-    /// `summary_lends`: the `read` entry, else the `lent` bit, which the
-    /// ask then inserts.
-    Lends,
     /// `return_loan_layout`'s answer, a function of the declarations and
     /// the callee's checked body, read once per run behind its memos.
     /// An item's own body is named by its path ([`OWN_BODY`]): a caller is
@@ -114,13 +108,11 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
         Kind::Lent,
-        Kind::Read,
-        Kind::Lends,
         Kind::ReturnLoan,
         Kind::Body,
         Kind::Constants,
@@ -572,29 +564,22 @@ pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
     h.finish()
 }
 
-/// Whether mask `m` lends parameter `k`, as `Env::summary_lends` reads it.
-fn lends(m: u64, k: u32) -> bool {
-    hd_tir::own::ParameterMode::Owned.with_lends(m, k as usize) == hd_tir::own::ParameterMode::Lent
-}
-
 impl Summaries {
     /// The answer of query `kind` of the node `id` names, `node` when
     /// known, and parameter `k`, as the maps hold it now, inserting nothing.
     fn answer(&self, kind: Kind, node: Option<Node>, id: Hash128, k: u32) -> Hash128 {
         // A node no map holds an entry of answers as absent.
         let node = node.or_else(|| lock(&self.nodes).get(&id).copied());
-        self.recorded.answer(kind, node, id, k)
+        self.recorded.answer(kind, node, k)
     }
 }
 
 /// A stored component whose recorded reads are unchanged
 /// ([`Run::fresh_component`]): each member's writes, its owned form and its
-/// exclusive copy, and the recorded asks, whose `read` inserts a hit
-/// replays.
+/// exclusive copy.
 struct Fresh {
     wrote: Vec<Wrote>,
     bodies: Vec<((Body, Named), Option<Body>)>,
-    asks: Vec<(Ask, Hash128)>,
 }
 
 /// A release component's stored entry whose recorded reads all answer
@@ -757,8 +742,7 @@ impl Run<'_> {
     }
 
     /// Release component `members` from its stored entry `hit`: each
-    /// member's summary entries and its readers' `read` inserts are
-    /// replayed, and each member's owned form and hash given back for the
+    /// member's summary entries are replayed, and each member's owned form and hash given back for the
     /// caller to keep.
     pub(super) fn reuse_component(
         &self,
@@ -768,11 +752,7 @@ impl Run<'_> {
         let Some(all) = self.summaries.as_ref() else {
             return Vec::new();
         };
-        let Fresh {
-            wrote,
-            bodies,
-            asks,
-        } = fresh;
+        let Fresh { wrote, bodies } = fresh;
         let mut out = Vec::with_capacity(members.len());
         for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
             self.register(m);
@@ -791,12 +771,6 @@ impl Run<'_> {
             }
             let (body, named) = body;
             out.push((m, body, wrote.hash, named));
-        }
-        // The readers' first answers, as the passes inserted them.
-        for (ask, answer) in asks {
-            if ask.kind == Kind::Lends {
-                all.recorded.replay_read(ask.id, ask.k, answer.0 & 1 != 0);
-            }
         }
         out
     }
@@ -887,11 +861,7 @@ impl Run<'_> {
             };
             bodies.push((owned, exclusive));
         }
-        Some(Fresh {
-            wrote,
-            bodies,
-            asks,
-        })
+        Some(Fresh { wrote, bodies })
     }
 
     /// Runs `f`, a step of the link, recording what it read of other

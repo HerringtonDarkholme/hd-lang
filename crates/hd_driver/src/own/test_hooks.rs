@@ -85,36 +85,6 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     true
 }
 
-/// Whether owning a component on a task leaves the assumptions it found
-/// and this thread's owning flag as they were, when it ends and when it
-/// panics (#3296), and whether a task of its own, as a nested walk's
-/// `Env` has, starts with none: the outer component's remaining members
-/// are owned under the same assumptions.
-#[must_use]
-pub fn nested_owning_keeps_assumptions() -> bool {
-    use super::{OWNING, OwnTask, Owning};
-    let member = (hd_base::DefId::from_raw(7), hd_types::TyList::EMPTY);
-    let task = OwnTask::default();
-    let outer = Owning::enter(&task);
-    task.assume_member(member, 0b101);
-    let nested = OwnTask::default();
-    let inner = Owning::enter(&nested);
-    let inner_fresh = nested.assumed(member).is_none() && OWNING.get();
-    nested.assume_member(member, 1);
-    drop(inner);
-    let after_inner = task.assumed(member) == Some(0b101) && OWNING.get();
-    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _inner = Owning::enter(&task);
-        task.assume_member(member, 2);
-        panic!("a nested component's passes stop");
-    }))
-    .is_err();
-    let after_panic = task.assumed(member) == Some(0b101) && OWNING.get();
-    drop(outer);
-    let after_outer = !OWNING.get() && task.assumed(member).is_none();
-    inner_fresh && after_inner && unwound && after_panic && after_outer
-}
-
 pub use super::reuse::Kind as ReadKind;
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
