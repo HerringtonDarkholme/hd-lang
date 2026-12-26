@@ -561,6 +561,9 @@ impl ProgramEnv for Asked:
     fn path_hash(&self, def: u32) -> Hash128:
         self.build.paths.hash(def)
 
+    fn declare(&self, defs: &List[u32]) -> void:
+        self.build.declare(defs)
+
     fn option(&self) -> u32:
         self.start.option
 

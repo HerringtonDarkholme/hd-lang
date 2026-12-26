@@ -1,0 +1,27 @@
+# @dump: diagnostics
+# An error of a declaration, here a doc comment without one, leaves open what
+# the types of its file implement. A loop over one of them has no error of
+# its own then.
+trait Coded:
+    fn put(&self) -> i32
+
+@derive(Clone)
+struct Ex:
+    a: i32
+
+struct S:
+    functions: List[(i32, Ex)] = []
+
+impl Coded for Ex:
+    fn put(&self) -> i32: 1
+
+## doc
+# x
+fn go(s: &S) -> i32:
+    let n = 0
+    for (a, of) in &s.functions:
+        n += a + of.a
+    n
+
+fn main() -> void:
+    _ := go(&S {})

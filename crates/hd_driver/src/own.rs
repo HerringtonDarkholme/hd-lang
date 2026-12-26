@@ -283,7 +283,7 @@ impl Env<'_> {
 impl Env<'_> {
     /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
     /// over the run's layout cache, never a link's
-    /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
+    /// ([`hd_mono::held::cached_apart_for_run`]). The run memoizes the policy
     /// the passes and emission share (a parameter's mode, a function
     /// input, a type's counted and drop facts, a return loan) once per
     /// type, for every caller; each answer is made here, so it is the
@@ -295,11 +295,11 @@ impl Env<'_> {
     /// caches per memo miss.
     pub(super) fn owning<R>(&self, f: impl FnOnce() -> R) -> R {
         let _work = OwnWork::enter();
-        hd_layout::cached_apart_for_run(self.run.layout_key, f)
+        hd_mono::held::cached_apart_for_run(self.run.layout_key, f)
     }
 
     /// Whether a value of `t` holds a `std.rt.Drop` value
-    /// ([`hd_layout::holds_drop_in`]), over the run's memo: the growing
+    /// ([`hd_mono::held::holds_drop_in`]), over the run's memo: the growing
     /// types of many bodies (`W^i` in the instance for level `i` of a
     /// generic nest) cost each new type once, not its depth (#1912).
     pub(crate) fn holds_drop_value(&self, t: Ty) -> bool {
@@ -309,7 +309,7 @@ impl Env<'_> {
         }
         let answer = self.owning(|| {
             let mut memo = lock(&self.run.drop_types);
-            hd_layout::holds_drop_in(&self.run.pool, self, t, &mut memo)
+            hd_mono::held::holds_drop_in(&self.run.pool, self, t, &mut memo)
         });
         thread_facts(run, |f| f.drops.insert(t, answer));
         answer
@@ -477,8 +477,8 @@ impl Env<'_> {
         let pool = &self.run.pool;
         let facts = self.owning(|| {
             (
-                hd_layout::facts::counted_type(pool, self, t),
-                hd_layout::facts::reference_ownership(pool, self, t),
+                hd_mono::held::counted_type(pool, self, t),
+                hd_mono::held::reference_ownership(pool, self, t),
             )
         });
         let mut memo = lock(&self.run.own_types);
@@ -720,7 +720,7 @@ impl Env<'_> {
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
         // The inliner asks a referent's layout per call site: once per run instead.
-        hd_layout::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
+        hd_mono::held::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -1341,7 +1341,7 @@ impl Run<'_> {
             };
             // As in `Env::inlined_instance`: each layout once per run.
             let Expanded { body, hash, facts } =
-                hd_layout::cached_for_run(self.layout_key, || {
+                hd_mono::held::cached_for_run(self.layout_key, || {
                     let _span = super::phase("collect: inline");
                     env.fold_and_inline((body.item, TyList::EMPTY), &start)
                 })?;

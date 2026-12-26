@@ -23,6 +23,7 @@ pub use self.{
     provider,
     request,
     rt,
+    signed,
     sym,
     tables,
     taken,

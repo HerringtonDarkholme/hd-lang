@@ -8,7 +8,10 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
+use pkg.emit.layout.{cx_over, new_env}
+use pkg.layout.answers.answered
 use pkg.layout.cycles.{OBJECT, cycles}
+use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
@@ -117,7 +120,7 @@ let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
-let CYCLES: u8 = 12
+let LAYOUTS: u8 = 12
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -223,8 +226,8 @@ impl Stage:
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)
-        else if kind == CYCLES:
-            self.cycles(&mut r)
+        else if kind == LAYOUTS:
+            self.layouts(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -658,9 +661,12 @@ impl Stage:
                 out.u32(site.node)
             .None => pass
 
-    # Whether an object of each of some types can be on a cycle, a byte each,
-    # where any type may be written: tables, then their rows.
-    fn cycles(&self, r: &mut Reader) -> List[u8]:
+    # What each type a job names takes in memory, after a 0 for one that is too
+    # large for a value and has no layout, else a 1: its size and alignment;
+    # or, for a tool, its whole layout (`pkg.layout.shown`), after whether an
+    # object of it can be on a cycle where the program may write any type.
+    fn layouts(&self, r: &mut Reader) -> List[u8]:
+        whole := r.u8() != 0
         let .Some(t) = self.build.read(r) else:
             return flagged(FAILED, "the job does not read")
         tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
@@ -668,12 +674,26 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         env := box(self.build.clone())
-        let mut found = cycles(.None)
+        vectors := &self.build.known.types.vectors
+        let mut laid = answered(Vectors { simd: vectors.simd, mask: vectors.mask })
+        let mut cx = cx_over(self.build.pool, new_env(), self.build.wasm64)
         let mut out = writer()
         out.u8(MADE)
         for t in &tys:
-            on := found.of(self.build.pool, env, *t) & OBJECT != 0
-            out.u8(if on: 1 else: 0)
+            laid.note(&mut cx, env, *t, fn(_t: u32) -> u32: 0)
+            match cx.mem(*t):
+                .None => out.u8(0)
+                .Some(m) if !whole =>
+                    out.u8(1)
+                    out.u32(m.size)
+                    out.u32(m.align)
+                .Some(_) =>
+                    out.u8(1)
+                    on := cycles(.None).of(self.build.pool, env, *t) & OBJECT != 0
+                    out.u8(if on: 1 else: 0)
+                    let .Some(program) = self.program() else:
+                        return self.refused("the build says nothing of itself")
+                    write_layout(&mut cx, &self.build, box(program), *t, &mut out)
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
 # @helpers: std/rt.alloc/release_value
-# A by-value release shim (`hd_layout::shims`) reads its parameter whole
+# A by-value release shim (`pkg.layout.shims`) reads its parameter whole
 # as a borrow and counts only its parts: each field or payload read
 # names the parameter's own locals, with no copy of its values first
 # (#2403). `Rec` is a struct of several counted fields, `Outer` nests

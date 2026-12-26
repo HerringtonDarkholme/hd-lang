@@ -1158,7 +1158,7 @@ pub enum Phase {
     #[default]
     Checked,
     /// A body built lowered, its counts already stated: a count shim
-    /// (`hd_layout::shims`). No ownership pass runs on it, so invariant 22
+    /// (`pkg.layout.shims`). No ownership pass runs on it, so invariant 22
     /// does not apply, and a backend lowers each count statement as
     /// written, on a borrowed value too.
     Lowered,

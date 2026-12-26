@@ -4522,7 +4522,7 @@ impl Ck:
             says := "$count type arguments are written, but the function takes $named"
             report(self, "argument-count", self.at, says)
         written := &all.slice(0, min(all.len(), named))
-        settle_constants(self, gs, def, written)?
+        settle_constants(self, gs, def, .None, written)?
         let mut out = written.clone()
         while out.len() < gs.len():
             # A lifetime takes its one argument (`ref.lifetime.struct`).

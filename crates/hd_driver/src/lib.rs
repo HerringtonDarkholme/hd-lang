@@ -38,7 +38,6 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-pub use hd_layout::Niche;
 use hd_mono::layout::{LayoutEnv, StdKind};
 use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
@@ -52,8 +51,9 @@ use hd_types::solver::{
     TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
-pub use hd_wasm::views::{CountAction, CountOperation, CountedLeaf, FieldLayout, TypeLayout};
+pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
+pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
 // holds the no-op twin of each hook the run calls.
@@ -71,6 +71,7 @@ mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
 mod joint;
+mod layouts;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -663,9 +664,7 @@ pub struct FixtureLayout {
     pub file: String,
     pub lo: u32,
     pub hi: u32,
-    pub layout: hd_wasm::views::TypeLayout,
-    /// Whether an object of it can be on a cycle.
-    pub cycle_capable: bool,
+    pub layout: TypeLayout,
 }
 
 /// What a program's package host traits need of its host: the checked
@@ -1977,7 +1976,7 @@ struct Run<'a> {
     /// Checked-body verification policy captured for this run.
     verify_tir: bool,
     /// The run's key for the layout cache its bodies share on each
-    /// thread outside a link (`hd_layout::cached_for_run`): unique per
+    /// thread outside a link (`hd_mono::held::cached_for_run`): unique per
     /// run in the process, so no body reads another run's layouts.
     layout_key: u64,
     /// The release summaries of the bodies the passes ran over
@@ -10289,7 +10288,7 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut layouts = Vec::new();
+            let mut heads = Vec::new();
             let mut types = Vec::new();
             for (m, data) in self
                 .table
@@ -10307,33 +10306,25 @@ impl Run<'_> {
                     if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
                         continue;
                     }
-                    let ty = self
-                        .pool
-                        .intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY));
-                    let Some(layout) = self.stage(
-                        Stage::Collect,
-                        hd_wasm::views::inspect_layout(&self.pool, env, ty),
-                    ) else {
-                        return;
-                    };
-                    let span = src.span(node);
-                    layouts.push(FixtureLayout {
-                        item: names.path(def),
-                        file: self.table.files[data.file.idx()].clone(),
-                        lo: span.lo,
-                        hi: span.hi,
-                        layout,
-                        cycle_capable: false,
-                    });
-                    types.push(ty);
+                    types.push(
+                        (self.pool).intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
+                    );
+                    let file = self.table.files[data.file.idx()].clone();
+                    heads.push((names.path(def), file, src.span(node)));
                 }
             }
-            let Some(cycles) = self.stage(Stage::Collect, env.cycle_capable(&types)) else {
+            let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            for (layout, capable) in layouts.iter_mut().zip(cycles) {
-                layout.cycle_capable = capable;
-            }
+            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
+                .map(|((item, file, span), layout)| FixtureLayout {
+                    item,
+                    file,
+                    lo: span.lo,
+                    hi: span.hi,
+                    layout,
+                })
+                .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
             // Every declaration the program holds, by its slot, without
@@ -13010,16 +13001,6 @@ impl LayoutEnv for Env<'_> {
             _ => None,
         }
     }
-    fn is_enum(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| matches!(i.data, ItemData::Enum { .. }))
-    }
     fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Enum { variants, .. } => Some(
@@ -13610,23 +13591,18 @@ impl ProgramEnv for Env<'_> {
                 .collect()
         })
     }
-    fn cold_transfers(&self, def: DefId, ty: Ty) -> bool {
-        // The selected parameter representation decides the cold entry mode.
-        // Local references retain their borrowed convention. Counted values
-        // arrive owned at the constructor and at a fused fresh entry.
-        self.suspends(def)
-            && self.intrinsic(def).is_none()
-            && self.value_parameter(ty) == hd_tir::own::Pass::Owned
-            && !self.holds_drop_value(ty)
-    }
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs
         // the owned call body.
+        // Its selected parameter representation decides that: a local
+        // reference keeps its borrowed convention, and a counted value
+        // arrives owned at the constructor and at a fused fresh entry.
+        let transfers =
+            |ty| self.value_parameter(ty) == hd_tir::own::Pass::Owned && !self.holds_drop_value(ty);
         self.suspends(def)
-            && self
-                .params(def)
-                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers(def, t)))
+            && self.intrinsic(def).is_none()
+            && (self.params(def)).is_some_and(|ts| ts.into_iter().any(transfers))
     }
 
     fn suspends(&self, def: DefId) -> bool {
@@ -13719,9 +13695,6 @@ impl ProgramEnv for Env<'_> {
             )),
             _ => None,
         }
-    }
-    fn suspend_def(&self) -> DefId {
-        self.run.known.suspend
     }
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
@@ -13828,16 +13801,6 @@ impl ProgramEnv for Env<'_> {
             }
             _ => None,
         }
-    }
-    fn is_struct(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| self.run.names().known.is_struct(i))
     }
     fn path_hash(&self, def: DefId) -> Hash128 {
         self.run.names().path_hash(def)

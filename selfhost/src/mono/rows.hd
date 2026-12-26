@@ -5,9 +5,10 @@
 use std.cmp.min
 use std.collections.Set
 use pkg.mono.env.ProgramEnv
+use pkg.mono.keys.class_ref
 use pkg.mono.subst.{Scope, scope_of}
 use pkg.types.intern.NONE
-use pkg.types.pool.{CANON_MARKERS, EMPTY_ROW, Pool, TyData}
+use pkg.types.pool.{CANON_MARKERS, EMPTY_ROW, Pool, RowData, TyData}
 
 ## The open row: what each row-polymorphic instance holds for its row
 ## parameters. Its keys arrive in the context.
@@ -123,3 +124,41 @@ pub fn slot_methods(env: *dyn ProgramEnv, trait_: u32) -> List[u32]:
         bare && !env.where_bounded(*m)
     )
     methods
+
+## A trait's arguments `args` after its `Self`, as the class of a trait
+## value: it is unknown, and no key names it.
+pub fn at_trait_value(pool: &mut Pool, args: u32) -> u32:
+    let mut all = [class_ref(pool)]
+    all.extend(pool.list_items(args))
+    pool.list(&all)
+
+## Whether the slot of trait method `m` takes a context: its row lists a key
+## or names a row parameter of its trait's, or it has row parameters of its
+## own. Every trait value of the trait has slots of that shape, so
+## `dyn Runnable[$()]`'s takes one too, empty, and a row-polymorphic body
+## calls `dyn Runnable[$ R]` the same way (`trait.dyn.generic-trait`). A call
+## cannot know the implementation's row, which may list fewer keys, so the
+## slot looks them up by id.
+pub fn slot_context(pool: *mut Pool, env: *dyn ProgramEnv, m: u32) -> bool:
+    if has_row_params(env, m):
+        return true
+    # Each argument of the trait a row of one key, the trait's own value: a
+    # row parameter's keys then show it, a type parameter's name it.
+    let (trait_, n) = env.parent(m).unwrap_or((m, 1))
+    key := pool.bare_trait(trait_)
+    row := pool.row(&RowData { keys: [key], params: [] })
+    probe := pool.intern_ty(&.Row(row))
+    args := pool.list(&[for _ in 1..n => probe])
+    full := at_trait_value(pool, args)
+    !env.row_keys(pool, m, full).is_empty()
+
+## Whether a call of `method`, of trait `trait_`, through a trait value may
+## have a slot that also drives it (`crates/hd_wasm/DESIGN.md` §23.39): a
+## suspending method with no type argument, and only rows on its trait, so the
+## slot's signature is the method's own.
+pub fn drivable(env: *dyn ProgramEnv, trait_: u32, method: u32) -> bool:
+    (
+        env.generic_rows(trait_).all(fn(row): *row)
+        && env.suspends(method)
+        && env.bounded(method).unwrap_or([]).is_empty()
+    )
