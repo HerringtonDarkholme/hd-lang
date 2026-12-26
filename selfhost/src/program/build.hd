@@ -33,12 +33,14 @@ use pkg.program.facts.{
     ItemFacts,
     Known,
     TypeFacts,
+    glue_items,
+    known_names,
     no_value,
-    read_known,
     type_facts,
     unknown_item,
 }
 use pkg.program.items.{Raw, item_facts, read_raws}
+use pkg.program.settings.Settings
 use pkg.program.types.{Names, Nominal, Types, types_over}
 use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.program.dispatches_through
@@ -167,13 +169,21 @@ pub struct Build:
     pub wasm64: bool
     ## Whether the build proves facts from the metadata factories' bodies.
     pub proves: bool
+    # Whether the program's integer arithmetic wraps.
+    wraps: bool
+    ## What emitted code calls by name (`pkg.program.facts.glue_items`).
+    pub glue: *Set[u32]
 
-pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool) -> Build:
+## The build that `given` describes, which proves facts from the metadata
+## factories' bodies where `proves`.
+pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build:
     pool := box(new_pool())
+    paths := box(Paths::new())
+    known := box(known_names(&mut *pool, &mut *paths, given.wasm64))
     reads := box(reads())
     build := Build {
         pool,
-        paths: box(Paths::new()),
+        paths,
         told: box(Told::new()),
         asker,
         facts: box(by_type()),
@@ -197,10 +207,12 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         made: made(),
         reads,
         declined: box(""),
-        known: box(Known {}),
-        whole,
-        wasm64,
+        known,
+        whole: given.whole,
+        wasm64: given.wasm64,
         proves,
+        wraps: given.release,
+        glue: box(glue_items(&mut *paths, given)),
     }
     build.name_types()
     build
@@ -228,20 +240,39 @@ pub fn gives_handle(paths: &Paths, def: u32) -> bool:
     )
 
 impl Build:
-    ## Reads what the settings say the stage knows by name; whether it reads.
-    pub fn learn(&self, r: &mut Reader) -> bool:
-        let mut pool = self.pool
-        let mut paths = self.paths
-        let mut told = self.told
+    ## Learns what only std's declarations say of its names: the places of the
+    ## fields that a fact handle and a list's length are read at, the type of
+    ## a fact list, which `Facts` shares, and whether the program has
+    ## `std.simd`. It asks one question, whose answer std gives.
+    pub fn know(&self) -> void:
         let mut known = self.known
-        match read_known(r, &mut *pool, &mut *paths, &mut *told):
-            .Some(found) =>
-                *known = found
-                let mut chooses = self.chooses
-                *chooses = .None
-                self.name_types()
-                true
-            .None => false
+        simd := known.types.vectors.simd
+        self.declare(&[known.field, known.variant, known.types.list, known.facts, simd])
+        known.get_place = self.place(known.field, "hd_get")
+        known.holds_place = self.place(known.variant, "hd_holds")
+        let mut types = self.types()
+        types.count_at(self.place(known.types.list, "len"))
+        match &self.item(known.facts).data:
+            .Struct(fields) if !fields.is_empty() =>
+                items := match self.pool.get(fields[0]):
+                    .Ref(shared, _, _) => shared
+                    _ => fields[0]
+                known.shape.items = .Some(items)
+                known.factory_shape.items = .Some(items)
+            _ => pass
+        if self.raw(simd).item.is_none():
+            known.vectors.from_fn = NONE
+
+    # The place of the field `name` of the struct `record`, or `NONE`.
+    fn place(&self, record: u32, name: string) -> u32:
+        let .Some(item) = &self.raw(record).item else:
+            return NONE
+        let .Struct(fields, _) = &item.data else:
+            return NONE
+        for (k, f) in fields.iter().enumerate():
+            if self.paths.symbols.resolve(f.name) == name:
+                return u32(k)
+        NONE
 
     # Starts what types are over the names the build knows now.
     fn name_types(&self) -> void:
@@ -742,8 +773,24 @@ impl Build:
     pub fn runtime(&self, def: u32) -> bool:
         if !self.item(def).value():
             return false
+        self.within_runtime(def)
+
+    # Whether `def` is in `std.rt` or a module under it
+    # (`module.rt.std-only`).
+    fn within_runtime(&self, def: u32) -> bool:
         path := self.paths.display(def)
         path.starts_with("std/rt/") || path.starts_with("std/rt.")
+
+    ## Whether integer `+`, `-`, `*` and unary `-` in a body of `def` panic on
+    ## overflow (`types.arith.checked`) rather than wrap, as the runtime's do
+    ## in every build.
+    pub fn checks_overflow(&self, def: u32) -> bool:
+        !self.wraps && !self.within_runtime(def)
+
+    ## Whether the body of `def` at `args` is an instance's: not where it is a
+    ## generic item's own.
+    pub fn instance(&self, def: u32, args: u32) -> bool:
+        args != EMPTY_LIST || self.item(def).arguments == 0
 
     pub fn call(&self, c: &Callee) -> CallFacts:
         self.worked(self.calls, callee_key(c), fn(): self.called(c))
@@ -855,7 +902,7 @@ impl Build:
     ## carries its loan: one that holds a count, copies, and drops nothing of
     ## its own. An open type may do otherwise in an instance.
     pub fn loan(&self, def: u32, args: u32) -> u32?:
-        if !self.whole:
+        if !self.whole || self.glue.contains(&def):
             return .None
         item := self.item(def)
         if item.suspends() || item.intrinsic.is_some():
@@ -1384,7 +1431,7 @@ tests:
         let mut driver = box(
             Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
         )
-        build := new_build(driver, true, false, true)
+        build := new_build(driver, &Settings { whole: true }, true)
         let mut paths = build.paths
         def := paths.item("app", "main", "structure choices")
         driver.pool = build.pool
@@ -1402,7 +1449,7 @@ tests:
         let mut driver = box(
             Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
         )
-        build := new_build(driver, true, false, true)
+        build := new_build(driver, &Settings { whole: true }, true)
         let mut paths = build.paths
         def := paths.item("app", "main", "structure choices")
         driver.pool = build.pool

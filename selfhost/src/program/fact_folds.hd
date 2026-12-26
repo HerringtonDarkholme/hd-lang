@@ -25,6 +25,7 @@ use pkg.opt.structures.env.Cx
 use pkg.opt.types.Types
 use pkg.own.promote.promote
 use pkg.program.build.Build
+use pkg.program.component.Settling
 use pkg.program.passes.{Factories, choose}
 use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
@@ -38,8 +39,8 @@ pub trait Passes:
     ## The folds and the inlining of `b`, its item's instance at `args`.
     fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]
     ## The ownership passes over `b`, its item's instance at `args`, as
-    ## `how`, the words of an ownership job, says.
-    fn own(&self, b: Body, args: u32, how: &mut Reader) -> Result[Body, string]
+    ## `how` says.
+    fn own(&self, b: Body, args: u32, how: Settling) -> Result[Body, string]
     ## The instances whose bodies the calls of `b` run.
     fn runs(&self, b: &Body) -> List[(u32, u32)]
     fn cx(&self) -> Cx
@@ -330,21 +331,25 @@ impl Folding:
     # summaries a release build's passes read.
     fn owned(&self, body: Body, args: u32, shared: bool, declared: bool) -> Outcome[Body]:
         build := &self.build
-        let mut tables = build.tables()
-        let mut nodes = [(body.item, args)]
         if build.whole:
             # A call chosen through a bound runs what the closed type has.
             let mut chosen = body.clone()
             choose(build, &mut chosen)
-            nodes.append(&mut self.passes.runs(&chosen))
+            self.settle(&self.passes.runs(&chosen))
+        instance := !shared && build.instance(body.item, args)
+        sound(self.passes.own(body, args, Settling { instance, declared, silent: false }))
+
+    # Has the driver own `nodes`, whose summaries the passes are about to read.
+    fn settle(&self, nodes: &List[(u32, u32)]) -> void:
+        if nodes.is_empty():
+            return
+        build := &self.build
+        let mut tables = build.tables()
         let mut words = [u32(nodes.len())]
-        for (def, args) in &nodes:
+        for (def, args) in nodes:
             words.push(tables.def(&*build.paths, def))
             words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        words.push(if shared: 1 else: 0)
-        words.push(if declared: 1 else: 0)
-        let (mut how, _) = build.ask("c_settling", &tables, &words)
-        sound(self.passes.own(body, args, &mut how))
+        _ := build.ask("c_settle", &tables, &words)
 
     # `body` with each value whose dynamic type a lookup proved. A lookup at
     # its slot has one downcast, of the element whose concrete type selected

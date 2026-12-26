@@ -43,9 +43,10 @@ pub struct Asking:
 pub fn asking(asker: *mut dyn Asker, settings: List[u8]) -> Asking?:
     let mut r = reader(settings)
     given := read_settings(&mut r)
-    build := new_build(asker, given.whole, given.wasm64, false)
-    if !build.learn(&mut r):
+    if !r.ok() || !r.at_end():
         return .None
+    # It asks nothing that takes what `Build.know` learns.
+    build := new_build(asker, &given, false)
     program := asked(&build, given.pipeline, box(NoFolds {}))?
     .Some(Asking { build, env: box(program) })
 

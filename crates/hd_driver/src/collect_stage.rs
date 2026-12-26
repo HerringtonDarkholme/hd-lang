@@ -26,10 +26,10 @@ use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
+use super::own::Node;
 use super::own::made::Place;
 use super::own::reads::Reads;
 use super::own::scans::Scans;
-use super::own::{Node, Settling};
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -365,19 +365,10 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_settling" => {
-                // The body's own instance, then those its calls run.
+            "c_settle" => {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
-                let (&(item, args), callees) = nodes.split_first()?;
-                let (shared, declared) = (r.u32() != 0, r.u32() != 0);
-                self.own_callees(callees);
-                let settling = Settling {
-                    instance: !shared && self.is_instance((item, args)),
-                    declared,
-                    silent: false,
-                };
-                self.own_words(item, settling, w);
+                self.run.owned_bottom_up(self.p, &nodes);
                 Some(())
             }
             "c_written" => {

@@ -47,6 +47,7 @@ use pkg.emit.rt.wake.waker_ready
 use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Counted, Elem, Helper, Sym, with_parts}
 use pkg.emit.unit.Unit
+use pkg.layout.facts.ROOM_BYTES
 
 ## The parts of a join's helper.
 let POLL: u8 = 1
@@ -69,9 +70,6 @@ let GONE: u32 = 2
 ## are tasks.
 let FAN: u32 = 31
 let LEAVES: u32 = 0x8000_0000
-
-## The bytes of a room at most (`hd_wasm::ROOM_BYTES`).
-let ROOM_BYTES: u64 = 0xFFFE_0000
 
 ## A join frame: the tasks' address, in a list its caller holds; the
 ## results' room; how many tasks wait, how many there are, how many nodes;

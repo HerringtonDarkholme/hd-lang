@@ -2602,3 +2602,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | generated families (#3384) | types | `"${names}"` of a `List[string]`. | `unsatisfied-trait-bound` | Yes: it names `debug`. | `debug(names)`. | Opus 5.6 |
 | 2026-12-26 | written bodies (#3384) | types | `pool.list([ty])` for a parameter of type `&List[u32]`. | `type-mismatch` | Yes | `&[ty]`. | Opus 5.6 |
 | 2026-12-26 | written bodies (#3384) | name | `made := make()`, then `made := made?` two lines on. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
+| 2026-12-26 | known names (#3384) | syntax | A list pattern: `.Struct([first, ..]) =>`. | `syntax-error`: expected a pattern | Yes | `.Struct(fields) if !fields.is_empty()`. | Opus 5.6 |
+| 2026-12-26 | known names (#3384) | modules | `use pkg.resolve.names`, in a stage whose copy of the package lacks other children of `resolve`. | `re-export-loop`, one for each absent child | No: the children are missing, and none is in a loop. | `use pkg.resolve.names.Known as StdNames`. | Opus 5.6 |

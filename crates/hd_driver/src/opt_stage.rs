@@ -40,7 +40,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use super::Env;
 use super::own::reads::Reads;
 use super::own::walk;
-use super::own::{Expanded, Node, Settling};
+use super::own::{Expanded, Node};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -63,7 +63,6 @@ pub(super) const TABLES: u8 = 10;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
-const RUNTIME: u8 = 14;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
 pub(super) const NAMES: u8 = 17;
@@ -204,13 +203,7 @@ impl Env<'_> {
             (self.write_node(node, w)).ok_or("its arguments have no wire form")?;
             w.u8(u8::from(alone));
             if alone {
-                let settling = Settling {
-                    instance: self.is_instance(node),
-                    declared: true,
-                    silent: false,
-                };
-                self.own_words(node.0, settling, w);
-                w.u8(u8::from(self.called_by_glue(node.0)));
+                w.u8(u8::from(self.entry_root(node.0)));
             }
             Ok(())
         };
@@ -307,25 +300,6 @@ impl Env<'_> {
         Ok((found.into_iter())
             .map(|(method, k)| (DefId::from_raw(method), k))
             .collect())
-    }
-
-    /// The runtime's functions that a program of this build holds, each with
-    /// its module.
-    pub(super) fn told_runtime(&self) -> StageResult<Vec<(String, String)>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(RUNTIME);
-            w.u8(u8::from(self.run.checked()));
-            w.u8(u8::from(self.run.report()));
-            Ok(())
-        };
-        self.plain_job("the functions of the runtime", ask, |r| {
-            let functions = 0..r.count();
-            Some(
-                functions
-                    .map(|_| (r.str().to_owned(), r.str().to_owned()))
-                    .collect(),
-            )
-        })
     }
 
     /// The keys that each of `defs`' rows requires
@@ -463,27 +437,24 @@ impl Env<'_> {
         )
     }
 
-    /// The settings an instance starts with, and the types they tell; `None` when a type the stage
-    /// must know has no wire form.
-    pub(super) fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
+    /// The settings an instance starts with (`selfhost/src/program/settings.hd`).
+    pub(super) fn opt_settings(&self) -> Vec<u8> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
-        let mut told = Told::default();
-        let mut w = Message::new(&mut told);
+        let mut w = Writer::default();
         w.u8(u8::from(self.run.pool.target() == WasmTarget::Wasm64));
         w.u8(u8::from(self.run.summarizes()));
         w.u8(u8::from(
             self.run.build_profile == hd_base::BuildProfile::Release,
         ));
         w.u8(u8::from(gates.checked()));
+        w.u8(u8::from(self.run.report()));
         w.u8(u8::from(gates.verifies()));
         w.u32(self.run.planner.flags);
         w.u32(knobs.max_insts);
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
-        self.known_names(&mut w)?;
-        let words = w.finish();
-        Some((words, told))
+        w.bytes
     }
 
     /// Runs the job `write` makes of `body`, and gives what `read` makes of
@@ -546,10 +517,9 @@ impl Env<'_> {
         let mut instance = if let Some(instance) = taken {
             instance
         } else {
-            let (settings, told) = (self.opt_settings()).ok_or("its settings have no wire form")?;
             Instance {
-                stage: runner.opt(settings)?,
-                told,
+                stage: runner.opt(self.opt_settings())?,
+                told: Told::default(),
             }
         };
         let Instance { stage, told } = &mut instance;
