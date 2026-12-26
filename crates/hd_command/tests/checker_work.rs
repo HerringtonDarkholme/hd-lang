@@ -359,14 +359,17 @@ impl Shape {
         }
     }
 
-    /// Checks the std bodies that the shape reads. Its own files differ from
-    /// a measured size's by one more function.
+    /// Checks the std bodies that the shape reads, over its least size: a
+    /// measured size that was warmed would find its own functions emitted.
+    /// The files differ from a measured size's by one more function, and are
+    /// one more, since the store also keeps what a list of files says.
     fn warm_up(&self, warm: &Warm) {
-        let mut src = (self.source)(self.small);
+        let mut src = (self.source)(LEAST);
         for file in src.list() {
             let text = src.text(&file.path).expect("a file of the set");
             src.insert(&file.path, &format!("{text}\nfn warm_up() -> void: pass\n"));
         }
+        src.insert("warm_up.hd", "fn warm_up() -> void: pass\n");
         warm.keeps.store(true, Ordering::Relaxed);
         let _ = self.run(warm, &src);
         warm.keeps.store(false, Ordering::Relaxed);
