@@ -350,7 +350,7 @@
     i32.add
     global.set $stack
   )
-  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 5 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -409,18 +409,7 @@
       local.get $t0
       i32.const 12
       i32.add
-      local.tee $t1
-      i32.load $heap offset=8
-      local.tee $t2
-      local.get $t1
-      i32.load $heap offset=12
-      i32.ge_u
-      if (result i32)
-        i32.const 1114112
-      else
-        local.get $t1
-        call $"impl Iterator[char] for Chars.next"
-      end
+      call $"impl Iterator[char] for Chars.next"
       local.set $text.0
     end
     ;; 5 |     let mut cursor = text.chars().peekable()

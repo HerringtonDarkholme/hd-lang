@@ -114,20 +114,9 @@
       end
     end
   )
-  (func $interior (param $address i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $interior (param $address i32) (result i32)
     ;; 8 |     block_of(address)
     local.get $address
-    local.tee $t0
-    i32.const 16
-    i32.shr_u
-    local.tee $t1
-    i32.const 0
-    i32.ge_u
-    if (result i32)
-      i32.const 0
-    else
-      local.get $t0
-      return_call $block_of
-    end
+    return_call $block_of
   )
 )

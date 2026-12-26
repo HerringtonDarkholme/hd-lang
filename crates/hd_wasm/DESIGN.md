@@ -2337,19 +2337,9 @@ references, and open values.
   benchmark program. 10 adds up to 1% to a small program that builds
   strings, 16 adds 7.6% to the front stage as it puts the empty test of
   `Buffer.drop` at every drop, and neither runs measurably faster.
-- **Tests copied at the link** (`selfhost/src/wasm_opt/guards.hd`). Then a
-  call of a function that starts with a short test and returns at once on
-  one side of it becomes that test, with the call on the other side: LLVM's
-  `PartialInlining`, but the function itself stands for the outlined rest,
-  so it does the test again and the program gets no new function. The test
-  only reads, so nothing changes between the two. The copy is at most 9
-  instructions, its arguments among them, beside its branch and its call,
-  and holds no frame of a trace. On the compiler's own stages it takes off
-  about 8% of the time, for 0.2% more code: the usual call saves and
-  restores nothing. A test that an argument is 0 stays, as few are null and
-  few lengths are 0. A function of fewer than 20 instructions, as
-  `Buffer.drop`, has little to save, and its copies would add 3% and run no
-  faster.
+  Copying only the test that a larger function starts with, LLVM's
+  `PartialInlining`, took off 4% of the compiler's calls and 0.3 to 2% of
+  its time, by the order of the functions: too little for its 250 lines.
 
 ### 23.31 Parameter And Projection Loans
 

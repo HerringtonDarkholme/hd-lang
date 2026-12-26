@@ -32,7 +32,6 @@ use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
 use pkg.wasm_opt.constant.VTable
-use pkg.wasm_opt.copies.Tiny
 use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
@@ -41,7 +40,6 @@ use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.ends.{Ended, Ends, read_whole}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
-use pkg.wasm_opt.guards
 use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
@@ -191,9 +189,6 @@ impl Part:
             if final:
                 last.run(f, env, &mut self.check)
             if shared.stays && final && records.made.is_empty() && !read_whole(f, true):
-                match guards.of(f, item.at):
-                    .Some(guard) => done.guards.push((item.at, guard))
-                    .None => pass
                 done.kept.push((item.at, f.thin()))
                 held.push(item)
                 continue
@@ -285,8 +280,6 @@ pub struct Given:
     pub final: List[bool]
     ## Those whose code a part keeps, final too.
     pub away: List[bool]
-    ## What a call of each of these is worth a copy of, where it is of any.
-    pub guards: List[Tiny?]
 
 ## The parts of one module, which run here or, two and more, with a crew.
 pub struct Parts:
@@ -482,8 +475,6 @@ impl Parts:
         funcs.resize_with(n, fn(): .None)
         let mut final: List[bool] = List::filled(n, false)
         let mut away: List[bool] = List::filled(n, false)
-        let mut guards: List[Tiny?] = []
-        guards.resize_with(n, fn(): .None)
         let mut made: List[List[Static]] = []
         made.resize(n, [])
         for part in done:
@@ -499,8 +490,6 @@ impl Parts:
                 let mut f = replace(&mut self.rest[at], .None).expect(FORM)
                 f.body = names
                 funcs[at] = .Some(f)
-            for (at, guard) in part.guards:
-                guards[at] = .Some(guard)
             for (at, code, ended) in part.codes:
                 final[at] = ended
                 let mut f = replace(&mut self.rest[at], .None).expect(FORM)
@@ -513,7 +502,7 @@ impl Parts:
             match &mut funcs[k]:
                 .Some(f) => renumber(&mut f.body, &at)
                 .None => pass
-        Given { funcs, final, away, guards }
+        Given { funcs, final, away }
 
 # Gives the data that `body` names from [`LOCAL`] the addresses `at`.
 fn renumber(body: &mut List[Ins], at: &List[DataAddr]) -> void:
@@ -614,8 +603,6 @@ struct Done:
     # where the link knows that.
     kept: List[(u32, List[Ins])] = []
     stay: List[u32] = []
-    # What each function of `kept` whose test is worth a copy gives its callers.
-    guards: List[(u32, Tiny)] = []
     failed: string? = .None
 
 impl Coded for Done:
@@ -628,23 +615,13 @@ impl Coded for Done:
         self.made.put(o)
         self.kept.put(o)
         self.stay.put(o)
-        self.guards.put(o)
         self.failed.put(o)
 
     fn get(i: &mut In) -> Done?:
         let mut codes: List[(u32, Func, bool)] = []
         for _ in 0..i.r.count():
             codes.push((read(i)?, next_code(i)?, read(i)?))
-        .Some(
-            Done {
-                codes,
-                made: read(i)?,
-                kept: read(i)?,
-                stay: read(i)?,
-                guards: read(i)?,
-                failed: read(i)?,
-            },
-        )
+        .Some(Done { codes, made: read(i)?, kept: read(i)?, stay: read(i)?, failed: read(i)? })
 
 impl Part:
     # Writes it for the instance that takes it, with holes for the stored code.

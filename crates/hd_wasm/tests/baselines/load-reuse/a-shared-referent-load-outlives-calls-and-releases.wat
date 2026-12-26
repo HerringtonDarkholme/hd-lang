@@ -43,7 +43,7 @@
     ;; 41 |     h.a + n
     i64.add
   )
-  (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 25 |         c := self.count.clone()
     global.get $stack
     global.get $stack_limit
@@ -83,13 +83,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
-    i32.load $heap
-    local.tee $t3
-    if
-      local.get $t2
-      call $"impl[T] Drop for Arc[T].drop[i64]"
-    end
+    call $"impl[T] Drop for Arc[T].drop[i64]"
     i64.extend_i32_u
     ;; 25 |         c := self.count.clone()
     local.get $t0

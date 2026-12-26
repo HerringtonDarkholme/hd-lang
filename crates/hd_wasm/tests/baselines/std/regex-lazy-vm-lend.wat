@@ -277,17 +277,10 @@
     local.get $matches
     return_call $"impl Iterator[Captures] for CaptureMatches.next"
   )
-  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t1 i32)
+  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; (no span)
     local.get $t0
-    local.tee $t1
-    i32.load8_u $heap offset=88
-    if (result i32)
-      i32.const 0
-    else
-      local.get $t1
-      call $"impl SearchCursor.next"
-    end
+    call $"impl SearchCursor.next"
     i32.eqz
     if
       i32.const 0
@@ -302,43 +295,43 @@
     local.get $t0
     i32.const 84
     i32.add
-    local.tee $t2
-    local.set $t3
+    local.tee $t1
+    local.set $t2
     block
       block
-        local.get $t2
+        local.get $t1
         i32.load $heap
         i32.eqz
         br_if 0
-        local.get $t3
-        local.set $t4
+        local.get $t2
+        local.set $t3
         br 1
       end
     end
     block
-      local.get $t4
+      local.get $t3
       i32.eqz
       br_if 0
-      local.get $t4
+      local.get $t3
       i32.load $heap
       local.get $t0
       i32.load $heap offset=64
       local.tee $t0
-      local.set $t4
+      local.set $t3
       block
-        local.get $t4
+        local.get $t3
         i32.eqz
         br_if 0
-        local.get $t4
+        local.get $t3
         i32.const 8
         i32.sub
-        local.tee $t4
+        local.tee $t3
         i32.load $heap
-        local.tee $t2
+        local.tee $t1
         i32.eqz
         br_if 0
-        local.get $t4
-        local.get $t2
+        local.get $t3
+        local.get $t1
         i32.const 1
         i32.add
         i32.store $heap
@@ -346,15 +339,15 @@
       local.get $t0
       call $"impl Vm.groups"
       local.set $t0
-      local.set $t4
-      local.set $t2
       local.set $t3
-      local.set $t5
-      local.get $t4
-      local.get $t0
-      local.get $t5
+      local.set $t1
+      local.set $t2
+      local.set $t4
       local.get $t3
+      local.get $t0
+      local.get $t4
       local.get $t2
+      local.get $t1
       return
     end
     i32.const 0
@@ -370,17 +363,10 @@
     local.get $matches
     return_call $"impl Iterator[Match] for Matches.next"
   )
-  (func $"impl Iterator[Match] for Matches.next" (param $t0 i32) (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t1 i32)
+  (func $"impl Iterator[Match] for Matches.next" (param $t0 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
-    local.tee $t1
-    i32.load8_u $heap offset=88
-    if (result i32)
-      i32.const 0
-    else
-      local.get $t1
-      call $"impl SearchCursor.next"
-    end
+    call $"impl SearchCursor.next"
     i32.eqz
     if
       i32.const 0
@@ -393,23 +379,23 @@
     i32.const 84
     i32.add
     local.tee $t0
-    local.set $t2
+    local.set $t1
     block
       block
         local.get $t0
         i32.load $heap
         i32.eqz
         br_if 0
-        local.get $t2
-        local.set $t3
+        local.get $t1
+        local.set $t2
         br 1
       end
     end
     block
-      local.get $t3
+      local.get $t2
       i32.eqz
       br_if 0
-      local.get $t3
+      local.get $t2
       i32.load $heap
       local.set $t0
       i32.const 0
@@ -429,7 +415,7 @@
       i32.load $heap offset=252
       i64.load $heap
       i32.wrap_i64
-      local.set $t3
+      local.set $t2
       i32.const 1
       local.get $t0
       i32.load $heap offset=260
@@ -447,16 +433,16 @@
       i32.load $heap offset=252
       i64.load $heap offset=8
       i32.wrap_i64
-      local.set $t2
+      local.set $t1
       local.get $t0
       i32.load $heap offset=80
       local.get $t0
       i32.load $heap offset=84
       local.set $t0
-      local.get $t3
       local.get $t2
+      local.get $t1
       i32.gt_u
-      local.get $t2
+      local.get $t1
       local.get $t0
       i32.gt_u
       i32.or
@@ -464,28 +450,28 @@
         call $rt:panic
         unreachable
       end
-      local.get $t3
+      local.get $t2
       i32.add
       i32.const 16
-      local.get $t3
       local.get $t2
+      local.get $t1
       i32.ne
       select
+      local.get $t1
       local.get $t2
-      local.get $t3
       i32.sub
       local.set $t0
-      local.tee $t4
+      local.tee $t3
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t4
+        local.get $t3
         call $retain
       end
-      local.get $t4
-      local.get $t0
       local.get $t3
+      local.get $t0
       local.get $t2
+      local.get $t1
       return
     end
     i32.const 0

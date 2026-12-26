@@ -63,17 +63,10 @@
       end
     end
   )
-  (func $fill (param $items i32) (param $value i32) (local $t0 i32) (local $t1 i32)
+  (func $fill (param $items i32) (param $value i32)
     ;; 7 |     items.fill(value)
     local.get $items
     local.get $value
-    local.set $t0
-    local.tee $t1
-    i32.load $heap offset=8
-    if
-      local.get $t1
-      local.get $t0
-      return_call $"impl[T < Clone] List[T] #2.fill[i32]"
-    end
+    return_call $"impl[T < Clone] List[T] #2.fill[i32]"
   )
 )

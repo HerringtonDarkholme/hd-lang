@@ -20,7 +20,6 @@ use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.opt.builds.verifies
 use pkg.wasm_opt.constant.VTable
-use pkg.wasm_opt.copies.Tiny
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.ends.{Calls, Ended, Ends}
@@ -75,8 +74,6 @@ pub struct Module:
     ## Which of them the workers keep until [`ends`]: only the instructions
     ## that name something are here (`Func.thin`).
     pub away: List[bool] = []
-    ## The tests of those among them that are worth a copy in a caller.
-    pub guards: List[Tiny?] = []
     pub parts: Parts? = .None
     ## The code of the functions of `funcs` that hold only what [`fold`] and the
     ## steps before it read (`Func.thin`). [`passes`] reads the rest.
@@ -198,7 +195,6 @@ fn take(m: &mut Module, given: Given, parts: Parts, settings: &Settings) -> void
             m.funcs[k] = f
     m.final = given.final
     m.away = given.away
-    m.guards = given.guards
     if settings.stays:
         m.parts = .Some(parts)
 

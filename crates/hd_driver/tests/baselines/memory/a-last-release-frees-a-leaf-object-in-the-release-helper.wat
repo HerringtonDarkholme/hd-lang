@@ -8,7 +8,6 @@
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
-  (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $x f64) (local $t1 f64) (local $t2 f64)
     ;; 18 |     for i in 0..1000:
@@ -161,18 +160,10 @@
     local.get $t0
     call $rt:release_drain
   )
-  (func $rt:release_ref (param $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
-    local.tee $t1
-    global.get $std/rt.alloc/heap
-    i32.lt_u
-    if (result i32)
-      i32.const 0
-    else
-      local.get $t1
-      call $release_acyclic
-    end
+    call $release_acyclic
     local.tee $t0
     i32.eqz
     if
@@ -189,14 +180,14 @@
     end
     local.get $t0
     i32.load $heap offset=4
-    local.tee $t2
+    local.tee $t1
     i32.const 65535
     i32.and
     i32.eqz
     if
       local.get $t0
-      local.get $t2
-      local.get $t2
+      local.get $t1
+      local.get $t1
       i32.const 1040187392
       i32.and
       i32.const 25
@@ -217,7 +208,6 @@
   (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
-  (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $x f64) (local $t1 f64) (local $t2 f64) (local $t3 i32) (local $t4 i32)
     ;; 18 |     for i in 0..1000:
@@ -385,18 +375,10 @@
     local.get $t0
     call $rt:release_drain
   )
-  (func $rt:release_ref (param $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
-    local.tee $t1
-    global.get $std/rt.alloc/heap
-    i32.lt_u
-    if (result i32)
-      i32.const 0
-    else
-      local.get $t1
-      call $release_acyclic
-    end
+    call $release_acyclic
     local.tee $t0
     i32.eqz
     if
@@ -413,14 +395,14 @@
     end
     local.get $t0
     i32.load $heap offset=4
-    local.tee $t2
+    local.tee $t1
     i32.const 65535
     i32.and
     i32.eqz
     if
       local.get $t0
-      local.get $t2
-      local.get $t2
+      local.get $t1
+      local.get $t1
       i32.const 1040187392
       i32.and
       i32.const 25

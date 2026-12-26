@@ -43,7 +43,7 @@
     i32.const 0
     local.get $values.len
   )
-  (func $scalar_back (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $scalar_back (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 14 |     text.chars().rev().next()
     global.get $stack
     global.get $stack_limit
@@ -77,18 +77,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    i32.load $heap offset=8
-    local.get $t1
-    i32.load $heap offset=12
-    local.tee $t2
-    i32.ge_u
-    if (result i32)
-      i32.const 1114112
-    else
-      local.get $t1
-      call $"impl DoubleEndedIterator[char] for Chars.next_back"
-    end
+    call $"impl DoubleEndedIterator[char] for Chars.next_back"
     local.get $t0
     i32.load $heap offset=8
     local.tee $text.0
