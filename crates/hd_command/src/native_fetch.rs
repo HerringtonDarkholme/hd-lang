@@ -19,10 +19,12 @@ fn failed(message: &str) -> Vec<Diag> {
 
 /// Fetches the libraries that `loaded`, the packages in `directories`, still
 /// needs, records their pins in `hd.sum` (`cli.dep.build-records`), and loads
-/// the packages again. Gives each program's problems with it.
+/// the packages again, with `edited` in place of its file as before. Gives
+/// each program's problems with it.
 pub(crate) fn fetch_missing(
     remote: &mut Remote,
     directories: &[&Path],
+    edited: Option<Edits<'_>>,
     loaded: &mut hd_deps::Loaded,
 ) -> Result<Vec<Vec<Diag>>, String> {
     let mut problems = vec![Vec::new(); loaded.programs.len()];
@@ -46,7 +48,7 @@ pub(crate) fn fetch_missing(
             loaded.clone()
         } else {
             let members: Vec<&Path> = start.members.iter().map(PathBuf::as_path).collect();
-            remote.load(&members, None, Mode::Verify)?
+            remote.load(&members, edited, Mode::Verify)?
         };
         match fetch(remote, members) {
             Ok(pins) if pins.is_empty() => {}
@@ -62,7 +64,7 @@ pub(crate) fn fetch_missing(
         }
     }
     if changed {
-        *loaded = remote.load(directories, None, Mode::Verify)?;
+        *loaded = remote.load(directories, edited, Mode::Verify)?;
     }
     Ok(problems)
 }

@@ -183,6 +183,12 @@ impl Reporter {
         self.finish(crate::HD_FAILURE)
     }
 
+    /// The end of a durable run that is refused (`cli.resume.refused`).
+    pub(crate) fn refuse(&mut self, message: &str) -> std::process::ExitCode {
+        self.diag(&Diag::error(None, message));
+        self.finish(1)
+    }
+
     /// The end of the command: in JSON mode its summary
     /// (`cli.json.summary.command-result`), then `status`.
     pub(crate) fn finish(&mut self, status: u8) -> std::process::ExitCode {

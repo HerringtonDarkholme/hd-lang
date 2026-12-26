@@ -1,0 +1,154 @@
+## The packages and files that a command compiles: loaded here
+## ([`pkg.deps.program`], [`pkg.deps.place`]), and taken by the compiler, which
+## names each by a number.
+##
+## Cost: the load, and what it found once to the compiler as JSON.
+use pkg.command.compile.{Builds, programs, single}
+use pkg.command.places.{cache_root, here}
+use pkg.deps.assets.Assets
+use pkg.deps.cache.Cache
+use pkg.deps.commands.install_source
+use pkg.deps.machine.Machine
+use pkg.deps.place.{file_in, targets}
+use pkg.deps.program.{Loaded, Loader, Program}
+use pkg.deps.remote.Remote
+use pkg.deps.workspace.Manifests
+use pkg.host.Launcher
+use pkg.project.manifest.Grant
+use std.encoding.Serialize
+use std.encoding.json.encode
+use std.fs.{FsRead, canonicalize}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.time.{Clock, now}
+
+## A package that is ready to compile.
+pub struct Package:
+    pub number: u64
+    pub directory: string
+    pub name: string
+    pub program: Program
+
+## The end of a command that needs a package and finds none
+## (`cli.run.package-only`).
+pub fn no_package(command: string) -> string:
+    "`hd $command` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`"
+
+fn json[T < Serialize](value: T) -> string:
+    encode(value).expect("no package holds a number that JSON cannot")
+
+## A loader of this command's packages.
+fn loader(cache: string) -> Loader $ Launcher:
+    launcher := $.use(Launcher)
+    assets := launcher.target().map(fn(target): Assets { cache: Cache { root: cache }, target })
+    Loader::new(launcher.version(), assets)
+
+## The packages in `directories`, in that order. One that cannot be read ends
+## the command.
+pub fn load!(
+    directories: List[string],
+    builds: &Builds,
+) -> Result[List[Package], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    listed := now().unix_milliseconds()
+    cache := "${cache_root()?}"
+    let mut loader = loader(cache)
+    let mut remote = Remote::new(cache)
+    for directory in &directories:
+        loader.add!(*directory, &mut remote)
+    taken!(loader.finish(), directories, listed, builds)
+
+## The package that `hd install` builds.
+pub struct Installed:
+    pub package: Package
+    ## What a fetched one is a version of.
+    pub fetched: Fetched?
+
+pub struct Fetched:
+    pub host: string
+    pub version: string
+    ## Its `HOST_PATH@VERSION`.
+    pub key: string
+
+## The package that the target `word` of `hd install` names
+## (`cli.install.source`, `cli.install.resolve`).
+pub fn installed!(
+    word: string,
+    builds: &Builds,
+) -> Result[Installed, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    listed := now().unix_milliseconds()
+    cache := "${cache_root()?}"
+    let mut loader = loader(cache)
+    let mut remote = Remote::new(cache)
+    windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
+    toolchain := $.use(Launcher).version()
+    source := install_source!(word, windows, toolchain, &mut remote)?
+    let (directory, fetched): (string, Fetched?) = match source:
+        .Path(text) =>
+            found := here()?.join(text)
+            directory := "${canonicalize!(found).map_err(fn(e): "$e")?}"
+            if !Manifests::new().declares_package!(directory)?:
+                return .Err("installation source needs an hd.toml declaring a package")
+            loader.add!(directory, &mut remote)
+            (directory, .None)
+        .Fetched(source) =>
+            directory := source.selection.packages[source.first].directory
+            loader.add_selected!(source.selection, source.first)
+            fetched := Fetched { host: source.host, version: source.version, key: source.key }
+            (directory, .Some(fetched))
+    for package in taken!(loader.finish(), [directory], listed, builds)?:
+        return .Ok(Installed { package, fetched })
+    .Err("one package has one program")
+
+## Has the compiler take what a loader found, listed from the time `listed` on.
+fn taken!(
+    loaded: Loaded,
+    directories: List[string],
+    listed: i64,
+    builds: &Builds,
+) -> Result[List[Package], string] $ Launcher:
+    numbers := programs!(builds, listed, &directories, json(&loaded))?
+    let Loaded { files, programs } = loaded
+    let mut out: List[Package] = []
+    for (program, number) in programs.into_iter().zip(numbers):
+        program := program?
+        found := &files[program.files]
+        out.push(Package { number: number?, directory: found.directory, name: found.name, program })
+    .Ok(out)
+
+## The packages that `hd COMMAND` works on in the current directory: with
+## `names`, or at a workspace's root, members of it
+## (`cli.workspace.members`).
+pub fn worked_on!(
+    command: string,
+    names: &List[string],
+) -> Result[List[string], string] $ FsRead + Sys:
+    found := targets!("${here()?}", names)?
+    match found.members:
+        .Some(members) =>
+            .Ok(members.map(fn(m): m.directory))
+        .None => .Ok([found.package.ok_or(no_package(command))?])
+
+## A program of one file (`cli.file.run`).
+pub struct Alone:
+    pub number: u64
+    ## The package around it, and its grants.
+    pub directory: string?
+    pub capabilities: List[(string, Grant)]
+
+## FILE as a program of its own, whether or not a package holds it: only FILE
+## is a source, and it may use only std (`module.single-file.definition`).
+## With `text` it is what standard input holds, which no package is around
+## (`cli.stdin.program`).
+pub fn alone!(
+    file: string,
+    text: string?,
+    builds: &Builds,
+) -> Result[Alone, string] $ FsRead + Launcher + Sys:
+    path := Path(file)
+    parent := path.parent().map(fn(p): "$p").unwrap_or("")
+    found := file_in!("${here()?.join(file)}", parent)
+    number := single!(builds, file, text, json(&found))?
+    single := found.single?
+    if text.is_some():
+        return .Ok(Alone { number, directory: .None, capabilities: [] })
+    .Ok(Alone { number, directory: found.package, capabilities: single.capabilities })

@@ -20,6 +20,10 @@ use crate::linter::{Level, Linter};
 use crate::repl::Desk;
 use crate::{disk, doc_job, lsp_job, stdlib};
 
+pub(crate) mod build;
+mod durable;
+pub(crate) mod run;
+
 /// The answer to `job`, or why it has none. `desk` has the program's session
 /// of a REPL.
 pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
@@ -83,6 +87,20 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         }
         "repl" => in_session(r.rest().to_vec(), desk),
         "reply" => reply(r.blob().to_vec()),
+        "programs" => build::programs(&mut r),
+        "single" => build::single(&mut r),
+        "module" => build::module(&mut r),
+        "package" => build::package(&mut r),
+        "write" => build::write(&mut r),
+        "native" => build::native(&mut r),
+        "prebuilt" => build::prebuilt(&mut r),
+        "libraries" => build::libraries(&mut r),
+        "digest" => build::digest(&mut r),
+        "exec" => run::exec(&mut r),
+        "runs" => durable::list(&mut r),
+        "cancel" => durable::cancel(&mut r),
+        "providers" => durable::providers(&mut r),
+        "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.
@@ -315,7 +333,14 @@ fn fixed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     whole(r)?;
     let lint = linter(levels)?;
     let root = disk::targets(&[])?.package.ok_or("the package is gone")?;
-    let program = disk::load_package_with(&root, &texts);
+    // What the package grants and requires is of the manifest as fixed.
+    let manifest = texts.iter().find(|(listed, _)| *listed == "hd.toml");
+    let program = disk::load_package_with(&root, manifest.map(|&(_, text)| text)).map(|mut p| {
+        for (listed, text) in &texts {
+            p.sources.set_text(listed, text);
+        }
+        p
+    });
     talk(move || {
         Ok(encode(&match program {
             Ok(program) => check_cmd::fix_package(program, lint),

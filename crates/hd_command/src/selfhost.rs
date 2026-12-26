@@ -533,15 +533,15 @@ fn image(program: Program) -> Result<Image, String> {
     let mut sources = sources.with_entry(&entry);
     sources.only_program(&entry);
     let mut rep = Reporter::stderr(false);
-    let key =
-        crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
+    let key = crate::built::stage_image_key(&sources)
+        .ok_or_else(|| format!("{}: no build key", what()))?;
     let path = image_path(program, key);
     drop(span);
     let path = if let Some(path) = kept_image(key, &path) {
         path
     } else {
-        let wasm = crate::build_stage(&sources, &mut rep)
-            .map_err(|_| format!("{} does not build", what()))?;
+        let wasm =
+            crate::built::stage(&sources, &mut rep).map_err(|why| format!("{}: {why}", what()))?;
         published(&wasm, crate::engine::stage_image, key, &path)?
     };
     Ok(Image {
@@ -577,7 +577,7 @@ mod tests {
         }
         mark_used(&dir.join("used.cwasm"));
         remove_unused(&dir);
-        // cost: the few files this test made.
+        // cost: the test's own six files.
         let mut left: Vec<_> = std::fs::read_dir(&dir)?
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<Result<_, _>>()?;

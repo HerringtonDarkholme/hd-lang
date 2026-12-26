@@ -111,6 +111,11 @@ pub struct HostProvider:
     pub malformed: string? = .None
     pub line: u32
 
+impl HostProvider:
+    ## Whether it names a C library.
+    pub fn binds_c(&self) -> bool:
+        self.c.is_some()
+
 ## One `[[executable]]` table; a field that is missing or no string is
 ## `.None`.
 @derive(Serialize)

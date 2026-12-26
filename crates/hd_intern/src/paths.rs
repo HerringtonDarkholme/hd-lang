@@ -73,11 +73,16 @@ fn slot(table: u64, hash: u64) -> usize {
 }
 
 /// The id this thread last found for `hash` in `table`, if `is` confirms it.
+/// A hit counts its hash here, and a miss in its shard: which of the two a
+/// lookup is depends on what else the thread looked up, not on its work.
 fn read_through(table: u64, hash: u64, is: impl Fn(u32) -> bool) -> Option<u32> {
     READ_THROUGH.with_borrow(|rt| {
         let &(t, w) = rt.get(slot(table, hash))?;
         let id = u32::try_from(w & 0xffff_ffff).expect("id").checked_sub(1)?;
-        (t == table && w >> 32 == hash >> 32 && is(id)).then_some(id)
+        (t == table && w >> 32 == hash >> 32 && is(id)).then(|| {
+            hd_base::work::add(hd_base::work::Counter::Hashes, 1);
+            id
+        })
     })
 }
 

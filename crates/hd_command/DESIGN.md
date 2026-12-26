@@ -215,7 +215,7 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 `hd fmt` was the first to have workers. On the 14 MB of `selfhost/` it takes
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
-**What it asks of the compiler** (`asked.rs`,
+**What it asks of the compiler** (`asked.rs`, `asked/`,
 `selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
 17 of #3384 are done, so a command that compiles sends it a job through
 `Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
@@ -227,6 +227,15 @@ other tasks run on. Its new cache entries reach the disk when the program has
 ended, so after the report (`publish_last`). A check with nothing to do takes
 5 ms longer than when the command was in Rust, the start of the program: 26 ms
 in place of 21 for a package of one file, in a development build.
+
+**Running and installing** (`selfhost/src/command/{build,run,resume,install}.hd`).
+These read the command line, choose the package, the program, the engine, the
+grants and the time limit, and refuse what cannot run. They word every message
+and pick the status. What Rust keeps is a job each: a module's compile, its
+image, its write, a run on an engine, the C libraries that a module needs, the
+hash of a file, and a durable run's record. A module stays in Rust under a
+number from its compile to its run, so no program byte crosses twice. `hd install`
+reads and writes its registry, launchers and payloads through std's traits.
 
 **Fixing** (`selfhost/src/command/check.hd`, `cli.check.fix.*`,
 `cli.lint.fix.*`). `selfhost/src/diag/fix.hd` picks the fix-its and runs the
@@ -438,7 +447,7 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`durable_cmd.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`hd_run::runs`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of
