@@ -14,9 +14,8 @@ pub struct Shaping:
 impl Shapes for Shaping:
     fn reference(&self, ty: u32) -> Reference?:
         let mut types = self.build.types()
-        let (target, fat) = types.target(ty)?
-        whole := types.ownership(ty)?
-        .Some(Reference { target, whole, fat, mutable: types.mutable_ref(ty) })
+        let (target, fat, whole, mutable) = types.pointer(ty)?
+        .Some(Reference { target, whole, fat, mutable })
 
     fn strip(&self, ty: u32) -> u32:
         let mut types = self.build.types()
