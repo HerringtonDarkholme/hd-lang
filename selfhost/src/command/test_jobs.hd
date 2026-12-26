@@ -1,0 +1,448 @@
+## What `hd test` asks of the compiler and of the engines that run its cases,
+## which are still in Rust (`crates/hd_command/src/test_cmd.rs`). Each is a
+## job as [`pkg.command.compile`] has them:
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `tests` | a [`Selection`] | the packages that it names |
+## | `test build` | a package's number | its reports, and its [`Plan`] when none is an error |
+## | `test run` | a [`Run`] | nothing: the cases run while `hd` goes on |
+## | `tested` | | the [`Event`]s since the last one, at least one |
+## | `test source` | a listed path | the file as the run compiled it, and where it is |
+##
+## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
+## has every event that waits, so many short cases take few jobs.
+use pkg.command.compile.{asked, job, put_settings, put_text}
+use pkg.command.denied.Needs
+use pkg.command.engine.Engine
+use pkg.command.words.Cap
+use pkg.diag.record.{Report, read_reports}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.project.manifest.Grant
+use pkg.types.wire.{Reader, Writer}
+
+## What a command line names, and how its test programs are built.
+pub struct Selection:
+    pub file: string? = .None
+    pub packages: List[string] = []
+    pub filter: string? = .None
+    pub engine: Engine = Engine.Node
+    pub release: bool = false
+    pub target: string? = .None
+    pub jobs: usize? = .None
+
+## A package that the command tests.
+pub struct Unit:
+    ## FILE, as the package lists it.
+    pub file: string?
+    ## In workspace mode, the member's directory below the root.
+    pub member: string?
+
+## What a build of a package's tests gives.
+pub struct Plan:
+    ## The package's directory, or that of a single file.
+    pub root: string
+    pub single_file: bool
+    ## The grants of its tests: its production and development tables.
+    pub grants: List[(string, Grant)]
+    ## Its source files, below `root`; none for a single file.
+    pub sources: List[string]
+    ## The hash of what builds and runs the tests, besides the package.
+    pub toolchain: Hash128
+    pub programs: List[Program]
+    pub cases: List[Case]
+    pub records: List[Record]
+
+## One of the modules that hold the cases.
+pub struct Program:
+    ## The file that a refusal names; empty for the unit tests.
+    pub name: string
+    ## Why its needs cannot be read.
+    pub fault: string? = .None
+    ## What an integration test or a doc test needs of its host.
+    pub needs: Needs = Needs {}
+    ## Each trait that a case's row names, and the file of that case.
+    pub rows: List[(string, string)] = []
+
+## The outcome of a case that never runs, a doc test which must not compile.
+@derive(Eq, Debug)
+pub enum Fixed:
+    Passed
+    Failed(why: string)
+
+pub struct Case:
+    ## Its program, by its place in the plan.
+    pub program: usize = 0
+    ## As reports name it.
+    pub file: string
+    pub name: string
+    ## The function that registers it: `it`, `it_each`, `it_prop` or
+    ## `it_prop_with`.
+    pub kind: string = "it"
+    pub line: u32 = 1
+    pub ignore: string? = .None
+    pub expect_panic: string? = .None
+    ## What of it cannot run yet.
+    pub unsupported: string? = .None
+    ## The numbers that its program runs it by.
+    pub exports: (u32, u32)? = .None
+    pub fixed: Fixed? = .None
+    ## The module part of its snapshot files' folder
+    ## (`std-testing.snapshot-file.module`).
+    pub snapshots: string = ""
+    ## Its test program (`cli.test.program`), by its place in the plan.
+    pub record: usize = 0
+    ## The file that its `Args.program` returns, for a case of an integration
+    ## test or a doc test (`cli.test.env.args.program`).
+    pub here: string? = .None
+
+## Where a fingerprint gets a source hash from (`cli.test.fingerprint`).
+@derive(Eq, Debug)
+pub enum Source:
+    Hash(hash: Hash128)
+    ## The environment variables.
+    Environment
+    ## Every source file, which a program reads that starts the package's
+    ## executables and tasks (`cli.test.process`).
+    Every
+
+## A test program (`cli.test.program`): a module's unit tests, an integration
+## test file, or a doc test.
+pub struct Record:
+    pub id: string
+    pub sources: List[Source] = []
+    ## Whether its cases may read the package's files, and not only their
+    ## snapshots.
+    pub whole: bool = false
+    ## The hash of its cases as the source writes them.
+    pub cases: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+## What the cases of a package are run with.
+pub struct Run:
+    pub unit: u32
+    pub update: bool = false
+    pub shrink_fresh: bool = false
+    pub durable: bool = false
+    ## In milliseconds.
+    pub time_limit: u64? = .None
+    pub caps: List[Cap] = []
+
+## A case to run, by its place in the plan.
+pub struct Chosen:
+    pub case: usize
+    ## The base seed of a property.
+    pub seed: i64? = .None
+    ## Its name in its snapshot files' names.
+    pub slug: string
+
+pub enum Event:
+    ## Every case ended.
+    End
+    Ended(result: Ended)
+    ## What the builds of the programs that a test may start report.
+    Reports(reports: List[Report])
+    ## Those are errors, so no case runs.
+    Stopped
+    ## The run itself failed.
+    Failed(why: string)
+
+## A finished case, or a finished row of an `it_each` case.
+pub struct Ended:
+    ## Its place among the chosen cases.
+    pub case: usize
+    ## The row and how many its table has; a table without rows ends once,
+    ## with row 0 of 0.
+    pub row: (u32, u32)? = .None
+    pub status: i64 = 0
+    pub trapped: bool = false
+    pub stderr: string = ""
+    ## Why the runner fails it, whatever the case did.
+    pub failure: string? = .None
+    ## Why it ignored itself.
+    pub skipped: string? = .None
+    ## A failed property's input, and how it was shrunk.
+    pub input: string? = .None
+    pub shrink: string? = .None
+    ## What a property dropped past its draw limit.
+    pub overruns: string? = .None
+    pub notice: string? = .None
+    ## The category and message of its panic, as the host recorded them.
+    pub panic: (string, string)? = .None
+    ## The panic's frames, where a report shows them.
+    pub frames: List[string] = []
+    ## What failing `snapshot` calls recorded in an update run.
+    pub snapshots: List[string] = []
+    ## Where the lines of its program come from, when it has `snapshots`.
+    pub origin: Origin = Origin.Unknown
+
+pub enum Origin:
+    Unknown
+    ## The package's files.
+    Package
+    ## A doc test's program: its path, and where each line is from.
+    Doc(path: string, lines: List[DocLine])
+
+## The source of a line of a doc test's program (`cli.test.doc.source`).
+pub struct DocLine:
+    pub file: string
+    pub line: u32
+    ## Whether it is a `##` line, and not one of an included file.
+    pub comment: bool
+    ## How many columns right of its place in the block the line is.
+    pub shift: i32
+
+fn flag(r: &mut Reader) -> bool:
+    r.u8() == 1
+
+fn text(r: &mut Reader) -> string?:
+    if flag(r): .Some(r.str()) else: .None
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn pair(r: &mut Reader) -> (string, string):
+    first := r.str()
+    (first, r.str())
+
+fn numbers(r: &mut Reader) -> (u32, u32)?:
+    if !flag(r):
+        return .None
+    first := r.u32()
+    .Some((first, r.u32()))
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+## The packages that `selection` names; `.None` when it names none and there
+## is none here.
+pub fn load!(selection: &Selection) -> Result[List[Unit]?, string] $ Launcher:
+    let mut w = job("tests")
+    put_text(&mut w, selection.file)
+    w.len(selection.packages.len())
+    for name in &selection.packages:
+        w.str(*name)
+    put_text(&mut w, selection.filter)
+    w.str(if selection.engine == .Node: "node" else: "wasmtime")
+    put_flag(&mut w, selection.release)
+    put_settings(&mut w, selection.target, selection.jobs)
+    asked!(w, units)
+
+fn units(r: &mut Reader) -> List[Unit]?:
+    if !flag(r):
+        return .None
+    .Some([for _ in 0..r.count() => unit(r)])
+
+fn unit(r: &mut Reader) -> Unit:
+    file := text(r)
+    Unit { file, member: text(r) }
+
+## The reports of the tests of the package `unit`, and what they are.
+pub fn build!(unit: u32) -> Result[(List[Report], Plan?), string] $ Launcher:
+    let mut w = job("test build")
+    w.u32(unit)
+    asked!(w, fn(r):
+        reports := read_reports(r)
+        let built: Plan? = if flag(r): .Some(plan(r)) else: .None
+        (reports, built)
+    )
+
+fn plan(r: &mut Reader) -> Plan:
+    root := r.str()
+    single_file := flag(r)
+    grants := [for _ in 0..r.count() => grant(r)]
+    sources := texts(r)
+    toolchain := r.hash()
+    programs := [for _ in 0..r.count() => program(r)]
+    cases := [for _ in 0..r.count() => case(r)]
+    records := [for _ in 0..r.count() => record(r)]
+    Plan { root, single_file, grants, sources, toolchain, programs, cases, records }
+
+fn grant(r: &mut Reader) -> (string, Grant):
+    key := r.str()
+    value := match r.u8():
+        0 => Grant.Deny
+        1 => Grant.All
+        _ => Grant.Scopes(texts(r))
+    (key, value)
+
+fn put_grant(w: &mut Writer, key: string, grant: &Grant) -> void:
+    w.str(key)
+    match grant:
+        .Deny => w.u8(0)
+        .All => w.u8(1)
+        .Scopes(entries) =>
+            w.u8(2)
+            w.len(entries.len())
+            for entry in entries:
+                w.str(*entry)
+
+fn program(r: &mut Reader) -> Program:
+    name := r.str()
+    fault := text(r)
+    if fault.is_some():
+        return Program { name, fault }
+    host := texts(r)
+    packages := [for _ in 0..r.count() => texts(r)]
+    rows := [for _ in 0..r.count() => pair(r)]
+    Program { name, needs: Needs { host, packages }, rows }
+
+fn case(r: &mut Reader) -> Case:
+    program := usize(r.u32())
+    file := r.str()
+    name := r.str()
+    kind := r.str()
+    line := r.u32()
+    ignore := text(r)
+    expect_panic := text(r)
+    unsupported := text(r)
+    exports := numbers(r)
+    let fixed: Fixed? = .None
+    if flag(r):
+        fixed = .Some(
+            match text(r):
+                .Some(why) => .Failed(why)
+                .None => .Passed
+        )
+    snapshots := r.str()
+    record := usize(r.u32())
+    here := text(r)
+    Case {
+        program,
+        file,
+        name,
+        kind,
+        line,
+        ignore,
+        expect_panic,
+        unsupported,
+        exports,
+        fixed,
+        snapshots,
+        record,
+        here,
+    }
+
+fn record(r: &mut Reader) -> Record:
+    id := r.str()
+    sources := [for _ in 0..r.count() => source_of(r)]
+    whole := flag(r)
+    Record { id, sources, whole, cases: r.hash() }
+
+fn source_of(r: &mut Reader) -> Source:
+    match r.u8():
+        0 => .Hash(r.hash())
+        1 => .Environment
+        _ => .Every
+
+## Starts to run the cases `chosen` of `cases`.
+pub fn start!(
+    run: &Run,
+    cases: &List[Case],
+    chosen: &List[Chosen],
+) -> Result[void, string] $ Launcher:
+    let mut w = job("test run")
+    w.u32(run.unit)
+    put_flag(&mut w, run.update)
+    put_flag(&mut w, run.shrink_fresh)
+    put_flag(&mut w, run.durable)
+    put_flag(&mut w, run.time_limit.is_some())
+    for limit in run.time_limit:
+        w.u64(limit)
+    w.len(run.caps.len())
+    for cap in &run.caps:
+        put_grant(&mut w, cap.key, &cap.grant)
+    w.len(chosen.len())
+    for one in chosen:
+        case := &cases[one.case]
+        let (test, init) = case.exports.unwrap_or((0, 0))
+        w.u32(u32(case.program))
+        w.u32(test)
+        w.u32(init)
+        w.str(case.kind)
+        put_text(&mut w, case.expect_panic)
+        put_flag(&mut w, one.seed.is_some())
+        for seed in one.seed:
+            w.u64(u64(seed))
+        w.str(case.snapshots)
+        w.str(one.slug)
+        put_text(&mut w, case.here)
+    asked!(w, fn(_r): ())
+
+## What happened in the run since the last call, which waits until something
+## has.
+pub fn events!() -> Result[List[Event], string] $ Launcher:
+    asked!(job("tested"), fn(r):
+        let mut events: List[Event] = []
+        while r.ok() && !r.at_end():
+            events.push(event(r))
+        events
+    )
+
+fn event(r: &mut Reader) -> Event:
+    match r.u8():
+        0 => .End
+        1 => .Ended(ended(r))
+        2 => .Reports(read_reports(r))
+        3 => .Stopped
+        _ => .Failed(r.str())
+
+fn ended(r: &mut Reader) -> Ended:
+    case := usize(r.u32())
+    row := numbers(r)
+    status := i64(r.u64())
+    trapped := flag(r)
+    stderr := r.str()
+    failure := text(r)
+    skipped := text(r)
+    input := text(r)
+    shrink := text(r)
+    overruns := text(r)
+    notice := text(r)
+    let panicked: (string, string)? = .None
+    if flag(r):
+        panicked = .Some(pair(r))
+    frames := texts(r)
+    snapshots := texts(r)
+    origin := if snapshots.is_empty(): Origin.Unknown else: origin(r)
+    Ended {
+        case,
+        row,
+        status,
+        trapped,
+        stderr,
+        failure,
+        skipped,
+        input,
+        shrink,
+        overruns,
+        notice,
+        panic: panicked,
+        frames,
+        snapshots,
+        origin,
+    }
+
+fn origin(r: &mut Reader) -> Origin:
+    match r.u8():
+        0 => .Unknown
+        1 => .Package
+        _ =>
+            path := r.str()
+            .Doc(path, [for _ in 0..r.count() => doc_line(r)])
+
+fn doc_line(r: &mut Reader) -> DocLine:
+    file := r.str()
+    line := r.u32()
+    comment := flag(r)
+    DocLine { file, line, comment, shift: i32(r.u32()) }
+
+## The source file listed as `path` as the run compiled it, if there is one,
+## and its path on disk.
+pub fn source!(path: string) -> Result[(string?, string), string] $ Launcher:
+    let mut w = job("test source")
+    w.str(path)
+    asked!(w, fn(r):
+        text := text(r)
+        (text, r.str())
+    )

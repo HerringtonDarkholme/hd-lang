@@ -1,0 +1,493 @@
+## `hd test --affected` (spec/cli/command-line.md, "Affected Tests"): the
+## fingerprint of each test program (`cli.test.fingerprint`), and the records
+## of those that last passed in full (`cli.test.affected.record`), which are
+## in the build directory (`cli.test.affected.where`), so `hd clean` removes
+## them.
+##
+## A fingerprint must change whenever a change could change the program's
+## outcome, so it takes an input in when in doubt: a stale skip hides a
+## failure, while one more run only costs time.
+##
+## As in git's index and Cargo's fingerprints, a file is read only when its
+## change stamp is not the recorded one, and a fingerprint holds the hashes
+## of contents, never stamps.
+##
+## Cost: in each run, one listing for each directory of the package and one
+## step for each file, and a read of each file that changed; for each test
+## program one hash of its few inputs and one small file.
+use pkg.command.test_jobs.{Plan, Record, Source}
+use pkg.command.words.Cap
+use pkg.deps.workspace.Manifests
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.mono.stable.{Stable, stable}
+use std.collections.Set
+use std.fs.{Entry, FsRead, FsWrite, create_dir_all, list_dir, read_bytes, read_link, read_text}
+use std.fs.{remove_file, rename, stat, write_text}
+use std.host.Env
+use std.path.Path
+use std.text.StringBuilder
+use std.time.{Clock, Timestamp, now, s}
+
+## The options of a run that every fingerprint holds.
+pub struct Settings:
+    pub release: bool = false
+    pub seed: i64? = .None
+    pub update: bool = false
+    pub time_limit: u64? = .None
+    pub caps: List[Cap] = []
+
+## The records of one package: a file for each test program that last passed
+## in full.
+pub struct Records:
+    # Its directory.
+    at: Path
+    # Whether the directory is there.
+    made: bool = false
+
+impl Records:
+    pub fn new(root: string) -> Records:
+        Records { at: Path(root).join("build").join("test-records") }
+
+    ## A program's record: its name is a hash of the program's id, which the
+    ## file repeats, so two ids whose hashes meet never share one.
+    fn file(&self, id: string) -> Path:
+        let mut h = stable("test-record")
+        h.str(id)
+        self.at.join(h.finish().hex())
+
+    ## Whether `id` last passed in full with this fingerprint
+    ## (`cli.test.affected`).
+    pub fn passed!(&self, id: string, fingerprint: Hash128) -> bool $ FsRead:
+        read_text!(self.file(id)).ok() == .Some(record_text(id, fingerprint))
+
+    ## Records that `id` passed in full. A record that is as it was is kept
+    ## in place, and one that cannot be written is left out: the program then
+    ## runs again.
+    pub fn record!(&mut self, id: string, fingerprint: Hash128) -> void $ FsRead + FsWrite:
+        if !self.passed!(id, fingerprint):
+            self.replace!(self.file(id), record_text(id, fingerprint))
+
+    fn replace!(&mut self, file: Path, text: string) -> void $ FsWrite:
+        if !self.made:
+            self.made = create_dir_all!(self.at).is_ok()
+        partial := Path("$file.partial")
+        if write_text!(partial, text).is_ok():
+            _ := rename!(partial, file)
+
+    ## Removes the record of a program of which a case failed
+    ## (`cli.test.affected.failed`). One that stays would skip a failing
+    ## program, so a removal that fails is an error.
+    pub fn forget!(&self, id: string) -> Result[void, string] $ FsWrite:
+        match remove_file!(self.file(id)):
+            .Err(.NotFound(_)) => .Ok(())
+            removed =>
+                removed.map_err(fn(e): "$e")
+
+    ## The fingerprint of each test program of `plan`.
+    pub fn fingerprints!(
+        &mut self,
+        plan: &Plan,
+        settings: &Settings,
+    ) -> List[Hash128] $ Clock + Env + FsRead + FsWrite:
+        # Taken before any file is listed ([`stamp`]).
+        started := now()
+        common := common!(plan, settings)
+        let mut stamps = Stamps::read!(self.at.join("stamps"))
+        sources := plan.sources.iter().copied().collect::[Set[string]]()
+        let mut files = files!(Path(plan.root), &sources)
+        files.sort_by_key(fn(found): found.below)
+        let mut unit = stable("hd-test-snapshots")
+        let mut whole = stable("hd-test-package-data")
+        for found in &files:
+            hash := match &found.what:
+                .File(entry) => stamps.hash!(found.below, &entry, started)
+                .Link(target) => hash_of(target.to_utf8())
+            # A unit test reads only its snapshots and its regressions.
+            if (
+                found.below.starts_with("__snapshots__/")
+                || found.below.starts_with("__regressions__/")
+            ):
+                unit.str(found.below)
+                unit.hash(hash)
+            whole.str(found.below)
+            whole.hash(hash)
+        data := (unit.finish(), whole.finish())
+        let environment: Hash128? = .None
+        let every: Hash128? = .None
+        let mut out: List[Hash128] = []
+        for record in &plan.records:
+            let mut h = stable("hd-test-fingerprint-v3")
+            h.hash(common)
+            h.str(record.id)
+            for source in &record.sources:
+                match source:
+                    .Hash(hash) => h.hash(hash)
+                    .Environment =>
+                        environment = environment.or_else(environment_hash)
+                        h.hash(environment.unwrap_or(common))
+                    .Every =>
+                        if every.is_none():
+                            every = .Some(all_sources!(plan, &mut stamps, started))
+                        h.hash(every.unwrap_or(common))
+            h.hash(if record.whole: data._1 else: data._0)
+            h.hash(record.cases)
+            out.push(h.finish())
+        if stamps.changed():
+            self.replace!(stamps.file, stamps.text())
+        out
+
+fn record_text(id: string, fingerprint: Hash128) -> string:
+    "$id\n${fingerprint.hex()}\n"
+
+fn hash_of(bytes: List[u8]) -> Hash128:
+    xxh3_128(&bytes)
+
+## What every test program of a package shares: what builds and runs them,
+## the test options, and the manifests, with the grants and locked versions
+## that they hold.
+fn common!(plan: &Plan, settings: &Settings) -> Hash128 $ FsRead:
+    let mut h = stable("hd-test-common-v2")
+    h.hash(plan.toolchain)
+    h.u8(if settings.release: 1 else: 0)
+    h.str(debug(&settings.seed))
+    h.u8(if settings.update: 1 else: 0)
+    h.str(debug(&settings.time_limit))
+    h.len(settings.caps.len())
+    for cap in &settings.caps:
+        h.str(cap.text)
+    root := Path(plan.root)
+    let mut files = [root.join("hd.toml"), root.join("hd.sum")]
+    for workspace in Manifests::new().workspace_of!(plan.root):
+        files.push(Path(workspace.directory).join("hd.toml"))
+    for file in files:
+        h.str("$file")
+        match read_bytes!(file):
+            .Ok(bytes) =>
+                h.u8(1)
+                h.hash(hash_of(bytes))
+            .Err(_) => h.u8(0)
+    h.finish()
+
+## The names and values of the environment variables, which a program with
+## `std.host.Env` may read. Only their hash is kept.
+fn environment_hash() -> Hash128? $ Env:
+    let mut vars = $.use(Env).vars()
+    vars.sort()
+    let mut h = stable("hd-test-environment")
+    for (name, value) in vars:
+        h.str(name)
+        h.str(value)
+    .Some(h.finish())
+
+## Every source file, by its content.
+fn all_sources!(plan: &Plan, stamps: &mut Stamps, started: Timestamp) -> Hash128 $ FsRead:
+    let mut h = stable("hd-test-all-sources")
+    for below in &plan.sources:
+        h.str(*below)
+        match stat!(Path(plan.root).join(*below)):
+            .Ok(.Some(entry)) => h.hash(stamps.hash!(*below, &entry, started))
+            _ => h.u8(0)
+    h.finish()
+
+## A file that a test may read, and its path below the package.
+struct Found:
+    below: string
+    what: What
+
+enum What:
+    File(entry: Entry)
+    ## A link to a directory, and where it leads. It is not followed, so a
+    ## loop of links ends.
+    Link(target: string)
+
+## The files below `root` that a test may read but that are not in `sources`:
+## none in the build directory, and no hidden one. A FIFO, socket or device
+## is never opened.
+fn files!(root: Path, sources: &Set[string]) -> List[Found] $ FsRead:
+    let mut found: List[Found] = []
+    let mut directories = [""]
+    while true:
+        let .Some(directory) = directories.pop() else:
+            break
+        for entry in list_dir!(root.join(directory)).unwrap_or([]):
+            if entry.name.starts_with(".") || (directory == "" && entry.name == "build"):
+                continue
+            below := if directory == "": entry.name else: "$directory/${entry.name}"
+            match entry.kind:
+                .Directory => directories.push(below)
+                .File =>
+                    if !sources.contains(&below):
+                        found.push(Found { below, what: .File(entry) })
+                .Symlink =>
+                    match stat!(entry.path).ok().and_then(fn(target): target):
+                        .Some(target) if target.kind == .Directory =>
+                            link := read_link!(entry.path).ok().and_then(fn(path): path)
+                            text := link.map(fn(path): "$path").unwrap_or("")
+                            found.push(Found { below, what: .Link(text) })
+                        .Some(target) if target.kind == .File && !sources.contains(&below) =>
+                            found.push(Found { below, what: .File(target) })
+                        _ => ()
+                _ => ()
+    found
+
+## The stamp and the content hash of each file, from the last run, by its
+## path: `build/test-records/stamps`.
+struct Stamps:
+    file: Path
+    old: Map[string, (string, string)]
+    new: Map[string, (string, string)] = {}
+
+impl Stamps:
+    fn read!(file: Path) -> Stamps $ FsRead:
+        let mut old: Map[string, (string, string)] = {}
+        for line in read_text!(file).unwrap_or("").lines():
+            parts := line.split("\t").collect::[List[string]]()
+            if parts.len() == 3:
+                old[parts[0]] = (parts[1], parts[2])
+        Stamps { file, old }
+
+    ## The hash of the content of the file that is listed as `below`, which
+    ## is read unless its stamp is the recorded one.
+    fn hash!(&mut self, below: string, entry: &Entry, started: Timestamp) -> Hash128 $ FsRead:
+        stamp := stamp(entry, started)
+        for (was, hash) in self.old.get(&below).copied():
+            if stamp == .Some(was):
+                for held in parsed(hash):
+                    self.new[below] = (was, hash)
+                    return held
+        hash := hash_of(read_bytes!(entry.path).unwrap_or([]))
+        # A path that would break a line is never recorded.
+        if !below.contains("\t") && !below.contains("\n") && !below.contains("\r"):
+            for stamp in stamp:
+                self.new[below] = (stamp, hash.hex())
+        hash
+
+    ## Whether the file does not say the same.
+    fn changed(&self) -> bool:
+        if self.new.len() != self.old.len():
+            return true
+        for (below, held) in &self.new:
+            if self.old.get(below).copied() != .Some(*held):
+                return true
+        false
+
+    fn text(&self) -> string:
+        out := StringBuilder::new()
+        for (below, held) in &self.new:
+            out.push("$below\t${held._0}\t${held._1}\n")
+        out.build()
+
+## The change stamp of a file (`crates/hd_cache/DESIGN.md` §5.5): its size,
+## its times and which file it is. Any write moves the change time, which no
+## tool can set back, and a file put in its place is another file. `.None`,
+## so the file is read, for one that changed less than two seconds before
+## `started`: a write in the same tick would keep every field (git's "racily
+## clean" entries), and a file system may count in ticks of two seconds. So
+## too where the host does not say when a file changed.
+fn stamp(entry: &Entry, started: Timestamp) -> string?:
+    modified := entry.modified?
+    changed := entry.changed?
+    file := entry.file_id?
+    if modified + 2s >= started || changed + 2s >= started:
+        return .None
+    .Some("${entry.size} $modified $changed ${debug(&file)}")
+
+fn parsed(hex: string) -> Hash128?:
+    if hex.len() != 32:
+        return .None
+    .Some(Hash128 { hi: word(hex.slice(0, 16))?, lo: word(hex.slice(16, 32))? })
+
+fn word(hex: string) -> u64?:
+    let value: u64 = 0
+    for c in hex.chars():
+        value = (value << 4) | u64(c.to_digit(16)?)
+    .Some(value)
+
+tests:
+    use pkg.command.test_jobs.Record
+    use std.fs.{FsError, MemoryFs, symlink}
+    use std.host.ScriptedEnv
+    use std.testing.it_each
+    use std.time.ManualClock
+
+    ## A disk whose files changed long ago, which counts what is asked of it.
+    struct Disk:
+        files: *mut MemoryFs = MemoryFs::new()
+        read: *mut List[string] = box([])
+        listed: *mut List[string] = box([])
+
+    fn old(entry: Entry) -> Entry:
+        time := Timestamp::from_unix_milliseconds(1000)
+        Entry { ...entry, modified: .Some(time), changed: .Some(time) }
+
+    impl FsRead for Disk:
+        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+            self.read.push("$path")
+            self.files.read_bytes!(path)
+
+        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+            self.files.read_text!(path)
+
+        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+            self.listed.push("$path")
+            self.files.list_dir!(path).map(fn(entries): entries.into_iter().map(old).collect())
+
+        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+            self.files.stat!(path).map(fn(entry): entry.map(old))
+
+        fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
+            self.files.lstat!(path)
+
+        fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
+            self.files.read_link!(path)
+
+        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+            self.files.canonicalize!(path)
+
+    ## A package with a unit test program, and an integration test that reads
+    ## the environment and starts the package's programs.
+    fn plan(sources: List[string]) -> Plan:
+        Plan {
+            root: "/w/app",
+            single_file: false,
+            grants: [],
+            sources,
+            toolchain: hash_of([1]),
+            programs: [],
+            cases: [],
+            records: [
+                Record { id: "unit src/a.hd", sources: [.Hash(hash_of([2]))] },
+                Record {
+                    id: "test tests/t.hd",
+                    sources: [.Hash(hash_of([3])), .Every, .Environment],
+                    whole: true,
+                },
+            ],
+        }
+
+    fn put!(disk: &Disk, path: string, text: string) -> void:
+        $.with(FsWrite=disk.files):
+            create_dir_all!(Path(path).parent().unwrap()).unwrap()
+            write_text!(Path(path), text).unwrap()
+
+    fn prints!(
+        disk: &Disk,
+        plan: &Plan,
+        settings: Settings = Settings {},
+        user: string = "a",
+        time: i64 = 100_000,
+    ) -> List[Hash128]:
+        $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(time)),
+            Env=ScriptedEnv::new({ "USER": user }),
+            FsRead=box(Disk { files: disk.files, read: disk.read, listed: disk.listed }),
+            FsWrite=disk.files,
+        ):
+            let mut records = Records::new(plan.root)
+            records.fingerprints!(plan, &settings)
+
+    fn package!() -> Disk:
+        disk := Disk {}
+        for (path, text) in [
+            ("/w/hd.toml", "[workspace]\nmembers = [\"app\"]\n"),
+            ("/w/app/hd.toml", "[package]\nname = \"app\"\n"),
+            ("/w/app/src/a.hd", "a"),
+            ("/w/app/data/d.txt", "d"),
+            ("/w/app/__snapshots__/a/x-1.snap", "x"),
+            ("/w/app/.git/HEAD", "h"),
+            ("/w/app/build/out", "o"),
+        ]:
+            put!(&disk, path, text)
+        disk
+
+    ## Which of the two fingerprints a change makes others.
+    fn changed(before: &List[Hash128], after: &List[Hash128]) -> string:
+        "${before[0] != after[0]} ${before[1] != after[1]}"
+
+    it_each("a program runs again when what it may read changes", [
+        ("/w/app/data/d.txt", "false true"),
+        ("/w/app/data/new.txt", "false true"),
+        ("/w/app/src/a.hd", "false true"),
+        ("/w/app/__snapshots__/a/x-1.snap", "true true"),
+        ("/w/app/__regressions__/a/x", "true true"),
+        ("/w/app/hd.toml", "true true"),
+        ("/w/app/hd.sum", "true true"),
+        ("/w/hd.toml", "true true"),
+        ("/w/other", "false false"),
+        ("/w/app/.git/HEAD", "false false"),
+        ("/w/app/build/out", "false false"),
+        ("/w/app/data/build", "false true"),
+    ], body=fn!(row: (string, string)):
+        disk := package!()
+        plan := plan(["src/a.hd"])
+        before := prints!(&disk, &plan)
+        assert_equal(&prints!(&disk, &plan), &before)
+        put!(&disk, row._0, "[workspace]\nmembers = [\"app\"] # changed\n")
+        assert_equal(changed(&before, &prints!(&disk, &plan)), row._1)
+    )
+
+    it("options and the environment are part of a fingerprint"):
+        disk := package!()
+        plan := plan(["src/a.hd"])
+        before := prints!(&disk, &plan)
+        assert_equal(changed(&before, &prints!(&disk, &plan, user="b")), "false true")
+        for settings in [
+            Settings { release: true },
+            Settings { seed: .Some(1) },
+            Settings { update: true },
+            Settings { time_limit: .Some(1) },
+            Settings { caps: [Cap { key: "Http", grant: .Deny, text: "--cap Http=false" }] },
+        ]:
+            assert_equal(changed(&before, &prints!(&disk, &plan, settings=settings)), "true true")
+
+    it("a link to a directory is not followed, and one to a file is read"):
+        disk := package!()
+        plan := plan([])
+        $.with(FsWrite=disk.files):
+            symlink!(Path("."), Path("/w/app/data/loop")).unwrap()
+            symlink!(Path("d.txt"), Path("/w/app/data/link")).unwrap()
+        before := prints!(&disk, &plan)
+        assert_equal(disk.listed.iter().filter(fn(path): path.contains("data")).count(), 1)
+        put!(&disk, "/w/app/data/d.txt", "other")
+        assert_equal(changed(&before, &prints!(&disk, &plan)), "false true")
+
+    it("a run lists each directory, and reads each file once"):
+        for n in [8, 32]:
+            disk := package!()
+            for k in 0..n:
+                put!(&disk, "/w/app/data/$k/f.txt", "$k")
+            plan := plan(["src/a.hd"])
+            before := prints!(&disk, &plan)
+            # Three manifests, a source, three files and the new ones.
+            assert_equal(disk.read.len(), n + 7)
+            assert_equal(disk.listed.len(), n + 5)
+            disk.read.clear()
+            assert_equal(&prints!(&disk, &plan), &before)
+            # The manifests alone, by the stamps that the first run left.
+            assert_equal(disk.read.len(), 3)
+            # A file that changed just now is read each time.
+            disk.read.clear()
+            assert_equal(&prints!(&disk, &plan, time=2500), &before)
+            assert_equal(disk.read.len(), n + 7)
+
+    it("a record holds until the program changes or fails"):
+        disk := Disk {}
+        let mut records = Records::new("/w")
+        $.with(FsRead=disk.files, FsWrite=disk.files):
+            print := hash_of([1])
+            assert(!records.passed!("unit a", print))
+            records.record!("unit a", print)
+            assert(records.passed!("unit a", print))
+            assert(!records.passed!("unit b", print))
+            assert(!records.passed!("unit a", hash_of([2])))
+            records.record!("unit a", hash_of([2]))
+            assert(records.passed!("unit a", hash_of([2])))
+            assert_equal(records.forget!("unit a"), .Ok(()))
+            assert_equal(records.forget!("unit a"), .Ok(()))
+            assert(!records.passed!("unit a", hash_of([2])))
+
+    it("a hash is read back from its text"):
+        hash := hash_of([1, 2, 3])
+        assert_equal(parsed(hash.hex()), .Some(hash))
+        assert_equal(parsed("0123"), .None)
+        assert_equal(parsed("x".repeat(32)), .None)

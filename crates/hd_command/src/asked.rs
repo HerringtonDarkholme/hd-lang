@@ -12,7 +12,7 @@ use hd_driver::diagnostics::encode;
 
 use crate::check_cmd::{self, Options, Target};
 use crate::linter::{Level, Linter};
-use crate::{disk, stdlib};
+use crate::{disk, stdlib, test_cmd};
 
 pub(crate) mod build;
 mod durable;
@@ -28,6 +28,11 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
     let answer = match r.str() {
         "check" => check(&mut r),
         "levels" => named(&mut r),
+        "tests" => test_cmd::load(&mut r),
+        "test build" => test_cmd::build(&mut r),
+        "test run" => test_cmd::run(&mut r),
+        "tested" => test_cmd::tested(&mut r),
+        "test source" => test_cmd::source(&mut r),
         "programs" => build::programs(&mut r),
         "single" => build::single(&mut r),
         "module" => build::module(&mut r),
@@ -55,7 +60,7 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
 
 /// The program and this side are of one build, so a job that does not read
 /// whole is a bug of `hd`.
-fn whole(r: &Reader<'_>) -> Result<(), String> {
+pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
     if r.ok() && r.at_end() {
         return Ok(());
     }
@@ -92,6 +97,31 @@ fn check(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     out.u64(checked as u64);
     out.bytes.extend(encode(&diags));
     Ok(out.bytes)
+}
+
+/// The `--target` and `--jobs` of a command line.
+pub(crate) struct Settings<'a> {
+    target: Option<&'a str>,
+    jobs: u64,
+}
+
+pub(crate) fn settings<'a>(r: &mut Reader<'a>) -> Settings<'a> {
+    Settings {
+        target: text(r),
+        jobs: r.u64(),
+    }
+}
+
+impl Settings<'_> {
+    pub(crate) fn set(&self) -> Result<(), String> {
+        if let Some(target) = self.target {
+            crate::set_target(crate::parse_target(target)?);
+        }
+        if self.jobs > 0 {
+            crate::set_jobs(usize::try_from(self.jobs).unwrap_or(usize::MAX));
+        }
+        Ok(())
+    }
 }
 
 fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {

@@ -21,7 +21,7 @@ use crate::doc_stage::{
 };
 use crate::linter::{Linter, Policy};
 use crate::report::{Diag, Reporter};
-use crate::{Flag, Flags, build_goal_with, disk, fail};
+use crate::{build_goal_with, disk, fail};
 
 struct Options {
     std: bool,
@@ -49,10 +49,18 @@ fn options(args: &[OsString]) -> Result<Options, String> {
         packages: Vec::new(),
         name: None,
     };
-    let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if flags.take(args, &mut i, &[Flag::Format, Flag::Package])? {
+        if let Some(format) = crate::report::format_flag(args, i) {
+            let (json, used) = format?;
+            o.json = json;
+            i += used;
+            continue;
+        }
+        if let Some(package) = disk::package_flag(args, i) {
+            let (name, used) = package?;
+            o.packages.push(name);
+            i += used;
             continue;
         }
         let text = args[i].to_string_lossy();
@@ -83,7 +91,6 @@ fn options(args: &[OsString]) -> Result<Options, String> {
             _ => o.name = Some(text.into_owned()),
         }
     }
-    (o.json, o.packages) = (flags.json, flags.packages);
     if o.std && (o.private || !o.packages.is_empty() || o.name.is_some()) {
         return Err("`hd doc --std` cannot take NAME, -p or --private".to_owned());
     }

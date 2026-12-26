@@ -286,37 +286,6 @@ fn entry_of(path: &Path, listed: String, now: std::time::SystemTime) -> SourceEn
     }
 }
 
-/// What a directory entry is for a walk: a directory, a regular file, or
-/// neither. A symbolic link is judged by its target, through `stat`, which
-/// never opens it. FIFOs, sockets and devices are neither, so a walk never
-/// opens one: opening a FIFO with no writer blocks forever.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Dir,
-    File,
-    Other,
-}
-
-pub(crate) fn kind_of(entry: &std::fs::DirEntry) -> Kind {
-    entry_kind(entry).unwrap_or(Kind::Other)
-}
-
-fn entry_kind(entry: &std::fs::DirEntry) -> std::io::Result<Kind> {
-    let t = entry.file_type()?;
-    let t = if t.is_symlink() {
-        std::fs::metadata(entry.path())?.file_type()
-    } else {
-        t
-    };
-    Ok(if t.is_dir() {
-        Kind::Dir
-    } else if t.is_file() {
-        Kind::File
-    } else {
-        Kind::Other
-    })
-}
-
 /// The bytes of `path` if it is a regular file (after links), else `None`
 /// without opening it.
 pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {

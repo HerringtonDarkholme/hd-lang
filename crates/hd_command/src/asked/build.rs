@@ -91,22 +91,9 @@ impl Kept {
     }
 }
 
-/// What the command line says of every build of the command.
-fn command(r: &mut Reader<'_>) -> Result<(), String> {
-    let target = text(r);
-    let jobs = r.u64();
-    if let Some(target) = target {
-        crate::set_target(crate::parse_target(target)?);
-    }
-    if jobs > 0 {
-        crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
-    }
-    Ok(())
-}
-
 /// The packages that the program has loaded.
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    command(r)?;
+    super::settings(r).set()?;
     let now = UNIX_EPOCH + Duration::from_millis(r.u64());
     let directories: Vec<&Path> = (0..r.count()).map(|_| Path::new(r.str())).collect();
     // The manifest that was read in place of the one in its directory.
@@ -136,7 +123,7 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    command(r)?;
+    super::settings(r).set()?;
     let path = r.str();
     let written = text(r);
     let found = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
