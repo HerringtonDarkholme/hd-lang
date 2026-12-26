@@ -373,14 +373,10 @@ pub struct FnValues:
     # What stands for a class in a link: a variable of each kind it has.
     names: List[List[Var]] = []
 
-fn sig_of(ls: &mut Layouts, def: u32) -> FnSig?:
-    item := ls.u.item(def)?
-    match &item.data:
-        .Fn(sig, _) => .Some(sig.clone())
-        .Method(_, sig, _, _) => .Some(sig.clone())
-        _ => .None
+fn sig_of(ls: &mut Layouts, def: u32) -> (*FnSig)?:
+    ls.u.item(def)?.sig()
 
-fn callee_sig(ls: &mut Layouts, b: &Body, i: usize) -> (u32, FnSig)?:
+fn callee_sig(ls: &mut Layouts, b: &Body, i: usize) -> (u32, *FnSig)?:
     def := match b.callee(i)?:
         .Item(d, _) => d
         .TraitMethod(_, d, _, _, _, _) => d
@@ -915,7 +911,7 @@ impl FnValues:
                 return
             let .Some(sig) = sig_of(ls, def) else:
                 return
-            for k in self.static_inputs(ls, b, v, &dep_of(ls, &sig)):
+            for k in self.static_inputs(ls, b, v, &dep_of(ls, &*sig)):
                 own.push((k, .Own(STATIC)))
         else if tag == CLOSURE && path == HERE && b.is_instantiation(i):
             for k in self.instance_inputs(ls, b, i):
@@ -988,7 +984,7 @@ impl FnValues:
             .Some(.Fn(lo, n)) =>
                 for (k, l) in numbered(&rec, lo, n).unwrap_or([]):
                     own.push((k, .At(v, u32(l))))
-            .Some(.Field(at)) => result_field(ls, v, &dep_of(ls, &sig), &steps, at, own)
+            .Some(.Field(at)) => result_field(ls, v, &dep_of(ls, &*sig), &steps, at, own)
             .Some(.ResultField(at, lo, out)) =>
                 for (k, l) in result_inputs(ls, out, &steps, at, &from(&rec, lo)).unwrap_or([]):
                     own.push((k, .At(v, u32(l))))
@@ -1097,7 +1093,7 @@ impl FnValues:
             return
         let .Some((_, sig)) = callee_sig(ls, b, usize(c)) else:
             return
-        dep := dep_of(ls, &sig)
+        dep := dep_of(ls, &*sig)
         args := b.call_args(usize(c))
         for p in 0..dep.params.len():
             let .Some(a) = args.get(p) else:
@@ -1345,7 +1341,7 @@ impl FnValues:
             .None => pass
         let mut out = Wants {}
         match sig_of(ls, def):
-            .Some(sig) => self.wanted_by(ls, def, &sig, &mut out)
+            .Some(sig) => self.wanted_by(ls, def, &*sig, &mut out)
             .None => pass
         found := box(out)
         self.known.wants[def] = found

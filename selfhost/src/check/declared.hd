@@ -90,7 +90,7 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
         (.Some(item), .Facts(sources, _)) =>
-            facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
+            facts_body(m, &at, def, &item.own_generics(), sources, &mut uses, &mut taken)
     names.pool.end_body()
     let (body, refusal) = outcome(m, (def, h.node), checked, &mut taken)
     out.push(Checked { def, node, body, refusal, kind: FACT, part, uses, taken })
@@ -206,7 +206,7 @@ fn annotate_body(
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
-    let mut ck = checker(m, at, def, item.own_generics(), u32(VOID))?
+    let mut ck = checker(m, at, def, &item.own_generics(), u32(VOID))?
     root := ck.b.open_block()
     annotate := m.u.names.known.annotate
     let mut written: List[u32] = []

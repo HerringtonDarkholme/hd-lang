@@ -102,7 +102,7 @@ impl Held:
                 .None => self.nodes.get(&f.owner).copied()
             node := at.unwrap_or(f.node)
             to := Attached { owner: f.owner, node, label: "", target: f.target.clone() }
-            match fact_type(m, &to, item.own_generics(), f.node, f.single):
+            match fact_type(m, &to, &item.own_generics(), f.node, f.single):
                 .Ok(t) => found = t
                 .Err(why) =>
                     _ := self.dark.insert(key)

@@ -142,10 +142,10 @@ fn default_body(
         at: e,
         stmt_at: e,
         self_ty: outer.self_ty,
-        gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
+        gn: generic_scope(m, &outer, &outer_generics, slots.owner, &own),
         fuel: fuel(m.u.r.world.fuel),
     }
-    scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
+    scope_generics(&mut ck, &outer, &outer_generics, slots.owner, &own)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })
     _ := ck.carry(ty)?
     root := ck.b.open_block()

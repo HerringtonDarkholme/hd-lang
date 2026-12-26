@@ -108,7 +108,9 @@ fn core_items(names: *mut Names) -> List[Item]:
         ret: NEVER,
         row: EMPTY_ROW,
     }
-    out.push(seed(names, module, "panic", .Fn(panic_sig, intrinsic_fn(names, "panic_message"))))
+    out.push(
+        seed(names, module, "panic", .Fn(box(panic_sig), intrinsic_fn(names, "panic_message"))),
+    )
     # `'static` (ref.generic.static): a sealed trait no path names, which a
     # type parameter's bound `'static` writes.
     out.push(seed(names, module, "'static", .Trait(TraitData {})))
@@ -122,7 +124,7 @@ fn core_items(names: *mut Names) -> List[Item]:
         ret: names.pool.reference(t, true, true),
         row: EMPTY_ROW,
     }
-    out.push(seed(names, module, "box", .Fn(box_sig, intrinsic_fn(names, "box"))))
+    out.push(seed(names, module, "box", .Fn(box(box_sig), intrinsic_fn(names, "box"))))
     out
 
 fn task_items(names: *mut Names) -> List[Item]:
@@ -143,7 +145,7 @@ fn task_items(names: *mut Names) -> List[Item]:
     waker := seed(names, module, "Waker", .Struct([], TypeAttrs {}))
     # `join!` has no written signature: its checker rule is the compiler's.
     join_sig := FnSig { ret: VOID, row: EMPTY_ROW, suspends: true, variadic: true }
-    join := seed(names, module, "join", .Fn(join_sig, intrinsic_fn(names, "task_all")))
+    join := seed(names, module, "join", .Fn(box(join_sig), intrinsic_fn(names, "task_all")))
     [suspend, poll, context, waker, join]
 
 fn ops_items(names: *mut Names) -> List[Item]:
@@ -173,7 +175,7 @@ fn ops_items(names: *mut Names) -> List[Item]:
     fn_trait.generics = g.clone()
     let mut suspend_fn = seed(names, module, "SuspendFn", .Struct([], TypeAttrs {}))
     suspend_fn.generics = g
-    data := ItemData.Method(tr, sig, false, intrinsic(names, "fn_call"))
+    data := ItemData.Method(tr, box(sig), false, intrinsic(names, "fn_call"))
     [fn_trait, suspend_fn, Item { def: method, name: call, public: true, data }]
 
 # `Structure` (annotations, "The Structure Trait"): sealed; the compiler
@@ -241,7 +243,7 @@ fn structure_method(
     def := names.child(tr, MEMBER, name)
     symbol := names.sym(name)
     methods.push((symbol, def))
-    data := ItemData.Method(tr, sig, false, CallAttrs {})
+    data := ItemData.Method(tr, box(sig), false, CallAttrs {})
     members.push(Item { def, name: symbol, public: true, data })
 
 fn testing_items(names: *mut Names) -> List[Item]:
@@ -252,4 +254,4 @@ fn testing_items(names: *mut Names) -> List[Item]:
         ret: VOID,
         row: EMPTY_ROW,
     }
-    [seed(names, "std.testing", "it", .Fn(sig, intrinsic_fn(names, "test_case")))]
+    [seed(names, "std.testing", "it", .Fn(box(sig), intrinsic_fn(names, "test_case")))]

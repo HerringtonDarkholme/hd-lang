@@ -207,7 +207,7 @@ fn fn_item(l: &mut Lower, h: &Head, name: u32) -> Item:
         must_use: must_use(l, n),
         call,
     }
-    Item { def: h.def, name, public: h.public, data: .Fn(s, attrs) }
+    Item { def: h.def, name, public: h.public, data: .Fn(box(s), attrs) }
 
 fn holds_lifetime(gs: &List[Generic]) -> bool:
     for g in gs:

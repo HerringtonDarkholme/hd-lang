@@ -360,12 +360,18 @@ impl Unit:
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
         near := usize(d) % NEAR
+        if self.near_def.len() > near && self.near_def[near] == d:
+            return self.near_item[near]
+        self.item_far(d)
+
+    # [`Unit.item`] of one that is not among the last asked for. It stands
+    # apart because its closures would give each call of the other two boxes.
+    fn item_far(&mut self, d: u32) -> (*Item)?:
+        near := usize(d) % NEAR
         if self.built:
             if self.near_def.is_empty():
                 self.near_def = List::filled(NEAR, NONE)
                 self.near_item = List::filled(NEAR, .None)
-            else if self.near_def[near] == d:
-                return self.near_item[near]
             match self.items.get(&d).copied():
                 .Some(known) =>
                     self.near_def[near] = d

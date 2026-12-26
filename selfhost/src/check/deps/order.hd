@@ -32,9 +32,13 @@ struct Meet:
     y: u32
 
 impl['a] Order['a]:
+    ## An order that no question may be asked of yet.
+    pub fn unread(b: &'a Body, src: *Src, topo: *Topology) -> Order['a]:
+        Order { b, src, topo }
+
     pub fn new(b: &'a Body, src: *Src, topo: *Topology) -> Order['a]:
         n := b.len()
-        let mut out = Order { b, src, topo }
+        let mut out = Order::unread(b, src, topo)
         out.rest = List::filled(n, 0)
         for i in 0..n:
             t := &out.topo

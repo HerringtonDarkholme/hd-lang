@@ -1076,7 +1076,7 @@ fn error_impl(
                 def: mdef,
                 name: mname,
                 public: true,
-                data: .Method(def, s, true, CallAttrs {}),
+                data: .Method(def, box(s), true, CallAttrs {}),
             },
         )
         methods.push((mname, mdef))

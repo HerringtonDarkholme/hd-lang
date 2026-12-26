@@ -662,7 +662,7 @@ pub fn trait_call(
     let sig: *FnSig = match ck.m.u.item(method):
         .Some(item) =>
             match &item.data:
-                .Method(_, sig, _, _) => ck.m.known.declared(method, sig)
+                .Method(_, sig, _, _) => sig
                 _ => return .Err("ruled out: callee (name resolution gives each one it names)")
         .None => return .Err("ruled out: callee (name resolution gives each one it names)")
     plain := sig.generics.is_empty() && sig.wheres.is_empty() && sig.crossing.is_empty()
