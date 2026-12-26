@@ -1581,6 +1581,49 @@ tests:
             ],
         )
 
+    it("keeps a call's loan of a pointer out of what it points at"):
+        head := "fn at['a](p: &Pair[&'a User, i32]) -> &'a User:\n    p.a\n\nfn f(u: &User, v: &User) -> i32:\n    p := box(Pair { a: u, b: 1 })\n"
+        here := "fn f(u: &User) -> i32:\n    p := box(Pair { a: u, b: 1 })\n"
+        judge(
+            [
+                # The loan ends with the call, whatever the call stores.
+                (
+                    "ref.convert.lend.loan",
+                    "$head    put(p, v)\n    q := p\n    q.a.name + p.b\n",
+                    "taken",
+                ),
+                (
+                    "ref.convert.lend.loan",
+                    "$head    put(p, v)\n    let r: &mut Pair[&User, i32] = p\n    put(r, u)\n    q := (p, 1)\n    q._0.a.name\n",
+                    "taken",
+                ),
+                # A result that holds the reference holds the loan, and one that
+                # was read through it does not.
+                (
+                    "ref.excl.call",
+                    "$head    r := &mut p.a\n    put(p, v)\n    (*r).name\n",
+                    "conflicting-access",
+                ),
+                ("ref.excl.call", "$head    a := at(p)\n    put(p, v)\n    a.name\n", "taken"),
+                # What the call stores is behind the pointer from then on.
+                (
+                    "ref.dep.scope",
+                    "$here    if u.age == 1:\n        c := User { name: 1, age: 2 }\n        put(p, &c)\n    p.a.name\n",
+                    "local-reference-outlives-local",
+                ),
+                (
+                    "ref.dep.scope",
+                    "$here    let r: &mut Pair[&User, i32] = p\n    if u.age == 1:\n        c := User { name: 1, age: 2 }\n        put(r, &c)\n    p.a.name\n",
+                    "local-reference-outlives-local",
+                ),
+                (
+                    "ref.excl.shared",
+                    "fn f(u: &User) -> i32:\n    let mut c = User { name: 1, age: 2 }\n    p := box(Pair { a: u, b: 1 })\n    put(p, &c)\n    c.age = 3\n    p.a.name\n",
+                    "conflicting-access",
+                ),
+            ],
+        )
+
     it("keeps a temporary while its result is in use"):
         judge(
             [

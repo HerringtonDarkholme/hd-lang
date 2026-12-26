@@ -858,21 +858,66 @@ impl['a] Gen['a]:
             at = b.a[usize(at)]
         !is_const(at) && b.tags[usize(at)] == READ
 
-    # The regions of argument `a` at the type `at`: its own, or for an
-    # address of a temporary, its own and those of what it refers to. Also
-    # whether it is a trait value lent through a counted reference.
-    fn arg(&mut self, a: u32, at: u32) -> (View, bool):
+    # The counted reference `from` becomes the local one `to`
+    # (`ref.convert.lend`): the slots of `from` are those of what both refer
+    # to, and none is of the reference itself, which is the first of `to`.
+    fn lend_counted(&mut self, from: &View, to: &View) -> void:
+        pool := self.ls
+        inner := View { r: to.r.slice(1, to.r.len()), ty: referent(&pool.u.names.pool, to.ty) }
+        # A referent without a slot, as a trait value, gives what it holds to
+        # the reference.
+        self.relate(
+            from,
+            if inner.r.is_empty(): to else: &inner,
+            is_mut(&pool.u.names.pool, to.ty),
+            false,
+        )
+
+    # Region `r` of argument `a`, which has none of its own where it points,
+    # points there and holds the call's loan of it: at run time only where the
+    # type `at` it is taken as is a local reference
+    # (`ref.excl.alias.call-loan`).
+    fn lent_at(&mut self, a: u32, at: u32, r: u32) -> void:
+        self.lend(a, r)
+        if self.f.places.loan[usize(a)]._0 != NONE:
+            self.seed(r, .Site(a))
+        else if is_uncounted(&self.ls.u.names.pool, at) && self.f.runtime_site(a):
+            self.seed(r, .Lent(a))
+
+    # Whether the slots of the counted reference `a` are all of what it refers
+    # to, so none is of the reference: but for a `Ref` of a place without one,
+    # which has a region of its own.
+    fn is_bare_pointer(&self, a: u32) -> bool:
+        t := self.f.b.ty[usize(a)]
+        (
+            is_counted(&self.ls.u.names.pool, t)
+            && (self.f.b.tags[usize(a)] != REF || self.counted_holding(t))
+        )
+
+    # The regions of argument `a` at the type `at`: its own, or for a counted
+    # reference lent as a local one, also one of where that points. With them,
+    # those that a suspension of the call keeps (`ref.dep.suspension.counted`).
+    fn arg(&mut self, a: u32, at: u32) -> (View, Regions):
         let mut v = self.val(a).unwrap_or(View { r: no_regions(), ty: at })
         if at == v.ty:
-            return (v, false)
+            return (v.copy(), v.r)
         pool := self.ls
         if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
-            return self.dyn_arg(a, &v.r, at)
+            let (view, lent) = self.dyn_arg(a, &v.r, at)
+            kept := if lent: no_regions() else: view.r.clone()
+            return (view, kept)
+        if self.is_bare_pointer(a):
+            n := self.ls.regions(at)
+            first := self.t.fresh(n)
+            to := View { r: .Run(first, first + word(n)), ty: at }
+            self.lend_counted(&v, &to)
+            self.lent_at(a, at, first)
+            return (to, v.r)
         let mut r = v.r.slice(0, 1).list()
         match self.place_at(self.f.b.a[usize(a)], &READS):
             .Some(p) => r.extend(p.r)
             .None => pass
-        (View { r: .Of(r), ty: at }, false)
+        (View { r: .Of(r.clone()), ty: at }, .Of(r))
 
     # The trait value `a`, whose regions are `held`, lent as the reference
     # `at` to it (`ref.dep.trait`): the slots of the local reference it was
@@ -1029,13 +1074,9 @@ impl['a] Gen['a]:
             keeps := self.ls.holds(at) && sig.cats[p].any(fn(c): *c != FLOW)
             if !flows && !checks && !keeps:
                 continue
-            if self.f.b.tags[usize(a)] != REF && !self.ls.holds(at):
+            if self.f.b.tags[usize(a)] != REF && !self.ls.holds(self.f.b.ty[usize(a)]):
                 h := self.t.fresh(1)
-                self.lend(a, h)
-                if self.f.places.loan[usize(a)]._0 != NONE:
-                    self.seed(h, .Site(a))
-                else if is_uncounted(&self.ls.u.names.pool, pt) && self.f.runtime_site(a):
-                    self.seed(h, .Lent(a))
+                self.lent_at(a, at, h)
                 let mut into: List[Var] = vs.clone()
                 if any:
                     into.push(.Life(ANY))
@@ -1050,7 +1091,7 @@ impl['a] Gen['a]:
                     else:
                         self.flow_into(h, r, base)
                 continue
-            let (v, lent_dyn) = self.arg(a, at)
+            let (v, kept) = self.arg(a, at)
             if keeps:
                 self.kept(&v, pt, &sig.cats[p], self.node(a))
             if !flows && !checks:
@@ -1059,11 +1100,9 @@ impl['a] Gen['a]:
             if any:
                 r := vars.region(&mut self.t, .Life(ANY))
                 self.each_into(&v.r, &.Run(r, r + 1))
-            # A suspension keeps the counted reference that the call lends
-            # (`ref.dep.suspension.counted`).
-            if held && !lent_dyn:
+            if held:
                 r := vars.region(&mut self.t, .Held)
-                self.each_into(&v.r, &.Run(r, r + 1))
+                self.each_into(&kept, &.Run(r, r + 1))
             for k in 0..vs.len():
                 if k >= v.r.len():
                     break
@@ -1158,7 +1197,10 @@ impl['a] Gen['a]:
                     self.flow(rs.at(j), vars.region(&mut self.t, .Life(u32(l))))
                     self.bound[(p, j)] = nodes
 
-    # Each argument that is a loan's own site gives its value the loan.
+    # Each argument that is a loan's own site gives its value the loan. A
+    # counted reference without a region of its own has none to give it to, and
+    # a call that lends it has one ([`Gen.arg`]): what it refers to holds no
+    # loan of it.
     fn call_loans(&mut self) -> void:
         let mut ops: List[Operand] = []
         for c in 0..self.f.b.len():
@@ -1169,6 +1211,8 @@ impl['a] Gen['a]:
                 v := op.value
                 # Those of `taken`.
                 if usize(v) >= c || self.f.places.loan[usize(v)]._0 == NONE:
+                    continue
+                if self.is_bare_pointer(v):
                     continue
                 match self.top(v):
                     .Some(r) => self.seed(r, .Site(v))
@@ -1462,15 +1506,18 @@ impl['a] Gen['a]:
                 .Some(from) => self.each_into(&self.tops(&from), &me.r)
                 .None => pass
         else if tag == COERCE:
-            match self.val(a):
-                .Some(from) => self.relate(&from, &me, false, false)
-                .None => pass
+            let .Some(from) = self.val(a) else:
+                return
             # A pointer passed as a local reference.
-            from := match self.f.ty(a):
-                .Some(t) => is_counted(&pool.u.names.pool, t)
-                .None => false
-            if from && is_uncounted(&pool.u.names.pool, me.ty) && !me.r.is_empty():
+            lends := (
+                is_counted(&pool.u.names.pool, from.ty)
+                && is_uncounted(&pool.u.names.pool, me.ty)
+            )
+            if lends && !me.r.is_empty():
+                self.lend_counted(&from, &me)
                 self.lend(at, me.r.at(0))
+            else:
+                self.relate(&from, &me, false, false)
         else if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
             variant := if tag == NEW_VARIANT: a else: NONE
             parts := b.record(b.b[i])

@@ -1,0 +1,15 @@
+# test: a read of a boxed list of local references through a copy of the box panics borrow-conflict while a call holds the list as `&mut`
+# Spec 13 Conversions: ref.convert.lend.loan; Conflicts Through Aliases: ref.excl.alias.conflict.
+fn add(list: &mut List[&string], alias: *mut List[&string]) -> void:
+    n := alias.len() # panic: borrow-conflict
+    if n == 0:
+        list.clear()
+
+tests:
+    it("reads a list that a call holds as &mut"):
+        a := "x${1}"
+        c := "y${2}"
+        many := box([&a])
+        many.push(&c)
+        same := many
+        add(many, same)
