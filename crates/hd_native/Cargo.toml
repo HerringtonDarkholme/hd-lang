@@ -17,10 +17,11 @@ hd_syntax = { workspace = true }
 wasmtime-internal-fiber = { version = "=52.0.0-rc.1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
+libc = "=0.2.190"
 rustix = { version = "=1.1.6", default-features = false, features = ["mm", "std"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_Memory"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Memory", "Win32_System_Threading"] }
 
 [build-dependencies]
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "simd", "features"] }

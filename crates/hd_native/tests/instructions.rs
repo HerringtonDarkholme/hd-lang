@@ -734,7 +734,8 @@ fs.writeFileSync(1, out.join("\n") + "\n");
 /// The same in the program that the translated module is linked to.
 const IN_RUST: &str = r#"
 use hd_front_root as stage;
-use stage::rt::{Base, C, Column, Host, PAGES, Stopped};
+use stage::rt::{Base, C, Column, Host, PAGES, Stopped, V};
+use stage::rt::{i8x16_bitmask, i8x16_bitmask_of_any_target};
 use std::fmt::Write as _;
 struct None_;
 impl Host for None_ {
@@ -746,6 +747,10 @@ impl Host for None_ {
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let operands = std::fs::read(&arguments[1]).unwrap();
+    for bytes in operands.chunks(16) {
+        let v = V::of(u128::from_le_bytes(bytes.try_into().unwrap()));
+        assert_eq!(i8x16_bitmask(v), i8x16_bitmask_of_any_target(v), "{v:?}");
+    }
     // Room for what `memory.grow` adds, which starts as zeros.
     let mut memories = [vec![0u8; 1 << 16], vec![0u8; 1 << 28]];
     let [heap, exchange] = &mut memories;

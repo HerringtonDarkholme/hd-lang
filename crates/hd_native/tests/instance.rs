@@ -1,4 +1,5 @@
-//! An instance's ends, in a build that holds the stage (`--release`).
+//! An instance's ends, in a build that holds the stage:
+//! `cargo test -p hd_native --profile dist`.
 
 use hd_native::{Host, Instance};
 use hd_syntax::columns::Column;
@@ -63,5 +64,73 @@ fn a_failed_instance_says_why() -> Result<(), String> {
         "the `front` stage ended with status 101: explicit-panic: expected a goal, \
          found 'no job of the front stage'"
     );
+    Ok(())
+}
+
+/// A host whose answer to the first question does to the instance what a bug
+/// of the stage's code would.
+struct Harms(&'static str);
+
+/// Fills the stack that it runs on, which is the instance's.
+fn deeper(depth: usize) -> usize {
+    let frame = std::hint::black_box([depth; 64]);
+    if frame[0] == usize::MAX {
+        return 0;
+    }
+    deeper(depth + 1) + frame[depth % 64]
+}
+
+impl Host for Harms {
+    fn ask(&mut self, request: &[u8]) -> Result<Option<usize>, String> {
+        match self.0 {
+            // Past the heap that it has, and inside what is set aside for it.
+            "memory" => {
+                let outside = request.as_ptr().wrapping_add(5 << 30);
+                // SAFETY: nothing is there, and the read ends the process.
+                #[allow(unsafe_code)]
+                let read = unsafe { outside.read_volatile() };
+                Ok(Some(usize::from(read)))
+            }
+            _ => Ok(Some(deeper(0))),
+        }
+    }
+
+    fn answer(&mut self, _: &mut [u8]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn give(&mut self, _: u32, _: Column<'_>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The variable that names the harm in a process of its own.
+const HARM: &str = "HD_NATIVE_TEST_HARM";
+
+#[test]
+fn a_fault_of_the_stage_is_an_internal_error_that_names_it() -> std::io::Result<()> {
+    let name = "a_fault_of_the_stage_is_an_internal_error_that_names_it";
+    if !hd_native::BUILT {
+        return Ok(());
+    }
+    if let Ok(harm) = std::env::var(HARM) {
+        let harm = if harm == "memory" { "memory" } else { "stack" };
+        let ran = Instance::new(Box::new(Harms(harm))).and_then(|mut i| i.resume());
+        panic!("it went on: {ran:?}");
+    }
+    for (harm, why) in [
+        ("memory", "it used memory that it does not have"),
+        ("stack", "its stack is full"),
+    ] {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([name, "--exact", "--nocapture"])
+            .env(HARM, harm)
+            .output()?;
+        let error = String::from_utf8_lossy(&output.stderr);
+        let line =
+            format!("error: the compiler hit a bug in stage front ({why}); please report it\n");
+        assert!(error.ends_with(&line), "{harm}: {error}");
+        assert_eq!(output.status.code(), Some(101), "{harm}: {error}");
+    }
     Ok(())
 }

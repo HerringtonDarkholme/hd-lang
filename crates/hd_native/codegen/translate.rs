@@ -665,7 +665,8 @@ impl Writer<'_> {
         match *operator {
             Operator::Nop => {}
             Operator::Unreachable => {
-                self.out.push_str("trap();\n");
+                self.out
+                    .push_str("trap(\"it came to an `unreachable`\");\n");
                 self.dead = Some(0);
             }
             Operator::Block { blockty } => {

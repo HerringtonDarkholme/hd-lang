@@ -20,6 +20,9 @@ use hd_syntax::columns::Column;
 use wasmtime_internal_fiber as _;
 
 #[cfg(native)]
+#[allow(unsafe_code)]
+mod fault;
+#[cfg(native)]
 mod instance;
 #[cfg(native)]
 pub use instance::Instance;
@@ -47,7 +50,8 @@ pub trait Host: Send {
     fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String>;
 }
 
-/// Whether this build holds the stage: one with debug assertions does not.
+/// Whether this build holds the stage: only one that optimizes this crate does
+/// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
 /// The instance of a build without the stage: there is none.

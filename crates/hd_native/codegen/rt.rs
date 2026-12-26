@@ -100,11 +100,12 @@ pub fn stop(why: impl Into<String>) -> ! {
     std::panic::resume_unwind(Box::new(Stopped(why.into())))
 }
 
-/// An `unreachable`, after which the stage's own report says why.
+/// A trap, by what it did. After a panic's `unreachable`, the stage's own
+/// report says more.
 #[cold]
 #[inline(never)]
-pub fn trap() -> ! {
-    stop("")
+pub fn trap(what: &'static str) -> ! {
+    stop(what)
 }
 
 fn done<T>(result: Result<T, String>) -> T {
@@ -223,9 +224,11 @@ unsafe extern "Rust" {
 pub unsafe fn slot(at: u32, ty: u32) -> *const () {
     match unsafe { hd_front_table.get(at as usize) } {
         Some(slot) if slot.ty == ty => slot.function,
-        _ => trap(),
+        _ => trap("it called a slot of the table that has no such function"),
     }
 }
+
+const DIVIDED: &str = "it divided by zero, or past the largest number";
 
 macro_rules! divisions {
     ($($name:ident, $bits:ty, $as:ty, $operation:ident;)*) => {$(
@@ -233,7 +236,7 @@ macro_rules! divisions {
         pub fn $name(a: $bits, b: $bits) -> $bits {
             match (a as $as).$operation(b as $as) {
                 Some(value) => value as $bits,
-                None => trap(),
+                None => trap(DIVIDED),
             }
         }
     )*};
@@ -251,13 +254,13 @@ divisions! {
 /// The remainder of the least number by -1 is 0, where the quotient traps.
 #[inline(always)]
 pub fn rem_i32(a: u32, b: u32) -> u32 {
-    if b == 0 { trap() }
+    if b == 0 { trap(DIVIDED) }
     (a as i32).wrapping_rem(b as i32) as u32
 }
 
 #[inline(always)]
 pub fn rem_i64(a: u64, b: u64) -> u64 {
-    if b == 0 { trap() }
+    if b == 0 { trap(DIVIDED) }
     (a as i64).wrapping_rem(b as i64) as u64
 }
 
@@ -390,22 +393,25 @@ pub fn any(a: V) -> u32 {
 /// gathers the eight of a half in its top byte: a product of the eight powers
 /// of 2 at steps of 7 that no two of them carry into.
 #[inline(always)]
+pub fn i8x16_bitmask_of_any_target(a: V) -> u32 {
+    let half = |lanes: u64| {
+        (((lanes >> 7) & 0x0101_0101_0101_0101).wrapping_mul(0x0102_0408_1020_4080) >> 56) as u32
+    };
+    let [low, high] = u64s(a);
+    half(low) | half(high) << 8
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub use i8x16_bitmask_of_any_target as i8x16_bitmask;
+
+/// The same in one instruction, which rustc does not find in the other.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
 pub fn i8x16_bitmask(a: V) -> u32 {
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::{__m128i, _mm_movemask_epi8};
-        // SAFETY: every x86-64 processor has SSE2, and the two types have
-        // one layout.
-        unsafe { _mm_movemask_epi8(std::mem::transmute::<V, __m128i>(a)) as u32 }
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        let half = |lanes: u64| {
-            (((lanes >> 7) & 0x0101_0101_0101_0101).wrapping_mul(0x0102_0408_1020_4080) >> 56) as u32
-        };
-        let [low, high] = u64s(a);
-        half(low) | half(high) << 8
-    }
+    use std::arch::x86_64::{__m128i, _mm_movemask_epi8};
+    // SAFETY: every x86-64 processor has SSE2, and the two types have one
+    // layout.
+    unsafe { _mm_movemask_epi8(std::mem::transmute::<V, __m128i>(a)) as u32 }
 }
 
 #[inline(always)]

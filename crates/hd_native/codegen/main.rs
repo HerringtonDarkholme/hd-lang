@@ -2,8 +2,9 @@
 //! written as Rust (`translate.rs`) and compiled by the `rustc` that builds
 //! `hd` (`compile.rs`), as crates that this one links.
 //!
-//! A build with debug assertions makes none: it runs its stages on Node
-//! (crates/README.md, "Wasmtime Engine").
+//! A build that does not optimize this crate makes none: the release tests'
+//! (the workspace's `Cargo.toml`), or one with debug assertions, which runs its
+//! stages on Node (crates/README.md, "Wasmtime Engine").
 //!
 //! cost: five processor minutes for each build of a changed stage.
 
@@ -22,7 +23,8 @@ fn variable(name: &str) -> String {
 fn main() {
     println!("cargo::rerun-if-changed=codegen");
     println!("cargo::rustc-check-cfg=cfg(native)");
-    if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some() {
+    let level = variable("OPT_LEVEL");
+    if level == "0" || std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some() {
         return;
     }
     let module = variable("DEP_HD_STAGES_FRONT");
@@ -32,7 +34,7 @@ fn main() {
         .unwrap_or_else(|why| panic!("hd's front stage has no Rust form: {why}"));
     let mut flags = vec![
         format!("--target={}", variable("TARGET")),
-        format!("-Copt-level={}", variable("OPT_LEVEL")),
+        format!("-Copt-level={level}"),
         format!("-Cpanic={}", variable("CARGO_CFG_PANIC")),
     ];
     // The flags of the build, such as the target's processor.

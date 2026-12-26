@@ -8,6 +8,9 @@ extern crate hd_front_root as stage;
 use stage::rt::{Base, C, PAGES, Stopped};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 
+#[cfg(unix)]
+use super::fault::bounds;
+use super::fault::{Watched, watch};
 use super::{Column, Host};
 
 /// What a resumed instance is told: to go on, or to end now.
@@ -29,6 +32,9 @@ const REACH: usize = (8 << 30) + (64 << 10);
 
 /// The memories behind one reservation: the heap, then the buffer.
 struct Reserved(*mut u8);
+
+// SAFETY: it is addresses, which any thread may use, and one owner's.
+unsafe impl Send for Reserved {}
 
 impl Reserved {
     fn new() -> Result<Reserved, String> {
@@ -93,6 +99,7 @@ impl stage::rt::Host for Calls {
 /// An instance that waits for its next job, until it ends.
 pub struct Instance {
     fiber: Fiber<'static, Turn, (), Result<(), String>>,
+    watched: Watched,
 }
 
 // SAFETY: the fiber's closure owns all it uses, which is `Send` or made on
@@ -105,13 +112,20 @@ impl Instance {
     /// # Errors
     /// When the system has no memory for its stack.
     pub fn new(host: Box<dyn Host>) -> Result<Instance, String> {
+        let memory = Reserved::new()?;
+        let start = memory.0.addr();
         let stack = FiberStack::new(STACK, false).map_err(|why| format!("{why}"))?;
         let fiber = Fiber::new(stack, move |turn, switch: &mut Switch| match turn {
-            Turn::Run => run(host, switch),
+            Turn::Run => run(host, &memory, switch),
             Turn::End => Ok(()),
         });
         let fiber = fiber.map_err(|(why, _)| format!("{why}"))?;
-        Ok(Instance { fiber })
+        let watched = Watched {
+            memory: (start, start + 2 * REACH),
+            #[cfg(unix)]
+            guard: bounds(fiber.stack().guard_range()),
+        };
+        Ok(Instance { fiber, watched })
     }
 
     /// Runs the stage until it waits for a job, which is true, or ends.
@@ -122,7 +136,7 @@ impl Instance {
         if self.fiber.done() {
             return Err("the front stage has ended".to_owned());
         }
-        match self.fiber.resume(Turn::Run) {
+        match watch(self.watched, || self.fiber.resume(Turn::Run)) {
             Err(()) => Ok(true),
             Ok(ended) => ended.map(|()| false),
         }
@@ -141,8 +155,7 @@ impl Drop for Instance {
 /// The stage's `main`, on the fiber.
 ///
 /// cost: the stage's work, and a copy of its data segments.
-fn run(host: Box<dyn Host>, switch: &mut Switch) -> Result<(), String> {
-    let memory = Reserved::new()?;
+fn run(host: Box<dyn Host>, memory: &Reserved, switch: &mut Switch) -> Result<(), String> {
     let mut calls = Calls { host, switch };
     let mut context = Box::new(MaybeUninit::<C>::zeroed());
     let c = context.as_mut_ptr();
@@ -191,9 +204,14 @@ fn run(host: Box<dyn Host>, switch: &mut Switch) -> Result<(), String> {
             Err(payload) => std::panic::resume_unwind(payload),
         },
     };
-    Err(format!(
-        "the `front` stage ended with status {status}: {}{why}",
+    // A panic says why before its trap does.
+    let why = if error.is_empty() {
+        &why
+    } else {
         error.trim_end()
+    };
+    Err(format!(
+        "the `front` stage ended with status {status}: {why}"
     ))
 }
 

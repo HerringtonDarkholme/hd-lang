@@ -364,9 +364,11 @@ builds the optimizer and the code stage from `selfhost/` (or
 
 ## Stages As Machine Code
 
-An `hd` with the `dist` feature, built without debug assertions, runs the
-front stage as machine code that `rustc` made (`hd_native`). Its module is the
-one that other builds run, so there is one source and one checker.
+A shipped `hd`, and one that `cargo install` builds, runs the front stage as
+machine code that `rustc` made (`hd_native`). Its module is the one that other
+builds run, so there is one source and one checker. The profiles `dev` and
+`release` do not make it (the workspace's `Cargo.toml`), so no daily build or
+test waits for it, and `cargo test -p hd_native --profile dist` tests it.
 
 - **The build.** `hd_native`'s build script writes the module as Rust
   (`codegen/translate.rs`), as thirteen library crates, and compiles them with
@@ -379,7 +381,8 @@ one that other builds run, so there is one source and one checker.
   that the translator knows, on Node too, and compares the results; the
   translator refuses a module with any other.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
-  fiber as Wasmtime's. A stack that overflows ends the process.
+  fiber as Wasmtime's. An access outside its memory, or a full stack, ends `hd`
+  with an internal error that names the stage (`src/fault.rs`).
 - **A work report** (`HD_WORK`) counts the instructions of the module, so it
   runs the module on Wasmtime.
 

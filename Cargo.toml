@@ -98,6 +98,15 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+# The machine code of the front stage takes five processor minutes to build, so
+# only a shipped `hd` holds it: `hd_native` makes none where it is not
+# optimized. `cargo install` has these profiles from no workspace, and holds it.
+[profile.release.package.hd_native]
+opt-level = 0
+
+[profile.dist.package.hd_native]
+opt-level = 3
+
 # The playground compiler uses fat LTO and z for every crate (owner,
 # 2026-11-30, #1558). Before Binaryen, all-z reduced gzip 2,979,025 ->
 # 2,767,170 B; JSON cold 859 -> 1,089 ms. The owner accepts that tradeoff.
