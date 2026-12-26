@@ -1,6 +1,5 @@
 ## `let p = e`, with or without an `else`, for a pattern that is more than a
-## name: a port of `Ck::let_pattern` and `Ck::top_pattern`
-## (`crates/hd_check/src/pat.rs`, `init.rs`).
+## name.
 ##
 ## It is a `match` with one arm or two (`flow.let.match`), whose decision
 ## `decide.hd` builds: the first arm is empty, and the names it binds stay in
@@ -34,7 +33,7 @@ pub fn let_pattern(
     let (v0, found) = ck.expr(rhs, annot)?
     held := ck.shallow(found)
     if v0 == NONE && held != VOID:
-        return .Err("binding of no value")
+        return .Err("ruled out: binding of no value (checked before)")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)
@@ -56,7 +55,7 @@ pub fn let_pattern(
         .Some(clause) =>
             entry := ck.paths.here()
             block := ck.b.open_block()
-            let (_, ty) = ck.block_value(ck.parts(clause)[0], .Some(VOID))?
+            let (_, ty) = ck.block_value(ck.part(clause, 0), .Some(VOID))?
             # `flow.let.else.falls-through`.
             if ty != NEVER:
                 report(

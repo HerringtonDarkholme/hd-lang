@@ -19,7 +19,9 @@ fn program(n: usize, keep: &str, pair: &str, note: &str, bump: &str) -> Vec<(Str
     for i in 0..n {
         let _ = writeln!(types, "pub struct S{i}:\n    pub v: i64\n");
     }
-    let util = format!("pub fn bump(x: usize) -> usize:\n    {bump}\n");
+    let util = format!(
+        "use std.meta.inline\n\n@inline(.Always)\npub fn bump(x: usize) -> usize:\n    {bump}\n"
+    );
     let generic = format!(
         "use pkg.util.bump\n\npub fn keep[T](x: T) -> List[T]:\n    {keep}\n\npub fn pair[T](x: T, y: T) -> List[T]:\n    {pair}\n"
     );

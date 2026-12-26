@@ -8,7 +8,7 @@ use pkg.types.pool.{EMPTY_LIST, I32, VOID}
 ## What collection gave, and the names of the program's declarations.
 pub struct Ran:
     pub collected: Collected
-    paths: Paths
+    paths: *mut Paths
 
 impl Ran:
     ## The functions the codecs of `ty` call: out, then in.

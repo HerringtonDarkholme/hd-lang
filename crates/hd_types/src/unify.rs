@@ -213,27 +213,11 @@ pub struct InferTable {
     /// The live bindings holding each [`holds`] flag, by bit.
     held_count: [u32; 3],
     closed: std::cell::RefCell<Closed>,
-    /// The replay recorder of a recording table ([`crate::replay`]).
-    #[cfg(feature = "testing")]
-    rec: Option<std::rc::Rc<crate::replay::Recorder>>,
 }
 
 /// A rollback point (the one rollback contract, §3.5).
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot(usize);
-
-impl Snapshot {
-    /// The rollback point at trail length `len`, as a replay recorded it.
-    #[cfg(feature = "testing")]
-    pub(crate) const fn at(len: usize) -> Self {
-        Self(len)
-    }
-    /// The trail length this point rolls back to.
-    #[cfg(feature = "testing")]
-    pub(crate) const fn len(self) -> usize {
-        self.0
-    }
-}
 
 /// A trial's rollback point: the trail and the variable count. Rolling
 /// back to it also drops the variables the trial made, so a failed trial
@@ -249,17 +233,6 @@ impl TrialMark {
     #[must_use]
     pub const fn vars(self) -> usize {
         self.vars
-    }
-    /// The trail length at the mark.
-    #[cfg(feature = "testing")]
-    pub(crate) const fn trail(self) -> usize {
-        self.trail
-    }
-    /// The mark at trail length `trail` and `vars` variables, as a replay
-    /// recorded it.
-    #[cfg(feature = "testing")]
-    pub(crate) const fn at(trail: usize, vars: usize) -> Self {
-        Self { trail, vars }
     }
 }
 
@@ -311,7 +284,7 @@ impl UnifyMemo {
 }
 
 impl InferTable {
-    fn fresh_body(&mut self, pool: Types<'_>, kind: VarKind) -> Ty {
+    pub fn fresh(&mut self, pool: Types<'_>, kind: VarKind) -> Ty {
         let v = crate::word(self.parent.len());
         self.parent.push(v);
         self.rank.push(0);
@@ -377,7 +350,7 @@ impl InferTable {
     /// `t` holds it itself, or `t` has a variable and some live binding's
     /// type holds it. One read of `t`'s flags, no walk; `false` is exact.
     #[must_use]
-    fn may_hold_body(&self, pool: Types<'_>, t: Ty, mask: u8) -> bool {
+    pub fn may_hold(&self, pool: Types<'_>, t: Ty, mask: u8) -> bool {
         holds_of(pool, t) & mask != 0
             || (pool.has_infer(t)
                 && self
@@ -390,7 +363,7 @@ impl InferTable {
     /// `t` shallowly resolved, or fully when its full resolution is
     /// already known closed: one lookup, no walk.
     #[must_use]
-    fn shallow_or_closed_body(&self, pool: Types<'_>, t: Ty) -> Ty {
+    pub fn shallow_or_closed(&self, pool: Types<'_>, t: Ty) -> Ty {
         let t = self.shallow(pool, t);
         if !pool.has_infer(t) {
             return t;
@@ -399,11 +372,11 @@ impl InferTable {
     }
 
     #[must_use]
-    fn snapshot_body(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Snapshot {
         Snapshot(self.trail.len())
     }
 
-    fn rollback_body(&mut self, s: Snapshot) {
+    pub fn rollback(&mut self, s: Snapshot) {
         let from = s.0.min(self.trail.len());
         while self.trail.len() > from {
             let Some(u) = self.trail.pop() else { break };
@@ -425,7 +398,7 @@ impl InferTable {
     }
 
     #[must_use]
-    fn trial_mark_body(&self) -> TrialMark {
+    pub fn trial_mark(&self) -> TrialMark {
         TrialMark {
             trail: self.trail.len(),
             vars: self.parent.len(),
@@ -435,7 +408,7 @@ impl InferTable {
     /// Undoes everything since `m` and drops the variables made since.
     /// After the trail is undone no older variable links to or binds a
     /// newer one, so the newer ones are unreachable.
-    fn rollback_trial_body(&mut self, m: TrialMark) {
+    pub fn rollback_trial(&mut self, m: TrialMark) {
         self.rollback(Snapshot(m.trail));
         self.parent.truncate(m.vars);
         self.rank.truncate(m.vars);
@@ -452,7 +425,7 @@ impl InferTable {
     /// Replaces a bound variable's solution with `t`, undoably: the
     /// permission join of several arguments lowers `mut X` to `X`
     /// (`crates/hd_check/DESIGN.md` (type checking) §3.4, "Permission join").
-    fn rebind_body(&mut self, pool: Types<'_>, var: Ty, t: Ty) {
+    pub fn rebind(&mut self, pool: Types<'_>, var: Ty, t: Ty) {
         let TyData::Infer(v) = pool.get(var) else {
             return;
         };
@@ -474,7 +447,7 @@ impl InferTable {
     /// least-common-type site's variable takes its first value's type this
     /// way, so widening the site does not retype that value
     /// (`crates/hd_check/DESIGN.md` §4.3).
-    fn alias_body(&mut self, pool: Types<'_>, var: InferVar, t: Ty) {
+    pub fn alias(&mut self, pool: Types<'_>, var: InferVar, t: Ty) {
         let r = self.root(var.raw());
         debug_assert!(
             self.binding[r as usize].is_none(),
@@ -488,7 +461,7 @@ impl InferTable {
 
     /// Replaces bound variables at the top of `t`.
     #[must_use]
-    fn shallow_body(&self, pool: Types<'_>, t: Ty) -> Ty {
+    pub fn shallow(&self, pool: Types<'_>, t: Ty) -> Ty {
         let mut t = t;
         // Global types cannot hold inference variables. Check the local
         // bit again after each binding, so its global result is not decoded.
@@ -509,7 +482,7 @@ impl InferTable {
     /// literal's variable stays after its class takes a type. `None` for
     /// any other type.
     #[must_use]
-    fn class_of_body(&self, pool: Types<'_>, t: Ty) -> Option<u32> {
+    pub fn class_of(&self, pool: Types<'_>, t: Ty) -> Option<u32> {
         match pool.get(t) {
             TyData::Infer(v) => Some(self.root(v.raw())),
             _ => None,
@@ -518,7 +491,7 @@ impl InferTable {
 
     /// The kind of an unbound variable, if `t` is one.
     #[must_use]
-    fn kind_of_body(&self, pool: Types<'_>, t: Ty) -> Option<VarKind> {
+    pub fn kind_of(&self, pool: Types<'_>, t: Ty) -> Option<VarKind> {
         match pool.get(self.shallow(pool, t)) {
             TyData::Infer(v) => Some(self.kind[self.root(v.raw()) as usize]),
             _ => None,
@@ -534,7 +507,7 @@ impl InferTable {
     /// Variables from `start` on whose class is an unbound literal, with
     /// the class kind (the literal classes a statement leaves open).
     #[must_use]
-    fn open_literals_since_body(&self, pool: Types<'_>, start: usize) -> Vec<(Ty, VarKind)> {
+    pub fn open_literals_since(&self, pool: Types<'_>, start: usize) -> Vec<(Ty, VarKind)> {
         (start..self.parent.len())
             .filter_map(|v| {
                 let t = pool.intern_ty(&TyData::Infer(InferVar::from_raw(crate::word(v))));
@@ -547,7 +520,7 @@ impl InferTable {
     }
 
     /// Marks an unbound integer literal class as holding a signed literal.
-    fn mark_signed_body(&mut self, pool: Types<'_>, t: Ty) {
+    pub fn mark_signed(&mut self, pool: Types<'_>, t: Ty) {
         if let TyData::Infer(v) = pool.get(self.shallow(pool, t)) {
             let r = self.root(v.raw());
             if self.kind[r as usize] == VarKind::IntLit {
@@ -561,7 +534,7 @@ impl InferTable {
     /// the type once, memoized by type id, so a type that shares its
     /// parts (an interned DAG) costs its distinct nodes, not its tree.
     #[must_use]
-    fn resolve_body(&self, pool: Types<'_>, t: Ty) -> Ty {
+    pub fn resolve(&self, pool: Types<'_>, t: Ty) -> Ty {
         let t = self.shallow(pool, t);
         if !pool.has_infer(t) {
             return t;
@@ -571,7 +544,7 @@ impl InferTable {
 
     /// Resolves a row's keys; a bound row variable's row joins the keys.
     #[must_use]
-    fn resolve_row_body(&self, pool: Types<'_>, row: crate::RowId) -> crate::RowId {
+    pub fn resolve_row(&self, pool: Types<'_>, row: crate::RowId) -> crate::RowId {
         crate::TyMap::row(&mut Resolve::new(self, pool), row)
     }
 
@@ -662,7 +635,7 @@ impl InferTable {
     }
 
     /// Unifies two types; on error the caller rolls back to its snapshot.
-    fn unify_body(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
+    pub fn unify(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
         self.unify_in(pool, a, b, false)
     }
 
@@ -683,7 +656,7 @@ impl InferTable {
     /// temporary storage and no persistent table fields. Residual term
     /// equalities retain the ordinary structural-unification cost. A
     /// failed batch replays the scalar sequence once, only on that path.
-    fn unify_batch_body(
+    pub fn unify_batch(
         &mut self,
         pool: Types<'_>,
         equations: &[(InferVar, Ty)],
@@ -836,7 +809,7 @@ impl InferTable {
     /// Shape unification for least-common-type sites: reference permissions
     /// are ignored at the site and in tuple elements, while referents and
     /// generic arguments still unify invariantly (`types.lct.no-combine`).
-    fn unify_join_body(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
+    pub fn unify_join(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
         self.unify_in(pool, a, b, true)
     }
 
@@ -1316,274 +1289,6 @@ impl InferTable {
                 .map(|(&s, &t)| UnifyWork::Pair(s, t, Some((a, b, false)))),
         );
         Ok(())
-    }
-}
-
-/// The recorded entry points: each runs its body, and on a recording
-/// table ([`crate::replay`]) the outermost call also records its
-/// arguments and answer. Without the `testing` feature there is no
-/// recorder and each is its body; with it, a table that does not record
-/// pays one branch per call.
-impl InferTable {
-    /// A table that records its outermost calls for a replay
-    /// ([`crate::replay`]).
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn recording() -> Self {
-        Self {
-            rec: Some(std::rc::Rc::default()),
-            ..Self::default()
-        }
-    }
-
-    /// The recorder of a recording table, shared: the body's end writes
-    /// it ([`crate::replay::Recorder::encode`]) while the pool that holds
-    /// its types is still alive.
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn recorder(&self) -> Option<std::rc::Rc<crate::replay::Recorder>> {
-        self.rec.clone()
-    }
-
-    /// Whether a call starting now is a recording table's outermost one.
-    #[cfg(feature = "testing")]
-    fn replay_enter(&self) -> bool {
-        self.rec
-            .as_deref()
-            .is_some_and(crate::replay::Recorder::enter)
-    }
-
-    #[cfg(feature = "testing")]
-    fn replay_done(&self, e: crate::replay::Event) {
-        if let Some(rec) = self.rec.as_deref() {
-            rec.done(e);
-        }
-    }
-
-    pub fn fresh(&mut self, pool: Types<'_>, kind: VarKind) -> Ty {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let t = self.fresh_body(pool, kind);
-            self.replay_done(crate::replay::Event::Fresh(kind, t));
-            return t;
-        }
-        self.fresh_body(pool, kind)
-    }
-
-    /// Whether `t` resolved may hold one of the [`holds`] flags `mask`
-    /// (`may_hold_body`): one read of `t`'s flags; `false` is exact.
-    #[must_use]
-    pub fn may_hold(&self, pool: Types<'_>, t: Ty, mask: u8) -> bool {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let h = self.may_hold_body(pool, t, mask);
-            self.replay_done(crate::replay::Event::MayHold(t, mask, h));
-            return h;
-        }
-        self.may_hold_body(pool, t, mask)
-    }
-
-    /// `t` shallowly resolved, or fully when its full resolution is
-    /// already known closed: one lookup, no walk.
-    #[must_use]
-    pub fn shallow_or_closed(&self, pool: Types<'_>, t: Ty) -> Ty {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.shallow_or_closed_body(pool, t);
-            self.replay_done(crate::replay::Event::ShallowOrClosed(t, r));
-            return r;
-        }
-        self.shallow_or_closed_body(pool, t)
-    }
-
-    #[must_use]
-    pub fn snapshot(&self) -> Snapshot {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let s = self.snapshot_body();
-            self.replay_done(crate::replay::Event::Snapshot(s.0));
-            return s;
-        }
-        self.snapshot_body()
-    }
-
-    pub fn rollback(&mut self, s: Snapshot) {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            self.rollback_body(s);
-            self.replay_done(crate::replay::Event::Rollback(s.0));
-            return;
-        }
-        self.rollback_body(s);
-    }
-
-    #[must_use]
-    pub fn trial_mark(&self) -> TrialMark {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let m = self.trial_mark_body();
-            self.replay_done(crate::replay::Event::TrialMark(m.trail, m.vars));
-            return m;
-        }
-        self.trial_mark_body()
-    }
-
-    /// Undoes everything since `m` and drops the variables made since.
-    pub fn rollback_trial(&mut self, m: TrialMark) {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            self.rollback_trial_body(m);
-            self.replay_done(crate::replay::Event::RollbackTrial(m.trail, m.vars));
-            return;
-        }
-        self.rollback_trial_body(m);
-    }
-
-    /// Replaces a bound variable's solution with `t`, undoably
-    /// (`rebind_body`).
-    pub fn rebind(&mut self, pool: Types<'_>, var: Ty, t: Ty) {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            self.rebind_body(pool, var, t);
-            self.replay_done(crate::replay::Event::Rebind(var, t));
-            return;
-        }
-        self.rebind_body(pool, var, t);
-    }
-
-    /// Binds the unbound variable `var` to `t` without joining their
-    /// classes (`alias_body`).
-    pub fn alias(&mut self, pool: Types<'_>, var: InferVar, t: Ty) {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            self.alias_body(pool, var, t);
-            self.replay_done(crate::replay::Event::Alias(var, t));
-            return;
-        }
-        self.alias_body(pool, var, t);
-    }
-
-    /// Replaces bound variables at the top of `t`.
-    #[must_use]
-    pub fn shallow(&self, pool: Types<'_>, t: Ty) -> Ty {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.shallow_body(pool, t);
-            self.replay_done(crate::replay::Event::Shallow(t, r));
-            return r;
-        }
-        self.shallow_body(pool, t)
-    }
-
-    /// The class of the variable `t` itself names, bound or not.
-    #[must_use]
-    pub fn class_of(&self, pool: Types<'_>, t: Ty) -> Option<u32> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let c = self.class_of_body(pool, t);
-            self.replay_done(crate::replay::Event::ClassOf(t, c));
-            return c;
-        }
-        self.class_of_body(pool, t)
-    }
-
-    /// The kind of an unbound variable, if `t` is one.
-    #[must_use]
-    pub fn kind_of(&self, pool: Types<'_>, t: Ty) -> Option<VarKind> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let k = self.kind_of_body(pool, t);
-            self.replay_done(crate::replay::Event::KindOf(t, k));
-            return k;
-        }
-        self.kind_of_body(pool, t)
-    }
-
-    /// Variables from `start` on whose class is an unbound literal, with
-    /// the class kind.
-    #[must_use]
-    pub fn open_literals_since(&self, pool: Types<'_>, start: usize) -> Vec<(Ty, VarKind)> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let open = self.open_literals_since_body(pool, start);
-            self.replay_done(crate::replay::Event::OpenLiterals(start, open.clone()));
-            return open;
-        }
-        self.open_literals_since_body(pool, start)
-    }
-
-    /// Marks an unbound integer literal class as holding a signed literal.
-    pub fn mark_signed(&mut self, pool: Types<'_>, t: Ty) {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            self.mark_signed_body(pool, t);
-            self.replay_done(crate::replay::Event::MarkSigned(t));
-            return;
-        }
-        self.mark_signed_body(pool, t);
-    }
-
-    /// Resolves every variable it can (`resolve_body`).
-    #[must_use]
-    pub fn resolve(&self, pool: Types<'_>, t: Ty) -> Ty {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.resolve_body(pool, t);
-            self.replay_done(crate::replay::Event::Resolve(t, r));
-            return r;
-        }
-        self.resolve_body(pool, t)
-    }
-
-    /// Resolves a row's keys; a bound row variable's row joins the keys.
-    #[must_use]
-    pub fn resolve_row(&self, pool: Types<'_>, row: crate::RowId) -> crate::RowId {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.resolve_row_body(pool, row);
-            self.replay_done(crate::replay::Event::ResolveRow(row, r));
-            return r;
-        }
-        self.resolve_row_body(pool, row)
-    }
-
-    /// Unifies two types; on error the caller rolls back to its snapshot.
-    pub fn unify(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.unify_body(pool, a, b);
-            self.replay_done(crate::replay::Event::Unify(false, a, b, r.clone()));
-            return r;
-        }
-        self.unify_body(pool, a, b)
-    }
-
-    /// Applies canonical variable values with one delayed occurs check
-    /// (`unify_batch_body`).
-    pub fn unify_batch(
-        &mut self,
-        pool: Types<'_>,
-        equations: &[(InferVar, Ty)],
-    ) -> Result<(), UnifyError> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.unify_batch_body(pool, equations);
-            let e = crate::replay::Event::Batch(equations.to_vec(), r.clone());
-            self.replay_done(e);
-            return r;
-        }
-        self.unify_batch_body(pool, equations)
-    }
-
-    /// Shape unification for least-common-type sites (`unify_join_body`).
-    pub fn unify_join(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
-        #[cfg(feature = "testing")]
-        if self.replay_enter() {
-            let r = self.unify_join_body(pool, a, b);
-            self.replay_done(crate::replay::Event::Unify(true, a, b, r.clone()));
-            return r;
-        }
-        self.unify_join_body(pool, a, b)
     }
 }
 

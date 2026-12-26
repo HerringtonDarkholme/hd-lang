@@ -1,6 +1,4 @@
-## The messages of the reference checks: a port of `passed_message`,
-## `origin_message`, `static_message`, `closure_message`, `scope_message` and
-## the constants of `dep_results.rs`.
+## The messages of the reference checks.
 ##
 ## Cost: only a body with an error makes these. The names of its lifetimes
 ## are read once, by one descent to the function, and a message names each

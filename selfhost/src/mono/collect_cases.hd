@@ -71,14 +71,14 @@ impl Program:
             self.function(own, [self_ty], self_ty, identity(own, self_ty))
 
     ## What collection gives from `entry`.
-    pub fn run(self, entry: u32) -> (Result[Collected, Stop], Pool, Paths):
-        let mut pool = self.pool
-        paths := self.paths
-        made := table_env(&paths, &self.defs, self.tables)
+    pub fn run(self, entry: u32) -> (Result[Collected, Stop], *mut Pool, *mut Paths):
+        pool := box(self.pool)
+        paths := box(self.paths)
+        made := table_env(paths, &self.defs, self.tables)
         let env: *dyn ProgramEnv = made
         let planner: *dyn Planner = made
         roots := Roots { entry: .Some(entry) }
-        out := collect(&mut pool, &paths, env, planner, &roots, false)
+        out := collect(pool, paths, env, planner, &roots, false)
         (out, pool, paths)
 
 pub fn finished(b: TirBuilder, root: u32) -> Body:

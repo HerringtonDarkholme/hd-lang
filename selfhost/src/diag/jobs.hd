@@ -163,7 +163,7 @@ tests:
         let mut w = job(LINES)
         w.u8(1)
         w.u8(1)
-        run(w.bytes, fn(_request): [])
+        _ := run(w.bytes, fn(_request): [])
 
     it("words a summary's counts"):
         let mut w = job(SUMMARY)

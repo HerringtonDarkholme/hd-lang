@@ -1,15 +1,13 @@
 ## The bodies that the derivations of a module add to it
-## (`crates/hd_check/src/{opt_ins,derive}.rs`, `crates/hd_tir/DESIGN.md`
-## §4.13.9): the instances of the template methods, and the methods of the
-## `Structure` that they call.
+## (`crates/hd_tir/DESIGN.md` §4.13.9): the instances of the template methods,
+## and the methods of the `Structure` that they call.
 ##
 ## A template's method is checked once, for every `T` with a `Structure`
-## (`annot.template.checked`; what a target owes it is
-## `pkg.check.members`'). An instance is that body with the target in the
-## place of `T`, as the method of the derived implementation, and each call of
-## `Structure` is a call of the method that is generated for the target. Rust
-## hd checks the template again for each derivation; Swift and rustc generate
-## text or a tree for each and check that.
+## (`annot.template.checked`; what a target owes it is `pkg.check.members`').
+## An instance is that body with the target in the place of `T`, as the method
+## of the derived implementation, and each call of `Structure` is a call of the
+## method that is generated for the target. Swift and rustc generate text or a
+## tree for each and check that.
 ##
 ## A `Structure` belongs to its owner: the struct or enum, for the derivations
 ## that see it as it is declared, or the derivation that edits it
@@ -44,7 +42,7 @@ pub struct Derivations:
     ## the reason.
     pub facts: Map[u32, Result[FactBodies, Declined]] = {}
     ## What each derivation leaves out of its `Structure`, by its
-    ## implementation: `.Err` when the port cannot tell. A comparison leaves
+    ## implementation: `.Err` when the checker cannot tell. A comparison leaves
     ## out nothing (`trait.derive.cmp-every-member`), and is not here, nor is
     ## a derivation with an error.
     pub settled: Map[u32, Result[Settled, Declined]] = {}
@@ -55,13 +53,13 @@ pub struct Settled:
     pub fills_defaults: bool = false
     pub skipped: Map[(usize, usize), (u32, u32)?] = {}
 
-## What a module's derivations add to it (`hd_check::opt_ins::Derived`)
-## besides the bodies of their facts, which are among the module's own as
-## [`pkg.check.part.DERIVED`]: a method for each body.
+## What a module's derivations add to it besides the bodies of their facts,
+## which are among the module's own as [`pkg.check.part.DERIVED`]: a method for
+## each body.
 pub struct Derived:
     pub items: List[Item] = []
     pub bodies: List[Body] = []
-    ## Why the Rust checker makes them all instead.
+    ## Why none are made.
     pub left: Declined? = .None
 
 ## The bodies that the derivations of the module `m`, whose declarations are
@@ -82,7 +80,7 @@ fn every_derivation(
     out: &mut Derived,
 ) -> Result[void, Declined]:
     names := m.u.names
-    found := m.u.derivations_in(names.module(m.path))
+    found := m.u.derivations_in(m.node)
     if found.is_empty():
         return .Ok(())
     let mut nodes: Map[u32, usize] = {}
@@ -112,7 +110,7 @@ fn every_derivation(
             let .Some(.Ok(facts)) = m.derivations.facts.get(&place) else:
                 continue
             let .Some(target) = structure_target(m.u, &opt, facts) else:
-                return .Err("derivation of no struct or enum")
+                return .Err("ruled out: derivation of no struct or enum (checked before)")
             called[owner] = Set::new()
             structures.push((owner, target))
         for (method, body) in bodies:
@@ -129,11 +127,11 @@ fn every_derivation(
         let .Some(methods) = called.get(&owner) else:
             continue
         cx := context(names, fn(d: u32) -> (*Item)?: m.u.item(d), target)
-        let mut made = derivation(&cx, target, owner, methods)
+        made := derivation(&cx, target, owner, methods)
         for body in &made.bodies:
             m.u.work += body.len()
-        out.items.append(&mut made.items)
-        out.bodies.append(&mut made.bodies)
+        out.items.extend(made.items)
+        out.bodies.extend(made.bodies)
     .Ok(())
 
 # The opt-in of the derivation `it`, whose block is the node `block`; `.None`
@@ -203,20 +201,29 @@ fn template_bodies(
                 _ := written.insert(name)
         _ => pass
     let .Some(from) = m.u.item(template) else:
-        return .Err("a template that cannot be read")
+        return .Err(
+            "ruled out: a template that cannot be read (name resolution gives each one it names)",
+        )
     let .Impl(shape) = &from.data else:
-        return .Err("a template that cannot be read")
+        return .Err(
+            "ruled out: a template that cannot be read (name resolution gives each one it names)",
+        )
     let mut out: List[(*Item, *Body)] = []
     for (name, method) in &shape.methods:
         if written.contains(&name):
             continue
         let .Some(item) = m.u.item(method) else:
-            return .Err("a template that cannot be read")
+            return .Err(
+                "ruled out: a template that cannot be read (name resolution gives each one it names)",
+            )
         match asks.bodies.get(&method):
             .Some(.Ok(body)) => out.push((item, body))
             .Some(.Err(why)) if why == REFUSED => return .Ok(.None)
             .Some(.Err(why)) => return .Err("a template's body: $why")
-            .None => return .Err("the bodies of a template of another package")
+            .None =>
+                return .Err(
+                    "ruled out: the bodies of a template of another package (checked before)",
+                )
     .Ok(.Some(out))
 
 ## The instance for `opt` of the template method `item`, whose checked body is
@@ -232,7 +239,9 @@ fn instance(
 ) -> Result[(Item, Body), Declined]:
     names := m.u.names
     let .Method(_, declared, _, _) = &item.data else:
-        return .Err("a template's method without a signature")
+        return .Err(
+            "ruled out: a template's method without a signature (name resolution gives each one it names)",
+        )
     method := item.def
     def := names.child(opt.impl_, MEMBER, names.text(item.name))
     let mut body: Body = (*template).clone()
@@ -269,7 +278,7 @@ fn instance(
                     to
     )
     if !whole:
-        return .Err("a template's body with no wire form")
+        return .Err("ruled out: a template's body with no wire form (checked before)")
     sig := subst_sig(names, declared, at)
     data := ItemData.Method(opt.impl_, sig, true, CallAttrs {})
     .Ok((Item { def, name: item.name, public: item.public, data }, body))

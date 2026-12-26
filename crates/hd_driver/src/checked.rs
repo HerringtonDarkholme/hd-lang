@@ -1,12 +1,10 @@
-//! `Body(m)` of a module that the check stage checked whole
-//! (`crates/hd_tir/DESIGN.md` §4.13.1 "The Check Stage Frame"): what the
-//! driver keeps of a module is read from the stage's frame, and nothing is
-//! checked beside it.
+//! `Body(m)` (`crates/hd_tir/DESIGN.md` §4.13.1 "The Check Stage Frame"): what
+//! the driver keeps of a module is read from the frame that the check stage
+//! gave of it.
 
-use hd_base::{FileId, Span, Stage, StageResult};
-use hd_check::init::{InitSummary, InputBinding};
-use hd_check::ported::{Hosts, Ported};
-use hd_check::results::Inferred;
+use hd_base::{FileId, Span, StageResult};
+use hd_check::init::InputBinding;
+use hd_check::ported::{Hosts, Inferred, Ported};
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Lookup, ModOut, Src};
 use hd_project::{Role, Root};
@@ -14,15 +12,11 @@ use hd_project::{Role, Root};
 use crate::{BodyOut, Run, lock};
 
 impl Run<'_> {
-    /// Whether what the stage gave of module `m` is all that the run asks of
-    /// it. The stage notes no written names and no completion's members
-    /// ([`Self::stage_notes`]).
-    pub(crate) fn takes_whole(&self, m: usize, given: &Ported) -> bool {
-        given.whole() && !self.probing(m) && !self.records_uses(m)
-    }
-
-    /// [`Self::body`] of module `m`, which the stage checked whole. Cost: one
+    /// [`Self::body`] of module `m`, of which the stage gave `given`. Cost: one
     /// decode of each body and of what the module's summary says.
+    ///
+    /// # Errors
+    /// As [`Ported::module`]'s, once the module's errors are reported.
     pub(crate) fn body_given(
         &self,
         m: usize,
@@ -37,18 +31,29 @@ impl Run<'_> {
         // interface reports.
         diags.append(&lowered.test_diags);
         self.tests_blocks(m, &src, &mut diags);
-        let whole = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags)?;
+        let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
         let mut inferred = given.summary().inferred.clone();
-        if let Some(hosts) = given.hosts() {
-            inferred.extend(self.host_findings(src.file, hosts, &mut diags));
+        inferred.extend(self.host_findings(src.file, given.hosts(), &mut diags));
+        if self.probing(m)
+            && let Some(facts) = given.noted()
+        {
+            let _ = self.probed.set(facts.members.clone());
+            let _ = self.bindings.set(facts.bindings.clone());
         }
+        if let Some(facts) = given.noted() {
+            self.keep_written(m, facts, lowered);
+        }
+        let whole = match found {
+            Ok(whole) => whole,
+            Err(e) => {
+                // The module's errors stand beside the stop.
+                lock(&self.diags).append(&diags);
+                return Err(e);
+            }
+        };
         let mut bodies = whole.bodies;
         bodies.extend(whole.derived.bodies);
-        {
-            let mut report = self.report_lock();
-            report.body_ok += bodies.len();
-            report.ok(Stage::Body);
-        }
+        self.report_lock().body_ok += bodies.len();
         if !whole.regs.is_empty() {
             let _ = self.tests[m].set((whole.cases, whole.regs));
         }
@@ -88,14 +93,11 @@ impl Run<'_> {
             diags,
             derived: whole.derived.items,
             inferred,
-            summary: InitSummary::default(),
-            flow: Some((
-                (summary.bindings.iter())
-                    .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
-                    .map(|b| b.def)
-                    .collect(),
-                summary.flow.clone(),
-            )),
+            constants: (summary.bindings.iter())
+                .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
+                .map(|b| b.def)
+                .collect(),
+            flow: summary.flow.clone(),
             dbg: (summary.dbg.iter())
                 .map(|&(at, call)| hd_check::DbgRef {
                     span: span(at),
@@ -114,9 +116,7 @@ impl Run<'_> {
             } else {
                 Vec::new()
             },
-            generic_edges: Vec::new(),
             joint: given.joint().clone(),
-            reach: hd_check::crossing::Reach::default(),
         })
     }
 

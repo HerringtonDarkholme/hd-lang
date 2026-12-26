@@ -1,8 +1,8 @@
 ## The forwarding methods of `impl Tr for C by E`
-## (`crates/hd_check/src/delegate.rs`, `trait.by.generated-receiver`).
-## Header lowering declares one for each method of `Tr` with a receiver that
-## the block does not write. Its body is `Tr::m(self.E, arguments...)`: the
-## part's implementation runs with the part as its receiver.
+## (`trait.by.generated-receiver`). Header lowering declares one for each
+## method of `Tr` with a receiver that the block does not write. Its body is
+## `Tr::m(self.E, arguments...)`: the part's implementation runs with the part
+## as its receiver.
 ##
 ## Cost: a visit a method, and its parameters.
 use std.collections.Set
@@ -71,7 +71,8 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             _ := written.insert(def)
         outer := Owner { def: h.def, self_ty: .Some(data.self_ty) }
         for (_, def) in &data.methods:
-            if written.contains(&def):
+            # A method that the trait declares twice is written once.
+            if !written.insert(def):
                 continue
             let .Some(method) = m.u.item(def) else:
                 continue
@@ -115,13 +116,21 @@ fn forwarder(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
-    method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
+    method := names.child(
+        part.trait_def,
+        MEMBER,
+        names.text(
+            m.u.item(def)
+                .ok_or("ruled out: no item (name resolution gives each one it names)")?
+                .name,
+        ),
+    )
     let .Some(declared) = m.u.item(method) else:
-        return .Err("no item")
+        return .Err("ruled out: no item (name resolution gives each one it names)")
     let .Method(_, wanted, _, _) = &declared.data else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     if wanted.params.len() != sig.params.len():
-        return .Err("argument count")
+        return .Err("ruled out: argument count (checked before)")
     move_to(m, part.node)
     let mut ck = Ck {
         m,

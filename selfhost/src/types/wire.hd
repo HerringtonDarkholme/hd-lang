@@ -1,6 +1,6 @@
 ## Entry-local tables: a port of `hd_types::wire`
-## (`crates/hd_types/src/wire.rs`, `docs/compiler/data-structures.md`
-## §3.20.2), over the little-endian codec of `hd_base::wire`.
+## (`docs/compiler/data-structures.md` §3.20.2), over the little-endian codec
+## of `hd_base::wire`.
 ##
 ## Run ids never reach a cache entry. A writer collects the stable paths,
 ## types, type lists and symbols one blob mentions and gives each a row;
@@ -295,10 +295,10 @@ pub struct TableWriter:
     made: List[u32]
 
 ## The types two programs that talk have told each other, in the order they
-## were told (`hd_types::wire::Told`). Each keeps its own copy, so a later
-## table names one by its position, at any depth of the type; and each table
-## begins with how many its writer had, so a reader that missed one refuses
-## the table instead of taking one type for another.
+## were told. Each keeps its own copy, so a later table names one by its
+## position, at any depth of the type; and each table begins with how many its
+## writer had, so a reader that missed one refuses the table instead of taking
+## one type for another.
 ##
 ## Cost: one entry per distinct type told, and a table's rows are the types it
 ## is the first to name.
@@ -356,17 +356,6 @@ pub fn table_telling(told: *Told) -> TableWriter:
     w.known = .Some(told)
     w
 
-## A writer for a fingerprint, never a cache entry: each type `hashes`
-## holds a hash for is one row of that hash, not its rows, so a
-## fingerprint over a memo of type hashes costs the record's own size
-## (#2423). The Rust writer asks a function; its callers answer from a
-## memo of hashes, which is this map.
-pub fn table_hashing(hashes: Map[u32, Hash128]) -> TableWriter:
-    let mut w = table_writer()
-    w.hashing = true
-    w.hashes = hashes
-    w
-
 ## `t` and its parts, in the order the writer walks them: the types an
 ## entry keyed on `t` may name by position ([`TableWriter.knowing`]). Cost:
 ## one visit per direct part of `t`, not per nested one.
@@ -409,6 +398,17 @@ fn push_part(written: &Map[u32, u32], p: u32, out: &mut List[(u32, bool)]) -> vo
 fn push_list(pool: &Pool, written: &Map[u32, u32], l: u32, out: &mut List[(u32, bool)]) -> void:
     for k in 0..pool.list_len(l):
         push_part(written, pool.list_at(l, k), out)
+
+## A writer for a fingerprint, never a cache entry: each type `hashes`
+## holds a hash for is one row of that hash, not its rows, so a
+## fingerprint over a memo of type hashes costs the record's own size
+## (#2423). The Rust writer asks a function; its callers answer from a
+## memo of hashes, which is this map.
+pub fn table_hashing(hashes: Map[u32, Hash128]) -> TableWriter:
+    let mut w = table_writer()
+    w.hashing = true
+    w.hashes = hashes
+    w
 
 ## Byte strings in lexicographic order, as Rust orders `Vec<u8>`.
 fn compare_bytes(a: &List[u8], b: &List[u8]) -> Ordering:
@@ -760,9 +760,9 @@ impl TableWriter:
 ## What a checked body has beside its TIR, on its own: the tables, the row
 ## `row`, then each of `taken`, a statement, a trait and an implementation of
 ## it or `NONE`, then each of `crossing`, the sub-body of a crossing closure
-## and whether its marker is `Send` (`hd_types::wire::read_beside`). With none
-## of them it is empty. Cost: one visit of each part of the row's keys, of each
-## implementation and of each closure.
+## and whether its marker is `Send`. With none of them it is empty. Cost: one
+## visit of each part of the row's keys, of each implementation and of each
+## closure.
 pub fn write_beside(
     row: u32,
     taken: &List[(u32, u32, u32)],

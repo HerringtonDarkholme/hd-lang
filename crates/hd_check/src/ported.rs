@@ -1,37 +1,35 @@
-//! Bodies a ported check stage gave (#3384, `crates/hd_tir/DESIGN.md`
-//! §4.13.1 "The Check Stage Frame"). The stage hands back finished TIR in
-//! its wire form, and [`crate::body::check_fn_body`], which every check of
-//! a declared function goes through, takes it in place of its own check.
-//! What makes a default's value, a generated method or a function's facts
-//! asks for its body too ([`Part`]).
-//! So a caller, the inference of omitted rows and the module's summaries
-//! read a ported body as they read a Rust one.
+//! What hd's checker (`selfhost/src/check`, a job of the front stage) gave of
+//! a module (`crates/hd_tir/DESIGN.md` §4.13.1 "The Check Stage Frame"): its
+//! bodies as TIR in the wire form, its errors, and what the driver keeps of
+//! it besides.
 
 use hd_base::BuildProfile;
 use hd_base::SliceSort as _;
 use hd_base::wire::Reader;
 use hd_base::work::Counter;
-use hd_base::{
-    DefId, FileId, HashMap, HashSet, NodeIdx, NotImplemented, Span, Stage, StageResult, Symbol,
-};
+use hd_base::{DefId, FileId, HashMap, HashSet, NodeIdx, NotImplemented, Span, Stage, StageResult};
 use hd_diag::{Code, DiagBuf, FixSafety};
 use hd_iface::lower::cfg_profile;
-use hd_iface::{ImplKind, Item, ItemData, Names, Src};
-use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::Body;
-use hd_tir::ir::{BodyKind, Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};
-use hd_types::wire::{Beside, ImplUse, Tables};
-use hd_types::{Ty, TyData};
+use hd_iface::{Item, Names, Src};
+use hd_syntax::SyntaxKind;
+use hd_tir::ir::{BodyKind, NONE, Tag, VerifyError};
+use hd_tir::{Body, TirBuilder};
+use hd_types::wire::Tables;
+use hd_types::{RowId, Ty};
 
-use crate::body::BodyCx;
 use crate::comparison::SourceFacts;
-use crate::init::{Global, InitFacts, StmtSummary};
-use crate::opt_ins::Derived;
-use crate::results::{Inferred, RowFacts};
-use crate::tests::{TestReg, TestsOut};
+use crate::tests::TestReg;
 
-/// The node of a module's `Init` body: the file's root.
-const ROOT: NodeIdx = NodeIdx::from_raw(0);
+/// One callable's inferred parts: what the module's items carry as its
+/// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
+/// C-bound method the sequences its parameters lend (`FnSig::spans`).
+#[derive(Clone, Debug)]
+pub struct Inferred {
+    pub def: DefId,
+    pub ret: Option<Ty>,
+    pub row: Option<RowId>,
+    pub spans: Vec<(u16, Ty)>,
+}
 
 /// What a body is of its definition (`selfhost/src/check/part.hd`). The
 /// order is the frame's: a new one is added at the end.
@@ -102,9 +100,6 @@ pub struct Ported {
     bodies: HashMap<Key, Given>,
     /// The keys of `bodies`, in the frame's order.
     order: Vec<Key>,
-    /// Whether the stage left nothing of the module's unit to this checker
-    /// ([`Ported::settle`]).
-    whole: bool,
 }
 
 /// What a stage gave of a module besides its bodies.
@@ -320,7 +315,7 @@ impl Summary {
     }
 }
 
-/// A module that a stage checked whole ([`Ported::module`]).
+/// A module as the driver reads it ([`Ported::module`]).
 #[derive(Default)]
 pub struct Whole {
     /// Its initialization, its functions, the methods that `@error` and
@@ -410,10 +405,9 @@ pub enum Given {
     /// Its TIR's wire form, and that of what it has beside it
     /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
     Checked { tir: Vec<u8>, beside: Vec<u8> },
-    /// The body has an error. The refusal is final: the Rust checker does
-    /// not check it again.
+    /// The body has an error.
     Refused(Refusal),
-    /// Why the Rust checker takes the body.
+    /// The form of the body that the checker does not support.
     Declined(String),
 }
 
@@ -494,39 +488,17 @@ impl Ported {
         }
     }
 
-    /// The linter's facts of the module, but for those of the bodies left to
-    /// this checker, which notes them itself.
+    /// The linter's facts of the module.
     #[must_use]
     pub fn noted(&self) -> Option<&SourceFacts> {
         self.head.noted.as_ref()
     }
 
-    /// Whether the stage judged every declaration of the module: what it
-    /// reports is then all that is wrong with them, and this checker's own
-    /// findings are not reported. Else its errors are not, so that none
-    /// shows twice, and this checker judges the module's declarations.
-    #[must_use]
-    pub fn judged(&self) -> bool {
-        self.head.left.is_none()
-    }
-
-    /// Why the stage left the module's declarations to this checker.
-    #[must_use]
-    pub fn left(&self) -> Option<&str> {
-        self.head.left.as_deref()
-    }
-
     /// What the check of its host capability traits gives beside its own
-    /// errors, when the stage judged the module.
+    /// errors.
     #[must_use]
-    pub fn hosts(&self) -> Option<&Hosts> {
-        self.judged().then_some(&self.head.hosts)
-    }
-
-    /// Reports the module's errors that belong to no body. With one, the
-    /// module is refused, whatever its bodies are.
-    pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
-        report(file_of(cx), &self.head.errors, diags);
+    pub fn hosts(&self) -> &Hosts {
+        &self.head.hosts
     }
 
     /// Keeps how a body ended; `false` when the stage gave another for
@@ -564,26 +536,26 @@ impl Ported {
         })
     }
 
-    /// Notes whether the stage left nothing of the unit of `modules` to this
-    /// checker: neither a body, nor a declaration, nor a derivation. What a
-    /// module's summary says is then all that the driver asks of it
-    /// ([`Ported::module`]).
-    /// Cost: one pass over the bodies.
-    pub fn settle(modules: &mut [Ported]) {
-        let whole = modules.iter().all(|m| {
-            m.head.left.is_none()
-                && matches!(m.head.derived, Derivations::Made { .. })
-                && !(m.bodies.values()).any(|given| matches!(given, Given::Declined(_)))
+    /// Each form of the module that hd's checker does not support, and what it
+    /// is of: a body, the module's declarations or a derivation.
+    fn unsupported(&self, names: &Names<'_>, path: &str) -> Vec<(NodeIdx, String)> {
+        let bodies = self.order.iter().filter_map(|key| match &self.bodies[key] {
+            Given::Declined(why) => {
+                let item = names.path(key.def).clone();
+                hd_base::stage_log::left("check", || format!("{item} {:?}", key.part), why);
+                Some((key.node, format!("{why}, in `{item}`")))
+            }
+            Given::Checked { .. } | Given::Refused(_) => None,
         });
-        for m in modules {
-            m.whole = whole;
-        }
-    }
-
-    /// Whether [`Self::module`] has the whole module.
-    #[must_use]
-    pub fn whole(&self) -> bool {
-        self.whole
+        let derived = match &self.head.derived {
+            Derivations::Left(why) => Some(why),
+            Derivations::Made { .. } => None,
+        };
+        let whole = self.head.left.iter().chain(derived).map(|why| {
+            hd_base::stage_log::left("check", || path.to_owned(), why);
+            (NodeIdx::NONE, format!("{why}, in `{path}`"))
+        });
+        bodies.chain(whole).collect()
     }
 
     #[must_use]
@@ -596,16 +568,17 @@ impl Ported {
         &self.head.summary
     }
 
-    /// The module as the stage checked it, once nothing of it is left to this
-    /// checker. Its name is `path` and its text `src`. `verify` checks the
-    /// invariants of each body. The errors are added to `diags`.
+    /// The module as the stage checked it. Its name is `path` and its text
+    /// `src`. `verify` checks the invariants of each body. The errors are
+    /// added to `diags`, whatever this returns.
     ///
     /// A refused body is one poison value. Cost: one decode of each body, and
     /// a look at the function around each default where the module has a
     /// `@cfg` function.
     ///
     /// # Errors
-    /// A body or a record that does not read is a bug of the stage.
+    /// The module has no error and a form that the checker does not support, or
+    /// a body or a record does not read, which is a bug of the stage.
     pub fn module(
         &self,
         names: &Names<'_>,
@@ -641,6 +614,20 @@ impl Ported {
             }
             keys.extend(rank(key).map(|at| (at, *key)));
         }
+        if let Some(cases) = &self.head.cases {
+            report(file, &cases.errors, diags);
+        }
+        // One in a module with an error may owe it to that.
+        let unsupported = self.unsupported(names, path);
+        if !diags.has_errors()
+            && let Some((node, what)) = unsupported.into_iter().next()
+        {
+            let span = src.span(match node {
+                NodeIdx::NONE => src.root(),
+                node => src.parse.tree.node(node),
+            });
+            return Err(NotImplemented::new(Stage::Body, what).at(span));
+        }
         keys.sort_stable_by_key(|(at, _)| *at);
         let tree = &src.parse.tree;
         let profile = |key: &Key| cfg_profile(src, tree.node(key.node));
@@ -652,9 +639,7 @@ impl Ported {
         for (_, key) in &keys {
             let body = match &self.bodies[key] {
                 Given::Checked { tir, .. } => decode(names, *key, tir, verify)?,
-                Given::Refused(_) => refused(*key, verify)?,
-                // ruled out: `settle` found none.
-                Given::Declined(why) => return Err(bug(names, key.def, why)),
+                Given::Refused(_) | Given::Declined(_) => refused(*key, verify)?,
             };
             let of = match key.part {
                 Part::Function | Part::Facts if !configured.is_empty() => {
@@ -677,26 +662,12 @@ impl Ported {
             out.derived = made(names, path, items, bodies)?;
         }
         if let Some(cases) = &self.head.cases {
-            report(file, &cases.errors, diags);
             out.regs = (cases.found.iter()).map(|(case, _)| case.clone()).collect();
             (out.cases, _) = hd_iface::decode_items(names, &cases.items)
                 .ok_or_else(|| torn(path, "the functions of its test cases do not read"))?;
         }
         Ok(out)
     }
-
-    /// Why the stage left the body of `key` to the Rust checker.
-    #[must_use]
-    pub fn declined(&self, key: Key) -> Option<&str> {
-        match self.bodies.get(&key)? {
-            Given::Declined(why) => Some(why),
-            Given::Checked { .. } | Given::Refused(_) => None,
-        }
-    }
-}
-
-fn file_of(cx: &BodyCx<'_>) -> FileId {
-    cx.src.span(cx.src.root()).file
 }
 
 /// Reports `rows`, each an error, in `file`.
@@ -715,97 +686,6 @@ fn report(file: FileId, rows: &[Row], diags: &mut DiagBuf) {
     }
 }
 
-/// The body the stage gave for `key`, with what a check of it gives: its
-/// result type, the inferred one if its declaration omits it, and its row
-/// facts. `None` when the stage declined it, or when a tool collects the
-/// check's source facts and the stage gave none.
-///
-/// A refused body has reported its errors to `diags` and is one poison
-/// value, its result too, as one that ran out of fuel is
-/// ([`crate::body::too_complex`]). A body that does not read back as its
-/// definition's is a bug of the stage. Cost: one decode of the body and one
-/// pass over it.
-pub(crate) fn body(
-    cx: &BodyCx<'_>,
-    key: Key,
-    diags: &mut DiagBuf,
-) -> StageResult<Option<(Body, Ty, RowFacts)>> {
-    let (body, beside) = match read(cx, key, diags)? {
-        None => return Ok(None),
-        Some(Answer::Checked(body, beside)) => (body, beside),
-        Some(Answer::Refused(body)) => {
-            // Its error is reported: what it calls is not known.
-            if let Some(template) = template_of(cx, key.def) {
-                crate::results::note_structure_read(cx, template);
-            }
-            let facts = RowFacts {
-                fuel_left: Some(cx.fuel),
-                ..RowFacts::default()
-            };
-            return Ok(Some((body, Ty::POISON, facts)));
-        }
-    };
-    let def = key.def;
-    // An omitted result is the one the body gave.
-    let ret = body
-        .value_ty(body.sub_root[0])
-        .ok_or_else(|| bug(&cx.names, def, "its body has no root block"))?;
-    note_template(cx, &body);
-    let facts = facts_of(cx, &body, 0..body.len(), &beside.taken);
-    cx.init.borrow_mut().facts.insert(def, facts);
-    let facts = RowFacts {
-        used: cx.names.pool.row_data(beside.row),
-        fuel_left: Some(cx.fuel),
-    };
-    Ok(Some((body, ret, facts)))
-}
-
-/// The template that `def` is a method of.
-fn template_of(cx: &BodyCx<'_>, def: DefId) -> Option<DefId> {
-    let ItemData::Method { owner, .. } = &cx.lookup.item(def)?.data else {
-        return None;
-    };
-    let ItemData::Impl { kind, .. } = &cx.lookup.item(*owner)?.data else {
-        return None;
-    };
-    matches!(
-        kind,
-        ImplKind::Template | ImplKind::TupleTemplate | ImplKind::UnionTemplate
-    )
-    .then_some(*owner)
-}
-
-/// Notes what the module's checks ask of a template's body, as
-/// [`crate::ck::Ck`] does while it checks one: that it calls `Structure`'s
-/// `walk`, `describe` or `build` (`annot.template.body`), and each callable
-/// it names (`module.package.template-private.result`). Cost: one lookup for
-/// a body of no template, one pass over the instructions for a template's.
-fn note_template(cx: &BodyCx<'_>, body: &Body) {
-    let Some(owner) = template_of(cx, body.item) else {
-        return;
-    };
-    for x in 0..body.len() {
-        // Another instruction's words are no record of a callee.
-        let callee = body.tags[x].is_call().then(|| body.callee(x)).flatten();
-        let named = match callee {
-            Some(Callee::Item { def, .. }) => def,
-            Some(Callee::TraitMethod { trait_, method, .. }) => {
-                if trait_ == cx.names.known.structure
-                    && (cx.lookup.item(method)).is_some_and(|m| {
-                        matches!(cx.names.syms.resolve(m.name), "walk" | "describe" | "build")
-                    })
-                {
-                    crate::results::note_structure_read(cx, owner);
-                }
-                method
-            }
-            None if body.tags[x] == Tag::ItemRef => item_named(body, x),
-            None => continue,
-        };
-        cx.results.borrow_mut().template_names(cx, named);
-    }
-}
-
 /// A stage's stop on `def`: `why`.
 fn bug(names: &Names<'_>, def: DefId, why: &str) -> NotImplemented {
     let path = names.path(def);
@@ -813,186 +693,6 @@ fn bug(names: &Names<'_>, def: DefId, why: &str) -> NotImplemented {
         Stage::Body,
         format!("the ported `check` stage failed on `{path}`: {why}"),
     )
-}
-
-/// What the instructions `insts` of `body` and the implementations `taken`
-/// that its calls take for their callees' bounds may read, write and run
-/// (`module.init.definite`, `module.init.cycle.dependency`), as
-/// [`crate::ck::Ck`] notes them while it checks: a chosen implementation's
-/// methods, and every one of the module where the choice is a bound's or a
-/// trait value's. Cost: one pass over the instructions, and one visit of
-/// each method of the implementations taken.
-fn facts_of(
-    cx: &BodyCx<'_>,
-    body: &Body,
-    insts: std::ops::Range<usize>,
-    taken: &[ImplUse],
-) -> InitFacts {
-    let mut facts = InitFacts::default();
-    for x in insts {
-        match assigned_binding(body, x) {
-            Some(def) => {
-                facts.writes.insert(def);
-            }
-            None => crate::crossing::add_read(body, x, &mut facts),
-        }
-        let tag = body.tags[x];
-        if tag == Tag::ItemRef {
-            facts.calls.insert(item_named(body, x));
-        }
-        // A default's record is its body and its type arguments.
-        if tag == Tag::DefaultCall
-            && let [def, _] = *body.record(body.data[x][0])
-        {
-            facts.calls.insert(DefId::from_raw(def));
-        }
-        if !tag.is_call() {
-            continue;
-        }
-        match body.callee(x) {
-            Some(Callee::Item { def, .. }) => {
-                facts.calls.insert(def);
-            }
-            Some(Callee::TraitMethod { method, choice, .. }) => {
-                facts.calls.insert(method);
-                let name = cx.lookup.item(method).map(|m| m.name);
-                match choice {
-                    (ChoiceKind::Impl, d) => {
-                        let run = |m: Symbol| Some(m) == name;
-                        take_impl(cx, DefId::from_raw(d), method, run, &mut facts);
-                    }
-                    (ChoiceKind::Builtin, _) => {}
-                    (ChoiceKind::Bound | ChoiceKind::TraitValue, _) => {
-                        facts.dispatch.insert(method);
-                    }
-                }
-            }
-            None => {}
-        }
-    }
-    for u in taken {
-        if u.impl_ == DefId::NONE {
-            facts.dispatch.insert(u.trait_);
-        } else {
-            take_impl(cx, u.impl_, u.trait_, |_| true, &mut facts);
-        }
-    }
-    facts
-}
-
-/// The function whose value the `ItemRef` instruction `x` of `b` is.
-fn item_named(b: &Body, x: usize) -> DefId {
-    DefId::from_raw(b.record(b.data[x][0])[0])
-}
-
-/// The top-level binding that instruction `x` of `b` stores as a whole: a
-/// write and no read.
-fn assigned_binding(b: &Body, x: usize) -> Option<DefId> {
-    let place = (b.tags[x] == Tag::Store)
-        .then(|| b.decode_place(b.data[x][0]))
-        .flatten()?;
-    match place.root {
-        PlaceRoot::Global(def, _) if place.proj.is_empty() => Some(def),
-        _ => None,
-    }
-}
-
-/// Adds the methods that `run` names of the implementation `def`. What the
-/// compiler or a macro writes for it, and what the bounds of its parameters
-/// take, are not followed: such a one reaches every implementation of the
-/// module that `key`, its trait or a method of it, and the traits of those
-/// bounds have.
-fn take_impl(
-    cx: &BodyCx<'_>,
-    def: DefId,
-    key: DefId,
-    run: impl Fn(Symbol) -> bool,
-    facts: &mut InitFacts,
-) {
-    let Some(item) = cx.lookup.item(def) else {
-        facts.dispatch.insert(key);
-        return;
-    };
-    let ItemData::Impl { methods, kind, .. } = &item.data else {
-        facts.dispatch.insert(key);
-        return;
-    };
-    facts
-        .calls
-        .extend(methods.iter().filter(|m| run(m.0)).map(|m| m.1));
-    let written = matches!(kind, ImplKind::Written | ImplKind::Error);
-    if written && (cx.lookup.own_index.contains_key(&def) || item.generics.is_empty()) {
-        return;
-    }
-    facts.dispatch.insert(key);
-    for bound in item.generics.iter().flat_map(|g| &g.bounds) {
-        if let TyData::TraitValue { def, .. } = cx.names.pool.get(*bound) {
-            facts.dispatch.insert(def);
-        }
-    }
-}
-
-/// [`body`] of a method `def` that the compiler writes, the part `part` of
-/// what makes it.
-pub(crate) fn generated(
-    cx: &BodyCx<'_>,
-    def: DefId,
-    part: Part,
-    diags: &mut DiagBuf,
-) -> StageResult<Option<Body>> {
-    let node = NodeIdx::NONE;
-    Ok(body(cx, Key { def, part, node }, diags)?.map(|(b, ..)| b))
-}
-
-/// [`body`] of the facts `key`, which the stage checks as a default is: a
-/// `Fact` body, whose panic names `label`, or the label that the stage gave.
-pub(crate) fn facts(
-    cx: &BodyCx<'_>,
-    key: Key,
-    label: Option<&str>,
-    diags: &mut DiagBuf,
-) -> StageResult<Option<Body>> {
-    let given = body(cx, key, diags).inspect_err(|e| {
-        // A caller that wants no body drops this error: the log keeps it.
-        let item = || format!("{} {:?}", cx.names.path(key.def), key.part);
-        hd_base::stage_log::left("check", item, &e.what);
-    })?;
-    Ok(given.map(|(mut b, ..)| {
-        b.kind = BodyKind::Fact;
-        if let Some(label) = label {
-            b.label = label.into();
-        }
-        b
-    }))
-}
-
-/// What the derivations of the module add to it, or `None` when the stage
-/// left them to this checker. A fact with an error has reported it as its
-/// declaration's. Cost: one decode of each body.
-pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
-    let Some(ported) = cx.ported else {
-        return Ok(None);
-    };
-    let (items, bodies) = match &ported.head.derived {
-        Derivations::Made { items, bodies } => (items, bodies),
-        Derivations::Left(why) => {
-            hd_base::stage_log::left("check", || format!("{} derivations", cx.file_name), why);
-            return Ok(None);
-        }
-    };
-    let mut out = Derived::default();
-    let facts_of_places = (ported.order.iter())
-        .filter(|key| key.part == Part::Derived)
-        .filter(|key| matches!(ported.bodies[*key], Given::Checked { .. }));
-    for key in facts_of_places {
-        if let Some(b) = facts(cx, *key, None, &mut DiagBuf::default())? {
-            out.bodies.push(b);
-        }
-    }
-    let mut made = made(&cx.names, cx.file_name, items, bodies)?;
-    out.items = made.items;
-    out.bodies.append(&mut made.bodies);
-    Ok(Some(out))
 }
 
 /// The methods `items` that a module's derivations add, with their bodies.
@@ -1018,103 +718,6 @@ fn made(names: &Names<'_>, of: &str, items: &[u8], bodies: &[Vec<u8>]) -> StageR
 fn torn(of: &str, what: &str) -> NotImplemented {
     let what = format!("the ported `check` stage failed on {of}: {what}");
     NotImplemented::bug(Stage::Body, what)
-}
-
-/// The test cases of `module`, as [`crate::tests::check_tests`] gives them,
-/// or `None` when the stage left one of them to this checker, which then
-/// takes them all. Cost: one decode of each body.
-pub fn cases(cx: &BodyCx<'_>, module: &str, diags: &mut DiagBuf) -> StageResult<Option<TestsOut>> {
-    let Some((ported, cases)) = cx.ported.and_then(|p| Some((p, p.head.cases.as_ref()?))) else {
-        return Ok(None);
-    };
-    let names = &cx.names;
-    let keys: Vec<Key> = (cases.found.iter())
-        .map(|(case, node)| Key {
-            def: names.item(module, case.body.as_deref().unwrap_or_default()),
-            part: Part::TestCase,
-            node: *node,
-        })
-        .collect();
-    let left = keys.iter().find_map(|key| match ported.declined(*key) {
-        None if ported.bodies.contains_key(key) => None,
-        why => Some((key.def, why.unwrap_or("the frame has no body"))),
-    });
-    if let Some((def, why)) = left {
-        hd_base::stage_log::left("check", || format!("{} TestCase", names.path(def)), why);
-        return Ok(None);
-    }
-    report(file_of(cx), &cases.errors, diags);
-    let mut out = TestsOut::default();
-    for (key, (case, _)) in keys.into_iter().zip(&cases.found) {
-        let Some((b, ..)) = body(cx, key, diags)? else {
-            return Ok(None);
-        };
-        out.bodies.push(b);
-        out.regs.push(case.clone());
-    }
-    (out.items, _) = hd_iface::decode_items(names, &cases.items).ok_or_else(|| {
-        let what = format!(
-            "the ported `check` stage failed on the test cases of {}: their functions do not read",
-            cx.file_name
-        );
-        NotImplemented::bug(Stage::Body, what)
-    })?;
-    Ok(Some(out))
-}
-
-/// What the stage answers for a body.
-enum Answer {
-    Checked(Body, Beside),
-    /// One poison value: its errors are reported.
-    Refused(Body),
-}
-
-/// How the body of `key` ended, or `None` when the stage declined it.
-fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<Answer>> {
-    let Some(ported) = cx.ported else {
-        return Ok(None);
-    };
-    let def = key.def;
-    let item = || format!("{} {:?}", cx.names.path(def), key.part);
-    let Some(given) = ported.bodies.get(&key) else {
-        hd_base::stage_log::left("check", item, "the frame has no body");
-        return Ok(None);
-    };
-    // A tool wants facts of the body that the stage did not note.
-    if cx.source_facts.is_some() && ported.head.noted.is_none() {
-        return Ok(None);
-    }
-    let (tir, beside) = match given {
-        Given::Declined(why) => {
-            hd_base::stage_log::left("check", item, why);
-            return Ok(None);
-        }
-        Given::Refused(refusal) => {
-            report(file_of(cx), &refusal.rows, diags);
-            let body = refused(key, cx.verify_tir)?;
-            return Ok(Some(Answer::Refused(body)));
-        }
-        Given::Checked { tir, beside } => (tir, beside),
-    };
-    let names = &cx.names;
-    let body = decode(names, key, tir, cx.verify_tir)?;
-    let beside = hd_types::wire::read_beside(beside, names.pool, names.paths, names.syms)
-        .ok_or_else(|| bug(&cx.names, def, "what it has beside its body does not read"))?;
-    let closures: HashMap<u32, usize> = if beside.crossing.is_empty() {
-        HashMap::default()
-    } else {
-        (0..body.len())
-            .filter(|&x| body.tags[x] == Tag::Closure && !body.is_instantiation(x))
-            .map(|x| (body.data[x][0], x))
-            .collect()
-    };
-    // One that no instruction makes any more is in code that is never run.
-    let crossing: Vec<(usize, bool)> = (beside.crossing.iter())
-        .filter_map(|(sub, send)| Some((*closures.get(sub)?, *send)))
-        .collect();
-    crate::crossing::note_roots(cx, &body, &crossing);
-    note_dbg(cx, &body);
-    Ok(Some(Answer::Checked(body, beside)))
 }
 
 /// The body of `key` that the stage wrote as `tir`.
@@ -1150,173 +753,13 @@ fn refused(key: Key, verify: bool) -> StageResult<Body> {
         Part::TestCase => BodyKind::TestCase,
         Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => BodyKind::Fn,
     };
-    let body = crate::body::poison_body((key.def, kind), key.node, verify)?;
+    let mut b = TirBuilder::new(key.def, kind).with_verification(verify);
+    let blk = b.open_block();
+    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, key.node);
+    let root = b.close_block(blk, Some(p), Ty::POISON, key.node);
+    let body =
+        (b.finish(root, &[])).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
     Ok(body)
-}
-
-/// Notes each reference to `dbg` that `body` holds, which a release build
-/// rejects (`module.dbg.release`). Cost: one pass over the instructions.
-fn note_dbg(cx: &BodyCx<'_>, body: &Body) {
-    let dbg = cx.names.known.dbg;
-    for x in 0..body.len() {
-        let tag = body.tags[x];
-        let call = tag.is_call();
-        let named = if call {
-            matches!(body.callee(x), Some(Callee::Item { def, .. }) if def == dbg)
-        } else {
-            tag == Tag::ItemRef && item_named(body, x) == dbg
-        };
-        if named && body.syn[x] != NodeIdx::NONE {
-            cx.note_dbg(cx.src.parse.tree.node(body.syn[x]), call);
-        }
-    }
-}
-
-/// The `Init` body the stage gave for `item`, the initialization of
-/// `module` by its statements `stmts`, with each statement's summary, as
-/// [`crate::init::check_init`] gives them. The stage writes it at node 0,
-/// the file's root, which declares no function.
-///
-/// The body does not say what each statement added or how a binding is
-/// written, so this reads them:
-///
-/// - a statement's first instruction is the first one of its own nodes or
-///   of a later statement's, since the statements are checked in order;
-/// - its facts are those of its instructions, without its own bindings,
-///   which its stores make and a chain reads back;
-/// - a binding's type is the one its store or its constant value has, and
-///   its form is its pattern's.
-///
-/// Statements with an error have reported it to `diags`; their body is a
-/// poison value, and each binding whose type is not known is poison too
-/// (`crate::init::check_init`).
-///
-/// `None` when the stage declined the module, or when `stmts` leaves out a
-/// statement the stage saw, as a test's registration is unless the job asked
-/// for the test cases. Nothing of the
-/// module's state has changed then. Cost: one pass over the body and one
-/// over the statements' patterns.
-pub(crate) fn init(
-    cx: &BodyCx<'_>,
-    item: DefId,
-    module: &str,
-    stmts: &[NodeRef<'_>],
-    diags: &mut DiagBuf,
-) -> StageResult<Option<(Body, Vec<StmtSummary>)>> {
-    let key = Key {
-        def: item,
-        part: Part::Init,
-        node: ROOT,
-    };
-    let given = cx.ported.and_then(|p| p.bodies.get(&key));
-    let cases = cx.ported.is_some_and(|p| p.head.cases.is_some());
-    if given.is_none() || !cases && crate::init::init_statements(&cx.src).len() != stmts.len() {
-        return Ok(None);
-    }
-    let (body, beside) = match read(cx, key, diags)? {
-        None => return Ok(None),
-        Some(Answer::Checked(body, beside)) => (body, beside),
-        Some(Answer::Refused(body)) => {
-            crate::init::poison_bindings(cx, module, stmts);
-            return Ok(Some((body, Vec::new())));
-        }
-    };
-    let facts = statement_facts(cx, item, module, stmts, (&body, &beside.taken))?;
-    let mut state = cx.init.borrow_mut();
-    state.globals.extend(facts.globals);
-    state.constant.extend(facts.constant);
-    Ok(Some((body, facts.summaries)))
-}
-
-/// What the check of a module's statements records besides its `Init` body.
-struct StatementFacts {
-    globals: Vec<(Symbol, Global)>,
-    constant: Vec<DefId>,
-    summaries: Vec<StmtSummary>,
-}
-
-/// The facts of the `Init` body `body`, read from it and from its
-/// statements' syntax, as [`init`] says.
-fn statement_facts(
-    cx: &BodyCx<'_>,
-    item: DefId,
-    module: &str,
-    stmts: &[NodeRef<'_>],
-    (body, taken): (&Body, &[ImplUse]),
-) -> StageResult<StatementFacts> {
-    let mut types: HashMap<DefId, Ty> = HashMap::default();
-    types.extend(body.const_inits.iter().map(|c| (c.0, c.1)));
-    types.extend(body.const_values.iter().map(|c| (c.0, c.1)));
-    let constant: Vec<DefId> = types.keys().copied().collect();
-    for x in 0..body.len() {
-        if body.tags[x] == Tag::Store
-            && let Some(p) = body.decode_place(body.data[x][0])
-            && let PlaceRoot::Global(def, ty) = p.root
-            && p.proj.is_empty()
-        {
-            types.entry(def).or_insert(ty);
-        }
-    }
-    let end = body.sub_root[0] as usize;
-    let mut firsts: Vec<usize> = Vec::with_capacity(stmts.len() + 1);
-    for x in 0..end {
-        let syn = body.syn[x];
-        while syn != NodeIdx::NONE
-            && (stmts.get(firsts.len())).is_some_and(|s| s.index().raw() <= syn.raw())
-        {
-            firsts.push(x);
-        }
-    }
-    firsts.resize(stmts.len() + 1, end);
-    let mut globals = Vec::new();
-    let mut summaries = Vec::with_capacity(stmts.len());
-    // The uses come in no order of the statements: one bucket for each.
-    let mut by_stmt: Vec<Vec<ImplUse>> = vec![Vec::new(); stmts.len()];
-    for u in taken {
-        by_stmt
-            .get_mut(u.stmt as usize)
-            .ok_or_else(|| {
-                bug(
-                    &cx.names,
-                    item,
-                    "an implementation is taken in no statement",
-                )
-            })?
-            .push(*u);
-    }
-    for (i, s) in stmts.iter().enumerate() {
-        let mut facts = facts_of(cx, body, firsts[i]..firsts[i + 1], &by_stmt[i]);
-        let stmt = hd_tir::ir::u32_of(i);
-        for (name, mutable) in crate::init::statement_bindings(cx, *s) {
-            let def = cx.names.item(module, cx.names.text(name));
-            let ty = *types
-                .get(&def)
-                .ok_or_else(|| bug(&cx.names, item, "a binding has no value"))?;
-            facts.reads.remove(&def);
-            facts.writes.remove(&def);
-            let global = Global {
-                def,
-                ty,
-                stmt,
-                at: cx.src.span(*s).lo,
-                short: s.kind() == SyntaxKind::ExprStmt,
-                mutable,
-            };
-            globals.push((name, global));
-        }
-        let span = cx.src.span(*s);
-        summaries.push(StmtSummary {
-            first_inst: hd_tir::ir::u32_of(firsts[i]),
-            lo: span.lo,
-            hi: span.hi,
-            facts,
-        });
-    }
-    Ok(StatementFacts {
-        globals,
-        constant,
-        summaries,
-    })
 }

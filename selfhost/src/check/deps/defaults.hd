@@ -84,10 +84,10 @@ pub fn borrowed_twice(
     for v in &of.values:
         let .Some(view) = g.val(*v) else:
             continue
-        for r in &view.r:
-            if !seen.insert(sol.component(*r)):
+        for r in view.r:
+            if !seen.insert(sol.component(r)):
                 continue
-            for l in sol.loans(*r):
+            for l in sol.loans(r):
                 let (p, how) = match &g.loans[usize(l)]:
                     .Local(p) if taken.contains(&p) => (p, "takes")
                     .Param(p, s) if mine.contains(&p) && lent(g, p, s) => (p, "takes as `&mut`")

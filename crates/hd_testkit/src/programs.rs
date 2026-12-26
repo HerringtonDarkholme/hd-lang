@@ -156,7 +156,7 @@ pub fn param_alias_chain(n: usize) -> String {
 }
 
 // #1828, the value rule (`recursive-value-type`) decides each
-// declaration once per run (`hd_check::value::InlineDecls`, #2011), so a
+// declaration once per run (#2011), so a
 // chain of structs held inline costs its length, not its length per
 // struct.
 /// `struct C0: x: i32`, `struct C1: next: C0`, and so on.
@@ -170,7 +170,7 @@ pub fn struct_chain(n: usize) -> String {
 }
 
 // #2008, which declarations hold themselves inline
-// (`hd_check::value::holds_itself`) is decided once per declaration per
+// is decided once per declaration per
 // run, and every body reads the run's decisions: a chain of generic
 // structs, each instance used in its own body, costs its length, not its
 // length per body that asks.
@@ -206,7 +206,7 @@ pub fn growing_users(n: usize) -> String {
 }
 
 // #2011, the value rule decides each declaration from its
-// written fields (`hd_check::value::InlineDecls`), never from its
+// written fields never from its
 // instances: `k` fields that grow a struct's argument `k` ways give `k^d`
 // distinct instances `d` levels down, and the header walked them to the
 // type depth limit.
@@ -242,7 +242,7 @@ pub fn growing_ring(n: usize) -> String {
 }
 
 // #1830, the value rule decides each declaration once per run by
-// its component (`hd_check::value::InlineDecls`, #2011), so a ring of n
+// its component (#2011), so a ring of n
 // structs, a chain of n structs into a two-struct ring, and a comb of n
 // rings hung on a chain each enter their size in types, not a re-walk of
 // the chain per struct. Each source grows linearly in n.
@@ -2006,5 +2006,293 @@ pub fn disposable_aliases(n: usize) -> String {
         );
     }
     let _ = writeln!(s, "    _ := alias_{}.id\n    .Ok(())", n - 1);
+    s
+}
+
+/// `n` named constants, each the one before it plus 0, and a const
+/// argument that names the last.
+#[must_use]
+pub fn const_chain(n: usize) -> String {
+    let mut s = String::from("struct Wide[N < const u64]:\n    v: i32\n\nc0 := 1\n");
+    for i in 1..n {
+        let _ = writeln!(s, "c{i} := c{} + 0", i - 1);
+    }
+    let _ = write!(
+        s,
+        "\nfn f(a: &Wide[c{}]) -> i32: a.v\n\npub fn main() -> void: pass\n",
+        n - 1
+    );
+    s
+}
+
+/// A doubled tuple `n` levels deep passed on: through a generic call
+/// (`id(x{n})`), or through an alias chain `type A{i} = (A{i-1}, A{i-1})`.
+/// Or a pair of `Two[...Two[S::Item]]` (`n` deep), each node holding a
+/// projection, both halves one type, passed on from a parameter; or the
+/// same pair over a type parameter `T` (`param`).
+#[must_use]
+pub fn passed_doubled(shape: &str, n: usize) -> String {
+    let mut s = String::new();
+    match shape {
+        "generic" => s.push_str("fn id[T](v: T) -> T: v\n"),
+        "alias" => {
+            s.push_str("type A0 = string\n");
+            for i in 1..=n {
+                let _ = writeln!(s, "type A{i} = (A{}, A{})", i - 1, i - 1);
+            }
+            let _ = writeln!(s, "fn id(v: A{n}) -> A{n}: v");
+        }
+        _ => {
+            s.push_str(
+                "trait Source:\n    type Item\n\nstruct P: pass\n\n\
+                 impl Source for P:\n    type Item = string\n\n\
+                 struct Two[T]:\n    a: T\n    b: T\n\n",
+            );
+            // `param`: the chain holds a parameter itself, not only in a
+            // projection, so each level leaves it for the environment.
+            let param = shape == "param";
+            let bottom = if param { "T" } else { "S::Item" };
+            let (mut w, mut v) = (String::from(bottom), String::from("string"));
+            for _ in 0..n {
+                w = format!("Two[{w}]");
+                v = format!("Two[{v}]");
+            }
+            if param {
+                let _ = writeln!(s, "fn id[T](v: ({w}, {w})) -> ({w}, {w}): v");
+                let _ = writeln!(s, "fn pass_on(v: ({v}, {v})) -> void:\n    _ := id(v)");
+            } else {
+                let _ = writeln!(s, "fn id[S < Source](s: S, v: ({w}, {w})) -> ({w}, {w}): v");
+                let _ = writeln!(
+                    s,
+                    "fn pass_on(v: ({v}, {v})) -> void:\n    _ := id(P {{}}, v)"
+                );
+            }
+            return s;
+        }
+    }
+    s.push_str("pub fn main() -> void:\n    x0 := \"a\"\n");
+    for i in 1..=n {
+        let _ = writeln!(s, "    x{i} := (x{}, x{})", i - 1, i - 1);
+    }
+    let _ = writeln!(s, "    _ := id(x{n})");
+    s
+}
+
+/// `n` traits, each with an implementation, a newtype and a struct that
+/// derive `Eq`, and a struct with a block with no trait that derives
+/// `Debug`: `3n` derivations, each finding its template, its heads and
+/// its target's block.
+#[must_use]
+pub fn derived_types(n: usize) -> String {
+    let mut s = String::from("use std.meta.Structure\n\n");
+    for i in 0..n {
+        let _ = write!(
+            s,
+            "trait T{i}:\n    fn f(self) -> i32\n\nstruct S{i}:\n    a: i32\n\nimpl T{i} for S{i}:\n    fn f(self) -> i32: self.a\n\n@derive(Eq)\ntype M{i}(i32)\n\n@derive(Eq)\nstruct D{i}:\n    a: i32\n\n@derive(Debug)\nstruct B{i}:\n    a: i32\n\nimpl B{i} by Structure:\n    a = []\n\n"
+        );
+    }
+    s
+}
+
+/// `struct G[T]` with two fields that grow its argument, `struct H`
+/// holding `G[i32]`, and `n` bodies passing a `G[i32]?` and an `H?` to a
+/// generic function.
+#[must_use]
+pub fn growing_generic_calls(n: usize) -> String {
+    let mut s = String::from(
+        "struct G[T]:\n    x: G[(T, T)]\n    y: G[(T, bool)]\n\nstruct H:\n    g: G[i32]\n\
+         \nfn keep[T](t: T) -> T:\n    t\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(
+            s,
+            "\nfn use{i}():\n    let g: G[i32]? = .None\n    let h: H? = .None\n    \
+             let u = keep(g)\n    let v = keep(h)"
+        );
+    }
+    s
+}
+
+/// A generic struct instantiated `n` deep through a generic function, on
+/// an integer literal.
+#[must_use]
+pub fn generic_nest(n: usize) -> String {
+    format!(
+        "struct W[T]:\n    v: T\n\nfn wrap[T](x: T) -> W[T]: W {{ v: x }}\n\npub fn main() -> void $ Console:\n    let t = +0\n    w := {}t{}\n    t = w{}\n    println(\"$t\")\n",
+        "wrap(".repeat(n),
+        ")".repeat(n),
+        ".v".repeat(n)
+    )
+}
+
+/// [`generic_nest`] inside a generic function, on its parameter: each
+/// level's type `W^i[T]` holds the parameter, not a variable.
+#[must_use]
+pub fn generic_nest_in_generic(n: usize) -> String {
+    format!(
+        "struct W[T]:\n    v: T\n\nfn wrap[T](x: T) -> W[T]: W {{ v: x }}\n\nfn nest[T](t: T) -> T:\n    w := {}t{}\n    w{}\n\npub fn main() -> void $ Console:\n    t := nest(+0)\n    println(\"$t\")\n",
+        "wrap(".repeat(n),
+        ")".repeat(n),
+        ".v".repeat(n)
+    )
+}
+
+/// [`generic_nest`] with nine parameters: each level's type
+/// `W^i[?t, ?a, ..., ?h]` holds the level below and the same eight
+/// literal variables, nine variables in all, which stay unbound to the
+/// body's end.
+#[must_use]
+pub fn wide_generic_nest(n: usize) -> String {
+    let params = "T, A, B, C, D, E, F, G, H";
+    let fields = "v: T, a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H";
+    let mut s = format!(
+        "struct W[{params}]:\n{}\n\nfn wrap[{params}](v: T, a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H) -> W[{params}]:\n    W {{ v: v, a: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h }}\n\npub fn main() -> void $ Console:\n    let t = +0\n",
+        fields
+            .split(", ")
+            .map(|f| format!("    {f}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    for x in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        let _ = writeln!(s, "    let {x} = +0");
+    }
+    let _ = writeln!(
+        s,
+        "    w := {}t{}\n    t = w{}\n    println(\"$t $a $b $c $d $e $f $g $h\")",
+        "wrap(".repeat(n),
+        ", a, b, c, d, e, f, g, h)".repeat(n),
+        ".v".repeat(n)
+    );
+    s
+}
+
+/// `n` functions, each declaring a local struct `P` and an inherent local
+/// impl of it, and calling its method: `n` locals of one name, and `n`
+/// local impls each seen by one body.
+#[must_use]
+pub fn local_types(n: usize) -> String {
+    let mut out = String::from("pub fn main() -> void: pass\n");
+    for i in 0..n {
+        let _ = write!(
+            out,
+            "fn g{i}() -> i32:\n    struct P:\n        a: i32\n        b: i32\n    impl P:\n        fn get{i}(self) -> i32: self.a\n    p := P {{ a: +1, b: +2 }}\n    p.get{i}()\n"
+        );
+    }
+    out
+}
+
+/// A ring of `depth` enums, each with `width` variants that hold the next
+/// enum at a different wrapper of `T` (`module.marker.structural`, #2512),
+/// asked `Send` at `i32`, or at `*Point`, which its `Leaf` reaches.
+#[must_use]
+pub fn marker_growth(width: usize, depth: usize, bad: bool) -> String {
+    let mut s = String::from("use std.meta.Send\n\nstruct Point:\n    x: i32\n\n");
+    for k in 0..width {
+        let _ = writeln!(s, "struct W{k}[T]:\n    v: T\n");
+    }
+    for i in 0..depth {
+        let _ = writeln!(s, "enum G{i}[T]:\n    Done\n    Leaf(T)");
+        for k in 0..width {
+            let _ = writeln!(s, "    V{k}(List[G{}[W{k}[T]]])", (i + 1) % depth);
+        }
+        s.push('\n');
+    }
+    let arg = if bad { "*Point" } else { "i32" };
+    let _ = writeln!(
+        s,
+        "fn check_send[T < Send](value: T) -> void:\n    pass\n\nfn demo(g: G0[{arg}]) -> void:\n    check_send(g)"
+    );
+    s
+}
+
+/// A value of `Two` doubled `n` levels deep, passed to a `Wire` bound or
+/// to a library marker's (`module.marker.structural`).
+#[must_use]
+pub fn marker_doubled(library: bool, n: usize) -> String {
+    let mut s = String::from(
+        "use std.meta.{Marker, Wire}\n\npub trait Gpu < Marker\n\nimpl Gpu for string\n\nstruct Two[T]:\n    a: T\n    b: T\n\nfn post[T < Wire](v: T) -> void: pass\n\nfn launch[T < Gpu](v: T) -> void: pass\n\npub fn main() -> void:\n    x0 := \"a\"\n",
+    );
+    for i in 1..=n {
+        let _ = writeln!(s, "    x{i} := Two {{ a: x{}, b: x{} }}", i - 1, i - 1);
+    }
+    let _ = writeln!(s, "    {}(x{n})", if library { "launch" } else { "post" });
+    s
+}
+
+/// One body of `n` tracked calls, one per line, whose callee reads the
+/// argument texts.
+#[must_use]
+pub fn tracked_calls(n: usize) -> String {
+    let mut s = String::from(
+        "use std.meta.Location\n\n@track_caller\nfn at(x: i32) -> i32:\n    if Location::caller_args().is_empty(): 0 else: x\n\npub fn run() -> i32:\n    let s = 0\n",
+    );
+    for _ in 0..n {
+        s.push_str("    s = at(s + 1)\n");
+    }
+    s.push_str("    s\n");
+    s
+}
+
+/// A body binding `p0 := (+1, +2)`, then `p{i} := (p{i-1}, p{i-1})` for
+/// `n` levels (a type of 2^n leaves and n distinct nodes, while its
+/// literals are open), or `x0 := ["a"]`, then `x{i} := [x{i-1}]`.
+#[must_use]
+pub fn doubled_types(doubled: bool, n: usize) -> String {
+    let mut s = String::from("pub fn main() -> void:\n");
+    if doubled {
+        s.push_str("    p0 := (+1, +2)\n");
+        for i in 1..=n {
+            let _ = writeln!(s, "    p{i} := (p{}, p{})", i - 1, i - 1);
+        }
+        let _ = writeln!(s, "    _ := p{n}");
+    } else {
+        s.push_str("    x0 := [\"a\"]\n");
+        for i in 1..=n {
+            let _ = writeln!(s, "    x{i} := [x{}]", i - 1);
+        }
+        let _ = writeln!(s, "    _ := x{n}");
+    }
+    s
+}
+
+/// `k` units of one module each, every module calling `get` on the
+/// struct `S` of the root unit's `shared` module: lane 126's measure
+/// of the unit slots a module's view scans per receiver head.
+#[must_use]
+pub fn modules_in_many_units_call_one_type(k: usize) -> MemorySources {
+    let mut src = MemorySources::default();
+    src.insert(
+        "shared.hd",
+        "pub trait Get:\n    fn get(&self) -> i32\n\npub struct S:\n    pub v: i32\n\nimpl Get for S:\n    fn get(&self) -> i32: self.v\n",
+    );
+    for i in 0..k {
+        src.insert(
+            &format!("d{i}/m.hd"),
+            &format!("use pkg.shared.{{S, Get}}\n\npub fn call{i}(s: S) -> i32: s.get()\n"),
+        );
+    }
+    src.insert(
+        "main.hd",
+        "pub fn main() -> void $ Console:\n    println(\"0\")\n",
+    );
+    src
+}
+
+/// `n` structs, each with its own implementation of `Get` and a function that
+/// calls it, so each call is a goal of its own; `Get` has a blanket
+/// implementation on `Integer` beside them when `blanket`.
+#[must_use]
+pub fn calls_of_one_trait(n: usize, blanket: bool) -> String {
+    let mut s = String::from("use std.num.Integer\n\ntrait Get:\n    fn get(self) -> i32\n");
+    if blanket {
+        s.push_str("\nimpl[N < Integer] Get for N:\n    fn get(self) -> i32: 7\n");
+    }
+    for i in 0..n {
+        let _ = write!(
+            s,
+            "\nstruct S{i}:\n    v: i32\n\nimpl Get for S{i}:\n    fn get(self) -> i32: self.v\n\nfn call{i}(s: S{i}) -> i32: s.get()\n"
+        );
+    }
+    s.push_str("\npub fn main() -> void:\n    pass\n");
     s
 }

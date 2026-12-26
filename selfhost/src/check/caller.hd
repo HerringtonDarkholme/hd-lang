@@ -1,6 +1,5 @@
 ## Call-site locations: the hidden argument of a call of a `@track_caller`
-## function that reads its call site, a port of
-## `crates/hd_check/src/caller.rs`.
+## function that reads its call site.
 ##
 ## Such a function has one more parameter, `$site`, the record of the call
 ## that ran it. A call of one inside another passes that one's own `$site`

@@ -6,6 +6,7 @@ pub use self.{
     codec,
     constant,
     count,
+    dense,
     discr,
     dyn_value,
     emitter,

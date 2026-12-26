@@ -1,9 +1,8 @@
-## The host boundary of a module's host capability traits
-## (`module.boundary.*`, `module.host.package.*`), a port of `boundary` in
-## `crates/hd_check/src/header.rs`. A method's arguments cross out of hd and
-## its result crosses in (`module.boundary.direction`), and so do those of
-## every program trait whose values a method returns as host handles, and of
-## the traits above them. Each type of such a signature has to be one that can
+## The host boundary of a module's host capability traits (`module.boundary.*`,
+## `module.host.package.*`). A method's arguments cross out of hd and its
+## result crosses in (`module.boundary.direction`), and so do those of every
+## program trait whose values a method returns as host handles, and of the
+## traits above them. Each type of such a signature has to be one that can
 ## cross there.
 ##
 ## A package's trait that its `[host]` table binds to a C library is held to
@@ -260,7 +259,9 @@ fn fixed(h: &mut Heads, trait_: u32, t: u32, n: usize) -> List[u32]?:
             .Some(h.names.pool.list_items(args))
         .Some(_) => .None
         .None =>
-            h.leave("boundary-not-safe: the port cannot tell")
+            h.leave(
+                "ruled out: a declaration that a proof needs (name resolution gives each one it names)",
+            )
             .None
 
 fn implements(h: &mut Heads, t: u32, trait_: u32, args: &List[u32]) -> bool:

@@ -918,7 +918,7 @@ runtime code knows them; their operations are hd in
 
 - **Building.** The checker writes every literal, comprehension, tuple
   rest and variadic tail as `FromListLiteral` or `FromMapLiteral`
-  calls (`crates/hd_check/src/literal_builder.rs`), and a host decoder
+  calls (`selfhost/src/check/literals.hd`), and a host decoder
   builds a sequence through `FromListLiteral.literal_extend_run`, whose
   `List` impl takes a whole decoded room into an empty list with no
   copy (`std.rt.room_of_run`).
@@ -1117,8 +1117,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   emits `alloc_box` at the `var` after an early return; a parameter's
   stands at its sub-body's root and lowers in the prologue (a suspending
   body's in its cold constructor); a shared capture's arrives in the
-  environment. The `Box` names the kind (heap, frame slot or static,
-  rewritten by `storage::settle`), so every use reads the local with no
+  environment. The local's row names the kind (heap, frame slot or
+  static, as `emit/settle.hd` leaves it), so every use reads the local with no
   test (`Em::cell_of`), and the declaration only fills the payload. A
   `Box` in a loop ends the last round's box, or the value in a slot, when
   its declaration overwrites it. When a return, break, continue or await
@@ -2577,7 +2577,7 @@ frame on the **local stack** instead.
   cancellation too. An await of a trait value's method builds a cold
   frame that counts the reference, which would count the caller's frame
   through the page table, so its locals keep their cells
-  (`hd_tir::own::settle`, before emission). A body called directly runs with no
+  (`selfhost/src/emit/settle.hd`). A body called directly runs with no
   frame until it suspends, so its first slot store makes the frame
   (`Em::own_frame`). The invocation owns that frame until a suspension or
   a cancellation hands it out, when the frame takes its count of the
@@ -2656,7 +2656,7 @@ dev builds keep the address at a call; the inliner's by-value binding
 (below) runs in every build. The optimized pipeline declares the pass `arg_promote`
 (`hd_opt::passes`), and `Input::promote_args` says whether it runs.
 
-- **Which referents.** `promotable_referent` (`emit/promote.rs`): a thin,
+- **Which referents.** `promotable_referent` (`selfhost/src/layout/facts.hd`): a thin,
   read-only reference to a value held in locals with no counted leaf and
   one to four Wasm values. That is a number, `bool`, `char`, or a small
   struct, tuple or enum of them.
@@ -2701,10 +2701,10 @@ dev builds keep the address at a call; the inliner's by-value binding
   every piece of glue (vtable slots, map key operations,
   host codecs) call the plain instance, which keeps the address; the link
   drops it when nothing calls it.
-- **The caller.** Before emission, `promote::settled` finds each such
-  argument: a `Ref` passed to a parameter the callee instance's mark
-  (`defaults::promoted(mask)`) takes by value. `hd_tir::own::settle`
-  marks it `ref_word::PROMOTED` and drops the storage row of a local only
+- **The caller.** Before it writes a function, the emitter finds each such
+  argument (`selfhost/src/emit/settle.hd`): a `Ref` passed to a parameter
+  the callee instance's mark (`defaults::promoted(mask)`) takes by value.
+  It leaves out the storage row of a local only
   such `Ref`s lend, so it lives in Wasm locals. The emitter types it as
   its referent and emits it as a read of its place. A plain function also reads
   the value for the primitive comparisons it lowers itself (`eq`, `cmp`,
@@ -2818,7 +2818,7 @@ object files.
   `hd_driver/src/own/reuse.rs` records an owned component's
   (`UnitStore::record`), and reuses a unit only while each answer is the
   same. Facts made before emission or shared by the units of one body
-  (the settled boundary, `BodyFacts`) record their own reads, which each
+  (a body's calls, a callee's row) record their own reads, which each
   unit that uses them takes in (`UnitStore::absorb`). Each unit emits
   under the link's closed-world mutation targets on whichever thread
   runs it, and the link's key holds them, so an edit that changes which
@@ -3033,7 +3033,7 @@ stored makes no call.
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.
 - **What stays in Rust**: the facts the link pass decides before emission
-  (`emit/loan_facts.rs`, `emit/promote.rs`, `emit/excl.rs`), and the choice
+  (`emit/loan_facts.rs`, `emit/excl.rs`), and the choice
   of which vtables the link's request holds (`emit/dyn_value.rs`).
 
 The stage computes the range test of a checked operation with a constant

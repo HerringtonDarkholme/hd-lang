@@ -1,8 +1,6 @@
 ## Written types that keep a local reference where none may stand
 ## (`ref.local.escape.field`, `.top-level`, `.trait-argument`), and function
-## types whose result has no one source (`fn.type.lifetime.elide`). A port of
-## `declarations` of `crates/hd_check/src/local_refs.rs`, over the source
-## alone: an error stands for each `&`, wherever the type is written.
+## types whose result has no one source (`fn.type.lifetime.elide`).
 ##
 ## A parameter, a local binding, an implementation's target, a result, and a
 ## function type's inputs and result may hold a local reference. So may an
@@ -76,7 +74,7 @@ pub fn stored_references(src: *Src) -> List[Diag]:
         let .Some((n, role, inner)) = w.todo.pop() else:
             break
         match role:
-            .Any => w.node(n, inner)
+            .Any => w.nodes(n, inner)
             .Type(at) => w.written(n, at, inner)
     w.out
 
@@ -86,16 +84,43 @@ impl Walk:
 
     # The children of `n`, where a type is at `at`.
     fn children(&mut self, n: usize, at: u8, inner: bool) -> void:
-        for c in self.src.children(n):
-            role := if is_type(self.src.kind(c)): Role.Type(at) else: .Any
-            self.todo.push((c, role, inner))
-
-    # A node that is no type. A type in it, as a parameter's, a closure's or an
-    # expression's type argument (`ref.generic.local`), may hold a local
-    # reference where the node says nothing else.
-    fn node(&mut self, n: usize, inner: bool) -> void:
         src := self.src
-        kind := src.kind(n)
+        end := src.end(n)
+        let c = n + 1
+        while c < end:
+            self.todo.push((c, if is_type(src.kind(c)): .Type(at) else: .Any, inner))
+            c = src.end(c)
+
+    # The node `n`, which is no type, and those in it. A type in it, as a
+    # parameter's, a closure's or an expression's type argument
+    # (`ref.generic.local`), may hold a local reference where the node says
+    # nothing else. Nodes are in preorder, and most say nothing.
+    fn nodes(&mut self, n: usize, inner: bool) -> void:
+        src := self.src
+        end := src.end(n)
+        let c = n
+        while c < end:
+            kind := src.kind(c)
+            if is_type(kind):
+                self.todo.push((c, .Type(NOWHERE), inner))
+                c = src.end(c)
+            else if (
+                kind == DATA_FIELD
+                || kind == ENUM_VARIANT
+                || kind == BOUND_LIST
+                || kind == FN_DECL
+                || kind == TYPE_DECL
+                || kind == IMPL_DECL
+                || kind == TRAIT_DECL
+            ):
+                self.node(c, kind, inner)
+                c = src.end(c)
+            else:
+                c += 1
+
+    # The node `n` of one of the kinds that [`Walk.nodes`] names.
+    fn node(&mut self, n: usize, kind: u16, inner: bool) -> void:
+        src := self.src
         if kind == DATA_FIELD:
             self.children(n, IN_FIELD, inner)
         else if kind == ENUM_VARIANT:
@@ -113,17 +138,15 @@ impl Walk:
             for c in src.children(n):
                 role := if is_type(src.kind(c)): Role.Type(NOWHERE) else: .Any
                 self.todo.push((c, role, src.kind(c) == BLOCK))
-        else if kind == TYPE_DECL && src.direct_token(n, EQ).is_some():
-            # An alias holds what its type holds, so its uses report.
-            pass
         else if kind == TYPE_DECL:
-            # A newtype's value is its one field.
-            for c in src.type_children(n):
-                self.todo.push((c, .Type(IN_FIELD), inner))
+            # An alias holds what its type holds, so its uses report. A
+            # newtype's value is its one field.
+            if src.direct_token(n, EQ).is_none():
+                for c in src.type_children(n):
+                    self.todo.push((c, .Type(IN_FIELD), inner))
         else:
             # An implementation's and a trait's methods are no closures.
-            own := kind != IMPL_DECL && kind != TRAIT_DECL && inner
-            self.children(n, NOWHERE, own)
+            self.children(n, NOWHERE, false)
 
     # The type `n` at `at`. What holds a local reference stands where its
     # parts do (`ref.local.holding`): a generic type's arguments, a list's and

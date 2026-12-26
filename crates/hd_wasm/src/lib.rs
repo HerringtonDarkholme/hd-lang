@@ -38,7 +38,6 @@ use hd_types::{InternPool, Ty};
 pub use boundary::package_module;
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
-pub use emit::{Settled, settled};
 pub use module::{Session, Sym, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
 pub use rt::{DISPATCH_ARMS, Helper};
@@ -342,9 +341,6 @@ pub struct Input<'a> {
     /// Each instance's TIR body, by instance: its instance body (a
     /// default argument's or a plan's), its supplied body, or its item's.
     pub body: &'a (dyn Fn(InstId) -> Option<&'a Body> + Sync),
-    /// What settling each instance's body read ([`settled`]), which the
-    /// instance's unit reads too.
-    pub settling: &'a (dyn Fn(InstId) -> Option<std::sync::Arc<SummaryReads>> + Sync),
     /// The private `std.num` implementations of floating power and
     /// remainder, which Wasm has no native instructions for.
     pub float_ops: FloatOps,
@@ -358,17 +354,15 @@ pub struct Input<'a> {
     pub gates: Gates,
     /// The required std runtime instances used by allocation and counting.
     pub runtime: Runtime,
-    /// The `std.rt.host_provider` instance per entry row key whose host
-    /// provider is installed behind a reference (`req.ref.host.reference-values`).
     /// Features of the engine selected for this module.
     pub features: WasmFeatures,
+    /// The `std.rt.host_provider` instance per entry row key whose host
+    /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
     /// their read modes, `Drop`s and exit sets and decides no count itself
-    /// (`docs/compiler/tir-v2.md`, "The ownership passes"); from these
-    /// facts it learns
-    /// which use consumes each value (`hd_tir::own::consumers`).
+    /// (`docs/compiler/tir-v2.md`, "The ownership passes").
     pub own_cx: &'a (dyn hd_tir::own::OwnCx + Sync),
     /// The whole-program scan (`hd_opt::whole::mutation_targets`): concrete
     /// types whose existing heap objects can be written, or `None` when any
@@ -953,13 +947,6 @@ fn link_hooked(
     // Replace final TIR before the facts that its instances share.
     // The hook's local input keeps both consistent throughout emission.
     let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
-    let settling = |id| {
-        if transformed.contains_key(&id) {
-            None
-        } else {
-            (input.settling)(id)
-        }
-    };
     let test_input = Input {
         pool: input.pool,
         env: input.env,
@@ -974,7 +961,6 @@ fn link_hooked(
         collected: input.collected,
         order: input.order,
         body: &body,
-        settling: &settling,
         float_ops: input.float_ops,
         result: input.result,
         entry: input.entry.clone(),

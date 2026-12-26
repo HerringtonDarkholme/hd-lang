@@ -89,16 +89,29 @@ fn shapes() -> Vec<Shape> {
         // Types.
         generic_alias_chain 20..80 Nothing, |n| p::param_alias_chain(n);
         bounded_alias_chain 20..80 Codes(&["unsatisfied-trait-bound"]), |n| format!("{}fn bad(x: A{n}[i32]) -> void: pass\n", p::param_alias_chain(n));
+        concrete_alias_chain 20..80 Nothing, |n| format!("{}struct Src: pass\n\nimpl Source for Src:\n    type Item = i32\n\nfn concrete(x: A{n}[Src]) -> void: pass\n", p::param_alias_chain(n));
         alias_chain_past_the_depth 2000..8000 Any("type-too-large"), |n| p::alias_chain(n, false);
         public_alias_chain_past_the_depth 2000..8000 Any("type-too-large"), |n| p::alias_chain(n, true);
         struct_chain 500..2000 Nothing, |n| p::struct_chain(n);
         generic_struct_chain 250..1000 NoError, |n| p::generic_chain(n);
         users_of_a_growing_struct 25..100 Codes(&["recursive-value-type"]), |n| p::growing_users(n);
+        generic_calls_on_a_growing_struct 100..400 Codes(&["recursive-value-type"]), |n| p::growing_generic_calls(n);
         ring_of_growing_structs 100..400 Codes(&["recursive-value-type"]), |n| p::growing_ring(n);
         struct_ring 200..800 Codes(&["recursive-value-type"]), |n| p::struct_ring(n);
         struct_chain_into_a_ring 200..800 Codes(&["recursive-value-type"]), |n| p::chain_into_ring(n);
         comb_of_struct_rings 200..800 Each("recursive-value-type"), |n| p::ring_comb(n);
         doubled_references 20..80 Codes(&["type-too-large"]), |n| p::doubled_references(n);
+        chain_of_list_types 20..80 Nothing, |n| p::doubled_types(false, n);
+        doubled_tuple_of_open_literals 20..80 Nothing, |n| p::doubled_types(true, n);
+        doubled_tuple_through_a_generic_call 20..80 Nothing, |n| p::passed_doubled("generic", n);
+        doubled_tuple_through_aliases 20..80 Nothing, |n| p::passed_doubled("alias", n);
+        doubled_projection_passed_on 20..80 Nothing, |n| p::passed_doubled("projection", n);
+        doubled_parameter_passed_on 20..80 Nothing, |n| p::passed_doubled("param", n);
+        doubled_struct_at_a_wire_bound 20..80 Nothing, |n| p::marker_doubled(false, n);
+        doubled_struct_at_a_marker_bound 20..80 Nothing, |n| p::marker_doubled(true, n);
+        generic_nest 7..28 NoError, |n| p::generic_nest(n);
+        generic_nest_of_a_parameter 7..28 NoError, |n| p::generic_nest_in_generic(n);
+        generic_nest_of_nine_parameters 7..28 NoError, |n| p::wide_generic_nest(n);
         blocked_tuple_aliases 20..80 NoError, |n| p::blocked_tuple_aliases(n);
         variants_with_shared_data 500..2000 NoError, |n| p::shared_data_enum(n);
         // Bounds and headers.
@@ -107,6 +120,10 @@ fn shapes() -> Vec<Shape> {
         nested_local_generic_headers 5..20 NoError, |n| p::local_generic_headers(n, true);
         wide_header_outlives 100..400 NoError, |n| p::header_outlives(n, 1);
         deep_header_outlives 5..20 NoError, |n| p::header_outlives(10, n);
+        marker_of_growing_enums 100..400 Nothing, |n| p::marker_growth(n, 20, false);
+        marker_that_growing_enums_lack 100..400 Codes(&["unsatisfied-trait-bound"]), |n| p::marker_growth(n, 20, true);
+        derived_types 100..400 Nothing, |n| p::derived_types(n);
+        local_types 200..800 Nothing, |n| p::local_types(n);
         // Expressions and statements.
         nested_ifs 18..72 NoError, |n| p::nested_if(n);
         nested_matches 10..40 NoError, |n| p::nested_match(n);
@@ -128,6 +145,7 @@ fn shapes() -> Vec<Shape> {
         closure_choices_of_4 5..20 Nothing, |n| p::nested_closure_choices(4, n);
         closure_choices_of_12 5..20 Nothing, |n| p::nested_closure_choices(12, n);
         pushes_to_top_level_lists 500..2000 NoError, |n| p::pushes_to_top_level_lists(n);
+        chain_of_constants 500..2000 Nothing, |n| p::const_chain(n);
         top_level_constants 500..2000 NoError, |n| p::top_level_constants(n);
         wide_const_inference 8..32 Nothing, |n| p::const_inferred_calls(n, 20, 1, false);
         deep_const_inference 5..20 Nothing, |n| p::const_inferred_calls(30, n, 1, false);
@@ -139,6 +157,7 @@ fn shapes() -> Vec<Shape> {
         nested_newtype_constructors 5..20 NoError, |n| p::newtype_constructors(100, n);
         function_arguments_across_bodies 100..400 Nothing, |n| p::delayed_function_arguments(n, 1);
         function_arguments_in_each_other 5..20 Nothing, |n| p::delayed_function_arguments(1, n);
+        calls_that_know_their_caller 1000..4000 Nothing, |n| p::tracked_calls(n);
         small_functions 250..1000 NoError, |n| p::small_functions(n);
         // Fields, patterns and matches.
         many_fields 500..2000 NoError, |n| p::many_fields(n);
@@ -162,6 +181,8 @@ fn shapes() -> Vec<Shape> {
         bounded_traits_of_one_method 100..400 Nothing, |n| p::bounded_traits_of_one_method(n);
         inherent_members_of_one_name 200..800 Nothing, |n| p::inherent_members_of_one_name(n);
         same_name_traits 100..400 Nothing, |n| p::same_name_traits(n);
+        calls_of_one_trait 100..400 Nothing, |n| p::calls_of_one_trait(n, false);
+        calls_of_a_trait_with_a_blanket 100..400 Nothing, |n| p::calls_of_one_trait(n, true);
         struct_of_many_traits 100..400 Nothing, |n| p::struct_of_many_traits(n);
         bound_dispatch 200..800 Nothing, |n| p::bound_dispatch_impls(n);
         trait_value_dispatch 200..800 Nothing, |n| p::trait_value_dispatch_impls(n);
@@ -212,6 +233,7 @@ fn shapes() -> Vec<Shape> {
             says: Nothing,
             power: 1,
         },
+        modules("modules_that_call_one_type", p::modules_in_many_units_call_one_type),
         modules("chain_of_modules", |n| p::module_chain(n, Holds::Nothing)),
         modules("chain_of_modules_with_one_trait_name", |n| {
             p::module_chain(n, Holds::ATrait)

@@ -16,8 +16,8 @@ use pkg.tir.body.{Callee, calls_signature, is_const, word}
 use pkg.tir.tag.{AWAIT, CALL, CLOSURE, ITEM_REF, NEW_VARIANT}
 use pkg.types.intern.NONE
 
-# What the port cannot place.
-let UNPLACED: string = "lifetime in a type"
+# What the checker cannot place.
+let UNPLACED: string = "ruled out: lifetime in a type (each form that names a type records its value)"
 
 ## Reads the names of the finished body: what its calls take, and the values
 ## of each type.

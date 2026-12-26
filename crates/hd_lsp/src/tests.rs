@@ -321,13 +321,15 @@ fn completion_after_a_dot_offers_the_fields_and_methods_of_the_receivers_type() 
 
 /// Only the methods a call on the receiver resolves are offered: `p.` on
 /// a plain struct offers its own members, not the built-in types' or the
-/// blanket impls', and a derive adds exactly the derived trait's methods.
+/// blanket impls', and `clone`, which every such struct has
+/// (`ref.clone.auto`). A derive adds exactly the derived trait's methods.
 #[test]
 fn completion_after_a_dot_offers_only_the_methods_the_receiver_has() {
     let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
     assert_eq!(
         complete(&text, 13, 14),
         [
+            ("clone".to_owned(), Some(CompletionItemKind::METHOD)),
             ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
             ("x".to_owned(), Some(CompletionItemKind::FIELD)),
         ]
@@ -338,6 +340,7 @@ fn completion_after_a_dot_offers_only_the_methods_the_receiver_has() {
     assert_eq!(
         complete(&text, 15, 14),
         [
+            ("clone".to_owned(), Some(CompletionItemKind::METHOD)),
             ("eq".to_owned(), Some(CompletionItemKind::METHOD)),
             ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
             ("x".to_owned(), Some(CompletionItemKind::FIELD)),
@@ -555,6 +558,7 @@ fn references_find_members_and_types_from_a_use_or_the_declaration() {
 #[test]
 fn completion_inside_a_delimiter_left_open_offers_the_members() {
     let members = [
+        ("clone".to_owned(), Some(CompletionItemKind::METHOD)),
         ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
         ("x".to_owned(), Some(CompletionItemKind::FIELD)),
     ];
@@ -595,7 +599,8 @@ fn hover_answers_in_a_module_with_errors() {
         ((17, 23), "fn before() -> i64"),
         ((17, 34), "fn after() -> i64"),
     ] {
-        let got = hover(&mut server, &disk, line, character).unwrap_or_default();
+        let got = hover(&mut server, &disk, line, character);
+        let got = got.unwrap_or_else(|| panic!("no hover at {line}:{character}"));
         assert_eq!(parts(&got).0, shown, "{line}:{character}");
     }
     // A function whose last line is half typed, `println(line.`, with a
@@ -608,10 +613,6 @@ fn hover_answers_in_a_module_with_errors() {
     ]);
     let mut server = opened(&disk, &typing);
     for (line, character) in [(22, 24), (8, 22)] {
-        eprintln!(
-            "PROBE {line} {:?}",
-            hover(&mut server, &disk, line, character)
-        );
         let got = hover(&mut server, &disk, line, character).unwrap_or_default();
         assert_eq!(
             parts(&got).0,
@@ -650,7 +651,10 @@ fn a_half_typed_line_leaves_its_function_to_every_request() {
         let character = u32::try_from(dot - text[..dot].rfind('\n').unwrap() - 1).unwrap();
         assert_eq!(
             complete(&text, line, character),
-            [("x".to_owned(), Some(CompletionItemKind::FIELD))],
+            [
+                ("clone".to_owned(), Some(CompletionItemKind::METHOD)),
+                ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+            ],
             "{form}"
         );
     }

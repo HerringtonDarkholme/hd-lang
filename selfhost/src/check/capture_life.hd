@@ -1,6 +1,6 @@
 ## How long a closure's shared capture lasts (`ref.move.capture.live`): a
 ## binding that closures share may move once no closure that captures it can
-## run again. A port of `crates/hd_check/src/moves/captures.rs`.
+## run again.
 ##
 ## A closure runs only through its value, so a use of a value that may hold
 ## the closure uses the binding: the closure itself, a binding it is stored
@@ -12,8 +12,8 @@
 ## `&mut` that names no binding of the body: what it captures never moves
 ## (`ref.move.out-of-place.cell`).
 ##
-## Rust hd visits the instructions again until no set grows. Here what flows
-## where is a graph, whose components are solved once (`deps.regions`).
+## What flows where is a graph, whose components are solved once
+## (`deps.regions`).
 ##
 ## Cost: nothing for a body whose closures share no binding that moves; else
 ## the instructions and their operands once, and each component's bindings.

@@ -1,146 +1,30 @@
 ## A body's types with their projections replaced by what these stand for
-## (`trait.assoc.projection`): a port of `Ck::normalize` and
-## `Ck::normalize_deep` of `crates/hd_check/src/call.rs`.
+## (`trait.assoc.projection`).
 ##
-## A projection becomes the binding that a clause of the body's bounds, a
-## trait value or the implementation of its trait gives it, and that binding
-## is normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
-## parameter that no bound binds stays, as rustc's placeholder projections
-## do. One whose bindings need it again, or are too many, is an error and has
-## no type ([`Bounds.unsettled`]). One whose own type is
-## still open stays too: writeback asks again, and what is left then is left
-## to the Rust checker (`Carried`).
+## A projection becomes the binding that a clause of the body's bounds, a trait
+## value or the implementation of its trait gives it, and that binding is
+## normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
+## parameter that no bound binds stays, as rustc's placeholder projections do.
+## One whose bindings need it again, or are too many, is an error and has no
+## type ([`Bounds.unsettled`]). One whose own type is still open stays too:
+## writeback asks again (`Carried`).
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
-## reached at, and one solve for each projection of a type that is no
+## reached at, or once for all the bodies where none changes it, and one solve for each projection of a type that is no
 ## parameter, which the solver remembers.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
 use pkg.check.goals.{judge, one_impl, open_parts}
-use pkg.check.report.{meet_declared, report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.normalize.{normal_in, projecting, rigid, stuck, with_parts}
 use pkg.check.written.unsettled_message
+use pkg.resolve.assoc.self_fixed
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.types.pool.{POISON, Pool}
-use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
+use pkg.types.pool.{EMPTY_ROW, POISON, Pool, RowData}
+use pkg.types.projection.{Back, Parts}
 use pkg.types.unify.GENERAL
-
-enum Step:
-    Enter(t: u32, depth: u32)
-    Exit(t: u32, depth: u32, parts: usize)
-    # The last type done is what `t` stands for.
-    Keep(t: u32, depth: u32)
-
-## Whether each projection in `t` is one of a type parameter or an opaque
-## type, which no implementation gives.
-pub fn rigid(pool: &Pool, t: u32) -> bool:
-    stuck(pool, t).is_empty()
-
-# The projections in `t` of a type that is no parameter, projection or opaque
-# type, each as its trait, the type and the trait's arguments. Cost: each
-# distinct part with a projection once.
-fn stuck(pool: &Pool, t: u32) -> List[(u32, u32, u32)]:
-    let mut out: List[(u32, u32, u32)] = []
-    if !pool.has_assoc(t):
-        return out
-    let mut work = [t]
-    let mut seen: Set[u32] = Set::new()
-    while true:
-        let .Some(at) = work.pop() else:
-            break
-        if !pool.has_assoc(at) || !seen.insert(at):
-            continue
-        match pool.get(at):
-            .Assoc(_, trait_, base, args) =>
-                match pool.get(base):
-                    .Assoc(_, _, _, _) => pass
-                    .Param(_, _) => pass
-                    .Opaque(_, _, _, _, _) => pass
-                    _ => out.push((trait_, base, args))
-                work.push(base)
-                work.extend(pool.list_items(args))
-            _ => pool.children(at, &mut work)
-    out
-
-## The resolved type `t0` with its projections normalized as far as they are
-## known; `learned` gets what a proof fixes of the open types. The bounds'
-## environment is the body's. [`Bounds.unsettled`] tells whether a projection
-## stays because its bindings do not end.
-pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32:
-    let mut steps: List[Step] = [.Enter(t0, 0)]
-    let mut done: List[u32] = []
-    let mut known: Map[(u32, u32), u32] = {}
-    let mut parts = Parts { out: [] }
-    # The projections whose bindings are being normalized, each inside the
-    # one before it: at most [`PROJECTION_DEPTH`].
-    let mut active: List[u32] = []
-    b.unsettled = .None
-    while true:
-        let .Some(step) = steps.pop() else:
-            break
-        match step:
-            .Enter(t, depth) =>
-                pool := &mut b.u.names.pool
-                if !pool.has_assoc(t):
-                    done.push(t)
-                    continue
-                match known.get(&(t, depth)):
-                    .Some(n) =>
-                        done.push(*n)
-                        continue
-                    .None => pass
-                b.u.work += 1
-                parts.out.clear()
-                match pool.get(t):
-                    .Assoc(_, _, self_ty, args) =>
-                        parts.out.push(self_ty)
-                        parts.out.extend(pool.list_items(args))
-                    # A union keeps its identity.
-                    .Adt(.Sum, _) => pass
-                    .Adt(_, _) => _ := pool.map_children(t, &mut parts)
-                    .Ref(_, _, _) => _ := pool.map_children(t, &mut parts)
-                    .Fn(_, _, _, _, _, _) => _ := pool.map_children(t, &mut parts)
-                    _ => pass
-                let k = parts.out.len()
-                if k == 0:
-                    done.push(t)
-                    continue
-                steps.push(.Exit(t, depth, k))
-                while k > 0:
-                    k -= 1
-                    steps.push(.Enter(parts.out[k], depth))
-            .Exit(t, depth, n) =>
-                items := done.split_off(done.len() - n)
-                pool := &mut b.u.names.pool
-                match pool.get(t):
-                    .Assoc(assoc, trait_def, _, _) =>
-                        args := pool.list(&items.slice(1, n))
-                        head := pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
-                        let (at, follow) = b.project(head, learned)
-                        cycle := follow && active.contains(&head)
-                        if follow && b.unsettled.is_none():
-                            if cycle:
-                                b.unsettled = .Some((head, true))
-                            else if depth >= PROJECTION_DEPTH:
-                                b.unsettled = .Some((active[0], false))
-                        if follow && !cycle && depth < PROJECTION_DEPTH:
-                            active.push(head)
-                            steps.push(.Keep(t, depth))
-                            steps.push(.Enter(at, depth + 1))
-                        else:
-                            # What does not end is an error, which has no type.
-                            to := if follow: u32(POISON) else: at
-                            known[(t, depth)] = to
-                            done.push(to)
-                    _ =>
-                        r := pool.map_children(t, &mut Back { items, at: 0 })
-                        known[(t, depth)] = r
-                        done.push(r)
-            .Keep(t, depth) =>
-                _ := active.pop()
-                known[(t, depth)] = done[done.len() - 1]
-    done[0]
 
 ## The type `t0` with its projections normalized as far as inference
 ## allows. What a proof fixes of an open type is learned, and the type is
@@ -174,11 +58,42 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
 # Whether a projection in the solved type `t` is of a type that lacks its
 # trait. Cost: a solve for each that no parameter or opaque type has.
 fn baseless(ck: &mut Ck, t: u32) -> bool:
-    for (trait_, self_ty, args) in stuck(&ck.names.pool, t):
+    for (trait_, self_ty, args) in stuck(&ck.names.pool, t, &mut Set::new()):
         match judge(ck, TraitRef { trait_, self_ty, args }):
             .Ok(.Fails(_, _)) => return true
+            # The proof is past its limit.
+            .Err(why) if why == REPORTED => return true
             _ => pass
     false
+
+## The associated types that a projection in `t` asks of a trait value and that
+## a supertrait list binds to `Self`, which the value does not carry
+## (`trait.dyn.binding.self-fixed`), each with the value.
+pub fn themselves(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    if !ck.names.pool.has_assoc(t):
+        return out
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !ck.names.pool.has_assoc(at) || !seen.insert(at):
+            continue
+        ck.names.pool.children(at, &mut work)
+        let .Assoc(assoc, _, of, _) = ck.names.pool.get(at) else:
+            continue
+        value := ck.names.pool.referent(of).unwrap_or(of)
+        if self_fixed(ck.names, ck.m.u, value, assoc):
+            out.push((assoc, value))
+    out
+
+## [`normal_row`] for a row of the body.
+pub fn normal_row_of(ck: &mut Ck, row: u32) -> u32:
+    let mut to: List[u32] = []
+    for part in projecting(&mut ck.names.pool, row):
+        to.push(ck.normal(ck.infer.resolve(&mut ck.names.pool, part)))
+    with_parts(&mut ck.names.pool, row, to)
 
 enum Part:
     Enter(t: u32)
@@ -214,12 +129,7 @@ pub fn stood(ck: &mut Ck, t0: u32, n: usize) -> u32:
                         .Assoc(_, _, self_ty, args) =>
                             parts.out.push(self_ty)
                             parts.out.extend(pool.list_items(args))
-                        # A union keeps its identity.
-                        .Adt(.Sum, _) => pass
-                        .Adt(_, _) => _ := pool.map_children(at, &mut parts)
-                        .Ref(_, _, _) => _ := pool.map_children(at, &mut parts)
-                        .Fn(_, _, _, _, _, _) => _ := pool.map_children(at, &mut parts)
-                        _ => pass
+                        _ => _ := pool.map_children(at, &mut parts)
                 if parts.out.is_empty():
                     done.push(known.get(&at).copied().unwrap_or(at))
                     continue
@@ -303,7 +213,8 @@ fn endless(ck: &mut Ck, head: u32, cycle: bool) -> u32:
     POISON
 
 tests:
-    use std.testing.assert_equal
+    use pkg.check.report.placed_errors
+    use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_alone, told, with_std}
 
     it("reads what a projection stands for"):
@@ -483,3 +394,10 @@ fn read[S < Source](s: &S) -> S::Out:
         signature := source.replace("(_value: T) -> void", "(_value: T, _b: T::Out) -> void")
             .replace("    let _b: T::Out = none()\n    let _c: T::Out = none()\n", "")
         assert_equal(told([], signature), "")
+
+    it("reports a proof past the limit once, and not its projection"):
+        deep := "S[".repeat(64) + "i32" + "]".repeat(64)
+        source := "struct S[T]:\n    t: T\n\ntrait Walk:\n    type Out\n\nimpl Walk for i32:\n    type Out = i32\n\nimpl[T < Walk] Walk for S[T]:\n    type Out = T::Out\n\nfn g[U < Walk](u: U) -> U::Out:\n    panic(\"\")\n\nfn h(x: $deep) -> i32:\n    g(x)\n"
+        says := placed_errors([], source, "")
+        assert(says.starts_with("0:5 trait-resolution-depth: the proof that S["), reason=says)
+        assert(!says.contains("\n"), reason=says)

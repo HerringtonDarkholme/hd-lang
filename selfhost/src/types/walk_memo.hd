@@ -1,5 +1,4 @@
-## Completed graph walks with watched dependencies: a port of
-## `hd_types::walk_memo` (`crates/hd_types/src/walk_memo.rs`).
+## Completed graph walks with watched dependencies.
 ##
 ## A walk enters a key, links it to its parent and finishes it; a finished
 ## key is not walked again. A key may watch a dependency (a row that may

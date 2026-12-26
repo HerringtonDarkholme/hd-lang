@@ -365,7 +365,7 @@ Every header rule runs in exactly one of three stages:
   `HeaderCheck(F)` checks only the items whose header names nothing but
   interface items. A private item, and an impl or public item that names
   one, gets its stage-B checks in its module's body task
-  (`hd_check::header::private_items`). Each item is checked in exactly
+  (`selfhost/src/check/header.hd`). Each item is checked in exactly
   one of the two places.
 - **Caching.** Stage A's diagnostics are their own section of the
   interface entry, outside every hash. Stage B's are the `HeaderCheck(F)`

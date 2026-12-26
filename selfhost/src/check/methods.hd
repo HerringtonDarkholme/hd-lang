@@ -1,12 +1,12 @@
 ## Which trait gives a type a method when several in scope declare its name
-## (`crates/hd_check/src/call.rs` `trait_part`, `trait.resolve.ambiguous`).
+## (`trait.resolve.ambiguous`).
 ##
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.{judge, trait_vars}
+use pkg.check.goals.{UNPROVED, judge, trait_vars}
 use pkg.check.misuse.lookable
-use pkg.check.report.{REPORTED, report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
 use pkg.types.impls.HeadKey
@@ -14,12 +14,9 @@ use pkg.types.pool.{F64, I32, POISON, U32}
 use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
 
-# Why a call of an opaque type's method is left to Rust.
-let OPAQUE: string = "method of an opaque type"
-
-## The one of `found`, traits in scope with their methods, that the solved
-## type `t` implements. A trait that the port cannot decide leaves the call to
-## Rust: a second implementation would make it ambiguous.
+## The one of `found`, traits in scope with their methods, that the solved type
+## `t` implements. One that an open type decides is an error, since a second
+## implementation would make the call ambiguous.
 pub fn sole_trait(
     ck: &mut Ck,
     t: u32,
@@ -35,20 +32,26 @@ pub fn sole_trait(
     let one: (u32, u32)? = .None
     for (trait_, def) in found:
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
             .Waits(_) => depends = true
             .Proves(p) =>
                 depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
-            _ => return .Err("method several traits declare")
+            _ => return .Err(UNPROVED)
         match one:
             .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
             .Some((first, _)) => return .Err(ambiguous(ck, t, &[first, trait_], name, n)?)
             .None => pass
         one = .Some((trait_, def))
-    one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+    match one:
+        .Some(found) => .Ok(found)
+        .None if lookable(ck, t) => .Err(ABSENT)
+        # What an error elsewhere leaves unknown, or an open part.
+        .None => .Err(UNPROVED)
 
 ## Reports the use `n` of the method `name` of `trait_`, whose proof for the
 ## receiver needs more nested bounds than the limit (`trait.bound.depth.limit`).
@@ -68,6 +71,9 @@ pub fn ambiguous(
     n: usize,
 ) -> Result[Declined, Declined]:
     let mut names = [for d in traits => "`${ck.names.display_name(*d)}`"]
+    let mut said: Set[string] = Set::new()
+    if !names.iter().all(fn(x): said.insert(*(*x))):
+        names = [for d in traits => "`${ck.names.qualified_name(*d)}`"]
     names.sort()
     by := names.join(" and ")
     called := ck.names.text(name)
@@ -75,7 +81,7 @@ pub fn ambiguous(
     call := if path: "" else: "(..)"
     # `Type::name` names no value.
     at := if path: n else: ck.parts(n).first().unwrap_or(n)
-    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.part(at, 0))?.is_some()
     of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
     says := "$of is ambiguous: the traits $by each supply it; write `Trait::$called$call`"
     report(ck, "ambiguous-method", n, says)
@@ -93,29 +99,31 @@ pub fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined
         _ := ck.infer.unify(&mut ck.names.pool, part, POISON)
     REPORTED
 
-## Why the call of the method `name` of the type `t`, an `impl Trait` of the
-## bound `bound`, has none: [`ABSENT`] when no trait in scope that declares
-## one holds for it (`types.opaque.head-only`). The rest is left to Rust, which
-## knows the type behind it.
+## Whether a trait in scope that declares the method `name` may hold for the
+## type `t`, an `impl Trait` of the bound `bound`, which has no such method
+## (`types.opaque.head-only`). A bound in error is taken to.
 ##
 ## Cost: one solve for each trait in scope that declares the name.
-pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Declined, Declined]:
+pub fn opaque_may(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[bool, Declined]:
     ck.assume()
     ck.m.bounds.add_bound(t, bound)
     if ck.m.bounds.breaks():
-        return .Ok(OPAQUE)
+        meet_declared(ck)
+        return .Err(REPORTED)
     for (trait_, _) in ck.traits_with(name):
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Ok(OPAQUE)
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => pass
-            _ => return .Ok(OPAQUE)
-    .Ok(ABSENT)
+            _ => return .Ok(true)
+    .Ok(false)
 
 ## The method `sym` that an implementation over a family of numbers, such as
-## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for
-## the parameter by the parameter's own (`Ck::inherent_where`).
+## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for the
+## parameter by the parameter's own.
 ##
 ## Cost: one lookup and one proof for each block that declares the name.
 pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]:
@@ -128,10 +136,12 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
     for p in [I32, U32, F64]:
         head := HeadKey.Prim(p)
         if !ck.m.u.reads_inherent(head):
-            return .Err("type whose methods cannot be read")
+            return .Err(
+                "ruled out: type whose methods cannot be read (name resolution gives each one it names)",
+            )
         for (block, method) in ck.m.u.inherent_named(head, sym):
             let .Impl(data) = &block.data else:
-                return .Err("callee")
+                return .Err("ruled out: callee (name resolution gives each one it names)")
             let .Param(_, _) = ck.names.pool.get(data.self_ty) else:
                 continue
             if one.as_ref().is_some_and(fn(m): m.def == method):
@@ -143,7 +153,7 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
             if !holds:
                 continue
             if one.is_some():
-                return .Err("several methods of one name")
+                return .Err("ruled out: several methods of one name (checked before)")
             one = .Some(Member { def: method, owner: block.def, owner_args: [t] })
     .Ok(one)
 

@@ -1,0 +1,22 @@
+# test: a closure for a bare type parameter reads a local reference, whatever bounds the parameter
+# Spec 13 Generic Locality: ref.generic.outlives.argument.
+# expect-stdout: 3
+# expect-stdout: <3>-<3>
+use std.regex.{Captures, Regex}
+
+struct Kept:
+    words: List[string]
+
+fn same[F](f: F) -> F: f
+
+fn count(kept: &Kept) -> usize:
+    held := same(fn() -> usize: kept.words.len())
+    held()
+
+fn renamed(kept: &Kept, re: &Regex) -> string:
+    re.replace_all("a-b", fn(found: &Captures) -> string: "<${kept.words.len()}>")
+
+pub fn main() -> void $ Console:
+    kept := Kept { words: ["x", "y", "z"] }
+    println(count(&kept))
+    println(renamed(&kept, &Regex::new("[a-z]").expect("a pattern")))

@@ -1,0 +1,14 @@
+# test: the arms of a match may solve the type of the value it matches
+# Spec 06 Match Expressions: flow.match.subject.
+# expect-stdout: 1
+use std.console.{Console, println}
+
+fn made[T]() -> List[T]:
+    []
+
+fn sum(xs: List[i32]) -> i32:
+    i32(xs.len()) + 1
+
+pub fn main() -> void $ Console:
+    match made():
+        xs => println(sum(xs))

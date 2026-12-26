@@ -1,6 +1,5 @@
 ## What a call's result depends on, and what its arguments may be stored in
-## (`ref.dep.position`, `ref.generic.call`): a port of `call_sig` in
-## `dep_results.rs`.
+## (`ref.dep.position`, `ref.generic.call`).
 ##
 ## Each slot of each argument takes a variable, by lining the argument's
 ## type up with the parameter's: a lifetime of the callee's, or a slot of
@@ -11,7 +10,7 @@
 use std.collections.Set
 use std.hash.Hash
 use std.mem.replace
-use pkg.check.deps.asked.{Asked, Stands, asks, slot_origins}
+use pkg.check.deps.asked.{Asked, Stands, all_ask}
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
 use pkg.check.deps.defaults.default_map
 use pkg.check.deps.fn_flows.{
@@ -72,7 +71,37 @@ use pkg.tir.topo.view
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{Pool, VOID}
 
-## A call's map over the types it instantiates.
+# What decides the map of the plain call `i` of `callee` over `args`: the
+# callee's words, and the type of each argument and of the result.
+fn call_shape(b: &Body, i: usize, callee: &Callee, args: &List[u32], ret: u32?) -> List[u32]:
+    let mut out = callee.words()
+    out.reserve(args.len() * 2 + 2)
+    for a in args:
+        if is_const(*a):
+            # A constant holds no reference of the body's (`arg_ty`).
+            out.push(NONE)
+            continue
+        out.push(b.ty[usize(*a)])
+        tag := b.tags[usize(*a)]
+        if tag == COERCE:
+            # A function value's own type decides too (`fn_flows`).
+            out.push(2)
+            out.push(b.value_ty(stripped(b, *a)).unwrap_or(NONE))
+        else:
+            out.push(if tag == REF: 1 else: 0)
+    out.push(b.ty[i])
+    out.push(ret.unwrap_or(NONE))
+    out
+
+# The value that the conversions of `v` start from.
+fn stripped(b: &Body, v: u32) -> u32:
+    let at = v
+    while !is_const(at) && at != NONE && b.tags[usize(at)] == COERCE:
+        at = b.a[usize(at)]
+    at
+
+## A call's map over the types it instantiates. Calls that are alike share
+## one, so it names an argument by its position.
 pub struct CallSig:
     ## Each parameter's type, its argument's where the two line up, and the
     ## variable each of its slots takes.
@@ -92,8 +121,10 @@ pub struct CallSig:
     ## Whether the call may store through a `&mut` argument
     ## (`ref.generic.store`, `ref.lifetime.store.call`).
     pub store: bool = false
-    ## The arguments whose reference the result holds (`ref.excl.call`).
-    pub held: List[u32] = []
+    ## The positions of the arguments whose reference the result holds
+    ## (`ref.excl.call`).
+    pub held: List[usize] = []
+    ## Its rows name no call.
     pub loan_slots: List[LoanSlot] = []
     ## The variables that are one.
     pub links: List[Link] = []
@@ -104,9 +135,9 @@ pub struct CallSig:
     ## its captures, and where each top slot of its result lies in the
     ## bound's (`fn.closure.lifetime.return.scoped`).
     pub scoped: List[(u32, List[Spot])] = []
-    ## Each argument that the result holds only a part of, and the steps to
-    ## the part (`ref.result.path.caller`).
-    pub parts: List[(u32, List[u32])] = []
+    ## The position of each argument that the result holds only a part of,
+    ## and the steps to the part (`ref.result.path.caller`).
+    pub parts: List[(usize, List[u32])] = []
     ## Each closure literal that the call takes at its own lifetimes, and the
     ## one at each of its inputs, or 0 (`fn.closure.lifetime.call`).
     pub closures: List[(u32, List[u16])] = []
@@ -115,6 +146,27 @@ pub struct CallSig:
     pub fresh: bool = false
     ## Whether the call is of a default, whose temporaries its caller holds.
     pub default: bool = false
+    ## The variables above that are the body's own lifetimes or another call's
+    ## (`Own`, `At`), in order.
+    pub outer: List[Var] = []
+
+fn shared(sig: CallSig) -> *CallSig:
+    let mut out = sig
+    let mut outer: List[Var] = []
+    for (_, vs) in &out.params:
+        outer.extend([for v in vs if is_outer(v) => *v])
+    for vs in &out.outs:
+        outer.extend([for v in vs if is_outer(v) => *v])
+    for (x, y) in &out.links:
+        outer.extend([for v in [x, y] if is_outer(&v) => v])
+    out.outer = outer
+    box(out)
+
+fn is_outer(v: &Var) -> bool:
+    match v:
+        .Own(_) => true
+        .At(_, _) => true
+        _ => false
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -133,15 +185,38 @@ impl CallSig:
         self.default = true
         self.guard = !self.outs.all(fn(o): o.contains(&.Life(STATIC)))
 
+    # Whether the call keeps nothing of its arguments and asks nothing of
+    # them: no result or store takes one, and no two slots share a lifetime.
+    fn is_silent(&self) -> bool:
+        effects := self.result || self.guard || self.store || self.fresh || self.default
+        rows := !(self.held.is_empty() && self.loan_slots.is_empty() && self.parts.is_empty())
+        joins := !(self.links.is_empty() && self.flows.is_empty())
+        literals := !(self.scoped.is_empty() && self.closures.is_empty())
+        if (
+            effects
+            || rows
+            || joins
+            || literals
+            || self.cats.any(fn(c):
+                c.any(fn(x): *x != FLOW)
+            )
+        ):
+            return false
+        self.params.all(fn(p):
+            p._1.all(fn(v):
+                match v:
+                    .Life(l) => l >= ANON && l != NO_SOURCE
+                    _ => false
+            )
+        )
+
     ## Whether the call checks an argument at one of the body's own
     ## lifetimes.
     pub fn passes_own(&self) -> bool:
-        let own = fn(v: &Var) -> bool:
-            match v:
-                .Own(_) => true
-                .At(_, _) => true
-                _ => false
-        self.params.any(fn(p): p._1.any(own)) || self.links.any(fn(l): own(&l._0) || own(&l._1))
+        (
+            self.params.any(fn(p): p._1.any(is_outer))
+            || self.links.any(fn(l): is_outer(&l._0) || is_outer(&l._1))
+        )
 
 ## By call, what its callee's type arguments write `'static`, by their
 ## places, and which slots the type before the callee's name does.
@@ -176,6 +251,9 @@ pub struct Known:
     shapes: Shapes = Shapes::new()
     pub parts: *mut FnParts
     sigs: Map[u32, *FnSig] = {}
+    # The maps of the plain calls, by their shape (`call_shape`): none for one
+    # that keeps and asks nothing (`CallSig.is_silent`).
+    plain: Map[List[u32], (*CallSig)?] = {}
     # By callee, and the result type found for one that writes none.
     called: Map[(u32, u32), *Called] = {}
     # By implementation, its instance's `Self` and the trait's arguments: the
@@ -277,7 +355,7 @@ fn origins(sig: &CallSig) -> Origins:
     for v in order:
         if classes.contains_key(&v):
             continue
-        # A class is named by how many variables came before it, as in Rust hd.
+        # A class is named by how many variables came before it.
         count := u32(classes.len())
         classes[v] = count
         work.push(v)
@@ -423,9 +501,7 @@ fn fn_flows(
     # type took on that type's map.
     let mut tys: List[u32?] = []
     for a in args:
-        let at = *a
-        while !is_const(at) && at != NONE && b.tags[usize(at)] == COERCE:
-            at = b.a[usize(at)]
+        at := stripped(b, *a)
         tys.push(if at == NONE: .None else: b.value_ty(at))
     let mut pairs = param_flows(&mut *ls.u.names, sig, def, &tys)
     # The callee gets an input of a function value only from its caller, so
@@ -592,7 +668,7 @@ impl Calls:
         b: &Body,
         i: usize,
         ret: u32?,
-    ) -> Result[CallSig?, string]:
+    ) -> Result[(*CallSig)?, string]:
         args := b.call_args(i)
         result_ty := b.ty[i]
         let holds = ls.holds(result_ty)
@@ -604,7 +680,7 @@ impl Calls:
         if !holds:
             return .Ok(.None)
         if b.tags[i] == DEFAULT_CALL:
-            return self.of_default(ls, b, i)
+            return .Ok(self.of_default(ls, b, i)?.map(fn(sig): shared(sig)))
         if b.tags[i] == CALL_VALUE:
             match self.defaults.get(&called_local(b, i)).map(fn(d): d.clone()):
                 .Some((map, fresh)) =>
@@ -612,12 +688,18 @@ impl Calls:
                     let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
                     out.fresh = fresh
                     out.omitted()
-                    return .Ok(.Some(out))
+                    return .Ok(.Some(shared(out)))
                 .None => pass
             function := b.ty[usize(b.a[i])]
-            return self.of_value(ls, b, i, function)
+            return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(callee) = b.callee(i) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
+        let mut shape: List[u32] = []
+        if self.plain_call(i):
+            shape = call_shape(b, i, &callee, &args, ret)
+            match self.known.plain.get(&shape):
+                .Some(known) => return .Ok(*known)
+                .None => pass
         let mut links: List[Link] = []
         let (def, targs) = match &callee:
             .Item(def, targs) => (def, targs)
@@ -628,9 +710,9 @@ impl Calls:
             # is in no interface: its map is that of the function type which
             # this call has.
             function := engine_type(ls, b, i)
-            return self.of_value(ls, b, i, function)
+            return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(known) = self.called(ls, item, ret) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let mut out = self.mapped(ls, b, i, &known.dep, &by, (def, .Some(known)), links)?
         self.bound_links(ls, &callee, item, &*known.sig, targs, &mut out.links)
         # A call through a bound passes at the trait's lifetimes the ones the
@@ -648,12 +730,28 @@ impl Calls:
         out.closures = self.values.literals.remove(&word(i)).unwrap_or([])
         for (p, steps) in &known.paths:
             match args.get(p):
-                .Some(a) if a != NONE && !is_const(a) => out.parts.push((a, steps.clone()))
+                .Some(a) if a != NONE && !is_const(a) => out.parts.push((p, steps.clone()))
                 _ => pass
         out.guard = out.result && !known.inner
         out.store = held && known.writes && out.shared()
         self.finish(ls, b, i, &mut out)
-        .Ok(.Some(out))
+        let made: (*CallSig)? = if out.is_silent(): .None else: .Some(shared(out))
+        # A closure literal among the arguments is this call's alone.
+        if !shape.is_empty() && made.is_none_or(fn(sig): sig.scoped.is_empty()):
+            self.known.plain[shape] = made
+        .Ok(made)
+
+    # Whether nothing but the callee and its arguments' types decides the map
+    # of call `i`: no function value that it takes, no proof and no written
+    # `'static` asks for more.
+    fn plain_call(&self, i: usize) -> bool:
+        at := word(i)
+        !(
+            self.values.asks_call(at)
+            || self.asked.contains_key(&at)
+            || self.written.args.contains_key(&at)
+            || self.written.owners.contains_key(&at)
+        )
 
     # What is known of the function `item`, whose result is `ret` where it
     # writes none.
@@ -712,19 +810,19 @@ impl Calls:
         b: &Body,
         i: usize,
         own: u32,
-    ) -> Result[CallSig?, string]:
+    ) -> Result[CallSig, string]:
         function := match self.values.bounds.get(&own):
             .Some(bound) => bound.ty
             .None => ls.u.names.pool.fn_view(own)
         let .Some(dep) = dep_of_fn(ls, function) else:
-            return .Err("call of a value that is no function")
+            return .Err("ruled out: call of a value that is no function (checked before)")
         by := Through { trait_def: NONE }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.links.extend(self.values.links(i, &inputs_of(ls, &dep)))
         out.result = ls.holds(b.ty[i])
         out.guard = out.result
         self.finish(ls, b, i, &mut out)
-        .Ok(.Some(out))
+        .Ok(out)
 
     # What the result holds of the arguments, once the map is known.
     fn finish(&mut self, ls: &mut Layouts, b: &Body, i: usize, out: &mut CallSig) -> void:
@@ -733,7 +831,7 @@ impl Calls:
         else if open_result(&ls.u.names.pool, b.ty[i]):
             # A result whose type parameter holds no reference here may hold
             # one in an instance, but no argument's own.
-            row := LoanSlot { call: word(i), arg: NONE, path: [], origin: NONE, expand: true }
+            row := LoanSlot { call: NONE, arg: NONE, path: [], origin: NONE, expand: true }
             out.loan_slots.push(row)
 
     # The variables that the arguments and the result of call `i` take by
@@ -966,12 +1064,10 @@ impl Calls:
                 vars.push(*v)
             by.slots[*at] = ids
         by.lives = u32(vars.len())
-        for x in bounds:
-            held := slot_origins(ls, x, &by)
-            let .Some(found) = asks(ls, &mut self.prover, x, held) else:
-                return .Err("unproved bound: a proof of a template's member")
-            for k in found:
-                _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
+        let .Some(found) = all_ask(ls, &mut self.prover, bounds, &by) else:
+            return .Err("ruled out: proof of a bound by what no unit has (the solver reads each one)")
+        for k in found:
+            _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
         .Ok(out)
 
     # How the call reaches its method's trait.
@@ -988,9 +1084,9 @@ impl Calls:
                 by.trait_def = trait_def
                 if choice == CHOICE_IMPL:
                     let .Some(imp) = ls.u.item(value) else:
-                        return .Err("implementation")
+                        return .Err("ruled out: implementation that is none (the choice names one)")
                     let .Impl(data) = &imp.data else:
-                        return .Err("implementation")
+                        return .Err("ruled out: implementation that is none (the choice names one)")
                     key := (value, self_ty, targs)
                     known := match self.known.headers.get(&key):
                         .Some(known) => *known
@@ -1195,18 +1291,17 @@ impl Calls:
                 continue
             slots := &sig.params[p]._1
             if slots.any(fn(v): of.reaches_result(*v)):
-                sig.held.push(a)
+                sig.held.push(p)
             if is_const(a):
                 continue
             by_slot := [for v in slots => [*v]]
-            self.fragments(ls, word(i), (word(p), sig.params[p]._0), &by_slot, &[], &of, &mut rows)
-        self.fragments(ls, word(i), (NONE, b.ty[i]), &sig.outs, &sig.bare, &of, &mut rows)
+            self.fragments(ls, (word(p), sig.params[p]._0), &by_slot, &[], &of, &mut rows)
+        self.fragments(ls, (NONE, b.ty[i]), &sig.outs, &sig.bare, &of, &mut rows)
         sig.loan_slots = rows
 
     fn fragments(
         &mut self,
         ls: &mut Layouts,
-        call: u32,
         of: (u32, u32),
         slots: &List[List[Var]],
         whole: &List[Var],
@@ -1232,7 +1327,7 @@ impl Calls:
                 origin := origins.class(v)
                 if seen.insert(origin):
                     row := LoanSlot {
-                        call,
+                        call: NONE,
                         arg,
                         path: shape.path.clone(),
                         origin,

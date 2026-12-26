@@ -1,5 +1,4 @@
-## The elaborated parameter environment: a port of
-## `hd_types::solver::ParamEnv` (§2.3 of `crates/hd_check/DESIGN.md`).
+## The elaborated parameter environment.
 ##
 ## Clauses are kept as columns and added only through [`ParamEnv.push`],
 ## which keeps two indexes: the clauses on each self type, and the clause

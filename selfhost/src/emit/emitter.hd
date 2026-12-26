@@ -49,6 +49,7 @@ use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
+use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
@@ -152,6 +153,8 @@ pub struct Here:
     at: u32?
     origin: u32?
     reason: Reason?
+    ## How many values had moved into what reads them.
+    moves: usize
 
 ## What is left to do, last first.
 pub enum Task:
@@ -211,8 +214,8 @@ pub struct Em:
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
-    ## The references read as what they name: the promoted arguments
-    ## (`boundary.hd`), and a builtin's operands while it runs.
+    ## The references read as what they name: the arguments by value
+    ## (`settle.hd`), and a builtin's operands while it runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -243,10 +246,17 @@ pub struct Em:
     ## What the boundaries of the body's instances rest on (`boundary.hd`).
     census_of: Map[u32, *Census]
     pub census: *Census
+    ## Each argument of the function that a call takes by value, with the type
+    ## it is read as (`settle.hd`).
+    pub by_value: Map[u32, u32]
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
+    ## The values of `moved`, in order. One leaves `moved` at the end of the
+    ## instruction around what read it: the block of a guard that several
+    ## paths of a decision run is written once for each.
+    pub moves: List[u32]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
     ## The arguments that a call through a value ends.
@@ -307,6 +317,7 @@ pub struct Em:
     ## (`copied.hd`).
     pub copy_reasons: Map[u32, *Map[u32, Reason]]
     pub loans_of: Map[u32, *Shared]
+    pub rooted: Map[u32, *Rooted]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
     counted_bodies: Map[u32, bool]
@@ -327,7 +338,7 @@ pub fn answer(request: List[u8]) -> List[u8]?:
     let (link, steps) = emit_each(read_link(request)?, fn(unit):
         units.push(unit.map(fn(made): made.encode()))
     )
-    pool := &link.cx.pool
+    pool := link.cx.pool
     let mut t = table_writer()
     let mut named: List[List[u32]] = List::with_capacity(units.len())
     let size: usize = 0
@@ -449,7 +460,9 @@ pub fn new_em(link: Link) -> Em:
         entered: [],
         census_of: {},
         census: box(Census::none()),
+        by_value: {},
         moved: new_dense(),
+        moves: [],
         loans: new_dense(),
         loan_locals: new_dense(),
         ended: new_dense(),
@@ -484,6 +497,7 @@ pub fn new_em(link: Link) -> Em:
         short_uses: {},
         copy_reasons: {},
         loans_of: {},
+        rooted: {},
         homes: Homes::new(&[]),
         counted_bodies: {},
         settled: {},
@@ -614,7 +628,13 @@ impl Em:
             state.states = {}
             state.ranges = {}
         self.susp = state
-        cell.plan(self, self.sub, suspending && points)?
+        # An item's own function that keeps no frame passes more by value.
+        plain := (
+            inst.flags & SUSPENDS == 0
+            || inst.flags & ROOT != 0 && inst.flags & HELD == 0 && !points
+        )
+        rows := settle(self, plain)
+        cell.plan(self, &rows, suspending && points)?
         self.locals.clear()
         self.homes = Homes::new(&plocals)
         # A worker takes a large value, or the block of its result, by
@@ -681,6 +701,7 @@ impl Em:
         self.counts.start_unit()
         self.borrowed.clear()
         self.moved.clear()
+        self.moves.clear()
         self.loans.clear()
         self.loan_locals.clear()
         self.ended.clear()
@@ -696,7 +717,7 @@ impl Em:
         if !suspending:
             indirect.frame_locals(self)?
         loan.open(self, inst.kept, inst.crossed)?
-        cell.slot_headers(self, self.sub)?
+        cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None
         self.pinned = false
@@ -920,6 +941,7 @@ impl Em:
         _ := self.short_uses.remove(&at)
         _ := self.copy_reasons.remove(&at)
         _ := self.loans_of.remove(&at)
+        _ := self.rooted.remove(&at)
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
@@ -979,8 +1001,6 @@ impl Em:
         if b.phase != ELABORATED && b.phase != LOWERED:
             return .Err("an unelaborated body")
         self.retyped.clear()
-        for (r, t) in &self.census.promoted[usize(self.sub)]:
-            self.retyped[r] = t
         named := self.link.on(CHECKED) || self.link.on(ORIGINS)
         if named && !self.copy_reasons.contains_key(&self.body_at):
             let none = BodyCalls { owned: [], kept: [], quiet: [] }
@@ -1167,7 +1187,8 @@ impl Em:
         Here {
             at: f.at,
             origin: f.origin_at,
-            reason: if f.names_counts: f.reason.clone() else: .None
+            reason: if f.names_counts: f.reason.clone() else: .None,
+            moves: self.moves.len(),
         }
 
     ## Ends the part of the code that `was` came before.
@@ -1185,6 +1206,10 @@ impl Em:
         if self.code.f.names_counts:
             self.code.f.reason = was.reason
         susp.settle(self, i)
+        while self.moves.len() > was.moves:
+            let .Some(r) = self.moves.pop() else:
+                break
+            _ := self.moved.remove(&r)
         self.code.f.origin_at = was.origin
 
     ## Local `l`'s locals, if it has any yet.

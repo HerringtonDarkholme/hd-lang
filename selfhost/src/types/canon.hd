@@ -1,7 +1,6 @@
 ## Canonical goals and the folds over a goal's variables: a port of the
-## canonicalization half of `hd_types::solver` (`canonicalize`,
-## `fold_vars`, `canon_answer`'s and `decanon_answer`'s folds, §2.2 and
-## §7.1 of `crates/hd_check/DESIGN.md`).
+## canonicalization half of `hd_types::solver` (`canonicalize`, `fold_vars`,
+## `canon_answer`'s and `decanon_answer`'s folds).
 ##
 ## A goal's inference variables become placeholders `Canon(i)`, numbered
 ## by first occurrence, so goals that differ only in their variables
@@ -51,11 +50,10 @@ pub struct CanonGoal:
     pub self_ty: u32
     pub args: u32
 
-## The canonical folds of the types a body's goals folded before any
-## variable was numbered: each type's fold and its variables in first
-## occurrence order, numbered `0..` (`hd_types::solver::CanonMemo`). Each
-## level of `wrap(wrap(...))` then folds one new node, not every level
-## below it (#1912).
+## The canonical folds of the types a body's goals folded before any variable
+## was numbered: each type's fold and its variables in first occurrence order,
+## numbered `0..`. Each level of `wrap(wrap(...))` then folds one new node, not
+## every level below it (#1912).
 pub struct CanonMemo:
     folds: Map[u32, (u32, List[u32])]
     # Whether the memo is read and filled: off for a fold with no body.
@@ -95,10 +93,12 @@ pub struct Fold:
 
 fn new_fold(mode: Mode, vars: List[u32]) -> Fold:
     let mut index: Map[u32, u32] = {}
-    for i in 0..vars.len():
-        v := vars[i]
-        if !index.contains_key(&v):
-            index[v] = u32(i)
+    # A placeholder is its variable's place in the list.
+    if mode != .Restore:
+        for i in 0..vars.len():
+            v := vars[i]
+            if !index.contains_key(&v):
+                index[v] = u32(i)
     Fold { mode, vars, index, memo: {}, work: 0 }
 
 ## A fold that numbers variables ([`canonicalize`]).
@@ -208,6 +208,8 @@ impl Fold:
     ## meets a variable the goal does not number. `shared` is a body's
     ## memo, read and filled while numbering has numbered nothing.
     pub fn ty(&mut self, pool: &mut Pool, t: u32, shared: &mut CanonMemo) -> u32?:
+        if !self.in_ty(pool, t):
+            return .Some(t)
         let mut steps: List[Step] = [.Enter(t)]
         let mut done: List[u32] = []
         let mut kids = Collect { out: [] }
@@ -297,14 +299,10 @@ impl Fold:
 
     ## List `l` with every item folded.
     pub fn list(&mut self, pool: &mut Pool, l: u32, shared: &mut CanonMemo) -> u32?:
-        items := pool.list_items(l)
-        let mut any = false
-        for t in &items:
-            if self.in_ty(pool, *t):
-                any = true
-                break
-        if !any:
+        # A list has the marks of its items.
+        if !self.in_ty(pool, l):
             return .Some(l)
+        items := pool.list_items(l)
         let mut out: List[u32] = List::with_capacity(items.len())
         for t in &items:
             out.push(self.ty(pool, *t, shared)?)
@@ -319,6 +317,9 @@ pub fn canonicalize(
     tref: TraitRef,
     shared: &mut CanonMemo,
 ) -> (CanonGoal, List[u32])?:
+    if !pool.has_infer(tref.self_ty) && !pool.has_infer(tref.args):
+        let (trait_, self_ty, args) = (tref.trait_, tref.self_ty, tref.args)
+        return .Some((CanonGoal { kind, n_vars: 0, trait_, self_ty, args }, []))
     let mut f = numbering()
     self_ty := f.ty(pool, tref.self_ty, shared)?
     args := f.list(pool, tref.args, shared)?

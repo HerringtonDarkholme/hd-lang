@@ -13,7 +13,7 @@ use pkg.types.pool.{Pool, TyData}
 ## Direct supertraits in declaration order, with `Self` and arguments
 ## filled: one substitution per edge.
 pub fn direct_supers(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     owner: u32,
     args: u32,
@@ -49,7 +49,7 @@ pub struct DynPaths:
 ## The paths from trait value `root`; `slots` gives how many slots a
 ## trait's table keeps in this program.
 pub fn dyn_paths[F < FnMut(u32) -> usize](
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     root: u32,
     mut slots: F,
@@ -159,9 +159,9 @@ tests:
         (table_env(&paths, &defs, tables), values)
 
     it("a shared supertrait has the first path, past its table's slots"):
-        let mut pool = new_pool()
-        let (env, values) = ladder(&mut pool, 3)
-        let mut paths = dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 2)
+        pool := box(new_pool())
+        let (env, values) = ladder(pool, 3)
+        let mut paths = dyn_paths(pool, env, values[0], fn(_d: u32) -> usize: 2)
         assert_equal(paths.exact_path(values[0]), .Some([]))
         assert_equal(paths.exact_path(values[1]), .Some([8]))
         # Through the first parent, not the direct edge.
@@ -170,8 +170,8 @@ tests:
 
     it("a ladder of shared supertraits costs its edges, not its paths"):
         for n in [100u32, 1000]:
-            let mut pool = new_pool()
-            let (env, values) = ladder(&mut pool, usize(n))
-            paths := dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 0)
+            pool := box(new_pool())
+            let (env, values) = ladder(pool, usize(n))
+            paths := dyn_paths(pool, env, values[0], fn(_d: u32) -> usize: 0)
             # A node each, and two edges from all but the last two.
             assert_equal(paths.work, usize(3 * n - 3))

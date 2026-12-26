@@ -2,8 +2,7 @@
 ## its statements and bodies reads and runs, which orders the statements of a
 ## module cycle (`module.init.cycle.dependency`); what its crossing closures
 ## read and run (`fn.crossing.global`); its top-level bindings; and where it
-## names `dbg` (`module.dbg.release`). A port of `hd_check::init::summary` and
-## `hd_check::crossing::summary`.
+## names `dbg` (`module.dbg.release`).
 ##
 ## Both questions are about several modules, so the driver keeps each
 ## module's part, a [`Flow`], and a job joins them (`check.joined`). No other
@@ -11,9 +10,8 @@
 ## out.
 ##
 ## It also has the results and rows of the callables that write none, which the
-## module's items take from their bodies (`hd_check::results::inferred`), and
-## the results that a remote implementation's callers see
-## (`hd_check::remote::public_results`).
+## module's items take from their bodies, and the results that a remote
+## implementation's callers see.
 ##
 ## Cost: what the bodies' facts hold (`check.late`), one pass over a body for
 ## each of its crossing closures, and two solves for a binding.
@@ -99,7 +97,7 @@ pub fn write_summary(
     names := m.u.names
     gathered := &*m.gathered
     let (found, own) = bindings(m, bodies)
-    module := names.module(m.path)
+    module := m.node
     package := names.package_node(module)
     let none: Set[u32] = Set::new()
     let mut stmts: List[Part] = []
@@ -159,7 +157,7 @@ pub fn write_summary(
     flow.names = paths.list
     let mut bytes = writer()
     write_flow(&flow, &mut bytes)
-    w.blob(&bytes.bytes)
+    w.take_blob(bytes.bytes)
     uses := dbg_uses(m, bodies)
     w.len(uses.len())
     for (at, called) in &uses:
@@ -257,7 +255,7 @@ fn once(found: List[u32], but: &Set[u32]) -> List[u32]:
 # Adds the crossing closures of the body `c`. What one reads and runs is what
 # its instructions do, those of the closures within it too.
 fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void:
-    let .Ok(b) = &c.body else:
+    let .Some(b) = c.whole() else:
         return
     topo := topology(b)
     n := b.sub_root.len()

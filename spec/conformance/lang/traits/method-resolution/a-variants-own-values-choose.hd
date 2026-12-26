@@ -1,0 +1,38 @@
+# test: a variants own values choose
+# Spec 09 Method Resolution: trait.resolve.applies, expr.name.contextual.
+# expect-stdout: 1 20 3 4
+use std.console.{Console, println}
+
+enum Opt[T]:
+    No
+    So(v: T)
+
+enum One:
+    A(n: i32)
+
+enum Other:
+    B(n: i32)
+    C(s: string)
+
+trait Put[T]:
+    fn put(&self, x: T) -> i32
+
+struct S: pass
+
+impl Put[Opt[One]] for S:
+    fn put(&self, x: Opt[One]) -> i32:
+        match x:
+            .So(.A(n)) => n
+            .No => 0
+
+impl Put[Opt[Other]] for S:
+    fn put(&self, x: Opt[Other]) -> i32:
+        match x:
+            .So(.B(n)) => n * 10
+            .So(.C(s)) => i32(s.len())
+            .No => 0
+
+pub fn main() -> void $ Console:
+    s := S {}
+    one := One.A(4)
+    println("${s.put(.So(.A(1)))} ${s.put(.So(.B(2)))} ${s.put(.So(v=.C("abc")))} ${s.put(.So(one))}")

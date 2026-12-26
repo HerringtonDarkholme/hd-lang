@@ -204,7 +204,7 @@ pub trait Declarations {
     }
     /// What the `Copy` row reads of a nominal type (`ref.copy.structure`).
     /// The checker's answers [`CopyDecl::Copies`] for a declaration the
-    /// value rule rejects (`hd_check::value::SolverDecls`): an instance's
+    /// value rule rejects: an instance's
     /// members may grow without end (#2013), and the declaration is
     /// reported. Codegen never meets one.
     fn copy_decl(&self, def: DefId) -> CopyDecl;

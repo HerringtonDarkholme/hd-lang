@@ -1,6 +1,5 @@
 ## Which pointer arguments a callee cannot dereference
-## (`ref.excl.args.pointer.opaque`): a port of `opaque_param` of
-## `dep_results/constraints/exclusive.rs`.
+## (`ref.excl.args.pointer.opaque`).
 ##
 ## Cost: per pointer argument beside a `&mut`, the bounds of its parameter and
 ## their supertraits, each trait once.

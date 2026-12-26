@@ -1,6 +1,5 @@
-## Whether a solved body keeps its references where they may go, and the
-## error of each that does not: a port of `Gen::verdicts`, `verdict_list`
-## and `scoped_uses`.
+## Whether a solved body keeps its references where they may go, and the error
+## of each that does not.
 ##
 ## Cost: the checked edges, and once for each source component and target
 ## with one rule, the source's loans; for the scope check a constant for
@@ -29,6 +28,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
+use pkg.check.deps.run.no_regions
 use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
@@ -93,7 +93,7 @@ impl['a] Rules['a]:
                 if !is_mut(&g.ls.u.names.pool, lay.slots[*s].ty):
                     continue
                 for j in *s + 1..lay.slots[*s].end:
-                    c := sol.component(v.r[j])
+                    c := sol.component(v.r.at(j))
                     match out.caller.get_mut(&c):
                         .Some(list) => list.push((l, j))
                         .None => out.caller[c] = [(l, j)]
@@ -662,6 +662,8 @@ impl['a] Uses['a]:
 
     # Whether node `at` may use region `r`, read from the storage `st`.
     fn fits(&mut self, r: u32, st: Origin?, at: u32) -> bool:
+        if self.sol.empty(r):
+            return true
         w := self.within(r)
         if w.of.is_empty():
             return true
@@ -723,8 +725,8 @@ impl['a] Uses['a]:
                 .Hidden(h) =>
                     match self.g.hidden.get(&h):
                         .Some(v) => self.g.tops(v)
-                        .None => []
-                _ => []
+                        .None => no_regions()
+                _ => no_regions()
             for r in held:
                 out.push((r, st))
         out

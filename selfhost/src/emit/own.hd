@@ -200,6 +200,7 @@ pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
     if !em.needs_drop(em.ty_of(r)):
         return false
     em.moved[r] = true
+    em.moves.push(r)
     susp.note_moved(em, r, user)
     true
 

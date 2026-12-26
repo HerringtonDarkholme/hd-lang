@@ -1,0 +1,6 @@
+# test: the function type `Fn` written without its inputs is an error
+# Spec 04 Type-Argument Defaults: types.generic.default.written-missing.
+use std.ops.Fn
+
+fn keep(f: Fn) -> void: # diagnostic: partial-generic-arguments
+    pass

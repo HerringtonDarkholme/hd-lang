@@ -1,5 +1,5 @@
-//! Opt-in work counters for generated complexity regressions, as
-//! `hd_check::work`. Normal runs keep no count. A serial driver run stays
+//! Opt-in work counters for generated complexity regressions.
+//! Normal runs keep no count. A serial driver run stays
 //! on the calling thread, so each test measures independently.
 //!
 //! They count what the checker asks of declarations. The resolver's own

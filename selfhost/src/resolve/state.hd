@@ -99,8 +99,6 @@ pub struct Unit:
     ## The member steps of the templates that a goal's proof goes through, for
     ## the check of the unit.
     pub plans: (*mut dyn MemberPlans)? = .None
-    ## The width of `usize` in bits (`types.usize.behavior`).
-    pub ptr_bits: u32 = 32
     ## The head kind of each of the unit's own declarations.
     pub kinds: Map[u32, u8] = {}
     pub seeds: Map[u32, *Item] = {}
