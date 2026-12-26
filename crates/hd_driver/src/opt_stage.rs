@@ -56,6 +56,7 @@ const MEMORY: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
+pub(super) const TABLES: u8 = 10;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.

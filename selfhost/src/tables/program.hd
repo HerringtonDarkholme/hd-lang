@@ -1,5 +1,5 @@
 ## The tables of one program, as one job makes them for its link
-## (`crates/hd_wasm/src/table_job.rs` writes the job and reads the result):
+## (`crates/hd_driver/src/table_stage.rs` writes the job and reads the result):
 ## the vtables that its units' coercions name, the host's providers of its
 ## roots' rows, and what its packages say of their hosts.
 ##
@@ -7,7 +7,7 @@
 ## that cross, with one question for each package, name and cyclic type.
 use std.collections.Set
 use pkg.emit.codec.{Coded, new_out}
-use pkg.emit.sym.LTy
+use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.{Key, Root}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.dyn_graph.dyn_paths
@@ -111,7 +111,7 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let done: Made[void] = match asks.step:
         .Some((bytes, reply)) =>
             match step_leaf(&mut cx, bytes, reply):
-                .Ok(leaf) => .Ok(leaf.put(&mut made))
+                .Ok(leaf) => .Ok(Sym.Helper(leaf).put(&mut made))
                 .Err(why) => .Err(why)
         .None =>
             match whole(&mut cx, &asks.coercions, &asks.roots):

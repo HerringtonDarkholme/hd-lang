@@ -1,19 +1,21 @@
 //! What a link asks of the linker written in hd (#3384): every unit, the
-//! program's vtables and entry, and what the link knows of its instances.
+//! program's tables and entry, and what the link knows of its instances.
 //! `Input` of `selfhost/src/link/input.hd` is the other half and says what
 //! each part is.
 //!
 //! A unit crosses in its stored form ([`super::wire`]).
 //!
-//! cost: O(the units' bytes and the vtables' slots).
+//! cost: O(the units' bytes and the tables').
 
-use hd_base::{Hash128, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{Hash128, HashMap, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_mono::{Target, VTableId};
 
 use super::wire::{self, Emitted, Out, Wire};
 use super::{
     DataAddr, DescriptorKey, Global, Module, Session, SessionFunction, SessionGlobal, Sym, Val,
 };
 use crate::emission::Made;
+use crate::ported::TableAsks;
 use crate::views::CountOperation;
 use crate::{
     FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emission, emit,
@@ -22,7 +24,7 @@ use hd_types::Ty;
 use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// The bits of an instance's flags word.
 mod flags {
@@ -69,20 +71,19 @@ pub(crate) fn encode(
     m.threads.put(&mut o);
     (!m.release()).put(&mut o);
     m.open_world.put(&mut o);
-    let lends = o.w.bytes.len();
-    false.put(&mut o);
     tools.put(&mut o);
     m.gates.verifies().put(&mut o);
 
     // `address_globals` made them.
     let slots = m.slots.len();
 
+    let mut asked = Asked::default();
     o.w.len_of(&units);
     // The units are most of the request's bytes.
     let size: usize = units.iter().map(|made| made.unit.stored.0.len()).sum();
     o.w.bytes.reserve(size + size / 8);
     for Made { id, unit, .. } in units {
-        let tables = tables(input, m, id, &unit).map_err(|e| failed(id, e))?;
+        let tables = tables(input, &mut asked, id, &unit).map_err(|e| failed(id, e))?;
         settle(m, &unit);
         let key = input.collected.table.key[id.idx()];
         let bit = |on: bool, b: u32| if on { b } else { 0 };
@@ -98,11 +99,16 @@ pub(crate) fn encode(
     }
     m.init_insts.put(&mut o);
 
-    // The entry's vtables ask for count shims too, and a shim's unit for its
-    // parts'. The entry's section follows what it makes here.
+    // The tables ask for count shims too, and a shim's unit for its parts'.
+    let program = input.ported.tables(&TableAsks {
+        coercions: asked.coercions,
+        roots: input.entry.provider_roots(),
+        ..TableAsks::new(input, m)
+    })?;
+    for &request in &program.shims {
+        m.queue_shim(request);
+    }
     let at = o.w.bytes.len();
-    crate::rt::asked::put(input, m, &mut o)?;
-    let asked = o.w.bytes.split_off(at);
     let mut shims = emission::shim_units(input, m, keys)?;
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
@@ -124,26 +130,14 @@ pub(crate) fn encode(
         .map(|(&key, &(val, bits, reset))| (key, val, bits, reset))
         .collect();
     const_inits.put(&mut o);
-    o.w.len_of(&m.vtables);
-    for (methods, parents, drives) in &m.vtables {
-        for (k, syms) in [methods, drives].into_iter().enumerate() {
-            if k == 1 {
-                parents.put(&mut o);
-            }
-            o.w.len_of(syms);
-            for &id in syms {
-                m.symbols.get(id).put(&mut o);
-            }
-        }
-    }
-    m.named_codecs.put(&mut o);
-    o.w.bytes.extend(asked);
+    o.w.bytes.extend(program.bytes);
+    crate::asked::put(input, m, &mut o);
     labels(m, tools).put(&mut o);
     epoch.is_some().put(&mut o);
     if let Some(Epoch { previous, kept }) = epoch {
         previous.is_some().put(&mut o);
         if let Some(previous) = previous {
-            previous.put(&mut o);
+            o.w.bytes.extend(&previous.form);
         }
         let bindings: BTreeMap<_, _> = m.binding_slots.iter().map(|(k, at)| (*k, *at)).collect();
         bindings.put(&mut o);
@@ -163,13 +157,6 @@ pub(crate) fn encode(
         })
         .put(&mut o);
     (input.runtime.checked.map(|c| c.skipped_test)).put(&mut o);
-    let sections = m.package_sections()?;
-    o.w.bytes[lends] = u8::from(m.lends());
-    o.w.len_of(&sections);
-    for (name, bytes) in &sections {
-        o.w.str(name);
-        o.w.blob(bytes);
-    }
     if m.slots.len() != slots {
         return Err(bug("a slot of no binding"));
     }
@@ -237,9 +224,9 @@ pub(crate) fn decode(
         let (wasm, rest) = rest.split_at_checked(len)?;
         let mut i = wire::In::linked(rest, tys);
         let functions = Vec::<FunctionOrigins>::get(&mut i)?;
-        let added = Option::<Session>::get(&mut i)?;
+        let defined = Option::get(&mut i)?;
         if let Some(session) = session {
-            session.add(added?);
+            session.take(defined?);
         }
         Some(MappedModule {
             wasm: wasm.to_vec(),
@@ -250,91 +237,13 @@ pub(crate) fn decode(
 }
 
 impl Session {
-    /// Takes what the session's next module defines.
-    fn add(&mut self, next: Session) {
-        self.modules = next.modules;
-        self.table_len = next.table_len;
-        self.functions.extend(next.functions);
-        self.globals.extend(next.globals);
-        self.table_slots.extend(next.table_slots);
-        self.descriptor_slots.extend(next.descriptor_slots);
-        #[cfg(feature = "checked-report")]
-        for ((_, key), slot) in &self.descriptor_slots {
-            let row = (slot + 1, key.kind);
-            if !self.descriptors.contains(&row) {
-                self.descriptors.push(row);
-            }
-        }
-    }
-}
-
-/// A map's length, as a list's.
-fn count(n: usize) -> u32 {
-    // ruled out: a session defines less than 2^32 functions.
-    u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// What its modules define; what its inputs ran is the driver's alone.
-impl Wire for Session {
-    fn put(&self, o: &mut Out) {
-        self.modules.put(o);
-        self.table_len.put(o);
-        count(self.functions.len()).put(o);
-        for (sym, f) in &self.functions {
-            sym.put(o);
-            f.module.put(o);
-            f.name.put(o);
-            f.params.put(o);
-            f.results.put(o);
-        }
-        count(self.globals.len()).put(o);
-        for (global, g) in &self.globals {
-            global.put(o);
-            g.module.put(o);
-            g.name.put(o);
-        }
-        self.table_slots.put(o);
-        count(self.descriptor_slots.len()).put(o);
-        for ((sym, key), slot) in &self.descriptor_slots {
-            sym.put(o);
-            key.kind.put(o);
-            slot.put(o);
-        }
-    }
-    fn get(i: &mut wire::In<'_>) -> Option<Self> {
-        type Function = (Sym, u32, String, Vec<Val>, Vec<Val>);
-        let modules = Wire::get(i)?;
-        let table_len = Wire::get(i)?;
-        let functions = Vec::<Function>::get(i)?
-            .into_iter()
-            .map(|(sym, module, name, params, results)| {
-                let of = SessionFunction {
-                    module,
-                    name,
-                    params,
-                    results,
-                };
-                (sym, of)
-            })
-            .collect();
-        let globals = Vec::<(Global, u32, String)>::get(i)?
-            .into_iter()
-            .map(|(global, module, name)| (global, SessionGlobal { module, name }))
-            .collect();
-        let table_slots = Vec::<(Sym, u32)>::get(i)?.into_iter().collect();
-        let descriptor_slots = Vec::<(Sym, u8, u32)>::get(i)?
-            .into_iter()
-            .map(|(sym, kind, slot)| ((sym, DescriptorKey { kind }), slot))
-            .collect();
-        Some(Session {
-            functions,
-            globals,
-            table_slots,
-            descriptor_slots,
-            modules,
-            table_len,
-            ..Session::default()
-        })
+    /// Takes what the session's modules define with its next one: their form,
+    /// which only a later request gives back, then the bindings that have an
+    /// address and those whose values lie in globals.
+    fn take(&mut self, (form, places, stored): (Vec<u8>, Vec<Hash128>, Vec<Hash128>)) {
+        self.form = form;
+        self.places = places.into_iter().collect();
+        self.stored = stored.into_iter().collect();
     }
 }
 
@@ -392,16 +301,33 @@ fn bug(what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Link, format!("the link's request: {what}"))
 }
 
-/// The numbers of the vtables that instance `id`'s `unit` asks for, made in
-/// `m`.
+/// The distinct coercions that the units name, each with its place.
+#[derive(Default)]
+struct Asked {
+    coercions: Vec<(VTableId, Ty)>,
+    at: HashMap<(VTableId, Ty), usize>,
+}
+
+/// The places among `asked`'s coercions of those that instance `id`'s `unit`
+/// names: the table that collection recorded at each, for its payload.
 fn tables(
     input: &Input<'_>,
-    m: &mut Module,
+    asked: &mut Asked,
     id: InstId,
     unit: &Emitted,
 ) -> StageResult<Vec<usize>> {
+    let calls = &input.collected.calls[id.idx()];
     (unit.tables.iter())
-        .map(|&ask| emit::dyn_value::trait_table(input, m, id, ask))
+        .map(|ask| {
+            let Some(&Target::VTable(table)) = calls.get(&ask.at) else {
+                return Err(bug("a unit's vtable that its instance does not make"));
+            };
+            let coercion = (table, ask.from);
+            Ok(*asked.at.entry(coercion).or_insert_with(|| {
+                asked.coercions.push(coercion);
+                asked.coercions.len() - 1
+            }))
+        })
         .collect()
 }
 

@@ -78,60 +78,6 @@ const _: () = assert!(
         && LOAN_STATE == LOAN_EXCL | (31 * LOAN_SHARED)
 );
 
-/// A duplicate function-table slot used as an object descriptor:
-/// checked-report's allocation kind gives one release glue a slot per kind.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct DescriptorKey {
-    pub kind: u8,
-}
-/// A function: an instance by key, a runtime helper, or a host import.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Sym {
-    Inst(Hash128),
-    /// A type's count shim (`hd_layout::shims`, [`Module::shim_key`]): a
-    /// retain when `true`, else a release, of a value of `width` values;
-    /// last, whether it runs a `Drop` hook, so that releasing nothing
-    /// counted is not doing nothing.
-    Shim(Hash128, bool, u32, bool),
-    /// The release glue of a heap cell whose type holds a `Drop` hook:
-    /// the open drop over the cell's drop slots, made by the emitter once
-    /// per key.
-    CellDrop(Hash128),
-    /// A part of a suspending instance, beside its cold constructor.
-    Part(Hash128, Part),
-    Helper(Helper),
-    Import(Import),
-}
-
-/// A function's dense index in its module's symbol table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct SymId(pub u32);
-
-/// The functions that the module's vtables and its entry name, one number a
-/// symbol.
-#[derive(Clone, Debug, Default)]
-pub struct Symbols {
-    names: Vec<Sym>,
-    ids: hd_base::HashMap<Sym, SymId>,
-}
-
-impl Symbols {
-    pub fn intern(&mut self, symbol: Sym) -> SymId {
-        if let Some(&id) = self.ids.get(&symbol) {
-            return id;
-        }
-        // ruled out: a table holds under 2^32 entries, as Wasm index spaces do.
-        let id = SymId(u32::try_from(self.names.len()).unwrap_or(u32::MAX));
-        self.names.push(symbol.clone());
-        self.ids.insert(symbol, id);
-        id
-    }
-    #[must_use]
-    pub fn get(&self, id: SymId) -> &Sym {
-        &self.names[id.0 as usize]
-    }
-}
-
 /// The bit of a top-level binding literal's address until the link places
 /// it: the bits below number it. Static data stays below this bit, as
 /// `selfhost/src/link/data.hd` checks.
@@ -189,127 +135,7 @@ impl std::ops::Add<u32> for DataAddr {
     }
 }
 
-/// A suspending instance's part (`crates/hd_wasm/DESIGN.md` §23.21),
-/// defined beside its cold constructor, the instance's own function.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Part {
-    /// `(frame, arguments, providers) -> (results, frame)`: the body. A
-    /// frame of 0 starts it fresh; any other resumes it. A result frame of
-    /// 0 is Ready, any other Pending.
-    Body,
-    /// `(frame) -> (ready, results)`: the poll.
-    Poll,
-    /// `(frame)`: the cancel.
-    Cancel,
-    /// `(payload)`: the frame's release glue.
-    Drop,
-    /// `(arguments, providers) -> frame`: the cold constructor without the
-    /// frame's counts of its reference parameters' objects (#1355), for a
-    /// caller whose frame value only awaits in its body, so its locals
-    /// outlive the frame (`ref_word::LENT`). Defined only for an instance
-    /// whose frame counts such objects.
-    Lent,
-    /// `(arguments, providers) -> results` with each parameter of
-    /// `crate::emit::indirect::params` as its address, and, for a result
-    /// passed by address, `(arguments, providers, block) -> ()`: the
-    /// worker that direct calls make (#2031). The instance's own symbol is
-    /// then its leaf-ABI wrapper.
-    Indirect,
-}
-
-/// A host import (`crates/hd_run_wasmtime/DESIGN.md` §17.2): its module,
-/// name and signature.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Import {
-    pub module: String,
-    pub name: String,
-    pub params: Vec<Val>,
-    pub results: Vec<Val>,
-}
-
 pub use hd_layout::Val;
-
-/// A runtime global (`crates/hd_wasm/DESIGN.md` §23.9), or one Wasm
-/// value of a module storage binding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Global {
-    /// The forbidden-context counter (`req.drive.block-on.forbidden-contexts.v2`).
-    Forbid,
-    /// The first free heap address of the bump allocation that serves
-    /// until the std allocator (job 5) takes over.
-    HeapTop,
-    /// The end of the pages that bump allocation owns: at first the heap's
-    /// initial size, then the end of the pages it last grew.
-    HeapEnd,
-    /// The host-provided run seed, initialized once even when it is zero.
-    HashSeed,
-    HashSeedReady,
-    /// The next per-map seed's counter; shared by both map implementations.
-    MapSeedCounter,
-    /// The `abandon()` depth: cancels under it abandon (§23.21).
-    Aband,
-    /// The `ABANDONED` bits that a frame's cancels saw.
-    AbSeen,
-    /// Set when an abandon, an aborted host call, or a `block_on` that took
-    /// host completions leaves a party that no wake will reach: the driver
-    /// polls its root again.
-    Rewake,
-    /// std's idle hook (`task_idle_hook`): its closure object, 0 until it
-    /// is installed. A driver about to wait for the host runs it first
-    /// (§14.4, "Idle hook").
-    IdleHook,
-    /// The entry's pending root frame, 0 for none.
-    Root,
-    /// The `hd.poll` context that owns the root, plus one.
-    Owner,
-    /// The wake table: its address and its capacity in handles.
-    WakeTab,
-    WakeCap,
-    /// Live caller-local host leaves owned by synchronous drives, innermost first.
-    BlockingWakes,
-    /// Weak waker registry: raw table, capacity, used slots, free head.
-    NodeTab,
-    NodeCap,
-    NodeLen,
-    NodeFree,
-    /// The enclosing join! node and child bit while a child is polled.
-    Waker,
-    WakeBit,
-    /// Child polls executed by join!, in dev builds only.
-    AllPolls,
-    /// Dead blocks awaiting their payload release, linked through their
-    /// no-longer-counted header word (#625).
-    ReleaseHead,
-    /// Chain of guards passed from callee to caller.
-    LoanResult,
-    /// One outer release drains `ReleaseHead`; nested releases only enqueue.
-    Releasing,
-    /// Set while the cycle collector traces an object, so that a release
-    /// goes to the collector's `visit` instead of counting (§23.28).
-    Tracing,
-    /// The shadow stack pointer: the lowest address of the newest frame
-    /// (§23.29).
-    Stack,
-    /// Lower boundary of the shared frame region in heap memory.
-    StackLimit,
-    /// This extension's allocated static segment (an immutable host import).
-    SessionData,
-    /// Stable storage address for a REPL top-level binding.
-    Binding(Hash128),
-    /// One value of a top-level binding: its item's path hash and the
-    /// value's index in its layout.
-    Storage(Hash128, u32, Val),
-    /// The immutable path dialect: 0 unread, 1 POSIX, 2 Windows.
-    PathDialect,
-    /// How many locks this instance holds (`module.rt.thread.held`),
-    /// exported as `hd.held_locks` for the host to read at a stop.
-    HeldLocks,
-    /// The running root's table of its own providers (`Roots` of `selfhost/src/emit/rt/program.hd`), 0
-    /// before a root runs: only a program that runs steps writes it.
-    StepRoots,
-    /// Immutable lower bound of allocations, shared by all instances.
-    HeapFloor,
-}
 
 /// An explicit storage address. A binding keeps its original cell when a
 /// later input first takes a reference to it.
@@ -319,41 +145,25 @@ pub enum Address {
     Binding(Hash128),
 }
 
-/// The private symbols a later REPL module may import. Names belong to the
-/// module that defined them; they never depend on display names or dense IDs
-/// in the later compiler invocation.
+/// What the modules of a REPL session define, for a later one to import.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
-    functions: BTreeMap<Sym, SessionFunction>,
-    globals: BTreeMap<Global, SessionGlobal>,
-    table_slots: BTreeMap<Sym, u32>,
-    descriptor_slots: BTreeMap<(Sym, DescriptorKey), u32>,
-    modules: u32,
-    table_len: u32,
+    /// The linker's own form of it (`pkg.link.session.Session`); empty before
+    /// the first module.
+    form: Vec<u8>,
+    /// The bindings a later input can refer to.
+    places: hd_base::HashSet<Hash128>,
+    /// The bindings an earlier input gave Wasm globals, which keep the
+    /// values it stored.
+    stored: hd_base::HashSet<Hash128>,
     inputs: BTreeSet<u32>,
     initialized: BTreeSet<Hash128>,
-    #[cfg(feature = "checked-report")]
-    descriptors: Vec<(u32, u8)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct SessionGlobal {
-    module: u32,
-    name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct SessionFunction {
-    module: u32,
-    name: String,
-    params: Vec<Val>,
-    results: Vec<Val>,
 }
 
 impl Session {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.modules == 0
+        self.form.is_empty()
     }
 
     pub(crate) fn prepare(&self, entry: &mut crate::Entry) {
@@ -382,76 +192,12 @@ impl Session {
     }
 
     pub(crate) fn has_binding(&self, key: Hash128) -> bool {
-        self.globals.contains_key(&Global::Binding(key))
+        self.places.contains(&key)
     }
 
-    /// The bindings an earlier input gave Wasm globals, which keep the
-    /// values it stored. One pass over the globals.
-    pub(crate) fn stored_bindings(&self) -> hd_base::HashSet<Hash128> {
-        (self.globals.keys())
-            .filter_map(|g| match g {
-                Global::Storage(h, ..) => Some(*h),
-                _ => None,
-            })
-            .collect()
+    pub(crate) const fn stored_bindings(&self) -> &hd_base::HashSet<Hash128> {
+        &self.stored
     }
-}
-
-/// A vtable index held by [`Module::vtable_reserve`] until
-/// [`ReservedVtable::fill`] consumes it.
-#[must_use]
-pub struct ReservedVtable(usize);
-
-impl ReservedVtable {
-    /// The reserved index, for slots that refer to it.
-    #[must_use]
-    pub fn index(&self) -> usize {
-        self.0
-    }
-
-    /// Makes this reserved vtable the table `built`, which
-    /// [`Module::vtable_full`] has just returned, and returns its index.
-    /// Only [`Module::vtable_reserve`] makes a [`ReservedVtable`], and this
-    /// consumes it, so each reservation is filled exactly once.
-    pub fn fill(self, m: &mut Module, built: usize) -> usize {
-        let k = self.0;
-        m.reserved_vtables.remove(&k);
-        // A table that is new is the last one: it moves into `k`, dropping
-        // the placeholder. One that deduplicated into an older table is
-        // copied, since that one stays.
-        if built + 1 == m.vtables.len() && built > k {
-            m.vtables.swap_remove(k);
-        } else if built != k {
-            m.vtables[k] = m.vtables[built].clone();
-        }
-        // `k` is now an unreserved table of that content: the index names
-        // the first one, as a scan from the start would find it. A table
-        // that moved into `k` from `built > k` is no longer there.
-        let hash = vtable_hash(&m.vtables[k]);
-        let at = m.vtable_at.entry(hash).or_insert(k);
-        *at = (*at).min(k);
-        k
-    }
-}
-
-/// A static vtable's slots, its direct supertraits' vtables and its drive
-/// slots ([`Module::vtable_full`]).
-type VTable = (Vec<SymId>, Vec<usize>, Vec<SymId>);
-
-/// The content hash [`Module::vtable_at`] indexes a vtable by.
-fn vtable_hash((slots, parents, drives): &VTable) -> Hash128 {
-    let mut h = hd_base::StableHasher::new("vtable");
-    for part in [slots, drives] {
-        h.u64(part.len() as u64);
-        for s in part {
-            h.u32(s.0);
-        }
-    }
-    h.u64(parents.len() as u64);
-    for p in parents {
-        h.u64(*p as u64);
-    }
-    h.finish()
 }
 
 /// A count shim emission request: its type, kind, portion, whether it
@@ -606,45 +352,9 @@ pub struct Module {
     /// What the link prepares before emission and emission only reads,
     /// shared by every unit's emission ([`Facts`]).
     facts: Arc<Facts>,
-    /// Reachable package capabilities and their generated adapter schemas.
-    pub package_contract: hd_host_abi::schema::Contract,
-    /// The C table of each C-bound root interface, by its import module,
-    /// written as the [`hd_host_abi::c::SECTION`].
-    pub c_tables: std::collections::BTreeMap<String, hd_host_abi::c::Table>,
-    /// Interface lookup during construction; finish sorts the contract only
-    /// after all recording is complete.
-    pub package_interface_at: hd_base::HashMap<String, usize>,
-    #[cfg(feature = "testing")]
-    pub package_interface_probes: usize,
-    /// The names of what the module holds.
-    pub symbols: Symbols,
     /// The static slots of the top-level bindings, the module's first data
     /// symbols by [`DataId`]: each one's size and alignment.
     pub(crate) slots: Vec<(u32, u32)>,
-    /// Static vtables: each one's slots, then the vtables of its direct
-    /// supertraits, then async and blocking drive slots (§23.39), after the data.
-    vtables: Vec<VTable>,
-    /// The first unreserved vtable of each content hash (#1553): a
-    /// request looks its table up here and compares it with one table,
-    /// not with every table so far.
-    vtable_at: hd_base::HashMap<Hash128, usize>,
-    /// The vtable contents [`Module::vtable_full`] compared, which the
-    /// cost test counts.
-    #[cfg(feature = "testing")]
-    pub vtable_compares: usize,
-    /// Vtables [`Module::vtable_reserve`] holds for a table whose slots
-    /// are still being built: no other table deduplicates into one.
-    reserved_vtables: hd_base::HashSet<usize>,
-    /// Host handle vtables by trait and package boundary
-    /// (`boundary::handle_vtable`). Each is reserved before its
-    /// slots are built, so a handle method that returns its own trait
-    /// names the table being built (#1551).
-    pub handle_vtables: hd_base::HashMap<(hd_base::DefId, bool), usize>,
-    /// Concrete collected DAG nodes, once per payload adapter representation.
-    /// `bool` distinguishes boxed leaves from a payload already an address.
-    pub(crate) dyn_vtables: hd_base::HashMap<(hd_mono::VTableId, Ty, bool), usize>,
-    /// The recursive boundary types' codecs (`boundary::Named`, #1550).
-    pub named_codecs: crate::boundary::Named,
     /// The constant-initialized top-level bindings in Wasm globals
     /// (`module.init.constant`), by path hash: the global's type, the bits
     /// it starts with, as no init stores it, and whether a checked build's
@@ -652,11 +362,6 @@ pub struct Module {
     /// runtime binding, which the audit after the teardown reads and
     /// whose init no re-init runs again.
     pub const_inits: ConstInits,
-    /// In a program that runs steps in step instances, every key a
-    /// context can hold, by id, with its trait's name: entries record
-    /// their roots' providers (`Roots` of `selfhost/src/emit/rt/program.hd`), and `rt:step_foreign`
-    /// names a key by it. `None` in any other program.
-    pub step_keys: Option<Vec<(i64, String)>>,
     /// Each count shim emission asked for (`emit::shims`), by shape and
     /// kind: its key. Types of one shape share it; each is queued once, the
     /// first type of its shape, so the drain ends.
@@ -708,23 +413,8 @@ impl Module {
                 crossed: hd_base::HashMap::default(),
                 dyn_types: hd_base::HashMap::default(),
             }),
-            package_contract: hd_host_abi::schema::Contract::default(),
-            c_tables: std::collections::BTreeMap::new(),
-            package_interface_at: hd_base::HashMap::default(),
-            #[cfg(feature = "testing")]
-            package_interface_probes: 0,
-            symbols: Symbols::default(),
             slots: Vec::new(),
-            vtables: Vec::default(),
-            vtable_at: hd_base::HashMap::default(),
-            #[cfg(feature = "testing")]
-            vtable_compares: Default::default(),
-            reserved_vtables: hd_base::HashSet::default(),
-            handle_vtables: hd_base::HashMap::default(),
-            dyn_vtables: hd_base::HashMap::default(),
-            named_codecs: crate::boundary::Named::default(),
             const_inits: BTreeMap::default(),
-            step_keys: None,
             shims: hd_base::HashMap::default(),
             shim_queue: Vec::new(),
             static_labels: hd_base::HashMap::default(),
@@ -769,48 +459,6 @@ impl Module {
         &self.facts
     }
 
-    /// The class of an address on the module's target ([`Val::pointer`]).
-    #[must_use]
-    pub fn ptr(&self) -> Val {
-        Val::pointer(self.facts.target)
-    }
-
-    /// Defines a symbol without moving its semantic ordering into the id.
-    /// The function key of `t`'s `kind` shim, queued for the drain the
-    /// first time it is asked for: in an instance's unit while it is
-    /// emitted, which the merge queues unless an earlier unit did.
-    pub fn shim_key(
-        &mut self,
-        t: hd_types::Ty,
-        shape: Hash128,
-        kind: hd_layout::shims::Shim,
-        portion: hd_layout::shims::Portion,
-        by_value: bool,
-    ) -> Hash128 {
-        if let Some(&key) = self.shims.get(&(shape, kind, by_value)) {
-            return key;
-        }
-        let mut h = hd_base::StableHasher::new("count-shim");
-        h.hash(shape);
-        let word = match kind {
-            hd_layout::shims::Shim::Retain => 1,
-            hd_layout::shims::Shim::Release => 0,
-            hd_layout::shims::Shim::CellDrop => 4,
-        };
-        h.u32(word | u32::from(by_value) << 1);
-        let key = h.finish();
-        let request = (t, kind, portion, by_value, key);
-        self.shims.insert((shape, kind, by_value), key);
-        self.shim_queue.push(request);
-        key
-    }
-
-    /// An empty module that reads `facts`, for what must not reach the link's.
-    pub(crate) fn beside(facts: &Arc<Facts>) -> Self {
-        let mut m = Self::new(&facts.runtime);
-        m.facts = Arc::clone(facts);
-        m
-    }
     /// Queues the count shim a merged unit asked for, unless another unit
     /// asked for it first.
     fn queue_shim(&mut self, (shape, request): (Hash128, ShimRequest)) {
@@ -829,19 +477,6 @@ impl Module {
     pub(crate) fn shared_facts(&self) -> Arc<Facts> {
         Arc::clone(&self.facts)
     }
-    /// Records the C table of a C-bound root interface.
-    pub(crate) fn add_c_table(&mut self, table: hd_host_abi::c::Table) {
-        // ruled out: `rt::c_vtable` records a trait's table once per
-        // provider key, from the trait's own declaration.
-        debug_assert!(
-            self.c_tables
-                .get(&table.module)
-                .is_none_or(|known| *known == table),
-            "two C tables for one module"
-        );
-        self.c_tables.entry(table.module.clone()).or_insert(table);
-    }
-
     /// Names static data address `at` for development tools.
     pub fn label_static(&mut self, at: DataAddr, label: &str) {
         if self.track_origins {
@@ -862,84 +497,6 @@ impl Module {
         );
         self.slots.push((size.max(1), align.max(1)));
         DataAddr::of(DataId(id))
-    }
-
-    /// The number of a static vtable whose slots are `slots`' table
-    /// indices, then the addresses of the vtables `parents`, then the drive
-    /// slots `drives` (§23.39), an address each.
-    ///
-    /// Cost: hashing the table and one index lookup
-    /// ([`Module::vtable_at`]), plus one table comparison in a debug build,
-    /// so n requests do O(n) work, as an interner does; a scan of every
-    /// earlier table made it O(n²) (#1553).
-    pub fn vtable_full(&mut self, slots: Vec<Sym>, parents: Vec<usize>, drives: Vec<Sym>) -> usize {
-        let v = (
-            slots.into_iter().map(|s| self.symbols.intern(s)).collect(),
-            parents,
-            drives.into_iter().map(|s| self.symbols.intern(s)).collect(),
-        );
-        self.vtable_of(v)
-    }
-
-    /// The number of vtable `v`, whose symbols are interned.
-    fn vtable_of(&mut self, v: VTable) -> usize {
-        let hash = vtable_hash(&v);
-        if let Some(&k) = self.vtable_at.get(&hash) {
-            #[cfg(feature = "testing")]
-            {
-                self.vtable_compares += 1;
-            }
-            // ruled out: vtable_hash is a 128-bit stable content hash, the
-            // identity this backend gives instances (`Hash128` keys) too, so
-            // an equal hash is an equal table.
-            debug_assert!(self.vtables[k] == v, "a vtable hash collision");
-            return k;
-        }
-        self.vtables.push(v);
-        self.vtable_at.insert(hash, self.vtables.len() - 1);
-        self.vtables.len() - 1
-    }
-
-    /// A vtable index whose table [`ReservedVtable::fill`] supplies later,
-    /// for a table whose own slots refer to it.
-    pub fn vtable_reserve(&mut self) -> ReservedVtable {
-        self.vtables.push(Default::default());
-        let k = self.vtables.len() - 1;
-        self.reserved_vtables.insert(k);
-        ReservedVtable(k)
-    }
-
-    /// Whether a host call lends the host a value in the heap.
-    fn lends(&self) -> bool {
-        !self.c_tables.is_empty()
-            || self.package_contract.interfaces.iter().any(|i| {
-                i.methods.iter().any(|m| {
-                    m.params
-                        .iter()
-                        .any(|p| matches!(p.value, hd_host_abi::schema::Value::Lent(_)))
-                })
-            })
-    }
-
-    /// The custom sections that say what the packages' hosts give: the
-    /// interfaces' contract and the C providers' tables.
-    fn package_sections(&mut self) -> StageResult<Vec<(&'static str, Vec<u8>)>> {
-        let mut sections = Vec::new();
-        if !self.package_contract.interfaces.is_empty() {
-            self.package_contract
-                .interfaces
-                .sort_stable_by(|a, b| (&a.identity, a.handle).cmp(&(&b.identity, b.handle)));
-            self.package_contract
-                .validate()
-                .map_err(|why| NotImplemented::bug(Stage::Link, why))?;
-            let contract = self.package_contract.encode();
-            sections.push((hd_host_abi::schema::SECTION, contract));
-        }
-        if !self.c_tables.is_empty() {
-            let tables: Vec<_> = self.c_tables.values().cloned().collect();
-            sections.push((hd_host_abi::c::SECTION, hd_host_abi::c::encode(&tables)));
-        }
-        Ok(sections)
     }
 }
 

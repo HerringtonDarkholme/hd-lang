@@ -215,7 +215,9 @@ impl Teller:
             self.out.u32(*row)
             self.target(target)
 
-    fn vtables(&mut self, out: &Collected) -> void:
+    # With `whole`, how each slot receives its value too, which only the
+    # tables are made from.
+    fn vtables(&mut self, out: &Collected, whole: bool) -> void:
         self.out.len(out.vtables.len())
         for v in &out.vtables:
             self.def_of(v.trait_)
@@ -228,13 +230,14 @@ impl Teller:
                 match s:
                     .Some(c) => self.call_of(&c)
                     .None => self.out.u32(NONE)
-            self.out.len(v.recv.len())
-            for r in &v.recv:
-                self.flag(*r == .ReadThrough)
+            if whole:
+                self.out.len(v.recv.len())
+                for r in &v.recv:
+                    self.flag(*r == .ReadThrough)
 
     # What the program's tables are made from (`read_for_tables`).
     fn for_tables(&mut self, out: &Collected) -> void:
-        self.vtables(out)
+        self.vtables(out, true)
         self.out.len(out.host_defaults.len())
         for ((d, t), c) in &out.host_defaults:
             self.def_of(d)
@@ -253,7 +256,7 @@ impl Teller:
         self.flag(out.all_slots)
 
     fn rest(&mut self, out: &Collected) -> void:
-        self.vtables(out)
+        self.vtables(out, false)
         for set in [&out.host_traits, &out.data, &out.dyn_methods]:
             self.out.len(set.len())
             for d in set:
