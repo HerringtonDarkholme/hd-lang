@@ -248,7 +248,8 @@ impl Reading:
 
 # Whether one of the types of the list `l` holds a parameter.
 fn holds(pool: &Pool, l: u32) -> bool:
-    l != EMPTY_LIST && pool.list_items(l).any(fn(t: &u32): pool.has_param(*t))
+    # A list has the marks of its items.
+    l != EMPTY_LIST && pool.has_param(l)
 
 fn slots_of(pool: &Pool, owner: u32, first: u32, args: u32) -> List[(Param, u32)]:
     [for (k, a) in pool.list_items(args).iter().enumerate() => ((owner, u16(usize(first) + k)), *a)]

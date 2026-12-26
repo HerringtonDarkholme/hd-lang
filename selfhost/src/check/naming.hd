@@ -179,7 +179,7 @@ pub fn parameter(ck: &mut Ck, name: string, decl: usize) -> usize?:
     if !ck.parameters.contains_key(&decl):
         list := ck.src.child(decl, PARAMETER_LIST)?
         let mut named: Map[string, usize] = {}
-        for p in ck.src.children(list):
+        for p in ck.src.each(list):
             ck.m.u.work += 1
             match ck.src.name(p):
                 .Some(t) => _ := named.get_or_insert(ck.src.text(t), p)

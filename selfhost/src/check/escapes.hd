@@ -82,7 +82,7 @@ fn declared(ck: &Ck, l: u32) -> bool:
     let .Some(list) = ck.src.child(n, PARAMETER_LIST) else:
         return false
     name := ck.names.text(ck.b.body.local_name[usize(l)])
-    for p in ck.src.children(list):
+    for p in ck.src.each(list):
         match ck.src.direct_token(p, KW_SELF_VALUE).or(ck.src.name(p)):
             .Some(t) if ck.src.text(t) == name => return borrows(ck, p)
             _ => pass

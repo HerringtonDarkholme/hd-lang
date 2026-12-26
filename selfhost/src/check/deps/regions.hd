@@ -77,6 +77,10 @@ impl RegionTable:
     pub fn slots(&self, key: usize) -> (u32, u32):
         (self.starts[key], self.ends[key])
 
+    ## Whether `key` has no variable.
+    pub fn is_empty(&self, key: usize) -> bool:
+        self.starts[key] == self.ends[key]
+
 ## One constraint `from ⊑ to`: everything `from` may point into, `to` may
 ## too. `inst` is the instruction that added it.
 @derive(Eq, Debug)

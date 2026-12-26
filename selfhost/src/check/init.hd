@@ -529,7 +529,7 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let mut defaults: List[usize?] = []
     match ck.src.child(s, PARAMETER_LIST):
         .Some(list) =>
-            for p in ck.src.children(list):
+            for p in ck.src.each(list):
                 defaults.push(
                     match ck.src.child(p, DEFAULT_VALUE):
                         .Some(d) => ck.src.first_child(d)
