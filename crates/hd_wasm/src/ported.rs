@@ -237,13 +237,13 @@ struct Making<'i, 'a> {
 }
 
 impl Making<'_, '_> {
-    /// Which of `inst`'s calls make a host leaf ([`Link::leaves`]).
-    fn leaves(inst: &mut Inst) {
+    /// The host leaves that `inst`'s calls, instructions of `b`, make.
+    fn leaves(&self, b: &Body, inst: &mut Inst) {
         for (i, target) in &inst.calls {
             if let Target::Call(ct) = target
                 && matches!(&ct.kind, TargetKind::Intrinsic(key) if key == "task_step_frame")
             {
-                inst.leaves.push((*i, None));
+                inst.leaves.push((*i, self.step_leaf(b, *i)));
             }
         }
     }
@@ -394,20 +394,6 @@ impl<'a> Link<'a> {
         }
         link.lent = lent(input, ids, &distinct(&link.bodies));
         Ok(link)
-    }
-
-    /// Makes the host leaves of `inst`; whether it has one. Its codecs read
-    /// what the whole program decided to lend, which no record of a unit
-    /// holds, so that unit is emitted in every build.
-    fn leaves(&self, making: &Making<'_, 'a>, inst: &mut Inst) -> bool {
-        let call = inst.adapts.as_mut().and_then(|a| a.call.as_mut());
-        let made = call.is_some_and(|call| self.leaves(making, call));
-        if let Some(b) = inst.body {
-            for (at, leaf) in &mut inst.leaves {
-                *leaf = making.step_leaf(self.bodies[b as usize], *at);
-            }
-        }
-        made || !inst.leaves.is_empty()
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.

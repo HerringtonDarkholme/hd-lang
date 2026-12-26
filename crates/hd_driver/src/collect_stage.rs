@@ -25,7 +25,7 @@ use hd_types::solver::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
-use super::opt_answers::{flags, opt, unhex};
+use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message, Notes};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
