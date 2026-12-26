@@ -1,9 +1,9 @@
 # Tagged binaries only; no nightly or scheduled build.
-# Runner cost: expect ~100-150 native build minutes (four cold dist builds),
-# plus archive smoke checks and ~30 for package verification. The gate and
+# Runner cost: expect ~150-200 native build minutes (five cold dist builds, one
+# of which makes the profile that the other four use), plus archive smoke checks and ~30 for package verification. The gate and
 # publication compile nothing: the last release runs their tools. Hard budgets:
-# gate 5 + 4*60 builds + publication 15 + optional registry upload 360
-# = 620 runner-minutes/run. Registry's first publication can wait for
+# gate 5 + profile 60 + 4*60 builds + publication 15 + optional registry
+# upload 360 = 680 runner-minutes/run. Registry's first publication can wait for
 # crates.io's new-name rate limit.
 name: Release
 
@@ -52,8 +52,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/hd-tools.sh release-workflow gate
 
-  build:
+  # One profile for all four targets (scripts/hd-profile.sh).
+  profile:
     needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+      HD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Run an hd that counts its branches
+        shell: bash
+        run: |
+          bash scripts/build-stages.sh
+          bash scripts/hd-profile.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hd-profile
+          path: target/profile/hd.profdata
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: [gate, profile]
     strategy:
       fail-fast: false
       matrix:
@@ -87,9 +115,14 @@ jobs:
           # A release is rare, so its 1.4 GB of build caches only pushed
           # main's entries out of the 10 GB limit (#2437).
           save-if: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: hd-profile
+          path: target/profile
       - name: Build the shipped binary
         env:
           TARGET: ${{ matrix.target }}
+          RUSTFLAGS: -Cprofile-use=${{ github.workspace }}/target/profile/hd.profdata
         shell: bash
         run: |
           mkdir -p target

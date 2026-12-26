@@ -392,6 +392,11 @@ one source and one compiler. The profiles `dev` and `release` do not make it
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
   fiber as Wasmtime's. An access outside its memory, or a full stack, ends `hd`
   with an internal error that names the stage (`src/fault.rs`).
+- **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
+  by how often each branch ran while it checked and built `selfhost`. The cost
+  of these stages is spread over thousands of small functions, which is where a
+  profile helps: a check takes a fifth less time. `cargo install` builds
+  without one.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on Wasmtime. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.

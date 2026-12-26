@@ -51,7 +51,9 @@ Packaging runs the repository tools on the release commit's own hd, with
 
 `.github/workflows/release.yml` builds the shipped `dist` profile on four
 native runners. The targets are Linux x86_64 and aarch64, macOS aarch64,
-and Windows x86_64 MSVC. Each runner packs its binary,
+and Windows x86_64 MSVC. One more Linux job goes first: it runs an `hd`
+that counts its branches on `selfhost`, and the four builds use that profile
+(`scripts/hd-profile.sh`). Each runner packs its binary,
 `.node-version`, and the complete plain `lib/std` tree with its generated
 `hd-std.manifest`. It unpacks into a fresh directory and runs `hd --version`
 and a hello-world program on Wasmtime, with an empty `PATH` and no `HD_STD`
