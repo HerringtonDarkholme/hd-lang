@@ -2346,7 +2346,8 @@ references, and open values.
   instructions, its arguments among them, beside its branch and its call,
   and holds no frame of a trace. On the compiler's own stages it takes off
   about 8% of the time, for 0.2% more code: the usual call saves and
-  restores nothing. A function of fewer than 20 instructions, as
+  restores nothing. A test that an argument is 0 stays, as few are null and
+  few lengths are 0. A function of fewer than 20 instructions, as
   `Buffer.drop`, has little to save, and its copies would add 3% and run no
   faster.
 

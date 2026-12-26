@@ -60,9 +60,6 @@ pub fn small(l: &mut Linker) -> Small:
         if kept(l, u32(id)):
             out.fits[id] = false
             out.guards[id] = .None
-        else if l.action(u32(id)).is_some():
-            # Few counts are of null, which is all that one tests first.
-            out.guards[id] = .None
         else if !l.m.is_away(id):
             match &l.m.funcs[id]:
                 .Some(f) => out.guards[id] = guards.of(f, u32(id))

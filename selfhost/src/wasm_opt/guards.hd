@@ -76,6 +76,11 @@ fn guard(f: &Func, me: u32) -> List[Ins]?:
         return .None
     if at - blocks + quick.len() + f.params.len() > MOST:
         return .None
+    # Most arguments are not null and no length is 0, as LLVM's branch
+    # probabilities say of a comparison with zero.
+    zero := at - blocks == 2 && code(&b[at - 1]) == op.I32_EQZ
+    if zero == holds && (zero || at - blocks == 1) && code(&b[blocks]) == op.LOCAL_GET:
+        return .None
     let mut out: List[Ins] = [for k in blocks..at => b[k]]
     let holds = holds
     if holds && quick.is_empty():
@@ -203,8 +208,8 @@ tests:
             "get 0; I32Eqz; If; get 0; call 9 tail; End",
         )
         assert_equal(
-            copy(1, 0, 0, "Block; get 0; I32Eqz; BrIf 0; REST; End"),
-            "get 0; If; get 0; call 9 tail; End",
+            copy(1, 0, 0, "Block; global.get 2; I32Eqz; BrIf 0; REST; End"),
+            "global.get 2; If; get 0; call 9 tail; End",
         )
 
     it("its value comes from the side that returned"):
@@ -217,9 +222,13 @@ tests:
             "get 0; If result 0; i32 7; Else; get 0; call 9 tail; End",
         )
         assert_equal(
-            copy(1, 0, 1, "get 0; If result 0; REST; i32 5; Else; get 0; End"),
-            "get 0; If result 0; get 0; call 9 tail; Else; get 0; End",
+            copy(1, 0, 1, "get 0; I32Load 0 2 0; If result 0; REST; i32 5; Else; get 0; End"),
+            "get 0; I32Load 0 2 0; If result 0; get 0; call 9 tail; Else; get 0; End",
         )
+
+    it("a test of an argument that is null or of a length of 0 stays, as few are"):
+        assert_equal(copy(1, 0, 0, "get 0; If; REST; End"), "none")
+        assert_equal(copy(1, 0, 0, "Block; get 0; I32Eqz; BrIf 0; REST; End"), "none")
 
     it("a test that writes, calls, is long or ends nothing stays in its function"):
         for (results, body) in [
