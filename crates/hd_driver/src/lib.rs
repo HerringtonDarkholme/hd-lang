@@ -14420,7 +14420,7 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
-                body_calls: &|body, named| env.body_calls(body, named),
+                body_calls: &|bodies, named, each| env.body_calls(bodies, named, each),
                 own_cx: env,
                 mutation_targets: &mutation_targets,
                 coinductive_flags: &coinductive_flags,

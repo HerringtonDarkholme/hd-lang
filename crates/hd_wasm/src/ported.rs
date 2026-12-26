@@ -32,6 +32,8 @@
 //! one row per call), and one pass over the link's loan facts; decoding
 //! the answer is O(the units' bytes).
 
+use std::collections::hash_map::Entry;
+
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
@@ -534,13 +536,14 @@ impl<'a> Link<'a> {
             bodies: HashMap::default(),
             walks: HashMap::default(),
         };
+        link.ask_calls(&mut making, ids)?;
         for &id in ids {
             let mut insts = Vec::new();
             let (inst, summaries) = crate::recorded(input, || {
                 insts.clear();
                 link.inst(&mut making, id, &mut insts)
             });
-            link.insts.push(inst?);
+            link.insts.push(inst);
             link.reads_of.push(Reads { insts, summaries });
         }
         link.types = distinct(&link.bodies);
@@ -716,12 +719,7 @@ impl<'a> Link<'a> {
     /// Instance `id`'s part, which names its body, boundary and callees by
     /// their numbers in the link. Each instance it reads a fact of goes in
     /// `reads`.
-    fn inst(
-        &mut self,
-        making: &mut Making<'_, 'a>,
-        id: InstId,
-        reads: &mut Vec<Hash128>,
-    ) -> StageResult<Inst> {
+    fn inst(&mut self, making: &mut Making<'_, 'a>, id: InstId, reads: &mut Vec<Hash128>) -> Inst {
         let (input, m, groups) = (making.input, making.m, making.groups);
         let t = &input.collected.table;
         let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
@@ -776,7 +774,7 @@ impl<'a> Link<'a> {
                     let borrows = input.env.return_loan_parameter(ct.item, ct.args).is_some();
                     (ct.item, ct.args, borrows, None)
                 } else {
-                    let call = self.call_body(making, id, &inst, target)?;
+                    let call = self.call_body(making, id, &inst, target);
                     (item, args, false, Some(call))
                 };
             let params = (input.env.params(of).unwrap_or_default().into_iter())
@@ -787,17 +785,15 @@ impl<'a> Link<'a> {
                 borrowed_result,
                 call,
             }));
-            return Ok(inst);
+            return inst;
         }
-        let Some(at) = at else {
-            return Ok(inst);
-        };
-        inst.body = Some(self.body(making, at)?);
+        let Some(at) = at else { return inst };
+        inst.body = Some(self.body(making, at));
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
         making.reaches(groups.distinct[at], &mut inst);
-        Ok(inst)
+        inst
     }
 
     /// The function that makes the one call of adapter `of`, instance `id`
@@ -809,7 +805,7 @@ impl<'a> Link<'a> {
         id: InstId,
         of: &Inst,
         target: &Target,
-    ) -> StageResult<Inst> {
+    ) -> Inst {
         let (input, groups) = (making.input, making.groups);
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
@@ -819,7 +815,7 @@ impl<'a> Link<'a> {
         let mut inst = Inst {
             key: call.key,
             name: format!("{}#0", (input.path)(item)),
-            body: Some(self.body(making, at)?),
+            body: Some(self.body(making, at)),
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
@@ -839,30 +835,46 @@ impl<'a> Link<'a> {
             adapts: None,
         };
         making.reaches(b, &mut inst);
-        Ok(inst)
+        inst
+    }
+
+    /// Numbers the bodies of instances `ids`, each once, and asks what their
+    /// calls do, all together: they name mostly the same callees.
+    ///
+    /// Cost: one look at each instance.
+    fn ask_calls(&mut self, making: &mut Making<'_, 'a>, ids: &[InstId]) -> StageResult<()> {
+        let input = making.input;
+        for &id in ids {
+            let Some(at) = making.groups.index(id) else {
+                continue;
+            };
+            // An adapter that forwards to its target runs no body.
+            let calls = &input.collected.calls[id.idx()];
+            let adapter = matches!(input.collected.table.sub[id.idx()], Sub::Adapter);
+            if adapter && crate::emit::forwards(input, &calls[&0]).is_some() {
+                continue;
+            }
+            if let Entry::Vacant(new) = making.bodies.entry(at) {
+                new.insert(hd_tir::ir::u32_of(self.bodies.len()));
+                let b = making.groups.distinct[at];
+                self.bodies.push(b);
+                self.body_paths.push(making.coercions(b));
+            }
+        }
+        let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
+        let out = &mut self.body_calls;
+        (input.body_calls)(&self.bodies, named, &mut |make| {
+            crate::work::body_calls();
+            out.push(crate::recorded(input, &mut *make));
+        })
     }
 
     /// The number of the link's distinct body `at`. The part being made
     /// reads what the program answered of the body's calls.
-    fn body(&mut self, making: &mut Making<'_, 'a>, at: usize) -> StageResult<u32> {
-        let number = if let Some(&known) = making.bodies.get(&at) {
-            known
-        } else {
-            let b = making.groups.distinct[at];
-            let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
-            self.bodies.push(b);
-            self.body_paths.push(making.coercions(b));
-            let (calls, reads) = crate::recorded(making.input, || {
-                crate::work::body_calls();
-                (making.input.body_calls)(b, named)
-            });
-            self.body_calls.push((calls?, reads));
-            let number = hd_tir::ir::u32_of(self.bodies.len() - 1);
-            making.bodies.insert(at, number);
-            number
-        };
+    fn body(&self, making: &Making<'_, 'a>, at: usize) -> u32 {
+        let number = making.bodies[&at];
         crate::absorb(making.input, &self.body_calls[number as usize].1);
-        Ok(number)
+        number
     }
 
     /// Adds what `calls` reach to the link's tables.

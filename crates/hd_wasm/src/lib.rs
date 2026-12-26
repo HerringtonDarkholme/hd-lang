@@ -359,9 +359,9 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
-    /// What the calls of a body do ([`BodyCalls`]), asked once per body
-    /// whose units a link makes; the second word: the build names its counts.
-    pub body_calls: &'a (dyn Fn(&Body, bool) -> StageResult<BodyCalls> + Sync),
+    /// What the calls of each body of a list do, asked once per body whose
+    /// units a link makes.
+    pub body_calls: &'a AskCalls<'a>,
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
     /// their read modes, `Drop`s and exit sets and decides no count itself
@@ -388,6 +388,14 @@ pub struct Input<'a> {
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
 }
+
+/// Asks what the calls of some bodies do ([`BodyCalls`]); the second word: the
+/// build names its counts. The last is given what makes each body's, in the
+/// bodies' order: running it reads what the body's answers did
+/// ([`UnitStore::record`]).
+pub type AskCalls<'a> = dyn Fn(&[&Body], bool, &mut dyn FnMut(&mut dyn FnMut() -> BodyCalls)) -> StageResult<()>
+    + Sync
+    + 'a;
 
 /// What a body's calls do with counts and memory, which their callees'
 /// declarations and summaries say. The emitter decides what each value and

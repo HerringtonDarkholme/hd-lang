@@ -776,7 +776,7 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
 /// A link asks the program about a body's calls only when it emits one of
 /// its units (#3342): an edit of `note` asks about as many bodies at 8
 /// functions as at 32, and a cold build asks about one for each function
-/// at least. The builds trust their cache hits: a verifying build emits
+/// at least, all in as many jobs of the stage. The builds trust their cache hits: a verifying build emits
 /// each reused unit again.
 #[test]
 fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
@@ -795,11 +795,14 @@ fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
         };
         build_packages(&host, "own", &packages, &goal)
     };
-    let mut warm_asked = Vec::new();
+    let (mut warm_asked, mut jobs) = (Vec::new(), Vec::new());
     for n in [8, 32] {
         let store = MemoryStore::default();
         let base = program(n, "\"a\"", "x + 1");
-        let (cold, asked) = hd_wasm::work::count_body_calls(|| trusting(&store, &base));
+        let ((cold, asked), cold_jobs) = hd_driver::work::count_site_jobs(|| {
+            hd_wasm::work::count_body_calls(|| trusting(&store, &base))
+        });
+        jobs.push(cold_jobs);
         assert!(asked >= n as u64, "n = {n}: {asked} bodies cold");
         assert!(cold.wasm.is_some(), "{}", cold.render());
         let noted = program(n, "\"b\"", "x + 1");
@@ -813,4 +816,5 @@ fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
         warm_asked.push(asked);
     }
     assert_eq!(warm_asked[0], warm_asked[1], "bodies at 8 and 32 functions");
+    assert_eq!(jobs[0], jobs[1], "a link asks about its bodies together");
 }
