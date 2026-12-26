@@ -60,7 +60,7 @@ impl Run<'_> {
             return answer;
         }
         let answer = match question {
-            "project" => return self.project().to_vec(),
+            "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
             "lines" => return self.code_lines(key),
             // The items that a unit's interface declares, and their anchors.

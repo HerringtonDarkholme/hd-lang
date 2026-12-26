@@ -271,10 +271,10 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   features, whether debug assertions run, the host target and the
   `rustc -vV` that built it, as rustc's tracked options do: two builds
   that differ in any of them never read each other's entries.
-- **The semantic project configuration.** `root_package_key` hashes the
-  package name and non-default runtime-profile traits. When package host
-  providers are declared, the driver adds their host-contract hash to
-  the key. Dependency units enter through their deep hashes.
+- **The semantic project configuration.** The package key
+  (`selfhost/src/modules/settings.hd`) hashes the package name and
+  non-default runtime-profile traits, and the host contract when package
+  host providers are declared. Dependency units enter through their deep hashes.
 
 A warm `hd check`, `hd lint`, `hd build`, `hd run`, `hd FILE` or
 `hd test`'s build with no edit reads one entry: its stored package

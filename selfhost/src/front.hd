@@ -60,6 +60,7 @@ use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
 use pkg.graph.job.{of_graph, run_graph}
+use pkg.graph.project.Project
 use pkg.graph.run.Run
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
@@ -174,7 +175,8 @@ impl Front:
         if of_graph(&job):
             driver := self.driver
             ask := fn(what: string) -> List[u8]: driver.raw(what)
-            let (run, todo) = run_graph(self.graph, job, driver.project(), ask)
+            keep := fn(project: *mut Project): driver.hold(project)
+            let (run, todo) = run_graph(self.graph, job, keep, ask)
             self.graph = .Some(run)
             self.compiler.bytes(1, &todo)
             return

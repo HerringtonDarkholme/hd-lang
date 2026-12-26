@@ -27,11 +27,14 @@ pub struct HostPackage {
 
 impl HostPackage {
     /// Whether the package's `[host]` table lists a trait.
-    fn lists(&self) -> bool {
-        let declarations = self.declarations.iter();
-        (declarations.flat_map(hd_project::HostDeclarations::trait_paths))
-            .next()
-            .is_some()
+    pub(crate) fn lists(&self) -> bool {
+        !self.listed().is_empty()
+    }
+
+    /// The traits that it lists.
+    pub(crate) fn listed(&self) -> &[hd_project::HostProvider] {
+        let table = self.declarations.as_ref();
+        (table.and_then(|table| table.providers.as_deref())).unwrap_or_default()
     }
 }
 

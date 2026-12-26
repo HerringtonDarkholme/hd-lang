@@ -37,12 +37,6 @@ pub fn toolchain_key(compiler: string, target: string, options: string) -> Hash1
     k.str(options)
     k.finish()
 
-## A package, by the name in its manifest.
-pub fn package_key(name: string) -> Hash128:
-    let mut k = stable("pkg")
-    k.str(name)
-    k.finish()
-
 ## The entry that lists what the header lowering of `unit` last read: what
 ## the unit's own source decides, with `roots` the hash of its modules' use
 ## roots. [`iface_key`] starts from it.
@@ -160,6 +154,8 @@ pub fn prog_key(
     k.finish()
 
 tests:
+    use pkg.modules.settings.package_key
+
     fn small(n: u64) -> Hash128:
         Hash128 { lo: n, hi: 0 }
 
