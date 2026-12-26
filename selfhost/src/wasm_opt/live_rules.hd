@@ -44,6 +44,7 @@ use pkg.wasm_opt.ins.{
     block_results,
     code,
     code_at,
+    index_of,
     ins,
     opens,
     remap,
@@ -176,7 +177,7 @@ impl Walk:
         let last: u32 = if c == op.LOCAL_GET:
             self.local_write[arg(i)]
         else if c == GLOBAL_GET:
-            g := usize(arg(i))
+            g := index_of(arg(i))
             let written: u32 = if g < self.global_write.len(): self.global_write[g] else: 0
             if written > self.call: written else: self.call
         else:
@@ -301,7 +302,7 @@ impl Walk:
         if what.calls():
             self.call = k + 1
         else if code(i) == GLOBAL_SET:
-            put(&mut self.global_write, usize(arg(i)), k + 1)
+            put(&mut self.global_write, index_of(arg(i)), k + 1)
         let effect: (usize, usize)? = if what.ends_run(): .None else: stack(i, env)
         match effect:
             .Some((pops, pushes)) =>
@@ -380,6 +381,11 @@ tests:
         assert_equal(
             ran(1, 1, "global.get 2; set 1; i32 1; global.set 3; get 1"),
             "i32 1; global.set 3; global.get 2",
+        )
+        # A unit's own number of a global, whose high bit is set.
+        assert_equal(
+            ran(1, 1, "global.get 2147483650; set 1; i32 1; global.set 2147483650; get 1"),
+            "global.get 2; i32 1; global.set 2",
         )
 
     it("pairs that open one another all go in one walk, in linear steps"):

@@ -476,6 +476,12 @@ impl Body:
             .Some(footer) => self.extra.slice(usize(self.b[i]) + 1, footer)
             .None => []
 
+    ## Argument `k` of call `i`, if it has one there. O(1).
+    pub fn call_arg(&self, i: usize, k: usize) -> u32?:
+        footer := self.call_footer(i)?
+        at := usize(self.b[i]) + 1 + k
+        if at < footer: .Some(self.extra[at]) else: .None
+
     ## The arguments `CallValue` `i` lends, by bit: the earlier ones that a
     ## local function's default sees.
     pub fn call_lends(&self, i: usize) -> u32:
