@@ -225,6 +225,8 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             I::I8x16Sub,
             I::I8x16SubSatU,
             I::I8x16Swizzle,
+            I::I16x8Mul,
+            I::I32x4DotI16x8S,
             I::I32x4Eq,
             I::I32x4LeU,
             I::I64x2Add,
@@ -236,7 +238,17 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             I::I8x16Shuffle([31, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 15]),
         ],
     );
-    add(&[V128, I32], V128, vec![I::I8x16ShrU, I::I64x2ShrU]);
+    add(
+        &[V128, I32],
+        V128,
+        vec![
+            I::I8x16ShrU,
+            I::I16x8Shl,
+            I::I16x8ShrU,
+            I::I32x4ShrU,
+            I::I64x2ShrU,
+        ],
+    );
     add(&[V128, V128, V128], V128, vec![I::V128Bitselect]);
     add(
         &[V128],
@@ -253,7 +265,11 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         I64,
         vec![I::I64x2ExtractLane(0), I::I64x2ExtractLane(1)],
     );
-    add(&[I32], V128, vec![I::I8x16Splat, I::I32x4Splat]);
+    add(
+        &[I32],
+        V128,
+        vec![I::I8x16Splat, I::I16x8Splat, I::I32x4Splat],
+    );
     add(&[I64], V128, vec![I::I64x2Splat]);
     add(&[I64, I64, I32], I64, vec![I::Select]);
     add(

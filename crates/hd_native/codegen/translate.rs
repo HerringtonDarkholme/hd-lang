@@ -36,7 +36,7 @@ pub struct Sources {
 }
 
 /// The imports a stage may have, which `rt.rs` serves.
-const IMPORTS: [&str; 10] = [
+const IMPORTS: [&str; 11] = [
     "answer",
     "ask",
     "bytes",
@@ -45,6 +45,7 @@ const IMPORTS: [&str; 10] = [
     "string_lower",
     "string_upper",
     "hash_seed",
+    "path_is_windows",
     "panic",
     "stderr",
 ];
@@ -1017,6 +1018,7 @@ impl Writer<'_> {
             Operator::I32x4AllTrue => return self.helper(I32, "i32x4_all", 1, "").map(|()| true),
             Operator::V128AnyTrue => return self.helper(I32, "any", 1, "").map(|()| true),
             Operator::I8x16Splat => ("i8x16_splat", 1),
+            Operator::I16x8Splat => ("i16x8_splat", 1),
             Operator::I32x4Splat => ("i32x4_splat", 1),
             Operator::I64x2Splat => ("i64x2_splat", 1),
             Operator::I8x16Eq => ("i8x16_eq", 2),
@@ -1028,6 +1030,11 @@ impl Writer<'_> {
             Operator::I8x16SubSatU => ("i8x16_sub_sat_u", 2),
             Operator::I8x16ShrU => ("i8x16_shr_u", 2),
             Operator::I8x16Swizzle => ("swizzle", 2),
+            Operator::I16x8Mul => ("i16x8_mul", 2),
+            Operator::I16x8Shl => ("i16x8_shl", 2),
+            Operator::I16x8ShrU => ("i16x8_shr_u", 2),
+            Operator::I32x4DotI16x8S => ("i32x4_dot_i16x8_s", 2),
+            Operator::I32x4ShrU => ("i32x4_shr_u", 2),
             Operator::I32x4Eq => ("i32x4_eq", 2),
             Operator::I32x4LeU => ("i32x4_le_u", 2),
             Operator::I64x2Add => ("i64x2_add", 2),

@@ -373,9 +373,9 @@ builds the optimizer and the code stage from `selfhost/` (or
 
 ## Stages As Machine Code
 
-A shipped `hd`, and one that `cargo install` builds, runs the front stage, the
-optimizer's and the code stage as machine code that `rustc` made
-(`hd_native`). Their modules are the ones that other builds run, so there is
+A shipped `hd`, and one that `cargo install` builds, runs the stages of a
+build as machine code that `rustc` made (`hd_native`): the front, optimizer and
+code stages, and those of packages and of host bindings. Their modules are the ones that other builds run, so there is
 one source and one compiler. The profiles `dev` and `release` do not make it
 (the workspace's `Cargo.toml`), so no daily build or test waits for it, and
 `cargo test -p hd_native --profile dist` tests it.
@@ -393,7 +393,8 @@ one source and one compiler. The profiles `dev` and `release` do not make it
   fiber as Wasmtime's. An access outside its memory, or a full stack, ends `hd`
   with an internal error that names the stage (`src/fault.rs`).
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
-  runs them on Wasmtime. So does every other stage, such as the formatter.
+  runs them on Wasmtime. So does every other stage, such as the formatter: it is
+  small, and its command compiles it once.
 
 A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
 module on Wasmtime, and a cold build of its optimizer's stage 26.9 s, against

@@ -200,6 +200,11 @@ pub unsafe fn import_hash_seed(c: *mut Base) -> u64 {
     unsafe { (*(*c).host).hash_seed() }
 }
 
+/// Whether a path is written as Windows has it.
+pub unsafe fn import_path_is_windows(_c: *mut Base) -> u32 {
+    u32::from(cfg!(windows))
+}
+
 /// A panic's report follows on standard error, and then a trap.
 pub unsafe fn import_panic(_c: *mut Base) {}
 
@@ -312,6 +317,7 @@ macro_rules! lanes {
     };
 }
 
+lanes!(u16s, of_u16s, u16, 8);
 lanes!(u32s, of_u32s, u32, 4);
 lanes!(u64s, of_u64s, u64, 2);
 
@@ -338,6 +344,7 @@ lanewise! {
     i8x16_add, |v: V| v.0, V, |a, b| a.wrapping_add(b);
     i8x16_sub, |v: V| v.0, V, |a, b| a.wrapping_sub(b);
     i8x16_sub_sat_u, |v: V| v.0, V, |a, b| a.saturating_sub(b);
+    i16x8_mul, u16s, of_u16s, |a, b| a.wrapping_mul(b);
     i32x4_eq, u32s, of_u32s, |a, b| if a == b { u32::MAX } else { 0 };
     i32x4_le_u, u32s, of_u32s, |a, b| if a <= b { u32::MAX } else { 0 };
     i64x2_eq, u64s, of_u64s, |a, b| if a == b { u64::MAX } else { 0 };
@@ -376,6 +383,34 @@ pub fn i64x2_lane(a: V, lane: usize) -> u64 {
 #[inline(always)]
 pub fn i8x16_shr_u(a: V, by: u32) -> V {
     V(a.0.map(|lane| lane >> (by & 7)))
+}
+
+#[inline(always)]
+pub fn i16x8_splat(a: u32) -> V {
+    of_u16s([a as u16; 8])
+}
+
+#[inline(always)]
+pub fn i16x8_shl(a: V, by: u32) -> V {
+    of_u16s(u16s(a).map(|lane| lane << (by & 15)))
+}
+
+#[inline(always)]
+pub fn i16x8_shr_u(a: V, by: u32) -> V {
+    of_u16s(u16s(a).map(|lane| lane >> (by & 15)))
+}
+
+#[inline(always)]
+pub fn i32x4_shr_u(a: V, by: u32) -> V {
+    of_u32s(u32s(a).map(|lane| lane >> (by & 31)))
+}
+
+/// Each two neighbors' signed products, added.
+#[inline(always)]
+pub fn i32x4_dot_i16x8_s(a: V, b: V) -> V {
+    let (a, b) = (u16s(a), u16s(b));
+    let product = |at: usize| i32::from(a[at] as i16) * i32::from(b[at] as i16);
+    of_u32s([0, 2, 4, 6].map(|at| product(at).wrapping_add(product(at + 1)) as u32))
 }
 
 #[inline(always)]

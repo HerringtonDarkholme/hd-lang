@@ -1,4 +1,4 @@
-//! Compiles the stages that every build runs to machine code for the target:
+//! Compiles the stages that a build runs to machine code for the target:
 //! each one's module is written as Rust (`translate.rs`) and compiled by the
 //! `rustc` that builds `hd` (`compile.rs`), as crates that this one links.
 //!
@@ -15,7 +15,13 @@ use compile::Compiler;
 
 /// Each stage, and how many crates hold its functions: one for each 800 KB of
 /// its module.
-const STAGES: [(&str, usize); 3] = [("front", 12), ("opt", 7), ("code", 7)];
+const STAGES: [(&str, usize); 5] = [
+    ("front", 12),
+    ("opt", 7),
+    ("code", 7),
+    ("packages", 2),
+    ("host_abi", 1),
+];
 
 fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|why| panic!("{name}: {why}"))

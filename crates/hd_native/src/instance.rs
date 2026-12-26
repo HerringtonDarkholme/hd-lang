@@ -7,8 +7,10 @@ use hd_stages::Program;
 // `codegen/main.rs` compiled these, and no manifest names them.
 extern crate hd_code_root as code;
 extern crate hd_front_root as front;
+extern crate hd_host_abi_root as host_abi;
 extern crate hd_native_rt as rt;
 extern crate hd_opt_root as opt;
+extern crate hd_packages_root as packages;
 use rt::{Base, Stage, Stopped};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 
@@ -100,13 +102,22 @@ impl rt::Host for Calls {
     }
 }
 
-/// The machine code of `program`, which three have.
+/// The machine code of `program`, which those that a build runs have.
 fn stage(program: Program) -> Option<&'static Stage> {
     match program {
         Program::Front => Some(&front::STAGE),
         Program::Opt => Some(&opt::STAGE),
         Program::Code => Some(&code::STAGE),
-        _ => None,
+        Program::Packages => Some(&packages::STAGE),
+        Program::HostAbi => Some(&host_abi::STAGE),
+        // Each runs for a command of its own, and is small.
+        Program::Syntax
+        | Program::Format
+        | Program::Lex
+        | Program::Lint
+        | Program::Diag
+        | Program::Doc
+        | Program::AbiModel => None,
     }
 }
 

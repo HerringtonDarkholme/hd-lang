@@ -759,8 +759,8 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
     );
 }
 
-/// `hd clean --cache` takes a cache that commands filled: a check leaves the
-/// image of the package stage there, and `hd doc --std` its pages
+/// `hd clean --cache` takes a cache that commands filled: the formatter's
+/// image is there, which no build has as machine code of its own, and `hd doc --std` its pages
 /// (`cli.clean.cache.owned-entries`).
 #[test]
 fn clean_takes_a_cache_that_commands_filled() {
@@ -769,9 +769,11 @@ fn clean_takes_a_cache_that_commands_filled() {
     crate::own_images(&cache);
     let images = || std::fs::read_dir(cache.join("native/stages")).map_or(0, Iterator::count);
     let given = images();
-    let checked = hd(&pkg, &cache, None, &["check"]);
-    assert_eq!(checked.code, Some(0), "{}", checked.err);
-    assert!(images() > given, "the check leaves an image");
+    for command in ["check", "fmt"] {
+        let done = hd(&pkg, &cache, None, &[command]);
+        assert_eq!(done.code, Some(0), "{}", done.err);
+    }
+    assert!(images() > given, "the formatter leaves an image");
     std::fs::create_dir(cache.join("doc")).expect("pages");
     let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
     assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);
