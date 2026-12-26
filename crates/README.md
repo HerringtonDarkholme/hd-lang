@@ -226,7 +226,7 @@ check keys, so it cannot reuse an unchecked result.
   and parser's times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
   (`generated/` names the generated inputs).
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
-  `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
+  `hd_command/tests/command/tests/run.hd`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,

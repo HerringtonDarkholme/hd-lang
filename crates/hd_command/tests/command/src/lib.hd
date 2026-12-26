@@ -201,3 +201,10 @@ pub struct Ended:
     pub milliseconds: i64
     ## Whether the child that it started was there a second after its end.
     pub outlived: bool
+
+## The version that the command under test prints.
+pub fn version!() -> string $ FsRead:
+    text := read_text!(checkout!().join("Cargo.toml")).expect("Cargo.toml")
+    let (_, after) = text.split_once("\nversion = \"").expect("a version")
+    let (version, _) = after.split_once("\"").expect("a version")
+    version

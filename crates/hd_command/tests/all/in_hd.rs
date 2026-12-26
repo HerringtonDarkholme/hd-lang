@@ -21,6 +21,9 @@ fn the_tests_of_the_command_pass() {
     } else {
         "node"
     };
+    // For the tests that change std: a folder of the std that `hd` was made with.
+    let sdk = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-std");
+    hd_testkit::copy_std_fixture(&sdk).expect("a copy of std");
     let named = std::env::var("HD_COMMAND_TESTS").unwrap_or_default();
     let mut runs: Vec<Option<String>> = named
         .split_whitespace()
@@ -37,6 +40,7 @@ fn the_tests_of_the_command_pass() {
             .env("HD_TESTED_ENGINE", engine)
             .env("HD_TESTED_OBJECTS", &shared.objects)
             .env("HD_TESTED_IMAGES", &shared.images)
+            .env("HD_TESTED_STD", sdk.path())
             .args(["test", "--engine", engine])
             .args(file)
             .output()

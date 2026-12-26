@@ -4,11 +4,10 @@
 //! `cli_conformance.rs` stays a separate target: it judges the whole CLI tier
 //! against `KNOWN_FAILURES.tsv` and runs its own worker pool.
 
+#[cfg(feature = "wasmtime")]
 #[path = "../support/std_lines.rs"]
 mod std_lines;
-#[cfg(unix)]
-#[path = "../support/tree_sum.rs"]
-mod tree_sum;
+#[cfg(feature = "wasmtime")]
 use std_lines::normalize_std_lines;
 
 /// What these tests share: compiled files alone, each named by its contents.
@@ -201,15 +200,12 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
 mod c_providers;
 mod cache_gc;
 mod check_cmd;
-mod deps;
-mod doc_data;
 #[cfg(all(unix, feature = "wasmtime"))]
 mod durable_faults;
 #[cfg(all(unix, feature = "wasmtime"))]
 mod durable_runs;
 mod host_traits;
 mod in_hd;
-mod install;
 #[cfg(feature = "wasmtime")]
 mod native_companion;
 #[cfg(feature = "wasmtime")]
