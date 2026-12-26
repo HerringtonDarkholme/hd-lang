@@ -287,7 +287,7 @@ fn a_suite_split_into_chunks_reports_as_one_program() {
         assert_eq!(text(&out.stdout), want, "{engine}: {}", text(&out.stderr));
         assert_eq!(out.status.code(), Some(1), "{engine}");
         let trace = std::fs::read_to_string(&trace).expect("trace");
-        let linked = trace.matches("\"link: finish\"").count();
+        let linked = trace.matches("\"link: program\"").count();
         let want = if *engine == "node" {
             built.chunks.len()
         } else {

@@ -1,7 +1,6 @@
 ## A function's code encoded once, with what only the link knows left out: an
 ## object file's code with its relocations (WebAssembly's tool conventions,
-## `Linking.md`), which wasm-ld copies and patches (`module/object.rs` of
-## `crates/hd_wasm/src`).
+## `Linking.md`), which wasm-ld copies and patches.
 ##
 ## Folding compares objects, as lld's compares sections, and the module's code
 ## is each object's bytes with its relocations written in. A relocation is a

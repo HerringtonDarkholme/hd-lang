@@ -4,7 +4,7 @@ use std.ops.FnMut
 use pkg.own.cx.{OwnCx, Pass, Tri}
 use pkg.tir.body.{Body, L_PARAM, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}
 use pkg.tir.facts.call_lends
-use pkg.tir.slots.{Operand, Role, Use, for_blocks, operands}
+use pkg.tir.slots.{Operand, OperandTable, Role, Use, for_blocks, operands}
 use pkg.tir.tag.{
     AND,
     AWAIT,
@@ -231,14 +231,16 @@ pub fn owned_value(b: &Body, i: usize) -> bool:
     t := b.ty[i]
     if t == VOID || t == NEVER || t == POISON:
         return false
-    if is_loan_value(b, word(i)):
-        return false
-    !valueless(b.tags[i])
+    !valueless(b.tags[i]) && !is_loan_value(b, word(i))
 
 ## Whether the passes track instruction `i`'s value: an owned one that may
 ## hold a counted leaf.
 pub fn tracked(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
-    owned_value(b, i) && cx.counted(b.ty[i])
+    t := b.ty[i]
+    if t == VOID || t == NEVER || t == POISON || valueless(b.tags[i]):
+        return false
+    # Most values hold no count, which costs less to ask.
+    cx.counted(t) && !is_loan_value(b, word(i))
 
 ## Whether instruction `i` is a coercion that lends a counted reference as
 ## a local one, or a closure's value as an object made in the frame.
@@ -271,7 +273,10 @@ pub fn lending_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         return false
     p := view(b, b.a[i])
     match p.root:
-        .Local(l) => p.whole() && cx.lends(b.local_ty[usize(l)], b.ty[i])
+        .Local(l) =>
+            # A type lends nothing as itself.
+            from := b.local_ty[usize(l)]
+            p.whole() && from != b.ty[i] && cx.lends(from, b.ty[i])
         _ => false
 
 # `v`, then each value under it that same-value coercions read.
@@ -381,23 +386,21 @@ pub fn lent_arg(b: &Body, i: usize, op: &Use) -> bool:
 ## Each value's consumer in a body after the passes, or `NONE`: the one use
 ## of a tracked value that takes it, as a statement of its own block or as
 ## that block's tail (`own::consumers`). Cost: the operands.
-pub fn consumers(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[u32]:
+pub fn consumers(b: &Body, topo: &Topology, cx: *dyn OwnCx, named: &OperandTable) -> List[u32]:
     n := b.len()
     let mut count: List[u32] = List::filled(n, 0)
     # The last use of each value: its instruction and role.
     let mut last: List[(u32, Role)] = List::filled(n, (NONE, Role.Lend))
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..n:
         if b.tags[i] == DEFAULT_CALL:
             continue
-        operands(b, i, &mut scratch, &mut ops)
-        for k in 0..ops.len():
-            if ops[k].role == .Dropped || lent_arg(b, i, &ops[k]):
+        for k in named.at(i):
+            op := &named.uses[k]
+            if op.role == .Dropped || lent_arg(b, i, op):
                 continue
-            v := usize(ops[k].value)
+            v := usize(op.value)
             count[v] += 1
-            last[v] = (word(i), ops[k].role)
+            last[v] = (word(i), op.role)
     let mut out: List[u32] = List::filled(n, NONE)
     for v in 0..n:
         let (u, role) = last[v]

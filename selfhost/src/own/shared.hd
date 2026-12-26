@@ -1,0 +1,164 @@
+## What the origin solvers of a pass ask of a body: which raw addresses it
+## takes, the operands of each instruction, the values each lends and the
+## checker's call-loan rows. The passes that leave the instructions as they
+## are share one of these, whatever read modes they write.
+##
+## Cost: one pass over the body for each, when the first of them is asked
+## for.
+use std.ops.Range
+use pkg.own.addresses.{Addresses, addresses, no_addresses}
+use pkg.own.cx.OwnCx
+use pkg.own.shape.lent_values
+use pkg.tir.body.{Body, word}
+use pkg.tir.slots.{OperandTable, no_operands, operand_table}
+
+## A call-loan row: call, argument, origin.
+pub type LoanRow = (u32, u32, u32)
+
+pub struct Named:
+    pub addresses: Addresses
+    pub operands: *OperandTable
+    ## The values each instruction lends as local references that its own
+    ## value may point through, one instruction's after another's.
+    pub lent: List[u32]
+    # Where those of each instruction start, and at last their number.
+    lent_at: List[u32]
+    ## The checker's call-loan rows, sorted.
+    pub loans: List[LoanRow]
+    users: *mut ((*Users)?)
+
+## The instructions that name each value, in descending order.
+pub struct Users:
+    pub by: List[u32]
+    start: List[u32]
+
+impl Users:
+    ## Where those of value `v` lie in [`Users.by`].
+    pub fn at(&self, v: usize) -> Range[usize]:
+        usize(self.start[v])..usize(self.start[v + 1])
+
+fn users_of(ops: &OperandTable, n: usize) -> Users:
+    let mut start: List[u32] = List::filled(n + 1, 0)
+    for u in &ops.uses:
+        start[usize(u.value)] += 1
+    for v in 1..=n:
+        start[v] += start[v - 1]
+    let mut by: List[u32] = List::filled(ops.uses.len(), 0)
+    for i in 0..n:
+        for k in ops.at(i):
+            v := usize(ops.uses[k].value)
+            start[v] -= 1
+            by[usize(start[v])] = word(i)
+    Users { by, start }
+
+pub fn no_names() -> Named:
+    Named {
+        addresses: no_addresses(),
+        operands: box(no_operands()),
+        lent: [],
+        lent_at: [],
+        loans: [],
+        users: box(.None),
+    }
+
+impl Named:
+    ## Where those of instruction `i` lie in [`Named.lent`].
+    pub fn lent_by(&self, i: usize) -> Range[usize]:
+        usize(self.lent_at[i])..usize(self.lent_at[i + 1])
+
+    ## Found when first asked for. Cost: a pass over the operands.
+    pub fn users(&self) -> *Users:
+        let mut kept = self.users
+        match &*kept:
+            .Some(found) => return found
+            .None => pass
+        found := box(users_of(&*self.operands, self.lent_at.len() - 1))
+        *kept = .Some(found)
+        found
+
+    pub fn lends(&self, i: usize) -> bool:
+        self.lent_at[i] != self.lent_at[i + 1]
+
+fn named(b: &Body, cx: *dyn OwnCx, operands: *OperandTable) -> Named:
+    let mut lent: List[u32] = []
+    let mut lent_at: List[u32] = List::with_capacity(b.len() + 1)
+    for i in 0..b.len():
+        lent_at.push(word(lent.len()))
+        lent.extend(lent_values(b, cx, i))
+    lent_at.push(word(lent.len()))
+    let mut loans: List[LoanRow] = [for r in &b.loan_slots => (r.call, r.arg, r.origin)]
+    loans.sort()
+    loans.dedup()
+    Named {
+        addresses: addresses(b, cx, &*operands),
+        operands,
+        lent,
+        lent_at,
+        loans,
+        users: box(.None),
+    }
+
+## The names of one body, found when first asked for.
+pub struct Shared:
+    found: (*Named)? = .None
+    taken: (*OperandTable)? = .None
+    ## How often they were found: the counted tests' work.
+    pub times: usize = 0
+
+pub fn unfound() -> Shared:
+    Shared {}
+
+impl Shared:
+    pub fn of(&mut self, b: &Body, cx: *dyn OwnCx) -> *Named:
+        match self.found:
+            .Some(at) => return at
+            .None => pass
+        at := box(named(b, cx, self.operands(b)))
+        self.found = .Some(at)
+        self.times += 1
+        at
+
+    ## The operands of each instruction alone.
+    pub fn operands(&mut self, b: &Body) -> *OperandTable:
+        match self.taken:
+            .Some(at) => return at
+            .None => pass
+        at := box(operand_table(b))
+        self.taken = .Some(at)
+        at
+
+    ## The instructions name other values or places now.
+    pub fn forget(&mut self) -> void:
+        self.found = .None
+        self.taken = .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft, facts}
+
+    it("finds the names of a body once, until its instructions change"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        d.look(d.copy(l, TEXT))
+        b := d.body()
+        let mut at = unfound()
+        ops := at.operands(&b)
+        assert_equal(at.of(&b, facts()).operands.uses.len(), ops.uses.len())
+        _ := at.of(&b, facts())
+        assert_equal(at.times, 1)
+        at.forget()
+        _ := at.of(&b, facts())
+        assert_equal(at.times, 2)
+
+    it("lists the users of each value, the last first"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        w := d.make(TEXT)
+        d.look(v)
+        d.look(w)
+        d.look(v)
+        b := d.body()
+        let mut at = unfound()
+        users := at.of(&b, facts()).users()
+        assert_equal([for k in users.at(usize(v)) => users.by[k]], [w + 3, w + 1])
+        assert_equal([for k in users.at(usize(w)) => users.by[k]], [w + 2])

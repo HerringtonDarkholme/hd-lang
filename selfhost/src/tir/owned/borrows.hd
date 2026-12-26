@@ -25,7 +25,7 @@
 ## constant time but for a path comparison. A control boundary and a write
 ## also read a row of those bits, 64 a word, as in rustc's dataflow.
 use std.collections.Set
-use pkg.own.addresses.unfound
+use pkg.own.shared.unfound
 use pkg.own.capture_env.{CaptureDrop, CaptureDrops, capture_drops}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, roots}
@@ -64,7 +64,7 @@ use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
-use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.slots.{Operand, Use, operand_table, operands, slots}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -226,7 +226,7 @@ pub fn borrows(
             held.push((b.a[i] & ~BARE_LOCAL, b.b[i]))
     holds := table(locals, &held)
     copies := reference_copies(b, topo, pool, al, &kept)
-    rooms := reach(b, cx)
+    rooms := reach(b, cx, &operand_table(b))
     captures := capture_drops(b, cx, topo)
     carries := loan_carriers(b, cx, &bit)
     root_uses := binding_uses(b, cx, al, &holds, &carries)
@@ -326,8 +326,9 @@ fn silent_drops(
 ) -> List[bool]:
     if !b.tags.contains(&DROP):
         return List::filled(b.len(), false)
-    origins := reference_origins(b, &element_room_reads(b, cx, &[]))
-    let mut silent = silent_ends(b, cx, pool, &origins, rooms)
+    reads := element_room_reads(b, cx, &[])
+    origins := reference_origins(b, &reads)
+    let mut silent = silent_ends(b, pool, &origins, rooms, &reads)
     ends := lent_ends(b, pool, &origins)
     let lent = NONE
     let mut starts: Set[(u32, u32)] = Set::new()

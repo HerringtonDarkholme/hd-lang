@@ -1,0 +1,925 @@
+## A link's units on their way to its merge: each from the compiler's store
+## while its key and what its emission read are unchanged
+## (`pkg.link.keys`), else from the emitter, in this instance or in others at
+## once (`pkg.link.batch`), and then into the store.
+##
+## What crosses is the entries, once, and what an edit reaches: not the
+## program.
+##
+## Cost: one key and one lookup for each unit, one emission of each that the
+## store does not hold, and one read of each one's stored form, but its code.
+use std.collections.Set
+use std.mem.replace
+use pkg.emit.codec.{Coded, In, new_in, new_out}
+use pkg.emit.unit.{ShimRequest, Unit, next_unit}
+use pkg.hash.xxh3.Hash128
+use pkg.link.batch.{SHIM, batches}
+use pkg.link.host.{EMIT, GET, Host, KEEP, PUT, REQUEST}
+use pkg.link.keys.{BodyFacts, Keys}
+use pkg.mono.stable.hash_order
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, read_tables, table_writer, with_parts, writer}
+
+## Why there is no module: the compiler's own error, or a limit of the
+## language (`hd_driver::link`).
+@derive(Clone, Eq, Debug)
+pub enum Why:
+    ## The emitter's fault, and the linker's.
+    Emitter
+    Linker
+    ## A value takes too many bytes, or a vector has too many lanes.
+    ValueSize
+    LaneCount
+    ## A vector crosses to the host.
+    Vector
+
+@derive(Debug)
+pub struct Refused:
+    pub why: Why
+    ## The instance, by its row, whose code asks for what is refused.
+    pub row: u32 = NONE
+    pub message: string
+
+pub type Gives[T] = Result[T, Refused]
+
+pub fn fault[T](message: string) -> Gives[T]:
+    .Err(Refused { why: .Emitter, message })
+
+## A unit to look up, to emit or to store.
+pub enum Asked:
+    ## Of an instance, by its row.
+    Inst(row: u32, args: u32)
+    Shim(of: ShimRequest)
+
+impl Asked:
+    fn is_shim(&self) -> bool:
+        match self:
+            .Shim(_) => true
+            .Inst(_, _) => false
+
+## A unit that the store or the emitter gave.
+pub struct Got:
+    pub unit: Unit
+    # Its bytes, among the link's, and the types they name.
+    from: usize
+    len: usize
+    tys: List[u32]
+    ## The keys of the instances that its emission read, and what the answers of
+    ## its body's calls read; nothing for one of the store's.
+    reads: List[Hash128] = []
+    calls: List[u8] = []
+
+# What the emitter says of a unit (`pkg.emit.emitter`).
+let UNIT: u8 = 1
+let TOO_LARGE: u8 = 2
+let LANES: u8 = 3
+
+type Answer = Result[Got, (Why, string)]
+
+# A request to the emitter: the bodies it holds, by number, and its part after
+# them.
+struct Request:
+    bodies: List[u32] = []
+    rest: List[u8]
+
+# Moves past a blob: where its bytes start, and how many there are.
+fn next_blob(r: &mut Reader) -> (usize, usize):
+    n := r.count()
+    at := r.pos()
+    r.skip(n)
+    (at, n)
+
+pub struct Units:
+    host: *mut dyn Host
+    # Answers a request to the emitter in this instance.
+    emits: fn(List[u8]) -> List[u8]
+    pool: *mut Pool
+    paths: *mut Paths
+    # Where the link's units are stored; `.None` for one that shares none.
+    keys: (*mut Keys)?
+    bodies: *List[BodyFacts]
+    # Each instance's body, by row, or `NONE`.
+    body_of: *List[u32]
+    # The emitter's options, and the stored form of what a session holds.
+    options: u32
+    held: List[u8]
+    # The most requests at once.
+    most: usize
+    # Whether a tool reads whole functions before the passes do.
+    whole: bool
+    # Whether each stored unit is emitted again and compared.
+    verify: bool
+    ## All the units' bytes, which the parts of the link's work are cut from.
+    pub bytes: List[u8] = []
+    ## What the emitter did ([`emitter.Em`]), and how many shims it made.
+    pub steps: u64 = 0
+    pub shims: u32 = 0
+
+pub fn units(
+    host: *mut dyn Host,
+    emits: fn(List[u8]) -> List[u8],
+    pool: *mut Pool,
+    paths: *mut Paths,
+    keys: (*mut Keys)?,
+    bodies: *List[BodyFacts],
+    body_of: *List[u32],
+    options: u32,
+    held: &((List[Hash128], List[Hash128])?),
+    most: usize,
+    whole: bool,
+    verify: bool,
+) -> Units:
+    let mut form = new_out()
+    held.put(&mut form)
+    Units {
+        host,
+        emits,
+        pool,
+        paths,
+        keys,
+        bodies,
+        body_of,
+        options,
+        held: form.w.bytes,
+        most,
+        whole,
+        verify,
+    }
+
+impl Units:
+    # The key that `of`'s unit is stored under.
+    fn key(&self, of: &Asked) -> Hash128?:
+        let mut keys = self.keys?
+        match of:
+            .Inst(row, _) => keys.unit(row)
+            .Shim(ask) => .Some(keys.shim(ask.key, ask.ty))
+
+    # The types that `of`'s key pins, which its entry names by position: so a
+    # nest's shims write a row for each part, not their whole types (#3342).
+    fn known(&self, of: &Asked) -> List[u32]:
+        match of:
+            .Inst(_, args) => self.pool.list_items(args)
+            .Shim(ask) => with_parts(&*self.pool, ask.ty)
+
+    # Takes `answer`, whose bytes the compiler has too.
+    fn hold(&mut self, answer: List[u8]) -> void:
+        if self.bytes.is_empty():
+            self.bytes = answer
+        else:
+            let mut w = writer()
+            w.bytes = replace(&mut self.bytes, [])
+            w.append(answer)
+            self.bytes = w.bytes
+
+    # The unit that is the next `len` bytes of `i`, and names `tys`; the
+    # reader is after them then. `.None` where they are of another form. The
+    # code of an instance's stays stored, unless a tool reads it; a count
+    # shim's, of a few instructions, is read.
+    fn unit(&self, i: &mut In, len: usize, tys: List[u32], shim: bool) -> Got?:
+        start := i.r.pos()
+        i.tys = tys
+        let unit = next_unit(i, !self.whole && !shim)
+        whole := i.r.ok() && i.r.pos() == start + len
+        i.r.seek(start)
+        i.r.skip(len)
+        if !whole:
+            return .None
+        let mut unit = unit?
+        base := self.bytes.len()
+        for k in 0..unit.codes.len():
+            let (at, n) = unit.codes[k]
+            unit.codes[k] = (base + at, n)
+        .Some(Got { unit, from: base + start, len, tys: replace(&mut i.tys, []) })
+
+    # What the store holds of each of `asked`, by `keys`.
+    fn stored(&mut self, asked: &List[Asked], keys: &List[Hash128?]) -> List[Got?]:
+        let mut out: List[Got?] = [for _ in 0..asked.len() => .None]
+        let mut question = writer()
+        let mut at: List[usize] = []
+        for k in 0..keys.len():
+            match keys[k]:
+                .Some(key) =>
+                    question.hash(key)
+                    at.push(k)
+                .None => pass
+        if at.is_empty():
+            return out
+        let mut host = self.host
+        let mut i = new_in(host.ask(GET, &mut question.bytes), [])
+        for k in at:
+            if i.r.u8() != 0:
+                out[k] = self.entry(&mut i, &asked[k])
+        self.hold(i.r.give())
+        out
+
+    # The entry of `of` that is next in `i`, while what it read is unchanged.
+    fn entry(&self, i: &mut In, of: &Asked) -> Got?:
+        let (reads, reads_len) = next_blob(&mut i.r)
+        let (types, types_len) = next_blob(&mut i.r)
+        let (at, len) = next_blob(&mut i.r)
+        end := i.r.pos()
+        i.r.seek(reads)
+        let mut keys = self.keys?
+        let fresh = true
+        for _ in 0..reads_len / 32:
+            fresh = fresh && keys.fresh(&i.r.hash(), i.r.hash())
+        let mut found: Got? = .None
+        if fresh:
+            i.r.seek(types)
+            let tys: List[u32]? = if types_len == 0:
+                .Some([])
+            else:
+                self.types(&mut i.r, &self.known(of))
+            i.r.seek(at)
+            match tys:
+                .Some(tys) => found = self.unit(i, len, tys, of.is_shim())
+                .None => pass
+        i.r.seek(end)
+        found
+
+    # The types of a stored unit: the tables that they are rows of, then these.
+    fn types(&self, r: &mut Reader, known: &List[u32]) -> List[u32]?:
+        let (mut pool, mut paths) = (self.pool, self.paths)
+        tables := read_tables(r, &mut *pool, &mut *paths, known)?
+        let mut out: List[u32] = []
+        for _ in 0..r.count():
+            out.push(tables.ty(r.u32())?)
+        if r.ok(): .Some(out) else: .None
+
+    # The other way; `.None` when one has no stored form.
+    fn type_rows(&self, tys: &List[u32], known: &List[u32]) -> List[u8]?:
+        let mut out = writer()
+        if tys.is_empty():
+            return .Some([])
+        let mut tables = table_writer()
+        tables.knowing(known)
+        let mut rows: List[u32] = []
+        for t in tys:
+            rows.push(tables.ty(&*self.pool, &*self.paths, *t)?)
+        tables.write(&*self.paths, &mut out)
+        out.len(rows.len())
+        out.words(&rows)
+        .Some(out.bytes)
+
+    # Stores the units `made` for those of `asked`, by place, that have a key
+    # and whose reads do.
+    fn store(
+        &mut self,
+        asked: &List[Asked],
+        keys: &List[Hash128?],
+        units: &List[Got?],
+        made: &List[usize],
+    ) -> void:
+        let .Some(mut own_keys) = self.keys else:
+            return
+        let mut out = writer()
+        let count: usize = 0
+        for k in made:
+            let (.Some(key), .Some(got)) = (keys[*k], &units[*k]) else:
+                continue
+            of := &asked[*k]
+            own := match of:
+                .Inst(row, _) => own_keys.instance(row)
+                .Shim(ask) => ask.key
+            let .Some(reads) = own_keys.reads(own, &got.reads) else:
+                continue
+            let .Some(tys) = self.type_rows(&got.tys, &self.known(of)) else:
+                continue
+            count += 1
+            out.hash(key)
+            out.len(32 * reads.len())
+            let mut rows: List[u32] = []
+            for (read, content) in &reads:
+                out.hash(read)
+                out.hash(content)
+                match own_keys.row(&read):
+                    .Some(row) => rows.push(row)
+                    .None => pass
+            out.take_blob(tys)
+            out.len(got.from)
+            out.len(got.len)
+            out.len(rows.len())
+            out.words(&rows)
+            out.blob(&got.calls)
+        if count == 0:
+            return
+        let mut question = writer()
+        question.len(count)
+        question.append(out.bytes)
+        let mut host = self.host
+        _ := host.ask(PUT, &mut question.bytes)
+
+    # The part of a request that asks for instances `insts`, by row and by body
+    # in the request, and for `shims`; also those that these ask for in turn,
+    # but the ones it `had`, when it says.
+    fn request(
+        &self,
+        insts: &List[(u32, u32?, bool)],
+        shims: &List[ShimRequest],
+        had: List[Hash128]?,
+    ) -> List[u8]?:
+        let mut o = new_out()
+        o.w.u32(self.options)
+        o.w.raw(&self.held)
+        o.w.len(insts.len())
+        for (row, body, function) in insts:
+            row.put(&mut o)
+            body.put(&mut o)
+            function.put(&mut o)
+        shims.put(&mut o)
+        had.put(&mut o)
+        let mut tables = table_writer()
+        let mut rows: List[u32] = []
+        for t in &o.tys:
+            rows.push(tables.ty(&*self.pool, &*self.paths, *t)?)
+        let mut out = writer()
+        tables.write(&*self.paths, &mut out)
+        out.len(rows.len())
+        out.words(&rows)
+        out.append(o.w.bytes)
+        .Some(out.bytes)
+
+    # What the emitter answers to each of `requests`, for count shims or for
+    # instances: one is answered here, and
+    # more by as many other instances, at once.
+    fn emit(&mut self, requests: &List[Request], shims: bool) -> Gives[List[List[Answer]]]:
+        if requests.is_empty():
+            return .Ok([])
+        let mut question = writer()
+        for one in requests:
+            question.len(4 * one.bodies.len())
+            question.words(&one.bodies)
+            question.blob(&one.rest)
+        let mut host = self.host
+        let mut i = if requests.len() == 1:
+            whole := host.ask(REQUEST, &mut question.bytes)
+            let mut given = (self.emits)(whole)
+            _ := host.ask(KEEP, &mut given)
+            new_in(given, [])
+        else:
+            new_in(host.ask(EMIT, &mut question.bytes), [])
+        let mut out: List[List[Answer]] = []
+        for _ in 0..requests.len():
+            if requests.len() > 1:
+                i.r.skip(4)
+            out.push(self.answers(&mut i, shims)?)
+        self.hold(i.r.give())
+        .Ok(out)
+
+    # An answer of the emitter: the units it made, or why there is none.
+    fn answers(&mut self, i: &mut In, shims: bool) -> Gives[List[Answer]]:
+        if i.r.u8() == 0:
+            return fault("the emitter gave no units: ${i.r.str()}")
+        self.steps += i.r.u64()
+        match self.read_answers(i, shims):
+            .Some(out) => .Ok(out)
+            .None => fault("the emitter gave a unit of another form")
+
+    fn read_answers(&self, i: &mut In, shims: bool) -> List[Answer]?:
+        let (mut pool, mut paths) = (self.pool, self.paths)
+        tables := read_tables(&mut i.r, &mut *pool, &mut *paths, &[])?
+        let mut out: List[Answer] = []
+        for _ in 0..i.r.count():
+            status := i.r.u8()
+            if status != UNIT:
+                let why: Why = if status == TOO_LARGE:
+                    .ValueSize
+                else if status == LANES:
+                    .LaneCount
+                else:
+                    .Emitter
+                out.push(.Err((why, i.r.str())))
+                continue
+            let mut tys: List[u32] = []
+            for _ in 0..i.r.count():
+                tys.push(tables.ty(i.r.u32())?)
+            reads := [for _ in 0..i.r.count() => i.r.hash()]
+            calls := i.r.blob()
+            len := i.r.count()
+            let mut got = self.unit(i, len, tys, shims)?
+            got.reads = reads
+            got.calls = calls
+            out.push(.Ok(got))
+        if i.r.ok(): .Some(out) else: .None
+
+    # Whether `again`, which the emitter made, is what the store holds of it.
+    fn same(&self, stored: &Got, again: &Got) -> bool:
+        if stored.len != again.len || stored.tys != again.tys:
+            return false
+        for k in 0..stored.len:
+            if self.bytes[stored.from + k] != self.bytes[again.from + k]:
+                return false
+        true
+
+    # The unit that the emitter gave for `of`, when `stored` is the store's,
+    # which it must be: rustc's `-Z incremental-verify-ich`.
+    fn checked(&self, got: Got, stored: Got?, name: string) -> Gives[Got]:
+        match stored:
+            .Some(stored) if !self.same(&stored, &got) =>
+                fault("a stored unit of $name differs from its emission again")
+            _ => .Ok(got)
+
+    fn refuse[T](&self, why: Why, message: string, row: u32, name: string) -> Gives[T]:
+        match why:
+            .Emitter =>
+                message := "the emitter refused $name: $message"
+                .Err(Refused { why, row, message })
+            _ => .Err(Refused { why, row, message })
+
+    ## The unit of each of `insts`, instances of the link by row, item and type
+    ## arguments, in their order, and whether the store had it.
+    pub fn instances(&mut self, insts: &List[(u32, u32, u32)]) -> Gives[List[(Unit, bool)]]:
+        asked := [for (row, _, args) in insts => Asked.Inst(row, args)]
+        keys := [for of in &asked => self.key(of)]
+        let mut held = self.stored(&asked, &keys)
+        missing := [for k in 0..insts.len() if self.verify || held[k].is_none() => k]
+        weights := [for k in &missing => 1 + self.weight(insts[*k]._0)]
+        parts := batches(&weights, self.most)
+        let mut requests: List[Request] = []
+        for (from, to) in &parts:
+            match self.part([for k in from..to => insts[missing[k]]._0]):
+                .Some(request) => requests.push(request)
+                .None => return fault("an instance has no stored form")
+        let mut answers = self.emit(&requests, false)?
+        let mut made: List[usize] = []
+        for p in 0..parts.len():
+            let (from, to) = parts[p]
+            given := replace(&mut answers[p], [])
+            if given.len() != to - from:
+                return fault("the emitter gave too few units")
+            let k = from
+            for one in given:
+                at := missing[k]
+                k += 1
+                let (row, item, _) = insts[at]
+                got := match one:
+                    .Ok(got) => got
+                    .Err((why, message)) =>
+                        return self.refuse(why, message, row, self.paths.display(item))
+                before := replace(&mut held[at], .None)
+                if before.is_none():
+                    made.push(at)
+                held[at] = .Some(self.checked(got, before, self.paths.display(item))?)
+        self.store(&asked, &keys, &held, &made)
+        let mut reused = List::filled(insts.len(), true)
+        for at in &made:
+            reused[*at] = false
+        let mut out: List[(Unit, bool)] = List::with_capacity(insts.len())
+        for k in 0..insts.len():
+            match replace(&mut held[k], .None):
+                .Some(got) => out.push((got.unit, reused[k]))
+                .None => return fault("an instance has no unit")
+        .Ok(out)
+
+    # The instructions of instance `row`'s body.
+    fn weight(&self, row: u32) -> usize:
+        body := self.body_of[usize(row)]
+        if body == NONE: 0 else: self.bodies[usize(body)].weight
+
+    # The request for the instances `rows`, with each of their bodies once.
+    fn part(&self, rows: List[u32]) -> Request?:
+        let mut bodies: Map[u32, u32] = {}
+        let mut insts: List[(u32, u32?, bool)] = []
+        for row in rows:
+            body := self.body_of[usize(row)]
+            if body == NONE:
+                insts.push((row, .None, false))
+                continue
+            if !bodies.contains_key(&body):
+                bodies[body] = u32(bodies.len())
+            insts.push((row, .Some(bodies[&body]), self.bodies[usize(body)].function))
+        rest := self.request(&insts, &[], .None)?
+        .Some(Request { bodies: [for body in bodies.keys() => *body], rest })
+
+    ## The unit of each count shim that `queue` asks for, and of each that
+    ## those ask for, by key: the store's, then the rest from the emitter. A
+    ## shim is an instance of its lang item at its type whose one parameter is
+    ## lent, so the shim's own statements are its only counts.
+    ##
+    ## Most shims that these ask for are among them. So several requests make
+    ## those alone, and one more what they lack with all that it asks for in
+    ## turn: a nest of types is one request, not one for each level.
+    pub fn shims(&mut self, queue: List[ShimRequest]) -> Gives[Map[Hash128, Unit]]:
+        let mut made: Map[Hash128, Got] = {}
+        let mut stored: Map[Hash128, Got] = {}
+        let mut seen: Set[Hash128] = Set::new()
+        let mut missing = self.look(queue, &mut seen, &mut made, &mut stored)
+        parts := batches(&[for _ in &missing => SHIM], self.most)
+        if parts.len() > 1:
+            let mut requests: List[Request] = []
+            for (from, to) in &parts:
+                match self.request(&[], &missing.slice(from, to), .None):
+                    .Some(rest) => requests.push(Request { rest })
+                    .None => return fault("a count shim has no stored form")
+            let mut given: List[Answer] = []
+            for answers in self.emit(&requests, true)?:
+                given.extend(answers)
+            if given.len() != missing.len():
+                return fault("the emitter gave too few count shims")
+            next := self.take(missing, given, &mut made, &mut stored)?
+            missing = self.look(next, &mut seen, &mut made, &mut stored)
+        if !missing.is_empty():
+            # The answer is the shims asked for, then those that each one asks
+            # for in turn and the link does not have.
+            let mut asked: Set[Hash128] = Set::new()
+            for key in made.keys():
+                if !stored.contains_key(key):
+                    _ := asked.insert(*key)
+            let mut have = [for key in asked.iter() => *key]
+            have.sort_by(fn(a, b): hash_order(a, b))
+            let .Some(rest) = self.request(&[], &missing, .Some(have)) else:
+                return fault("a count shim has no stored form")
+            given := self.emit(&[Request { rest }], true)?.pop().unwrap_or([])
+            for one in &given:
+                match one:
+                    .Ok(_) => pass
+                    .Err((why, message)) =>
+                        return self.refuse(why.clone(), message, NONE, "a count shim")
+            let mut order: List[ShimRequest] = []
+            let mut next = missing
+            for at in 0..given.len():
+                for ask in next:
+                    if asked.insert(ask.key):
+                        order.push(ask)
+                if at >= order.len():
+                    return fault("the emitter gave a count shim that nothing asks for")
+                next = match &given[at]:
+                    .Ok(got) => got.unit.shims.clone()
+                    .Err(_) => []
+            for ask in next:
+                if asked.insert(ask.key):
+                    order.push(ask)
+            if order.len() != given.len():
+                return fault("the emitter gave too few count shims")
+            _ := self.take(order, given, &mut made, &mut stored)?
+        if !stored.is_empty():
+            return fault("a stored count shim was not emitted again")
+        let mut out: Map[Hash128, Unit] = {}
+        for (key, got) in made:
+            out[key] = got.unit
+        .Ok(out)
+
+    # Takes the store's units of `queue`, and of what those ask for, into
+    # `made`, those not `seen` yet; with `verify` into `stored` too. Gives the
+    # shims to emit.
+    fn look(
+        &mut self,
+        queue: List[ShimRequest],
+        seen: &mut Set[Hash128],
+        made: &mut Map[Hash128, Got],
+        stored: &mut Map[Hash128, Got],
+    ) -> List[ShimRequest]:
+        let mut missing: List[ShimRequest] = []
+        let mut next = queue
+        while !next.is_empty():
+            let mut level: List[ShimRequest] = []
+            while true:
+                let .Some(ask) = next.pop() else:
+                    break
+                if seen.insert(ask.key):
+                    level.push(ask)
+            asked := [for ask in &level => Asked.Shim(ask.clone())]
+            keys := [for of in &asked => self.key(of)]
+            let mut found = self.stored(&asked, &keys)
+            for k in 0..level.len():
+                match replace(&mut found[k], .None):
+                    .Some(got) =>
+                        next.extend(got.unit.shims.clone())
+                        if self.verify:
+                            stored[level[k].key] = got
+                            missing.push(level[k].clone())
+                        else:
+                            made[level[k].key] = got
+                    .None => missing.push(level[k].clone())
+        missing
+
+    # Takes the units `given` for `asked` into `made`, and stores them, but
+    # those that are in `stored`, which they must equal. Gives the shims that
+    # they ask for.
+    fn take(
+        &mut self,
+        asked: List[ShimRequest],
+        given: List[Answer],
+        made: &mut Map[Hash128, Got],
+        stored: &mut Map[Hash128, Got],
+    ) -> Gives[List[ShimRequest]]:
+        asks := [for ask in &asked => Asked.Shim(ask.clone())]
+        let mut next: List[ShimRequest] = []
+        let mut units: List[Got?] = []
+        let mut new: List[usize] = []
+        for answer in given:
+            at := units.len()
+            got := match answer:
+                .Ok(got) => got
+                .Err((why, message)) => return self.refuse(why, message, NONE, "a count shim")
+            before := stored.remove(&asked[at].key)
+            if before.is_none():
+                new.push(at)
+            next.extend(got.unit.shims.clone())
+            units.push(.Some(self.checked(got, before, "a count shim")?))
+        self.shims += u32(new.len())
+        keys := [for of in &asks => self.key(of)]
+        self.store(&asks, &keys, &units, &new)
+        for k in 0..units.len():
+            match replace(&mut units[k], .None):
+                .Some(got) => made[asked[k].key] = got
+                .None => pass
+        .Ok(next)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.codec.read
+    use pkg.emit.count.RELEASE
+    use pkg.emit.rt.probe.key
+    use pkg.emit.unit.next_code
+    use pkg.link.keys.keys
+    use pkg.link.probe.{chain, unit}
+    use pkg.mono.stable.ZERO
+    use pkg.types.pool.{I32, new_pool}
+    use pkg.types.wire.{Writer, reader}
+    use pkg.wasm_opt.case.text
+
+    # A compiler whose store and emitter are here: the unit of instance `k` is
+    # a function of `k`'s body's number, that of a shim one of its key.
+    struct Fake:
+        store: Map[Hash128, Entry] = {}
+        # Each question: its kind, and how many units it is about.
+        asked: List[(u8, usize)] = []
+        kept: List[u8] = []
+        # What the emitter says of an instance, by row, in place of its unit.
+        refuses: Map[u32, (u8, string)] = {}
+        # The shims that each instance's unit asks for, and each shim's.
+        shims: Map[Hash128, List[ShimRequest]] = {}
+        # What the code of every unit adds to its number.
+        version: u32 = 0
+
+    @derive(Clone)
+    struct Entry:
+        reads: List[u8]
+        types: List[u8]
+        unit: List[u8]
+        calls: List[u8]
+
+    fn shim(n: u64) -> ShimRequest:
+        ShimRequest {
+            at: key(n),
+            ty: u32(I32),
+            kind: RELEASE,
+            portion: 0,
+            by_value: false,
+            hooked: false,
+            key: key(n),
+        }
+
+    impl Fake:
+        fn asks(&self, own: Hash128) -> List[ShimRequest]:
+            match self.shims.get(&own):
+                .Some(asks) => asks.clone()
+                .None => []
+
+        # What the emitter gives of the unit of `own`, which read the instance
+        # after it.
+        fn made(&self, own: Hash128, i32_row: u32, w: &mut Writer) -> void:
+            let mut unit = unit("u", [], [], "i32 ${own.lo * 10 + u64(self.version)}; Drop")
+            unit.shims = self.asks(own)
+            let (bytes, tys) = unit.encode()
+            w.u8(UNIT)
+            w.len(tys.len())
+            for _ in &tys:
+                w.u32(i32_row)
+            w.len(1)
+            w.hash(key(own.lo + 1))
+            w.blob(&"calls ${own.lo}".to_utf8())
+            w.blob(&bytes)
+
+        # The answer to one request, whose part after the bodies is `rest`.
+        fn emitted(&self, rest: List[u8]) -> (List[u8], usize):
+            let (mut pool, mut paths) = (new_pool(), Paths::new())
+            let mut r = reader(rest)
+            tables := read_tables(&mut r, &mut pool, &mut paths, &[]).unwrap()
+            tys := [for _ in 0..r.count() => tables.ty(r.u32()).unwrap()]
+            _ := r.u32()
+            let mut i = In { r, tys }
+            let _: (List[Hash128], List[Hash128])? = read(&mut i).unwrap()
+            let rows: List[(u32, (u32?, u8))] = [for _ in 0..i.r.count() => (
+                i.r.u32(),
+                (read(&mut i).unwrap(), i.r.u8()),
+            )]
+            let asked: List[ShimRequest] = read(&mut i).unwrap()
+            let had: List[Hash128]? = read(&mut i).unwrap()
+            let mut own = [for (row, _) in &rows => key(u64(row))]
+            let mut next = [for ask in &asked => ask.key]
+            let mut seen: Set[Hash128] = Set::new()
+            closes := had.is_some()
+            for k in had.unwrap_or([]):
+                _ := seen.insert(k)
+            let at: usize = 0
+            while at < next.len():
+                one := next[at]
+                at += 1
+                if seen.insert(one):
+                    own.push(one)
+                    if closes:
+                        for ask in self.asks(one):
+                            next.push(ask.key)
+            let mut out = writer()
+            out.u8(1)
+            out.u64(u64(own.len()))
+            let mut named = table_writer()
+            i32_row := named.ty(&pool, &paths, u32(I32)).unwrap()
+            named.write(&paths, &mut out)
+            out.len(own.len())
+            for k in &own:
+                match self.refuses.get(&u32(k.lo)):
+                    .Some((status, why)) =>
+                        out.u8(status)
+                        out.str(why)
+                    .None => self.made(*k, i32_row, &mut out)
+            (out.bytes, own.len())
+
+    impl Host for Fake:
+        fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]:
+            let mut r = reader(question.clone())
+            let mut out = writer()
+            let count: usize = 0
+            if kind == GET:
+                while !r.at_end():
+                    count += 1
+                    match self.store.get(&r.hash()):
+                        .Some(held) =>
+                            out.u8(1)
+                            for part in [&held.reads, &held.types, &held.unit]:
+                                out.blob(part)
+                        .None => out.u8(0)
+                self.kept.extend(out.bytes.clone())
+            else if kind == PUT:
+                count = r.count()
+                for _ in 0..count:
+                    let (of, reads, types) = (r.hash(), r.blob(), r.blob())
+                    let (from, len) = (usize(r.u32()), usize(r.u32()))
+                    n := r.count()
+                    _ := r.words(n)
+                    unit := self.kept.slice(from, from + len)
+                    self.store[of] = Entry { reads, types, unit, calls: r.blob() }
+            else if kind == EMIT:
+                while !r.at_end():
+                    r.skip_blob()
+                    let (answer, n) = self.emitted(r.blob())
+                    count += n
+                    out.blob(&answer)
+                self.kept.extend(out.bytes.clone())
+            else if kind == REQUEST:
+                r.skip_blob()
+                out.bytes = r.blob()
+            else:
+                assert_equal(kind, KEEP)
+                self.kept.extend(question.clone())
+            self.asked.push((kind, count))
+            out.bytes
+
+    fn hash(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 1 }
+
+    # The units of `chain(n)`, whose functions run `bodies` in turn.
+    fn link(fake: *mut Fake, n: usize, bodies: &List[u64], most: usize, verify: bool) -> Units:
+        let (pool, paths) = (box(new_pool()), box(Paths::new()))
+        file := box(chain(n, pool, paths))
+        facts := box(
+            [for of in bodies => BodyFacts {
+                weight: 1 << 14,
+                function: true,
+                hash: .Some(hash(*of)),
+            }],
+        )
+        body_of := [for k in 0..n => if k + 1 == n: NONE else: u32(k % bodies.len())]
+        rows := [for k in 0..n => u32(k)]
+        own := box(keys(pool, paths, file, ZERO, {}, &[], facts, &rows, body_of.clone()))
+        fake.asked = []
+        fake.kept = []
+        emits := fn(request: List[u8]) -> List[u8]: fake.emitted(request)._0
+        units(
+            fake,
+            emits,
+            pool,
+            paths,
+            .Some(own),
+            facts,
+            box(body_of),
+            0,
+            &.None,
+            most,
+            false,
+            verify,
+        )
+
+    fn insts(n: usize) -> List[(u32, u32, u32)]:
+        [for k in 0..n => (u32(k), NONE, 0)]
+
+    # The code of each unit.
+    fn shown(made: &List[(Unit, bool)], of: &Units) -> List[string]:
+        [for (unit, _) in made => code(unit, &of.bytes)]
+
+    fn code(unit: &Unit, bytes: &List[u8]) -> string:
+        let mut one = unit.clone()
+        let (at, _) = one.codes[one.codes.len() - 1]
+        let mut i = new_in(bytes.clone(), [])
+        i.r.seek(at)
+        one.main.take_code(next_code(&mut i).unwrap())
+        text(&one.main)
+
+    it("emits what the store lacks, and then takes all from it"):
+        fake := box(Fake {})
+        let mut of = link(fake, 6, &[1, 2], 4, false)
+        made := of.instances(&insts(6)).unwrap()
+        assert_equal(shown(&made, &of), [for k in 0..6 => "i32 ${k * 10}; Drop"])
+        assert(made.all(fn(u): !u._1))
+        # Each part's units come from an emitter of their own, all at once.
+        assert_equal(fake.asked.clone(), [(GET, 6), (EMIT, 6), (PUT, 6)])
+        assert_equal((of.steps, of.bytes == fake.kept), (6, true))
+
+        let mut warm = link(fake, 6, &[1, 2], 4, false)
+        again := warm.instances(&insts(6)).unwrap()
+        assert_equal(shown(&again, &warm), shown(&made, &of))
+        assert(again.all(fn(u): u._1))
+        assert_equal(fake.asked.clone(), [(GET, 6)])
+        assert_equal(warm.steps, 0)
+
+    it("one request is answered here, and its units' bytes are the compiler's too"):
+        fake := box(Fake {})
+        let mut of = link(fake, 3, &[1, 2], 1, false)
+        made := of.instances(&insts(3)).unwrap()
+        assert_equal(shown(&made, &of), ["i32 0; Drop", "i32 10; Drop", "i32 20; Drop"])
+        assert_equal([for (kind, _) in &fake.asked => kind], [GET, REQUEST, KEEP, PUT])
+        assert(of.bytes == fake.kept)
+        let mut warm = link(fake, 3, &[1, 2], 1, false)
+        assert_equal(shown(&warm.instances(&insts(3)).unwrap(), &warm), shown(&made, &of))
+
+    it("an edit emits the units of the edited body and those that read them"):
+        fake := box(Fake {})
+        _ := link(fake, 7, &[1, 2, 3], 2, false).instances(&insts(7)).unwrap()
+        # The third body is that of functions 2 and 5, which 1 and 4 read.
+        let mut of = link(fake, 7, &[1, 2, 9], 2, false)
+        made := of.instances(&insts(7)).unwrap()
+        assert_equal([for k in 0..7 if !made[k]._1 => k], [1, 2, 4, 5])
+        assert_equal(fake.asked.clone(), [(GET, 7), (EMIT, 4), (PUT, 4)])
+        assert_equal(shown(&made, &of), [for k in 0..7 => "i32 ${k * 10}; Drop"])
+
+    it("a stored unit that is checked must be what the emitter gives now"):
+        fake := box(Fake {})
+        _ := link(fake, 4, &[1, 2], 2, false).instances(&insts(4)).unwrap()
+        let mut same = link(fake, 4, &[1, 2], 2, true)
+        made := same.instances(&insts(4)).unwrap()
+        assert(made.all(fn(u): u._1))
+        assert_equal([for (kind, _) in &fake.asked => kind], [GET, EMIT])
+        fake.version = 1
+        let .Err(why) = link(fake, 4, &[1, 2], 2, true).instances(&insts(4)) else:
+            panic("another unit is taken")
+        assert(why.message.contains("differs from its emission again"), why.message)
+
+    it("a refusal names the instance and the limit"):
+        fake := box(Fake {})
+        fake.refuses[2] = (TOO_LARGE, "a value of 5 GB")
+        let .Err(why) = link(fake, 4, &[1, 2], 2, false).instances(&insts(4)) else:
+            panic("it has units")
+        assert_equal((why.why, why.row, why.message), (Why.ValueSize, 2, "a value of 5 GB"))
+        fake.refuses[2] = (0, "no code")
+        let .Err(bug) = link(fake, 4, &[1, 2], 2, false).instances(&insts(4)) else:
+            panic("it has units")
+        assert_equal(bug.why, Why.Emitter)
+
+    it("the count shims come with all that they ask for, each once"):
+        fake := box(Fake {})
+        # 101 and 102 ask for 103, which asks for 104.
+        fake.shims = { key(101): [shim(103)], key(102): [shim(103)], key(103): [shim(104)] }
+        let mut of = link(fake, 2, &[1], 2, false)
+        made := of.shims([shim(101), shim(102), shim(101)]).unwrap()
+        assert_equal(made.len(), 4)
+        assert_equal(
+            [for n in 101u64..105 => text(&made[&key(n)].main)],
+            [for n in 101u64..105 => "i32 ${n * 10}; Drop"],
+        )
+        assert_equal(of.shims, 4)
+        # The store has them, one level after another.
+        let mut warm = link(fake, 2, &[1], 2, false)
+        assert_equal(warm.shims([shim(101), shim(102)]).unwrap().len(), 4)
+        assert_equal((warm.shims, fake.asked.clone()), (0, [(GET, 2), (GET, 1), (GET, 1)]))
+        # One that is gone is emitted, and not those that it asks for.
+        lost := link(fake, 2, &[1], 2, false).key(&.Shim(shim(102))).unwrap()
+        assert(fake.store.remove(&lost).is_some())
+        let mut part = link(fake, 2, &[1], 2, false)
+        assert_equal(part.shims([shim(101), shim(102)]).unwrap().len(), 4)
+        assert_equal(part.shims, 1)
+
+    it("many count shims are made by several emitters"):
+        fake := box(Fake {})
+        n := 2 * (1 << 14) / SHIM
+        let mut queue: List[ShimRequest] = []
+        for k in 0..n:
+            queue.push(shim(1000 + u64(k)))
+            # Each asks for the next one, and the last for one more.
+            fake.shims[key(1000 + u64(k))] = [shim(1001 + u64(k))]
+        let mut of = link(fake, 2, &[1], 4, false)
+        assert_equal(of.shims(queue).unwrap().len(), n + 1)
+        assert_equal([for (kind, _) in &fake.asked if kind == EMIT => kind].len(), 1)
+        assert_equal(of.shims, u32(n + 1))

@@ -282,7 +282,8 @@ mod owned_cache_tests {
                 assert!(batched <= cold.counters.miss("owned") + cold.counters.uncached_owned);
                 let warm = build(&store, &second, BuildProfile::Checked, jobs);
                 assert_eq!(warm.counters.miss("owned"), 1);
-                assert_eq!(warm.counters.batched_inlines, 0);
+                // `main` itself, in the round of the program's roots.
+                assert_eq!(warm.counters.batched_inlines, 1);
                 let results = (cold.wasm, warm.wasm, batched);
                 if let Some(expected) = &reference {
                     assert!(expected == &results, "worker count changed width {width}");

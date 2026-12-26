@@ -23,34 +23,45 @@
 ## the root package's own key and its settings. So a dependency's instance is
 ## in its client's entries alone, as Swift's `@inlinable` client copies are.
 ##
-## Cost: one question per item, one hash per distinct type of the instances it
-## names, and one visit per part of one.
+## Cost: one hash per distinct type of the instances it names, and one visit per
+## part of one.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.keys.{Canons, canons}
 use pkg.mono.stable.{ZERO, stable}
-use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
+use pkg.program.settings.Settings as Given
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
-use pkg.types.wire.{Told, read_told, reader, writer}
+use pkg.types.wire.{Reader, reader, writer}
 
-# What the driver says of an item's checked body: whether there is one,
-# whether std holds it, whether the program starts in it, whether its package
-# is fetched, and whether the hash of its whole bytes follows its own.
+# What the driver says of an item's checked body: whether there is one that an
+# earlier build could have, whether std holds it, whether the program starts
+# in it, whether its package is fetched, and whether the hash of its whole
+# bytes follows its own.
 let HAS: u8 = 1
 let OF_STD: u8 = 2
 let ENTRY: u8 = 4
 let FETCHED: u8 = 8
 let WHOLE_BYTES: u8 = 16
 
+## Where an item's checked body is from.
 @derive(Clone)
-struct Source:
+pub struct Source:
     flags: u8
     hash: Hash128
     # In a build that shows owned bodies, whose views show node indices that
     # the body's own hash leaves out: a body moved in its file is another.
-    bytes: Hash128?
+    bytes: Hash128? = .None
+
+## The next one of a job, or `.None` for an item with none.
+pub fn read_source(r: &mut Reader) -> Source?:
+    flags := r.u8()
+    if flags & HAS == 0:
+        return .None
+    hash := r.hash()
+    let bytes: Hash128? = if flags & WHOLE_BYTES != 0: .Some(r.hash()) else: .None
+    .Some(Source { flags, hash, bytes })
 
 ## What keys hold of a build's settings.
 @derive(Clone)
@@ -69,7 +80,6 @@ pub struct Name:
 
 pub struct Naming:
     canons: Canons
-    sources: Map[u32, Source?] = {}
     # Whether each path is std's, and whether each type names std's alone.
     std: Map[u32, bool] = {}
     closed: Map[u32, bool] = {}
@@ -78,9 +88,17 @@ pub fn naming() -> Naming:
     Naming { canons: canons() }
 
 impl Naming:
-    pub fn name(&mut self, build: &Build, settings: &Settings, def: u32, args: u32) -> Name:
+    ## `source` is `def`'s.
+    pub fn name(
+        &mut self,
+        build: &Build,
+        settings: &Settings,
+        def: u32,
+        args: u32,
+        source: &(Source?),
+    ) -> Name:
         id := self.canons.instance_key(&*build.pool, &*build.paths, def, .Body(0), args)
-        Name { id, key: self.key(build, settings, def, args, id) }
+        Name { id, key: self.key(build, settings, def, args, source, id) }
 
     fn key(
         &mut self,
@@ -88,6 +106,7 @@ impl Naming:
         settings: &Settings,
         def: u32,
         args: u32,
+        from: &(Source?),
         id: Hash128,
     ) -> Hash128?:
         match build.generated(def, args):
@@ -100,7 +119,8 @@ impl Naming:
                 h.hash(id)
                 return .Some(h.finish())
             .None => pass
-        source := self.source(build, def)?
+        let .Some(source) = from else:
+            return .None
         generic := args != EMPTY_LIST
         let shared: Hash128? = .None
         if source.flags & (OF_STD | ENTRY) == OF_STD:
@@ -126,27 +146,6 @@ impl Naming:
             .None => pass
         h.hash(id)
         .Some(h.finish())
-
-    # What the driver says of `def`'s body, or `.None` where it has none that
-    # an earlier build could have.
-    fn source(&mut self, build: &Build, def: u32) -> Source?:
-        match self.sources.get(&def):
-            .Some(known) => return known.clone()
-            .None => pass
-        let mut tables = build.tables()
-        row := tables.def(&*build.paths, def)
-        let (mut r, _) = build.ask("source", &tables, &[row])
-        flags := r.u8()
-        let found: Source? = .None
-        if flags & HAS != 0:
-            hash := r.hash()
-            let bytes: Hash128? = if flags & WHOLE_BYTES != 0: .Some(r.hash()) else: .None
-            found = .Some(Source { flags, hash, bytes })
-        if !r.ok():
-            build.decline("where a body's source is")
-            return .None
-        self.sources[def] = found.clone()
-        found
 
     # Whether std declares `def`.
     fn of_std(&mut self, paths: &Paths, def: u32) -> bool:
@@ -205,46 +204,40 @@ impl Naming:
             .Canon(_) => false
             _ => true
 
-# A driver that gives every item but `intrinsic` a source: std's items are
-# std's, and an item is what its name says of it.
-struct Sources:
-    pool: *mut Pool = box(new_pool())
-    paths: *mut Paths = box(Paths::new())
-    told: *mut Told = box(Told::new())
-    bytes: u8? = .None
-    asked: usize = 0
+tests:
+    use pkg.program.asker.Asker
 
-impl Asker for Sources:
-    fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
-        assert_equal(kind, "source")
-        self.asked += 1
-        let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
-        let mut r = reader(request.clone())
-        t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-        def := t.def(r.u32()).unwrap()
-        let flags = HAS
-        in_std := paths.item("std", "m", "f")
-        if paths.def_module(def) == paths.def_module(in_std):
-            flags |= OF_STD
-        match paths.segment(def):
+    # A driver that no name has a question for.
+    struct Silent:
+        asked: usize = 0
+
+    impl Asker for Silent:
+        fn ask(&mut self, _kind: string, _request: &List[u8]) -> List[u8]:
+            self.asked += 1
+            []
+
+    # The source of `item` of `package`: std's items are std's, and an item is
+    # what its name says of it. `intrinsic` has none.
+    fn source(package: string, item: string, bytes: u8?) -> Source?:
+        let mut w = writer()
+        if item == "intrinsic":
+            w.u8(0)
+            return read_source(&mut reader(w.bytes))
+        let flags = if package == "std": HAS | OF_STD else: HAS
+        match item:
             "main" => flags |= ENTRY
             "fetched" => flags |= FETCHED
-            "intrinsic" => flags = 0
             _ => pass
-        let mut w = writer()
-        w.len(0)
-        w.u8(if self.bytes.is_some(): flags | WHOLE_BYTES else: flags)
-        if flags & HAS != 0:
-            w.hash(ZERO)
-        match self.bytes:
+        w.u8(if bytes.is_some(): flags | WHOLE_BYTES else: flags)
+        w.hash(ZERO)
+        match bytes:
             .Some(n) =>
                 let mut h = stable("bytes")
                 h.u8(n)
                 w.hash(h.finish())
             .None => pass
-        w.bytes
+        read_source(&mut reader(w.bytes))
 
-tests:
     # The name of `item` of `package` at `args`, in a build of `program`.
     fn named(
         package: string,
@@ -253,24 +246,25 @@ tests:
         program: string,
         whole: bool,
     ) -> Name:
-        named_in(Sources {}, package, item, make, program, whole)
+        named_from(.None, package, item, make, program, whole)
 
-    fn named_in(
-        sources: Sources,
+    # The same, where a build that shows bodies hashes its bytes to `bytes`.
+    fn named_from(
+        bytes: u8?,
         package: string,
         item: string,
         make: fn(&mut Pool, &mut Paths) -> List[u32],
         program: string,
         whole: bool,
     ) -> Name:
-        build := new_build(box(sources), whole, false, true)
+        build := new_build(box(Silent {}), &Given { whole }, true)
         let (mut pool, mut paths) = (build.pool, build.paths)
         def := paths.item(package, "m", item)
         types := make(&mut *pool, &mut *paths)
         args := if types.is_empty(): EMPTY_LIST else: pool.list(&types)
         shared := stable("toolchain").finish()
         settings := Settings { program: stable(program).finish(), shared: .Some(shared) }
-        made := naming().name(&build, &settings, def, args)
+        made := naming().name(&build, &settings, def, args, &source(package, item, bytes))
         assert_equal(build.take_declined(), "")
         made
 
@@ -318,27 +312,27 @@ tests:
         keys.push(named("app", "f", listed("app"), "one", false).key.unwrap())
         # A view shows where a body stands in its file.
         for n in 0u8..2:
-            shown := Sources { bytes: .Some(n) }
-            keys.push(named_in(shown, "app", "f", nothing, "one", false).key.unwrap())
+            keys.push(named_from(.Some(n), "app", "f", nothing, "one", false).key.unwrap())
         for i in 0..keys.len():
             for j in 0..i:
                 assert(keys[i] != keys[j], "$j and $i")
 
-    it("asks about an item once, and hashes each type once"):
+    it("asks nothing, and hashes each type once"):
         work := fn(n: usize) -> (usize, usize):
-            driver := box(Sources {})
-            build := new_build(driver, false, false, true)
+            driver := box(Silent {})
+            build := new_build(driver, &Given {}, true)
             let (mut pool, mut paths) = (build.pool, build.paths)
             def := paths.item("std", "m", "f")
             list := paths.item("std", "list", "List")
             settings := Settings { program: ZERO, shared: .Some(ZERO) }
+            from := source("std", "f", .None)
             let mut made = naming()
             let t = u32(I32)
             for _ in 0..n:
                 args := pool.list(&[t])
                 t = pool.intern_ty(&.Adt(.Declared(list), args))
-                _ := made.name(&build, &settings, def, args)
+                _ := made.name(&build, &settings, def, args, &from)
             assert_equal(build.take_declined(), "")
             assert_equal(made.closed.len(), n)
             (driver.asked, made.canons.work)
-        assert_equal((work(100), work(400)), ((1, 100), (1, 400)))
+        assert_equal((work(100), work(400)), ((0, 100), (0, 400)))

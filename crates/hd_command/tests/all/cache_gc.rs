@@ -693,8 +693,8 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
 /// check leaves alone (#2842): each shard's log and lock, the run files
-/// and the stages' images, in no more packs. One check has a pack for each
-/// answer of the package stage and one for its build. Each entry is
+/// and the image of the program `hd`, in no more packs. The front stage's
+/// image is there before (`own_images`). Each entry is
 /// published once; the runs that met share one pack each, which the last to
 /// leave merges, and it removes the claim files, `waits` and `group`. A pack
 /// that the first run made before it met another stays, as when it runs alone.

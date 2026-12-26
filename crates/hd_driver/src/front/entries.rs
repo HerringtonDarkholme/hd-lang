@@ -1,8 +1,8 @@
 //! The forms the front half's entries are stored in.
 
 use super::{
-    Arc, BuildProfile, Code, DefId, EntryKind, Hash128, HashMap, IfaceDiags, IfaceFix, IfaceLabel,
-    InitRun, Item, Names, OnceLock, Reader, Run, Severity, Span, Src, UnitIface, Writer, u32_of,
+    BuildProfile, Code, DefId, EntryKind, Hash128, HashMap, IfaceDiags, IfaceFix, IfaceLabel,
+    InitRun, Item, Names, OnceLock, Reader, Run, Severity, UnitIface, Writer, u32_of,
 };
 
 /// A file's code lines (`FileSkim::code_lines`) and length. A `check`
@@ -15,21 +15,6 @@ pub(crate) struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    pub(crate) const RAW: u32 = u32::MAX;
-
-    pub(crate) fn write(&self, w: &mut Writer, at: u32) {
-        match self.starts.partition_point(|&s| s <= at) {
-            0 => {
-                w.u32(Self::RAW);
-                w.u32(at);
-            }
-            k => {
-                w.u32(u32_of(k - 1));
-                w.u32(at - self.starts[k - 1]);
-            }
-        }
-    }
-
     /// The offset in this file; one past its code line's content stays
     /// before the next code line.
     pub(crate) fn read(&self, r: &mut Reader<'_>) -> u32 {
@@ -141,23 +126,6 @@ pub(crate) fn decode_graph(sections: &[impl AsRef<[u8]>], n: usize) -> Option<Ve
     r.ok().then_some(parts)
 }
 
-/// [`UnitIface::names_hash`] over the encoded private-name and loop-name
-/// sections of an interface entry.
-pub(crate) fn names_hash(private: &[u8], looped: &[u8]) -> Hash128 {
-    let mut k = hd_base::StableHasher::new("iface-names");
-    k.bytes(private);
-    k.bytes(looped);
-    k.finish()
-}
-
-pub(crate) fn decode_reads(b: &[u8]) -> Option<Vec<(String, bool)>> {
-    let mut r = Reader::new(b);
-    let reads = (0..r.count())
-        .map(|_| (r.str().to_owned(), r.u8() != 0))
-        .collect();
-    (r.ok() && r.at_end()).then_some(reads)
-}
-
 /// `InitOrder`'s runs for one unit: one list per module cycle.
 pub(crate) fn encode_runs(cycles: &[Vec<InitRun>]) -> Vec<u8> {
     let mut w = Writer::default();
@@ -196,7 +164,7 @@ pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
 /// index and its item's index in that unit's interface.
 pub(crate) fn encode_overlaps(
     found: &[(DefId, DefId, String)],
-    all: &[Arc<UnitIface>],
+    all: &[&UnitIface],
 ) -> Option<Vec<u8>> {
     // One index for both endpoints of every overlap, O(items + findings),
     // rather than scanning every interface for each endpoint.
@@ -226,10 +194,7 @@ pub(crate) fn encode_overlaps(
     Some(w.bytes)
 }
 
-pub(crate) fn decode_overlaps(
-    b: &[u8],
-    all: &[Arc<UnitIface>],
-) -> Option<Vec<(DefId, DefId, String)>> {
+pub(crate) fn decode_overlaps(b: &[u8], all: &[&UnitIface]) -> Option<Vec<(DefId, DefId, String)>> {
     let mut r = Reader::new(b);
     let mut out = Vec::new();
     for _ in 0..r.count() {
@@ -244,52 +209,12 @@ pub(crate) fn decode_overlaps(
     (r.ok() && r.at_end()).then_some(out)
 }
 
-pub(crate) fn decode_transitive(b: &[u8]) -> Option<(Hash128, Vec<String>)> {
-    let mut r = Reader::new(b);
-    let visible = r.hash();
-    let paths = (0..r.count()).map(|_| r.str().to_owned()).collect();
-    (r.ok() && r.at_end()).then_some((visible, paths))
-}
-
-/// Where a fix-it edit of `span` sits, without byte offsets: an anchor of
-/// the token at its start, and its start and end as byte distances from
-/// that token's start ([`IfaceFix`]). An empty edit is anchored by the
-/// byte after it.
-pub(crate) fn edit_anchor(
-    index: &hd_iface::anchor::SpanIndex,
-    src: &Src<'_>,
-    span: Span,
-) -> (hd_iface::anchor::Anchor, u32, u32) {
-    let anchor = index.of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
-    let base = index.resolve(src, &anchor).map_or(span.lo, |s| s.lo);
-    (
-        anchor,
-        span.lo.wrapping_sub(base),
-        span.hi.wrapping_sub(base),
-    )
-}
-
-pub(crate) fn encode_anchor(w: &mut Writer, a: &hd_iface::anchor::Anchor) {
-    for v in [a.decl, a.member, a.tok, a.count] {
-        w.u32(v);
-    }
-}
-
 pub(crate) fn decode_anchor(r: &mut Reader<'_>) -> hd_iface::anchor::Anchor {
     hd_iface::anchor::Anchor {
         decl: r.u32(),
         member: r.u32(),
         tok: r.u32(),
         count: r.u32(),
-    }
-}
-
-pub(crate) fn write_labels(w: &mut Writer, labels: &[IfaceLabel]) {
-    w.len_of(labels);
-    for label in labels {
-        w.str(&label.module);
-        encode_anchor(w, &label.anchor);
-        w.str(&label.message);
     }
 }
 
@@ -301,33 +226,6 @@ pub(crate) fn read_labels(r: &mut Reader<'_>) -> Vec<IfaceLabel> {
             message: r.str().to_owned(),
         })
         .collect()
-}
-
-pub(crate) fn encode_iface_diags(d: &IfaceDiags) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(d);
-    for (m, code, severity, a, msg, fixes, labels) in d {
-        w.u32(u32_of(*m));
-        w.str(code.as_str());
-        w.u8(u8::from(*severity == Severity::Warning));
-        encode_anchor(&mut w, a);
-        w.str(msg);
-        w.len_of(fixes);
-        for f in fixes {
-            w.str(&f.title);
-            w.u8(u8::from(f.exact));
-            w.len_of(&f.edits);
-            for (m, a, lo, hi, text) in &f.edits {
-                w.u32(u32_of(*m));
-                encode_anchor(&mut w, a);
-                w.u32(*lo);
-                w.u32(*hi);
-                w.str(text);
-            }
-        }
-        write_labels(&mut w, labels);
-    }
-    w.bytes
 }
 
 pub(crate) fn decode_iface_diags(b: &[u8]) -> Option<IfaceDiags> {

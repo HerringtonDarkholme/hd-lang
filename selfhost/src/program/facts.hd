@@ -1,9 +1,11 @@
 ## What a job reads of a type, an item and a callee, and what the build knows
 ## by name. The stage works a type's out of its declarations
-## ([`type_facts`]), and an item's out of its own (`pkg.program.items`); the
-## driver gives the names with the settings ([`read_known`]), as rows of the
-## tables before them, `NONE` for none.
+## ([`type_facts`]), and an item's out of its own (`pkg.program.items`).
+use std.collections.Set
+use pkg.emit.runtime.runtime_items
+use pkg.program.settings.Settings
 use pkg.inline.program.{Hint, Signature}
+use pkg.layout.facts.room_bytes
 use pkg.mono.env.Template
 use pkg.mono.lanes.Shape
 use pkg.mono.origins.{Builder, Shape as Shapes}
@@ -13,10 +15,10 @@ use pkg.opt.simd_reference.Constructors
 use pkg.opt.structures.env.{Traversal}
 use pkg.program.cost.{ONE, Size}
 use pkg.program.types.{Names, Types}
-use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{Pool}
+use pkg.resolve.names.Known as StdNames
+use pkg.types.intern.{IMPL, MEMBER, NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool}
 use pkg.types.sealed.{CopyDecl, SealedTraits}
-use pkg.types.wire.{Reader, Tables, Told, read_told}
 
 let DROPS: u32 = 1
 let COUNTED: u32 = 2
@@ -365,8 +367,7 @@ pub struct CallFacts:
     ## The item and arguments a trait call chosen as an impl runs.
     pub target: (u32, u32)? = .None
 
-## What the stage must know of the program by name, given once with its
-## settings.
+## What the stage must know of the program by name ([`known_names`]).
 pub struct Known:
     ## The traits the compiler answers for, and std's private templates.
     pub sealed: SealedTraits = SealedTraits {}
@@ -382,7 +383,9 @@ pub struct Known:
     pub walker: u32 = NONE
     pub data_variant: u32 = NONE
     pub data_member: u32 = NONE
-    ## What finds a fact of a type, and a reference to one.
+    ## What a type's facts are, and what finds one of them, and a reference to
+    ## one.
+    pub facts: u32 = NONE
     pub fact_find: u32 = NONE
     pub fact_find_ref: u32 = NONE
     ## `Result`, which the code of a crossing literal gives.
@@ -398,8 +401,8 @@ pub struct Known:
     ## `NONE`: a member's getter and a variant's test.
     pub get_place: u32 = NONE
     pub holds_place: u32 = NONE
-    ## What makes a constant vector, all `NONE` for a program without
-    ## `std.simd`.
+    ## What makes a constant vector, all `NONE` once the program is found to
+    ## have no `std.simd`.
     pub vectors: Constructors = Constructors {
         from_fn: NONE,
         from_list: NONE,
@@ -423,91 +426,85 @@ impl Known:
                 _ => at = inner
         false
 
-## Tables, the rows of the items above in their order, the places of the
-## fields a handle fills, the place of a list's length, the bytes of a room,
-## one shape, the rows of the sealed traits, what finds a fact, `Result`, and a
-## count of templates.
-pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Known?:
-    t := read_told(r, pool, paths, told)?
-    let mut known = Known {
-        copy_trait: t.def_or_none(r.u32())?,
-        clone_trait: t.def_or_none(r.u32())?,
-        structure: t.def_or_none(r.u32())?,
-        index_method: t.def_or_none(r.u32())?,
-        into_iter: t.def_or_none(r.u32())?,
-        next: t.def_or_none(r.u32())?,
-        source: t.def_or_none(r.u32())?,
-        describer: t.def_or_none(r.u32())?,
-        walker: t.def_or_none(r.u32())?,
-        data_variant: t.def_or_none(r.u32())?,
-        data_member: t.def_or_none(r.u32())?,
-        buffer: t.def_or_none(r.u32())?,
-        field: t.def_or_none(r.u32())?,
-        variant: t.def_or_none(r.u32())?,
-        get_place: r.u32(),
-        holds_place: r.u32(),
-    }
-    known.types = Names {
-        ptr: t.def_or_none(r.u32())?,
-        suspend: t.def_or_none(r.u32())?,
-        vectors: Vectors { simd: t.def_or_none(r.u32())?, mask: t.def_or_none(r.u32())? },
-        any: t.def_or_none(r.u32())?,
-        inspectable: t.def_or_none(r.u32())?,
-        list: t.def_or_none(r.u32())?,
-    }
-    known.vectors = Constructors {
-        from_fn: t.def_or_none(r.u32())?,
-        from_list: t.def_or_none(r.u32())?,
-        push: t.def_or_none(r.u32())?,
-        with_capacity: t.def_or_none(r.u32())?,
-    }
-    known.types.len = r.u32()
-    known.types.room = r.u64()
-    known.shape = read_shape(r, &t)?
-    let mut factory = known.shape.clone()
-    factory.factory = true
-    known.factory_shape = factory
-    known.sealed = SealedTraits {
-        any: t.def_or_none(r.u32())?,
-        any_val: t.def_or_none(r.u32())?,
-        any_ref: t.def_or_none(r.u32())?,
-        inspectable: t.def_or_none(r.u32())?,
-        tuple: t.def_or_none(r.u32())?,
-        fn_trait: t.def_or_none(r.u32())?,
-        fn_mut_trait: t.def_or_none(r.u32())?,
-        structure: t.def_or_none(r.u32())?,
-        union_type: t.def_or_none(r.u32())?,
-        static_bound: t.def_or_none(r.u32())?,
-        copy: t.def_or_none(r.u32())?,
-        clone: t.def_or_none(r.u32())?,
-        list: t.def_or_none(r.u32())?,
-        map: t.def_or_none(r.u32())?,
-        suspend: t.def_or_none(r.u32())?,
-        marker: t.def_or_none(r.u32())?,
-        send: t.def_or_none(r.u32())?,
-        sync: t.def_or_none(r.u32())?,
-        wire: t.def_or_none(r.u32())?,
-        remote: t.def_or_none(r.u32())?,
-        ptr: t.def_or_none(r.u32())?,
-    }
-    known.fact_find = t.def_or_none(r.u32())?
-    known.fact_find_ref = t.def_or_none(r.u32())?
-    known.result = t.def_or_none(r.u32())?
-    for _ in 0..r.count():
-        known.templates.push(
-            Template { own: t.def(r.u32())?, method: t.def(r.u32())?, trait_: t.def(r.u32())? },
-        )
-    if r.ok(): .Some(known) else: .None
+## The functions that emitted code calls by name, with arguments it owns, so
+## that none lends a parameter: the runtime's of a build that `given` describes,
+## what an entry's result is handed to, and the codecs of a host boundary.
+pub fn glue_items(paths: &mut Paths, given: &Settings) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for (module, name) in runtime_items(given.checked, given.report):
+        _ := out.insert(paths.item("std", module.slice("std.".len(), module.len()), name))
+    for name in ["entry_status", "entry_status_error", "entry_status_dyn_ref", "host_provider"]:
+        _ := out.insert(paths.item("std", "rt.entry", name))
+    for name in ["host_encode", "host_decode", "package_encode", "package_decode"]:
+        _ := out.insert(paths.item("std", "host", name))
+    out
 
-# The fact list's type and the facts type, `NONE` for a program with none;
-# then the builder's `start` and `push`. What the start forwards to is read
-# from the bodies (`pkg.program.made.list_starts`).
-fn read_shape(r: &mut Reader, t: &Tables) -> Shapes?:
-    let mut out = Shapes {}
-    out.items = t.ty(r.u32())
-    out.facts = t.ty(r.u32())
-    start := t.def_or_none(r.u32())?
-    push := t.def_or_none(r.u32())?
-    if start != NONE:
-        out.builder = .Some(Builder { start, push })
-    .Some(out)
+## std's names, whose ids exist whether or not the program declares them: an
+## absent one equals none that it does. What only their declarations say,
+## `Build.know` adds.
+pub fn known_names(pool: &mut Pool, paths: &mut Paths, wasm64: bool) -> Known:
+    std := StdNames::new(paths)
+    push := paths.intern(std.from_list_literal, MEMBER, "literal_push")
+    with_capacity := paths.intern(std.from_list_literal, MEMBER, "literal_with_capacity")
+    simd := paths.def_module(std.simd)
+    lanes := paths.intern(simd, IMPL, "impl[T < Lane, N < const usize] Simd[T, N]")
+    facts := pool.intern_ty(&.Adt(.Declared(std.facts), EMPTY_LIST))
+    shape := Shapes { facts: .Some(facts), builder: .Some(Builder { start: with_capacity, push }) }
+    let mut factory_shape = shape.clone()
+    factory_shape.factory = true
+    let mut templates: List[Template] = []
+    for (trait_, methods) in [
+        (paths.item("std", "format", "DbgStructural"), ["show"]),
+        (paths.item("std", "remote", "WireStructural"), ["put", "take"]),
+        (std.clone, ["clone"]),
+    ]:
+        module := paths.def_module(trait_)
+        by := "impl[T] ${paths.segment(trait_)} for T by Structure"
+        template := paths.intern(module, IMPL, by)
+        for method in methods:
+            templates.push(
+                Template {
+                    own: paths.intern(template, MEMBER, method),
+                    method: paths.intern(trait_, MEMBER, method),
+                    trait_,
+                },
+            )
+    Known {
+        sealed: SealedTraits::of(&std),
+        templates,
+        copy_trait: std.copy,
+        clone_trait: std.clone,
+        structure: std.structure,
+        index_method: paths.intern(std.index, MEMBER, "index"),
+        into_iter: paths.intern(std.iterable, MEMBER, "into_iter"),
+        next: paths.intern(std.iterator, MEMBER, "next"),
+        source: std.source,
+        describer: std.describer,
+        walker: std.walker,
+        data_variant: paths.intern(std.walker, MEMBER, "data_variant"),
+        data_member: paths.intern(std.walker, MEMBER, "data_member"),
+        facts: std.facts,
+        fact_find: std.fact_find,
+        fact_find_ref: std.fact_find_ref,
+        result: std.result,
+        types: Names {
+            ptr: std.ptr,
+            suspend: std.suspend,
+            vectors: Vectors { simd: std.simd, mask: std.mask },
+            any: std.any,
+            inspectable: std.inspectable,
+            list: std.list,
+            room: room_bytes(wasm64),
+        },
+        buffer: paths.item("std", "rt.memory", "Buffer"),
+        field: paths.item("std", "meta", "FieldRecord"),
+        variant: paths.item("std", "meta", "VariantRecord"),
+        vectors: Constructors {
+            from_fn: paths.intern(lanes, MEMBER, "from_fn"),
+            from_list: paths.intern(lanes, MEMBER, "from_list"),
+            push,
+            with_capacity,
+        },
+        shape,
+        factory_shape,
+    }

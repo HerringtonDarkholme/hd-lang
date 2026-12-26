@@ -20,6 +20,7 @@ pub use self.{
     header,
     init,
     lends,
+    linted,
     members,
     plans,
     moved,

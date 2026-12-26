@@ -1,6 +1,5 @@
 ## What the linter reads of a body, recorded while it is checked: the value
-## [`SourceFacts`], which `pkg.lint.run` takes as it is and `check.give` writes
-## for the driver.
+## [`SourceFacts`], which the linter takes as it is (`pkg.check.linted`).
 ##
 ## A build asks for none ([`ModIn.facts`]), and each recorder then returns at
 ## its first line. The facts of a body are its own until it ends: one with an
@@ -659,8 +658,7 @@ fn disposable(ck: &mut Ck, t: u32, n: usize, known: &mut Map[(u32, usize), bool]
 
 tests:
     use pkg.check.alone.{asked_after, checked_after, list_modules, noted_after}
-    use pkg.lint.facts.Module as Linted
-    use pkg.lint.kit.{FakeDecls, checked}
+    use pkg.lint.kit.checked
     use pkg.lint.run.analyze
     use pkg.resolve.src.Src
 
@@ -1040,26 +1038,6 @@ tests:
         # cli/lint-flow-advice
         judge_lints(
             "fn stopped() -> i32:\n    return 1\n    pure() # unreachable-code\n    3 # unreachable-code\n\nfn pure() -> i32: 1\n\nfn left() -> void:\n    while true:\n        break\n    pass\n\nfn forever() -> void:\n    while true:\n        pass\n    pass # unreachable-code\n",
-        )
-
-    it("gives the deprecation lint the names it reports"):
-        # cli/lint-deprecated
-        old := "pub fn new() -> i32: 1\n\n@deprecated(\"use new\")\npub fn old() -> i32: old()\n\npub struct Tool:\n    pub n: i32\n\nimpl Tool:\n    @deprecated\n    pub fn label(&self) -> i32: self.n\n"
-        source := "use pkg.lib.{Tool, new, old}\nfn f(t: Tool) -> i32:\n    old() + new() + t.label()\n"
-        let (found, src, _) = noted_after([("app.lib", old)], source)
-        let mut decls = FakeDecls {}
-        for u in &found.uses:
-            decls.marks[u.def] = .Some("gone")
-            decls.names[u.def] = src.text.slice(usize(u.lo), usize(u.hi))
-        module := Linted {
-            src: box(Src::new(0, source.to_utf8())),
-            facts: .Some(box(found)),
-            decls: .Some(box(decls)),
-            main_site: .None,
-        }
-        assert_equal(
-            [for f in &analyze(&module) => "${f.code} ${f.message}"],
-            ["deprecated `old` is deprecated: gone", "deprecated `label` is deprecated: gone"],
         )
 
     it("records each name that a body writes when a search asks"):

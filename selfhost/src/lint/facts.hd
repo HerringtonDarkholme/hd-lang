@@ -1,13 +1,12 @@
-## What the linter reads besides syntax: the checker's completed facts
-## (`hd_driver::check::comparison::SourceFacts`), the module's resolved
-## declarations (`hd_iface::facts::DeclView`) and the executable graph
-## (`hd_project::MainSite`).
+## What the linter reads besides syntax: the checker's completed facts, the
+## module's resolved declarations and where its `main` stands.
 ##
-## The checker records them when a run asks (`pkg.check.noted`), and gives
-## the driver the same value (`pkg.check.facts_wire`). A node is its preorder
+## The checker records the facts when a run asks (`pkg.check.noted`), and
+## answers for the declarations (`pkg.check.linted`). A node is its preorder
 ## index in the module's tree (`pkg.resolve.src.Src`), a primitive type its
 ## number in `pkg.types.pool` (`I8`..`STRING`), a definition its `u32`.
 use pkg.resolve.src.Src
+pub use pkg.resolve.world.{MainSite, Role}
 
 ## One ordering comparison: its binary node and each operand's checked
 ## primitive type, when it is one.
@@ -189,8 +188,9 @@ pub trait Decls:
     fn derivation_block(&self, node: usize) -> bool
     ## The item a single written name binds in the module's scope.
     fn item_named(&self, name: string) -> DeclItem?
-    ## The `@derive` implementations of the unit's nominal types.
-    fn derived(&self) -> List[Derived]
+    ## The `@derive` implementations of the types `targets`, those that the
+    ## unit declares.
+    fn derived(&self, targets: &List[u32]) -> List[Derived]
     ## The `@deprecated` mark a use names, unless the use is inside the
     ## marked item itself (`cli.lint.deprecated.own`).
     fn deprecation(&self, used: &WrittenUse) -> Mark?
@@ -200,27 +200,7 @@ pub trait Decls:
     ## Whether `def` is a module's path.
     fn is_module(&self, def: u32) -> bool
 
-## What kind of source a module is (`hd_project::Role`).
-@derive(Eq, Debug)
-pub enum Role:
-    Lib
-    Exe
-    Test
-    Task
-
-## A written top-level `main` and its module's discovered source role.
-pub struct MainSite:
-    ## The header's bytes.
-    pub lo: u32
-    pub hi: u32
-    pub public: bool
-    pub entry_module: bool
-    pub make_public_exact: bool
-    pub role: Role
-    pub entry: bool
-    pub source_root: bool
-
-## One verified module, as the driver hands it to the linter.
+## One verified module, as the check hands it to the linter.
 pub struct Module:
     pub src: *Src
     ## `.None` when the module was not checked.

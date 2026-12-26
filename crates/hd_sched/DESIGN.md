@@ -60,10 +60,10 @@ owns what each task does.
   `PackageResult`, so no program is built over an unchecked header. Its
   findings and use diagnostics are a `graph` entry keyed by `hdr_key`
   (crates/hd_cache/DESIGN.md §5.2), looked up before it runs.
-- **Closures and impl universes.** A unit's closure is a lazy fold over
-  the module graph's unit edges (`contexts::Fold`): the first task that
-  asks computes each unit's reach once, as a persistent set that starts
-  from its deepest dependency's and shares its structure. Each solving
+- **Closures and impl universes.** A unit's closure is a fold over
+  the module graph's unit edges (`Reaches` of `selfhost/src/graph/reach.hd`):
+  each unit's reach is computed once, as a bitmap in chunks that shares
+  each chunk that a unit it uses holds whole. Each solving
   context (a module's bodies, a `HeaderCheck`) interns the units of
   its closure that carry argument-owned impls into one impl universe
   ([docs/compiler/type-checking.md (trait solver) §3.2](../../docs/compiler/type-checking.md#32-owner-units)).
@@ -86,9 +86,11 @@ owns what each task does.
   `ModulePrep(m)` waits for the interfaces of that wider closure.
 - **Cache checks are tasks too.** A key can be computed only when the
   deep hashes it names are known, so "compute key, look up, skip or run"
-  is the first step of each `UnitIface`, `HeaderCheck` and
-  `ModulePrep` task. `ModulePrep(m)` computes `check_key(m)` from the
-  closure's deep hashes and the module's source, and runs the body and finish stages, in the same task, only on a miss.
+  is a step of the run's loop (`selfhost/src/graph/run.hd`), which is told
+  each job that ended. Work whose stored row still holds becomes no task;
+  the loop takes the row and goes on in the same call. A `ModulePrep(m)`
+  whose row does not hold looks up the `check` entry under the key that
+  the loop gave it, and runs the body and finish stages, in the same task, only on a miss.
 - **Parsing is on demand.** Outside `hd check`, no `Parse` task is
   created. The task that misses parses the file it reads through a
   per-run slot, so a file parsed once in a run is not parsed again.
@@ -99,8 +101,7 @@ owns what each task does.
 pub trait Spawn {
     fn add(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
     fn edge(&self, from: TaskId, to: TaskId);
-    fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
-    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32);
+    fn add_held(&self, kind: TaskKind, deps: &[TaskId], priority: u32) -> TaskId;
     fn near(&self, task: TaskId, first: TaskId);
     fn release(&self, id: TaskId);
 }
@@ -166,9 +167,9 @@ became ready; the driver reports a nonzero count as an internal error.
 
 ### 6.3 Priority
 
-Priority only affects speed, never output. `Run::unit_graph` adds tasks
-held, ranks them by critical path through `Spawn::rank` and
-`Run::task_cost`, then releases them. The pool and serial `Priority`
+Priority only affects speed, never output. The run's loop
+(`selfhost/src/graph/run.hd`) gives each job its critical path as its rank,
+and `Run::spawn` adds the task held with that priority. The pool and serial `Priority`
 order run the highest priority first, with creation order breaking ties.
 
 `Spawn::near(task, first)` says that `task` reuses what `first` left on the
@@ -176,7 +177,7 @@ thread that ran it: a front stage's instance keeps the unit it built and
 the modules it read. When the first ready task is at home on another pool
 thread, a thread takes the first one at home on itself instead, and the
 other's only when it has none, so no thread waits while work is ready.
-`unit_graph` puts a unit's interface near the parse of
+The driver puts a unit's interface near the parse of
 its first module, and the unit's header checks and module jobs near its
 interface. Every task has one entry in the queue of all and at most one in
 its home's queue; the entry left behind is dead and dropped when met, so a

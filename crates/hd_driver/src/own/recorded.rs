@@ -31,7 +31,7 @@ pub(crate) struct Summary {
     /// The fields of each reference parameter's referent that it may touch;
     /// none of a member of a recursive component.
     pub(crate) fields: Section,
-    /// What the `own` view alone says of it ([`crate::own::summary_line`]).
+    /// The text of its line in the `own` view.
     pub(crate) view: Section,
     /// The value parameters its callers pass with no count, a bit each; a
     /// recursive component's member's are its fixed point.
@@ -104,9 +104,6 @@ impl Entry {
 #[derive(Default)]
 pub(super) struct Recorded {
     entries: Mutex<HashMap<Node, Entry>>,
-    /// After collection, what each instance that lends receives lent as
-    /// the whole-program pass leaves it (`Env::own_program`).
-    program: Mutex<HashMap<Node, u64>>,
 }
 
 impl Recorded {
@@ -163,30 +160,6 @@ impl Recorded {
         let e = entries.entry(node).or_default();
         e.summary = summary;
         e.copy = copy.map(Arc::new);
-    }
-
-    /// Runs `f` on a copy of what each instance lends, once collection is
-    /// done, and keeps the result as what it receives lent in the program
-    /// ([`Recorded::program_lent`]); its summary stays as its component left
-    /// it.
-    pub(super) fn lent_after_collection(&self, mut f: impl FnMut(&Node, &mut u64)) {
-        let program = lock(&self.entries)
-            .iter()
-            .filter(|(_, e)| e.summary.lends != 0)
-            .map(|(n, e)| {
-                let mut m = e.summary.lends;
-                f(n, &mut m);
-                (*n, m)
-            })
-            .collect();
-        *lock(&self.program) = program;
-    }
-
-    /// What `node` receives lent once the whole-program pass ran, else
-    /// what its summary lends. Read after collection, by no stored result.
-    pub(super) fn program_lent(&self, node: Node) -> u64 {
-        let known = lock(&self.program).get(&node).copied();
-        known.unwrap_or_else(|| self.after_collection(node).0.lends)
     }
 
     /// `node`'s summary, as its component left it, and whether a call of it

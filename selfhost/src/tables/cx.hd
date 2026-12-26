@@ -20,9 +20,9 @@ use pkg.emit.layout.{
     new_env,
 }
 use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
-use pkg.emit.tables.ProgramTables
+use pkg.emit.tables.{ProgramTables, Table}
 use pkg.emit.unit.ShimRequest
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.Hash128
 use pkg.host_abi.c.{Table as CTable, decode as decode_c}
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
@@ -111,9 +111,8 @@ pub struct Cx:
     slot_rows: Map[u32, bool] = {}
     ## What the link takes.
     pub made: ProgramTables = ProgramTables {}
-    ## The tables, each in its stored form, and one's number by its hash.
-    pub tables: List[List[u8]] = []
-    at: Map[Hash128, u64] = {}
+    # The number of each of its tables.
+    at: Map[Table, u64] = {}
     ## The steps the coercions' walk of their tables took.
     pub work: usize = 0
     ## The numbered recursive types: one's definition is `.None` until it is
@@ -310,26 +309,24 @@ impl Cx:
         self.slot_rows[m] = found
         found
 
-    ## The number of the table stored as `form`: that of an equal one made
-    ## before.
-    pub fn table(&mut self, form: List[u8]) -> u64:
-        hash := xxh3_128(&form)
-        match self.at.get(&hash):
+    ## The number of `table`: that of an equal one made before.
+    pub fn table(&mut self, table: Table) -> u64:
+        match self.at.get(&table):
             .Some(k) => return *k
             .None => pass
         k := self.reserve()
-        self.at[hash] = k
-        self.fill(k, form)
+        self.at[table.clone()] = k
+        self.fill(k, table)
         k
 
     ## The number of a table that [`Cx.fill`] gives later: its own slots name
     ## it.
     pub fn reserve(&mut self) -> u64:
-        self.tables.push([])
-        u64(self.tables.len() - 1)
+        self.made.tables.push(Table {})
+        u64(self.made.tables.len() - 1)
 
-    pub fn fill(&mut self, k: u64, form: List[u8]) -> void:
-        self.tables[usize(k)] = form
+    pub fn fill(&mut self, k: u64, table: Table) -> void:
+        self.made.tables[usize(k)] = table
 
     pub fn package(&mut self, def: u32) -> *Package:
         match self.packages.get(&def):

@@ -1,0 +1,255 @@
+## The `expect.txt` of a command-line case (`spec/conformance/README.md`,
+## "expect.txt"): the steps of the case, each a command and what it must do.
+use pkg.doc_files.ToolError
+use std.convert.TryFrom
+use std.text.StringBuilder
+
+## One `run:` line and the assertions that follow it.
+@derive(Eq, Debug)
+pub struct Step:
+    ## The arguments of `hd`.
+    pub words: List[string]
+    pub exit: u8? = .None
+    pub stdout: List[string] = []
+    pub stdout_json: string? = .None
+    pub stderr: List[string] = []
+    pub stderr_json: string? = .None
+    ## `transcript: PATH`: standard output is the text of this file.
+    pub transcript: string? = .None
+    ## `file: PATH` is `(true, PATH)`, and `no-file: PATH` is `(false, PATH)`.
+    pub files: List[(bool, string)] = []
+    ## `same-text: PATH WANT`: the two files hold the same text.
+    pub same_text: List[(string, string)] = []
+    ## `lsp-session: PATH`: standard input is this file's messages, framed, and
+    ## standard output is judged unframed.
+    pub lsp_session: string? = .None
+
+fn refused[T](message: string) -> Result[T, ToolError]:
+    .Err(.Host(message))
+
+# What the next character of a command line is inside of.
+enum Quote:
+    Bare
+    Single
+    Double
+
+# cost: one pass over the line, with one character of state.
+## Splits a command line into POSIX shell words without running a shell:
+## quotes and backslashes are read, and nothing is expanded. A `#` that starts
+## a word begins a comment.
+pub fn words(line: string) -> Result[List[string], ToolError]:
+    let mut found: List[string] = []
+    let mut word = StringBuilder::new()
+    let started = false
+    let quote: Quote = .Bare
+    let escaped = false
+    for c in line.chars():
+        if escaped:
+            escaped = false
+            match quote:
+                .Double if !"\"\\\$`".contains("$c") => word.push_char('\\')
+                _ => pass
+            word.push_char(c)
+            continue
+        match quote:
+            .Single =>
+                if c == '\'': quote = .Bare else: word.push_char(c)
+            .Double =>
+                if c == '"': quote = .Bare else if c == '\\': escaped = true else: word.push_char(c)
+            .Bare =>
+                if c == ' ' || c == '\t' || c == '\n':
+                    if started:
+                        found.push(word.build())
+                        word = StringBuilder::new()
+                        started = false
+                    continue
+                if c == '#' && !started:
+                    return .Ok(found)
+                started = true
+                if c == '\'':
+                    quote = .Single
+                else if c == '"':
+                    quote = .Double
+                else if c == '\\':
+                    escaped = true
+                else:
+                    word.push_char(c)
+    match quote:
+        .Bare if !escaped => pass
+        _ => return refused("unterminated quote or trailing backslash")
+    if started:
+        found.push(word.build())
+    .Ok(found)
+
+# cost: one pass over the text.
+## Decodes the escapes of the README's "Standard Output": `\\`, `\t` and
+## `\u{H}`.
+fn unescape(text: string) -> Result[string, ToolError]:
+    let mut out = StringBuilder::new()
+    let mut chars = text.chars()
+    while (next := chars.next()).is_some():
+        c := next.expect("a character")
+        if c != '\\':
+            out.push_char(c)
+            continue
+        match chars.next():
+            .Some('\\') => out.push_char('\\')
+            .Some('t') => out.push_char('\t')
+            .Some('u') =>
+                if chars.next() != .Some('{'):
+                    return refused("bad escape in `$text`")
+                let digits = ""
+                while true:
+                    match chars.next():
+                        .Some('}') => break
+                        .Some(d) if d.to_digit(16).is_some() && digits.len() < 6 => digits += "$d"
+                        _ => return refused("bad \\u escape in `$text`")
+                scalar := u32::parse_radix(digits, 16)
+                    .ok()
+                    .and_then(fn(code): char::try_from(code).ok())
+                let .Some(decoded) = scalar else:
+                    return refused("bad \\u scalar in `$text`")
+                out.push_char(decoded)
+            _ => return refused("bad escape in `$text`")
+    .Ok(out.build())
+
+fn once(slot: &mut (string?), value: string, line: string) -> Result[void, ToolError]:
+    if slot.is_some():
+        return refused("given twice: $line")
+    *slot = .Some(value)
+    .Ok(())
+
+# cost: one pass over the text.
+## The steps of the `expect.txt` that holds `text`.
+pub fn parse(text: string) -> Result[List[Step], ToolError]:
+    let mut steps: List[Step] = []
+    for line in text.lines():
+        if line.is_empty() || line.starts_with("#"):
+            continue
+        let .Some((kind, value)) = (
+            line.split_once(": ")
+                .or_else(fn():
+                    line.strip_suffix(":").map(fn(kind): (kind, ""))
+                )
+        ) else:
+            return refused("bad expect.txt line: $line")
+        if kind == "run":
+            found := words(value)
+                .map_err(fn(error): ToolError.Host("bad run line ($error): $line"))?
+            if found.first() != .Some("hd"):
+                return refused("run line does not start with hd: $line")
+            steps.push(Step { words: found.slice(1, found.len()) })
+            continue
+        if steps.is_empty():
+            return refused("line before the first run: $line")
+        step := &mut steps[steps.len() - 1]
+        match kind:
+            "exit" =>
+                let .Ok(code) = value.parse::[u8]() else:
+                    return refused("bad exit: $line")
+                step.exit = .Some(code)
+            "stdout" => step.stdout.push(unescape(value)?)
+            "stderr" => step.stderr.push(unescape(value)?)
+            "stdout-json" => once(&mut step.stdout_json, value, line)?
+            "stderr-json" => once(&mut step.stderr_json, value, line)?
+            "transcript" => once(&mut step.transcript, value, line)?
+            "lsp-session" => once(&mut step.lsp_session, value, line)?
+            "file" => step.files.push((true, value))
+            "no-file" => step.files.push((false, value))
+            "same-text" =>
+                let .Some(pair) = value.split_once(" ") else:
+                    return refused("same-text takes PATH WANT: $line")
+                step.same_text.push(pair)
+            _ => return refused("unknown expect.txt line: $line")
+    .Ok(steps)
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "words keep quoted and escaped arguments",
+        [
+            ("", []),
+            ("hd test", ["hd", "test"]),
+            ("hd\ttest  file.hd", ["hd", "test", "file.hd"]),
+            (
+                "hd test --filter 'equal with reason'",
+                ["hd", "test", "--filter", "equal with reason"],
+            ),
+            (
+                "hd \"equal with reason\" escaped\\ space \"\" '' ab\"cd\"'ef' λ",
+                ["hd", "equal with reason", "escaped space", "", "", "abcdef", "λ"],
+            ),
+            ("hd 'a\\b' \"a\\q\" \"a\\\"b\" \"a\\\\b\"", ["hd", "a\\b", "a\\q", "a\"b", "a\\b"]),
+            ("hd '\$HOME' '*' ';' a#b # comment", ["hd", "\$HOME", "*", ";", "a#b"]),
+        ],
+        body=fn!(row: (string, List[string])):
+            assert_equal(words(row._0).expect("valid words"), row._1)
+    )
+
+    it("an open quote or a trailing backslash is refused"):
+        for line in ["hd 'unfinished", "hd \"unfinished", "hd unfinished\\", "hd \"unfinished\\"]:
+            assert(words(line).is_err())
+
+    it("escapes decode, and a bad one is refused"):
+        assert_equal(unescape("a\\\\b\\tc\\u{1F600}\\u{41}").expect("escapes"), "a\\b\tc😀A")
+        for bad in [
+            "\\",
+            "\\n",
+            "\\u41",
+            "\\u{",
+            "\\u{}",
+            "\\u{110000}",
+            "\\u{1234567}",
+            "\\u{4g}",
+        ]:
+            assert(unescape(bad).is_err(), reason=bad)
+
+    it("a case's steps hold the lines after each run"):
+        steps := parse(
+            """# a comment
+run: hd check --format json src/a.hd
+
+exit: 101
+stdout-json: [{"kind":null}]
+run: hd run
+stdout: one
+stdout:
+stderr: a\\tb
+file: out/a.txt
+no-file: out/b.txt
+same-text: out/a.txt want/a.txt
+run: hd lsp
+lsp-session: session.jsonl
+transcript: t.txt
+stderr-json: []
+""",
+        )
+            .expect("parses")
+        assert_equal(steps.len(), 3)
+        assert_equal(&steps[0].words, &["check", "--format", "json", "src/a.hd"])
+        assert_equal(steps[0].exit, .Some(101))
+        assert_equal(steps[0].stdout_json, .Some("[{\"kind\":null}]"))
+        assert_equal(&steps[1].stdout, &["one", ""])
+        assert_equal(&steps[1].stderr, &["a\tb"])
+        assert_equal(&steps[1].files, &[(true, "out/a.txt"), (false, "out/b.txt")])
+        assert_equal(&steps[1].same_text, &[("out/a.txt", "want/a.txt")])
+        assert_equal(steps[2].lsp_session, .Some("session.jsonl"))
+        assert_equal(steps[2].transcript, .Some("t.txt"))
+        assert_equal(steps[2].stderr_json, .Some("[]"))
+
+    it_each(
+        "a line that is no assertion is refused",
+        [
+            "exit: 0",
+            "run: hd\nexit: 256",
+            "run: hd\nexits",
+            "run: hd\nprints: a",
+            "run: hd\nsame-text: a",
+            "run: node a.js",
+            "run: hd 'a",
+            "run: hd\ntranscript: a\ntranscript: b",
+            "run: hd\nstdout-json: []\nstdout-json: []",
+        ],
+        body=fn!(text: string): assert(parse(text).is_err(), reason=text)
+    )

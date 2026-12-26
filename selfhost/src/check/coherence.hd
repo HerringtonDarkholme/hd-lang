@@ -14,12 +14,14 @@
 ## argument of its own, and a parameter for the other's. Neither names the
 ## other, so [`apart`] compares them once for the whole program.
 ##
-## Cost: the heads of the traits the modules implement, once; a head is unified
-## only with the earlier ones whose target and first trait argument have its
-## constructors.
+## Cost: a unit's heads of a trait are read once in a run, and those of the
+## units that a unit's heads name once for it; a head is unified only with those
+## whose target and first trait argument have its constructors. So a job for one
+## module of a unit costs what the module has, not what the unit has.
 use std.collections.Set
 use pkg.check.header.Fault
 use pkg.resolve.anchor.AnchorRow
+use pkg.resolve.overlap.{HeadIndex, head_index, key_of}
 use pkg.resolve.item.{
     DERIVATION,
     DERIVED,
@@ -29,51 +31,98 @@ use pkg.resolve.item.{
     ItemData,
     TUPLE_TEMPLATE,
     UNION_TEMPLATE,
+    WRITTEN,
 }
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.state.Unit
 use pkg.resolve.world.{Answers, Implemented, Store}
-use pkg.resolve.unify.{Head, HeadKey, common, head_key}
+use pkg.resolve.unify.{Head, common}
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 use pkg.types.pool.{NO_DEPS, TUPLE, TyData}
 
-# An implementation of the unit: the module that holds it, `.None` for one that
-# is not checked now, and its place in the order that errors go by.
+# How the implementations of a unit are ordered: by rank, by module, then by
+# their place in its file.
+type Order = (u8, string, u32, u32, u32)
+
+# An implementation of the modules that are checked, by the index of its own.
 struct Own:
-    module: usize?
+    module: usize
     item: *Item
-    order: (u8, string, u32, u32, u32)
+    order: Order
 
-# The units that a check reads.
-struct Read:
-    u: *mut Unit
-    names: *mut Names
-    # The unit's own implementations, and which of them the checked modules
-    # hold.
-    home: (*mut Implemented)?
-    given: Set[u32]
+# The units that declare `defs`, but not the unit of `u`.
+fn beside(u: *mut Unit, defs: &List[u32]) -> List[string]:
+    let mut met: Set[string] = Set::new()
+    let mut out: List[string] = []
+    for d in defs:
+        for unit in u.declaring(*d):
+            if unit != u.r.home && met.insert(unit):
+                out.push(unit)
+    out
 
-impl Read:
-    # The implementations of `trait_` in the units that declare `defs`, but not
-    # this unit's own, which are given apart, in their order.
-    fn of(&mut self, trait_: u32, defs: &List[u32]) -> List[*Item]:
-        let mut asked: Set[string] = Set::new()
-        let mut out: List[*Item] = []
-        for d in defs:
-            for unit in self.u.declaring(*d):
-                if unit == self.u.r.home || !asked.insert(unit):
-                    continue
-                for found in self.u.impls_in(unit):
-                    out.extend(found.of(trait_))
-        out
+# The implementations of the sealed trait `bound`, whose own unit may be the
+# one that is checked.
+fn members_of(u: *mut Unit, bound: u32) -> List[*Item]:
+    let mut out: List[*Item] = []
+    for unit in beside(u, &[u.names.known.copy, bound]):
+        for found in u.impls_in(unit):
+            out.extend(found.of(bound))
+    for home in u.impls_in(u.r.home):
+        out.extend(home.of(bound))
+    out
 
-    # Those in the unit's modules that are not checked now.
-    fn beside(&self, trait_: u32) -> List[*Item]:
-        match self.home:
-            .Some(home) => [for it in home.of(trait_) if !self.given.contains(&it.def) => it]
-            .None => []
+# Adds the heads of the implementations of `trait_` in the unit `unit`.
+fn add_heads(u: *mut Unit, unit: string, trait_: u32, index: &mut HeadIndex) -> void:
+    let .Some(found) = u.impls_in(unit) else:
+        return
+    for it in found.of(trait_):
+        match &it.data:
+            .Impl(data) if data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE =>
+                index.templates.push((data.kind, it.def))
+            _ => pass
+        for h in heads(u.names, it, fn(bound: u32): members_of(u, bound)):
+            index.add(u.names, h, 0)
+
+# The heads of the implementations of `trait_` in the unit `unit`. Cost: the
+# first ask reads each once.
+fn heads_in(u: *mut Unit, unit: string, trait_: u32) -> *HeadIndex:
+    let .Some(found) = u.impls_in(unit) else:
+        return box(head_index())
+    for known in found.heads.get(&trait_):
+        return *known
+    let mut index = head_index()
+    add_heads(u, unit, trait_, &mut index)
+    made := box(index)
+    found.heads[trait_] = made
+    made
+
+# The heads that the unit's own implementations of `trait_` may overlap with:
+# those of std's core and of the trait's unit, which many units ask for, then
+# those of the units that the unit's own heads name. Cost: the first ask of the
+# unit reads each head of the latter once.
+fn heads_beside(u: *mut Unit, trait_: u32) -> List[*HeadIndex]:
+    shared := beside(u, &[u.names.known.copy, trait_])
+    let mut out = [for unit in &shared => heads_in(u, *unit, trait_)]
+    let .Some(home) = u.impls_in(u.r.home) else:
+        return out
+    for known in home.beside.get(&trait_):
+        out.push(*known)
+        return out
+    let mut near: List[u32] = []
+    for it in home.of(trait_):
+        match &it.data:
+            .Impl(data) => near.extend(owners(u.names, data))
+            _ => pass
+    let mut index = head_index()
+    for unit in beside(u, &near):
+        if !shared.contains(&unit):
+            add_heads(u, unit, trait_, &mut index)
+    made := box(index)
+    home.beside[trait_] = made
+    out.push(made)
+    out
 
 # The declaration whose module may hold the implementations of any trait for
 # the type `t`: its constructor's, from the outside in through references
@@ -114,7 +163,6 @@ pub fn overlaps(
     anchors: &List[List[AnchorRow]],
 ) -> List[(usize, Fault)]:
     let mut own: Map[u32, List[Own]] = {}
-    let mut given: Set[u32] = Set::new()
     for k in 0..modules.len():
         let mut at: Map[u32, (u32, u32, u32)]? = .None
         for it in &modules[k]:
@@ -134,61 +182,96 @@ pub fn overlaps(
                 .None => pass
             let (decl, member, tok) = place
             order := (rank(data.kind), u.names.module_of(it.def), decl, member, tok)
-            _ := given.insert(it.def)
-            own.get_or_insert(data.trait_def, []).push(Own { module: .Some(k), item: *it, order })
+            own.get_or_insert(data.trait_def, []).push(Own { module: k, item: *it, order })
     let mut out: List[(usize, Fault)] = []
-    if own.is_empty():
-        return out
-    read := box(Read { u, names: u.names, home: u.impls_in(u.r.home), given })
     for (trait_, list) in &mut own:
-        for it in read.beside(*trait_):
-            let .Impl(data) = &it.data else:
-                continue
-            # Of another module, so its path tells the two apart.
-            order := (rank(data.kind), u.names.module_of(it.def), 0u32, 0u32, 0u32)
-            list.push(Own { module: .None, item: it, order })
         list.sort_by_key(fn(o: &Own): o.order)
-        one_trait(read, *trait_, list, &mut out)
+        one_trait(u, *trait_, list, &mut out)
     out
 
-# The overlaps of the implementations of `trait_` in `own`, in order.
-fn one_trait(read: *mut Read, trait_: u32, own: &List[Own], out: &mut List[(usize, Fault)]) -> void:
-    names := read.names
-    let mut near: List[u32] = []
+# The overlaps of the implementations of `trait_` in `own`, in order. Cost: the
+# heads that theirs may unify with.
+fn one_trait(u: *mut Unit, trait_: u32, own: &List[Own], out: &mut List[(usize, Fault)]) -> void:
+    names := u.names
+    others := heads_beside(u, trait_)
+    home := heads_in(u, u.r.home, trait_)
+    let mut orders: Map[u32, Order] = {}
     for o in own:
-        match &o.item.data:
-            .Impl(data) => near.extend(owners(names, data))
-            _ => pass
-    others := read.of(trait_, &near)
-    if own.len() + others.len() < 2:
-        return
-    let mut all: List[(*Item, usize?)] = [for it in others => (it, .None)]
+        orders[o.item.def] = o.order.clone()
     for o in own:
-        all.push((o.item, o.module))
-    let mut reported: Set[u32] = Set::new()
-    # Whether an implementation for every tuple, or every union, is there
-    # (`annot.template.tuple.overlap`).
-    templated(names, trait_, &all, TUPLE_TEMPLATE, &mut reported, out)
-    templated(names, trait_, &all, UNION_TEMPLATE, &mut reported, out)
-    let mut index = HeadIndex {}
-    set_of := fn(bound: u32) -> List[*Item]:
-        # The sealed trait's own unit may be the one that is checked.
-        let mut out = read.of(bound, &[names.known.copy, bound])
-        for home in read.home:
-            out.extend(home.of(bound))
-        out
-    for (it, module) in &all:
-        for b in heads(names, it, set_of):
-            match module:
-                .Some(k) if !reported.contains(&b.def) =>
-                    match index.meets(names, &b, it.generics.len(), fn(u: usize): u == 0):
-                        .Some((a, shared)) =>
-                            message := conflict(names, trait_, shared)
-                            out.push((k, overlapping(b.def, message, a.head.def)))
-                            _ := reported.insert(b.def)
-                        .None => pass
-                _ => pass
-            index.add(names, b, 0)
+        let .Impl(data) = &o.item.data else:
+            continue
+        match (
+            template_over(names, data, &others)
+                .or_else(fn(): template_over(names, data, &[home]))
+        ):
+            .Some(template) =>
+                message := conflict(names, trait_, data.self_ty)
+                out.push((o.module, overlapping(o.item.def, message, template)))
+                continue
+            .None => pass
+        for b in heads(names, o.item, fn(bound: u32): members_of(u, bound)):
+            let met: (u32, u32)? = .None
+            for index in &others:
+                if met.is_none():
+                    met = match index.meets(names, &b, o.item.generics.len(), fn(u: usize): u == 0):
+                        .Some((a, shared)) => .Some((a.head.def, shared))
+                        .None => .None
+            if met.is_none():
+                met = earlier(u, home, &orders, &b, o)
+            for (beside, shared) in met:
+                message := conflict(names, trait_, shared)
+                out.push((o.module, overlapping(b.def, message, beside)))
+            if met.is_some():
+                break
+
+# The first of the heads `home` of the unit that has an instance in common with
+# the head `b` of `o` and comes before it, and `b`'s target there. `orders` are
+# the places of those that are checked; the path of the module tells the place
+# of another from them.
+fn earlier(
+    u: *mut Unit,
+    home: *HeadIndex,
+    orders: &Map[u32, Order],
+    b: &Head,
+    o: &Own,
+) -> (u32, u32)?:
+    let mut before: List[(Order, usize)] = []
+    for i in home.fitting(key_of(u.names, b)):
+        def := home.heads[i].head.def
+        order := match orders.get(&def):
+            .Some(known) => known.clone()
+            .None =>
+                kind := u.item(def).and_then(kind_of).unwrap_or(WRITTEN)
+                (rank(kind), u.names.module_of(def), 0u32, 0u32, 0u32)
+        if def != b.def && order < o.order:
+            before.push((order, i))
+    before.sort()
+    for (_, i) in before:
+        a := &home.heads[i].head
+        for shared in common(u.names, a, b, o.item.generics.len()):
+            return .Some((a.def, shared))
+    .None
+
+fn kind_of(it: *Item) -> u8?:
+    match &it.data:
+        .Impl(data) => .Some(data.kind)
+        _ => .None
+
+# The implementation for every tuple, or every union, among `all`, when `data`
+# is of one tuple, or one union (`annot.template.tuple.overlap`).
+fn template_over(names: *mut Names, data: &ImplData, all: &List[*HeadIndex]) -> u32?:
+    kind := match names.pool.get(data.self_ty):
+        .Adt(.Product(_), _) => TUPLE_TEMPLATE
+        .Adt(.Sum, _) => UNION_TEMPLATE
+        _ => return .None
+    if data.kind == kind:
+        return .None
+    for index in all:
+        for (of, def) in &index.templates:
+            if of == kind:
+                return .Some(def)
+    .None
 
 # The heads that the implementation `it` stands for: its own, or for a sealed
 # blanket that of each member of the set. None for a template of every tuple
@@ -215,37 +298,6 @@ fn conflict(names: *mut Names, trait_: u32, shared: u32) -> string:
 
 fn overlapping(item: u32, message: string, beside: u32) -> Fault:
     Fault { item, slot: 0, code: "overlapping-impl", message, beside }
-
-# The implementations for one tuple, or union, beside the template of `kind`
-# for all of them.
-fn templated(
-    names: *mut Names,
-    trait_: u32,
-    all: &List[(*Item, usize?)],
-    kind: u8,
-    reported: &mut Set[u32],
-    out: &mut List[(usize, Fault)],
-) -> void:
-    let template = NONE
-    for (it, _) in all:
-        match &it.data:
-            .Impl(data) if data.kind == kind => template = it.def
-            _ => pass
-    if template == NONE:
-        return
-    for (it, module) in all:
-        let .Impl(data) = &it.data else:
-            continue
-        covered := match names.pool.get(data.self_ty):
-            .Adt(.Product(_), _) => kind == TUPLE_TEMPLATE
-            .Adt(.Sum, _) => kind == UNION_TEMPLATE
-            _ => false
-        match module:
-            .Some(k) if covered && data.kind != kind =>
-                _ := reported.insert(it.def)
-                message := conflict(names, trait_, data.self_ty)
-                out.push((k, overlapping(it.def, message, template)))
-            _ => pass
 
 ## A unit of a program, and whether [`overlaps`] judges its modules.
 pub struct Apart:
@@ -330,7 +382,7 @@ pub fn apart(store: *mut Store, world: *mut Answers, units: &List[Apart]) -> Lis
         # Whether the check of the unit `a` compares its own with those of `b`.
         sees := fn(a: usize, b: usize):
             told[a] && (a == b || by_unit.get(&a).is_some_and(fn(l): l.contains(&b)))
-        let mut index = HeadIndex {}
+        let mut index = head_index()
         for (unit, it) in list:
             unseen := fn(u: usize): !sees(u, unit) && !sees(unit, u)
             let met = false
@@ -427,74 +479,6 @@ fn functions(names: *mut Names, owner: u32, args: u32) -> List[u32]?:
         _ => pass
     .Some(out)
 
-type Key = (HeadKey?, HeadKey?)
-
-# A head, and the unit of a program that holds it.
-struct Placed:
-    head: Head
-    unit: usize
-
-# The heads seen so far by the constructors of the target and of the first
-# trait argument. One without a constructor fits every key.
-struct HeadIndex:
-    heads: List[Placed] = []
-    by: Map[Key, List[usize]] = {}
-    by_self: Map[HeadKey?, List[usize]] = {}
-    by_arg: Map[HeadKey?, List[usize]] = {}
-
-impl HeadIndex:
-    fn add(&mut self, names: *mut Names, head: Head, unit: usize) -> void:
-        j := self.heads.len()
-        key := key_of(names, &head)
-        self.heads.push(Placed { head, unit })
-        self.by.get_or_insert(key, []).push(j)
-        self.by_self.get_or_insert(key._0, []).push(j)
-        self.by_arg.get_or_insert(key._1, []).push(j)
-
-    # The earlier heads that a head of these constructors may unify with, in
-    # order. Cost: those heads.
-    fn fitting(&self, key: Key) -> List[usize]:
-        let (s, a) = key
-        let lists = match (s.is_some(), a.is_some()):
-            (true, true) =>
-                [
-                    self.by.get(&key),
-                    self.by.get(&(s, .None)),
-                    self.by.get(&(.None, a)),
-                    self.by.get(&(.None, .None)),
-                ]
-            (true, false) => [self.by_self.get(&s), self.by_self.get(&.None)]
-            (false, true) => [self.by_arg.get(&a), self.by_arg.get(&.None)]
-            (false, false) => return [for i in 0..self.heads.len() => i]
-        let mut out: List[usize] = []
-        for l in &lists:
-            for found in *l:
-                out.extend(found.clone())
-        out.sort()
-        out
-
-    # The first earlier head that has an instance in common with `b`, of a unit
-    # that `with_unit` allows, and `b`'s target there. `arity` is the count of the
-    # parameters of `b`'s implementation.
-    fn meets(
-        &self,
-        names: *mut Names,
-        b: &Head,
-        arity: usize,
-        with_unit: fn(usize) -> bool,
-    ) -> (&Placed, u32)?:
-        for i in self.fitting(key_of(names, b)):
-            a := &self.heads[i]
-            if a.head.def == b.def || !with_unit(a.unit):
-                continue
-            for shared in common(names, &a.head, b, arity):
-                return .Some((a, shared))
-        .None
-
-fn key_of(names: *mut Names, h: &Head) -> Key:
-    args := names.pool.list_items(h.args)
-    (head_key(names, h.target), args.first().and_then(fn(t): head_key(names, t)))
-
 tests:
     use std.testing.assert_equal
     use pkg.resolve.iface.{unit_iface, write_iface}
@@ -575,13 +559,3 @@ tests:
         for judged in [true, false]:
             let (checked, met) = found([("tr", head(), true), ("twice", twice, judged)])
             assert_equal((checked.len(), met.len()), if judged: (1, 0) else: (0, 1))
-
-    it("a head is compared with those of its own constructors alone"):
-        names := new_store().names
-        none := names.pool.list(&[])
-        mine := fn(def: u32): names.pool.intern_ty(&.Adt(.Declared(def), none))
-        let mut index = HeadIndex {}
-        for i in 0..200u32:
-            head := Head { def: i, target: mine(1), args: names.pool.list(&[mine(1000 + i)]) }
-            assert_equal(index.fitting(key_of(names, &head)).len(), 0)
-            index.add(names, head, 0)
