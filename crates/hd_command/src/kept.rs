@@ -16,13 +16,25 @@ use crate::doc_include::Trace;
 /// else is kept under a key.
 const ANSWER: Hash128 = Hash128(0);
 
+/// What an answer holds. A program has its own kind of entry, so that the
+/// cache removes the one that an edit replaces (#3396).
+#[derive(Clone, Copy)]
+pub(crate) enum Holds {
+    Report,
+    Program,
+}
+
 /// The answer kept under `key` for `program`.
 pub(crate) fn read(
     program: &Program,
     key: Option<ResultKey>,
+    holds: Holds,
     store: &dyn CacheStore,
 ) -> Option<Vec<u8>> {
-    let bytes = key?.read(store, ANSWER)?;
+    let bytes = match holds {
+        Holds::Report => key?.read(store, ANSWER),
+        Holds::Program => key?.read_program(store, ANSWER),
+    }?;
     let mut r = Reader::new(&bytes);
     let trace = Trace::read(&mut r);
     let answer = r.blob();
@@ -35,6 +47,7 @@ pub(crate) fn read(
 pub(crate) fn write(
     program: &Program,
     key: Option<ResultKey>,
+    holds: Holds,
     store: &dyn CacheStore,
     trace: Option<&Trace>,
     answer: &[u8],
@@ -48,5 +61,8 @@ pub(crate) fn write(
     let mut w = Writer::default();
     trace.write(&mut w);
     w.blob(answer);
-    key.write(store, ANSWER, &w.bytes);
+    match holds {
+        Holds::Report => key.write(store, ANSWER, &w.bytes),
+        Holds::Program => key.write_program(store, ANSWER, &w.bytes),
+    }
 }

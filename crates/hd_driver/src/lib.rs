@@ -207,6 +207,13 @@ pub use report::{Counters, InlineWork, PipelineReport, Tally};
 /// the workspace's lockfile and the build's configuration.
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 
+/// What every toolchain key of this compiler with its own std holds, for
+/// `hd_cache::disk::DiskStore::with_compiler`.
+#[must_use]
+pub fn build_identity() -> Hash128 {
+    hd_base::hash128(format!("{COMPILER} std={:032x}", NATIVE_STD_HASH.0).as_bytes())
+}
+
 /// The toolchain key of a run for Wasm target `target` with `options`
 /// (`hd_cache::toolchain_key`): this compiler's, or, in a test, the one
 /// [`testing::as_compiler`] names. The target's name is in it, as rustc
@@ -2477,8 +2484,25 @@ impl ResultKey {
     /// its own further inputs. One lookup.
     #[must_use]
     pub fn read(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
+        self.read_kind(store, EntryKind::Depfiles, client)
+    }
+
+    /// The program a caller stored under this key and `client`. It is a
+    /// `link` entry, as the module it is made from, so the store lets it go
+    /// once later builds replaced it.
+    #[must_use]
+    pub fn read_program(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
+        self.read_kind(store, EntryKind::Link, client)
+    }
+
+    fn read_kind(
+        self,
+        store: &dyn CacheStore,
+        kind: EntryKind,
+        client: Hash128,
+    ) -> Option<Vec<u8>> {
         let at = self.entry(client);
-        let bytes = store.get(EntryKind::Depfiles, &at)?;
+        let bytes = store.get(kind, &at)?;
         let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
         (h.key == at && h.toolchain == self.toolchain && h.layout == LAYOUT)
             .then(|| sections.first().map(|s| s.1.to_vec()))
@@ -2487,16 +2511,18 @@ impl ResultKey {
 
     /// Stores `bytes` under this key and `client`.
     pub fn write(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
+        self.write_kind(store, EntryKind::Depfiles, client, bytes);
+    }
+
+    /// Stores the program `bytes` under this key and `client`.
+    pub fn write_program(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
+        self.write_kind(store, EntryKind::Link, client, bytes);
+    }
+
+    fn write_kind(self, store: &dyn CacheStore, kind: EntryKind, client: Hash128, bytes: &[u8]) {
         let at = self.entry(client);
-        let entry = hd_cache::encode_entry(
-            EntryKind::Depfiles,
-            LAYOUT,
-            at,
-            self.toolchain,
-            0,
-            &[(0, 0, bytes)],
-        );
-        store.put(EntryKind::Depfiles, &at, &entry);
+        let entry = hd_cache::encode_entry(kind, LAYOUT, at, self.toolchain, 0, &[(0, 0, bytes)]);
+        store.put(kind, &at, &entry);
     }
 }
 

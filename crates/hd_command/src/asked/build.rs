@@ -20,7 +20,8 @@ use super::{put_text, text, whole};
 use crate::disk::{Contents, Program};
 use crate::doc_include::Trace;
 use crate::engine::{Choice, EngineKind};
-use crate::{Pipeline, built, disk, engine, kept as keep};
+use crate::kept::{self as keep, Holds};
+use crate::{Pipeline, built, disk, engine};
 
 /// A module, or a native image with its metadata.
 pub(crate) struct Module {
@@ -336,12 +337,19 @@ pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // The tables are of a run.
     let key = built::key(&program, settings, "package").filter(|_| !c_tables);
     let mut tables = None;
-    let report = keep::read(&program, key, &store).unwrap_or_else(|| {
+    let report = keep::read(&program, key, Holds::Report, &store).unwrap_or_else(|| {
         let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
         tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
         let report = encode(&diags);
         if diags.iter().all(|d| d.code.is_some() || !d.is_error()) {
-            keep::write(&program, key, &store, Some(&Trace::default()), &report);
+            keep::write(
+                &program,
+                key,
+                Holds::Report,
+                &store,
+                Some(&Trace::default()),
+                &report,
+            );
         }
         report
     });

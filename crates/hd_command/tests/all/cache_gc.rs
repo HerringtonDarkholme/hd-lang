@@ -17,6 +17,7 @@ fn scratch(name: &str) -> Scratch {
 
 const CART: &str = include_str!("../command/programs/cache_gc/cart.hd");
 const TAX: &str = include_str!("../command/programs/cache_gc/tax.hd");
+const GROWTH_TAX: &str = include_str!("../command/programs/cache_gc/growth_tax.hd");
 const MAIN: &str = include_str!("../command/programs/cache_gc/main.hd");
 
 /// A package `shop` of three modules in `src`.
@@ -107,6 +108,24 @@ fn sizes(dir: &Path, keep: impl Fn(&str) -> bool) -> u64 {
             }
         })
         .sum()
+}
+
+/// The bytes of every file under `dir`.
+fn tree(dir: &Path) -> u64 {
+    // cost: walks the cache's few directories once per check.
+    let mut bytes = 0;
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("cache directory") {
+            let entry = entry.expect("cache entry");
+            if entry.file_type().expect("type").is_dir() {
+                dirs.push(entry.path());
+            } else {
+                bytes += entry.metadata().expect("size").len();
+            }
+        }
+    }
+    bytes
 }
 
 /// The index's bytes: each shard's head, pages and pack table.
@@ -252,4 +271,58 @@ fn a_recently_hit_entry_outlives_older_ones() {
     let r = hd(&pkg, &cache, None, &["check", "--format", "json"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     assert!(r.out.contains("\"modules_checked\":0}"), "{}", r.out);
+}
+
+/// The cache holds the live program and the edited bodies, not a program per
+/// edit (#3396). Each edit changes one function's body and builds. So the
+/// linked modules are those of the last two builds, the records of the
+/// source set are the last ones, and what the later edits add is the entries
+/// of the edited bodies and their module, and the small packs that wait for
+/// their merge.
+#[test]
+fn body_edits_leave_the_live_program_and_the_edited_bodies() {
+    let pkg = package("body-edits");
+    let cache = pkg.cache();
+    let obj = cache.join("obj");
+    let build = |edit: usize| {
+        let tax = GROWTH_TAX.replacen("x * 1000", &format!("x * {}", 2000 + edit), 1);
+        assert_ne!(tax, GROWTH_TAX);
+        std::fs::write(pkg.join("src/tax.hd"), tax).expect("write");
+        let r = hd(&pkg, &cache, None, &["build"]);
+        assert_eq!(r.code, Some(0), "{}", r.err);
+    };
+    // The live bytes of the kinds that hold a whole program or source set,
+    // those of the others, and the count of the linked modules.
+    let live = || {
+        let entries = DiskStore::new(obj.clone()).index_entries();
+        let bytes = |whole: bool| -> u64 {
+            (entries.iter())
+                .filter(|e| matches!(e.kind, EntryKind::Link | EntryKind::Depfiles) == whole)
+                .map(|e| e.len)
+                .sum()
+        };
+        let links = entries.iter().filter(|e| e.kind == EntryKind::Link);
+        (bytes(true), bytes(false), links.count())
+    };
+    (0..8).for_each(build);
+    let (whole, bodies, links) = live();
+    let disk = tree(&obj);
+    (8..24).for_each(build);
+    let (whole_after, bodies_after, links_after) = live();
+    let disk_after = tree(&obj);
+    assert_eq!(
+        (links, links_after),
+        (4, 4),
+        "a module and its artifact, twice"
+    );
+    // The record of the files' stamps, some 200 bytes, holds those of the
+    // files saved two seconds before, so its length depends on the machine.
+    let added = whole_after.saturating_sub(whole);
+    assert!(added < whole / 100, "{added} over {whole}");
+    let grown = disk_after.saturating_sub(disk);
+    let edited = bodies_after - bodies;
+    assert!(
+        grown < edited + 2 * whole,
+        "{grown} over {edited} and twice {whole}"
+    );
 }

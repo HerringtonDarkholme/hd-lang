@@ -378,10 +378,20 @@ fn run_record_name() -> hd_base::Hash128 {
 /// of its work is counted.
 pub(crate) fn open_disk_store() -> DiskStore {
     set_cache_file_budget();
-    DiskStore::new(cache_dir())
+    let store = DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
         .on_write_failure(|root, error| warn_cache_write(root, error))
-        .on_collection_due(spawn_collection)
+        .on_collection_due(spawn_collection);
+    // A path that is no text names no compiler: its builds' entries stay
+    // until the cap takes them.
+    match std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::to_str)
+    {
+        Some(path) => store.with_compiler(path, hd_driver::build_identity()),
+        None => store,
+    }
 }
 
 /// Gives the stores of this process a quarter of its open-file limit for
