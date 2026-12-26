@@ -109,7 +109,9 @@ struct Inventory:
 
 # The entries of `path`; none when it is no directory.
 fn listed!(path: string) -> Result[List[Entry], CacheError] $ FsRead:
-    if is_directory!(path): .Ok(list_dir!(Path(path))?) else: .Ok([])
+    match lstat!(Path(path))?:
+        .Some(entry) if entry.kind == .Directory => .Ok(list_dir!(Path(path))?)
+        _ => .Ok([])
 
 fn hash_before(name: string, suffix: string) -> Hash128?:
     parse_hash(name.strip_suffix(suffix)?)
@@ -580,7 +582,7 @@ struct Loose:
 # that is over its share of `cap`, down to 90% of it.
 fn collect_loose!(root: string, cap: u64) -> Result[Collected, CacheError] $ FsRead + FsWrite:
     let mut all = Collected { before: 0, after: 0 }
-    if !is_directory!("$root/clpack"):
+    if !exists!("$root/clpack")?:
         return .Ok(all)
     budget := cap / u64(LOOSE_SHARDS)
     for id in 0..LOOSE_SHARDS:

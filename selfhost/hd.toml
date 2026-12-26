@@ -162,6 +162,7 @@ Env = true
 FsRead = true
 FsWrite = true
 Process = true
+Random = true
 Sys = true
 "pkg.host.Compiler" = true
 "pkg.host.Launcher" = true
