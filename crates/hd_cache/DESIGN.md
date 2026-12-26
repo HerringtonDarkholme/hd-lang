@@ -995,22 +995,24 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   It also asks when it published a private loose entry.
   The only wall-clock deadline is a wait for another run's claim or
   `solo` lock.
-- **Collection, once per interval.** `<obj>/gc` holds a lock and the start
-  time and cap of the last collection. A request is dropped when that
-  collection started less than an hour ago under a cap no smaller, or
-  when another process holds the lock (`try_lock`), so no command waits.
-  The CLI starts a detached `hd cache gc` with `HD_CACHE_GC=auto` for it,
-  as `git gc --auto` detaches (`gc.autoDetach`); a store with no spawner
-  collects on drop. A collection walks `pack-v3/` and its index shards
-  and reads every page, with no lock, retrying while the head changes.
-  It evicts the oldest rows until the live set and its index fit 90% of
-  the cap, in one commit per shard, under that shard's lock, that keeps
-  rows hit or replaced since the read. Then it removes unnamed packs with no lock,
-  compacts, merges one size class, sweeps crashed files, walks again and
-  records the total. Every loose shard is cleaned too. Cost: O(packs +
-  rows) once per interval, plus the bytes it reclaims; a shard lock
-  covers that shard's index commits only. Writes within the interval pass
-  the cap only where a command's own eviction cannot reach it.
+- **Collection, once per interval.** `<obj>/gc` holds a lock and the
+  start time and cap of the last collection. A request is dropped when
+  that collection started less than an hour ago under a cap no
+  smaller, or when another process holds the lock (`try_lock`), so no
+  command waits. The CLI starts a detached `hd cache gc` with
+  `HD_CACHE_GC=auto` for it, as `git gc --auto` detaches
+  (`gc.autoDetach`); it is the only collection, written in hd
+  (`selfhost/src/cache/collect.hd`). It walks `pack-v3/` and its index
+  shards and reads every page, with no lock, retrying while the head
+  changes. It evicts the oldest rows until the live set and its index
+  fit 90% of the cap, in one commit per shard, under that shard's
+  lock, that keeps rows hit or replaced since the read. Then it
+  removes unnamed packs with no lock, compacts, merges one size class,
+  sweeps crashed files, walks again and records the total. Every loose
+  shard is cleaned too. Cost: O(packs + rows) once per interval, plus
+  the bytes it reclaims; a shard lock covers that shard's index
+  commits only. Writes within the interval pass the cap only where a
+  command's own eviction cannot reach it.
 - **References.** cargo's global cache GC runs at most once per
   `gc.auto.frequency` (a day), its last run recorded in its SQLite
   tracker, and holds the package-cache lock that other cargos wait for;

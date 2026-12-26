@@ -8,7 +8,6 @@
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod affected;
-mod cache_cmd;
 mod caps;
 mod check_cmd;
 mod clean_cmd;
@@ -224,7 +223,6 @@ fn dispatch_command() -> ExitCode {
         ("--repl", rest) => repl_script_command(rest),
         ("new", rest) => new_cmd::command(rest),
         ("clean", rest) => clean_cmd::command(rest),
-        ("cache", rest) => cache_cmd::command(rest),
         ("add", rest) => dep_cmd::add(rest),
         ("update", rest) => dep_cmd::update(rest),
         ("remove", rest) => dep_cmd::remove(rest),
