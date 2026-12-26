@@ -87,11 +87,12 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
         return .Ok(error_value(ck, n))
     first := ck.first(n)
     # `Self` is a type inside a trait or an `impl`, and a type parameter in its
-    # declaration (`names.type-as-value`).
+    # declaration (`names.type-as-value`). A call of a parameter that names no
+    # number finds no function (`types.cast.family`).
     a_type := if name == "Self":
         ck.self_ty.is_some()
     else:
-        ck.src.text(first) == name && ck.gn.ty_named(ck.sym(first)).is_some()
+        role != .Call && ck.src.text(first) == name && ck.gn.ty_named(ck.sym(first)).is_some()
     if a_type && role != .Binding:
         return .Ok(type_as_value(ck, n))
     for line in tests_ended(ck, name, n):
