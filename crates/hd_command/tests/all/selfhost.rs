@@ -399,9 +399,9 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
 /// The work of an import cycle grows with its modules, not with their
 /// square. A unit resolved from cached syntax parses its files then, and
 /// each is asked for by its module, so its text is hashed once more. The
-/// unit is built once, and gives each of its modules to be checked. An
-/// edit that leaves its interface builds no unit: the module edited is
-/// lowered alone.
+/// unit is built once, and each of its modules, which has one function, is
+/// checked once, by a job that needs no other for its names. An edit that
+/// leaves its interface builds no unit: only the module edited is checked.
 #[test]
 fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
     // The cycle's bytes, and what the check after an edit of one module's
@@ -426,20 +426,21 @@ fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
             assert!(out.status.success(), "{out:?}");
             let report = std::fs::read_to_string(&work).unwrap();
             let of = |name| counter(&report, name);
-            let built = [of("stage_ifaces"), of("stage_modules")];
+            let built = ["stage_ifaces", "stage_modules", "stage_bodies"].map(of);
             (built, [of("stage_key_bytes"), of("stage_copied_bytes")])
         };
         check();
         let interface = ("(n: i32)", "(n: i32, more: i32 = 0)");
         module(0, interface);
         let (built, bytes) = check();
-        assert_eq!(built, [1, modules as u64]);
+        // The parameter's default is a body of its own.
+        assert_eq!(built, [1, 0, modules as u64 + 1]);
         module(0, ("== 0: 0", "== 0: 1"));
         // Back to the first interface, so the unit is built again, and
         // then only its body differs.
         check();
         module(0, ("== 0: 0", "== 0: 2"));
-        assert_eq!(check().0, [0, 1]);
+        assert_eq!(check().0, [0, 0, 1]);
         (text, bytes)
     };
     let (small, few) = edited(8);
@@ -547,8 +548,9 @@ fn a_program_is_checked_in_the_front_stage() {
     for code in ["top-level-read-before-initialization", "type-mismatch"] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    // `through`, `limit`, `wrong` and the module's initialization.
-    assert_eq!(taken(), 4);
+    // Two of `through`, `limit`, `wrong` and the module's initialization: a
+    // body that the checker refuses has no bytes for the driver to take.
+    assert_eq!(taken(), 2);
 }
 
 /// Each module of an import cycle is checked by its own job, on one thread or
@@ -620,7 +622,8 @@ fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     let out = check(&dir, &work);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("match-too-complex"), "{stderr}");
-    assert_eq!(taken(), 2);
+    // The refused body has no bytes for the driver to take.
+    assert_eq!(taken(), 1);
 }
 
 #[test]

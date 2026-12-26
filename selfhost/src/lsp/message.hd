@@ -1,0 +1,148 @@
+## The messages of the protocol: their frames (`cli.lsp.transport.framing`) and
+## what a JSON-RPC 2.0 response writes.
+use std.encoding.json.{Json, JsonObject, Number, parse}
+
+## A body that is not JSON (`cli.lsp.transport.error`).
+pub let PARSE_ERROR: i64 = -32700
+pub let INVALID_REQUEST: i64 = -32600
+pub let METHOD_NOT_FOUND: i64 = -32601
+pub let INVALID_PARAMS: i64 = -32602
+pub let NOT_INITIALIZED: i64 = -32002
+## The project does not load, or a text does not parse.
+pub let REQUEST_FAILED: i64 = -32803
+
+## Why a request has no result.
+@derive(Eq, Clone, Debug)
+pub struct Failure:
+    pub code: i64
+    pub message: string
+
+pub fn failed(message: string) -> Failure:
+    Failure { code: REQUEST_FAILED, message }
+
+## The bytes that came and are not read yet. Cost: each byte is looked at and
+## moved a fixed number of times, however the messages are cut.
+pub struct Inbox:
+    bytes: List[u8] = []
+    # Where the next message starts, and how far its header was looked for.
+    at: usize = 0
+    seen: usize = 0
+    # The size of its body, once the header is there.
+    size: usize? = .None
+
+impl Inbox:
+    pub fn new() -> Inbox:
+        Inbox {}
+
+    pub fn push(&mut self, bytes: List[u8]) -> void:
+        # What is read goes once it is the larger part.
+        if self.at * 2 > self.bytes.len():
+            self.bytes = self.bytes.slice(self.at, self.bytes.len())
+            self.seen -= self.at
+            self.at = 0
+        self.bytes.extend(bytes)
+
+    ## The body of the next message, once it is whole: `.Err` when it is not
+    ## JSON or its header does not say its size.
+    pub fn next(&mut self) -> Result[Json, void]?:
+        if self.size.is_none():
+            end := self.header()?
+            match size_of(self.bytes.slice(self.at, end)):
+                .Some(size) =>
+                    self.size = .Some(size)
+                    self.at = end + 4
+                    self.seen = self.at
+                .None => return .Some(.Err(()))
+        size := self.size?
+        if self.bytes.len() - self.at < size:
+            return .None
+        body := self.bytes.slice(self.at, self.at + size)
+        self.size = .None
+        self.at += size
+        self.seen = self.at
+        let .Ok(text) = string::from_utf8(body) else:
+            return .Some(.Err(()))
+        .Some(parse(text).map_err(fn(_e): ()))
+
+    # Where the header ends, before its empty line.
+    fn header(&mut self) -> usize?:
+        while self.seen + 4 <= self.bytes.len():
+            i := self.seen
+            b := &self.bytes
+            if b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10:
+                return .Some(i)
+            self.seen += 1
+        .None
+
+# What `Content-Length` says in the lines of a header.
+fn size_of(header: List[u8]) -> usize?:
+    for line in string::from_utf8_lossy(header).split("\r\n"):
+        for (name, value) in line.split_once(":"):
+            if name.trim().eq_ignore_ascii_case("content-length"):
+                return value.trim().parse::[usize]().ok()
+    .None
+
+## `body` in its frame.
+pub fn framed(body: &Json) -> List[u8]:
+    text := body.to_string().to_utf8()
+    let mut out = "Content-Length: ${text.len()}\r\n\r\n".to_utf8()
+    out.extend(text)
+    out
+
+## The response to the request `id`.
+pub fn response(id: Json, answer: Result[Json, Failure]) -> Json:
+    match answer:
+        .Ok(result) => object([("jsonrpc", text("2.0")), ("id", id), ("result", result)])
+        .Err(f) =>
+            error := object(
+                [("code", .Number(Number::from_i64(f.code))), ("message", text(f.message))],
+            )
+            object([("jsonrpc", text("2.0")), ("id", id), ("error", error)])
+
+pub fn object(fields: List[(string, Json)]) -> Json:
+    let mut out = JsonObject::new()
+    for (key, value) in fields:
+        out.set(key, value)
+    .Object(out)
+
+pub fn text(of: string) -> Json:
+    .Text(of)
+
+pub fn number(n: usize) -> Json:
+    .Number(Number::from_u64(u64(n)))
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads messages however their bytes are cut"):
+        body := "{\"a\":\"é\"}"
+        let mut one = "Content-Type: x\r\ncontent-length: ${body.len()}\r\n\r\n$body".to_utf8()
+        let mut all = one.clone()
+        all.append(&mut one)
+        for step in [1usize, 7, all.len()]:
+            let mut inbox = Inbox {}
+            let read: usize = 0
+            let at: usize = 0
+            while at < all.len():
+                to := if at + step < all.len(): at + step else: all.len()
+                inbox.push(all.slice(at, to))
+                at = to
+                while true:
+                    let .Some(got) = inbox.next() else:
+                        break
+                    assert_equal(got.unwrap().to_string(), body)
+                    read += 1
+            assert_equal(read, 2)
+
+    it("refuses a body that is not JSON and a header with no size"):
+        for bytes in ["Content-Length: 3\r\n\r\n{a}", "X: 1\r\n\r\n{}"]:
+            let mut inbox = Inbox {}
+            inbox.push(bytes.to_utf8())
+            assert(inbox.next().unwrap().is_err())
+
+    it("frames a response"):
+        id := number(1)
+        assert_equal(
+            string::from_utf8_lossy(framed(&response(id, .Ok(.Null)))),
+            "Content-Length: 38\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}",
+        )

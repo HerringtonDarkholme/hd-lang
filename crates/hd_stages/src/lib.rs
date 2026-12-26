@@ -36,22 +36,23 @@ pub enum Program {
     Opt,
     /// The emitter and the linker, an instance per request of a link.
     Code,
-    /// The formatter, an instance per command. No
-    /// stage of a build, so `HD_SELFHOST` does not name it.
-    Format,
     /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
-    /// instance per command that needs one. No stage of a build either.
+    /// instance per command that needs one. No stage of a build, so
+    /// `HD_SELFHOST` does not name it.
     Packages,
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
-    /// The linter, an instance per command, as the formatter.
+    /// The linter, an instance per command.
     Lint,
     /// The words of a command's report, and its fixes, an instance per
-    /// command, as the formatter.
+    /// command.
     Diag,
     /// The documentation, an instance per command. No stage of a build.
     Doc,
+    /// The language server and the REPL's rules, an instance per session. No
+    /// stage of a build.
+    Lsp,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
@@ -61,10 +62,15 @@ pub enum Program {
     /// The program that prints a body for the tests' `tir` and `own` views
     /// ([`testing`]).
     TirView,
+    /// The program `hd`, which `hd` starts for the commands that it has. It
+    /// is no stage: the ordinary runner runs it, with std's traits
+    /// (`crates/hd_command/src/launcher.rs`).
+    Hd,
 }
 
 impl Program {
-    /// The name in `selfhost/`: `src/bin/<name>_stage.hd`.
+    /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
+    /// `src/bin/hd.hd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -72,15 +78,16 @@ impl Program {
             Program::Front => "front",
             Program::Opt => "opt",
             Program::Code => "code",
-            Program::Format => "fmt",
             Program::Packages => "packages",
             Program::Lex => "lex",
             Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Doc => "doc",
+            Program::Lsp => "lsp",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
+            Program::Hd => "hd",
         }
     }
 
@@ -93,13 +100,14 @@ impl Program {
             Program::Front => Some(FRONT),
             Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
-            Program::Format => Some(FMT),
             Program::Packages => Some(PACKAGES),
             Program::Lex => Some(LEX),
             Program::Lint => Some(LINT),
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
+            Program::Lsp => Some(LSP),
             Program::HostAbi => Some(HOST_ABI),
+            Program::Hd => Some(HD),
             Program::AbiModel | Program::TirView => None,
         }
     }

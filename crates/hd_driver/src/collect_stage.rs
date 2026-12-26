@@ -16,42 +16,30 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, ProgramEnv, TooDeep};
+use hd_mono::{Collected, TooDeep};
 use hd_opt::steps::{Input, Step};
-use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
+use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
 use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
-use super::opt_stage::{COLLECT, Made, Message, Notes};
+use super::opt_stage::{COLLECT, Made, Message};
+use super::own::made::Place;
+use super::own::reads::Reads;
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
+use super::starts::Starts;
 use super::{Env, lock};
 
-/// What a collection starts from (`pkg.mono.collect.Roots`).
-#[derive(Clone, Copy)]
-pub(super) struct Roots<'a> {
-    /// The entry; `None` for development fixtures, which have no host
-    /// boundary.
-    pub(super) entry: Option<DefId>,
-    pub(super) inits: &'a [DefId],
-    pub(super) extra: &'a [(DefId, TyList)],
-    /// Whether each init body is a root of the host boundary too.
-    pub(super) joined_inputs: bool,
-    /// Whether every table keeps every slot.
-    pub(super) open_world: bool,
-    /// The item whose polls a runtime test holds.
-    pub(super) held: Option<DefId>,
-}
-
 /// What one collection's answers gave: the bodies and the errors its result
-/// names by number.
+/// names by number, and the places of the owned forms it makes.
 #[derive(Default)]
 pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
+    places: Vec<Place>,
 }
 
 impl Given {
@@ -68,6 +56,7 @@ const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
+const VALUE_SIZE: u8 = 6;
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -91,8 +80,8 @@ impl Rows<'_> {
         Some(())
     }
 
-    pub(super) fn list(&mut self, list: TyList) -> Option<()> {
-        let row = self.tables.list(list).ok()?;
+    pub(super) fn list(&mut self, types: TyList) -> Option<()> {
+        let row = self.tables.list(types).ok()?;
         self.words.u32(row);
         Some(())
     }
@@ -111,6 +100,13 @@ impl Rows<'_> {
 
     pub(super) fn count(&mut self, n: usize) {
         self.words.u32(u32_of(n));
+    }
+
+    pub(super) fn column(&mut self, words: &[u32]) {
+        self.words.len_of(words);
+        for &word in words {
+            self.words.u32(word);
+        }
     }
 
     /// The rows of `table`, each after the byte `how` gives for it.
@@ -136,36 +132,26 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
 }
 
 impl Env<'_> {
-    /// Every instance `roots` reaches, or the stop at an instantiation
+    /// Every instance that `starts` reaches, or the stop at an instantiation
     /// limit.
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, roots: Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, TooDeep>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
             let words = self.rows(w, |rows| {
-                match roots.entry {
-                    Some(entry) => rows.def(entry),
-                    None => rows.words.u32(NONE),
-                }
-                rows.defs(roots.inits);
-                rows.count(roots.extra.len());
-                for &(def, args) in roots.extra {
-                    rows.def(def);
-                    rows.list(args)?;
-                }
-                rows.words.u8(u8::from(roots.joined_inputs));
-                rows.words.u8(u8::from(roots.open_world));
-                rows.def(roots.held.unwrap_or(DefId::NONE));
+                self.run.write_starts(self.p, starts, rows);
+                let held = self.run.scenario_hold(self.p);
+                rows.def(held.map_or(DefId::NONE, |(item, _)| item));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
             // Which types a program writes is asked where the link reads it.
             let gates = &self.run.gates;
             let optimized = Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED);
-            let closed = !roots.open_world
+            let closed = !self.run.open_world()
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
             w.u8(u8::from(closed));
@@ -173,19 +159,21 @@ impl Env<'_> {
         };
         let made = self.talk(
             write,
-            &mut |request, notes, told| {
+            &mut |request, told| {
                 if !request.starts_with("c_") {
-                    return self.noted_answer(request, Notes::Kept, notes, told);
+                    return self.stated_answer(request, told);
                 }
                 crate::work::stage_ask();
-                let mut w = Writer::default();
-                // What it read is its own body's to record.
-                w.u32(NONE);
                 let answer = self.collect_answer(request, told, &mut given.borrow_mut());
-                w.bytes.extend(answer.unwrap_or_default());
-                w.bytes
+                answer.unwrap_or_default()
             },
-            |r, told, _| self.read_program(r, told, &given.borrow(), roots.open_world),
+            |r, told, _| {
+                let mut made = self.read_program(r, told, &given.borrow())?;
+                if let (Some(_), Ok(Ok(program))) = (&starts.price, &mut made) {
+                    program.cuts = (0..r.count()).map(|_| r.u32()).collect();
+                }
+                Some(made)
+            },
         );
         match made {
             Ok(Made::Done(program)) => program,
@@ -202,7 +190,6 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-        open_world: bool,
     ) -> Option<StageResult<Result<Collected, TooDeep>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
@@ -212,7 +199,7 @@ impl Env<'_> {
                 program,
                 made,
                 traces,
-            } = hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            } = hd_mono::told::read_collected(r, stores, told, &given.held)?;
             self.run.keep_scans(self.p, &program.table, traces);
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
@@ -224,12 +211,15 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         let message = match status {
-            BUG | TOO_DEEP | UNWRITTEN => r.str().to_owned(),
+            BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
             _ => String::new(),
         };
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
             TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
+            VALUE_SIZE => {
+                NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, message.clone())
+            }
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,
@@ -284,16 +274,6 @@ impl Env<'_> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
-        if kind == "c_owned" {
-            // A body the stage wrote (`pkg.mono.asked.Written`).
-            let t = self.read_told(r, told)?;
-            let (reader, ty) = (r.u32(), t.ty(r.u32()));
-            let (pool, paths, syms) = self.tables();
-            let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
-            let mut w = Message::new(told);
-            self.give_owned(body, reader, ty, given, &mut w)?;
-            return Some(w.finish());
-        }
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
@@ -301,7 +281,7 @@ impl Env<'_> {
             told.forget(had);
             return None;
         }
-        Some(w.finish())
+        Some(w.stated())
     }
 
     fn answer_collection(
@@ -313,7 +293,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "c_start" => self.start(w),
+            "c_start" => self.rows(w, |rows| {
+                self.start(rows);
+                Some(())
+            }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
                 let mut left = Vec::new();
@@ -349,20 +332,6 @@ impl Env<'_> {
             "c_exclusive" | "c_relies" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
-            }
-            "c_supplied" => {
-                match self.supplied_family(t.def(r.u32())?, t.ty(r.u32())?) {
-                    Ok(family) => {
-                        if let Some(family) = opt(family, w) {
-                            return self.rows(w, |rows| {
-                                rows.defs(&family);
-                                Some(())
-                            });
-                        }
-                    }
-                    Err(error) => Self::give_error(error, given, w),
-                }
-                Some(())
             }
             "c_build" => {
                 w.u64(self.build_id());
@@ -401,68 +370,41 @@ impl Env<'_> {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
                 let (&(item, args), callees) = nodes.split_first()?;
-                let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                let (kind, declared) = (r.u32(), r.u32() != 0);
                 self.own_callees(callees);
                 let settling = Settling {
-                    marking: self.marking(item, fact, args),
+                    // 2 is a written body that all of its item's instances
+                    // share, and 1 a fact's.
+                    marking: match kind {
+                        2 => Marking::Template,
+                        _ => self.marking(item, kind == 1, args),
+                    },
                     declared,
                     silent: false,
                 };
                 self.own_words(item, settling, w);
                 Some(())
             }
-            "c_fact_names" => self.rows(w, |rows| {
-                let known = &self.run.known;
-                for def in [known.list, known.index, known.option] {
-                    rows.def(def);
-                }
-                rows.defs(&[known.fact_find, known.fact_find_ref]);
+            "c_written" => {
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let (reader, wire) = (r.u8(), r.blob());
+                self.give_written(node, reader, wire, given, w)
+            }
+            "c_store" => {
+                let place = given.places.get(r.u32() as usize)?;
+                let (reads, wire) = (Reads::of(r.blob()), r.blob());
+                let body = self.store_written(place, reads, wire)?;
+                w.u32(given.hold(Arc::new(body)));
                 Some(())
-            }),
-            _ => self.answer_declared(kind, r, t, w),
-        }
-    }
-
-    /// Answers of one declaration or type.
-    fn answer_declared(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
+            }
             "c_closure" => {
                 if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
                     self.write_ty(repr, w)?;
                 }
+                Some(())
             }
-            "c_names" => {
-                let def = t.def(r.u32())?;
-                w.str(&self.type_name(def));
-                w.str(&self.printed_name(def));
-                w.str(&self.describe(def));
-            }
-            "c_bridge" => {
-                if let Some(bridge) = opt(self.host_bridge(t.ty(r.u32())?), w) {
-                    self.rows(w, |rows| {
-                        rows.ty(bridge.wire)?;
-                        rows.def(bridge.adapter);
-                        Some(())
-                    })?;
-                }
-            }
-            "c_boundary" => {
-                let def = t.def(r.u32())?;
-                w.u8(match self.host_boundary(def, r.u32() != 0) {
-                    hd_mono::HostBoundary::Abi => 0,
-                    hd_mono::HostBoundary::Profile => 1,
-                    hd_mono::HostBoundary::Package => 2,
-                });
-            }
-            _ => return None,
+            _ => None,
         }
-        Some(())
     }
 
     /// Answers of an instance's exclusive copy.
@@ -485,39 +427,36 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The body that the stage wrote, after the ownership passes. A call's
-    /// body (0) is its number alone: its one call is known, so only the link
-    /// reads the owned form. So is that of an instance at `ty` (1) whose
-    /// scan by an earlier build stands. A dispatcher (2) goes whole.
-    fn give_owned(
+    /// The number of the owned form that an earlier build kept of a body the
+    /// stage wrote, after 1 where `reader` (`pkg.mono.env.Reads`) needs no
+    /// more: a call's body (0) is for the link, and so is that of an instance
+    /// (1) whose scan by an earlier build stands. After 2, its form follows.
+    /// After 0, the number is of the place to keep one at.
+    fn give_written(
         &self,
-        body: Body,
-        reader: u32,
-        ty: Option<Ty>,
+        node: Node,
+        reader: u8,
+        wire: &[u8],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let (about, marking) = match ty {
-            Some(ty) => (self.run.pool.list(&[ty]), Marking::Instance),
-            None => (TyList::EMPTY, Marking::Template),
-        };
-        let item = body.item;
-        let body = match self.owned_generated(body, about, marking) {
+        let body = match self.kept_written(node, wire)? {
             Ok(body) => Arc::new(body),
-            Err(error) => {
-                Self::give_error(error, given, w);
+            Err(place) => {
+                given.places.push(place);
+                w.u8(0);
+                w.u32(u32_of(given.places.len() - 1));
                 return Some(());
             }
         };
-        let scanned = || !self.kept_scans(&[self.node(item, about)]).is_empty();
-        if reader == 0 || reader == 1 && scanned() {
-            w.u8(3);
-            w.u32(given.hold(body));
+        let scanned = || !self.kept_scans(&[self.node(node.0, node.1)]).is_empty();
+        let known = reader == 0 || reader == 1 && scanned();
+        w.u8(if known { 1 } else { 2 });
+        w.u32(given.hold(Arc::clone(&body)));
+        if known {
             return Some(());
         }
-        w.u8(1);
-        w.u32(1);
-        self.give_body(Some(&body), &body, given, w)
+        self.tell_body(&body, w).ok()
     }
 
     /// A byte that is 2, then the error's number.
@@ -546,10 +485,8 @@ impl Env<'_> {
         let Some(body) = self.shape_body(def) else {
             return Vec::new();
         };
-        let mut seen = hd_base::HashSet::default();
-        let all = body.ty.iter().chain(&body.local_ty).copied();
-        all.filter(|&ty| seen.insert(ty) && !self.run.pool.has_param(ty))
-            .collect()
+        let all = body.values().iter().copied();
+        all.filter(|&ty| !self.run.pool.has_param(ty)).collect()
     }
 
     /// Owns `nodes` all at once, so that independent ones are owned on every
@@ -659,7 +596,7 @@ impl Env<'_> {
         self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
-                if let Some(body) = opt(ProgramEnv::body(self, def), w) {
+                if let Some(body) = opt(self.body(def), w) {
                     self.give_body(None, body, given, w)?;
                 }
                 continue;
@@ -676,68 +613,34 @@ impl Env<'_> {
         Some(())
     }
 
-    /// What the build says once (`pkg.mono.asked.Start`).
-    fn start(&self, w: &mut Message<'_>) -> Option<()> {
-        let known = &self.run.known;
-        let (drop_trait, drop_method) = (known.drop_trait, known.drop_method);
-        let host = self.host_items();
-        let b = &host.boundary;
-        self.rows(w, |rows| {
-            for def in [
-                known.option,
-                known.suspend,
-                drop_trait,
-                drop_method,
-                known.copy_clone,
-                known.debug,
-                host.encode,
-                host.decode,
-                host.package_encode,
-                host.package_decode,
-                host.host_provider,
-                b.as_span,
-                b.span_base,
-                b.span_len,
-                b.room,
-                b.run_of_room,
-                b.from_list,
-                b.list_with_capacity,
-                b.extend_run,
-                b.from_map,
-                b.map_with_capacity,
-                b.insert,
-                b.iterable,
-                b.into_iter,
-                b.iterator,
-                b.next,
-                b.exact,
-                b.len,
-            ] {
-                rows.def(def);
-            }
-            if let Some((number, run, serve, wire)) = opt(self.crossing_items(), &mut rows.words) {
-                for def in [number, run, serve, wire] {
-                    rows.def(def);
-                }
-            }
-            if let Some((pick, serve)) = opt(self.step_items(), &mut rows.words) {
-                rows.def(pick);
-                rows.def(serve);
-            }
-            rows.def(self.run.known.stub);
-            let names = self.run.names();
-            for name in [
-                hd_wasm::FLOAT_POW_F32,
-                hd_wasm::FLOAT_POW_F64,
-                hd_wasm::FLOAT_REM_F64,
-            ] {
-                rows.def(names.item(hd_wasm::FLOAT_MODULE, name));
-            }
-            rows.words
-                .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
-            rows.words.u8(u8::from(self.run.summaries.is_some()));
-            rows.words.u8(u8::from(self.run.checked()));
-            Some(())
-        })
+    /// What the build says once (`pkg.mono.asked.read_start`).
+    fn start(&self, rows: &mut Rows<'_>) {
+        let run = self.run;
+        let names = run.prelude_names();
+        rows.count(names.len());
+        for (def, name) in names {
+            rows.def(def);
+            rows.words.str(name);
+        }
+        let w = &mut rows.words;
+        w.u8(u8::from(run.checked()));
+        w.u8(u8::from(run.report()));
+        w.len_of(&run.table.roots);
+        for (root, package) in run.table.roots.iter().zip(&run.table.packages) {
+            w.str(root);
+            w.str(&hd_project::package_ident(package));
+        }
+        w.u8(u8::from(run.single_file));
+        let mut hosts: Vec<String> = (run.host_index.iter())
+            .filter(|((_, path), at)| run.host_packages[**at].trait_identity(path).is_some())
+            .map(|((package, path), _)| {
+                format!("{}.{path}", run.table.roots[usize::from(*package)])
+            })
+            .collect();
+        hosts.sort_stable();
+        w.len_of(&hosts);
+        for host in &hosts {
+            w.str(host);
+        }
     }
 }

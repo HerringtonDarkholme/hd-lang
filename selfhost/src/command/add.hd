@@ -1,0 +1,137 @@
+## `hd add [--dev] [--name NAME] TARGET[@QUERY]...` (`cli.dep.add.*`,
+## Targets, Version Queries, Dependency Keys).
+use pkg.command.packages.Target
+use pkg.command.places.here
+use pkg.command.report.{Reporter, fail}
+use pkg.command.words.{Words, with_format}
+use pkg.deps.commands.{Add, add}
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+
+fn asked(list: List[string], from: string, windows: bool) -> Result[Add, string]:
+    let mut words = Words::new(list)
+    let mut out = Add { words: [], from, windows }
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if word == "--dev":
+            out.dev = true
+            continue
+        name := words.value(word, "--name", "`--name` takes the key NAME")?
+        if name.is_some():
+            out.name = name
+        else if word.starts_with("-"):
+            return .Err("`hd add` has no option `$word`")
+        else:
+            out.words.push(word)
+    if out.words.is_empty():
+        return .Err(
+            "`hd add` takes one or more targets, as `hd add acme/json` or `hd add ../billing`",
+        )
+    # `cli.dep.key.name-flag.one`.
+    if out.name.is_some() && out.words.len() > 1:
+        return .Err(
+            "`--name` gives the key of one target, and this command has several; add them one at a time",
+        )
+    .Ok(out)
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let (json, words) = match with_format(args):
+        .Ok(read) => read
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(json)
+    match changed!(words, &mut reporter):
+        .Ok(status) => status
+        .Err(why) => reporter.command_fail("add", why)
+
+fn changed!(
+    words: List[string],
+    reporter: &mut Reporter,
+) -> Result[u8, string] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
+    asked := asked(words, "${here()?}", windows)?
+    target := Target::open!("add")?
+    .Ok(target.change!(reporter, fn!(package, remote): add!(package, &asked, remote)))
+
+tests:
+    use pkg.command.testing.World
+    use std.testing.it_each
+
+    it_each("a command line it cannot read is an error", [
+        ("", "`hd add` takes one or more targets, as `hd add acme/json` or `hd add ../billing`"),
+        ("--name", "`--name` takes the key NAME"),
+        ("-D a/b", "`hd add` has no option `-D`"),
+        (
+            "--name=x a/b c/d",
+            "`--name` gives the key of one target, and this command has several; add them one at a time",
+        ),
+    ], body=fn!(row: (string, string)):
+        world := World::new!([("/work/hd.toml", "[package]\nname = \"a\"\n")])
+        assert_equal(world.run!(run, row._0), (101, "", "hd add: ${row._1}\n"))
+    )
+
+    it("a target is required, fetched and pinned"):
+        world := World::new!([("/work/hd.toml", "[package]\nname = \"a\"\n")])
+        assert_equal(
+            world.run!(run, "acme/json"),
+            (0, "json = \"github.com/acme/json@1.2.0\"\n", ""),
+        )
+        assert_equal(
+            world.text!("/work/hd.toml"),
+            "[package]\nname = \"a\"\n\n[dependencies]\njson = \"github.com/acme/json@1.2.0\"\n",
+        )
+        assert(world.text!("/work/hd.sum").starts_with("github.com/acme/json@1.2.0 h1:"))
+        # The version is in the cache now, and nothing changes.
+        assert_equal(world.fetched(), ["github.com/acme/json@1.2.0"])
+        sum := world.text!("/work/hd.sum")
+        assert_equal(world.run!(run, "acme/json@1.2.0")._0, 0)
+        assert_equal(world.text!("/work/hd.sum"), sum)
+        assert_equal(world.files!("/work"), "/work/hd.sum /work/hd.toml")
+
+    it("a path is required relative to the package, and needs no hd.sum"):
+        world := World::new!(
+            [
+                ("/work/hd.toml", "[package]\nname = \"a\"\n"),
+                ("/b/hd.toml", "[package]\nname = \"b\"\n"),
+                ("/b/src/lib.hd", ""),
+            ],
+        )
+        assert_equal(world.run!(run, "--dev ../b"), (0, "b = { path = \"../b\" }\n", ""))
+        assert_equal(world.files!("/work"), "/work/hd.toml")
+        assert(world.text!("/work/hd.toml").contains("[dev-dependencies]\nb = "))
+
+    it("an error leaves both files as they were"):
+        manifest := "[package]\nname = \"a\"\n[dependencies]\ngone = { path = \"../gone\" }\n"
+        world := World::new!([("/work/hd.toml", manifest)])
+        assert_equal(
+            world.run!(run, "acme/json"),
+            (
+                101,
+                "",
+                "error: hd.toml:4:1: invalid-requirement: `gone` requires the directory `../gone`, which holds no package: it has no `hd.toml` with a `[package]` section\n",
+            ),
+        )
+        assert_equal(world.text!("/work/hd.toml"), manifest)
+        assert_equal(world.files!("/work"), "/work/hd.toml")
+
+    it("JSON ends with the summary, and has no line of its own"):
+        world := World::new!([("/work/hd.toml", "[package]\nname = \"a\"\n")])
+        let (status, out, _) = world.run!(run, "acme/json --format json")
+        assert_equal(status, 0)
+        assert(out.starts_with("{\"kind\":\"summary\",") && out.lines().count() == 1, reason=out)
+
+    it("a workspace root and no package are errors"):
+        root := World::new!([("/work/hd.toml", "[workspace]\nmembers = [\"a\"]\n")])
+        assert_equal(
+            root.run!(run, "a/b")._2,
+            "hd add: `hd add` edits one package's requirements, and this is a workspace root; run it in a member's directory\n",
+        )
+        assert_equal(
+            World::new!([]).run!(run, "a/b")._2,
+            "hd add: `hd add` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`\n",
+        )

@@ -11,9 +11,10 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, SliceSort as _};
 use hd_cache::CacheStore;
-use hd_project::{ModuleTable, SourceSet};
+use hd_project::SourceSet;
 
 use crate::ResultKey;
+use crate::modules::Listing;
 use crate::texts::Texts;
 
 /// Per path, the metadata stamp and the content stamp read under it.
@@ -53,7 +54,7 @@ fn write(store: &dyn CacheStore, at: ResultKey, rows: &Rows) {
 /// writes a table that changed. Cost: one table read per set, a hash lookup per file, and a
 /// read and hash per racy, new or changed file.
 pub(crate) fn resolve(
-    table: &mut ModuleTable,
+    listing: &mut Listing,
     sets: &[&dyn SourceSet],
     texts: &Texts<'_>,
     store: &dyn CacheStore,
@@ -83,16 +84,16 @@ pub(crate) fn resolve(
             })
         })
         .collect();
-    // Per module with a table: the content it holds under the listed
+    // Per file with a table: the content it holds under the listed
     // stamp, if any. The others are read and hashed on the run's threads,
     // then taken in file order.
-    let held: Vec<Option<Option<Hash128>>> = (0..table.stamps.len())
+    let held: Vec<Option<Option<Hash128>>> = (0..listing.stamps.len())
         .map(|m| {
-            let (package, path) = &table.sources[m];
+            let (package, path) = &listing.files[m];
             let set = state.get(usize::from(*package))?.as_ref()?;
             let row = set.old.as_ref().and_then(|rows| rows.get(path));
             Some(
-                row.filter(|(at, _)| table.stamps[m] == Some(*at))
+                row.filter(|(at, _)| listing.stamps[m] == Some(*at))
                     .map(|r| r.1),
             )
         })
@@ -105,11 +106,11 @@ pub(crate) fn resolve(
     })
     .into_iter();
     for (m, held) in held.into_iter().enumerate() {
-        let (package, path) = &table.sources[m];
+        let (package, path) = &listing.files[m];
         let (Some(held), Some(Some(set))) = (held, state.get_mut(usize::from(*package))) else {
             continue;
         };
-        let listed = table.stamps[m];
+        let listed = listing.stamps[m];
         let content = if let Some(content) = held {
             content
         } else {
@@ -124,7 +125,7 @@ pub(crate) fn resolve(
         if let Some(meta) = listed {
             set.new.insert(path.clone(), (meta, content));
         }
-        table.stamps[m] = Some(content);
+        listing.stamps[m] = Some(content);
     }
     for set in state.iter().flatten() {
         let dropped = set

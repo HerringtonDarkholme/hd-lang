@@ -1,7 +1,6 @@
 //! The declarations a proof of annotation facts reads.
 
 use hd_base::DefId;
-use hd_mono::ProgramEnv as _;
 use hd_types::{AdtId, Ty, TyData, TyList};
 
 use super::Env;
@@ -25,7 +24,7 @@ impl Env<'_> {
     /// (`std-iter.literal.traits`): what starts a list, and what adds one
     /// item to it.
     pub(crate) fn fact_builder(&self) -> (DefId, DefId) {
-        let b = &self.run.known.boundary;
-        (b.list_with_capacity, b.push)
+        let known = &self.run.known;
+        (known.list_with_capacity, known.list_push)
     }
 }

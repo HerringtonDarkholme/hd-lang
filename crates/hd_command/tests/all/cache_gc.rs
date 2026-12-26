@@ -156,7 +156,7 @@ fn gc_lines(r: &Ran) -> (String, String) {
 }
 
 #[test]
-fn gc_outside_a_package_prints_both_sizes_and_creates_nothing() {
+fn gc_outside_a_package_prints_both_sizes_and_makes_no_entries() {
     let dir = scratch("gc-outside");
     let cache = dir.join("cache");
     let r = hd(&dir, &cache, None, &["cache", "gc"]);
@@ -164,7 +164,8 @@ fn gc_outside_a_package_prints_both_sizes_and_creates_nothing() {
     let (before, after) = gc_lines(&r);
     assert_eq!(before, "compiled cache before: 0 B");
     assert_eq!(after, "compiled cache after: 0 B (cap 10.0 GiB)");
-    assert!(!cache.exists());
+    // `native` holds the image of the program `hd` itself.
+    assert!(!cache.join("obj").exists());
     // `cli.cache.gc.anywhere`: it reads no manifest, so a broken one is fine.
     std::fs::write(dir.join("hd.toml"), "[package\nname = ").expect("write");
     let r = hd(&dir, &cache, Some("2G"), &["cache", "gc"]);

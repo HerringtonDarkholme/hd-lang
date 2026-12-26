@@ -10,7 +10,8 @@ use pkg.emit.code.{Code, HEAP, I32, I64}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.rt.object.{new_helper, push_kind}
-use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.layout.HEADER
+use pkg.emit.rt.program.Program
 use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{Ins, Unit}

@@ -25,7 +25,7 @@ use pkg.program.cost.crosses
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
-use pkg.program.written.generator_names
+use pkg.program.written.{Family, factory_result, family, generator_names}
 use pkg.resolve.item.{Item, get_item}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
@@ -63,9 +63,19 @@ use pkg.tir.topo.view
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Told,
+    Writer,
+    read_told,
+    reader,
+    table_telling,
+    writer,
+}
 
-## An answer, and the driver's note of what it read, or `NONE`; or what the
+## An answer, and the note of what it read, or `NONE`; or what the
 ## stage worked out, and the frame of the notes that read (`pkg.program.reads`).
 @derive(Clone)
 pub struct Kept[T]:
@@ -138,7 +148,9 @@ pub struct Build:
     # A type closed, or with its opaque results opened alone.
     closes: *mut Map[(u32, bool), Worked[u32]]
     constants: *mut Map[u32, Kept[u32]]
-    members: *mut Map[(u32, u32), Kept[(*Hashed)?]]
+    ## The families that the compiler wrote, by their first method and type
+    ## (`pkg.program.written`).
+    pub families: *mut Map[(u32, u32), Worked[(*Family)?]]
     records: *mut Map[u32, Kept[(*Item)?]]
     # The names of the bodies' generator, once one was written
     # (`pkg.program.written`).
@@ -179,7 +191,7 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         choices: box({}),
         closes: box({}),
         constants: box({}),
-        members: box({}),
+        families: box({}),
         records: box({}),
         generator: box(.None),
         made: made(),
@@ -203,6 +215,17 @@ pub fn callee_key(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
 ## Parameter `k` in a mask of an item's first 64.
 pub fn bit(k: usize) -> u64:
     1 << u64(k)
+
+## Whether the generator made `def` to give an immutable handle. It names a
+## hidden member by what it makes, with a space that no name in a program has
+## (`pkg.structure.methods`).
+pub fn gives_handle(paths: &Paths, def: u32) -> bool:
+    name := paths.segment(def)
+    (
+        name == "structure choices"
+        || name.starts_with("structure members ")
+        || name.starts_with("structure handle ")
+    )
 
 impl Build:
     ## Reads what the settings say the stage knows by name; whether it reads.
@@ -253,6 +276,16 @@ impl Build:
     pub fn take_notes(&self) -> List[u32]:
         let mut reads = self.reads
         reads.take()
+
+    ## The note of what an answer read, which it starts with
+    ## ([`Reads.learn`]).
+    pub fn note_of(&self, r: &mut Reader) -> u32:
+        let mut reads = self.reads
+        reads.learn(r)
+
+    ## Writes what the answers of `notes` read.
+    pub fn write_reads(&self, notes: &List[u32], out: &mut Writer) -> void:
+        self.reads.write(notes, out)
 
     pub fn used(&self, note: u32) -> void:
         if note == NONE:
@@ -324,9 +357,7 @@ impl Build:
             out.u32(*w)
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, &out.bytes))
-        let note = r.u32()
-        if !r.ok():
-            note = NONE
+        note := self.note_of(&mut r)
         self.used(note)
         (r, note)
 
@@ -334,7 +365,7 @@ impl Build:
     pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, told))
-        self.used(r.u32())
+        self.used(self.note_of(&mut r))
         r
     ## What `make` works out of `t`, once: kept with the frame of what that
     ## read, which every use of it reads again.
@@ -480,7 +511,7 @@ impl Build:
         wanted.sort()
         wanted.dedup()
         # At most three questions: an item, what it is a default of, and that
-        # one's owner. [`Build.renew`] has asked for the item alone.
+        # one's owner.
         while true:
             let mut missing = [for d in &wanted if self.lacks(*d) != NONE => self.lacks(*d)]
             if missing.is_empty():
@@ -535,27 +566,31 @@ impl Build:
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
-        # Each item has a note of its own, so the answer has none.
+        # Each item says what it read, so the answer does not.
         let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *told, defs) else:
+        let mut reads = self.reads
+        let .Some(found) = read_raws(
+            &mut r,
+            &mut *pool,
+            &mut *paths,
+            &mut *told,
+            &mut *reads,
+            defs,
+        ) else:
             return false
         let mut raws = self.raws
         let k = 0
         for (note, raw) in found:
+            let mut raw = raw
+            if raw.item.is_none() && gives_handle(&*self.paths, defs[k]):
+                raw.result = factory_result(self, defs[k])
             let value: *Raw = box(raw)
             raws[defs[k]] = Kept { value, note }
             k += 1
         true
-
-    ## Asks for `defs`, functions that the driver has supplied since, again: a
-    ## body of an earlier build may have named one before.
-    pub fn renew(&self, defs: &List[u32]) -> void:
-        if !self.fetch(defs):
-            self.decline("the functions of a family")
-        self.declare(defs)
 
     ## What the driver said of `def`.
     pub fn raw(&self, def: u32) -> *Raw:
@@ -609,6 +644,21 @@ impl Build:
         names := generator_names(self)
         *generator = .Some(names)
         names
+
+    ## Whether `trait_` extends `Remote`, directly or through another trait
+    ## (`module.remote.trait`). Cost: each of its supertraits once.
+    pub fn is_remote(&self, trait_: u32) -> bool:
+        remote := self.known.sealed.remote
+        remote != NONE && trait_ != remote && self.extends(trait_, remote)
+
+    ## Whether std's `Stub` answers `trait_` at `self_ty`
+    ## (`module.remote.stub`).
+    pub fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
+        match self.pool.get(self_ty):
+            .Adt(.Declared(def), _) if self.paths.segment(def) == "Stub" =>
+                let mut paths = self.paths
+                def == paths.item("std", "remote", "Stub") && self.is_remote(trait_)
+            _ => false
 
     # Which implementations the program's calls run. It reads what the build
     # knows by name, so it is there at the first question.
@@ -769,6 +819,22 @@ impl Build:
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
 
+    ## The checked body of `def` for the one body made from it: kept only
+    ## where another already asked for it.
+    pub fn body_once(&self, def: u32) -> Hashed?:
+        match self.kept(self.bodies, &def):
+            .Some(known) =>
+                own := known?
+                return .Some(Hashed { body: own.body.clone(), hash: own.hash })
+            .None => pass
+        let mut tables = self.tables()
+        row := tables.def(&*self.paths, def)
+        let (mut r, _) = self.ask("body", &tables, &[row])
+        found := self.hashed(&mut r)
+        if !r.ok():
+            self.decline("a body the driver does not know")
+        found
+
     ## The parameters `def` at `args` takes with no count, by its declaration:
     ## the one whose loan its result carries, and a default's earlier
     ## arguments that do not copy, which it borrows from its call.
@@ -886,22 +952,23 @@ impl Build:
     ## family over its first argument: a supplied walk's, or a handle
     ## factory's. `.None` for any other instance.
     pub fn member(&self, def: u32, args: u32) -> (*Hashed)?:
-        key := (def, args)
-        match self.kept(self.members, &key):
-            .Some(known) => return known
-            .None => pass
         # A type that implements `Structure` itself has no walk made for it.
         if self.paths.parent(def) == self.known.structure:
             let .Some(on) = self.pool.list_items(args).first() else:
                 return .None
-            if self.open(on) || !self.supplies(on):
+            if self.paths.segment(def) != "walk" || self.open(on) || !self.supplies(on):
                 return .None
-        let (tables, words) = self.item_words(def, args)?
-        let (mut r, note) = self.ask("member", &tables, &words)
-        let found: (*Hashed)? = match self.hashed(&mut r):
-            .Some(own) => .Some(box(own))
-            .None => .None
-        self.keep(self.members, key, found, &r, note, "a family the driver does not know")
+        else if !gives_handle(&*self.paths, def):
+            return .None
+        self.generated(def, args)
+
+    ## The body the compiler wrote for instance `(def, args)`, of a method
+    ## that collection chose as supplied at its first argument: any of a
+    ## generated family's, or a method of a remote trait's of std's `Stub`.
+    ## `.None` for an instance that runs its item's body.
+    pub fn generated(&self, def: u32, args: u32) -> (*Hashed)?:
+        made := family(self, def, self.pool.list_items(args).first()?)?
+        .Some(made.codes[made.at(def)?])
 
     ## Whether `def` gives back a guard of its caller's: one byte. It reads
     ## `def`'s body, which no declaration of it does, so an edit there builds
@@ -1138,7 +1205,6 @@ impl Build:
 
     ## The supplied traversal a call in `origin` runs. As in collection, a
     ## private template's own calls run it whatever its receiver implements.
-    ## The answer is [`Build.hashed`]'s.
     pub fn supplied(&self, origin: u32, c: &Callee) -> Supplied?:
         # Only the three methods of `Structure` on a closed type have one.
         let .TraitMethod(trait_, method, self_ty, targs, choice, _) = c else:
@@ -1157,13 +1223,12 @@ impl Build:
         all := pool.list(&[self_ty, pool.list_items(targs)...])
         item := self.item(method)
         args := rowless_in(pool, &item.scope, &item.rows, all)
-        let (tables, words) = self.item_words(method, args)?
-        let (mut r, _) = self.ask("supplied", &tables, &words)
-        code := self.hashed(&mut r)
-        if !r.ok():
-            self.decline("a traversal the driver does not know")
-        let Hashed { body, hash, judged: _ } = code?
-        .Some(Supplied { body, hash, args, kind })
+        made := family(self, method, self_ty)?
+        at := made.at(method)?
+        if at >= made.copied:
+            return .None
+        code := made.codes[at]
+        .Some(Supplied { body: code.body.clone(), hash: code.hash, args, kind })
 
     ## The private template collection selects for `c`: never for a copy, or
     ## for an implementation someone wrote.
@@ -1287,13 +1352,12 @@ tests:
     use pkg.types.pool.I32
     use pkg.types.wire.{read_told, table_telling}
 
-    # Says of each item it is asked about that it has no declaration, is its
-    # own owner or `owner`'s, and gives `gives`.
+    # Says of each item it is asked about that it has no declaration and is its
+    # own owner or `owner`'s.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
         told: *mut Told
-        gives: u32? = .None
         owner: u32? = .None
         asked: usize = 0
 
@@ -1306,46 +1370,43 @@ tests:
             let mut tables = table_telling(told)
             let mut words = writer()
             for _ in 0..r.count():
-                words.u32(NONE)
+                words.len(0)
                 words.u8(0)
                 own := t.def(r.u32()).unwrap()
                 words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))
-                words.u32(
-                    match self.gives:
-                        .Some(t) => tables.ty(&*pool, &*paths, t).unwrap()
-                        .None => NONE
-                )
             let mut w = writer()
-            w.u32(NONE)
+            w.len(0)
             tables.tell(&*paths, &mut *told, &mut w)
             w.bytes.append(&mut words.bytes)
             w.bytes
 
-    it("a function that the driver supplies after a body named it has its result"):
+    it("a family's factory has its result by its name alone"):
         let mut driver = box(
             Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
         )
         build := new_build(driver, true, false, true)
         let mut paths = build.paths
-        def := paths.item("app", "main", "structure choices#0")
+        def := paths.item("app", "main", "structure choices")
         driver.pool = build.pool
         driver.paths = build.paths
-        assert_equal(build.raw(def).result, NONE)
-        driver.gives = .Some(u32(I32))
-        # What was said of it is kept until it is supplied.
-        assert_equal((build.raw(def).result, driver.asked), (NONE, 1))
-        build.renew(&[def])
-        assert_equal((build.raw(def).result, driver.asked), (u32(I32), 2))
+        made := build.raw(def).result
+        let .Ref(list, false, _) = build.pool.get(made) else:
+            return assert(false)
+        let .Adt(.Declared(of), _) = build.pool.get(list) else:
+            return assert(false)
+        assert_equal(paths.display(of), "std/collections.list/List")
+        plain := paths.item("app", "main", "f")
+        assert_equal((build.raw(plain).result, driver.asked), (NONE, 2))
 
-    it("a function that the driver supplies first has its owner's declaration too"):
+    it("a factory has its owner's declaration too"):
         let mut driver = box(
             Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
         )
         build := new_build(driver, true, false, true)
         let mut paths = build.paths
-        def := paths.item("app", "main", "structure choices#0")
+        def := paths.item("app", "main", "structure choices")
         driver.pool = build.pool
         driver.paths = build.paths
         driver.owner = .Some(paths.item("app", "main", "Structure"))
-        build.renew(&[def])
+        build.declare(&[def])
         assert_equal((build.raws.len(), driver.asked), (2, 2))

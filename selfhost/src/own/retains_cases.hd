@@ -1,8 +1,10 @@
 ## The environment and the entry of the result counts' tests.
 use pkg.own.draft.{Draft, PAIR, POINTER, TEXT}
 use pkg.own.retains.plan
+use pkg.own.shape.consumers
 use pkg.own.test_cx.TestCx
 use pkg.tir.body.word
+use pkg.tir.slots.operand_table
 use pkg.tir.splice.edits
 use pkg.tir.tag.LOAN_END
 use pkg.tir.topo.topology
@@ -37,7 +39,9 @@ pub fn planned(d: Draft, cx: TestCx) -> (List[u32], List[u32]):
     let mut b = d.body()
     topo := topology(&b)
     let mut ed = edits()
-    match plan(&mut b, box(cx), &topo, &mut ed):
+    cx := box(cx)
+    taken_by := consumers(&b, &topo, cx, &operand_table(&b))
+    match plan(&mut b, cx, &topo, &taken_by, &mut ed):
         .Ok(_) => pass
         .Err(why) => panic(why)
     let mut retained = [for e in &ed.inserts => e.a]

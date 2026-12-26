@@ -48,10 +48,6 @@ class Answers {
 
 // The compiler's web host operations, over its own exports.
 //
-// NFC normalization: Rust lends the input for one call and owns the output
-// buffer. A zero-capacity call queries the required UTF-8 length; a later
-// call fills that buffer.
-//
 // The stages, which are written in hd: Rust lends their modules, which its own
 // data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
 // its place in the unpacked frame. The first call unpacks the frame, about
@@ -64,8 +60,6 @@ class Answers {
 export function compilerImports(
   getExports: () => Pick<CompilerExports, "memory" | "hd_ask_input" | "hd_ask" | "hd_ask_output">,
 ): WebAssembly.Imports {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const encoder = new TextEncoder();
   // The unpacked frame, and its modules by where they start in it. The page
   // keeps it: which stages a compile needs is not known before.
   let frame: Uint8Array<ArrayBuffer> | undefined;
@@ -96,13 +90,6 @@ export function compilerImports(
   };
   return {
     hd_web: {
-      nfc_utf8(input: number, length: number, output: number, capacity: number): number {
-        const bytes = encoder.encode(decoder.decode(view(input, length)).normalize("NFC"));
-        if (capacity >>> 0 !== 0 && capacity >>> 0 >= bytes.length) {
-          view(output, bytes.length).set(bytes);
-        }
-        return bytes.length;
-      },
       start_stage(packed: number, packedLength: number, at: number, length: number): number {
         const code = compiled(packed, packedLength, at, length);
         const answers = new Answers();

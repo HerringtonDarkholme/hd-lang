@@ -1,11 +1,13 @@
 pub use self.{
     bits,
     body,
+    body_ids,
     builder,
     captures,
     copy,
     count,
     driven,
+    edits,
     exits,
     facts,
     finish,

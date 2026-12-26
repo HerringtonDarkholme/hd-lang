@@ -187,7 +187,7 @@ fn instead(l: &Linker, direct: &List[(u32, u32)]) -> Calls:
 tests:
     use pkg.emit.rt.probe.key
     use pkg.emit.sym.Sym
-    use pkg.link.data.TOOLCHAIN
+    use pkg.emit.tables.TOOLCHAIN
     use pkg.link.probe.{body, made}
     use pkg.wasm_opt.case.case
     use std.testing.{assert, assert_equal}

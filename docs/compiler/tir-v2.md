@@ -6,9 +6,9 @@ and the inliner. What a backend reads is
 
 TIR itself, its columns, catalog and invariants are
 [crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
-([crates/hd_tir/src/ir.rs](../../crates/hd_tir/src/ir.rs)). The
+([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
-is `crates/hd_opt/src/inline.rs`; the driver runs both
+is `selfhost/src/inline/`; the driver runs both
 (`crates/hd_driver/src/own.rs`, and `opt_stage.rs` for the hd stage).
 
 ## Contents
@@ -126,7 +126,7 @@ and constructions. This section covers places and ownership.
 ### Places
 
 A place names where a value lives. It is a **root** and zero or more
-**projections**, read left to right (`ir::PlaceRoot`, `ir::Proj`).
+**projections**, read left to right (`PlaceRoot`, `Proj`).
 
 | Root | Written | Meaning |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ around it and returns cancelled.
 **The place word.** A place operand is one data word. With bit 31 set,
 it is a bare local `$n` (bits 0 to 30), with no record, so a plain local
 read costs one word. With bit 31 clear, it is the offset of a place
-record in `extra` (`ir::place`):
+record in `extra` (`pkg.tir.body.Place`):
 
 ```text
 [len, root kind, root word, (root word 2), projection word ...]
@@ -486,16 +486,14 @@ inlined body (`hd_driver/src/own.rs`), on every body the program
 reaches: a decoded body, and one collection generates (a supplied or a
 `dbg` body, a function reference's call body). A std body's owned form
 in a dev build is the same in every program, so the driver stores it
-and later builds decode it instead of running the passes again
-(`Run::owned_std_key`). A package body's owned form is stored
+and later builds decode it instead of running the passes again. A package body's owned form is stored
 too, keyed by the body, the program's declarations and the build's
 settings, with the bodies the folds and the inliner read, each by TIR
-hash; a later dev build takes it while each still hashes the same
-(`Run::package_owned_key`). A generic instance's owned form is
+hash; a later dev build takes it while each still hashes the same. A generic instance's owned form is
 stored the same way, keyed by its instance key and its generic body's
 TIR hash (a compiler-supplied member's by its family's hash), with the
 bodies its instance's folded and inlined form read
-(`Run::instance_owned_key`). A release build stores each
+(`selfhost/src/program/stored.hd` has the keys). A release build stores each
 component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later
@@ -787,7 +785,7 @@ The owner asks for TIR to carry the program to the end, as Swift's SIL
 does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
+- **Phases** (`hd_tir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):

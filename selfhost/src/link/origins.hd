@@ -340,7 +340,7 @@ tests:
             [DataAddr { data: LOCAL, offset: 0 }, DataAddr { data: LOCAL + 1, offset: 0 }],
         )
         let mut input = request([a], 1, optimized)
-        input.insts.push(Inst { key: key(3), unit: unit("retain", [], [], "Unreachable") })
+        input.insts.push(Inst { key: key(3), row: 0, unit: unit("retain", [], [], "Unreachable") })
         input.tools = true
         input
 

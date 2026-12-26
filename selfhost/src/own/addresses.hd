@@ -1,14 +1,14 @@
 ## Raw addresses: which values may become an address, where in a local they
 ## were read from, and which local owns the memory they reach.
 ##
-## Cost: one backward pass over the body, and one more each time a local
-## gains an addressed place, whose number the local's type bounds; the
-## owners are one counting sort of the edges and one worklist, where each
+## Cost: one backward pass over the body, and one more after a pass in
+## which a local gained an addressed place above a store to it, whose number
+## the local's type bounds; the owners are one counting sort of the edges and one worklist, where each
 ## value's owner falls at most twice.
 use pkg.own.cx.{CallMemory, OwnCx}
 use pkg.tir.body.{Body, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, is_const, word}
 use pkg.tir.facts.in_place
-use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.slots.{OperandTable, for_blocks}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -39,26 +39,11 @@ pub struct Addresses:
     pub places: List[List[List[u32]]] = []
     # Per value: the local whose own storage the address was read out of.
     owner: List[u32] = []
+    ## The passes made over the body, for the tests of its cost.
+    pub passes: usize = 0
 
 pub fn no_addresses() -> Addresses:
     Addresses {}
-
-## The addresses of one body, found when first asked for: the solvers of a
-## pass share them while it leaves the body as it is.
-pub struct Shared:
-    found: *Addresses? = .None
-
-pub fn unfound() -> Shared:
-    Shared {}
-
-impl Shared:
-    pub fn of(&mut self, b: &Body, cx: *dyn OwnCx) -> *Addresses:
-        match self.found:
-            .Some(at) => return at
-            .None => pass
-        at := box(addresses(b, cx))
-        self.found = .Some(at)
-        at
 
 impl Addresses:
     pub fn is_address(&self, v: usize) -> bool:
@@ -152,20 +137,19 @@ fn feeds_address(b: &Body, cx: *dyn OwnCx, t: &Addresses, i: usize) -> bool:
             return true
     false
 
-fn push_operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[u32]) -> void:
-    let mut ops: List[Use] = []
-    operands(b, i, scratch, &mut ops)
-    for op in &ops:
-        out.push(op.value)
+fn push_operands(ops: &OperandTable, i: usize, out: &mut List[u32]) -> void:
+    for k in ops.at(i):
+        out.push(ops.uses[k].value)
 
 # The values address `i` is made from, onto `out`; whether a local gained
-# an addressed place.
+# an addressed place. The pass comes to a store before what lies above it,
+# so it has already asked whether the stores below feed that place.
 fn made_from(
     b: &Body,
     cx: *dyn OwnCx,
     t: &mut Addresses,
+    ops: &OperandTable,
     i: usize,
-    scratch: &mut List[Operand],
     out: &mut List[u32],
 ) -> bool:
     tag := b.tags[i]
@@ -200,7 +184,7 @@ fn made_from(
             _ => pass
         return again
     if tag == NEW_STRUCT && holds(cx, b.ty[i]):
-        push_operands(b, i, scratch, out)
+        push_operands(ops, i, out)
         return false
     if !mine:
         return false
@@ -222,23 +206,20 @@ fn made_from(
                     _ => pass
             .None => pass
     if tag == PRIM || tag == BLOCK || tag == CALL || tag == CALL_VALUE || tag == INTRINSIC:
-        push_operands(b, i, scratch, out)
+        push_operands(ops, i, out)
         return false
     # A branch's value is its blocks'.
-    slots(b, i, scratch)
-    for s in scratch:
-        if s.slot.is_block():
-            out.push(s.value)
+    for_blocks(b, i, out)
     false
 
-fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
+## The addresses of one body, for [`pkg.own.shared`].
+pub fn addresses(b: &Body, cx: *dyn OwnCx, ops: &OperandTable) -> Addresses:
     n := b.len()
     let mut t = Addresses {
         addr: List::filled(n, false),
         viewed: List::filled(n, false),
         places: [for _ in 0..b.local_ty.len() => []],
     }
-    let mut scratch: List[Operand] = []
     let mut found: List[u32] = []
     # The derivations: a value, and one it is made from.
     let mut edges: List[(u32, u32)] = []
@@ -246,14 +227,24 @@ fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
     while again:
         again = false
         edges.clear()
+        t.passes += 1
+        let mut stored: List[bool] = List::filled(b.local_ty.len(), false)
         let i = n
         while i > 0:
             i -= 1
             found.clear()
             raw_access(b, cx, i, &mut found)
             accesses := found.len()
-            if made_from(b, cx, &mut t, i, &mut scratch, &mut found):
-                again = true
+            if made_from(b, cx, &mut t, ops, i, &mut found):
+                match view(b, b.a[i]).local():
+                    .Some(l) =>
+                        if stored[usize(l)]:
+                            again = true
+                    .None => pass
+            if b.tags[i] == STORE:
+                match view(b, b.a[i]).local():
+                    .Some(l) => stored[usize(l)] = true
+                    .None => pass
             # A break's value is its label's.
             let to = word(i)
             if b.tags[i] == BREAK:
@@ -324,3 +315,35 @@ fn seed(b: &Body, cx: *dyn OwnCx, t: &Addresses, i: usize) -> u32:
         && cx.holds_drop(b.local_ty[usize(l)]) == .Yes
     )
     if owned: l else: MANY_OWNERS
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.tir.body.{Place, READ_COPY}
+    use pkg.tir.slots.operand_table
+    use pkg.types.pool.VOID
+
+    # A raw access through an address read out of a local, which `below` says
+    # is filled above the read or below it: the passes made.
+    fn passes(below: bool) -> usize:
+        let mut cx = table()
+        cx.addresses = [1_000_010]
+        let mut d = draft()
+        l := d.empty(1_000_010)
+        if !below:
+            d.b.set(l, d.make(1_000_010), 1)
+        at := d.copy(l, 1_000_010)
+        through := d.b.place(&Place { root: .Ptr(at), proj: [] })
+        _ := d.b.emit(READ, through, READ_COPY, 0, 1)
+        if below:
+            d.b.set(l, d.make(1_000_010), 1)
+        b := d.body()
+        found := addresses(&b, box(cx), &operand_table(&b))
+        assert_equal(found.places[usize(l)].len(), 1)
+        # The read, and the call whose value the local holds.
+        assert(found.addr[usize(at)])
+        assert_equal(found.addr.filter(fn(a): *a).len(), 2)
+        found.passes
+
+    it("goes over the body again only for a store below the read it feeds"):
+        assert_equal((passes(false), passes(true)), (1, 2))

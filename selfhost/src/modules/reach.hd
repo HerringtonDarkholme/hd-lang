@@ -1,0 +1,105 @@
+## Which modules others reach through their uses: the modules that a REPL
+## input's build reads, and the part of a package that one file's program
+## links.
+use pkg.modules.refs.{Facts, Refs, Resolving}
+use pkg.modules.table.Table
+
+## The modules a walk read. One that it did not reach has no facts and no
+## uses.
+pub struct Reached:
+    pub reached: List[bool]
+    pub facts: List[Facts]
+    pub refs: List[Refs]
+    # Per module: the modules it leads to.
+    next: List[List[usize]]
+
+## How a walk follows a module's uses.
+@derive(Eq)
+pub enum Follow:
+    ## Each module that its library code uses, implicit uses included, as a
+    ## REPL input's build does: `pub use` lines among them, so it reaches
+    ## every module that the reached ones depend on, and each unit it reaches
+    ## is whole, as in a full build.
+    Build
+    ## The uses it writes, its `tests:` block's too, as one file's program
+    ## does (`cli.package.file`). A name in a group may be a module: `pub use
+    ## pkg.{tax}` publishes the child `pkg.tax`
+    ## (`module.use.facade.module`), and any other `M.{child}` is resolved,
+    ## and refused, knowing that `M.child` is a module.
+    File
+
+## The modules reached from `starts`. `read` gives the facts of the modules
+## asked for; each is asked for once, and all those that one step finds are
+## asked for together. Each reached module's nearest module above is reached
+## too, whose `pub use` lines decide whether it is visible. Cost: one step
+## per reached module and use.
+pub fn reach(
+    t: &Table,
+    starts: &List[usize],
+    follow: Follow,
+    read: fn(&List[usize]) -> List[Facts],
+) -> Reached:
+    let mut out = Reached {
+        reached: List.filled(t.modules.len(), false),
+        facts: [for _ in &t.modules => Facts {}],
+        refs: [for _ in &t.modules => Refs {}],
+        next: [for _ in &t.modules => []],
+    }
+    let mut resolving = Resolving::new(t)
+    let mut found = starts.clone()
+    while true:
+        let mut fresh: List[usize] = []
+        for m in &found:
+            if !out.reached[*m]:
+                out.reached[*m] = true
+                fresh.push(*m)
+        if fresh.is_empty():
+            return out
+        found.clear()
+        let k: usize = 0
+        for facts in read(&fresh):
+            m := fresh[k]
+            k += 1
+            refs := resolving.refs(t, m, &facts, follow == .Build)
+            next := leads_to(t, m, &refs, follow == .File)
+            found.extend(next.clone())
+            out.next[m] = next
+            out.refs[m] = refs
+            out.facts[m] = facts
+
+# The modules that module `m` leads to.
+fn leads_to(t: &Table, m: usize, refs: &Refs, file: bool) -> List[usize]:
+    let mut paths: List[string] = []
+    for r in &refs.refs:
+        paths.push(r.path)
+    if file:
+        paths.extend(refs.test_paths.clone())
+    let mut out: List[usize] = []
+    for path in &paths:
+        for to in t.module_of_use(*path):
+            out.push(to)
+    if file:
+        for r in &refs.refs:
+            for name in &r.names:
+                for child in t.module("${r.path}.$name"):
+                    out.push(child)
+    for above in t.above(m):
+        out.push(above)
+    out
+
+impl Reached:
+    ## The modules reached from `starts`, which this walk reached, those
+    ## first.
+    pub fn closure(&self, starts: &List[usize]) -> List[usize]:
+        let mut seen = List.filled(self.reached.len(), false)
+        let mut out: List[usize] = []
+        let mut found = starts.clone()
+        let at: usize = 0
+        while at < found.len():
+            m := found[at]
+            at += 1
+            if !seen[m]:
+                seen[m] = true
+                out.push(m)
+                found.extend(self.next[m].clone())
+        out

@@ -12,6 +12,7 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
+pub use crate::modules::{discover, listing};
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
@@ -20,23 +21,8 @@ pub use crate::skims::FileSkim;
 /// The line, frame-name and module tables behind `Positions`.
 pub mod positions {
     pub use crate::positions::{
-        Body, Module, ModuleInput, ModuleSource, Positions, path_of, quoted, text_line_starts,
-        write_frame_names,
+        Body, Module, ModuleInput, ModuleSource, Positions, quoted, text_line_starts,
     };
-
-    /// The frame names `write_frame_names` wrote, by body path, each with
-    /// whether its frames are left out.
-    #[must_use]
-    pub fn read_frame_names(bytes: &[u8]) -> Option<hd_base::HashMap<String, (String, bool)>> {
-        Some(
-            crate::positions::read_frames(bytes)?
-                .0
-                .into_iter()
-                .flatten()
-                .map(|(path, name, flags)| (path, (name, flags & crate::positions::HIDDEN != 0)))
-                .collect(),
-        )
-    }
 
     /// The LF line starts of a parse's lines: the lexer records bare CR
     /// lines too, and positions count LF.
@@ -189,9 +175,9 @@ pub fn labels_round_trip(labels: &[Label]) -> (Vec<Label>, bool) {
         })
         .collect();
     let mut w = hd_base::wire::Writer::default();
-    crate::write_labels(&mut w, &labels);
+    crate::front::write_labels(&mut w, &labels);
     let mut r = hd_base::wire::Reader::new(&w.bytes);
-    let got = crate::read_labels(&mut r)
+    let got = crate::front::read_labels(&mut r)
         .into_iter()
         .map(|l| (l.module, l.anchor, l.message))
         .collect();
@@ -201,7 +187,7 @@ pub fn labels_round_trip(labels: &[Label]) -> (Vec<Label>, bool) {
 /// The overlap graph of `found` over no unit interfaces.
 #[must_use]
 pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Option<Vec<u8>> {
-    crate::encode_overlaps(found, &[])
+    crate::front::encode_overlaps(found, &[])
 }
 
 /// The checked entry of module `m` in `out`, if it was checked.
@@ -226,17 +212,3 @@ pub use context_graphs::unit_contexts;
 pub use crate::own::test_hooks::{
     CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,
 };
-
-/// The actual per-program prelude-name cache, over an export provider.
-#[derive(Default)]
-pub struct PreludeNames(crate::PreludeNames);
-
-impl PreludeNames {
-    pub fn get(
-        &self,
-        def: hd_base::DefId,
-        exported: impl FnMut(&str, &str) -> Option<hd_base::DefId>,
-    ) -> Option<&'static str> {
-        self.0.get(def, exported)
-    }
-}

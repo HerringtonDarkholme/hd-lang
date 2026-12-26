@@ -5,15 +5,13 @@
 ## an interface method of a converted type only once some call names it).
 ## Cost: each table, slot and parent edge once; every walk is an explicit
 ## stack.
-use std.cmp.Ordering
-use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.cx.{Cx, PendingSlot, SlotAt, is_ref}
 use pkg.mono.dyn_graph.direct_supers
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.program.{CallTarget, SlotRecv, VTable}
 use pkg.mono.rows.slot_methods
-use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
+use pkg.mono.stable.{ZERO, hash_set, stable}
 use pkg.mono.subst.strip_newtype
 use pkg.mono.value.exclusive
 use pkg.tir.body.word
@@ -169,10 +167,10 @@ pub fn note_slot_user(cx: &mut Cx, id: u32, t: u32) -> void:
                 break
             _ => break
 
-## Folds the program's final slot facts into each instance's
-## `callee_reps`, which every code key holds: which slots a trait keeps
-## depends on calls in other instances, so no instance's own scan can hash
-## it. An instance takes, per trait it recorded, the kept slots of that
+## Folds the program's final slot facts into each instance's own
+## (`Collected.slot_facts`), which its unit's key holds: which slots a trait
+## keeps depends on calls in other instances, so no instance's own scan can
+## hash it. An instance takes, per trait it recorded, the kept slots of that
 ## trait and of every supertrait, and per table it built, the table's final
 ## digest. Cost: one visit per table, per trait and per record, and a sort
 ## of each instance's own records.
@@ -193,7 +191,7 @@ pub fn fold_slot_facts(cx: &mut Cx) -> void:
             h.hash(finals[usize(*p)])
         node.digest = h.finish()
         finals.push(node.digest)
-    n := cx.out.callee_reps.len()
+    n := cx.out.table.len()
     # Each instance's facts are a set, hashed sorted, as rustc hashes an
     # unordered collection: the scan records a row's keys in type number
     # order, which a build that decodes the row's module numbers
@@ -214,29 +212,13 @@ pub fn fold_slot_facts(cx: &mut Cx) -> void:
         let mut fold = stable("slot-facts-v2")
         hash_set(&mut fold, &of_traits[i])
         hash_set(&mut fold, &of_tables[i])
-        facts := fold.finish()
-        cx.out.slot_facts[i] = facts
-        let mut h = stable("callee-reps-folded")
-        h.hash(cx.out.callee_reps[i])
-        h.hash(facts)
-        cx.out.callee_reps[i] = h.finish()
+        cx.out.slot_facts[i] = fold.finish()
 
 fn sets(n: usize, rows: &List[(u32, Hash128)]) -> List[List[Hash128]]:
     let mut out: List[List[Hash128]] = [for _ in 0..n => []]
     for (id, h) in rows:
         out[usize(id)].push(h)
     out
-
-fn hash_set(h: &mut Stable, set: &List[Hash128]) -> void:
-    let mut sorted = set.clone()
-    sorted.sort_by(fn(a, b): hash_order(a, b))
-    let mut distinct: List[Hash128] = []
-    for x in &sorted:
-        if distinct.last() != .Some(*x):
-            distinct.push(*x)
-    h.len(distinct.len())
-    for x in &distinct:
-        h.hash(*x)
 
 # The hash of the slots trait `root` and each of its supertraits keep,
 # which fix every table offset of its values: a Merkle hash over the

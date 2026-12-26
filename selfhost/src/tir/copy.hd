@@ -1,5 +1,5 @@
 ## The one copy of a body's instructions into another body, every word
-## renumbered: a port of `hd_tir::ir::copy`. The inliner's copy of a
+## renumbered: a port of `hd_tir::copy`. The inliner's copy of a
 ## callee and a closure literal's copy both run here, each with its own
 ## tables ([`Remap`]). [`pkg.tir.splice`] holds the renumbering in place.
 ##

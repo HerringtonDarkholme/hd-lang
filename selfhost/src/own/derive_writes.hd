@@ -179,7 +179,7 @@ pub fn index_writes(
     frame_uses: &List[(u32, u32)],
 ) -> Writes:
     n := b.len()
-    silent := silent_ends(b, cx, pool, &f.origins, &f.room_reach)
+    silent := silent_ends(b, pool, &f.origins, &f.room_reach, &f.room_reads)
     let mut out = Writes {}
     let use_at: usize = 0
     for i in 0..n:

@@ -1,5 +1,5 @@
 ## Copies chosen regions of a checked body back into that body: a port of
-## `hd_tir::ir::repeat`. As LLVM's `cloneBasicBlock` and
+## `hd_tir::repeat`. As LLVM's `cloneBasicBlock` and
 ## `RemapInstruction`, every copied instruction has a destination before
 ## an operand is mapped. A region is a list of instructions in evaluation
 ## order. Local storage is shared by the copies; a label defined inside

@@ -4,48 +4,58 @@ mod tests {
     use std::sync::{Arc, OnceLock};
 
     use hd_base::wire::Writer;
-    use hd_base::{DefId, FileId, HashMap, NodeIdx, PathId};
+    use hd_base::{FileId, HashMap, NodeIdx};
     use hd_iface::Src;
-    use hd_intern::{PathKind, PathTable};
     use hd_testkit::parse;
 
     use super::*;
 
+    /// A stored body (`hd_tir::body::Stored`) that has nothing but one syntax
+    /// node, `node`: no tables, an outline of zeros, then its nodes.
+    fn stored(node: u32) -> Vec<u8> {
+        let mut w = Writer::default();
+        for word in [0, 0, 1, 0, 12 + 4 * 12, 11] {
+            w.u32(word);
+        }
+        for _ in 0..11 {
+            w.u32(0);
+        }
+        w.u32(1);
+        w.u32(node);
+        w.bytes
+    }
+
     #[test]
     fn a_duplicate_or_bad_frame_does_not_hide_other_bodies() {
-        let mut input = ModuleInput::default();
-        let mut names = Writer::default();
+        let mut frames = Writer::default();
         let mut bodies = Writer::default();
         let rows = ["first", "first", "broken", "invalid", "last"];
-        names.len_of(&rows);
+        frames.len_of(&rows);
         bodies.len_of(&rows);
         for (i, name) in rows.into_iter().enumerate() {
             let path = format!("pkg/{name}");
-            let hash = hd_base::hash128(path.as_bytes());
-            names.str(&path);
-            names.u32(1);
-            names.blob(if name == "invalid" {
+            frames.str(&path);
+            frames.u32(1);
+            frames.blob(if name == "invalid" {
                 &[0xff]
             } else {
                 name.as_bytes()
             });
-            names.u8(u8::from(i == 1));
-            bodies.hash(hash);
-            bodies.blob(&[]);
-            if name != "broken" {
-                input.bodies.insert(
-                    hash,
-                    (
-                        path,
-                        Body {
-                            syn: Arc::from([NodeIdx::from_raw(0)]),
-                            name: String::new(),
-                            hidden: false,
-                            fallback: Arc::from([]),
-                            sites: Some(Arc::from([(0, 7)])),
-                        },
-                    ),
-                );
+            frames.u8(u8::from(i == 1));
+            bodies.hash(hd_base::hash128(path.as_bytes()));
+            bodies.blob(&if name == "broken" {
+                Vec::new()
+            } else {
+                stored(4)
+            });
+        }
+        // Where each body's frame stands: its node, a code line, and the
+        // lines after that one's start.
+        frames.len_of(&rows);
+        for _ in rows {
+            frames.u8(0);
+            for word in [1, 4, 0, 2] {
+                frames.u32(word);
             }
         }
         let mut entry = Writer::default();
@@ -53,7 +63,7 @@ mod tests {
         for section in 0..8 {
             entry.blob(match section {
                 3 => &bodies.bytes,
-                7 => &names.bytes,
+                7 => &frames.bytes,
                 _ => &[],
             });
         }
@@ -63,7 +73,10 @@ mod tests {
             texts: hd_driver::testing::texts_ready(vec!["".into()]),
             index: 0,
             check: Some(entry.bytes.into()),
-            input: Arc::new(input),
+            input: Arc::new(ModuleInput {
+                code_lines: Some(Arc::from([4])),
+                ..ModuleInput::default()
+            }),
             read: OnceLock::new(),
         };
         let positions = positions_of(
@@ -181,8 +194,7 @@ mod tests {
             );
             assert!(!output.diags.has_errors(), "{}", output.render());
             let reused = output.positions(&mut pool);
-            // A warm run's inputs: no bodies and no parse, only the skims'
-            // code lines, which the entries' frame sites are relative to.
+            // A warm run's inputs: no parse, only the skims' code lines, which the entries' frame sites are relative to.
             let warm = |keep_lines: bool| -> Vec<_> {
                 position_inputs(&output)
                     .iter()
@@ -229,11 +241,6 @@ mod tests {
                     let host = hd_testkit::serial_host(&sources, &cold);
                     let checked = build(&host, "app", &goal);
                     assert!(!checked.diags.has_errors(), "{}", checked.render());
-                    assert!(
-                        position_inputs(&checked)
-                            .iter()
-                            .all(|i| i.bodies.is_empty())
-                    );
                     let lazy = checked.positions(&mut PositionPool::default());
                     // Analysis need not check the runtime linked by Program.
                     let mut compared = 0;
@@ -247,11 +254,6 @@ mod tests {
                     }
                     assert!(compared > 0);
                 }
-                assert!(
-                    position_inputs(&output)
-                        .iter()
-                        .any(|i| !i.bodies.is_empty())
-                );
             }
             for (m, input) in position_inputs(&output).iter().enumerate() {
                 if let Some(parse) = &input.parse
@@ -265,51 +267,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// A body's frame name comes from the item the impl segment names, not
-    /// from how the segment spells its head: these segments are not impl
-    /// heads at all, and the names still follow the recorded types.
-    #[test]
-    fn a_frame_name_comes_from_the_record_not_the_segment_spelling() {
-        let paths = PathTable::new();
-        let module = paths.item("pkg", "m", "x");
-        let m = PathId::from_raw(module.raw())
-            .get()
-            .map(|p| paths.parent(p));
-        let m = m.expect("module");
-        let def = |parent: PathId, kind: PathKind, seg: &str| {
-            let id = paths.intern(parent, kind, seg);
-            (id, DefId::from_raw(id.raw()))
-        };
-        let (generic, generic_impl) = def(m, PathKind::Impl, "??? generic spelling ???");
-        let (_, generic_method) = def(generic, PathKind::Member, "remove");
-        let (derived, derived_impl) = def(m, PathKind::Impl, "something else #2");
-        let (_, derived_method) = def(derived, PathKind::Member, "eq");
-        let (inherent, inherent_impl) = def(m, PathKind::Impl, "impl Cart");
-        let (_, inherent_method) = def(inherent, PathKind::Member, "total");
-        let (_, free) = def(m, PathKind::Item, "run");
-        let record = |d: DefId| -> Option<String> {
-            [
-                (generic_impl, "List"),
-                (derived_impl, "Cart"),
-                (inherent_impl, "Cart"),
-            ]
-            .iter()
-            .find(|(i, _)| *i == d)
-            .map(|(_, t)| (*t).to_owned())
-        };
-        let items = [generic_method, derived_method, inherent_method, free];
-        let mut w = Writer::default();
-        write_frame_names(&mut w, &paths, &items, &HashMap::default(), &record, &|d| {
-            d == free
-        });
-        let names = read_frame_names(&w.bytes).expect("record");
-        let of = |d: DefId| names[&super::path_of(&paths, d)].clone();
-        assert_eq!(of(generic_method), ("List.remove".to_owned(), false));
-        assert_eq!(of(derived_method), ("Cart.eq".to_owned(), false));
-        assert_eq!(of(inherent_method), ("Cart.total".to_owned(), false));
-        assert_eq!(of(free), ("run".to_owned(), true));
     }
 
     #[test]

@@ -1,0 +1,126 @@
+# Units of bodies that no source lowers to: what the emitter does with a form
+# that an optimization may make, which no program here makes yet.
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.request.Inst
+    use pkg.tir.body.{Body, KIND_FN, L_PARAM, LOWERED, READ_BORROW, READ_COPY, READ_MOVE}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.tir.tag.{BREAK, C_CLOSURE_TO_FN, IF, P_EQ, SCOPE}
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{BOOL, EMPTY_LIST, EMPTY_ROW, I32, NEVER, Pool, USIZE, VOID}
+
+    ## The instructions of a function whose body `make` gives over a pool, and
+    ## whose result is of type `ret`.
+    fn written(ret: u32, make: fn(&mut Pool) -> Body) -> List[string]:
+        let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+        let mut pool = em.link.cx.pool
+        em.lend_body(1, make(&mut *pool))
+        match em.instance(Inst::of_body("by_hand", 1, ret), .None):
+            .Ok(unit) => [for x in &unit.main.body => x.text()]
+            .Err(why) => panic(why)
+
+    # Calls `write` in a new block of `b`, and gives the block, whose tail is
+    # what `write` gives.
+    fn block(b: &mut TirBuilder, ty: u32, write: fn(&mut TirBuilder) -> u32) -> u32:
+        mark := b.open_block()
+        tail := write(b)
+        b.close_block(mark, tail, ty, NONE)
+
+    fn scope(b: &mut TirBuilder, of: u32, ty: u32) -> u32:
+        none := b.record(&[])
+        b.emit(SCOPE, of, none, ty, NONE)
+
+    # An arm that leaves for `label` with `value`.
+    fn leaving(b: &mut TirBuilder, label: u32, value: u32) -> u32:
+        block(b, u32(VOID), fn(b: &mut TirBuilder) -> u32:
+            _ := b.emit(BREAK, label, value, u32(NEVER), NONE)
+            NONE
+        )
+
+    # `if n == 0: 5 else: other`, whose `else` leaves for the end of the
+    # `landing` that the test is in, after which a scope gives `other` as the
+    # value of `join`. With `nested`, `join` is in a block that leaves for its
+    # own end with that value, as an inlined body does.
+    fn landing(nested: bool, falls: u64) -> Body:
+        size := u32(USIZE)
+        let mut b = builder(0, KIND_FN)
+        local := b.local(size, 0, L_PARAM, NONE)
+        let (zero, five) = (b.const_value(size, 0), b.const_value(size, 5))
+        other := b.const_value(size, falls)
+        let (join, land) = (b.open_loop(), b.open_loop())
+        value := fn(b: &mut TirBuilder) -> u32:
+            made := block(b, size, fn(b: &mut TirBuilder) -> u32:
+                arms := block(b, u32(VOID), fn(b: &mut TirBuilder) -> u32:
+                    n := b.get(local, READ_COPY, size, NONE)
+                    test := b.prim(P_EQ, &[n, zero], u32(BOOL), NONE)
+                    yes := leaving(b, join, five)
+                    no := leaving(b, land, NONE)
+                    arms := b.record(&[yes, no])
+                    _ := b.emit(IF, test, arms, u32(VOID), NONE)
+                    NONE
+                )
+                b.body.label_inst[usize(land)] = arms
+                _ := scope(b, arms, u32(VOID))
+                last := block(b, size, fn(b: &mut TirBuilder) -> u32: other)
+                scope(b, last, size)
+            )
+            b.body.label_inst[usize(join)] = made
+            scope(b, made, size)
+        root := block(&mut b, size, fn(b: &mut TirBuilder) -> u32:
+            if !nested:
+                return value(b)
+            around := b.open_loop()
+            wrapper := block(b, size, fn(b: &mut TirBuilder) -> u32:
+                made := value(b)
+                _ := b.emit(BREAK, around, made, u32(NEVER), NONE)
+                NONE
+            )
+            b.body.label_inst[usize(around)] = wrapper
+            scope(b, wrapper, size)
+        )
+        done(b, root)
+
+    fn done(b: TirBuilder, root: u32) -> Body:
+        let mut body = b.close(root, &[])
+        body.phase = LOWERED
+        body
+
+    it("keeps the value that a block falls out of when an arm leaves for its end"):
+        for nested in [false, true]:
+            code := written(u32(USIZE), fn(pool: &mut Pool): landing(nested, 7)).join(" ")
+            # The `else` arm leaves the `if` and the block that the test is in,
+            # and the other value is written after that block.
+            arms := "If I32Const 5 LocalSet 0 Br 3 Else Br 1 End End End"
+            assert(code.contains("$arms Block I32Const 7 LocalSet 0 End"), code)
+            assert(code.ends_with("End LocalGet 0"), code)
+
+    it("reads a field of a borrowed value from the value's own locals"):
+        code := written(u32(I32), fn(pool: &mut Pool) -> Body:
+            pair := pool.intern_ty(&.Adt(.Product(false), pool.list(&[u32(I32), u32(I32)])))
+            let mut b = builder(0, KIND_FN)
+            local := b.local(pair, 0, L_PARAM, NONE)
+            root := block(&mut b, u32(I32), fn(b: &mut TirBuilder) -> u32:
+                whole := b.get(local, READ_BORROW, pair, NONE)
+                b.field(whole, 0, READ_BORROW, u32(I32), NONE)
+            )
+            done(b, root)
+        )
+        assert_equal(code, ["LocalGet 0"])
+
+    # The type of the closure itself is known here and its code is not, so
+    # what it captures cannot be laid out: it has the form of its signature.
+    it("gives a closure whose code is not here as the function value that it is"):
+        code := written(u32(I32), fn(pool: &mut Pool) -> Body:
+            one := pool.list(&[u32(I32)])
+            sig := pool.intern_ty(&.Fn(one, u32(I32), EMPTY_ROW, false, 0, NONE))
+            closure := pool.intern_ty(&.Closure(0, 1, EMPTY_LIST, sig, EMPTY_LIST, false))
+            let mut b = builder(0, KIND_FN)
+            local := b.local(closure, 0, L_PARAM, NONE)
+            root := block(&mut b, sig, fn(b: &mut TirBuilder) -> u32:
+                whole := b.get(local, READ_MOVE, closure, NONE)
+                b.coerce(C_CLOSURE_TO_FN, NONE, whole, sig, NONE)
+            )
+            done(b, root)
+        )
+        assert_equal(code, ["Block", "End", "LocalGet 0"])

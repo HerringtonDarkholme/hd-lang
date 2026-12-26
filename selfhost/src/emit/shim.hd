@@ -40,6 +40,7 @@ pub fn units(
                 queue.push(ask)
         let .Some(ask) = queue.get_ref(k) else:
             break
+        em.link.reads.push([])
         made := unit(em, ask)
         next = match &made:
             .Ok(u) if follows => u.shims.clone()
@@ -62,6 +63,8 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
         let .Some((at, lends)) = em.link.hook_at.get(&(def, targs)).copied() else:
             return .Err("a count shim's call of no `Drop` hook")
         calls[u32(i)] = .Call(Call { ret: u32(VOID), lends, kind: .Instance(at) })
+        let k = em.link.reads.len() - 1
+        em.link.reads[k].push(at)
     # Nothing reads a shim's body after its unit, so all of them take the
     # one place past the link's.
     at := em.link.body_count()

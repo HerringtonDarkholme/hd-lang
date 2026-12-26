@@ -247,7 +247,8 @@ fn a_public_main_is_advice_by_the_runs_scope_and_entries() {
 
 /// Cost Model (#1510): a warm run with nothing changed replays its findings
 /// from the stored package result, with as many cache lookups at 1,000
-/// modules as at 100, and starts no linter.
+/// modules as at 100, the second for the table of its modules, and starts
+/// no linter. It reads bytes in proportion to that table.
 #[test]
 fn a_warm_run_takes_the_same_lookups_at_ten_times_the_modules() {
     let run = |sources: &MemorySources, store: &CountingStore| {
@@ -288,7 +289,12 @@ fn a_warm_run_takes_the_same_lookups_at_ten_times_the_modules() {
         assert_eq!(edited.counters.hit("package"), 0);
         assert!(edited.analysis_diags.is_empty());
     }
-    assert_eq!(warm[0], warm[1], "100 and 1,000 modules");
+    let [(gets, bytes), (tenfold_gets, tenfold_bytes)] = warm[..] else {
+        unreachable!("two sizes")
+    };
+    assert_eq!(gets, tenfold_gets, "100 and 1,000 modules");
+    let grown = tenfold_bytes - bytes;
+    assert!(grown <= 900 * 64, "{grown} bytes for 900 modules");
 }
 
 /// The policy's answers come back whole: its levels, what they allow, and

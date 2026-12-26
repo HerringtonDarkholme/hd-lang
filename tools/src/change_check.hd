@@ -485,9 +485,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
             continue
         fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
-    emitter := pattern(
-        r"^crates/(hd_wasm/src|hd_tir/src/own|hd_tir/src/inline|hd_opt/src|hd_mono/src)|^lib/std/",
-    )?
+    emitter := pattern(r"^crates/(hd_wasm/src|hd_tir/src/own|hd_opt/src|hd_mono/src)|^lib/std/")?
     wat := pattern(r"/baselines/.*\.wat$")?
     program := pattern(
         r"^spec/conformance/cli/|^crates/[^/]+/tests/cases/|^crates/hd_driver/tests/std_rt/",

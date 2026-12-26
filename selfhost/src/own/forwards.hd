@@ -125,17 +125,9 @@ fn behind_reads(b: &Body, roots: &List[ReadRoot]) -> List[bool]:
 ## a tail that reads a place nothing owns; else `NONE`.
 pub fn single_arm_joins(b: &Body) -> List[u32]:
     n := b.len()
-    let mut targeted: List[bool] = List::filled(n, false)
-    for i in 0..n:
-        if b.tags[i] == BREAK && b.b[i] != NONE:
-            match b.label_inst.get(usize(b.a[i])):
-                .Some(blk) =>
-                    if usize(blk) < n:
-                        targeted[usize(blk)] = true
-                .None => pass
-    roots := read_roots(b)
-    behind := behind_reads(b, &roots)
     let mut joins: List[u32] = List::filled(n, NONE)
+    # Each branch's one producing arm, whose tail is a read.
+    let mut found: List[(u32, usize)] = []
     for m in 0..n:
         if b.tags[m] != IF && b.tags[m] != MATCH:
             continue
@@ -156,16 +148,32 @@ pub fn single_arm_joins(b: &Body) -> List[u32]:
             continue
         a := usize(one)
         tail := b.b[a]
-        if b.tags[a] != BLOCK || tail == NONE || targeted[a] || b.ty[a] != b.ty[m]:
+        if b.tags[a] != BLOCK || tail == NONE || b.ty[a] != b.ty[m]:
             continue
         if is_const(tail) || usize(tail) >= n || b.tags[usize(tail)] != READ:
             continue
-        lends := match roots[usize(tail)]:
+        found.push((word(m), a))
+    if found.is_empty():
+        return joins
+    let mut targeted: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        if b.tags[i] == BREAK && b.b[i] != NONE:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(blk) =>
+                    if usize(blk) < n:
+                        targeted[usize(blk)] = true
+                .None => pass
+    roots := read_roots(b)
+    behind := behind_reads(b, &roots)
+    for (m, a) in &found:
+        if targeted[a]:
+            continue
+        lends := match roots[usize(b.b[a])]:
             .Deref => true
             .Owned => false
             .Local(l) => behind[usize(l)]
         if lends:
-            joins[a] = word(m)
+            joins[a] = m
     joins
 
 # The one counted field of a constructed shape, and its width.

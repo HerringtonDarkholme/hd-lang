@@ -5,6 +5,7 @@
 ##
 ## Cost: linear in the bytes written.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 
 pub struct Stable:
@@ -41,9 +42,26 @@ impl Stable:
     pub fn len(&mut self, n: usize) -> void:
         self.w.len(n)
 
+    ## The bytes of `from` from `start` up to `end`, with no length before
+    ## them.
+    pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
+        self.w.append(byte_slice(from, start, end))
+
     pub fn finish(&self) -> Hash128:
         xxh3_128(&self.w.bytes)
 
 ## The order of hashes as 128-bit numbers.
 pub fn hash_order(a: &Hash128, b: &Hash128) -> Ordering:
     if a.hi == b.hi: a.lo.cmp(&b.lo) else: a.hi.cmp(&b.hi)
+
+## Hashes `set` into `h` in content order, each once.
+pub fn hash_set(h: &mut Stable, set: &List[Hash128]) -> void:
+    let mut sorted = set.clone()
+    sorted.sort_by(fn(a, b): hash_order(a, b))
+    let mut distinct: List[Hash128] = []
+    for x in &sorted:
+        if distinct.last() != .Some(*x):
+            distinct.push(*x)
+    h.len(distinct.len())
+    for x in &distinct:
+        h.hash(*x)

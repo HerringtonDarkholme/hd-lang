@@ -3,11 +3,10 @@
 //! the program reaches goes through `hd_tir::own` once, after decoding
 //! (`Run::body_of`) or after collection generates it (a supplied or a
 //! `dbg` body); a std body in a dev build is owned once per toolchain
-//! and settings and stored (`Run::owned_std_key`), and a package body
-//! once per body, program declarations and bodies read
-//! (`Run::package_owned_key`), and a generic instance once per instance
-//! key, generic body, program declarations and bodies read
-//! (`Run::instance_owned_key`). Checked and debug
+//! and settings and stored, and a package body once per body, program
+//! declarations and bodies read, and a generic instance once per instance
+//! key, generic body, program declarations and bodies read (the keys are
+//! `pkg.program.stored`'s). Checked and debug
 //! builds, and any build that asks
 //! (`Packages::verify_own`), verify the result
 //! (`pkg.tir.owned.verify`). [`Env`] answers the passes' own
@@ -18,31 +17,29 @@
 //! argument promotion ([`Env::promoted_copy`]) reads a callee's owned
 //! body, and a default body's result type is its checked body's root.
 
-use hd_base::SliceSort as _;
-use hd_types::AdtId;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_mono::ProgramEnv;
 use hd_opt::steps::{Input::Release, Step};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_tir::own::{Tri, Uncopied};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-use self::supplied::GeneratedBody;
-use super::opt_stage::{Shared, Start};
+use self::reads::Reads;
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 mod facts;
-mod made;
+pub(super) mod made;
+pub(super) mod names;
 mod program;
-pub(crate) mod reuse;
+pub(crate) mod reads;
+pub(crate) mod recorded;
+mod reuse;
 mod rounds;
 pub(super) mod scans;
-pub(super) mod supplied;
 pub(super) mod walk;
 
 thread_local! {
@@ -76,12 +73,10 @@ pub(super) struct Summaries {
     /// (`pkg.program.component`).
     cycle: std::sync::Mutex<HashMap<Node, Node>>,
     /// The entries the passes read of other components, each read
-    /// recorded as it is answered ([`reuse::Recorded`]).
-    recorded: reuse::Recorded,
-    /// Each instance's [`Env::stable_id`], once made.
-    ids: std::sync::Mutex<HashMap<Node, Hash128>>,
-    /// The instances `recorded` has an entry of, by [`Env::stable_id`]: a
-    /// stored component's recorded read names its callee so (`reuse`).
+    /// recorded as it is answered ([`recorded::Recorded`]).
+    recorded: recorded::Recorded,
+    /// The named instances, by their names ([`Env::name`]): a
+    /// stored component's recorded read names its callee so (`reads`).
     nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
     /// Per instance, what a call of it does as the inliner reads it, which
     /// one stage found and the others take ([`Env::effects_digest`]): never
@@ -109,8 +104,12 @@ impl Summaries {
     }
 }
 
+/// The marker that an instance has for each row parameter (`pkg.mono`): the
+/// row's keys come in the context.
+const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
+
 /// An instance the summaries describe: an item and its type arguments as
-/// collection keys them (`hd_mono::rowless`). A non-generic item's, and
+/// collection keys them ([`Env::node`]). A non-generic item's, and
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
@@ -143,16 +142,29 @@ pub(super) struct Expanded {
     pub(super) body: Body,
     pub(super) hash: Hash128,
     pub(super) facts: walk::Facts,
+    /// What inlining it read.
+    pub(super) reads: Reads,
 }
 
 impl Expanded {
     fn walked(self) -> (walk::Form, Hash128, walk::Facts) {
         (walk::Form::Body(Box::new(self.body)), self.hash, self.facts)
     }
+
+    /// The body as its component takes it, whose owned form is stored under
+    /// `key`.
+    fn kept_at(self, key: Option<Hash128>) -> (walk::Form, Hash128, Option<Store>) {
+        let store = key.map(|key| Store {
+            key,
+            reads: self.reads,
+            callees: self.facts.callees,
+        });
+        (walk::Form::Body(Box::new(self.body)), self.hash, store)
+    }
 }
 
 /// An exclusive copy: the parameters it relies on, and the body after the
-/// passes ([`reuse::Recorded::exclusive`]).
+/// passes ([`recorded::Recorded::exclusive`]).
 pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
 
 /// The `own` view's line for `body`'s summary in `all`: its kept
@@ -161,14 +173,14 @@ pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
 /// is recursive; `summary none` for a function with none (one that
 /// suspends), nothing for any other body.
 pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
-    use hd_tir::ir::BodyKind;
+    use hd_tir::BodyKind;
     let node = (body.item, TyList::EMPTY);
     let (summary, writes) = all.recorded.after_collection(node);
     if summary.view.is_empty() {
         let function = matches!(body.kind, BodyKind::Fn | BodyKind::DeriveInstance);
         return if function { "summary none\n" } else { "" }.to_owned();
     }
-    let params = hd_tir::own::params(body);
+    let params: Vec<u32> = body.params().map(|(local, _)| local).collect();
     let locals = |mask: u64| {
         let of = (params.iter().enumerate()).filter(|&(k, _)| k < 64 && mask >> k & 1 != 0);
         let of: Vec<String> = of.map(|(_, l)| format!("${l}")).collect();
@@ -209,18 +221,23 @@ pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
     }
 }
 
+/// Whether the item at `path` is in a runtime module, `std.rt` or one under it
+/// (`module.rt.std-only`), whose arithmetic wraps in every profile.
+fn runtime_item(path: &str) -> bool {
+    ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
+}
+
 impl Env<'_> {
     /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
     /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
     /// build, outside the runtime modules, whose arithmetic always wraps.
     pub(super) fn checked_item(&self, item: DefId) -> bool {
-        !self.run.gates.reads(Step::Prove, Release)
-            && !hd_wasm::runtime_item(&self.run.names().path(item))
+        !self.run.gates.reads(Step::Prove, Release) && !runtime_item(&self.run.names().path(item))
     }
 
     /// The run's tables, which name the ids of a stage's request.
-    pub(super) fn tables(&self) -> hd_tir::wire::Names<'_> {
-        (&self.run.pool, &self.run.paths, &self.run.syms)
+    pub(super) fn tables(&self) -> hd_tir::body::Names<'_> {
+        self.run.tables()
     }
 }
 
@@ -244,8 +261,9 @@ impl Env<'_> {
         &self,
         members: &[Member],
         recursive: bool,
+        reads: &mut Reads,
     ) -> StageResult<Vec<StageResult<Decided>>> {
-        let made = self.own_in_stage(members, recursive)?;
+        let made = self.own_in_stage(members, recursive, reads)?;
         let copies = |d: &StageResult<Decided>| match d {
             Ok(d) => 1 + usize::from(d.exclusive.is_some()),
             Err(_) => 0,
@@ -266,12 +284,8 @@ impl Env<'_> {
                 "Retain".to_owned()
             } else {
                 s.capture.map_or_else(
-                    || {
-                        let place = body.decode_place(body.data[s.inst as usize][0]);
-                        let place = place.map_or_default(|p| p.to_string());
-                        format!("Read copy {place}")
-                    },
-                    |k| format!("capture copy ${}", body.cap_local[k as usize].raw()),
+                    || "Read copy".to_owned(),
+                    |k| format!("copy of capture {k}"),
                 )
             };
             let open = if s.copies == Tri::Maybe {
@@ -305,39 +319,11 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
-        self.run.decode(self.run.lazy_body(self.p, def)?)
-    }
-
-    pub(super) fn sole_caller(&self, def: DefId) -> Option<DefId> {
-        self.noted_sole_caller(def)
-    }
-
-    /// The family of instance `node`, a `Structure` method that the
-    /// compiler supplies, and its body there, when a caller may copy that.
-    pub(super) fn supplied_traversal(
-        &self,
-        node: Node,
-    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
-        let (family, index) = self.supplied_member(node)?;
-        let path = hd_base::PathId::from_raw(node.0.raw());
-        // A counted build can drop the directory and next call. Cap
-        // speculative work by rows and operands before copying; the inliner
-        // requires the full metadata budget on the actual replacement.
-        let template = &family.bodies[index];
-        (family.inlineable
-            || self.run.names().paths.segment(path) == "build"
-                && template.len().saturating_add(template.extra.len())
-                    <= hd_opt::inline::COPY_METADATA_BUDGET)
-            .then_some((family, index))
-    }
-
     pub(super) fn index_method(&self) -> DefId {
         self.run.known.index_method
     }
     pub(super) fn list_iteration(&self) -> (DefId, DefId) {
-        let items = &self.run.known.boundary;
-        (items.into_iter, items.next)
+        (self.run.known.into_iter, self.run.known.next)
     }
     pub(super) fn describer_trait(&self) -> DefId {
         self.run.known.describer
@@ -361,78 +347,27 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// The init body of the module of top-level binding `def`, whose one
-    /// store gives its value; `None` when the binding is no constant.
-    pub(super) fn constant_init(&self, def: DefId) -> Option<DefId> {
-        let run = self.run;
-        let m = run.item_module(def)?.idx();
-        let names = run.names();
-        let path = &run.table.modules[m].path;
-        let init = crate::check::init::default_body_def(&names, names.item(path, "init"), "init");
-        // Its value depends on the init body, which each asker records,
-        // whatever the answer, as it does whether the binding is constant.
-        if !self.module_constants(m, init)?.contains(&def) {
-            return None;
-        }
-        note_reads(&[init]);
-        Some(init)
-    }
-}
-
-impl Env<'_> {
-    /// Instance `(def, args)` as collection keys it ([`Node`]).
+    /// Instance `(def, args)` as collection keys it ([`Node`]): a
+    /// row-polymorphic body is compiled once, whatever keys its row argument
+    /// lists, and takes those keys' providers in a context
+    /// (`req.poly.one-body`, `crates/hd_mono/DESIGN.md` §12.4).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
-        (def, hd_mono::rowless(&self.run.pool, self, def, args))
-    }
-
-    pub(super) fn supplied_walk_family(
-        &self,
-        (def, args): Node,
-    ) -> Option<std::sync::Arc<super::SuppliedFamily>> {
-        let names = self.run.names();
-        let path = hd_base::PathId::from_raw(def.raw());
-        if names.paths.parent(path).raw() != self.run.known.structure.raw()
-            || names.paths.segment(path) != "walk"
-        {
-            return None;
+        let pool = &self.run.pool;
+        let owner = self.generics_owner(def);
+        let rows = self.generic_rows(owner);
+        if !rows.contains(&true) {
+            return (def, args);
         }
-        let &target = self.run.pool.list_items(args).first()?;
-        let family = self.raw_supplied_family(def, target).ok()??;
-        (family.bodies.first()?.item == def).then_some(family)
-    }
-
-    /// The generated family and the index of the body that instance
-    /// `(def, args)` runs, where `def` is a `Structure` method or a hidden
-    /// tuple factory: collection chose it as supplied at self type
-    /// `args[0]` (`hd_mono` `supplied_target`, a `dbg` body's private
-    /// structure included), so no selection is asked again here. `None`
-    /// for any other item. Cost: one family probe
-    /// (`raw_supplied_family`, memoized per method and self type).
-    fn supplied_member(
-        &self,
-        (def, args): Node,
-    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
-        let &target = self.run.pool.list_items(args).first()?;
-        let family = self.raw_supplied_family(def, target).ok()??;
-        let at = *family.index.get(&def)?;
-        Some((family, at))
-    }
-
-    /// The supplied family and member index of instance `node` when it is
-    /// one of a family's generated handle factories, which has no checked
-    /// body ([`Self::supplied_member`]). Cost: one name lookup, then one
-    /// memoized family probe.
-    pub(super) fn generated_handle(
-        &self,
-        node: Node,
-    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
-        if !matches!(
-            self.generated_body(node.0),
-            Some(GeneratedBody::Handle | GeneratedBody::Directory)
-        ) {
-            return None;
+        // A trait's own arguments stay as they are: they choose its
+        // implementation.
+        let fixed = (self.parent(owner)).filter(|&(parent, _)| self.impl_head(parent).is_none());
+        let fixed = fixed.map_or(0, |(_, n)| n);
+        let open = pool.intern_ty(&TyData::Canon(OPEN_ROW));
+        let mut all = pool.list_items(args).to_vec();
+        for (arg, _) in (all.iter_mut().zip(rows).skip(fixed)).filter(|&(_, row)| row) {
+            *arg = open;
         }
-        self.supplied_member(node)
+        (def, pool.list(&all))
     }
 
     /// A lifted generic local function's own body shows as `path#k` in
@@ -459,83 +394,26 @@ impl Env<'_> {
     /// [`Env::fold_and_inline`]'s.
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
-        self.instance_uncached(node)
+        if self.collection_writes(node.0) {
+            return Ok(None);
+        }
+        let made = self.fold_and_inline(node)?;
+        if made.is_some() && node.1 != TyList::EMPTY {
+            lock(&self.run.counters).instances_built += 1;
+        }
+        Ok(made)
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
     /// instances have no body here: its source body is a placeholder, and
     /// collection writes and owns any body one runs (a `dbg` body,
-    /// `ProgramEnv::dbg_body`). So none is stored or looked up.
-    fn collection_writes(&self, def: DefId) -> bool {
-        ProgramEnv::intrinsic(self, def).is_some_and(|k| !k.starts_with("simd_"))
-    }
-
-    /// [`Env::inlined_instance`] without the run's layout cache in place.
-    fn instance_uncached(&self, (def, args): Node) -> StageResult<Option<Expanded>> {
-        // A compiler-supplied method's or factory's instance runs its
-        // generated body at the instance's arguments; an intrinsic with
-        // none has no instance body here (its source body is a
-        // placeholder, and collection supplies a `dbg` body itself). A
-        // `std.simd` intrinsic's body is its reference body.
-        let supplied = self.supplied_member((def, args));
-        if supplied.is_none() && self.collection_writes(def) {
-            return Ok(None);
-        }
-        let walk = supplied.is_some() && self.supplied_walk_family((def, args)).is_some();
-        let (body, hash) = if let Some((family, at)) = &supplied {
-            (&family.bodies[*at], family.hash)
-        } else {
-            let Some((raw, hash)) = self
-                .run
-                .lazy_body(self.p, def)
-                .and_then(|b| self.run.decode(b))
-            else {
-                return Ok(None);
-            };
-            (raw, *hash)
-        };
-        let generic = args != TyList::EMPTY;
-        if generic {
-            lock(&self.run.counters).instances_built += 1;
-        }
-        // A private template's own `Structure` calls are the compiler's walk
-        // at its receiver, as collection chooses them for its methods alone
-        // (`private_structure`).
-        let walks = generic
-            && self
-                .private_templates()
-                .0
-                .iter()
-                .any(|&(own, ..)| own == def);
-        let builds = || {
-            let names = self.run.names();
-            names.paths.segment(hd_base::PathId::from_raw(def.raw())) == "build"
-        };
-        let shared = if walk || Env::generated_structure_walk(self, def) {
-            Shared::Walk
-        } else if supplied
-            .as_ref()
-            .is_some_and(|(_, at)| *at == 0 && builds())
-            || Env::generated_structure_build(self, def)
-        {
-            Shared::Build
-        } else {
-            Shared::None
-        };
-        let start = Start {
-            body,
-            hash,
-            // An item with no arguments has one instance.
-            given: supplied.is_some() || !generic,
-            rooted: supplied.is_some() && !walk,
-            walks,
-            shared,
-        };
-        self.fold_and_inline((def, args), &start).map(Some)
+    /// `Env::dbg_body`). So none is stored or looked up.
+    pub(super) fn collection_writes(&self, def: DefId) -> bool {
+        self.intrinsic(def).is_some_and(|k| !k.starts_with("simd_"))
     }
 
     /// Generic instance `node`'s body after the passes
-    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
+    /// (`Env::instance_body`), owned once by the bottom-up walk
     /// ([`Run::owned_bottom_up`]), or taken from the store there in dev;
     /// `None` when it has no body. One the walk left unowned is built
     /// here again, to report the passes' refusal.
@@ -551,15 +429,22 @@ impl Env<'_> {
         let Some(Expanded { body, hash, .. }) = self.inlined_instance(node)? else {
             return Ok(None);
         };
-        let owned = std::sync::Arc::new(self.own_inlined(body, hash, node.1)?.0);
+        let made = self.own_inlined(body, hash, node.1, &mut Reads::default())?;
+        let owned = std::sync::Arc::new(made.0);
         self.render_lifted(node, &owned);
         Ok(Some(owned))
     }
 
     /// What a call of instance `node` writes, where a walk recorded that: a
     /// byte, whether one did, first (`pkg.program.memory.read_known`).
-    pub(super) fn write_memory(&self, node: Node, w: &mut hd_base::wire::Writer) {
-        let known = (self.run.summaries.as_ref()).and_then(|a| a.recorded.memory(self.run, node));
+    pub(super) fn write_memory(
+        &self,
+        node: Node,
+        w: &mut hd_base::wire::Writer,
+        reads: &mut Reads,
+    ) {
+        let known =
+            (self.run.summaries.as_ref()).and_then(|a| a.recorded.memory(self, node, reads));
         if let Some(known) = super::opt_answers::opt(known, w) {
             w.blob(&known);
         }
@@ -571,17 +456,17 @@ impl Env<'_> {
     /// `pkg.mono.exclusive.exclusive_call` holds.
     pub(super) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<Exclusive> {
         let all = self.run.summaries.as_ref()?;
-        all.recorded.exclusive(self.run, self.node(def, args))
+        all.recorded.exclusive(self.node(def, args))
     }
 
     /// The fields of each reference parameter's referent that instance `node`
     /// may touch, as its summary has them.
-    pub(super) fn param_fields(&self, node: Node) -> reuse::Section {
-        (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self.run, node))
+    pub(super) fn param_fields(&self, node: Node, reads: &mut Reads) -> recorded::Section {
+        (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self, node, reads))
     }
 
     /// How `body`, about to be owned as instance `(body.item, args)`,
-    /// becomes an instance body (`hd_tir::ir::Body::instance`), which holds
+    /// becomes an instance body (`hd_tir::Body::instance`), which holds
     /// no generic form (invariant 24, checked with the passes' output by
     /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a
     /// non-generic item's own body with no copy. A generic item's own body
@@ -593,8 +478,8 @@ impl Env<'_> {
     /// member facts name its parameters and are reached at its arguments.
     /// Cost: the item's generics.
     pub(super) fn marking(&self, item: DefId, fact: bool, args: TyList) -> Marking {
-        let owner = ProgramEnv::generics_owner(self, item);
-        if args != TyList::EMPTY || ProgramEnv::generic_rows(self, owner).is_empty() {
+        let owner = self.generics_owner(item);
+        if args != TyList::EMPTY || self.generic_rows(owner).is_empty() {
             Marking::Instance
         } else if fact {
             Marking::ClosedFact
@@ -606,8 +491,14 @@ impl Env<'_> {
     /// Inlined body `body` of instance `(body.item, args)`, with hash `hash`
     /// (`selfhost/src/inline/driver.hd`), owned alone
     /// ([`Env::own_members`]).
-    fn own_inlined(&self, body: Body, hash: Hash128, args: TyList) -> StageResult<(Body, Hash128)> {
-        one(self.own_members(vec![(body, hash, args)], false, true)?)
+    fn own_inlined(
+        &self,
+        body: Body,
+        hash: Hash128,
+        args: TyList,
+        reads: &mut Reads,
+    ) -> StageResult<(Body, Hash128)> {
+        one(self.own_members(vec![(body, hash, args)], false, true, reads)?)
     }
 
     /// Each of `bodies`, the inlined bodies of one component, with its hash
@@ -615,19 +506,20 @@ impl Env<'_> {
     /// which changes with them; or why the passes refused it. In release, a
     /// summary of each is recorded. `recursive` when they call each other or
     /// one calls itself; `counted` unless a stored component is made again
-    /// to be compared, which is no work the build needed.
+    /// to be compared, which is no work the build needed. `reads` takes in
+    /// what the passes read.
     fn own_members(
         &self,
         bodies: Vec<(Body, Hash128, TyList)>,
         recursive: bool,
         counted: bool,
+        reads: &mut Reads,
     ) -> StageResult<Vec<StageResult<(Body, Hash128)>>> {
         let _span = super::phase("collect: own passes");
         let mut hashes = Vec::with_capacity(bodies.len());
         let mut members = Vec::with_capacity(bodies.len());
         for (body, hash, args) in bodies {
             let node = (body.item, args);
-            self.run.register(node);
             if counted {
                 let path = self.run.names().path(body.item);
                 let mut counters = lock(&self.run.counters);
@@ -641,7 +533,7 @@ impl Env<'_> {
             #[cfg(feature = "testing")]
             test_hooks::observe_call_effects(self, &body)?;
             let writes = (self.run.summaries.as_ref())
-                .and_then(|all| all.recorded.memory(self.run, node))
+                .and_then(|all| all.recorded.memory(self, node, reads))
                 .is_none_or(|w| !w.is_empty());
             hashes.push((node, hash));
             members.push(Member {
@@ -652,10 +544,9 @@ impl Env<'_> {
                 },
                 body,
                 args,
-                told: true,
             });
         }
-        let made = self.own_passes(&members, recursive)?;
+        let made = self.own_passes(&members, recursive, reads)?;
         let owned = hashes.into_iter().zip(made).map(|((node, hash), decided)| {
             let decided = decided?;
             if counted && decided.exclusive.is_some() {
@@ -675,13 +566,12 @@ impl Env<'_> {
     /// Whether what the summary of instance `node` says is final: it has none,
     /// as a declaration with no body never does, or its component is owned.
     pub(super) fn settled(&self, node: Node) -> bool {
-        if !ProgramEnv::has_body(self, node.0) {
+        if !self.has_body(node.0) {
             return true;
         }
         if node.1 == TyList::EMPTY {
             // How far the walk came is no input of the body that asks.
-            let (lazy, _) = reading(|| self.run.lazy_body(self.p, node.0));
-            lazy.is_some_and(|b| b.owned.get().is_some())
+            (self.run.lazy_body(self.p, node.0)).is_some_and(|b| b.owned.get().is_some())
         } else {
             lock(&self.run.instances).contains_key(&node)
         }
@@ -691,13 +581,13 @@ impl Env<'_> {
     /// parameters of settled instance `node` that every caller passes with no
     /// count, as its summary lends them, and the reference parameters that
     /// its exclusive copy relies on, a bit each.
-    pub(super) fn summary_masks(&self, node: Node) -> (u64, u64) {
+    pub(super) fn summary_masks(&self, node: Node, reads: &mut Reads) -> (u64, u64) {
         let Some(all) = &self.run.summaries else {
             return (0, 0);
         };
         (
-            all.recorded.lent(self.run, node),
-            all.recorded.relies(self.run, node),
+            all.recorded.lent(self, node, reads),
+            all.recorded.relies(self, node, reads),
         )
     }
 
@@ -717,7 +607,7 @@ impl Env<'_> {
         let &(item, param) = self.run.body_facts(*m)?.returned.get(&id)?;
         (self.run.summarizes()
             && !self.called_by_glue(item)
-            && !ProgramEnv::suspends(self, item)
+            && !self.suspends(item)
             && self.intrinsic(item).is_none())
         .then_some(param)
     }
@@ -754,11 +644,6 @@ impl Env<'_> {
     }
 }
 
-thread_local! {
-    /// The bodies each running [`reading`] call has read, innermost last.
-    static READS: RefCell<Vec<Vec<DefId>>> = const { RefCell::new(Vec::new()) };
-}
-
 /// The one of `made`, which a component of one body gave.
 fn one<T>(made: Vec<StageResult<T>>) -> StageResult<T> {
     made.into_iter().next().unwrap_or_else(|| Err(no_body()))
@@ -782,139 +667,55 @@ pub(super) type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>
 /// form is stored ([`Run::owned_bottom_up`]).
 type Inlined = HashMap<Node, (walk::Form, Hash128, Option<Store>)>;
 
-/// [`Inlined`] with each body decoded, for the component's passes.
-type Decoded = HashMap<Node, (Body, Hash128, Option<Store>)>;
-
-/// Records reads of `defs` for the innermost [`reading`] call running.
-pub(super) fn note_reads(defs: &[DefId]) {
-    READS.with(|r| {
-        if let Some(top) = r.borrow_mut().last_mut() {
-            top.extend_from_slice(defs);
-        }
-    });
-}
-
-/// The bodies the innermost [`reading`] frame has read so far.
-pub(super) fn peek_reads() -> Vec<DefId> {
-    READS.with(|r| r.borrow().last().cloned().unwrap_or_default())
-}
-
-/// Opens a [`reading`] frame, which [`close_reading`] closes.
-fn open_reading() {
-    READS.with(|r| r.borrow_mut().push(Vec::new()));
-}
-
-/// Closes the innermost [`open_reading`] frame: the bodies read in it.
-fn close_reading() -> Vec<DefId> {
-    READS.with(|r| r.borrow_mut().pop().unwrap_or_default())
-}
-
-/// Runs `f`, and returns the bodies it read through [`Run::lazy_body`].
-/// A body's owned form read under another's reading would hold its reads
-/// there; no dev build does, since only collection and release argument
-/// promotion read one (`ProgramEnv::body`).
-pub(super) fn reading<T>(f: impl FnOnce() -> T) -> (T, Vec<DefId>) {
-    open_reading();
-    let out = f();
-    (out, close_reading())
+/// What a component's owning gave of one member.
+struct Owned {
+    node: Node,
+    /// Its owned form and that one's hash, or why the passes refused it.
+    made: StageResult<(Body, Hash128)>,
+    /// Of its stored bytes, where a dev link reads them ([`Wire`]).
+    named: Option<Named>,
 }
 
 impl Run<'_> {
-    /// The body table's entry for `def`.
+    /// The body table's entry for `def`. An answer to a stage reads it through
+    /// [`Env::checked_body`], which states that.
     pub(super) fn lazy_body<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p LazyBody> {
-        note_reads(&[def]);
         p.body_entry(self.paths.hash(hd_base::PathId::from_raw(def.raw())), def)
     }
 
     /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
-        f(&Env { run: self, p })
+        let env = Env { run: self, p };
+        // The answers to a job read it, and may start none.
+        self.runtime
+            .get_or_init(|| (self.stage(Stage::Collect, env.told_runtime())).unwrap_or_default());
+        f(&env)
     }
 
-    /// Body `body`, with TIR hash `hash`, after the ownership passes, and
-    /// its hash, which changes with them, then the nodes it calls; `None`,
-    /// with the error noted for `Collect`, when the passes refuse it or their
-    /// output fails its verification.
+    /// Item `def`'s own body after the ownership passes, and its hash,
+    /// which changes with them, stored where a build may; `None`, with the
+    /// error noted for `Collect`, when the passes refuse it or their output
+    /// fails its verification.
     pub(super) fn own_body(
         &self,
         p: &ProgramTables,
-        body: &Body,
-        hash: Hash128,
-    ) -> Option<((Body, Hash128), Vec<Node>)> {
-        let mut callees = Vec::new();
-        let owned = self.with_env(p, |env| {
-            let start = Start {
-                body,
-                hash,
-                given: true,
-                rooted: false,
-                walks: false,
-                shared: Shared::None,
-            };
-            let Expanded { body, hash, facts } = {
+        def: DefId,
+    ) -> Option<((Body, Hash128), Option<Named>)> {
+        let n = (def, TyList::EMPTY);
+        let owned: StageResult<_> = self.with_env(p, |env| {
+            let inlined = {
                 let _span = super::phase("collect: inline");
-                env.fold_and_inline((body.item, TyList::EMPTY), &start)
+                env.fold_and_inline(n)
             }?;
-            callees = facts.callees;
-            if self.summaries.is_none() {
-                return env.own_inlined(body, hash, TyList::EMPTY);
-            }
-            // Release: a component of its own (`reuse`).
-            let n = (body.item, TyList::EMPTY);
-            let mut bodies = Inlined::default();
-            bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, None));
-            let key = self.component_key(env, &[n], false, &bodies);
-            let hit = key.and_then(|key| self.stored_component(p, env, key, &[n]));
-            // A build that rechecks its cache hits owns it again and
-            // compares, as `Run::own_component` does.
-            let hit = match hit {
-                Some(hit) if !self.verifies_cache_hits() => {
-                    let Some((_, body, hash, _)) = self.reuse_component(&[n], hit).pop() else {
-                        return Err(NotImplemented::bug(
-                            Stage::Collect,
-                            "a stored component has no member",
-                        ));
-                    };
-                    return Ok((body, hash));
-                }
-                hit => hit,
-            };
-            let Some((walk::Form::Body(body), hash, _)) = bodies.remove(&n) else {
-                return Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "an inlined body left its table",
-                ));
-            };
-            let mut owned = None;
-            let inputs = key.and_then(|_| self.body_named_paths(&body));
-            self.own_recorded(
-                p,
-                key,
-                &[n],
-                || inputs,
-                |keep| {
-                    let one_body = vec![(*body, hash, TyList::EMPTY)];
-                    let made = env.own_members(one_body, false, hit.is_none());
-                    let made = made.and_then(one);
-                    if let Ok((body, hash)) = &made {
-                        keep(n, body, *hash);
-                    }
-                    owned = Some(made);
-                },
-            );
-            if let (Some(hit), Some(Ok((_, hash)))) = (&hit, &owned) {
-                let owned = std::iter::once((n, *hash)).collect();
-                self.recheck_component(p, &[n], hit, &owned);
-            }
-            owned.unwrap_or_else(|| {
-                Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "the passes did not run",
-                ))
-            })
+            let key = self.owned_key(env, n);
+            let inlined = inlined.ok_or_else(no_body)?.kept_at(key);
+            let bodies = std::iter::once((n, inlined)).collect();
+            let owned = env.own_component(&[n], false, bodies).pop();
+            let owned = owned.ok_or_else(no_body)?;
+            Ok((owned.made?, owned.named))
         });
         match owned {
-            Ok(owned) => Some((owned, callees)),
+            Ok(owned) => Some(owned),
             Err(e) => {
                 lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 None
@@ -922,158 +723,22 @@ impl Run<'_> {
         }
     }
 
-    /// The store key of instance `n`'s owned form in a dev build, or
-    /// `None` where a build may not share it: an item's own body's
-    /// ([`Run::owned_std_key`], [`Run::package_owned_key`]), or a generic
-    /// instance's ([`Run::instance_owned_key`]). An intrinsic's body
-    /// collection writes has none (`Env::collection_writes`).
+    /// The store key of instance `n`'s owned form in a dev build
+    /// (`pkg.program.stored`). A release build's holds the inlined body and
+    /// the summaries the passes read besides (`reuse`).
     fn owned_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
-        if env.collection_writes(n.0) {
-            return None;
-        }
-        if n.1 != TyList::EMPTY {
-            let supplied = env.supplied_member(n).map(|(family, at)| (family.hash, at));
-            return self.instance_owned_key(env.p, n, supplied);
-        }
-        let b = self.lazy_body(env.p, n.0)?;
-        self.owned_std_key(n.0, b)
-            .or_else(|| self.package_owned_key(n.0, b))
-    }
-
-    /// The store key of instance `n`'s owned form apart from whether the
-    /// build may share it in dev: a std body's, a package body's or a
-    /// generic instance's key ([`Run::owned_key`]). Release adds the
-    /// inlined body's hash and the summaries the passes read (`reuse`).
-    pub(super) fn unit_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
-        if n.1 != TyList::EMPTY {
-            let supplied = env.supplied_member(n).map(|(family, at)| (family.hash, at));
-            return self.instance_key_any(env.p, n, supplied);
-        }
-        let b = self.lazy_body(env.p, n.0)?;
-        self.std_key_any(n.0, b)
-            .or_else(|| self.package_key_any(n.0, b))
-    }
-
-    /// The store key of std body `b`'s owned form (#1423), item `def`'s,
-    /// or `None` where a build may not share it. One owned form serves
-    /// every program, because each input of the passes is either in the
-    /// key or the same in every program:
-    /// - **Keyed**: the checked body (its TIR hash), std's declarations
-    ///   and bodies the inliner copies (`toolchain` holds std's hash), the
-    ///   pipeline (`const_fold`, `arg_promote` and every pass and knob),
-    ///   the build profile, `checked` (`checked_room_calls`, the glue
-    ///   items, the runtime) and whether the passes' output is verified.
-    /// - **Program-wide queries, the same for a std body.** A std body
-    ///   names only std's items and types built from std's constructors
-    ///   and type parameters. So the `Env` queries the passes make are
-    ///   about std declarations, layouts and impls, except where they scan
-    ///   the program: impl selection, associated-type normalization and
-    ///   `has_drop`. Implementation ownership (`trait.own.rule`,
-    ///   `trait.own.orphan`) lets a package implement a trait only when it
-    ///   owns the trait or the outer constructor of the target or of a
-    ///   trait argument, and never a bare-parameter target through an
-    ///   argument (`trait.own.bare-parameter`). Every one of those is
-    ///   std's here, so no user impl can match, and selection at an open
-    ///   type answers nothing (`Env::select_impl`).
-    /// - **Left out**: a release build, whose passes read the callees'
-    ///   summaries; a build whose root package is std, whose std is not
-    ///   the toolchain's and may hold test impls; an entry root
-    ///   (`Env::entry_root`, the program's `main` or test cases). std is
-    ///   never a fetched package (`Run::fetched`) or a host package.
-    pub(super) fn owned_std_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
         if self.summarizes() {
             return None;
         }
-        self.std_key_any(def, b)
-    }
-
-    /// [`Run::owned_std_key`] in any build: release keys the inlined body
-    /// and the summaries read besides (`reuse`).
-    fn std_key_any(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        let (m, ..) = b.wire.as_ref()?;
-        let std = self.table.packages.len() - 1;
-        let entry_root = self
-            .entry_roots
-            .get()
-            .is_some_and(|roots| roots.contains(&def));
-        if self.package == "std" || usize::from(self.table.modules[*m].package) != std || entry_root
-        {
-            return None;
-        }
-        let mut k = StableHasher::new("owned-std-body-v3");
-        k.hash(self.toolchain);
-        k.hash(self.gates.key());
-        k.hash(b.tir_hash()?);
-        Some(k.finish())
-    }
-
-    /// The store key of package body `b`'s owned form, item `def`'s, or
-    /// `None` where a build may not share it (#2028). The passes read the
-    /// body, the program's declarations and impls, and the bodies the
-    /// folds and the inliner copy in. The key holds the first; the entry
-    /// holds the bodies read, each by path and TIR hash, and the
-    /// declarations they and the body name, each by deep hash
-    /// ([`Run::decl_rows`]), and [`Run::owned_from`] takes it only
-    /// while each still hashes the same (rustc's red-green check of a
-    /// query's recorded reads). Keyed:
-    /// - the settings in [`Run::owned_std_key`]'s key, and the root
-    ///   package's key and settings ([`Run::hash_run_settings`]);
-    /// - whether the body is an entry root (`Env::entry_root`) and its
-    ///   package fetched (`module.dbg.own-code`), and its TIR hash.
-    ///
-    /// Left out, as for std: a release build, whose passes read the
-    /// callees' summaries, and a build that promotes arguments, which
-    /// reads callees' owned bodies.
-    pub(super) fn package_owned_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        if self.summarizes() {
-            return None;
-        }
-        self.package_key_any(def, b)
-    }
-
-    /// [`Run::package_owned_key`] in any build ([`Run::std_key_any`]).
-    fn package_key_any(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        let (m, ..) = b.wire.as_ref()?;
-        let package = usize::from(self.table.modules[*m].package);
-        if package == self.table.packages.len() - 1 {
-            return None;
-        }
-        let entry_root = self
-            .entry_roots
-            .get()
-            .is_some_and(|roots| roots.contains(&def));
-        let mut k = StableHasher::new("owned-package-body-v2");
-        self.hash_run_settings(&mut k);
-        k.hash(self.paths.hash(hd_base::PathId::from_raw(def.raw())));
-        k.u8(u8::from(entry_root));
-        k.u8(u8::from(self.fetched[package]));
-        k.hash(b.tir_hash()?);
-        self.hash_rendered(b, &mut k);
-        Some(k.finish())
-    }
-
-    /// In a build that renders owned bodies (`Host::render_tir`, the
-    /// fixture views), the hash of body `b`'s whole bytes, node indices
-    /// included: the `own` view reads the owned form's node indices,
-    /// which the TIR hash leaves out, so a stage case's body takes no
-    /// owned form another case with the same path and code stored at
-    /// other nodes. A build that renders nothing reads no node index of
-    /// an owned form (emission reads only whether one is present), so a
-    /// body moved in its file keeps its entry.
-    fn hash_rendered(&self, b: &LazyBody, k: &mut StableHasher) {
-        if !self.host.render_tir.is_empty()
-            && let Some((_, entry, at)) = &b.wire
-        {
-            k.bytes(entry.get(at.clone()).unwrap_or_default());
-        }
+        env.name(n).key
     }
 
     /// What every package body's, instance's and unit's key holds
-    /// besides the unit itself: the settings in [`Run::owned_std_key`]'s
-    /// key, and the root package's key and settings. The program's
+    /// besides the unit itself: the toolchain and the
+    /// passes, and the root package's key and settings. The program's
     /// declarations are not in it: a stored unit's key holds those its
     /// emission names (`unit_decls`), and a stored owned form records
-    /// those its passes could read ([`Run::decl_rows`]), so adding a
+    /// those its passes could read ([`Run::reads_with_decls`]), so adding a
     /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
@@ -1082,272 +747,17 @@ impl Run<'_> {
         k.hash(self.root_settings);
     }
 
-    /// Like rustc's upstream monomorphizations, a std instance whose
-    /// arguments are closed over std can be shared across programs.
-    /// The orphan rule used by `std_key_any` now applies to the substituted
-    /// body too. Check every nested owner, including closure captures,
-    /// trait bindings and row keys. Open types retain the program key.
-    ///
-    /// Cost: iterative postorder on the interned type DAG. One expansion
-    /// per distinct type and one lookup per edge, across the run.
-    fn std_arguments(&self, args: TyList) -> bool {
-        let pool = self.pool.types();
-        let mut known = lock(&self.std_arguments);
-        let mut pending = Vec::new();
-        let mut children = Vec::new();
-        for &arg in pool.list_items(args) {
-            if !known.contains_key(&arg) {
-                pending.push((arg, false));
-            }
-            while let Some((ty, expanded)) = pending.pop() {
-                if known.contains_key(&ty) {
-                    continue;
-                }
-                if !expanded {
-                    let local = match pool.get(ty) {
-                        TyData::Adt(AdtId::Declared(d), _)
-                        | TyData::Closure { item: d, .. }
-                        | TyData::Opaque { owner: d, .. } => self.is_std_def(d),
-                        TyData::TraitValue { def, bindings, .. } => {
-                            self.is_std_def(def)
-                                && bindings.iter().all(|(id, _)| self.is_std_def(*id))
-                        }
-                        TyData::Fn { row, .. } | TyData::Row(row) | TyData::Context(row) => {
-                            pool.row_data(row).params.is_empty()
-                        }
-                        TyData::Prim(_)
-                        | TyData::Const(_)
-                        | TyData::Never
-                        | TyData::Ref { .. }
-                        | TyData::Adt(..) => true,
-                        TyData::Param(_)
-                        | TyData::Assoc { .. }
-                        | TyData::Poison
-                        | TyData::Infer(_)
-                        | TyData::Canon(_) => false,
-                    };
-                    if !local {
-                        known.insert(ty, false);
-                        continue;
-                    }
-                }
-                children.clear();
-                pool.children(ty, &mut children);
-                if expanded || children.is_empty() {
-                    let closed = children.iter().all(|t| known.get(t) == Some(&true));
-                    known.insert(ty, closed);
-                } else {
-                    pending.push((ty, true));
-                    pending.extend(children.iter().map(|&t| (t, false)));
-                }
-            }
-            if known.get(&arg) != Some(&true) {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// The store key of generic instance `(def, args)`'s owned form in a
-    /// dev build, or `None` where a build may not share it (#2106):
-    /// `H(settings, instance key, generic body TIR hash)`, where the
-    /// instance key is `hd_mono::layout::instance_key` over each
-    /// argument's `canon` (types by stable path, so the entry's recorded
-    /// declarations, the arguments' among them, say what each path
-    /// holds). The passes read the instance body, built from the generic
-    /// body and the impls the arguments choose (the declarations), and
-    /// the bodies the folds and the inliner copied into it: the entry
-    /// holds those, as a package body's does ([`Run::store_owned`]), and
-    /// a later build takes it only while each still hashes the same.
-    ///
-    /// Closed std instances use the same settings as `std_key_any`,
-    /// plus the canonical arguments and definition. Otherwise the root
-    /// package's key is in it, so a dependency's instance lives
-    /// in its client's entries only, never in a build of the dependency
-    /// (Swift's `@inlinable` client copy, `INSTANCE_TIR.md` at 421bcec83, decision 4).
-    /// A compiler-supplied member's instance (`supplied`: its family's
-    /// hash and its index there) runs a body generated for its target, the
-    /// first argument: the generator is the toolchain's and reads the
-    /// target's declarations, so the family's hash, the root body's wire
-    /// hash, stands for the generic body. Left out, as for package
-    /// bodies: a release build and a build that promotes arguments.
-    ///
-    /// Cost: the generic body's TIR hash once per run
-    /// ([`LazyBody::tir_hash`]) and one `canon` digest per distinct type
-    /// (`Run::own_canons`), so a key is linear in its arguments.
-    pub(super) fn instance_owned_key(
-        &self,
-        p: &ProgramTables,
-        (def, args): Node,
-        supplied: Option<(Hash128, usize)>,
-    ) -> Option<Hash128> {
-        if self.summarizes() {
-            return None;
-        }
-        self.instance_key_any(p, (def, args), supplied)
-    }
-
-    /// [`Run::instance_owned_key`] in any build ([`Run::std_key_any`]).
-    fn instance_key_any(
-        &self,
-        p: &ProgramTables,
-        (def, args): Node,
-        supplied: Option<(Hash128, usize)>,
-    ) -> Option<Hash128> {
-        if args == TyList::EMPTY {
-            return None;
-        }
-        let std = if supplied.is_none() && !self.summarizes() {
-            self.lazy_body(p, def)
-                .and_then(|b| self.std_key_any(def, b))
-                .filter(|_| self.std_arguments(args))
-        } else {
-            None
-        };
-        let mut k = if let Some(key) = std {
-            let mut k = StableHasher::new("owned-std-instance-v1");
-            k.hash(key);
-            k
-        } else {
-            let mut k = StableHasher::new("owned-instance-v2");
-            self.hash_run_settings(&mut k);
-            k
-        };
-        if let Some((family, at)) = supplied {
-            k.u8(1);
-            k.hash(family);
-            k.len(at);
-        } else {
-            let b = self.lazy_body(p, def)?;
-            let (m, ..) = b.wire.as_ref()?;
-            let package = usize::from(self.table.modules[*m].package);
-            k.u8(0);
-            k.u8(u8::from(
-                self.fetched.get(package).copied().unwrap_or(false),
-            ));
-            k.hash(b.tir_hash()?);
-            self.hash_rendered(b, &mut k);
-        }
-        let names = self.names();
-        let args: Vec<_> = self
-            .pool
-            .list_items(args)
-            .iter()
-            .map(|&t| hd_mono::layout::KeyArg::Canon(t))
-            .collect();
-        let instance = hd_mono::layout::instance_key(
-            &self.pool,
-            &|d| names.path_hash(d),
-            &mut lock(&self.own_canons),
-            def,
-            hd_mono::layout::Sub::Body(0),
-            &args,
-        );
-        k.hash(instance);
-        Some(k.finish())
-    }
-
-    /// `Some` while what an owned form was made from is as its entry says:
-    /// each body read by its TIR hash, each declaration by its deep hash,
-    /// and each body's declarations by their digest.
-    fn reads_unchanged(
-        &self,
-        p: &ProgramTables,
-        [reads, decls, bodies]: [&super::CacheSection; 3],
-    ) -> Option<()> {
-        for (path, then) in hash_rows(reads)? {
-            if p.bodies.all.get(&path)?.tir_hash()? != then {
-                return None;
-            }
-        }
-        // A std body names no program declaration: no graph to build.
-        if !decls.is_empty() && !self.decls(p).unchanged(hash_rows(decls)?) {
-            return None;
-        }
-        for (path, then) in hash_rows(bodies)? {
-            if self.body_decls(p, p.bodies.all.get(&path)?)? != then {
-                return None;
-            }
-        }
-        Some(())
-    }
-
-    /// The owned form an `owned` entry's sections hold, while the bodies
-    /// it read are unchanged.
-    fn owned_from(
-        &self,
-        p: &ProgramTables,
-        key: Hash128,
-        sections: &[super::CacheSection],
-        args: TyList,
-    ) -> Option<Stored> {
-        let [hash, wire, reads, decls, bodies, facts] = sections else {
-            return None;
-        };
-        let made = [&**hash, &**reads, &**decls, &**bodies];
-        self.reads_unchanged(p, [reads, decls, bodies])?;
-        let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
-        let (body, names) = hd_tir::wire::read_body_knowing(
-            wire,
-            &self.pool,
-            &self.paths,
-            &self.syms,
-            self.pool.list_items(args),
-        )?;
-        #[cfg(feature = "testing")]
-        test_hooks::verify_wire(self, &body, args, wire);
-        Some(Stored {
-            body,
-            hash,
-            named: named(wire, &names, args),
-            callees: self.read_facts(facts)?.callees,
-            scans: self.stored_scans(key, made),
-        })
-    }
-
-    /// The bodies `reads` that a step over item `def`'s body read, other
-    /// than std's, which the toolchain hash covers, and `def`'s own, as
-    /// rows of a path hash and a TIR hash. `reads` is left sorted, each once.
-    fn read_rows(&self, p: &ProgramTables, def: DefId, reads: &mut Vec<DefId>) -> Vec<u8> {
-        let std = self.table.packages.len() - 1;
-        reads.sort_stable_by_key(|d| d.raw());
-        reads.dedup();
-        let mut rows = Vec::with_capacity(reads.len() * 32);
-        let mut sorted = Vec::with_capacity(reads.len());
-        for &read in &*reads {
-            // A bodyless callee is a declaration, among the decls below.
-            let Some(lazy) = self.lazy_body(p, read) else {
-                continue;
-            };
-            let wire = lazy.wire.as_ref();
-            if read == def
-                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
-            {
-                continue;
-            }
-            // A body built in this run has no bytes, and no later build
-            // finds its zero hash.
-            let then = lazy.tir_hash().unwrap_or_default();
-            sorted.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
-        }
-        // Path order, so equal reads give equal bytes in any run.
-        sorted.sort_stable_by_key(|&(path, _)| path.0);
-        for (path, then) in sorted {
-            rows.extend_from_slice(&path.0.to_le_bytes());
-            rows.extend_from_slice(&then.0.to_le_bytes());
-        }
-        rows
+    /// What `t` is across builds ([`hd_types::content`]).
+    pub(super) fn type_content(&self, t: Ty) -> Option<Hash128> {
+        lock(&self.type_contents).hash((&self.pool, &self.paths, &self.syms), t)
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
-    /// passes read (`reads`) other than std's, which the toolchain hash
-    /// covers, and its own, which the key holds: none for a std body.
-    /// With them, the declarations those passes could read
-    /// ([`Run::decl_rows`]), the form's own by deep hash and each body's
-    /// by its digest, which a later build compares as it compares the
-    /// bodies. Gives the stored bytes' [`Named`], `None` when nothing is
-    /// stored.
-    pub(super) fn store_owned(
+    /// passes read other than std's, which the toolchain hash covers: none
+    /// for a std body. With them, the declarations those passes could read
+    /// ([`Run::reads_with_decls`]). Gives the stored bytes' [`Named`], `None`
+    /// when nothing is stored.
+    fn store_owned(
         &self,
         p: &ProgramTables,
         n: Node,
@@ -1356,32 +766,22 @@ impl Run<'_> {
     ) -> Option<Named> {
         let Store {
             key,
-            mut reads,
+            reads,
             callees,
         } = store;
-        let rows = self.read_rows(p, n.0, &mut reads);
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
-        let (wire, names) = hd_tir::wire::write_body_knowing(
-            body,
-            &self.pool,
-            &self.paths,
-            &self.syms,
-            self.pool.list_items(n.1),
-        )
-        .ok()?;
-        let [decls, bodies] = self
-            .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
-            .sections();
+        let (wire, names) = body.stored(self.tables(), self.pool.list_items(n.1)).ok()?;
+        let reads = self.reads_with_decls(p, &[n], reads, &self.path_hashes(&names))?;
         let facts = self.write_facts(&walk::Facts {
             callees,
             ..walk::Facts::default()
         })?;
         let hash = hash.0.to_le_bytes();
-        let sections: [&[u8]; 6] = [&hash, &wire, &rows, &decls, &bodies, &facts];
+        let sections: [&[u8]; 4] = [&hash, &reads, &wire, &facts];
         self.put(hd_cache::EntryKind::Owned, key, &sections);
-        let scans = Self::scans_at(key, [&hash, &rows, &decls, &bodies]);
+        let scans = Self::scans_at(key, [&hash, &reads]);
         lock(&p.scans).insert(n, scans.into());
         Some(named(&wire, &names, n.1))
     }
@@ -1391,78 +791,20 @@ impl Run<'_> {
     /// has no wire form.
     fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
         match form {
-            walk::Form::Stored(wire) => hd_tir::wire::body_path_hashes(wire),
+            walk::Form::Stored(wire) => hd_tir::body::path_hashes(wire),
             walk::Form::Body(body) => self.body_named_paths(body),
         }
     }
 
     /// The stable hashes of the paths `body`'s encoding names.
     fn body_named_paths(&self, body: &Body) -> Option<Vec<Hash128>> {
-        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
-            .ok()
-            .map(|(_, paths)| self.path_hashes(&paths))
+        let paths = body.paths(self.tables()).ok()?;
+        Some(self.path_hashes(&paths))
     }
 
     /// Each path's stable hash.
     pub(super) fn path_hashes(&self, paths: &[hd_base::PathId]) -> Vec<Hash128> {
         paths.iter().map(|&p| self.paths.hash(p)).collect()
-    }
-
-    /// The declarations the passes that made node `n`'s owned form could
-    /// read (#3342), in two parts. `decls`: each declaration the form
-    /// itself names (`out`, its wire form's paths) or its type arguments
-    /// reach, by path hash and deep hash ([`unit_decls::Decls::rows`]).
-    /// `bodies`: each non-std checked body the form was made from, its
-    /// node's and every body the inliner and the folds read (`reads`),
-    /// by path hash and [`Run::body_decls`], the digest of the
-    /// declarations its tables name. A declaration's deep hash covers
-    /// what it reaches: its signature's types, their fields, and each
-    /// impl that names it or them, so impl selection, `has_drop`, layouts
-    /// and inferred rows read nothing outside them. `None` when a
-    /// declaration has no wire form.
-    ///
-    /// A body read stands as one row, not as one per path its tables
-    /// hold: either goes stale on the same edits, and a lifted generic
-    /// local function's instance, whose node is its item's, would
-    /// otherwise copy the item's every path into each instance's record,
-    /// quadratic in a body of n instances (the scale check's
-    /// `generic-local-fns`). rustc's dependency graph does the same: a
-    /// query's record holds the fingerprint of each query it read, not
-    /// that query's own inputs. Cost: one probe per path `out` names and
-    /// per ancestor of a type argument's declaration, and one row per
-    /// body, whose digest is made once per run.
-    pub(super) fn decl_rows(
-        &self,
-        p: &ProgramTables,
-        nodes: &[Node],
-        reads: &[DefId],
-        out: &[Hash128],
-    ) -> Option<DeclRows> {
-        let mut tys = Vec::new();
-        for &(_, args) in nodes {
-            tys.extend_from_slice(self.pool.list_items(args));
-        }
-        let decls = self
-            .decls(p)
-            .rows(&self.names(), out.iter().copied(), &tys)?;
-        let mut bodies = Vec::new();
-        for &d in nodes.iter().map(|(d, _)| d).chain(reads) {
-            // A std body names only std's declarations, which the
-            // toolchain hash covers, but in a build of std itself.
-            if self.package != "std" && self.is_std_def(d) {
-                continue;
-            }
-            let path = self.paths.hash(hd_base::PathId::from_raw(d.raw()));
-            // A bodyless callee is a declaration, and a body built in this
-            // run has no bytes for a later build to find.
-            let Some(lazy) = p.bodies.all.get(&path).filter(|b| b.wire.is_some()) else {
-                continue;
-            };
-            bodies.push((path, self.body_decls(p, lazy)?));
-        }
-        bodies.sort_stable_by_key(|&(path, _)| path.0);
-        bodies.dedup();
-        Some(DeclRows { decls, bodies })
     }
 
     /// The digest of the declarations checked body `lazy`'s stored tables
@@ -1474,8 +816,8 @@ impl Run<'_> {
     pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
-            let paths = hd_tir::wire::body_path_hashes(entry.get(at.clone())?)?;
-            let rows = self.decls(p).rows(&self.names(), paths, &[])?;
+            let paths = hd_tir::body::path_hashes(entry.get(at.clone())?)?;
+            let rows = self.decls(p).rows(&self.names(), paths, &[]);
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
             for (path, deep) in rows {
@@ -1508,7 +850,7 @@ impl Run<'_> {
         Some(OwnedProbe {
             key: Some(key),
             hit: Some(sections.is_some()),
-            stored: sections.and_then(|s| self.owned_from(env.p, key, &s, n.1)),
+            stored: sections.and_then(|s| env.owned_from(key, &s, n.1)),
         })
     }
 
@@ -1553,10 +895,9 @@ impl Run<'_> {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
-        // No step that records its reads asks for a walk, which would read
-        // on other threads what the job's own reading wants
-        // ([`reading`]).
-        debug_assert!(READS.with_borrow(Vec::is_empty), "a walk inside a job");
+        // Every stored form is checked against them, on any thread, and here
+        // the jobs that make them can still divide among the threads.
+        self.decls(p);
         // A stage that fails here leaves the bodies unowned.
         if let Err(e) = self.with_env(p, |env| env.own_walk(&roots)) {
             lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
@@ -1575,13 +916,28 @@ impl Run<'_> {
         } = stored;
         lock(&p.scans).insert(n, scans.into());
         self.verify_taken(p, &body);
+        self.keep_owned(p, n, Some((body, hash)), Some(named));
+    }
+
+    /// Keeps node `n`'s owned form `made`, or that it has none: an instance's
+    /// for collection, an item's own in its lazy body, with what its stored
+    /// bytes say.
+    fn keep_owned(
+        &self,
+        p: &ProgramTables,
+        n: Node,
+        made: Option<(Body, Hash128)>,
+        named: Option<Named>,
+    ) {
         if n.1 != TyList::EMPTY {
-            let body = std::sync::Arc::new(body);
-            keep_wire(p, &body, Some(&body), named);
-            lock(&self.instances).insert(n, Some(body));
-        } else if let Some(lazy) = self.lazy_body(p, n.0)
-            && lazy.owned.set(Some((body, hash))).is_ok()
-            && let Some(Some((body, _))) = lazy.owned.get()
+            let body = made.map(|(body, _)| std::sync::Arc::new(body));
+            if let (Some(body), Some(named)) = (&body, named) {
+                keep_wire(p, body, Some(body), named);
+            }
+            lock(&self.instances).insert(n, body);
+        } else if let (Some(lazy), Some(made)) = (self.lazy_body(p, n.0), made)
+            && lazy.owned.set(Some(made)).is_ok()
+            && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
         {
             keep_wire(p, body, None, named);
         }
@@ -1612,110 +968,68 @@ impl Run<'_> {
         }
         lock(&self.counters).stored_verified += 1;
     }
+}
 
-    /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
-    /// recursive one's borrows first (`pkg.program.component`), then the
-    /// passes over each member in the walk's order; in dev each owned member is
-    /// stored with the bodies its inlining and its passes read.
-    fn own_component(&self, p: &ProgramTables, env: &Env<'_>, c: &Component) {
-        let Some((members, recursive, bodies)) = lock(c).take() else {
-            return;
-        };
-        // Release: the component from the store while every summary its
-        // passes read answers the same (`reuse`).
-        let key = (self.summaries.as_ref())
-            .and_then(|_| self.component_key(env, &members, recursive, &bodies));
-        let hit = key.and_then(|key| self.stored_component(p, env, key, &members));
-        // A build that rechecks its cache hits runs the passes on a hit
-        // too, uncounted, and compares what they write with the entry
-        // (rustc's `-Z incremental-verify-ich`): a read the passes made
-        // that the record misses fails it (#3303).
-        let hit = match hit {
-            Some(hit) if !self.verifies_cache_hits() => {
-                for (m, body, hash, named) in self.reuse_component(&members, hit) {
-                    self.keep_owned(p, m, body, hash, named);
-                }
-                return;
-            }
-            hit => hit,
-        };
-        let mut owned_hashes = HashMap::default();
-        // What the inlined bodies name, for the record (`reuse`).
-        let inputs = key.and_then(|_| {
-            let mut all = Vec::new();
-            for (form, ..) in bodies.values() {
-                all.extend(self.inlined_paths(form)?);
-            }
-            Some(all)
-        });
-        // The passes run: each stored inlined body is decoded now.
-        let mut bodies: Decoded = bodies
-            .into_iter()
-            .filter_map(|(m, (form, hash, store))| {
-                let body = match form {
-                    walk::Form::Body(body) => *body,
-                    walk::Form::Stored(wire) => self
-                        .decoded(m, &wire, hit.is_none())
-                        .or_else(|| env.inlined_instance(m).ok().flatten().map(|made| made.body))?,
-                };
-                Some((m, (body, hash, store)))
-            })
-            .collect();
-        self.own_recorded(
-            p,
-            key,
-            &members,
-            || inputs,
-            |keep| {
-                // In release the members are one job. In dev none reads
-                // another's summary, and each is stored with its own reads.
-                let mut made = HashMap::default();
-                if self.summaries.is_some() {
-                    let taken: Vec<_> = (members.iter())
-                        .filter_map(|&m| Some((m, bodies.remove(&m)?)))
-                        .collect();
-                    let (nodes, inputs): (Vec<_>, Vec<_>) = (taken.into_iter())
-                        .map(|(m, (body, hash, _))| (m, (body, hash, m.1)))
-                        .unzip();
-                    // A stage that fails here fails on each body again,
-                    // where its readers ask for it.
-                    let owned = env.own_members(inputs, recursive, hit.is_none());
-                    made = (nodes.into_iter()).zip(owned.unwrap_or_default()).collect();
-                }
-                for &m in &members {
-                    let (owned, named) = match bodies.remove(&m) {
-                        Some((body, hash, store)) => {
-                            let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
-                            let named = owned.as_ref().zip(store).and_then(|(owned, mut store)| {
-                                store.reads.extend(passes);
-                                self.store_owned(p, m, owned, store)
-                            });
-                            (owned, named)
-                        }
-                        None => (made.remove(&m).and_then(StageResult::ok), None),
-                    };
-                    if let Some((body, hash)) = &owned {
-                        keep(m, body, *hash);
-                        owned_hashes.insert(m, *hash);
-                    }
-                    if m.1 != TyList::EMPTY {
-                        let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
-                        if let (Some(body), Some(named)) = (&owned, named) {
-                            keep_wire(p, body, Some(body), named);
-                        }
-                        lock(&self.instances).insert(m, owned);
-                    } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
-                        && lazy.owned.set(Some(owned)).is_ok()
-                        && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
-                    {
-                        keep_wire(p, body, None, named);
-                    }
-                }
-            },
-        );
-        if let Some(hit) = &hit {
-            self.recheck_component(p, &members, hit, &owned_hashes);
+impl Env<'_> {
+    /// Owns component `members` of [`Run::owned_bottom_up`] on this thread,
+    /// whose inlined bodies are `bodies`. In release its members are one job
+    /// ([`Env::own_whole`]). In dev none reads another's summary, so each is
+    /// a job, stored with what its inlining and its passes read.
+    fn own_component(&self, members: &[Node], recursive: bool, mut bodies: Inlined) -> Vec<Owned> {
+        if self.run.summaries.is_some() {
+            return self.own_whole(members, recursive, bodies);
         }
+        let own = |node: Node, (form, hash, store): (walk::Form, Hash128, Option<Store>)| {
+            // A dev walk inlines each body that it does not find owned.
+            let walk::Form::Body(body) = form else {
+                return Err(no_body());
+            };
+            let mut reads = Reads::default();
+            let made = self.own_inlined(*body, hash, node.1, &mut reads)?;
+            let named = store.and_then(|mut store| {
+                store.reads.extend(&reads);
+                self.run.store_owned(self.p, node, &made, store)
+            });
+            Ok((made, named))
+        };
+        let owned = members.iter().map(|&node| {
+            let inlined = bodies.remove(&node).ok_or_else(no_body);
+            let (made, named) = match inlined.and_then(|inlined| own(node, inlined)) {
+                Ok((made, named)) => (Ok(made), named),
+                Err(e) => (Err(e), None),
+            };
+            Owned { node, made, named }
+        });
+        owned.collect()
+    }
+
+    /// The owned form an `owned` entry's sections hold, while what it was
+    /// made from is unchanged.
+    fn owned_from(
+        &self,
+        key: Hash128,
+        sections: &[super::CacheSection],
+        args: TyList,
+    ) -> Option<Stored> {
+        let run = self.run;
+        let [hash, reads, wire, facts] = sections else {
+            return None;
+        };
+        if !self.unchanged_reads(reads) {
+            return None;
+        }
+        let made: [&[u8]; 2] = [hash, reads];
+        let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
+        let (body, names) = Body::read(wire, run.tables(), run.pool.list_items(args))?;
+        #[cfg(feature = "testing")]
+        test_hooks::verify_wire(run, &body, args, wire);
+        Some(Stored {
+            body,
+            hash,
+            named: named(wire, &names, args),
+            callees: run.read_facts(facts)?.callees,
+            scans: run.stored_scans(key, made),
+        })
     }
 }
 
@@ -1754,42 +1068,21 @@ pub(super) struct Stored {
     scans: scans::Scans,
 }
 
-/// Where a dev build stores an owned form: its key, the bodies its inlining
-/// and passes read, and the nodes its inlined body calls.
+/// Where a dev build stores an owned form: its key, what its inlining and
+/// passes read, and the nodes its inlined body calls.
 pub(super) struct Store {
     pub(super) key: Hash128,
-    pub(super) reads: Vec<DefId>,
+    pub(super) reads: Reads,
     pub(super) callees: Vec<Node>,
 }
 
-/// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
+/// An owned form's wire content hash (`hd_tir::body::tir_hash`) and
 /// the declarations its tables name, from the bytes the store holds or
 /// was just given: a dev link's unit key reads them ([`Wire`]) instead of
 /// encoding the body again.
 /// The final field records which types the key supplies for the debug
 /// re-encoding check. Reach and unit keys include the instance identity.
 pub(super) type Named = (Hash128, Box<[DefId]>, TyList);
-
-/// The declarations an owned form's passes could read ([`Run::decl_rows`]):
-/// those it names by deep hash, and the bodies it was made from by the
-/// digest of the declarations each names ([`Run::body_decls`]).
-pub(super) struct DeclRows {
-    pub(super) decls: Vec<(Hash128, Hash128)>,
-    pub(super) bodies: Vec<(Hash128, Hash128)>,
-}
-
-impl DeclRows {
-    /// The rows as two sections of 32-byte rows, for an `owned` entry.
-    fn sections(&self) -> [Vec<u8>; 2] {
-        let bytes = |rows: &[(Hash128, Hash128)]| -> Vec<u8> {
-            (rows.iter())
-                .flat_map(|(path, then)| [path.0.to_le_bytes(), then.0.to_le_bytes()])
-                .flatten()
-                .collect()
-        };
-        [bytes(&self.decls), bytes(&self.bodies)]
-    }
-}
 
 /// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
 /// The 32-byte rows of a stored section, each two hashes: a path and
@@ -1807,7 +1100,7 @@ fn hash_rows(section: &[u8]) -> Option<impl Iterator<Item = (Hash128, Hash128)> 
 
 fn named(wire: &[u8], paths: &[hd_base::PathId], args: TyList) -> Named {
     let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-    (hd_tir::wire::content_hash(wire), defs, args)
+    (hd_tir::body::tir_hash(wire), defs, args)
 }
 
 /// The [`Named`] of a body the run keeps, by its address
