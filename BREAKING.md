@@ -80,6 +80,19 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   - A `using` binding whose type is known only from a later line and whose
     `dispose` needs a key that the function's row does not have
     (`missing-requirement`). Add the key to the row.
+- A test body that ends in a value is now a `type-mismatch`, as the
+  specification says: a body's result is `void`, or `Result[void, *dyn
+  Error]` when it uses `?`. The compiler used to drop the value. Drop it
+  yourself:
+
+  ```hd
+  # before
+  it("sums prices"):
+      total([1, 2, 3])
+  # after
+  it("sums prices"):
+      _ := total([1, 2, 3])
+  ```
 
 ## v0.0.14 — 2026-12-24
 
