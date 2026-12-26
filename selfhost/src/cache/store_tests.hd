@@ -38,7 +38,8 @@ fn warm!(w: *mut World, numbers: Range[usize]) -> Counts:
     process.run!(fn!():
         store := fresh()
         assert_equal(found!(store, numbers), numbers.end - numbers.start)
-        assert(!store.settle!(1_000_000_000).unwrap())
+        store.finish!().unwrap()
+        assert(!store.hold_cap!(1_000_000_000).unwrap())
     )
     process.counts
 
@@ -212,7 +213,8 @@ tests:
             cap := fresh().total!().unwrap() - 4000
             store := fresh()
             store.put!([large(240)]).unwrap()
-            assert(!store.settle!(cap).unwrap())
+            store.finish!().unwrap()
+            assert(!store.hold_cap!(cap).unwrap())
             assert(fresh().total!().unwrap() <= cap)
         )
         there := fn!(n: usize) -> bool:

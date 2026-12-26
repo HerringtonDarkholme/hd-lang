@@ -27,7 +27,7 @@ use pkg.cache.format.{
 use pkg.cache.key.Key
 use pkg.hash.xxh3.Hash128
 use std.collections.Set
-use std.fs.{Entry, FsRead}
+use std.fs.{Entry, File, FsRead}
 
 ## The index has 16 shards, by the top four bits of a key.
 pub let SHARDS: usize = 16
@@ -147,11 +147,11 @@ pub fn read_page!(directory: string, bucket: u64) -> Result[Rows?, CacheError] $
 
 ## The changes of `bucket` of `segment`: its entry in the directory, then
 ## its changes. Two reads.
-fn read_bucket!(file: &Shared, segment: Segment, bucket: u64) -> Result[Bucket, CacheError]:
-    entry := read_range!(&*file.file, segment.entry_at(bucket), SEGMENT_ENTRY)?
+fn read_bucket!(file: *mut dyn File, segment: Segment, bucket: u64) -> Result[Bucket, CacheError]:
+    entry := read_range!(&*file, segment.entry_at(bucket), SEGMENT_ENTRY)?
     let .Some((from, size)) = segment.range(&entry) else:
         return .Err(.Invalid("damaged segment ${segment_name(segment.id)}"))
-    ops := read_range!(&*file.file, from, size)?
+    ops := read_range!(&*file, from, size)?
     bucket_decode(segment, bucket, &entry, ops)
         .ok_or(CacheError.Invalid("damaged segment ${segment_name(segment.id)}"))
 
@@ -169,7 +169,7 @@ pub fn reader(places: Places, window: *mut Window) -> *mut Reader:
 impl Reader:
     ## The shard's log, read now: two reads, or three when no fold wrote a
     ## head into it.
-    pub fn read_view!(&self, shard: usize) -> View $ FsRead:
+    pub fn read_view!(*mut self, shard: usize) -> View $ FsRead:
         let .Ok(.Some(bytes)) = read_small!(self.places.log(shard)) else:
             return View {}
         log := log_decode(&bytes)
@@ -223,8 +223,8 @@ impl Reader:
             if !fresh.overlay.segments.contains(segment):
                 self.window.close!(self.places.segment(shard, segment.id))
 
-    ## Forgets what was read of `shard`.
-    fn forget!(*mut self, shard: usize) -> void:
+    ## Forgets what was read of `shard`: another command wrote to it since.
+    pub fn forget!(*mut self, shard: usize) -> void:
         match self.views.remove(&shard):
             .Some(view) =>
                 for segment in &view.overlay.segments:
@@ -256,7 +256,7 @@ impl Reader:
                 .Some(bucket) => bucket
                 .None =>
                     let (file, _) = self.window.get!(self.places.segment(shard, segment.id))?
-                    found := read_bucket!(&*file, segment, b)
+                    found := read_bucket!(file.file, segment, b)
                     self.window.done!(file)
                     bucket := box(found?)
                     read[b] = bucket
@@ -266,7 +266,7 @@ impl Reader:
                 .None => pass
         .Ok(.None)
 
-    fn page!(&self, shard: usize, view: *mut View, bucket: u64) -> *mut Page $ FsRead:
+    fn page!(*mut self, shard: usize, view: *mut View, bucket: u64) -> *mut Page $ FsRead:
         match view.pages.get(&bucket).copied():
             .Some(page) => return page
             .None => pass
@@ -353,9 +353,11 @@ fn place_of(change: Change?) -> Location?:
 ## The entry at `place` in `pack`; `.None` when the pack is too short.
 pub fn read_entry!(pack: *mut Shared, place: Location) -> List[u8]?:
     end := place.offset + place.len
+    # Only the file is lent for the read: another task may use `pack` too.
+    file := pack.file
     if end > pack.len:
         # A run beside this one may have appended to the pack since.
-        pack.len = pack.file.metadata!().ok()?.size
+        pack.len = file.metadata!().ok()?.size
         if end > pack.len:
             return .None
-    read_range!(&*pack.file, place.offset, usize(place.len)).ok()
+    read_range!(&*file, place.offset, usize(place.len)).ok()

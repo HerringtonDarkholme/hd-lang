@@ -2,7 +2,18 @@
 use pkg.cache.collect.{Collected, RETENTION, collect, collect_due, is_aging}
 use pkg.cache.files.{Disk, Done, Window}
 use pkg.cache.store.{Store, open_store}
-use pkg.cache.testing.{Process, World, content, found, fresh, numbered, publish, puts, world}
+use pkg.cache.testing.{
+    Process,
+    World,
+    content,
+    counted,
+    found,
+    fresh,
+    numbered,
+    publish,
+    puts,
+    world,
+}
 use std.cmp.max
 use std.fs.{FsRead, FsWrite, lstat}
 use std.ops.Range
@@ -15,21 +26,6 @@ let DAY: u64 = 86_400
 
 fn collected!(cap: u64 = 1_000_000_000) -> Collected $ Disk:
     collect!("obj", fresh(), cap).unwrap()
-
-# The bytes that the files of the cache take which its totals count: all but
-# the logs, the locks and `gc`.
-fn counted!(w: *mut World) -> u64:
-    let bytes: u64 = 0
-    let mut directories = [Path("obj/pack-v3")]
-    while true:
-        let .Some(directory) = directories.pop() else:
-            break
-        for entry in w.files.list_dir!(directory).unwrap():
-            if entry.kind == .Directory:
-                directories.push(entry.path)
-            else if !entry.name.ends_with(".log"):
-                bytes += entry.size
-    bytes
 
 fn names!(w: *mut World, directory: string) -> List[string]:
     [for e in w.files.list_dir!(Path(directory)).unwrap() => e.name]
@@ -70,7 +66,7 @@ tests:
         w.run!(fn!():
             store := fresh()
             assert_equal(found!(store, 0..30), 30)
-            _ := store.settle!(1_000_000_000).unwrap()
+            store.finish!().unwrap()
         )
         cap := counted!(w) / 2
         done := w.run!(fn!(): collected!(cap))
@@ -94,7 +90,7 @@ tests:
         w.run!(fn!():
             store := fresh()
             assert_equal(store.get!(numbered(60)), .Some(content(60, 2)))
-            _ := store.settle!(1_000_000_000).unwrap()
+            store.finish!().unwrap()
         )
         w.run!(fn!(): _ := collected!())
         assert(!w.run!(fn!(): is_aging!("obj")))

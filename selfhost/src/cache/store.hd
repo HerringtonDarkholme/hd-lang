@@ -44,6 +44,7 @@ use std.cmp.max
 use std.collections.Set
 use std.fs.{Entry, FsRead, FsWrite, lstat, open}
 use std.num.Integer
+use std.ops.AsyncDisposable
 use std.path.Path
 use std.time.{Clock, Timestamp, now}
 
@@ -84,16 +85,42 @@ pub struct Store:
     pub window: *mut Window
     started: Timestamp
     rooted: bool = false
-    ## Whether anybody read or wrote: a store that is not used settles
-    ## nothing.
+    ## Whether anybody read or wrote: a store that is not used has
+    ## nothing to finish.
     pub used: bool = false
     # The home shards of the packs written, a bit for each: small packs merge
-    # there as the store settles.
+    # there as the store finishes.
     published: u32 = 0
     # The entries of each shard whose last use is over [`USE_MARK_AGE`] ago,
     # with their use now.
     touched: Map[usize, Map[Key, u64]] = {}
     record: (*mut Record)? = .None
+    # The pack that [`Store.append`] writes.
+    growing: (*mut Growing)? = .None
+
+# A pack that this store writes, with the entries that it has so far.
+struct Growing:
+    pack: *mut Lease
+    sink: Sink
+    frames: List[Frame] = []
+
+impl Growing:
+    # Writes `entries` and tells where they lie.
+    fn write!(&mut self, entries: List[Put]) -> Result[List[(Key, Location)], CacheError] $ Clock:
+        used := unix_seconds()
+        let mut rows: List[(Key, Location)] = []
+        for Put { key, bytes } in entries:
+            offset := self.sink.len
+            len := u64(bytes.len())
+            self.frames.push(Frame { key, offset, len })
+            rows.push((key, Location { pack: self.pack.id, offset, len, used }))
+            self.sink.put!(bytes)?
+        .Ok(rows)
+
+    # Writes the footer.
+    fn end!(&mut self) -> Done:
+        self.sink.put!(footer_encode(&self.frames))?
+        self.sink.flush!()
 
 ## The store below the directory `root`. The caller gives the window of open
 ## files, which every store of a program shares, and when several runs of the
@@ -122,7 +149,7 @@ pub fn by_shard[T](items: List[T], shard: fn(&T) -> usize) -> Map[usize, List[T]
     groups
 
 impl Store:
-    pub fn there!(&self) -> bool $ FsRead:
+    pub fn there!(*mut self) -> bool $ FsRead:
         is_directory!(self.places.root)
 
     fn root!(*mut self) -> Done $ Disk:
@@ -139,7 +166,7 @@ impl Store:
         open_shard!(self.reader, shard)
 
     ## Whether `shard` has a log.
-    pub fn logged!(&self, shard: usize) -> bool $ FsRead:
+    pub fn logged!(*mut self, shard: usize) -> bool $ FsRead:
         lstat!(Path(self.places.log(shard))).is_ok_and(fn(e): e.is_some())
 
     ## The bytes of the entry `key`; `.None` for a miss. Cost: two or three
@@ -180,7 +207,7 @@ impl Store:
     fn record_path(&self, name: Hash128) -> string:
         "${self.places.root}/runs/${name.hex()}"
 
-    fn load_record!(&self, name: Hash128) -> Rows? $ FsRead + FsWrite + Clock:
+    fn load_record!(*mut self, name: Hash128) -> Rows? $ FsRead + FsWrite + Clock:
         path := self.record_path(name)
         entry := lstat!(Path(path)).ok()??
         # A collection removes a record that no run used for a week.
@@ -241,68 +268,129 @@ impl Store:
         shard.publish!()
         .Ok(())
 
-    # Commits the first or the last bytes of a pack to its home shard, `added`
-    # of them, with the places `rows` there. The table names the pack with
-    # its length `len`. A pack that is new gets its name once the shard counts
-    # it.
+    # Commits to its home shard that a pack has `added` bytes more, with the
+    # places `rows` there. With `len` the table names the pack at that length.
+    # A new pack gets its name once the shard counts it.
     fn commit_home!(
         *mut self,
         pack: *mut Lease,
         added: u64,
-        len: u64,
+        len: u64?,
         rows: List[(Key, Location)],
     ) -> Done $ Disk:
         using! shard = self.shard!(shard_of(pack.id))?
         self.mark_rows!(shard)?
         for (key, place) in rows:
             shard.set(key, place)
-        shard.track(pack.id, len)
+        match len:
+            .Some(len) => shard.track(pack.id, len)
+            .None => pass
         shard.grow!(added)?
-        pack.name!()?
+        if !pack.named:
+            pack.name!()?
         shard.commit!()?
         shard.publish!()
         .Ok(())
 
-    ## Keeps `entries` in one new pack. Its home shard, where its first key
-    ## lies, commits first. An entry that is too long to keep is left out: a
-    ## miss for its next reader. Cost: the bytes, and one append to the log of
-    ## each of at most 16 shards.
-    pub fn put!(*mut self, entries: List[Put]) -> Done $ Disk:
-        kept := entries.into_iter()
-            .filter(fn(e): u64(e.bytes.len()) <= MAX_ENTRY)
-            .collect::[List[Put]]()
-        if kept.is_empty():
-            return .Ok(())
-        if kept.iter().any(fn(e): !e.key.kind.packed()):
-            return .Err(.Invalid("a private cache entry in a shared pack"))
-        self.used = true
-        self.root!()?
-        home := kept[0].key.shard()
-        using! pack = lease!(self.places, home)?
-        let mut sink = Sink::to(pack.file)
-        let mut frames: List[Frame] = []
-        let mut rows: List[(Key, Location)] = []
-        used := unix_seconds()
-        for Put { key, bytes } in kept:
-            len := u64(bytes.len())
-            frames.push(Frame { key, offset: sink.len, len })
-            rows.push((key, Location { pack: pack.id, offset: sink.len, len, used }))
-            sink.put!(bytes)?
-        sink.put!(footer_encode(&frames))?
-        sink.flush!()?
+    # Commits the places `rows` of a pack that grew by `added` bytes, the home
+    # shard first.
+    fn commit_places!(
+        *mut self,
+        pack: *mut Lease,
+        added: u64,
+        len: u64?,
+        rows: List[(Key, Location)],
+    ) -> Done $ Disk:
         let mut shards = by_shard(rows.clone(), fn(row): row._0.shard())
-        self.commit_home!(pack, sink.len, sink.len, shards.remove(&home).unwrap_or([]))?
+        self.commit_home!(pack, added, len, shards.remove(&shard_of(pack.id)).unwrap_or([]))?
         for (id, rows) in shards:
             self.commit_rows!(id, rows)?
         for (key, place) in rows:
             self.note(key, place)
+        .Ok(())
+
+    # The entries that a pack may keep. One that is too long is left out: a
+    # miss for its next reader.
+    fn kept!(*mut self, entries: List[Put]) -> Result[List[Put], CacheError] $ Disk:
+        if entries.iter().any(fn(e): !e.key.kind.packed()):
+            return .Err(.Invalid("a private cache entry in a shared pack"))
+        self.used = true
+        self.root!()?
+        .Ok(entries.into_iter().filter(fn(e): u64(e.bytes.len()) <= MAX_ENTRY).collect())
+
+    ## Keeps `entries` in one new pack. Its home shard, where its first key
+    ## lies, commits first. Cost: the bytes, and one append to the log of each
+    ## of at most 16 shards.
+    pub fn put!(*mut self, entries: List[Put]) -> Done $ Disk:
+        kept := self.kept!(entries)?
+        if kept.is_empty():
+            return .Ok(())
+        home := kept[0].key.shard()
+        using! pack = lease!(self.places, home)?
+        let mut growing = Growing { pack, sink: Sink::to(pack.file) }
+        rows := growing.write!(kept)?
+        growing.end!()?
+        len := growing.sink.len
+        self.commit_places!(pack, len, .Some(len), rows)?
         self.published |= 1u32 << home
+        .Ok(())
+
+    ## Keeps `entries` in the pack that this store goes on writing until
+    ## [`Store.finish`], as a Bitcask writer appends to its active file. A
+    ## command beside others publishes each entry at once, for them to read: a
+    ## pack for each would be a file for each. Others read only the places that
+    ## are committed, and the lease keeps every merge and collection off the
+    ## pack. One task at a time. Cost: as [`Store.put`], with no new file after
+    ## the first.
+    pub fn append!(*mut self, entries: List[Put]) -> Done $ Disk:
+        kept := self.kept!(entries)?
+        if kept.is_empty():
+            return .Ok(())
+        growing := match self.growing:
+            .Some(growing) => growing
+            .None =>
+                pack := lease!(self.places, kept[0].key.shard())?
+                growing := box(Growing { pack, sink: Sink::to(pack.file) })
+                self.growing = .Some(growing)
+                growing
+        done := self.appended!(growing, kept)
+        if done.is_err():
+            # The store writes nothing more. A pack that has no name goes.
+            self.growing = .None
+            growing.pack.dispose!()
+        done
+
+    fn appended!(*mut self, growing: *mut Growing, entries: List[Put]) -> Done $ Disk:
+        before := growing.sink.len
+        rows := growing.write!(entries)?
+        growing.sink.flush!()?
+        # The table learns the length once more, when the pack ends: a change
+        # for each publication would fill the log of its home.
+        len := growing.sink.len
+        self.commit_places!(
+            growing.pack,
+            len - before,
+            if before == 0: .Some(len) else: .None,
+            rows,
+        )
+
+    # Ends the pack that [`Store.append`] writes, if any.
+    fn finish_growing!(*mut self) -> Done $ Disk:
+        let .Some(growing) = self.growing else:
+            return .Ok(())
+        self.growing = .None
+        using! pack = growing.pack
+        before := growing.sink.len
+        growing.end!()?
+        len := growing.sink.len
+        self.commit_places!(pack, len - before, .Some(len), [])?
+        self.published |= 1u32 << shard_of(pack.id)
         .Ok(())
 
     ## The packs that the tables of `shards` name, read with no lock, the
     ## oldest first.
     pub fn tables!(
-        &self,
+        *mut self,
         shards: u32 = 0xFFFF,
     ) -> Result[List[(Hash128, u64)], CacheError] $ FsRead:
         let mut all: Packs = {}
@@ -320,7 +408,7 @@ impl Store:
 
     # `pack` as a merge copies it: the entries whose rows, as `view` reads
     # them, still name it.
-    fn source!(&self, view: *mut Reader, pack: Hash128) -> Result[Source, CacheError] $ FsRead:
+    fn source!(*mut self, view: *mut Reader, pack: Hash128) -> Result[Source, CacheError] $ FsRead:
         frames := read_footer!(self.places, pack)?
         let mut copy: List[Frame] = []
         for frame in &frames:
@@ -517,7 +605,7 @@ impl Store:
     ## What the cache holds, in bytes: the totals of the shards and their
     ## logs. `.None` when a crash lost a total. Cost: one read of 112 bytes
     ## for each shard that this store did not commit to.
-    pub fn total!(&self) -> u64? $ FsRead:
+    pub fn total!(*mut self) -> u64? $ FsRead:
         let total: u64 = 0
         for id in 0..SHARDS:
             file := match open!(Path(self.places.log(id))):
@@ -578,19 +666,23 @@ impl Store:
             shard.publish!()
         .Ok(total.saturating_sub(self.drop_packs!(victims)?))
 
-    ## Ends a command's use of the cache: commits its marks and merges small
-    ## packs when it wrote one, then holds the cache under `cap`. Tells
-    ## whether a collection is wanted, since the total is lost or still over
-    ## the cap. Cost: the marks, one merge of four packs, and 112 bytes for
-    ## each shard; nothing that grows with the cache.
-    pub fn settle!(*mut self, cap: u64) -> Result[bool, CacheError] $ Disk:
+    ## Ends a command's writes: commits its marks, and merges small packs when
+    ## it wrote one. Cost: the marks and one merge of four packs.
+    pub fn finish!(*mut self) -> Done $ Disk:
         if !self.there!():
-            return .Ok(false)
+            return .Ok(())
         self.commit_marks!()?
+        self.finish_growing!()?
         homes := self.published
         self.published = 0
-        if homes != 0:
-            self.merge_small!(homes)?
+        if homes == 0: .Ok(()) else: self.merge_small!(homes)
+
+    ## Holds the cache under `cap`. Tells whether a collection is wanted, since
+    ## the total is lost or still over the cap. Cost: 112 bytes for each shard,
+    ## and nothing that grows with the cache while it is under the cap.
+    pub fn hold_cap!(*mut self, cap: u64) -> Result[bool, CacheError] $ Disk:
+        if !self.there!():
+            return .Ok(false)
         match self.total!():
             .Some(total) if total > cap => .Ok(self.evict_packs!(cap, total)? > cap)
             .Some(_) => .Ok(false)

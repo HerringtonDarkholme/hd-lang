@@ -1,0 +1,356 @@
+## Tests of commands that share the compile cache while they run.
+use pkg.cache.files.{Disk, Window}
+use pkg.cache.key.Key
+use pkg.cache.run.{DEADLINE, Run, start}
+use pkg.cache.store.open_store
+use pkg.cache.testing.{
+    Counts,
+    Process,
+    World,
+    content,
+    counted,
+    found,
+    fresh,
+    numbered,
+    publish,
+    world,
+}
+use pkg.hash.xxh3.Hash128
+use std.fs.{FsRead, FsWrite}
+use std.ops.Range
+use std.path.Path
+use std.task.join
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ms, now, sleep}
+
+let CAP: u64 = 1_000_000_000
+
+# The entries that commands computed, in order.
+struct Work:
+    computed: List[usize] = []
+
+fn work() -> *mut Work:
+    box(Work {})
+
+# Gets the entry `n`, or computes it for `time` milliseconds and puts it.
+fn need!(run: *mut Run, work: *mut Work, n: usize, time: i64 = 5) -> void $ Disk:
+    match run.get!(numbered(n)):
+        .Some(bytes) => assert_equal(bytes, content(n))
+        .None =>
+            work.computed.push(n)
+            sleep!(ms(time))
+            run.put!(numbered(n), content(n))
+
+# A command that needs the entries `numbers`.
+fn command!(work: *mut Work, numbers: Range[usize]) -> void $ Disk:
+    run := start(fresh(), true)
+    for n in numbers:
+        need!(run, work, n)
+    _ := run.finish!(CAP)
+
+fn begin() -> *mut Run $ Disk:
+    start(fresh(), true)
+
+# Lets the other commands see this one.
+fn meet!(run: *mut Run) -> void $ Disk:
+    assert_equal(run.get!(numbered(999), false), .None)
+
+fn exists!(w: *mut World, name: string) -> bool:
+    w.files.lstat!(Path("obj/pack-v3/$name")).unwrap().is_some()
+
+fn packs!(w: *mut World) -> usize:
+    w.files.list_dir!(Path("obj/pack-v3"))
+        .unwrap()
+        .iter()
+        .filter(fn(e): e.name.ends_with(".pack"))
+        .count()
+
+# What commands share while they run is gone.
+fn is_clean!(w: *mut World) -> bool:
+    !exists!(w, "claims") && !exists!(w, "waits") && !exists!(w, "group")
+
+tests:
+    it("commands that start together compute each entry once"):
+        for seed in 0..12usize:
+            w := world()
+            w.windows = seed % 2 == 1
+            work := work()
+            programs := [for i in 0..4usize => w.process()]
+            for (i, program) in programs.iter().enumerate():
+                program.shuffle(u64(seed * 4 + i))
+            one := fn!(i: usize) -> void:
+                programs[i].run!(fn!(): command!(work, 0..30))
+            _ := join!(one(0), one(1), one(2), one(3))
+            assert_equal((seed, work.computed.sorted()), (seed, (0..30usize).into_iter().collect()))
+            assert(!exists!(w, "stalls"))
+            assert(is_clean!(w))
+            # The last of them made one pack of what each wrote.
+            assert_equal((seed, packs!(w)), (seed, 1))
+            assert_equal(w.run!(fn!(): found!(fresh(), 0..30)), 30)
+
+    it("a command alone claims nothing, and writes as it ends"):
+        w := world()
+        process := w.process()
+        process.run!(fn!():
+            run := begin()
+            for n in 0..30usize:
+                need!(run, work(), n)
+            assert(!exists!(w, "claims"))
+            assert(!exists!(w, "waits"))
+            assert_equal(packs!(w), 0)
+            _ := run.finish!(CAP)
+        )
+        assert_equal(packs!(w), 1)
+
+    it("one that joins waits for what a command alone computes"):
+        w := world()
+        work := work()
+        first := fn!() -> void:
+            w.run!(fn!():
+                run := begin()
+                need!(run, work, 1, 300)
+                sleep!(ms(500))
+                _ := run.finish!(CAP)
+            )
+        second := fn!() -> i64:
+            w.run!(fn!():
+                sleep!(ms(100))
+                run := begin()
+                before := now()
+                need!(run, work, 1)
+                waited := now().checked_since(before).unwrap().as_milliseconds()
+                _ := run.finish!(CAP)
+                waited
+            )
+        let (_, waited) = join!(first(), second())
+        assert_equal(work.computed.clone(), [1])
+        # It reads the entry as the first one puts it, not as it ends.
+        assert(waited < 350)
+
+    it("a claim that shows no progress is waited for once, for a second"):
+        w := world()
+        work := work()
+        holder := fn!() -> void:
+            w.run!(fn!():
+                run := begin()
+                meet!(run)
+                sleep!(ms(10))
+                need!(run, work, 1, 5000)
+                need!(run, work, 2, 5000)
+                _ := run.finish!(CAP)
+            )
+        waiter := fn!() -> i64:
+            w.run!(fn!():
+                run := begin()
+                meet!(run)
+                sleep!(ms(20))
+                before := now()
+                need!(run, work, 1, 0)
+                need!(run, work, 2, 0)
+                waited := now().checked_since(before).unwrap().as_milliseconds()
+                _ := run.finish!(CAP)
+                waited
+            )
+        let (_, waited) = join!(holder(), waiter())
+        assert(waited >= DEADLINE)
+        assert(waited < DEADLINE + 100)
+        line := string::from_utf8(w.files.read_bytes!(Path("obj/pack-v3/stalls")).unwrap()).unwrap()
+        assert(line.contains("waited 1000 ms for claim "))
+        assert(line.contains(numbered(1).hash.hex()))
+        assert_equal(line.lines().count(), 1)
+
+    # The holder claims the entry, or computes it alone.
+    it("an abandoned entry, or a command that dies, lets the waiter go on"):
+        for (dies, met) in [(false, false), (false, true), (true, false), (true, true)]:
+            w := world()
+            work := work()
+            holder := fn!() -> void:
+                w.run!(fn!():
+                    run := begin()
+                    if met:
+                        meet!(run)
+                    sleep!(ms(10))
+                    assert_equal(run.get!(numbered(1)), .None)
+                    sleep!(ms(200))
+                    if dies:
+                        return
+                    run.abandon!(numbered(1))
+                    sleep!(ms(2000))
+                    _ := run.finish!(CAP)
+                )
+            waiter := fn!() -> i64:
+                w.run!(fn!():
+                    run := begin()
+                    if met:
+                        meet!(run)
+                    sleep!(ms(20))
+                    before := now()
+                    need!(run, work, 1, 0)
+                    waited := now().checked_since(before).unwrap().as_milliseconds()
+                    _ := run.finish!(CAP)
+                    waited
+                )
+            let (_, waited) = join!(holder(), waiter())
+            assert_equal(work.computed.clone(), [1])
+            assert(waited >= 180 && waited < 320)
+            assert(!exists!(w, "stalls"))
+            assert_equal(w.run!(fn!(): found!(fresh(), 1..2)), 1)
+
+    it("a crash of one command at any write costs the other a second at most"):
+        let change: usize = 1
+        while true:
+            w := world()
+            work := work()
+            dying := w.process()
+            dying.crash_at = .Some(change)
+            first := fn!() -> void:
+                dying.run!(fn!():
+                    run := begin()
+                    for n in 0..12usize:
+                        # A program that is gone computes nothing.
+                        if dying.dead:
+                            return
+                        need!(run, work, n)
+                    _ := run.finish!(CAP)
+                )
+            second := fn!() -> i64:
+                w.run!(fn!():
+                    before := now()
+                    command!(work, 0..12)
+                    now().checked_since(before).unwrap().as_milliseconds()
+                )
+            let (_, took) = join!(first(), second())
+            assert_equal((change, took <= 12 * 40 + DEADLINE), (change, true))
+            assert_equal((change, w.run!(fn!(): found!(fresh(), 0..12))), (change, 12))
+            # The next command finds all, and removes what the other one left.
+            w.run!(fn!(): command!(work, 0..12))
+            if !dying.dead:
+                break
+            change += 1
+        assert(change > 30)
+
+    it("the tasks of a command publish and claim beside another command"):
+        for seed in 0..8usize:
+            w := world()
+            work := work()
+            programs := [for i in 0..2usize => w.process()]
+            for (i, program) in programs.iter().enumerate():
+                program.shuffle(u64(seed * 2 + i))
+            one := fn!(i: usize) -> void:
+                programs[i].run!(fn!():
+                    run := begin()
+                    task := fn!(numbers: Range[usize]) -> void:
+                        for n in numbers:
+                            need!(run, work, n)
+                    _ := join!(task(0..10), task(10..20), task(20..30))
+                    _ := run.finish!(CAP)
+                )
+            _ := join!(one(0), one(1))
+            assert_equal((seed, work.computed.sorted()), (seed, (0..30usize).into_iter().collect()))
+            assert(is_clean!(w))
+
+    it("a command reads what it put before it publishes it"):
+        w := world()
+        w.run!(fn!():
+            run := begin()
+            run.put!(numbered(1), content(2))
+            run.put!(numbered(1), content(1))
+            assert_equal(run.get!(numbered(1)), .Some(content(1)))
+            assert(!exists!(w, "index"))
+            run.publish!()
+            assert_equal(run.get!(numbered(1)), .Some(content(1)))
+            assert_equal(found!(fresh(), 1..2), 1)
+            _ := run.finish!(CAP)
+        )
+
+    it("a command goes on without a cache that it cannot write"):
+        w := world()
+        process := w.process()
+        process.readonly = true
+        process.run!(fn!():
+            run := begin()
+            need!(run, work(), 1)
+            run.publish!()
+            assert(run.failed.is_some())
+            need!(run, work(), 1)
+            assert(!run.finish!(CAP))
+        )
+
+    it("a record of the last run answers a warm one without the index"):
+        w := world()
+        name := Hash128 { lo: 5, hi: 6 }
+        warm := fn!(name: Hash128?) -> Counts:
+            process := w.process()
+            process.run!(fn!():
+                store := open_store("obj", Window::new(), record=name)
+                run := start(store, false)
+                for n in 0..60usize:
+                    assert_equal(run.get!(numbered(n)), .Some(content(n)))
+                _ := run.finish!(CAP)
+            )
+            process.counts
+        w.run!(fn!(): publish!(0..480)).unwrap()
+        cold := warm!(.Some(name))
+        again := warm!(.Some(name))
+        assert_equal(again.changes, 0)
+        # The record, the packs, and as it ends the logs' headers.
+        assert(again.opened <= 1 + packs!(w) + 4)
+        assert(cold.opened > again.opened + 8)
+        # The record counts in the cache's total.
+        w.run!(fn!():
+            logs := w.files.list_dir!(Path("obj/pack-v3/index"))
+                .unwrap()
+                .iter()
+                .filter(fn(e): e.name.ends_with(".log"))
+                .map(fn(e): e.size)
+                .sum::[u64]()
+            assert_equal(fresh().total!().unwrap() - logs, counted!(w))
+        )
+
+    it("a claim is taken only on what the command computes at once, and once"):
+        w := world()
+        other := w.process()
+        other.go!(fn!(): meet!(begin()))
+        w.run!(fn!():
+            run := begin()
+            assert_equal(run.get!(numbered(1), false), .None)
+            assert(!exists!(w, "claims"))
+            assert_equal(run.get!(numbered(1)), .None)
+            # Its own claim is no reason to wait.
+            assert_equal(run.get!(numbered(1)), .None)
+            assert(!exists!(w, "stalls"))
+            run.put!(numbered(1), content(1))
+            _ := run.finish!(CAP)
+        )
+
+    it("waits of before are no reason to publish"):
+        w := world()
+        other := w.process()
+        other.go!(fn!(): meet!(begin()))
+        w.run!(fn!():
+            FsWrite::create_dir_all!(w.files, Path("obj/pack-v3")).unwrap()
+            FsWrite::write_bytes!(w.files, Path("obj/pack-v3/waits"), [119, 119]).unwrap()
+            run := begin()
+            for n in 0..10usize:
+                need!(run, work(), n)
+            assert_equal(packs!(w), 0)
+            _ := run.finish!(CAP)
+            assert_equal(packs!(w), 1)
+        )
+
+    it("a miss beside another command costs the same in a long run"):
+        cost := fn!(n: usize) -> usize:
+            w := world()
+            other := w.process()
+            other.go!(fn!(): meet!(begin()))
+            process := w.process()
+            process.run!(fn!():
+                run := begin()
+                for i in 0..n:
+                    need!(run, work(), i)
+                _ := run.finish!(CAP)
+            )
+            counts := process.counts
+            counts.opened + counts.changes + counts.looked + counts.listed + counts.locked
+        let (short, long) = (cost!(50), cost!(200))
+        assert(long < 4 * short + short / 2)

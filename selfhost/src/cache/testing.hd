@@ -63,6 +63,8 @@ pub struct Process:
     ## The change of the disk that this program does not live to make.
     pub crash_at: usize? = .None
     pub dead: bool = false
+    ## Whether the program may not change the disk.
+    pub readonly: bool = false
     # Runs once, before the change of the disk with this number.
     pause: (usize, fn!() -> void)? = .None
     # Lets the other tasks run before each operation, now and then.
@@ -235,6 +237,8 @@ impl Drive:
 
     # As [`Drive.step`], for one that does.
     fn change!(&self, path: Path) -> Result[void, FsError]:
+        if self.process.readonly:
+            return .Err(.PermissionDenied(path))
         if !self.process.change!():
             return .Err(crashed())
         match self.process.refused("$path"):
@@ -273,7 +277,8 @@ impl FsRead for Drive:
 
     fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
         self.step!(path)?
-        file := self.world().files.open!(path)?
+        # What `MemoryFs.open` gives is a copy, which never sees a later write.
+        file := self.world().files.open_options!(path, *OpenOptions::new().read(true))?
         .Ok(box(OpenFile { handle: self.process.opened("$path", file) }))
 
 impl FsWrite for Drive:
@@ -544,7 +549,8 @@ pub fn fresh() -> *mut Store $ Clock:
 pub fn publish!(numbers: Range[usize]) -> Done $ Disk:
     store := fresh()
     store.put!(puts(numbers))?
-    _ := store.settle!(1_000_000_000)?
+    store.finish!()?
+    _ := store.hold_cap!(1_000_000_000)?
     .Ok(())
 
 ## How many of the entries `numbers` the store finds. Bytes that are not the
@@ -558,3 +564,18 @@ pub fn found!(store: *mut Store, numbers: Range[usize]) -> usize $ Disk:
                 hits += 1
             .None => pass
     hits
+
+## The bytes that the files of the cache take which its totals count: all but
+## the logs, the locks and `gc`.
+pub fn counted!(w: *mut World) -> u64:
+    let bytes: u64 = 0
+    let mut directories = [Path("obj/pack-v3")]
+    while true:
+        let .Some(directory) = directories.pop() else:
+            break
+        for entry in w.files.list_dir!(directory).unwrap():
+            if entry.kind == .Directory:
+                directories.push(entry.path)
+            else if !entry.name.ends_with(".log"):
+                bytes += entry.size
+    bytes

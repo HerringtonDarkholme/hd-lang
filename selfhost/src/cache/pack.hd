@@ -50,8 +50,8 @@ pub struct Lease:
     places: Places
     marker: *mut dyn Lock
     fs: *mut dyn FsWrite
-    # Whether the payload has its name: only a collection removes it now.
-    named: bool = false
+    ## Whether the payload has its name: only a collection removes it now.
+    pub named: bool = false
 
 impl AsyncDisposable for Lease:
     fn dispose!(&mut self) -> void:

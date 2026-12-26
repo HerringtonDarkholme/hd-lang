@@ -1,4 +1,4 @@
 ## The compile cache: what `hd` computed, by the key of what it was computed
 ## from, in one directory that every `hd` of the user shares
 ## (`crates/hd_cache/DESIGN.md`, `cli.cache.obj.*`).
-pub use self.{collect, files, host, locks, store, testing}
+pub use self.{collect, files, host, locks, run, store, testing}
