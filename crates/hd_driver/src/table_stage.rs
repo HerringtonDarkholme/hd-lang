@@ -9,24 +9,34 @@
 use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
 use hd_mono::ProgramEnv as _;
-use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
+use hd_types::{Ty, TyList};
 use hd_wasm::ported::{Program, TableAsks};
 
 use super::Env;
 use super::collect_stage::Given;
 use super::opt_answers::unhex;
-use super::opt_stage::{Made, Message, TABLES};
+use super::opt_stage::{Made, Message, Note, TABLES};
 
 /// What a job's result says after its status (`pkg.tables.program`).
 const MADE: u8 = 0;
 const BUG: u8 = 1;
 const VECTOR: u8 = 2;
 const TOO_LARGE: u8 = 3;
+
+/// What a job about a link may ask of it.
+pub(super) struct OfLink<'a> {
+    /// The types whose existing objects the program writes; `None` when any
+    /// may be.
+    pub(super) written: Option<&'a HashSet<Ty>>,
+    /// The table of each host trait whose provider is a C library's.
+    pub(super) c: &'a HashMap<DefId, Table>,
+    pub(super) given: RefCell<Given>,
+}
 
 impl Env<'_> {
     /// The tables that `asks` asks for, or the one host leaf. `c` holds the
@@ -40,7 +50,11 @@ impl Env<'_> {
         asks: &TableAsks<'_>,
         c: &HashMap<DefId, Table>,
     ) -> StageResult<Program> {
-        let given = RefCell::new(Given::default());
+        let link = OfLink {
+            written: asks.written,
+            c,
+            given: RefCell::default(),
+        };
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Emit,
@@ -52,29 +66,39 @@ impl Env<'_> {
                 self.ask_tables(asks, w)
                     .ok_or("a type has no wire form".to_owned())
             },
-            &mut |request, notes, told| {
-                let of_link = request.starts_with("t_");
-                if !of_link && !request.starts_with("c_") {
-                    return self.noted_answer(request, notes, told);
-                }
-                crate::work::stage_ask();
-                let mut w = Writer::default();
-                // No kept answer is the link's.
-                w.u32(hd_tir::ir::NONE);
-                let answer = if of_link {
-                    self.table_answer(request, told, c)
-                } else {
-                    self.collect_answer(request, told, &mut given.borrow_mut())
-                };
-                w.bytes.extend(answer.unwrap_or_default());
-                w.bytes
-            },
+            &mut |request, notes, told| self.link_answer(request, notes, told, &link),
             |r, told| self.read_tables(r, told),
         );
         match made {
             Ok(Made::Done(done)) => done,
             Ok(Made::Refused(why)) | Err(why) => Err(bug(&why)),
         }
+    }
+
+    /// The answer to `request`, a question of a job about `link`: its
+    /// tables, or its units (`pkg.emit.asking`).
+    pub(super) fn link_answer(
+        &self,
+        request: &str,
+        notes: &mut Vec<Note>,
+        told: &mut Told,
+        link: &OfLink<'_>,
+    ) -> Vec<u8> {
+        let of_link = request.starts_with("t_") || request.starts_with("e_");
+        if !of_link && !request.starts_with("c_") {
+            return self.noted_answer(request, notes, told);
+        }
+        crate::work::stage_ask();
+        let mut w = Writer::default();
+        // No kept answer is the link's.
+        w.u32(hd_tir::ir::NONE);
+        let answer = if of_link {
+            self.table_answer(request, told, link)
+        } else {
+            self.collect_answer(request, told, &mut link.given.borrow_mut())
+        };
+        w.bytes.extend(answer.unwrap_or_default());
+        w.bytes
     }
 
     /// Writes the job (`pkg.tables.program.read_asks`); `None` for a type
@@ -97,16 +121,6 @@ impl Env<'_> {
             for &(key, wrap) in asks.refs {
                 rows.ty(key)?;
                 rows.words.hash(wrap);
-            }
-            for set in asks.driven {
-                rows.count(set.len());
-                for &def in set {
-                    rows.def(def);
-                }
-            }
-            rows.count(asks.ready.len());
-            for &key in asks.ready {
-                rows.words.hash(key);
             }
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
@@ -143,28 +157,35 @@ impl Env<'_> {
         }))
     }
 
-    /// The answer to `request`, a question that only a table job asks;
+    /// The answer to `request`, a question that only a job about a link asks;
     /// `None` for one that does not read.
-    fn table_answer(
-        &self,
-        request: &str,
-        told: &mut Told,
-        c: &HashMap<DefId, Table>,
-    ) -> Option<Vec<u8>> {
+    fn table_answer(&self, request: &str, told: &mut Told, link: &OfLink<'_>) -> Option<Vec<u8>> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         let t = self.read_told(r, told)?;
-        let mut w = Writer::default();
+        let mut w = Message::new(told);
         match kind {
-            "t_package" => self.package_of(t.def(r.u32())?, c, &mut w),
-            "t_names" => self.names_of(t.def(r.u32())?, &mut w),
-            "t_cycle" => {
-                let ty = t.ty(r.u32())?;
-                let (holding, recursive) = hd_wasm::ported::cycles(&self.run.pool, self, ty);
-                w.u8(u8::from(holding));
-                w.u8(u8::from(recursive));
+            "e_written" => {
+                w.u8(u8::from(link.written.is_some()));
+                if let Some(written) = link.written {
+                    let mut all: Vec<Ty> = written.iter().copied().collect();
+                    all.sort_stable_by_key(|t| t.0);
+                    self.rows(&mut w, |rows| {
+                        rows.count(all.len());
+                        all.iter().try_for_each(|&t| rows.ty(t))
+                    })?;
+                }
             }
+            "e_shown" => {
+                let (name, subject, paths) =
+                    hd_wasm::ported::shown(&self.run.pool, self, t.ty(r.u32())?);
+                w.str(&name);
+                w.str(&subject);
+                texts(&paths, &mut w);
+            }
+            "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
+            "t_names" => self.names_of(t.def(r.u32())?, &mut w),
             "t_lent" => {
                 while !r.at_end() {
                     let (item, args) = target(r, &t)?;
@@ -173,7 +194,7 @@ impl Env<'_> {
             }
             _ => return None,
         }
-        r.ok().then_some(w.bytes)
+        r.ok().then(|| w.finish())
     }
 
     /// What the program's packages say of trait `def`: its identity when it

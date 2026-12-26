@@ -48,8 +48,8 @@ use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, 
 use hd_syntax::Parse;
 use hd_tir::Body;
 use hd_types::solver::{
-    Declarations, GlobalMemo, ImplRef, ImplUniverseId, Impls, MemberStep, OWN_TABLE, OwnerMap,
-    SealedTraits, TuplePlans, TypeDecl, UnitImpls, UniverseImpls, unit_table,
+    Declarations, GlobalMemo, ImplUniverseId, Impls, MemberStep, OwnerMap, SealedTraits,
+    TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation, CountedLeaf, FieldLayout, TypeLayout};
@@ -664,6 +664,8 @@ pub struct FixtureLayout {
     pub lo: u32,
     pub hi: u32,
     pub layout: hd_wasm::views::TypeLayout,
+    /// Whether an object of it can be on a cycle.
+    pub cycle_capable: bool,
 }
 
 /// What a program's package host traits need of its host: the checked
@@ -1007,8 +1009,6 @@ struct ProgramTables {
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
-    /// Where each impl's row lives: its unit's table.
-    impl_rows: HashMap<DefId, ImplRef>,
     /// The program's impl universe: every unit of the program. A build
     /// sees the whole program, so the universe is not narrowed to a
     /// closure (`crates/hd_check/DESIGN.md` (trait solver) §3.2).
@@ -1024,15 +1024,17 @@ struct ProgramTables {
     /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
     /// made once from its item's decoded body.
     closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
-    /// The declarations with a `std.rt.Drop` implementation, each with that
-    /// one, or none where there are several, found once on the first layout
-    /// that asks.
-    drop_impls: OnceLock<HashMap<DefId, Option<DefId>>>,
+    /// The declarations with a `std.rt.Drop` implementation, found once on
+    /// the first layout that asks.
+    drop_impls: OnceLock<HashSet<DefId>>,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
     /// each node probed or walked, and the probes no walk has taken yet.
     probes: Mutex<own::Probes>,
+    /// Where the scans of each instance owned in dev are kept
+    /// ([`own::scans`]).
+    scans: Mutex<HashMap<own::Node, Arc<own::scans::Scans>>>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     /// In shards by address, so the link's threads read it without
@@ -1824,16 +1826,15 @@ fn module_above(table: &ModuleTable, m: usize) -> Option<ModuleId> {
 /// `None` when the run
 /// builds no input of `repl`.
 #[inline(never)]
-fn repl_texts(
+fn repl_texts<'a>(
     table: &ModuleTable,
     session: Option<&Session>,
     repl: &ReplInputs,
-    text: &mut dyn FnMut(usize) -> Arc<str>,
+    texts: &Texts<'a>,
     files: &skims::FileSkims<'_>,
-) -> Option<ModuleTexts<'static>> {
+) -> Option<ModuleTexts<'a>> {
     let start = repl.input?;
     let n = table.modules.len();
-    let mut texts: Vec<Arc<str>> = vec![Arc::from(""); n];
     let mut skims: Vec<Option<SkimOut>> = (0..n).map(|_| None).collect();
     let mut stack = vec![start];
     // The compiler roots `std.rt.entry` and the runtime after an entry, a
@@ -1845,7 +1846,6 @@ fn repl_texts(
         if skims[m].is_some() {
             continue;
         }
-        texts[m] = text(m);
         let file = files.get(table, m, || Arc::clone(&texts[m]));
         let mut uses = session_uses(table, repl, m);
         // A retained binding needs its type's impls even if the import
@@ -1870,13 +1870,14 @@ fn repl_texts(
     }
     let reached = Some(skims.iter().map(Option::is_some).collect());
     Some(ModuleTexts {
-        texts: Texts::ready(texts),
+        texts: texts.clone(),
         skims,
         reached,
     })
 }
 
-/// The module texts a run reads, by module: an unread module's is empty.
+/// The module texts of a run, each read on first use. A REPL input reads
+/// those it reaches; std's import index reads the rest of std.
 struct ModuleTexts<'a> {
     texts: Texts<'a>,
     /// The skims computed while reading, by module.
@@ -1918,10 +1919,6 @@ impl Drop for Owed<'_> {
     }
 }
 
-/// How each type counts and its shape ([`hd_wasm::Input::shim`]), by the
-/// portion counted.
-type ShimAnswers = HashMap<(Ty, hd_layout::shims::Portion), (hd_layout::shims::Count, Hash128)>;
-
 type ContextUniverse = (contexts::UnitSet, ImplUniverseId, Arc<UniverseImpls>);
 type ContextUniverses = HashMap<Option<usize>, ContextUniverse>;
 
@@ -1961,9 +1958,6 @@ struct Run<'a> {
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
     package_key: Hash128,
-    /// Which program this is across runs ([`hd_wasm::UnitStore::program`]):
-    /// its root source set's identity and its goal's entry.
-    program_identity: Hash128,
     root_settings: Hash128,
     check_package: Hash128,
     host_reads: HostReads,
@@ -2129,7 +2123,7 @@ struct RunCaches {
     /// references it may hold.
     own_types: Mutex<own::TypeTable>,
     /// Whether a value of a type may be copied, per run (`own.rs`,
-    /// `OwnCx::copies`).
+    /// `Env::copies`).
     copy_types: Mutex<own::CopyFacts>,
     /// Whether a value of a type holds a `std.rt.Drop` value, per run
     /// (`Env::holds_drop_value`): each type and its parts answered once,
@@ -2146,7 +2140,7 @@ struct RunCaches {
     /// For the `own` view, the sub-bodies of the generic local functions an
     /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
-    /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
+    /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
@@ -3484,16 +3478,14 @@ fn run_setup<'r>(
         texts,
         skims,
         reached,
-    } = repl_texts(&table, packages.session, &repl_inputs, &mut text, &files).unwrap_or_else(
-        || {
-            let n = table.modules.len();
-            ModuleTexts {
-                texts: lazy.clone(),
-                skims: (0..n).map(|_| None).collect(),
-                reached: None,
-            }
-        },
-    );
+    } = repl_texts(&table, packages.session, &repl_inputs, lazy, &files).unwrap_or_else(|| {
+        let n = table.modules.len();
+        ModuleTexts {
+            texts: lazy.clone(),
+            skims: (0..n).map(|_| None).collect(),
+            reached: None,
+        }
+    });
     let graph_phase = phase("module graph");
     let (graph, skims, module_cycles) = module_graph(
         &mut table,
@@ -3650,7 +3642,6 @@ fn run_setup<'r>(
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
-    let identity = program_identity(identities[0].0, goal);
     let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
         let mut key = hd_base::StableHasher::new("package-host-profile-v1");
@@ -3711,7 +3702,6 @@ fn run_setup<'r>(
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
         package_key,
-        program_identity: identity,
         root_settings,
         check_package,
         host_reads,
@@ -3851,46 +3841,6 @@ fn run_setup<'r>(
     }
     drop(setup);
     run
-}
-
-/// Which program a build makes, across runs: its root source set's
-/// identity (`SourceSet::identity`; an unnamed set's is its package
-/// name, as its rows' is) and its goal's entry. Two programs whose
-/// exports agree, as every `main` program's do, keep their objects apart
-/// (#3342), as rustc keeps an incremental directory per crate.
-fn program_identity(root: Hash128, goal: &Goal) -> Hash128 {
-    let mut h = hd_base::StableHasher::new("program-identity-v1");
-    h.hash(root);
-    match goal {
-        Goal::Program { entry } => {
-            h.u8(0);
-            h.str(entry);
-        }
-        Goal::Tests { module, filter } => {
-            h.u8(1);
-            h.str(module.as_deref().unwrap_or(""));
-            h.str(filter.as_deref().unwrap_or(""));
-        }
-        Goal::Scenario { entry, .. } => {
-            h.u8(2);
-            h.str(entry);
-        }
-        Goal::Fixture { modules } => {
-            h.u8(3);
-            h.u32(u32_of(modules.len()));
-            for module in modules {
-                h.str(module);
-            }
-        }
-        Goal::ReplInput { input } => {
-            h.u8(4);
-            h.u32(*input);
-        }
-        Goal::Analyze => h.u8(5),
-        Goal::CheckTests => h.u8(6),
-        Goal::Engine => h.u8(7),
-    }
-    h.finish()
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -5137,16 +5087,12 @@ impl Run<'_> {
     }
 
     fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
-        self.put_flagged(kind, key, sections, 0);
-    }
-
-    fn put_flagged(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]], flags: u32) {
         if self.host.std.has_read_errors() {
             self.host.store.abandon(kind, &key);
             return;
         }
         let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
-        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, flags, &s);
+        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
         self.host.store.put(kind, &key, &bytes);
     }
 
@@ -9211,21 +9157,15 @@ impl Run<'_> {
                 items.add_interface(i);
             }
         }
-        let mut impl_rows = HashMap::default();
         let mut members = Vec::new();
+        let mut listed = HashSet::default();
         for f in 0..self.table.units.len() {
             let fid = UnitId::from_raw(u32_of(f));
             let Some(fi) = self.unit_impls(fid) else {
                 continue;
             };
-            for (row, d) in fi.table.def.iter().enumerate() {
-                impl_rows.insert(
-                    *d,
-                    ImplRef {
-                        module: unit_table(fid),
-                        row: u32_of(row),
-                    },
-                );
+            if !test_role_impls.is_empty() {
+                listed.extend(fi.table.def.iter().copied());
             }
             if fi.in_universe() {
                 members.push((fid, fi));
@@ -9233,21 +9173,11 @@ impl Run<'_> {
         }
         // A `tests:` block's impls are in its module's test-role entry but
         // in no unit interface, which is built without test code.
-        let test_impls: Vec<&Item> = test_role_impls
-            .iter()
-            .filter(|d| !impl_rows.contains_key(*d))
+        let test_impls: Vec<&Item> = (test_role_impls.iter())
+            .filter(|d| !listed.contains(*d))
             .filter_map(|d| items.get(*d))
             .collect();
         let test_impls = hd_iface::impl_table(&names, &test_impls);
-        for (row, d) in test_impls.def.iter().enumerate() {
-            impl_rows.insert(
-                *d,
-                ImplRef {
-                    module: OWN_TABLE,
-                    row: u32_of(row),
-                },
-            );
-        }
         // A module cycle's runs that split a module's init: one body per
         // run (`module.init.cycle.step`).
         for cycles in self.init_runs.iter().filter_map(OnceLock::get) {
@@ -9297,7 +9227,6 @@ impl Run<'_> {
                 bad: std::sync::atomic::AtomicBool::new(false),
                 own_error: Mutex::new(None),
             },
-            impl_rows,
             universe,
             extra,
             test_impls,
@@ -9305,6 +9234,7 @@ impl Run<'_> {
             drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
             probes: Mutex::default(),
+            scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
@@ -10047,6 +9977,7 @@ impl Run<'_> {
             // A REPL input's tables serve later inputs' calls too, as
             // the link's open world does (`hd_wasm` `Facts::open_world`).
             open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
+            held: self.scenario_hold(p).map(|(item, _)| item),
         });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
@@ -10242,13 +10173,12 @@ impl Run<'_> {
         }
         {
             let c = &full.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &full.order,
-                body: &body,
-            })
+            env.own_program(
+                full.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            )
             // The program linked whole stops at the same calls, and says so.
             .ok()?;
         }
@@ -10293,6 +10223,7 @@ impl Run<'_> {
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
             let mut layouts = Vec::new();
+            let mut types = Vec::new();
             for (m, data) in self
                 .table
                 .modules
@@ -10325,8 +10256,16 @@ impl Run<'_> {
                         lo: span.lo,
                         hi: span.hi,
                         layout,
+                        cycle_capable: false,
                     });
+                    types.push(ty);
                 }
+            }
+            let Some(cycles) = self.stage(Stage::Collect, env.cycle_capable(&types)) else {
+                return;
+            };
+            for (layout, capable) in layouts.iter_mut().zip(cycles) {
+                layout.cycle_capable = capable;
             }
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
@@ -10400,6 +10339,7 @@ impl Run<'_> {
                 extra: &roots,
                 joined_inputs: false,
                 open_world: false,
+                held: None,
             });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(
@@ -11573,13 +11513,12 @@ impl Run<'_> {
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
         {
             let c = &out.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            let done = env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &out.order,
-                body: &body,
-            });
+            let done = env.own_program(
+                out.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            );
             self.stage(Stage::Collect, done)?;
         }
         out.collected
@@ -11911,56 +11850,6 @@ impl Run<'_> {
                 self.features.default
             };
             let link_units = self.link_units(p, env, &body);
-            let instances = hd_opt::whole::Instances {
-                table: &c.collected.table,
-                order: &c.order,
-                body: &body,
-            };
-            let mutation_targets = || hd_opt::whole::mutation_targets(&self.pool, env, &instances);
-            let coinductive_flags =
-                hd_opt::whole::coinductive_flags(env, &instances, &c.collected.calls);
-            let ready = hd_opt::whole::completes_at_once(env, &instances, &c.collected, &|item| {
-                entry.held(item).is_some()
-            });
-            let ready = self.stage(Stage::Collect, ready)?;
-            // How each type counts and its shape, once per run
-            // (`hd_layout::shims`). The answers are read under a shared
-            // lock; a miss computes under the memo's lock.
-            let counts = Mutex::new(
-                HashMap::<hd_layout::shims::Portion, hd_layout::shims::Counts>::default(),
-            );
-            let answers = std::sync::RwLock::new(ShimAnswers::default());
-            let shim = |t: Ty, portion: hd_layout::shims::Portion| {
-                let answer = || {
-                    answers
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .get(&(t, portion))
-                        .copied()
-                };
-                if let Some(got) = answer() {
-                    return Ok(got);
-                }
-                let mut all = counts
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                // Another thread may have made it while this one waited.
-                if let Some(got) = answer() {
-                    return Ok(got);
-                }
-                let counts = all
-                    .entry(portion)
-                    .or_insert_with(|| hd_layout::shims::Counts::new(portion));
-                let made = (
-                    counts.of(&self.pool, env, t)?,
-                    counts.shape(&self.pool, env, t)?,
-                );
-                answers
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert((t, portion), made);
-                Ok(made)
-            };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
                 env,
@@ -11972,7 +11861,6 @@ impl Run<'_> {
             let input = hd_wasm::Input {
                 pool: &self.pool,
                 env,
-                shim: &shim,
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
@@ -11987,11 +11875,6 @@ impl Run<'_> {
                 features,
                 host_refs: &c.host_refs,
                 body_calls: &|body, named| env.body_calls(body, named),
-                own_cx: env,
-                mutation_targets: &mutation_targets,
-                coinductive_flags: &coinductive_flags,
-                ready: &ready.instances,
-                ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -12048,16 +11931,6 @@ impl Run<'_> {
             } else {
                 hd_wasm::build(&input)
             };
-            // The self-host harness's layout recordings, written with this
-            // run's tables (`hd_layout::replay`).
-            #[cfg(feature = "testing")]
-            for link in hd_layout::replay::take_pending() {
-                let syms = self.paths.symbols();
-                let tw = hd_types::wire::TableWriter::new(&self.pool, &self.paths, &syms);
-                if let Some(bytes) = link.encode(tw) {
-                    hd_layout::replay::submit(bytes);
-                }
-            }
             self.stage(Stage::Link, built)
         })
     }
@@ -12236,29 +12109,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
-        let sections = self.run.lookup(EntryKind::Loans, key)?;
-        let [tys, bytes] = &sections[..] else {
-            return None;
-        };
-        Some((bytes.to_vec(), self.read_tys(tys, &[])?))
-    }
-    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]) {
-        let Some(tys) = self.write_tys(tys, &[]) else {
-            return;
-        };
-        self.run.put_flagged(
-            EntryKind::Loans,
-            key,
-            &[&tys, bytes],
-            hd_cache::store::PROGRAM_PACK,
-        );
-    }
-    fn report_loans(&self, derived: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.loans_derived.extend(derived);
-        c.loans_reused += reused;
-    }
     fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
         self.run.record_link(self.p, f).map(Into::into)
     }
@@ -12270,9 +12120,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()
-    }
-    fn program(&self) -> Hash128 {
-        self.run.program_identity
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
@@ -13033,33 +12880,21 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    fn drop_impls(&self) -> &HashMap<DefId, Option<DefId>> {
+    fn drop_impls(&self) -> &HashSet<DefId> {
         self.p.drop_impls.get_or_init(|| {
-            let mut found = HashMap::default();
+            let mut found = HashSet::default();
             for item in self.p.items.impls(|_, inherent| !inherent) {
                 if let ItemData::Impl {
                     trait_, self_ty, ..
                 } = item.data
                     && trait_ == self.run.known.drop_trait
                     && let TyData::Adt(of, _) = self.run.pool.get(self_ty)
-                    && let Some(of) = of.get()
                 {
-                    (found.entry(of))
-                        .and_modify(|only| *only = None)
-                        .or_insert(Some(item.def));
+                    found.extend(of.get());
                 }
             }
             found
         })
-    }
-
-    /// The one `std.rt.Drop` implementation for types of `def`, when its
-    /// head alone says which: it asks no bound of its parameters.
-    pub(crate) fn drop_impl(&self, def: DefId) -> Option<DefId> {
-        let impl_ = (*self.drop_impls().get(&def)?)?;
-        let at = self.impl_row(impl_)?;
-        let table = self.impls.table(at.module)?;
-        table.plan[at.row as usize].is_empty().then_some(impl_)
     }
 }
 
@@ -13091,7 +12926,7 @@ impl LayoutEnv for Env<'_> {
         }
     }
     fn has_drop(&self, def: DefId) -> bool {
-        self.drop_impls().contains_key(&def)
+        self.drop_impls().contains(&def)
     }
     fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
@@ -13444,22 +13279,6 @@ impl Env<'_> {
             .exclusive(self.run, self.node(def, args))
     }
 
-    /// Release (#1151): `def`'s promoted copy at `args`, which takes the
-    /// `&T` parameters in its nonzero mask by value (`hd_tir::own::promote`).
-    /// With `exclusive`, the promoted copy of `def`'s exclusive copy
-    /// ([`ProgramEnv::exclusive_body`]). Only the parameters in `want.0`
-    /// may be taken by value (`hd_tir::own::promote::promotable_args_in`), and one whose referent
-    /// is counted only in `want.1` (`held_args`).
-    pub(crate) fn promoted_body(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        want: (u64, u64),
-    ) -> Option<(u64, Arc<Body>)> {
-        self.promoted_copy(def, args, exclusive, want)
-    }
-
     /// Whether a function reference uses an owned call-body adapter for
     /// its target's selected cold convention.
     pub(crate) fn cold_transfer_adapter(&self, def: DefId) -> bool {
@@ -13529,31 +13348,23 @@ impl Env<'_> {
         self.run.names().path(def)
     }
 
-    /// Where an impl's row lives.
-    pub(crate) fn impl_row(&self, impl_: DefId) -> Option<ImplRef> {
-        self.p.impl_rows.get(&impl_).copied()
-    }
-
-    /// The body of a compiler-supplied impl's method at a concrete self
-    /// type, when the compiler generates one in TIR (a tuple's
-    /// `Structure`, `crates/hd_mono/DESIGN.md` §13.6): its signature is the trait
-    /// method's with `Self` replaced, so its instance's arguments are the
-    /// self type, then the trait's and the method's own. `None` when
-    /// emission lowers the method itself (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
-    /// The requested body first, followed by the cached helper bodies it calls.
-    pub(crate) fn supplied_body(
+    /// The methods and factories whose instances at `self_ty` run a body the
+    /// compiler writes, `method`'s first, then the cached helpers it calls
+    /// (a tuple's `Structure`, `crates/hd_mono/DESIGN.md` §13.6). Each
+    /// signature is the trait method's with `Self` replaced, so an
+    /// instance's arguments are the self type, then the trait's and the
+    /// method's own; its body is an instance's ([`Env::instance_body`]).
+    /// `None` when emission lowers the method itself
+    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    pub(crate) fn supplied_family(
         &self,
         method: DefId,
         self_ty: Ty,
-    ) -> StageResult<Option<Vec<Body>>> {
-        let Some(family) = self.raw_supplied_family(method, self_ty)? else {
-            return Ok(None);
-        };
-        if !family.index.contains_key(&method) {
-            return Ok(None);
-        }
-        self.owned_family(family.bodies.clone(), own::Marking::Template)
-            .map(Some)
+    ) -> StageResult<Option<Vec<DefId>>> {
+        let family = self.raw_supplied_family(method, self_ty)?;
+        Ok(family
+            .filter(|family| family.index.contains_key(&method))
+            .map(|family| family.bodies.iter().map(|body| body.item).collect()))
     }
 
     /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
@@ -13632,10 +13443,6 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        Some(self.tables())
-    }
-
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
@@ -13650,19 +13457,6 @@ impl ProgramEnv for Env<'_> {
         let source = self.run.src(module.idx());
         Some(source.span(source.parse.tree.node(at.node)))
     }
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool> {
-        let item = self.p.items.get(def)?;
-        let (_, ty) = item.sig()?.params.first()?;
-        match self.run.pool.get(*ty) {
-            TyData::Ref {
-                mutable,
-                counted: false,
-                ..
-            } if item.sig().is_some_and(|s| s.receiver) => Some(mutable),
-            _ => None,
-        }
-    }
-
     fn host_bridge(&self, key: Ty) -> Option<hd_mono::HostBridge> {
         let TyData::TraitValue { def, args, .. } = self.run.pool.get(key) else {
             return None;
@@ -13798,13 +13592,6 @@ impl ProgramEnv for Env<'_> {
     fn cold_transfers(&self, def: DefId, ty: Ty) -> bool {
         self.cold_transfers_declared(def, ty)
     }
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {
-        self.parameter_mode(ty, function)
-    }
-    fn function_input(&self, ty: Ty) -> hd_tir::own::FunctionInput {
-        self.function_input(ty)
-    }
-
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs

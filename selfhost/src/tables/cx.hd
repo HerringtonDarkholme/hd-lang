@@ -4,6 +4,7 @@
 ##
 ## Cost: each type is laid out once, and each question is asked once.
 use std.collections.Set
+use pkg.emit.asking.cycles_of
 use pkg.emit.code.{Code, new_code}
 use pkg.emit.count.{Counts, new_counts}
 use pkg.emit.layout.{
@@ -25,12 +26,14 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host_abi.c.{Table as CTable, decode as decode_c}
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
+use pkg.layout.cycles.{Cycles as Graph, RECURSIVE, VALUE}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.keys.{Canons, canons, class_ref}
 use pkg.mono.naming.shown_type
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
 use pkg.mono.rows.has_row_params
 use pkg.mono.subst.{strip_newtype, subst}
+use pkg.mono.whole.Driven
 use pkg.opt.simd_legalize.Vectors
 use pkg.own.cx.ParameterMode
 use pkg.program.build.Build
@@ -72,17 +75,9 @@ pub struct Names:
 
 ## Whether an object of a type can be on a cycle, and whether its release
 ## can reach another of its kind.
-@derive(Clone)
 pub struct Cycles:
     pub holding: bool = false
     pub recursive: bool = false
-
-## The trait methods that some call through a trait value drives at once, by
-## awaiting it and by `block_on`, and those that no other call names.
-pub struct Driven:
-    pub awaited: Set[u32] = Set::new()
-    pub blocking: Set[u32] = Set::new()
-    pub only: Set[u32] = Set::new()
 
 pub struct Cx:
     pub build: Build
@@ -94,8 +89,6 @@ pub struct Cx:
     pub open: bool = false
     ## The program runs steps in instances of their own.
     pub steps: bool = false
-    ## The instances that complete at once.
-    pub ready: Set[Hash128] = Set::new()
     ## `std.core.Result`.
     pub result: u32 = NONE
     ## What puts the host's provider of a key behind a new object, by key.
@@ -109,7 +102,7 @@ pub struct Cx:
     canons: Canons
     packages: Map[u32, *Package] = {}
     names: Map[u32, *Names] = {}
-    cycles: Map[u32, Cycles] = {}
+    graph: Graph? = .None
     slot_rows: Map[u32, bool] = {}
     ## What the link takes.
     pub made: ProgramTables = ProgramTables {}
@@ -124,6 +117,8 @@ pub struct Cx:
     pub named_at: Map[(u32, (bool, bool)?), u64] = {}
     ## The vtable of each trait of host handles, and whether a package's.
     pub handles: Map[(u32, bool), u64] = {}
+    ## Of those, the ones whose slots are not made, each with its number.
+    pub unmade_handles: List[(u32, bool, u64)] = []
     pub contract: Contract = Contract {}
     pub interfaces: Set[string] = Set::new()
     pub c_tables: Map[string, *CTable] = {}
@@ -395,22 +390,14 @@ impl Cx:
         self.names[def] = kept
         kept
 
-    ## What the driver's graph of the program's types says of `t`.
+    ## What the program's types say of cycles through `t`.
     pub fn cycles(&mut self, t: u32) -> Cycles:
-        match self.cycles.get(&t):
-            .Some(known) => return known.clone()
-            .None => pass
-        let mut tables = self.build.tables()
-        let got = Cycles {}
-        match tables.ty(&*self.pool, &*self.build.paths, t):
-            .Some(row) =>
-                let (mut r, _) = self.build.ask("t_cycle", &tables, &[row])
-                got = Cycles { holding: r.u8() != 0, recursive: r.u8() != 0 }
-                if !r.ok():
-                    self.build.decline("a type the driver does not know")
-            .None => self.build.decline("a type with no wire form")
-        self.cycles[t] = got.clone()
-        got
+        if self.graph.is_none():
+            self.graph = .Some(cycles_of(&self.build))
+        let .Some(graph) = &mut self.graph else:
+            return Cycles {}
+        found := graph.of(self.pool, self.env, t)
+        Cycles { holding: found & VALUE != 0, recursive: found & RECURSIVE != 0 }
 
     ## Whether a value of one of `tys` can hold an object on a cycle.
     pub fn holding(&mut self, tys: &List[u32]) -> bool:

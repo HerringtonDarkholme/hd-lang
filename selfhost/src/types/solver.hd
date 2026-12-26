@@ -51,11 +51,11 @@ use pkg.types.canon.{
     unshared,
 }
 use pkg.types.few.Seen
-use pkg.types.fuel.{Fuel, fuel as no_fuel}
+use pkg.types.fuel.{BODY_FUEL, Fuel, fuel as fuel_of}
 use pkg.types.impls.{HeadKey, ImplOrigin, ImplTable, ImplView, PlanStep, Row, open_arg}
 use pkg.types.intern.NONE
 use pkg.types.matching.{MAYBE, NO, YES, both, callable_args, learning, matcher}
-use pkg.types.param_env.{EMPTY_ENV, EnvKeys, ParamEnv, env_keys}
+use pkg.types.param_env.{EMPTY_ENV, EnvKeys, ParamEnv, env_keys, param_env}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
 use pkg.types.projection.{
     Reads,
@@ -246,7 +246,7 @@ pub fn solver(
         proofs: ps,
         memo: body_memo(),
         sealed: decls.sealed(),
-        fuel: no_fuel(0),
+        fuel: fuel_of(0),
         env: EMPTY_ENV,
         stack: [],
         structural: [],
@@ -277,6 +277,15 @@ impl Solver:
         out := self.goal(pool, env, kind, tref, 1, true, memo)
         *fuel = self.fuel
         out.answer
+
+    ## What gives a closed goal that the checker proved, which may stand one
+    ## level deeper than a use (`TableSolver::select`).
+    pub fn select(&mut self, pool: &mut Pool, tref: TraitRef) -> Evidence?:
+        let mut none = param_env()
+        self.begin(&mut none, &fuel_of(BODY_FUEL))
+        match self.goal(pool, &none, IMPLEMENTS, tref, 0, true, true).answer:
+            .Holds(_, by, _) => .Some(by)
+            _ => .None
 
     ## The trait part of `Methods` (§6.5 step 3): one `Instantiations`
     ## goal per trait, in the given order; a trait the receiver does not

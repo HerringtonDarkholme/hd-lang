@@ -1,12 +1,9 @@
-//! `hd_opt`: the optimizer. It holds the pipelines as data, with their
-//! flags, knobs and content key, and the table that picks one per (engine
-//! target, level); the optimizations that rewrite
-//! TIR before the ownership passes (`inline`), and after them (`prove`,
-//! `select`); and the whole-program
-//! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
-//! reverse, and never on `hd_wasm`.
+//! What Rust still holds of the optimizer, which is hd
+//! (`selfhost/src/opt`): the pipelines as data, with their flags, knobs and
+//! content key, and the table that picks one per (engine target, level);
+//! the build's gates; and what the driver answers the inliner with. It
+//! never depends on `hd_mono` or `hd_wasm`.
 
 pub mod inline;
 pub mod passes;
 pub mod steps;
-pub mod whole;

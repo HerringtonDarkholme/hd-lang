@@ -100,7 +100,7 @@ builds a place one step at a time, a read of the base and a projection
 rooted at its value (`%h = Read [$0]`, `Read [%h .x]`): its own
 walkers read those values while it checks (the writable check, the
 conflicting-access paths). `finish_with` then roots every such chain at its
-local before the verifier runs (`hd_tir::ir::root_places`;
+local before the verifier runs (`selfhost/src/tir/root.hd`;
 crates/hd_tir/DESIGN.md, "Places rooted at the local"), so the ownership
 passes and the backend see `Read [*$0 .pos .x]`. The checker leaves the
 ownership statements to the passes (docs/compiler/tir-v2.md,

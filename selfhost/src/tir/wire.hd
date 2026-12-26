@@ -25,6 +25,7 @@ use pkg.tir.body.{
     Inlined,
     KIND_NAMES,
     LoanSlot,
+    Pointers,
     ROOT_GLOBAL,
     STORAGE_NAMES,
     word,
@@ -328,6 +329,10 @@ pub fn map_ids(
     for k in 0..b.consts.len():
         let (t, bits) = b.consts[k]
         b.consts[k] = (to(pool, t), bits)
+    for k in 0..b.pointers.types.len():
+        b.pointers.types[k] = to(pool, b.pointers.types[k])
+    for k in 0..b.pointers.defs.len():
+        b.pointers.defs[k] = def(b.pointers.defs[k])
     let .Some(refs) = references(b) else:
         return false
     for (id, at) in &refs.ids:
@@ -668,13 +673,17 @@ fn write_columns(
     e.col(w, &b.syn)
     e.col(w, &b.local_syn)
     e.pairs(w, &b.fallback)
-    write_owned(b, e, w)
+    write_owned(b, e, w)?
     .Some(hashed)
 
 # The ownership passes' columns. As stored they are left out when all are
-# empty, and each of the last five when it and the later ones are.
-fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
-    tail := if e.form == .Plain || !b.exit_empty.is_empty():
+# empty, and each of the last seven when it and the later ones are.
+fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void?:
+    tail := if e.form == .Plain || !b.taken.is_empty():
+        7
+    else if !b.pointers.words.is_empty():
+        6
+    else if !b.exit_empty.is_empty():
         5
     else if !b.exits.is_empty():
         4
@@ -694,7 +703,7 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
         && b.anchors.is_empty()
         && b.inlined.is_empty()
     ):
-        return
+        return .Some(())
     e.pairs(w, &b.exit_drops)
     e.triples(w, &b.storage.map(fn(r: &(u32, u32, u8)) -> (u32, u32, u32): (r._0, r._1, u32(r._2))))
     e.pairs(w, &b.cancel)
@@ -720,6 +729,15 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
         e.pairs(w, &b.exits)
     if tail >= 5:
         e.pairs(w, &b.exit_empty)
+    if tail >= 6:
+        e.col(w, &b.pointers.words)
+        types := e.tys(&b.pointers.types)?
+        e.col(w, &types)
+        defs := [for d in &b.pointers.defs => e.t.def(e.paths, *d)]
+        e.col(w, &defs)
+    if tail >= 7:
+        e.col(w, &b.taken)
+    .Some(())
 
 # Whether instruction `i` is no coercion or its evidence has a wire form: a
 # row adapter's type list, which is remapped, the plain word of a closure's
@@ -934,7 +952,8 @@ fn name_word(b: &mut Body, kind: &IdKind, at: usize, t: &Tables) -> void?:
         .List => t.list(row)?
     .Some(())
 
-# The body after its tables, its id words still rows of `t`.
+# The body after its tables, its id words still rows of `t`. As stored it
+# ends at byte `end`.
 fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
@@ -952,6 +971,7 @@ fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
 # tables their rows name, and the form.
 struct Dec['a]:
     r: &'a mut Reader
+    # Where a stored body ends.
     end: usize
     t: &'a Tables
     form: Form
@@ -1106,6 +1126,15 @@ fn read_owned(b: &mut Body, d: &mut Dec) -> void?:
         b.exits = d.pairs()?
     if !d.done():
         b.exit_empty = d.pairs()?
+    if !d.done():
+        words := d.col(1)?
+        types := d.tys()?
+        let mut defs: List[u32] = []
+        for row in &d.col(1)?:
+            defs.push(d.t.def(*row)?)
+        b.pointers = Pointers { words, types, defs }
+    if !d.done():
+        b.taken = d.col(1)?
     .Some(())
 
 # The length of the hashed prefix a body's bytes begin with, past its word.

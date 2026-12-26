@@ -13,7 +13,7 @@ Every build knows its target engine.
 | Crate | Owns | Never |
 | --- | --- | --- |
 | `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
-| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner (`inline.rs`), which reads the program through `OptEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `OptEnv` | Creating instances, emitting Wasm, choosing layouts |
+| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy (`inline.rs`) | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
 | `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
@@ -27,15 +27,16 @@ a target only tunes speed.
 
 ```text
 hd_base <- hd_tir <- hd_mono (collection + plan types)
-                        ^   ^
-                        |   +-- hd_wasm (emission)
-                        +------ hd_opt  (pipelines; the passes run in hd's stage)
+             ^          ^
+             |          +-- hd_wasm (emission)
+             +------------- hd_opt  (pipelines; the passes run in hd's stage)
 hd_driver -> hd_opt, hd_wasm, hd_mono
 ```
 
-`hd_opt` depends on `hd_mono`, not the reverse: collection defines the
-interface it consumes, and the stage hands it a `*dyn Planner`. `hd_wasm`
-and `hd_opt` never depend on each other. The driver passes the profile's
+`hd_opt` and `hd_mono` never depend on each other: both only configure
+passes that run in hd's stage, where collection defines the interface it
+consumes and the stage hands it a `*dyn Planner`. Nor do `hd_wasm` and
+`hd_opt`. The driver passes the profile's
 `release` bit, the pipeline's `optimized` bit and selected link options
 through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
 
@@ -70,7 +71,7 @@ constructor), so a `for` over a user iterator keeps no tag; and
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis). Under the `SUMMARIES` flag the driver owns
-bodies callees first, in `inline::bottom_up`'s order, and records their
+bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
 runs before the ownership passes. Suspension lowering does liveness in
 every pipeline, so no flag names it.
@@ -177,21 +178,19 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 the name or the engine target, so rows of equal content share every
 cache entry (`equal_content_shares_a_key`).
 
-The steps from checked TIR to emitted code are one ordered table,
-`steps::STEPS`. Each row names its origin (instance, inliner,
+The steps from checked TIR to emitted code are one ordered table in hd,
+`selfhost/src/opt/steps.hd`. Each row names its origin (instance, inliner,
 cleanup, inliner site, ownership, collection, link), the inputs that gate
 it, the inputs its output reads, and the body facts that make it worth
-running. A build reads a gate input only through `steps::Gates`, by
-step: `Gates::runs`, `runs_on` with the body's facts, and `reads`, which
-checks in debug builds that the row declares the input. The level only
-picks the pipeline: no step reads it.
+running. The driver and the link read a gate input only through
+`steps::Gates`. The level only picks the pipeline: no step reads it.
 
-`Gates::key` hashes the whole table and every input: the flags, the
-knobs, the build profile, a checked build and the owned verifier. It is
-in every owned body, unit and program key. So a new input is a `Gates`
-field or a flag, and a new, moved or regated step changes the table;
-both change the key. The test `gate_flip` builds once per gate flipped
-in one store and asserts a miss and a cold build's module.
+`Gates::key` hashes every input: the flags, the knobs, the build profile,
+a checked build and the owned verifier. It is in every owned body, unit
+and program key. The table itself is code, so the store's toolchain key
+covers it, and a new, moved or regated step changes that key. The test
+`gate_flip` builds once per gate flipped in one store and asserts a miss
+and a cold build's module.
 
 rustc's queries and Zig's InternPool key a result by the inputs it read,
 recorded as it runs, and validate them one by one. Here each row

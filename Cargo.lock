@@ -857,7 +857,6 @@ dependencies = [
  "hd_driver",
  "hd_host_abi",
  "hd_iface",
- "hd_tir",
  "hd_types",
  "hd_wasm",
  "libc",
@@ -935,7 +934,6 @@ name = "hd_opt"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_mono",
  "hd_tir",
  "hd_types",
 ]

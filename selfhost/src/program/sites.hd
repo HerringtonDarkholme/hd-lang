@@ -39,7 +39,7 @@ struct Site:
     runs: bool
     n: usize
 
-## A callee's words, as `Build.callee_words` writes them.
+## A callee's words, as `hd_driver::opt_answers::callee_words` writes them.
 pub fn read_callee(r: &mut Reader, t: &Tables) -> Callee?:
     if r.u32() == 0:
         return .Some(.Item(t.def(r.u32())?, t.list(r.u32())?))
@@ -147,7 +147,7 @@ tests:
             for (c, kind, n) in &callees:
                 rows.u8(kind)
                 rows.u32(n)
-                for w in build.callee_words(&mut tables, &c).unwrap():
+                for w in program.callee_words(&mut tables, &c).unwrap():
                     rows.u32(w)
             rows.u8(VALUE)
             rows.u32(2)

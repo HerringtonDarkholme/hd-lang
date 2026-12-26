@@ -13,12 +13,6 @@ pub enum ColdSpill {
     LowPressure,
 }
 
-impl hd_tir::replay::Put for ColdSpill {
-    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
-        s.word(*self as u32);
-    }
-}
-
 /// What a pipeline runs besides suspension lowering, which every
 /// pipeline runs ([`Pipeline::flags`]).
 pub mod flags {
@@ -42,7 +36,7 @@ pub mod flags {
     /// owns bodies callees first and records what each body's code says
     /// of its parameters.
     pub const SUMMARIES: u32 = 16;
-    /// Argument promotion (#1151, `hd_tir::own::promote`): collection
+    /// Argument promotion (#1151, `selfhost/src/own/promote.hd`): collection
     /// gives a direct call a copy of its callee that takes a small
     /// read-only `&T` parameter by value, and emission passes the value.
     pub const ARG_PROMOTE: u32 = 32;

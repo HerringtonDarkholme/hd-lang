@@ -1,4 +1,4 @@
-//! Opt-in development views use the same layout and cycle analysis as emission.
+//! Opt-in development views read the layout that the passes read.
 
 use hd_base::SliceSort as _;
 use hd_base::StageResult;
@@ -14,7 +14,6 @@ pub struct TypeLayout {
     pub size: u32,
     pub align: u32,
     pub counted: Vec<CountedLeaf>,
-    pub cycle_capable: bool,
     pub fields: Vec<FieldLayout>,
     /// The largest niche (`layout::Niche`): bytes with values no value of
     /// the type has.
@@ -150,7 +149,6 @@ pub fn inspect_layout(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> StageR
         size: mem.size,
         align: mem.align,
         counted: counted(pool, env, ty, 0)?,
-        cycle_capable: crate::cycle::object(pool, env, ty),
         fields: Vec::new(),
         niche: mem.niche,
     };

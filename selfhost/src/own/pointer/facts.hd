@@ -1,13 +1,24 @@
-## What each instance accesses through a counted pointer, from its own
-## instructions: `accesses`, `pointer_locals` and `place_crossings` of
-## `hd_tir::own::pointer`.
+## What a body accesses through a counted pointer, from its own
+## instructions. What only the whole program knows stays open: the types
+## behind a `*dyn`, what a call enters, and whether a top-level binding is
+## an object. So the job that owns a body can find its facts.
 use std.collections.Set
 use pkg.own.pointer.context.{CallLoans, PointerCx, Reference}
 use pkg.own.pointer.owners.{Owners, owners_of}
-use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, READ_MOVE, is_call, is_const, word}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOAN_ACTIVATE,
+    LOAN_EXCL,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_MOVE,
+    ROOT_GLOBAL,
+    word,
+}
 use pkg.tir.facts.{direct_value, recursive_bindings, shares, stored_local}
-use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CLOSURE, LOAN_BEGIN, READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, Root, Topology, csr, topology, view}
+use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE, LOAN_BEGIN, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, Root, Topology, csr, view}
 use pkg.types.intern.NONE
 
 ## The step number of a place's root object: the cell of a variable that a
@@ -18,7 +29,8 @@ pub let ROOT_STEP: u32 = NONE - 2
 ## `READ_STEP + k`.
 pub let READ_STEP: u32 = 1 << 30
 
-## The binding whose object a place crosses at its root.
+## The binding whose object a place crosses at its root. A top-level one
+## counts, with its first step, only where the program makes it an object.
 @derive(Debug, Eq)
 pub enum Origin:
     None
@@ -27,42 +39,85 @@ pub enum Origin:
 
 ## The objects an access's place crosses: each crossed step with the type
 ## of the object it reaches.
+@derive(Eq, Debug)
 pub struct Crossed:
     pub root: Origin = .None
     pub steps: List[(u32, u32)] = []
 
-## One instruction's own accesses through a counted pointer: the types of
-## the objects it writes and reads, each with the label of the owner it
-## reaches it through, the instances it calls, and whether it may access
-## anything.
+## The objects of one type, or of each type converted to a trait.
+@derive(Eq, Debug)
+pub enum Object:
+    Of(ty: u32)
+    Behind(def: u32)
+
+## One instruction's own accesses through a counted pointer.
+@derive(Eq, Debug)
 pub struct Access:
     pub at: u32
-    pub writes: List[(u32, u32)] = []
-    pub reads: List[(u32, u32)] = []
-    pub any: bool = false
-    pub callees: List[u32] = []
+    ## Its syntax node.
+    pub node: u32 = 0
+    ## What its place crosses. It reads each, or with `writes` writes the
+    ## last.
     pub crossed: Crossed = Crossed {}
+    pub writes: bool = false
+    ## The owner that it reaches the place's first step through.
+    pub label: u32 = 0
+    ## The trait whose `*dyn` it refers through, whose objects it then
+    ## accesses in place of the last it crosses.
+    pub erased: u32? = .None
+    ## What a call or a loan takes from it, each with whether to write.
+    pub lends: List[(bool, Object)] = []
 
 ## The access at instruction `at`, of `accesses` in order.
 pub fn access_at(accesses: &List[Access], at: u32) -> usize?:
     k := accesses.partition_point(fn(a): a.at < at)
     if k < accesses.len() && accesses[k].at == at: .Some(k) else: .None
 
-## What every instance of a body reads of it.
+## What every instance of a body reads of it. Most bodies have one sub-body,
+## share no variable, name no top-level binding and begin no loan, so what
+## only the others need is left empty.
 pub struct Prepared:
+    ## Empty for one sub-body without a loan.
     pub topo: Topology
-    # Where each read's value is stored.
+    # Where each read's value is stored; empty when no such storage is an
+    # object.
     storage: List[Root]
-    # The locals that a closure shares, each in a cell.
+    # The locals that a closure shares, each in a cell; empty for none.
     shared: List[bool]
     pub owners: Owners
     # The instructions of each sub-body.
     from: List[u32]
     rows: List[u32]
+    ## Whether a place's root is a top-level binding, and whether a loan
+    ## begins.
+    pub globals: bool
+    pub lends: bool
 
 ## Cost: linear in the body.
 pub fn prepare(b: &Body) -> Prepared:
-    topo := topology(b)
+    let globals = false
+    let lends = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            globals = globals || names_global(b, b.a[i])
+        else if tag == LOAN_BEGIN:
+            lends = true
+    subs := b.sub_root.len()
+    let mut topo = Topology {}
+    if subs > 1 || lends:
+        topo.build(b)
+    let (from, rows) = if subs > 1:
+        csr(subs, &[for i in 0..b.len() => (topo.sub[i], word(i))])
+    else:
+        ([0, word(b.len())], [for i in 0..b.len() => word(i)])
+    shared := shared_locals(b)
+    let storage: List[Root] = if globals || !shared.is_empty(): storage_roots(b) else: []
+    Prepared { topo, storage, shared, owners: owners_of(b), from, rows, globals, lends }
+
+fn shared_locals(b: &Body) -> List[bool]:
+    if b.cap_local.is_empty():
+        return []
     let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
     recursive := recursive_bindings(b)
     for i in 0..b.len():
@@ -76,12 +131,42 @@ pub fn prepare(b: &Body) -> Prepared:
                 shared[usize(l)] = true
     for (_, c) in &b.inlined.shared:
         shared[usize(b.cap_local[usize(c)])] = true
-    let (from, rows) = csr(b.sub_root.len(), &[for i in 0..b.len() => (topo.sub[i], word(i))])
-    Prepared { topo, storage: storage_roots(b), shared, owners: owners_of(b), from, rows }
+    shared
+
+fn names_global(b: &Body, w: u32) -> bool:
+    w & BARE_LOCAL == 0 && b.extra[usize(w) + 1] == ROOT_GLOBAL
 
 impl Prepared:
     pub fn instructions(&self, sub: u32) -> List[u32]:
         self.rows.slice(usize(self.from[usize(sub)]), usize(self.from[usize(sub) + 1]))
+
+    ## Where the storage of a place with root `root` comes from. A stored
+    ## counted copy does not take on the identity of the binding it was read
+    ## from.
+    pub fn stored(&self, root: &Root) -> Root:
+        match root:
+            .Value(v) =>
+                if self.storage.is_empty(): .Other else: self.storage[usize(v)]
+            _ => *root
+
+    fn is_shared(&self, l: u32) -> bool:
+        !self.shared.is_empty() && self.shared[usize(l)]
+
+    # Whether place `w` in a local crosses no object: it is in no cell, and no
+    # step of it is a dereference. Most places are such.
+    fn crosses_none(&self, b: &Body, w: u32) -> bool:
+        if w & BARE_LOCAL != 0:
+            return !self.is_shared(w & ~BARE_LOCAL)
+        p := view(b, w)
+        match p.root:
+            .Local(l) =>
+                if self.is_shared(l):
+                    return false
+                for k in p.from..p.to:
+                    if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                        return false
+                true
+            _ => false
 
 # Where each read's value is stored: the root of its chain of reads. A move
 # takes the value out, and the local may then be dropped, so a place at a
@@ -160,20 +245,14 @@ pub fn place_crossings(
     let mut out = Crossed {}
     let .Some(ty) = root_ty(b, &p.root) else:
         return out
-    # The binding the place takes its storage from. A stored counted copy
-    # does not take on the identity of the binding it was read from.
-    storage := match p.root:
-        .Value(v) => pre.storage[usize(v)]
-        root => root
-    match storage:
+    match pre.stored(&p.root):
         .Local(l) =>
-            if pre.shared[usize(l)]:
+            if pre.is_shared(l):
                 out.root = .Local(l)
                 out.steps.push((ROOT_STEP, b.local_ty[usize(l)]))
         .Global(def, object) =>
-            if cx.object(def):
-                out.root = .Global(def, object)
-                out.steps.push((ROOT_STEP, object))
+            out.root = .Global(def, object)
+            out.steps.push((ROOT_STEP, object))
         _ => pass
     match p.root:
         .Local(l) =>
@@ -200,20 +279,10 @@ pub fn place_crossings(
     out.steps.extend(cx.crossings(b, p.from, p.to, ty))
     out
 
-# A call's loan on what an earlier read gives it.
-struct Lend:
-    read: u32
-    mutable: bool
-    object: u32
-
-## The accesses of instance `row`, whose instructions are `rows`, in
-## instruction order. `types` holds each trait's payload types. Cost: the
-## instructions, their operands and the payload types each lends or reaches,
-## and a sort of the lends.
+## The accesses of the instructions `rows` in instruction order. Cost: the
+## instructions and their operands, and a sort of what they lend.
 pub fn accesses(
     cx: *dyn PointerCx,
-    types: &Map[u32, List[u32]],
-    row: u32,
     b: &Body,
     pre: &Prepared,
     pointers: &Set[u32],
@@ -221,94 +290,72 @@ pub fn accesses(
 ) -> List[Access]:
     # The sites whose shared loan becomes exclusive at their call.
     let mut activated: Set[u32] = Set::new()
-    for i in rows:
-        if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
-            _ := activated.insert(b.a[usize(*i)])
+    if pre.lends:
+        for i in rows:
+            if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
+                _ := activated.insert(b.a[usize(*i)])
     let mut out: List[Access] = []
-    let mut lends: List[Lend] = []
+    # What a call or a loan takes from an earlier read.
+    let mut lends: List[(u32, bool, Object)] = []
     for at in rows:
         i := usize(*at)
         tag := b.tags[i]
-        let mut own = Access { at: *at }
-        if tag == LOAN_BEGIN && b.b[i] & LOAN_ACTIVATE == 0:
+        if tag == LOAN_BEGIN:
             # A call's loan on a `*T` it lends is an access of the whole
             # object at the pointer's read, whether or not the call is
             # still there: an inlined callee whose accesses fold away still
             # lends, and its check panics (`ref.convert.lend.loan`).
             site := b.a[i]
-            if b.tags[usize(site)] == READ:
+            if b.b[i] & LOAN_ACTIVATE == 0 && b.tags[usize(site)] == READ:
                 match whole_pointer(cx, b.ty[usize(site)]):
                     .Some(object) =>
                         unique := b.b[i] & LOAN_EXCL != 0 || activated.contains(&site)
-                        lends.push(Lend { read: site, mutable: unique, object })
+                        lends.push((site, unique, .Of(object)))
                     .None => pass
         else if tag == STORE || tag == REF || tag == READ:
-            place_access(cx, types, row, b, pre, pointers, &mut own)
-        else if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
-            own.any = true
-        match cx.edges(row, *at):
-            .Some(edges) =>
-                own.callees = edges.callees
-                own.any = own.any || edges.unknown
-            .None => own.any = own.any || is_call(tag)
-        match cx.call_loans(row, *at):
-            .Nothing => pass
-            .Args => lent_arguments(cx, types, row, b, i, .None, &mut lends)
-            .Receiver(m) => lent_arguments(cx, types, row, b, i, .Some(m), &mut lends)
-        if own.any || !own.callees.is_empty() || !own.writes.is_empty() || !own.reads.is_empty():
-            out.push(own)
-    with_lends(out, lends)
+            if pre.crosses_none(b, b.a[i]):
+                continue
+            p := view(b, b.a[i])
+            crossed := place_access(cx, b, pre, pointers, *at, &p)
+            if !crossed.crossed.steps.is_empty() || crossed.erased.is_some():
+                out.push(crossed)
+        else if tag == CALL || tag == CALL_VALUE:
+            match cx.call_loans(b, *at):
+                .Nothing => pass
+                .Args => lent_arguments(cx, b, i, .None, &mut lends)
+                .Receiver(m) => lent_arguments(cx, b, i, .Some(m), &mut lends)
+    with_lends(b, out, lends)
 
-# The access through the place of `Store`, `Ref` or `Read` `own.at`.
+# The access through the place of `Store`, `Ref` or `Read` `at`.
 fn place_access(
     cx: *dyn PointerCx,
-    types: &Map[u32, List[u32]],
-    row: u32,
     b: &Body,
     pre: &Prepared,
     pointers: &Set[u32],
-    own: &mut Access,
-) -> void:
-    i := usize(own.at)
-    p := view(b, b.a[i])
-    crossed := place_crossings(cx, b, pre, pointers, &p)
-    writes := b.tags[i] == STORE || b.tags[i] == REF && mutable(cx, b.ty[i])
-    erased := if b.tags[i] == REF: cx.dyn_receiver(row, own.at) else: .None
-    match erased:
-        .Some(def) =>
-            match types.get(&def):
-                .Some(payloads) =>
-                    for object in payloads:
-                        if writes:
-                            own.writes.push((*object, 0))
-                        else:
-                            own.reads.push((*object, 0))
-                .None => pass
-        .None => pass
-    # Only the last crossing is written: the way to it is read.
-    let left = crossed.steps.len()
-    for (step, object) in &crossed.steps:
-        left -= 1
-        label := if step == 0: pre.owners.label(b, &p) else: 0
-        if writes && left == 0 && erased.is_none():
-            own.writes.push((object, label))
-        else:
-            own.reads.push((object, label))
-    own.crossed = crossed
+    at: u32,
+    p: &PlaceView,
+) -> Access:
+    i := usize(at)
+    Access {
+        at,
+        node: b.syn[i],
+        crossed: place_crossings(cx, b, pre, pointers, p),
+        writes: b.tags[i] == STORE || b.tags[i] == REF && mutable(cx, b.ty[i]),
+        label: pre.owners.label(b, p),
+        erased: if b.tags[i] == REF: erased_at(cx, b, at) else: .None
+    }
 
 # The objects that call `i` takes a loan on through a pointer: that of a
 # `*T` argument for a local-reference parameter or the receiver, and every
-# payload type of a `*dyn` receiver.
+# object of a `*dyn` receiver.
 fn lent_arguments(
     cx: *dyn PointerCx,
-    types: &Map[u32, List[u32]],
-    row: u32,
     b: &Body,
     i: usize,
     receiver: bool?,
-    lends: &mut List[Lend],
+    lends: &mut List[(u32, bool, Object)],
 ) -> void:
-    params := cx.params(row, word(i))
+    let params: List[u32]? = .None
     let k: usize = 0
     for argument in &b.call_args(i):
         if usize(*argument) >= i:
@@ -322,89 +369,89 @@ fn lent_arguments(
         let lent = if this == 0: receiver else: .None
         match whole_pointer(cx, b.ty[v]):
             .Some(object) =>
-                if lent.is_none() && this < params.len():
-                    lent = thin_local(cx, params[this]).map(fn(r): r.mutable)
+                if lent.is_none():
+                    if params.is_none():
+                        params = .Some(cx.params(b, word(i)))
+                    match &params:
+                        .Some(types) =>
+                            if this < types.len():
+                                lent = thin_local(cx, types[this]).map(fn(r): r.mutable)
+                        .None => pass
+                match lent:
+                    .Some(m) => lends.push((word(v), m, .Of(object)))
+                    .None => pass
+            .None =>
                 match lent:
                     .Some(m) =>
-                        lends.push(Lend { read: word(v), mutable: m, object })
-                        continue
+                        match erased_at(cx, b, word(v)):
+                            .Some(def) => lends.push((word(v), m, .Behind(def)))
+                            .None => pass
                     .None => pass
-            .None => pass
-        match lent:
-            .Some(m) =>
-                payloads := match cx.dyn_receiver(row, word(v)):
-                    .Some(def) => types.get(&def)
-                    .None => .None
-                match payloads:
-                    .Some(objects) =>
-                        for object in objects:
-                            lends.push(Lend { read: word(v), mutable: m, object: *object })
-                    .None => pass
-            .None => pass
 
-# `own`, in instruction order, with each lend at its read: an object the
-# read accesses already is one access, under the label it has.
-fn with_lends(own: List[Access], lends: List[Lend]) -> List[Access]:
+## The trait of the `*dyn` that value `v` reads or refers through. Few places
+## end at a dereference, and only their types are asked.
+pub fn erased_at(cx: *dyn PointerCx, b: &Body, v: u32) -> u32?:
+    tag := b.tags[usize(v)]
+    w := b.a[usize(v)]
+    if tag != READ && tag != REF || w & BARE_LOCAL != 0:
+        return .None
+    p := view(b, w)
+    if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_DEREF:
+        return .None
+    cx.dyn_receiver(b, v)
+
+## The read of a whole pointer that call `i` takes `&self` or `&mut self`
+## of.
+pub fn lent_receiver(cx: *dyn PointerCx, b: &Body, i: usize) -> u32?:
+    match cx.call_loans(b, word(i)):
+        .Receiver(_) => pass
+        _ => return .None
+    v := direct_value(b, b.call_args(i).first()?)?
+    if b.tags[v] != READ:
+        return .None
+    lent := whole_pointer(cx, b.ty[v]).is_some() || erased_at(cx, b, word(v)).is_some()
+    if lent: .Some(word(v)) else: .None
+
+fn lend_order(lend: &(u32, bool, Object)) -> (u32, u32, u32, u32):
+    let (kind, id) = match lend._2:
+        .Of(ty) => (0u32, ty)
+        .Behind(def) => (1, def)
+    (lend._0, if lend._1: 1 else: 0, kind, id)
+
+# `own`, in instruction order, with each lend at its read.
+fn with_lends(b: &Body, own: List[Access], lends: List[(u32, bool, Object)]) -> List[Access]:
     if lends.is_empty():
         return own
-    let mut order: List[(u32, u32)] = [for k in 0..lends.len() => (lends[k].read, word(k))]
-    order.sort()
-    let mut out: List[Access] = List::with_capacity(own.len())
-    # The read that each object was last accessed by, by kind.
-    let mut last: Map[(bool, u32), u32] = {}
+    let mut lends = lends
+    lends.sort_by(fn(a, b): lend_order(a).cmp(&lend_order(b)))
+    lends.dedup()
+    let mut out: List[Access] = List::with_capacity(own.len() + lends.len())
     let k: usize = 0
     for access in own:
-        while k < order.len() && order[k]._0 < access.at:
-            at := order[k]._0
-            k = take(&lends, &order, k, Access { at }, &mut last, &mut out)
-        if k < order.len() && order[k]._0 == access.at:
-            k = take(&lends, &order, k, access, &mut last, &mut out)
-        else:
-            out.push(access)
-    while k < order.len():
-        at := order[k]._0
-        k = take(&lends, &order, k, Access { at }, &mut last, &mut out)
+        k = take(b, &lends, k, access.at, &mut out)
+        let mut access = access
+        while k < lends.len() && lends[k]._0 == access.at:
+            access.lends.push((lends[k]._1, lends[k]._2))
+            k += 1
+        out.push(access)
+    _ := take(b, &lends, k, NONE, &mut out)
     out
 
+# Adds the reads before `end` that only a lend accesses, from lend `k`; the
+# next lend.
 fn take(
-    lends: &List[Lend],
-    order: &List[(u32, u32)],
-    from: usize,
-    access: Access,
-    last: &mut Map[(bool, u32), u32],
+    b: &Body,
+    lends: &List[(u32, bool, Object)],
+    k: usize,
+    end: u32,
     out: &mut List[Access],
 ) -> usize:
-    let mut access = access
-    at := access.at
-    for (object, _) in &access.writes:
-        last[(true, object)] = at
-    for (object, _) in &access.reads:
-        last[(false, object)] = at
-    let k = from
-    while k < order.len() && order[k]._0 == at:
-        lend := &lends[usize(order[k]._1)]
-        k += 1
-        key := (lend.mutable, lend.object)
-        if last.get(&key).copied() == .Some(at):
-            continue
-        last[key] = at
-        if lend.mutable:
-            access.writes.push((lend.object, 0))
-        else:
-            access.reads.push((lend.object, 0))
-    out.push(access)
+    let k = k
+    while k < lends.len() && lends[k]._0 < end:
+        at := lends[k]._0
+        let mut access = Access { at, node: b.syn[usize(at)] }
+        while k < lends.len() && lends[k]._0 == at:
+            access.lends.push((lends[k]._1, lends[k]._2))
+            k += 1
+        out.push(access)
     k
-
-## The payload types behind each trait's `*dyn`: class-hierarchy analysis
-## over the conversions the program reaches, in order.
-pub fn dyn_types(cx: *dyn PointerCx) -> Map[u32, List[u32]]:
-    let mut out: Map[u32, List[u32]] = {}
-    let mut seen: Set[(u32, u32)] = Set::new()
-    for conversion in &cx.conversions():
-        object := match cx.reference(conversion.from):
-            .Some(r) => cx.strip(r.target)
-            .None => cx.strip(conversion.from)
-        for def in &conversion.traits:
-            if seen.insert((*def, object)):
-                out.get_or_insert(*def, []).push(object)
-    out

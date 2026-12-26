@@ -9,17 +9,16 @@
 //! what used it again.
 
 use super::own::supplied::GeneratedBody;
-use super::own::{Traversal, note_reads, room_bytes};
+use super::own::{note_reads, room_bytes};
 use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, PathId};
+use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
-use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
-use hd_tir::own::OwnCx;
+use hd_types::solver::{Declarations as _, OWN_TABLE, TuplePlans as _};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -52,42 +51,8 @@ pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// A callee, as `Build.callee_words` writes one.
-pub(super) fn read_callee(r: &mut Reader<'_>, t: &Tables) -> Option<Callee> {
-    if r.u32() == 0 {
-        return Some(Callee::Item {
-            def: t.def(r.u32())?,
-            targs: t.list(r.u32())?,
-        });
-    }
-    let trait_ = t.def(r.u32())?;
-    let method = t.def(r.u32())?;
-    let self_ty = t.ty(r.u32())?;
-    let targs = t.list(r.u32())?;
-    let kind = match r.u32() {
-        0 => ChoiceKind::Impl,
-        1 => ChoiceKind::Bound,
-        2 => ChoiceKind::TraitValue,
-        3 => ChoiceKind::Builtin,
-        _ => return None,
-    };
-    let value = r.u32();
-    let value = if matches!(kind, ChoiceKind::Impl | ChoiceKind::TraitValue) {
-        t.def_or_none(value)?.raw()
-    } else {
-        value
-    };
-    Some(Callee::TraitMethod {
-        trait_,
-        method,
-        self_ty,
-        targs,
-        choice: (kind, value),
-    })
-}
-
-/// The words [`read_callee`] reads, in `tables`; `None` when a type of it has
-/// no wire form.
+/// A callee's words, as `pkg.program.sites.read_callee` reads them, in
+/// `tables`; `None` when a type of it has no wire form.
 pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Option<Vec<u32>> {
     Some(match *callee {
         Callee::Item { def, targs } => vec![0, row_of(tables, def), tables.list(targs).ok()?],
@@ -239,6 +204,37 @@ impl Env<'_> {
         let (start, push) = self.fact_builder();
         words.push(row_of(&mut tables, start));
         words.push(row_of(&mut tables, push));
+        let sealed = self.sealed();
+        for def in [
+            sealed.any,
+            sealed.any_val,
+            sealed.any_ref,
+            sealed.inspectable,
+            sealed.tuple,
+            sealed.fn_trait,
+            sealed.fn_mut_trait,
+            sealed.structure,
+            sealed.union_type,
+            sealed.static_bound,
+            sealed.copy,
+            sealed.clone,
+            sealed.list,
+            sealed.map,
+            sealed.suspend,
+            sealed.marker,
+            sealed.send,
+            sealed.sync,
+            sealed.wire,
+            sealed.remote,
+            sealed.ptr,
+        ] {
+            words.push(row_of(&mut tables, def));
+        }
+        let (templates, _) = self.private_templates();
+        words.push(u32::try_from(templates.len()).ok()?);
+        for &(own, method, trait_) in templates {
+            words.extend([own, method, trait_].map(|def| row_of(&mut tables, def)));
+        }
         w.tell(tables.finish());
         for word in words {
             w.u32(word);
@@ -303,26 +299,21 @@ impl Env<'_> {
             "record" => self.item_record(t.def(r.u32())?, w)?,
             // Whether a type parameter, a projection or an opaque result
             // copies, by the bounds written for it.
-            "copies" => w.u8(tri(OwnCx::copies(self, t.ty(r.u32())?))),
-            "call" => self.call_facts(&read_callee(r, t)?, w)?,
+            "copies" => w.u8(tri(self.copies(t.ty(r.u32())?))),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             "lends" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
                 w.u64(if open { 0 } else { self.declared_lends(node) });
             }
-            "retained" => {
-                w.u32(u32::try_from(self.retained_call_cost(&read_callee(r, t)?)).ok()?);
-            }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
-            "close" | "reveal" | "choice" | "directory" => {
-                self.type_answer(kind, r, t, w)?;
-            }
+            "impls" => self.impls_of(r, t, w)?,
+            "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" | "supplied" | "template" => {
+            "member" | "supplied" => {
                 self.structure_answer(kind, r, t, w)?;
             }
-            _ => self.own_summary_answer(kind, r, t, w)?,
+            _ => return None,
         }
         Some(())
     }
@@ -410,7 +401,7 @@ impl Env<'_> {
             in_impl,
             self.sig(def).is_some(),
             attrs.is_some_and(hd_iface::FnAttrs::takes_site),
-            OwnCx::has_requirement_row(self, def),
+            self.has_requirement_row(def),
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
             hd_mono::layout::LayoutEnv::has_drop(self, def),
@@ -419,6 +410,12 @@ impl Env<'_> {
             ProgramEnv::has_body(self, def),
             self.is_derived_newtype_impl(def),
             trait_method_owner.is_some_and(|owner| self.fits_slot(owner, def)),
+            self.sig(def).is_some_and(|s| s.receiver),
+            // A private binding is no item.
+            item.is_none_or(|i| matches!(i.data, ItemData::Binding(_)))
+                && hd_wasm::runtime_item(&self.run.names().path(def)),
+            self.has_unavailable_member(def),
+            item.is_some_and(hd_iface::Item::excludes_auto_clone),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);
@@ -457,6 +454,17 @@ impl Env<'_> {
             for row in rows {
                 w.u8(u8::from(row));
             }
+        }
+        let consts = item.map_or(&[][..], |item| &item.generics);
+        let constant = |g: &hd_iface::Generic| g.const_type.is_some();
+        let consts = if consts.iter().any(constant) {
+            consts
+        } else {
+            &[]
+        };
+        w.len_of(consts);
+        for generic in consts {
+            w.u8(u8::from(constant(generic)));
         }
         if let Some(reads) = reads {
             w.u64(reads);
@@ -519,13 +527,27 @@ impl Env<'_> {
                 w.u32(tables.ty(*base).ok()?);
             }
             Some(ItemData::Impl {
+                trait_,
                 self_ty,
                 trait_args,
                 ..
             }) => {
                 w.u8(4);
+                w.u32(row_of(tables, *trait_));
                 w.u32(tables.ty(*self_ty).ok()?);
                 w.u32(tables.list(*trait_args).ok()?);
+                let methods = match data(*trait_) {
+                    Some(ItemData::Trait(t)) => &t.methods[..],
+                    _ => &[],
+                };
+                let own: Vec<(DefId, DefId)> = (methods.iter())
+                    .filter_map(|&(_, m)| Some((m, self.impl_method(def, m)?)))
+                    .collect();
+                w.len_of(&own);
+                for (method, own) in own {
+                    w.u32(tables.def(method));
+                    w.u32(tables.def(own));
+                }
             }
             _ => w.u8(0),
         }
@@ -542,30 +564,6 @@ impl Env<'_> {
         (fields.iter())
             .position(|f| names.text(f.name) == name)
             .map_or(NONE, hd_tir::ir::u32_of)
-    }
-
-    /// The method that a trait call chosen as an impl runs, and the instance.
-    fn call_facts(&self, callee: &Callee, w: &mut Message<'_>) -> Option<()> {
-        let method = match *callee {
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => self.impl_method(DefId::from_raw(owner), method),
-            _ => None,
-        };
-        let mut tables = self.blank(w);
-        let method = method.map_or(NONE, |def| tables.def(def));
-        let target = match Env::impl_target(self, callee) {
-            Some((def, args)) => Some([tables.def(def), tables.list(args).ok()?]),
-            None => None,
-        };
-        w.tell(tables.finish());
-        w.u32(method);
-        for row in opt(target, w).into_iter().flatten() {
-            w.u32(row);
-        }
-        Some(())
     }
 
     /// What the stages found of the instances' effects, which one stage
@@ -594,51 +592,69 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answers a type gives.
-    fn type_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "close" => {
-                let ty = hd_mono::close(&self.run.pool, self, t.ty(r.u32())?);
-                if let Some(ty) = opt((ty != Ty::POISON).then_some(ty), w) {
-                    self.write_ty(ty, w)?;
-                }
-            }
-            "reveal" => {
-                let ty = hd_mono::reveal(&self.run.pool, self, t.ty(r.u32())?);
-                if let Some(ty) = opt(ty, w) {
-                    self.write_ty(ty, w)?;
-                }
-            }
-            "choice" => {
-                let (trait_, self_ty) = (t.def(r.u32())?, t.ty(r.u32())?);
-                match self.select_choice(trait_, self_ty, t.list(r.u32())?) {
-                    None => w.u8(0),
-                    Some(Chosen::Impl(def)) => {
-                        w.u8(1);
-                        self.write_def(def, w);
-                    }
-                    Some(Chosen::Builtin(word)) => {
-                        w.u8(2);
-                        w.u32(word);
-                    }
-                }
-            }
-            "directory" => {
-                let (def, receiver) = (t.def(r.u32())?, t.ty(r.u32())?);
-                let names = self.run.names();
-                let on = (self.p.items.get(def))
-                    .is_some_and(|i| self.directory_method(def, names.text(i.name), receiver));
-                w.u8(u8::from(on));
-            }
-            _ => return None,
+    /// Tables, then the implementations of each unit that declares one of the
+    /// words' definitions (`pkg.program.choosing.Choosing.read_impls`): its
+    /// number, the path of each of its modules, and its rows, each after how
+    /// a goal finds it. For no words, the program's test implementations and
+    /// each unit with a row that no goal's trait or type leads to. Cost:
+    /// linear in those rows.
+    fn impls_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+        let mut units = Vec::new();
+        let start = r.at_end();
+        while !r.at_end() {
+            let owner = self.run.owners().owner(&self.run.paths, t.def(r.u32())?);
+            units.extend(owner);
         }
-        Some(())
+        if start {
+            units.extend((self.run.table.units.iter()).map(|u| u.id).filter(|&id| {
+                (self.run.unit_impls(id)).is_some_and(hd_types::lookup::UnitImpls::in_universe)
+            }));
+        }
+        units.sort_stable_by_key(|u| u.idx());
+        units.dedup();
+        let names = self.run.names();
+        let own = (start && !self.p.test_impls.def.is_empty()).then_some(&self.p.test_impls);
+        self.rows(w, |rows| {
+            rows.count(units.len() + usize::from(own.is_some()));
+            if let Some(table) = own {
+                rows.count(OWN_TABLE.raw() as usize);
+                rows.count(0);
+                rows.impls(table, |_| 0)?;
+            }
+            for id in units {
+                rows.count(id.idx());
+                let modules = &self.run.table.units[id.idx()].modules;
+                rows.count(modules.len());
+                for module in modules {
+                    let path = names.module(&self.run.table.modules[module.idx()].path);
+                    rows.def(DefId::from_raw(path.raw()));
+                }
+                let Some(impls) = self.run.unit_impls(id) else {
+                    rows.count(0);
+                    continue;
+                };
+                rows.impls(&impls.table, |row| {
+                    let among = |rows: &[u32]| rows.binary_search(&row).is_ok();
+                    if among(&impls.arg_impls) {
+                        1
+                    } else {
+                        u8::from(among(&impls.unowned)) * 2
+                    }
+                })?;
+            }
+            Some(())
+        })
+    }
+
+    /// Tables, then the plan of each tuple template of the words.
+    fn plans_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+        let mut plans = Vec::new();
+        while !r.at_end() {
+            plans.push(self.run.tuple_plan(t.def(r.u32())?));
+        }
+        self.rows(w, |rows| {
+            plans.iter().try_for_each(|plan| rows.plan(plan.as_deref()))
+        })
     }
 
     /// The answers an item's checked body gives, from which the stage makes
@@ -682,22 +698,10 @@ impl Env<'_> {
                 self.write_code(code, w)?;
             }
             "supplied" => {
-                let origin = t.def(r.u32())?;
-                let found = self.supplied_traversal(origin, &read_callee(r, t)?);
-                self.write_code(found.as_ref().map(|(b, h, ..)| (b, *h)), w)?;
-                if let Some((.., args, kind)) = found {
-                    self.write_list(args, w)?;
-                    w.u8(match kind {
-                        Traversal::Walk => 0,
-                        Traversal::Build => 1,
-                        Traversal::Describe => 2,
-                    });
-                }
-            }
-            "template" => {
-                if let Some(node) = opt(self.private_template(&read_callee(r, t)?), w) {
-                    self.write_node(node, w)?;
-                }
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let family = self.supplied_traversal(node);
+                let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
+                self.write_code(code, w)?;
             }
             _ => return None,
         }

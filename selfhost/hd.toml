@@ -101,10 +101,6 @@ module = "bin.abi_model_stage"
 name = "check"
 module = "bin.check"
 
-[[executable]]
-name = "layout"
-module = "bin.layout"
-
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
 name = "passes"

@@ -10,14 +10,17 @@
 ## a later build knows when to build it again. A kept answer keeps the
 ## driver's note of that, and a job names the notes it used, as rustc's
 ## queries replay a cached answer's edges.
-use std.cmp.max
+use std.cmp.{max, min}
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
+use pkg.inline.policy.LOCALLY_HOT_THRESHOLD
 use pkg.inline.program.Hashed
 use pkg.opt.simd_reference
 use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
+use pkg.program.choosing.{Choosing, Selected, choosing}
+use pkg.program.cost.crosses
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
@@ -30,7 +33,6 @@ use pkg.program.facts.{
     Known,
     TypeFacts,
     no_value,
-    read_call,
     read_items,
     read_known,
     type_facts,
@@ -38,25 +40,28 @@ use pkg.program.facts.{
 }
 use pkg.program.types.{Names, Nominal, Types, types_over}
 use pkg.mono.declarations.{Declarations, StdKind}
+use pkg.mono.program.dispatches_through
+use pkg.mono.rows.rowless_in
 use pkg.mono.subst.substitute_in
 use pkg.own.cx.Tri
 use pkg.types.sealed.CopyDecl
 use pkg.tir.body.{
     Body,
+    CHOICE_BOUND,
     CHOICE_BUILTIN,
     CHOICE_IMPL,
-    CHOICE_TRAIT_VALUE,
     Callee,
     PROJ_DEREF,
     PROJ_FIELD,
     PROJ_INDEX,
     PROJ_KIND,
 }
+use pkg.tir.opaque.{facts, result_at, reveal}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{POISON, Pool, is_local, new_pool}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool, is_local, new_pool}
 use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
 
 ## An answer, and the driver's note of what it read, or `NONE`; or what the
@@ -113,21 +118,21 @@ pub struct Build:
     pub told: *mut Told
     asker: *mut dyn Asker
     facts: *mut ByType[*TypeFacts]
+    chooses: *mut ((*mut Choosing)?)
     # What the stage works out of types. It reads this build's declarations,
     # so it is there once the rest is.
     shapes: *mut ((*mut Types)?)
     parts: *mut Map[(u32, u32, u32), u32]
     bounds: *mut Map[u32, Kept[Tri]]
     items: *mut Map[u32, Kept[*ItemFacts]]
-    calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
+    calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     lent: *mut Map[(u32, u32), Kept[u64]]
-    boundaries: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[usize]]
     callers: *mut Map[u32, Kept[u32]]
     guards: *mut Map[u32, Kept[bool]]
-    choices: *mut Map[(u32, u32, u32), Kept[Chosen?]]
+    choices: *mut Map[(u32, u32, u32), Worked[Chosen?]]
     # A type closed, or with its opaque results opened alone.
-    closes: *mut Map[(u32, bool), Kept[u32]]
+    closes: *mut Map[(u32, bool), Worked[u32]]
     constants: *mut Map[u32, Kept[u32]]
     members: *mut Map[(u32, u32), Kept[(*Hashed)?]]
     records: *mut Map[u32, Kept[(*Item)?]]
@@ -156,6 +161,7 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         told: box(Told::new()),
         asker,
         facts: box(by_type()),
+        chooses: box(.None),
         shapes: box(.None),
         parts: box({}),
         bounds: box({}),
@@ -163,7 +169,6 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         calls: box({}),
         bodies: box({}),
         lent: box({}),
-        boundaries: box({}),
         callers: box({}),
         guards: box({}),
         choices: box({}),
@@ -200,6 +205,8 @@ impl Build:
         match read_known(r, &mut *pool, &mut *paths, &mut *told):
             .Some(found) =>
                 *known = found
+                let mut chooses = self.chooses
+                *chooses = .None
                 self.name_types()
                 true
             .None => false
@@ -514,6 +521,10 @@ impl Build:
             items[wanted[k]] = Kept { value, note }
             k += 1
 
+    ## The record of `def`, where the stage has it: it asks nothing.
+    pub fn held(&self, def: u32) -> *ItemFacts?:
+        self.kept(self.items, &def)
+
     ## The whole declaration `def`, for a body written from it; `.None` for an
     ## item with none, and for `NONE`, the owner of a tuple's members. The
     ## answer is a byte, and when it is 1 tables, the item's record, and its
@@ -548,46 +559,61 @@ impl Build:
         *generator = .Some(names)
         names
 
-    pub fn call(&self, c: &Callee) -> CallFacts:
-        key := callee_key(c)
-        let mut calls = self.calls
-        match calls.get(&key):
-            .Some(known) =>
-                self.used(known.note)
-                return known.value
+    # Which implementations the program's calls run. It reads what the build
+    # knows by name, so it is there at the first question.
+    fn choosing(&self) -> *mut Choosing:
+        let mut chooses = self.chooses
+        match *chooses:
+            .Some(known) => return known
             .None => pass
-        let mut tables = self.tables()
-        let .Some(words) = self.callee_words(&mut tables, c) else:
-            self.decline("a callee with no wire form")
-            return CallFacts {}
-        let (mut r, note) = self.ask("call", &tables, &words)
-        let mut pool = self.pool
-        let mut paths = self.paths
-        let mut told = self.told
-        found := read_call(&mut r, &mut *pool, &mut *paths, &mut *told)
-        if !r.ok():
-            self.decline("a callee the driver does not know")
-            return CallFacts {}
-        calls[key] = Kept { value: found.clone(), note }
-        found
+        let made: *mut Choosing = box(choosing(self))
+        *chooses = .Some(made)
+        made
 
-    ## The words of `c`, its ids as rows of `tables`: 0, the item and its
-    ## arguments; or 1, the trait, method, self type, arguments and choice.
-    pub fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
-        pool := &*self.pool
-        paths := &*self.paths
-        match c:
-            .Item(def, targs) =>
-                item := tables.def(paths, def)
-                .Some([0, item, tables.list(pool, paths, targs)?])
-            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
-                owner := tables.def(paths, trait_)
-                item := tables.def(paths, method)
-                target := tables.ty(pool, paths, self_ty)?
-                args := tables.list(pool, paths, targs)?
-                named := choice == CHOICE_IMPL || choice == CHOICE_TRAIT_VALUE
-                last := if named: tables.def(paths, value) else: value
-                .Some([1, owner, item, target, args, choice, last])
+    ## The method of implementation `impl_` for its trait's `method`; `.None`
+    ## where it has none, and the trait's own body runs.
+    pub fn impl_method(&self, impl_: u32, method: u32) -> u32?:
+        let .Impl(_, _, _, methods) = &self.item(impl_).data else:
+            return .None
+        for (of, own) in methods:
+            if of == method:
+                return .Some(own)
+        .None
+
+    pub fn call(&self, c: &Callee) -> CallFacts:
+        self.worked(self.calls, callee_key(c), fn(): self.called(c))
+
+    # The implementation's method at the implementation's arguments, bound
+    # from the receiver and the trait's arguments as selection binds them, then
+    # the method's own; or the trait's default body at the receiver and the
+    # call's arguments. A trait value's call goes through its table, and a
+    # derived newtype implementation forwards to its base's, whatever was
+    # chosen.
+    fn called(&self, c: &Callee) -> CallFacts:
+        let .TraitMethod(trait_, method, self_ty, targs, choice, impl_) = c else:
+            return CallFacts {}
+        if choice != CHOICE_IMPL:
+            return CallFacts {}
+        own := self.impl_method(impl_, method)
+        if (
+            self.through_table(self_ty, trait_)
+            || self.item(method).intrinsic.is_some()
+            || self.item(impl_).newtype_impl()
+        ):
+            return CallFacts { method: own }
+        let mut pool = self.pool
+        given := pool.list_items(targs)
+        let .Some(def) = own else:
+            return CallFacts { target: .Some((method, pool.list(&[self_ty, given...]))) }
+        n := min(self.item(trait_).generics, given.len())
+        let mut choosing = self.choosing()
+        found := choosing.arguments(impl_, self_ty, &given.slice(0, n))
+        let mut out = CallFacts { method: own }
+        match found:
+            .Some(args) =>
+                out.target = .Some((def, pool.list(&[args..., given.slice(n, given.len())...])))
+            .None => pass
+        out
 
     # Tables that hold item `def` and the list `args`, with their rows.
     fn item_words(&self, def: u32, args: u32) -> (TableWriter, List[u32])?:
@@ -640,19 +666,28 @@ impl Build:
         found := r.u64()
         self.keep(self.lent, key, found, &r, note, "an instance the driver does not know")
 
-    ## What a copy that keeps the call of `c` pays for its boundary.
+    ## What a copy that keeps the call of `c` pays for its boundary: a call
+    ## that is never copied, or that leaves the module, dominates a small
+    ## automatic copy's budget. Explicit `Always` still overrides it.
     pub fn retained(&self, c: &Callee) -> usize:
-        key := callee_key(c)
-        match self.kept(self.boundaries, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = self.tables()
-        let .Some(words) = self.callee_words(&mut tables, c) else:
-            self.decline("a callee with no wire form")
-            return 0
-        let (mut r, note) = self.ask("retained", &tables, &words)
-        found := usize(r.u32())
-        self.keep(self.boundaries, key, found, &r, note, "a callee the driver does not know")
+        def := match c:
+            .Item(def, _) => def
+            .TraitMethod(trait_, method, self_ty, _, choice, _) =>
+                if choice != CHOICE_IMPL || self.through_table(self_ty, trait_):
+                    return 0
+                # An impl with no method of its own runs the declaration's.
+                self.call(c).method.unwrap_or(method)
+        item := self.item(def)
+        outside := match &item.intrinsic:
+            .Some(key) => crosses(&key)
+            .None => false
+        if outside || item.hint == .Never: LOCALLY_HOT_THRESHOLD else: 0
+
+    ## Whether a call of a method of `trait_` on an `on` runs what the value's
+    ## table holds.
+    pub fn through_table(&self, on: u32, trait_: u32) -> bool:
+        build := self.clone()
+        dispatches_through(self.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
 
     ## The arguments a call of `c` only reads through, where its callee is an
     ## operation with no body whose declaration says so.
@@ -690,6 +725,12 @@ impl Build:
         match self.kept(self.members, &key):
             .Some(known) => return known
             .None => pass
+        # A type that implements `Structure` itself has no walk made for it.
+        if self.paths.parent(def) == self.known.structure:
+            let .Some(on) = self.pool.list_items(args).first() else:
+                return .None
+            if self.open(on) || !self.supplies(on):
+                return .None
         let (tables, words) = self.item_words(def, args)?
         let (mut r, note) = self.ask("member", &tables, &words)
         let found: (*Hashed)? = match self.hashed(&mut r):
@@ -721,40 +762,137 @@ impl Build:
         found := self.named_item(&mut r)
         self.keep(self.callers, def, found, &r, note, "callers the driver does not know")
 
-    ## What `trait_`'s call at `self_ty` runs. The answer is a byte: 0 for
-    ## nothing selected; 1, tables and the impl's row; 2 and the builtin's
-    ## word.
+    ## What `trait_`'s call at `self_ty` runs, as collection chooses it: a
+    ## trait value goes through its table, whatever was chosen. A private
+    ## template's trait, which no implementation answers, is the compiler's
+    ## template at every receiver; but `Clone`'s stands only for a type with no
+    ## other. `.None` for an open type too.
     pub fn choice(&self, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
-        key := (trait_, self_ty, targs)
-        match self.kept(self.choices, &key):
-            .Some(known) => return known
-            .None => pass
-        let (mut tables, words) = self.item_words(trait_, targs)?
-        let .Some(ty) = tables.ty(&*self.pool, &*self.paths, self_ty) else:
-            self.decline("a type with no wire form")
+        self.worked(
+            self.choices,
+            (trait_, self_ty, targs),
+            fn(): self.chosen(trait_, self_ty, targs)
+        )
+
+    fn chosen(&self, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+        if self.through_table(self_ty, trait_):
             return .None
-        let (mut r, note) = self.ask("choice", &tables, &[words[0], ty, words[1]])
-        let found: Chosen? = match r.u8():
-            0 => .None
-            1 => .Some(.Impl(self.named_item(&mut r)))
-            _ => .Some(.Builtin(r.u32()))
-        self.keep(self.choices, key, found, &r, note, "a choice the driver does not know")
+        known := self.known
+        if trait_ != known.clone_trait && known.templates.iter().any(fn(t): t.trait_ == trait_):
+            return .Some(.Builtin(0))
+        let mut pool = self.pool
+        given := pool.list_items(targs)
+        args := given.slice(0, min(self.item(trait_).generics, given.len()))
+        if self.open(self_ty) || self.any_open(&args):
+            return .None
+        match self.selected(trait_, self_ty, pool.list(&args))?:
+            .Impl(def, _) => .Some(.Impl(def))
+            .Builtin(number) => .Some(.Builtin(1 + number))
+
+    fn any_open(&self, types: &List[u32]) -> bool:
+        for t in types:
+            if self.open(*t):
+                return true
+        false
+
+    # Whether an instance decides `t`.
+    fn open(&self, t: u32) -> bool:
+        pool := &*self.pool
+        pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t)
+
+    ## What gives the closed `self_ty` the trait `trait_` at the list `args`.
+    pub fn selected(&self, trait_: u32, self_ty: u32, args: u32) -> Selected?:
+        let mut choosing = self.choosing()
+        choosing.select(trait_, self_ty, args)
+
+    ## The arguments of the chosen implementation `impl_` for `self_ty`, and
+    ## those of its trait that `self_ty` alone fixes ([`Choosing`]).
+    pub fn impl_arguments(&self, impl_: u32, self_ty: u32, args: u32) -> List[u32]?:
+        let mut choosing = self.choosing()
+        choosing.arguments(impl_, self_ty, &self.pool.list_items(args))
+
+    pub fn fixed_arguments(&self, trait_: u32, self_ty: u32) -> u32?:
+        let mut choosing = self.choosing()
+        choosing.fixed(trait_, self_ty)
 
     ## `t` with its opaque results opened and, unless `opened` alone, its
-    ## projections normalized; `NONE` where that cannot be. The answer is a
-    ## byte, and tables with the type's row when it is 1.
+    ## projections normalized; `NONE` where that cannot be.
     pub fn closed(&self, t: u32, opened: bool) -> u32:
-        key := (t, opened)
-        match self.kept(self.closes, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = self.tables()
-        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
-            self.decline("a type with no wire form")
-            return NONE
-        let (mut r, note) = self.ask(if opened: "reveal" else: "close", &tables, &[row])
-        found := if r.u8() != 0: self.named(&mut r) else: NONE
-        self.keep(self.closes, key, found, &r, note, "a type the driver does not know")
+        self.worked(self.closes, (t, opened), fn(): self.close_type(t, opened))
+
+    fn close_type(&self, t: u32, opened: bool) -> u32:
+        build := self.clone()
+        let mut pool = self.pool
+        let shown = t
+        if pool.has_opaque(t):
+            hidden := fn(_p: *mut Pool, owner: u32, site: u32, args: u32) -> (u32, u32)?:
+                build.hidden(owner, site, args)
+            prefix := fn(_p: *mut Pool, owner: u32, site: u32) -> usize:
+                if !build.promises(owner, site):
+                    return 0
+                1 + build.item(build.item(owner).scope.up).generics
+            match reveal(pool, t, hidden, prefix):
+                .Ok(found) => shown = found
+                .Err(_) => return NONE
+        if opened || !pool.has_assoc(shown):
+            return shown
+        let mut choosing = self.choosing()
+        found := choosing.normal(shown)
+        # An implementation's binding may name a function type's dependencies.
+        if found == POISON: NONE else: pool.erase_fn_deps(found)
+
+    # Whether `site` is in the result that the trait method `owner` declares,
+    # so that the receiver's implementation decides what it hides. A function
+    # inside a trait's default body has sites of its own.
+    fn promises(&self, owner: u32, site: u32) -> bool:
+        item := self.item(owner)
+        item.trait_method() && result_at(&*self.pool, item.result, item.result, site).is_some()
+
+    # The hidden result of `(owner, site)`, an instance's at `args`: its
+    # arguments as declared, and its type.
+    fn hidden(&self, owner: u32, site: u32, args: u32) -> (u32, u32)?:
+        if !self.promises(owner, site):
+            return self.shown(owner, site)
+        item := self.item(owner)
+        trait_ := item.scope.up
+        let mut pool = self.pool
+        actual := pool.list_items(args)
+        n := self.item(trait_).generics
+        if actual.len() < 1 + n:
+            return .None
+        goal := pool.list(&actual.slice(1, 1 + n))
+        let .Impl(impl_, own) = self.selected(trait_, actual[0], goal)? else:
+            return .None
+        # The trait's default body shares the call's arguments.
+        let .Some(method) = self.impl_method(impl_, owner) else:
+            return self.shown(owner, site)
+        let mut given = pool.list_items(own)
+        # A parameter that neither the head nor a binding fixes.
+        if given.contains(&POISON):
+            return .None
+        given.extend(actual.slice(1 + n, actual.len()))
+        by := self.item(method)
+        all := pool.list(&given)
+        # The chosen signature may name a type, or an opaque result of its own,
+        # which stays closed here so that a cycle is seen.
+        let (chosen, promised) = (pool.erase_fn_deps(by.result), pool.erase_fn_deps(item.result))
+        result := substitute_in(pool, &by.scope, all, chosen)
+        declared := substitute_in(pool, &item.scope, args, promised)
+        .Some((args, result_at(pool, declared, result, site)?))
+
+    # What the body of `owner` shows of its own result `site`.
+    fn shown(&self, owner: u32, site: u32) -> (u32, u32)?:
+        checked := self.body(owner)?
+        item := self.item(owner)
+        let declared: u32? = if item.arity().is_some(): .Some(item.result) else: .None
+        let mut pool = self.pool
+        for f in facts(pool, &checked.body, declared):
+            if f.site != site:
+                continue
+            return match pool.get(f.opaque):
+                .Opaque(_, _, _, args, _) => .Some((args, f.hidden))
+                _ => .None
+        .None
 
     # Tables and a type list's row.
     pub fn named_list(&self, r: &mut Reader) -> u32?:
@@ -780,73 +918,71 @@ impl Build:
                 )
         if found == NONE: .None else: .Some(found)
 
-    ## The supplied traversal a call in `origin` runs. The request's words
-    ## are `origin`'s row, then the callee's. After the body: tables, the
-    ## arguments' row, and 0, 1 or 2 for a walk, a build or a description.
+    # Whether the compiler supplies the structure of `t`, a closed type.
+    fn supplies(&self, t: u32) -> bool:
+        match self.selected(self.known.structure, t, EMPTY_LIST):
+            .Some(.Builtin(_)) => true
+            _ => false
+
+    ## The supplied traversal a call in `origin` runs. As in collection, a
+    ## private template's own calls run it whatever its receiver implements.
+    ## The answer is [`Build.hashed`]'s.
     pub fn supplied(&self, origin: u32, c: &Callee) -> Supplied?:
         # Only the three methods of `Structure` on a closed type have one.
-        let .TraitMethod(trait_, method, self_ty, _, _, _) = c else:
+        let .TraitMethod(trait_, method, self_ty, targs, choice, _) = c else:
             return .None
-        pool := &*self.pool
-        open := pool.has_param(self_ty) || pool.has_assoc(self_ty) || pool.has_opaque(self_ty)
-        if trait_ != self.known.structure || open:
+        if trait_ != self.known.structure || self.open(self_ty):
             return .None
-        name := self.paths.segment(method)
-        if name != "walk" && name != "build" && name != "describe":
-            return .None
-        let mut tables = self.tables()
-        let mut words = [tables.def(&*self.paths, origin)]
-        let .Some(callee) = self.callee_words(&mut tables, c) else:
-            self.decline("a callee with no wire form")
-            return .None
-        words.extend(callee)
+        let kind: Traversal = match self.paths.segment(method):
+            "walk" => .Walk
+            "build" => .Build
+            "describe" => .Describe
+            _ => return .None
+        if !self.known.templates.iter().any(fn(t): t.own == origin):
+            if choice != CHOICE_BUILTIN && choice != CHOICE_BOUND || !self.supplies(self_ty):
+                return .None
+        let mut pool = self.pool
+        all := pool.list(&[self_ty, pool.list_items(targs)...])
+        item := self.item(method)
+        args := rowless_in(pool, &item.scope, &item.rows, all)
+        let (tables, words) = self.item_words(method, args)?
         let (mut r, _) = self.ask("supplied", &tables, &words)
-        let found: Supplied? = .None
-        match self.hashed(&mut r):
-            .Some(code) =>
-                args := self.named_list(&mut r).unwrap_or(NONE)
-                let kind: Traversal = match r.u8():
-                    0 => .Walk
-                    1 => .Build
-                    _ => .Describe
-                found = .Some(Supplied { body: code.body, hash: code.hash, args, kind })
-            .None => pass
+        code := self.hashed(&mut r)
         if !r.ok():
             self.decline("a traversal the driver does not know")
-        found
+        let Hashed { body, hash } = code?
+        .Some(Supplied { body, hash, args, kind })
 
-    ## The private template collection selects for `c`. The answer is a byte,
-    ## and tables with the item's and its arguments' rows when it is 1.
+    ## The private template collection selects for `c`: never for a copy, or
+    ## for an implementation someone wrote.
     pub fn template(&self, c: &Callee) -> (u32, u32)?:
-        let mut tables = self.tables()
-        let .Some(words) = self.callee_words(&mut tables, c) else:
-            self.decline("a callee with no wire form")
+        let .TraitMethod(trait_, method, self_ty, targs, choice, _) = c else:
             return .None
-        let (mut r, _) = self.ask("template", &tables, &words)
-        let found: (u32, u32)? = .None
-        if r.u8() != 0:
-            match self.read(&mut r):
-                .Some(t) =>
-                    def := t.def(r.u32()).unwrap_or(NONE)
-                    found = .Some((def, t.list(r.u32()).unwrap_or(NONE)))
-                .None => pass
-        if !r.ok():
-            self.decline("a template the driver does not know")
-        found
+        if choice != CHOICE_BUILTIN || self.open(self_ty):
+            return .None
+        found := self.known.templates.iter().find(fn(t): t.method == method && t.trait_ == trait_)?
+        let mut types = self.types()
+        if types.strip(self_ty) != self_ty || types.copies(self_ty) != .No:
+            return .None
+        match self.choice(trait_, self_ty, targs):
+            .Some(.Builtin(_)) => .Some((found.own, self.pool.list(&[self_ty])))
+            _ => .None
 
     ## Whether `def` is an inherent method of the directory type behind the
-    ## reference `receiver`, or of its list: one byte.
+    ## reference `receiver`, or of its list.
     pub fn directory(&self, def: u32, receiver: u32) -> bool:
-        let mut tables = self.tables()
-        item := tables.def(&*self.paths, def)
-        let .Some(row) = tables.ty(&*self.pool, &*self.paths, receiver) else:
-            self.decline("a type with no wire form")
+        pool := &*self.pool
+        let .Ref(inner, _, _) = pool.get(receiver) else:
             return false
-        let (mut r, _) = self.ask("directory", &tables, &[item, row])
-        found := r.u8() != 0
-        if !r.ok():
-            self.decline("a method the driver does not know")
-        found
+        let .Some((expected, _)) = pool.adt(inner) else:
+            return false
+        item := self.item(def)
+        if item.arity().is_none() || item.scope.up == NONE:
+            return false
+        match &self.item(item.scope.up).data:
+            .Impl(trait_, self_ty, _, _) if trait_ == NONE =>
+                self.pool.sole_arg(self_ty, expected).is_some()
+            _ => false
 
 ## The build as the declarations its types read. A field is read as the
 ## backend does, with no function type's dependency map.
@@ -898,7 +1034,7 @@ impl Declarations for Build:
     fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
         let mut pool = self.pool
         item := self.item(impl_)
-        let .Impl(self_ty, args) = &item.data else:
+        let .Impl(_, self_ty, args, _) = &item.data else:
             return .None
         head := pool.erase_fn_deps(self_ty)
         .Some((head, pool.erase_fn_deps_list(args), item.generics))
@@ -912,16 +1048,7 @@ impl Declarations for Build:
 
 impl Nominal for Build:
     fn copy_decl(&self, def: u32) -> CopyDecl:
-        item := self.item(def)
-        let mut members: List[u32] = []
-        match &item.data:
-            .Struct(fields) => members = fields.clone()
-            # A value holds its payload; its variant's shared data is one
-            # global every value reads (`data.shared.no-move`).
-            .Enum(_, variants) => members = [for v in variants for t in v => *t]
-            .Newtype(base) => members = [base]
-            _ => return .Copies
-        if item.not_copy(): .NotCopy(members) else: .Members(members)
+        self.item(def).copy_decl()
 
     fn open_copies(&self, t: u32) -> Tri:
         match self.kept(self.bounds, &t):

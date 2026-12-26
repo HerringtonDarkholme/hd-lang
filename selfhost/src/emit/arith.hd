@@ -43,7 +43,7 @@ impl Num:
 
 pub fn num(em: &Em, t: u32) -> Num:
     let p = pool.I32
-    match em.link.cx.pool.get(em.link.cx.strip(t)):
+    match em.link.cx.stripped(t):
         .Prim(q) => p = q
         # Any other type of one value is an unsigned word.
         _ => p = pool.U32

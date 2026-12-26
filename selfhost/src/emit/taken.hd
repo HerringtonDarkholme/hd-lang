@@ -1,0 +1,190 @@
+## Which of a function's values its worker takes and gives by address
+## (`pkg.emit.indirect`). A parameter does when its type lives there and every
+## use of it is a read or a drop that the address serves. What the body does
+## with it is found by the job that owns the body (`Body.taken`); whoever
+## emits the function, or a call of it, asks its types.
+##
+## Cost: [`taken`] visits each instruction of the body once, and a body with
+## no such type only its parameters' types; [`by_address`] visits the paths
+## that moves name.
+use std.collections.Set
+
+use pkg.emit.layout.{Cx, TRACKED}
+use pkg.tir.body.{Body, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, READ_MOVE, word}
+use pkg.tir.facts.params
+use pkg.tir.tag.{DROP, LOAN_END, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, view}
+
+# What the body does with one parameter: whether it drops it, and the paths
+# to the parts that it moves a field out of.
+struct Uses:
+    drops: bool = false
+    moves: Set[List[u32]] = Set::new()
+
+# The fields that `p` names; `.None` when a step of it is no field.
+fn fields(b: &Body, p: &PlaceView) -> List[u32]?:
+    let mut out: List[u32] = []
+    for k in p.from..p.to:
+        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            return .None
+        out.push(b.extra[k] & PROJ_INDEX)
+    .Some(out)
+
+## `b`'s words: for each parameter that it may take by address, twice its
+## position and one if it drops it, how many parts it moves a field out of,
+## and each one's fields after their count. `large` says whether a value of a
+## type may live by address in an instance.
+pub fn taken(b: &Body, large: fn(u32) -> bool) -> List[u32]:
+    ps := params(b)
+    let mut uses: Map[u32, Uses] = {}
+    for l in &ps:
+        if large(b.local_ty[usize(*l)]):
+            uses[*l] = Uses {}
+    if uses.is_empty():
+        return []
+    for l in &b.cap_local:
+        _ := uses.remove(l)
+    for i in 0..b.len():
+        if uses.is_empty():
+            break
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF && tag != DROP && tag != LOAN_END:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        let .Some(used) = uses.get_mut(&l) else:
+            continue
+        path := if tag == READ || tag == DROP: fields(b, &p) else: .None
+        let .Some(moved) = path else:
+            _ := uses.remove(&l)
+            continue
+        if tag == DROP:
+            used.drops = true
+        else if b.b[i] == READ_MOVE && moved.len() > 1:
+            _ := used.moves.insert(moved.slice(0, moved.len() - 1))
+    let mut out: List[u32] = []
+    for k in 0..ps.len():
+        let .Some(used) = uses.get(&ps[k]) else:
+            continue
+        out.push(word(k) * 2 + (if used.drops: 1 else: 0))
+        out.push(word(used.moves.len()))
+        for part in &used.moves:
+            out.push(word(part.len()))
+            out.extend(part.clone())
+    out
+
+## What a call or a function's own code needs to know of it.
+pub struct Signature:
+    pub params: List[u32]
+    pub ret: u32
+    ## Whether it may give its result by address.
+    pub gives: bool
+
+## Whether the worker of the function `of`, whose body's words are `taken`,
+## takes each parameter, then gives its result, by address. Empty when it has
+## no worker.
+pub fn by_address(cx: &mut Cx, of: &Signature, taken: &List[u32]) -> List[bool]:
+    let mut out: List[bool] = List::filled(of.params.len() + 1, false)
+    let any = of.gives && cx.by_address(of.ret)
+    out[of.params.len()] = any
+    let at: usize = 0
+    while at < taken.len():
+        k := usize(taken[at] >> 1)
+        drops := taken[at] & 1 != 0
+        t := of.params[k]
+        let kept = cx.by_address(t)
+        # A drop counts one that holds counts, and leaves out what a move took
+        # only through fields kept by address. One that holds none has no
+        # drop, and its moves are copies.
+        counted := kept && (cx.holds(t, TRACKED) || cx.holds_drop(t))
+        if drops && !counted:
+            kept = false
+        parts := taken[at + 1]
+        at += 2
+        for _ in 0..parts:
+            n := usize(taken[at])
+            if kept && counted && !lies_at(cx, t, &taken.slice(at + 1, at + 1 + n)):
+                kept = false
+            at += 1 + n
+        if kept:
+            out[k] = true
+            any = true
+    if any: out else: []
+
+## Whether each part on the way to the field path `path` of a `t`, the last
+## included, is kept by address, so that a drop that skips a field moved out
+## of it opens only those.
+pub fn lies_at(cx: &mut Cx, t: u32, path: &List[u32]) -> bool:
+    let ty = t
+    for k in path:
+        # A newtype's own field is no member: `members` looks through it.
+        match cx.members(ty).tys.get(usize(*k)):
+            .Some(member) => ty = member
+            .None => return false
+        if !cx.by_address(ty):
+            return false
+    true
+
+tests:
+    use std.testing.{assert, assert_equal, it_each}
+    use pkg.emit.layout.{NEWTYPE, new_cx, new_env}
+    use pkg.tir.body.{L_PARAM, READ_COPY}
+    use pkg.types.pool.{I32, STRING, new_pool}
+
+    ## A body of two wide parameters, which it reads, moves and drops as
+    ## `rows` say: a tag, a parameter, the fields and the mode.
+    fn body(rows: &List[(u8, u32, List[u32], u32)]) -> Body:
+        let mut b = Body { item: 1, kind: 0, extra: [], local_ty: [900u32, 900u32, 900u32] }
+        b.local_flags = [L_PARAM, L_PARAM, 0]
+        for row in rows:
+            at := word(b.extra.len())
+            b.extra.extend([word(row._2.len()) + 2, 0, row._1])
+            b.extra.extend(row._2.clone())
+            b.tags.push(row._0)
+            b.a.push(at)
+            b.b.push(row._3)
+            b.ty.push(900u32)
+        b
+
+    fn wide(t: u32) -> bool:
+        t == 900u32
+
+    it_each(
+        "a parameter keeps its address while it is only read and dropped",
+        [
+            ("reads", [(READ, 0, [], READ_COPY), (READ, 1, [2], READ_COPY)], [0, 0, 2, 0]),
+            ("a store", [(STORE, 0, [], 0)], [2, 0]),
+            ("a reference", [(READ, 0, [], READ_COPY), (REF, 1, [1], 0)], [0, 0]),
+            ("a drop", [(DROP, 1, [], 0)], [0, 0, 3, 0]),
+            ("a whole move", [(READ, 0, [], READ_MOVE)], [0, 0, 2, 0]),
+            (
+                "moves out of a part",
+                [(READ, 0, [4, 1], READ_MOVE), (READ, 0, [4, 2], READ_MOVE)],
+                [0, 1, 1, 4, 2, 0],
+            ),
+            ("another local", [(STORE, 2, [], 0)], [0, 0, 2, 0]),
+        ],
+        body=fn!(row: (string, List[(u8, u32, List[u32], u32)], List[u32])):
+            assert_equal(taken(&body(&row._1), wide), row._2)
+    )
+
+    it("a captured parameter stays in locals"):
+        let mut b = body(&[])
+        b.cap_local = [0]
+        assert_equal(taken(&b, wide), [2, 0])
+
+    it("a path through a newtype names no part kept by address"):
+        let mut pool = new_pool()
+        pair := pool.intern_ty(&.Adt(.Declared(1), 0))
+        named := pool.intern_ty(&.Adt(.Declared(2), 0))
+        number := pool.intern_ty(&.Adt(.Declared(3), 0))
+        let mut env = new_env()
+        env.add(pair, pair, 0, [], [u32(I32), u32(STRING)])
+        env.add(named, pair, NEWTYPE, [], [pair])
+        env.add(number, u32(I32), NEWTYPE, [], [u32(I32)])
+        let mut cx = new_cx(pool, env, false)
+        assert(lies_at(&mut cx, number, &[]))
+        assert(!lies_at(&mut cx, number, &[0]))
+        assert(!lies_at(&mut cx, pair, &[7]))
+        assert(!lies_at(&mut cx, named, &[0]))

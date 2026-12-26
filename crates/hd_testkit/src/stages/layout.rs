@@ -27,7 +27,7 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
             layout.name,
             layout.size,
             layout.align,
-            layout.cycle_capable,
+            ty.cycle_capable,
             niche(layout.niche)
         );
         let counted = |leaves: &[hd_driver::CountedLeaf]| {

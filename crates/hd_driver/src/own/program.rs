@@ -22,14 +22,14 @@ impl Env<'_> {
     ///
     /// # Errors
     /// The stage failed on those calls.
-    pub(crate) fn own_program(&self, instances: &hd_opt::whole::Instances<'_>) -> StageResult<()> {
+    pub(crate) fn own_program<'b>(
+        &self,
+        bodies: impl Iterator<Item = &'b hd_tir::Body>,
+    ) -> StageResult<()> {
         let Some(all) = &self.run.summaries else {
             return Ok(());
         };
-        let generated = (instances.order.iter())
-            .filter_map(|&id| (instances.body)(id))
-            .filter(|b| b.kind == BodyKind::DeriveInstance);
-        let unnamed = self.unnamed_calls(generated)?;
+        let unnamed = self.unnamed_calls(bodies.filter(|b| b.kind == BodyKind::DeriveInstance))?;
         all.recorded.lent_after_collection(|&(item, _), lent| {
             let owner = hd_base::DefId::from_raw(
                 (self.run.names().paths)

@@ -170,17 +170,14 @@ struct Summed:
     writes: Writes? = .None
     # The reference parameters its exclusive copy relies on, by bit.
     relies: u64 = 0
+    # The fields of the referent that it may touch, for each reference
+    # parameter where a pass found them; `.None` for any part.
+    reached: List[(u32, List[u32]?)] = []
 
 type Node = (u32, u32)
 
 ## What summaries say, by instance.
-@derive(Clone)
-struct Callees:
-    calls: *mut Map[Node, Kept[*Summed]]
-    reached: *mut Map[(Node, u32), Kept[List[u32]?]]
-
-fn callees() -> Callees:
-    Callees { calls: box({}), reached: box({}) }
+type Callees = *mut Map[Node, Kept[*Summed]]
 
 ## What the stage keeps of types and callees from one job to the next.
 pub struct OwnTypes:
@@ -192,7 +189,7 @@ pub struct OwnTypes:
 
 pub fn own_types(effects: Effects) -> OwnTypes:
     calls := calls(&effects.build, &effects)
-    OwnTypes { types: box(by_type()), settled: callees(), effects, calls }
+    OwnTypes { types: box(by_type()), settled: box({}), effects, calls }
 
 ## What a member of a component decides that the others read, as far as its
 ## passes have come (`pkg.program.component`).
@@ -212,7 +209,7 @@ pub struct Component:
     callees: Callees
 
 pub fn component() -> Component:
-    Component { known: box({}), callees: callees() }
+    Component { known: box({}), callees: box({}) }
 
 impl Component:
     ## What member `node` is taken to lend; `.None` for no member.
@@ -266,7 +263,7 @@ pub fn owning_member(build: &Build, kept: &OwnTypes, component: &Component, job:
     }
 
 # A byte, then a count and words when it is 1.
-fn words(r: &mut Reader) -> List[u32]?:
+fn words_of(r: &mut Reader) -> List[u32]?:
     if r.u8() == 0:
         return .None
     .Some([for _ in 0..r.count() => r.u32()])
@@ -308,42 +305,69 @@ impl Owning:
             .TraitMethod(_, _, _, _, choice, _) => choice == CHOICE_BOUND
             _ => false
 
-    # Asks `kind` about `words` and `node`.
-    fn ask(&self, kind: string, mut words: List[u32], node: Node) -> (Reader, u32):
-        let mut tables = self.build.tables()
-        words.push(tables.def(&*self.build.paths, node._0))
-        match tables.list(&*self.build.pool, &*self.build.paths, node._1):
-            .Some(row) => words.push(row)
-            .None => self.build.decline("type arguments with no wire form")
-        self.build.ask(kind, &tables, &words)
-
     fn summed(&self, c: &Callee) -> *Summed:
         match self.node(c):
             .Some(node) => self.summary(node)
             .None => box(Summed {})
 
     fn summary(&self, node: Node) -> *Summed:
+        for asked in [false, true]:
+            match self.told(&node):
+                .Some(known) => return known
+                .None => pass
+            if !asked:
+                self.ask([node])
+        # The job is declined, for the first answer that does not read.
+        box(Summed {})
+
+    fn told(&self, node: &Node) -> (*Summed)?:
+        self.build.kept(self.kept.settled, node)
+            .or_else(fn(): self.build.kept(self.component.callees, node))
+
+    ## Learns the summaries that the passes over a body may read, whose calls
+    ## run the bodies of `nodes`, in one question. The job depends on those
+    ## it reads later, not on all of these.
+    pub fn read_callees(&self, nodes: List[Node]) -> void:
+        if self.job.summarizes:
+            self.ask(nodes)
+
+    # Asks for what is not told of each of `nodes`. Each answer has a note of
+    # its own: a later job that reads one of them depends on no other.
+    fn ask(&self, nodes: List[Node]) -> void:
         build := &self.build
-        known := build.kept(self.kept.settled.calls, &node)
-            .or_else(fn(): build.kept(self.component.callees.calls, &node))
-        match known:
-            .Some(known) => return known
-            .None => pass
-        let (mut r, note) = self.ask("own_summary", [], node)
-        settled := r.u8() != 0
-        let mut out = Summed {}
-        if r.u8() != 0:
-            out.loan = .Some(u32(r.u8()))
-        out.lent = r.u64()
-        if r.u8() != 0:
-            out.writes = .Some(
-                Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() },
-            )
-        if settled:
-            out.lends = r.u64()
-            out.relies = r.u64()
-        memo := if settled: self.kept.settled.calls else: self.component.callees.calls
-        build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
+        settled := self.kept.settled
+        callees := self.component.callees
+        wanted := [for n in nodes if !settled.contains_key(&n) && !callees.contains_key(&n) => n]
+        if wanted.is_empty():
+            return
+        let mut tables = build.tables()
+        let mut words = [u32(wanted.len())]
+        for (def, args) in &wanted:
+            words.push(tables.def(&*build.paths, def))
+            let .Some(row) = tables.list(&*build.pool, &*build.paths, args) else:
+                build.decline("type arguments with no wire form")
+                return
+            words.push(row)
+        let (mut r, _) = build.ask("own_summaries", &tables, &words)
+        for node in wanted:
+            note := r.u32()
+            settled := r.u8() != 0
+            let mut out = Summed {}
+            if r.u8() != 0:
+                out.loan = .Some(u32(r.u8()))
+            out.lent = r.u64()
+            if r.u8() != 0:
+                out.writes = .Some(
+                    Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() },
+                )
+            for _ in 0..r.count():
+                k := r.u32()
+                out.reached.push((k, words_of(&mut r)))
+            if settled:
+                out.lends = r.u64()
+                out.relies = r.u64()
+            memo := if settled: self.kept.settled else: self.component.callees
+            _ := build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
 
     # The parameters that the callers of the instance `c` runs pass with no
     # count, and those it never keeps.
@@ -381,7 +405,8 @@ impl Owning:
     fn input(&self, t: u32, k: usize, n: usize) -> ((u32, bool)?)?:
         let mut types = self.build.types()
         pool := &*self.build.pool
-        let .Fn(params, _, _, suspends, _, _) = pool.get(types.strip(pool.fn_view(t))) else:
+        view := types.strip(pool.fn_view(t))
+        let .Fn(params, _, _, suspends, _, _) = pool.get(view) else:
             return .None
         given := pool.list_items(params)
         if given.len() != n:
@@ -645,18 +670,10 @@ impl OwnCx for Owning:
         # The members of a component reach what each other do.
         if self.component.known.contains_key(&node):
             return .None
-        build := &self.build
-        key := (node, u32(k))
-        known := build.kept(self.kept.settled.reached, &key)
-            .or_else(fn(): build.kept(self.component.callees.reached, &key))
-        match known:
-            .Some(known) => return known
-            .None => pass
-        let (mut r, note) = self.ask("own_fields", [u32(k)], node)
-        settled := r.u8() != 0
-        fields := words(&mut r)
-        memo := if settled: self.kept.settled.reached else: self.component.callees.reached
-        build.keep(memo, key, fields, &r, note, "a callee the driver does not know")
+        for (at, fields) in &self.summary(node).reached:
+            if at == u32(k):
+                return fields.clone()
+        .None
 
     fn struct_fields(&self, ty: u32) -> List[u32]?:
         self.ty(ty).fields.clone()

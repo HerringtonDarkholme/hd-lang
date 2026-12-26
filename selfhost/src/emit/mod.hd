@@ -1,6 +1,7 @@
 pub use self.{
     adapter,
     arith,
+    asking,
     closure,
     code,
     codec,
@@ -14,8 +15,6 @@ pub use self.{
     indirect,
     layout,
     loan,
-    loan_cases,
-    loan_facts,
     once,
     op,
     own,
@@ -26,8 +25,8 @@ pub use self.{
     rt,
     sym,
     tables,
+    taken,
     unit,
     value,
     vector,
-    view,
 }

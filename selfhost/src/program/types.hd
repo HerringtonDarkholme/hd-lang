@@ -259,6 +259,13 @@ impl Types:
     pub fn mutable_ref(&mut self, t: u32) -> bool:
         self.lay(t).ref_mutable(t)
 
+    ## [`target`], [`ownership`] and [`mutable_ref`] of a reference.
+    pub fn pointer(&mut self, t: u32) -> (u32, bool, bool, bool)?:
+        cx := self.lay(t)
+        let .Ref(target, fat, whole) = cx.kind(t) else:
+            return .None
+        .Some((target, fat, whole, cx.ref_mutable(t)))
+
     pub fn single_counted_address(&mut self, t: u32) -> bool:
         !self.open(t) && self.lay(t).direct(t)
 
@@ -307,6 +314,18 @@ impl Types:
             .Yes => (lent, counted, rooted)
             .No => (.None, counted, rooted.or(lent))
             .Maybe => (.None, counted, rooted)
+
+    ## Whether a promoted copy may take the referent of `t` by value, and
+    ## whether that referent has a counted part.
+    pub fn by_value(&mut self, t: u32) -> (bool, bool):
+        stripped := self.strip(t)
+        match self.pool.get(stripped):
+            .Ref(inner, _, _) => _ := self.lay(inner)
+            _ => return (false, false)
+        cx := &mut self.cx
+        match lent_referent(cx, t):
+            .Some(r) => (true, cx.holds(r, TRACKED))
+            .None => (false, false)
 
     ## Whether a value of `t` copies, with a `&mut` read as reborrowed: the
     ## checker holds its moves. A part that never copies decides before one
@@ -478,6 +497,11 @@ impl Types:
             .Ref(_, _, _) => false
             _ => self.copies(u) != .Yes
 
+    ## Whether what a function value's input strips to holds a thin reference.
+    pub fn input_thin(&mut self, t: u32) -> bool:
+        u := self.strip(t)
+        self.lay(u).holds(u, THIN)
+
     ## Whether a cold call moves its argument in: it holds a `Drop` value by
     ## value, or may in an instance. A parameter bound by `Copy` holds none.
     pub fn cold_moves(&mut self, t: u32) -> bool:
@@ -587,6 +611,10 @@ impl Types:
             .Adt(.Declared(def), args) =>
                 product_fields(self.pool, self.env, .Declared(def), args).get(usize(k))
             _ => .None
+
+    ## The type of field `k` of variant `v` of an enum or a sum.
+    pub fn payload(&mut self, t: u32, v: u32, k: u32) -> u32?:
+        self.lay(t).variants(t)?.get(usize(v))?.get(usize(k))
 
     ## The largest value field `k` of `t` can hold, where its type says less
     ## than what makes one: a list's length is a room's bytes over an

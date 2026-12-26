@@ -5,8 +5,7 @@
 use hd_base::DefId;
 use hd_types::Ty;
 
-use super::{Body, Proj, Ref, Tag, place};
-pub const VARIANT: u32 = 1 << 30;
+use super::{Body, Proj, Ref, place};
 
 /// What a place starts at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,26 +89,6 @@ impl Body {
             to,
         }
     }
-
-    /// The place root behind each `Read`'s chain of reads (`%h` after
-    /// `%h = Read [$0]`, `%e = Read [%h .1]` is `$0` for both): a local or
-    /// a top-level binding, else [`Root::Other`], as for every other
-    /// instruction. One pass in instruction order, with no cap on a chain's
-    /// length: the verifier defines a place's root value before the place.
-    #[must_use]
-    pub fn read_roots(&self) -> Vec<Root> {
-        let mut roots = vec![Root::Other; self.len()];
-        for i in 0..self.len() {
-            if self.tags[i] == Tag::Read {
-                roots[i] = match self.view(self.data[i][0]).root {
-                    root @ (Root::Local(_) | Root::Global(..)) => root,
-                    Root::Value(v) if (v as usize) < i => roots[v as usize],
-                    _ => Root::Other,
-                };
-            }
-        }
-        roots
-    }
 }
 
 impl PlaceView {
@@ -128,24 +107,9 @@ impl PlaceView {
         }
     }
 
-    /// The instruction value the place is rooted at.
-    #[must_use]
-    pub fn value(self) -> Option<u32> {
-        match self.root {
-            Root::Value(v) => Some(v),
-            _ => None,
-        }
-    }
-
     #[must_use]
     pub fn steps(self, b: &Body) -> Steps<'_> {
         Steps(&b.extra[self.from as usize..self.to as usize])
-    }
-
-    /// The first projection.
-    #[must_use]
-    pub fn first(self, b: &Body) -> Option<Proj> {
-        self.steps(b).next()
     }
 
     /// Whether every step is a field or a variant, which name a part of
@@ -154,15 +118,5 @@ impl PlaceView {
     pub fn in_place(self, b: &Body) -> bool {
         self.steps(b)
             .all(|p| matches!(p, Proj::Field(_) | Proj::Variant(_)))
-    }
-
-    /// How many dereferences the steps hold.
-    #[must_use]
-    pub fn derefs(self, b: &Body) -> u32 {
-        let mut d = 0;
-        for p in self.steps(b) {
-            d += u32::from(p == Proj::Deref);
-        }
-        d
     }
 }

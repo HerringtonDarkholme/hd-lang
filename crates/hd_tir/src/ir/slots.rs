@@ -60,7 +60,7 @@ impl Word {
     /// Whether the slot uses the value it names, as a value or a
     /// provider, rather than naming a block or a statement to run.
     #[must_use]
-    pub const fn uses_value(self) -> bool {
+    pub(crate) const fn uses_value(self) -> bool {
         matches!(self, Self::Value(_) | Self::Provider | Self::ProviderRef)
     }
 }
@@ -227,7 +227,7 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
 
 /// The words of instruction `i`'s slots that `keep` keeps, in [`slots`]
 /// order.
-pub fn slot_words(b: &Body, i: usize, keep: impl Fn(Word) -> bool) -> Vec<u32> {
+pub(crate) fn slot_words(b: &Body, i: usize, keep: impl Fn(Word) -> bool) -> Vec<u32> {
     let mut out = Vec::new();
     slots(b, i, |_, v, s| {
         if keep(s) {

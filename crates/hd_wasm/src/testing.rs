@@ -10,8 +10,7 @@
 //! harness's runtime, which `Module::default` links.
 //!
 //! Cost: nothing in a normal build; with the feature, the work counters
-//! the cost tests read (`cycle_graph`, `module`), one add per unit of
-//! work they count.
+//! the cost tests read (`module`), one add per unit of work they count.
 
 /// Symbolic runtime identities for tests that build a unit by hand. Program
 /// behaviour is exercised through driver builds with the actual std runtime.
@@ -29,9 +28,6 @@ pub fn runtime() -> crate::Runtime {
     )
 }
 
-pub mod cycle_graph {
-    pub use crate::cycle_graph::{Graph, Growth, Ranks, Shape};
-}
 pub mod emit {
     use hd_tir::ir::Body;
 
@@ -79,8 +75,6 @@ pub fn locate_layout_error(
 ) -> hd_base::NotImplemented {
     crate::locate_layout_error(error, span)
 }
-
-pub use crate::units::place_root;
 
 /// Locate a positionless instance layout failure with its request and note sites.
 pub fn locate_instance_layout_error(

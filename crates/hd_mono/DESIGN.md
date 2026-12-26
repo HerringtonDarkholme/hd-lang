@@ -422,7 +422,7 @@ pipeline runs the passes (§12.6).
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
-**Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
+**Budgets.** `pkg.inline.policy` prices each site's copy by the Wasm it
 lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
@@ -473,8 +473,8 @@ A worklist walk, as rustc's collector does:
    occurrence. The scan touches no collection state, as rustc's
    `items_of_instance` returns an instance's items. The drain applies the
    requests in order, substituting the instance's type arguments into
-   each one's types. Cost: one scan per instance. A build keeps no list between
-   runs, so a rebuild scans every instance again.
+   each one's types. Cost: one scan per instance; a dev
+   rebuild scans only the changed ones ("Scans between builds", below).
 3. For each `Item` callee, push the callee with the substituted
    arguments.
 4. For each `TraitMethod` callee, read its choice. An `Impl` choice
@@ -559,6 +559,55 @@ body and the argument's layout, so it is type-only. With bounds decided
 by the signature, only closure types still read the body. Reference
 parameters of function types are not erased: that would put a cast in
 every closure entry.
+
+**Scans between builds.** A scan is a function of the instance's owned
+form and of the declarations that form reaches, and the store proves both
+unchanged when it gives the form back. So a dev build keeps a **trace** of
+each scan beside the form (`pkg.mono.trace`, `hd_driver`'s `own::scans`;
+the `scans` entry): the types whose glue, layout and data it asked for, the
+calls with their resolved item and arguments, the tables, closures and
+defaults, all in order. A rebuild plays the trace of an unchanged instance:
+it pushes the same instances in the same order, so the program is the one a
+scan of every body gives, and the body never reaches the stage. A trace
+says only what the scan asked for, not what the program made of it. What
+instances share is worked out again in each build: release glue, tables and
+their slots, boundary codecs, and the bodies the compiler writes.
+
+A trace ends with the instance's **link** (`pkg.mono.links`): what the
+questions over the whole program (`pkg.mono.whole`, `pkg.mono.loans`) read of
+its code. The awaits, the calls through a trait value and those of a function
+value are the instance's own. The pointer facts of the body and the types it
+names are kept once, by the item's own code, for the closures beside it. So
+those questions read no body of an unchanged instance either; the one
+exception is a closure whose item no instance runs, whose body is read again.
+
+A trace also holds the owned hash of each body that the scan read besides
+the instance's own: the defaults of its omitted arguments, and the maker of
+each closure type it names, whose captures are that type's layout. A scan
+whose requests rest on more than that keeps no trace, and its instance is
+scanned in every build:
+
+- its body holds code under a `threads_reachable()` guard: whether a
+  thread starts is the program's to say;
+- it numbers a crossing literal or calls a dispatcher (`fn.crossing.lift`):
+  a number counts the literals before it;
+- it calls a copy made for what this caller passes, a known closure or a
+  folded default;
+- it calls a generic function outside std at a type with a `&mut`: whether
+  that function's body can tell the permission decides the instance;
+- a value of it has a type that a function outside std hides;
+- it is an adapter, whose one call is resolved again, or a dispatcher, whose
+  arms are the program's literals.
+
+A body the compiler writes is written again in every build. A derived
+traversal's methods are instances like any other. An intrinsic's body
+(`is_copy`, a `dbg` body) and an adapter's call have their owned forms
+stored too (`hd_driver`'s `own::made`), so the passes run only on a new one,
+and it goes to the stage only where no trace of it stands.
+
+A release build keeps none: which copy a call runs depends on both bodies.
+Precedent: rustc's `items_of_instance` query, whose stored result a rebuild
+loads in place of the MIR. Cost: linear in what the scans asked for.
 
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
@@ -774,8 +823,9 @@ There are no variadic generics. Tuples are ordinary types:
   payloads or tuple elements) and a `Cx` (the run's names and an `Items`
   view of declarations). The checker builds a derivation's target and
   gets hidden methods of the derived implementation, handles included
-  (§12.3). Collection asks for the supplied body of a method at a tuple,
-  which an opt-stage job (`selfhost/src/program/written.hd`) writes: it
+  (§12.3). Collection asks the driver which methods and factories the
+  compiler writes at a tuple with `method`'s, and then for each instance's
+  body, as for any instance; the driver takes it from `supplied`: the body
   belongs to the trait method itself, its signature the trait's with
   `Self` replaced, so the instance is `(Structure.m, [tuple, own
   arguments])`, keyed like any instance. A tuple has no implementation to
@@ -783,8 +833,8 @@ There are no variadic generics. Tuples are ordinary types:
   traversal passes them, and their closures are instantiated per walker.
   Both a `Builtin` callee choice and `select`'s `Builtin` answer go
   through it; a `None` keeps emission's own lowering (`Inspectable`).
-  `Collected::supplied` holds the bodies by `(method, tuple)`, and
-  emission reads them there. A rest member is read as the last element and
+  `Collected::supplied` holds only the bodies written for an intrinsic
+  at one type, and emission reads them there. A rest member is read as the last element and
   passed to `w.rest` (`annot.walk.rest`); std's default `rest` panics
   instead of calling `member` (`annot.walk.rest.default`), and the checker
   builds no rest tuple value.

@@ -33,6 +33,23 @@ fn nested_types_take_linear_work() {
     );
 }
 
+/// Each instance and each release lays out a nest's type and asks whether it
+/// holds a `Drop` value. A level's answer comes from the level below it, which
+/// is asked once (#1912, #1918, #1989). The instances of `wrap` stay calls, so
+/// a release build has one a level.
+#[test]
+fn nested_values_take_linear_work() {
+    linear(
+        "values",
+        &[
+            nested(shape("tuple-pair-nest", tuple_pair_nest, 29)),
+            nested(shape("option-nest", option_nest, 29)),
+            nested(shape("generic-nest", generic_nest, 7)),
+            nested(shape("newtype-nest", newtype_nest, 7)),
+        ],
+    );
+}
+
 /// A fact context is one more body to scan, and only for a call whose
 /// callee looks a fact up.
 #[test]
@@ -202,4 +219,50 @@ fn facts(n: usize, reads: &str, beside: &str) -> String {
     }
     s.push_str("    println(total)\n");
     s
+}
+
+/// A tuple type, value and pattern nested `n` deep with two values a
+/// level, `(i32, i32, (i32, i32, ...))`: over 16 values from 8 levels on.
+fn tuple_pair_nest(n: usize) -> String {
+    let ty = format!("{}i32{}", "(i32, i32, ".repeat(n), ")".repeat(n));
+    let value = format!("{}t{}", "(t, t, ".repeat(n), ")".repeat(n));
+    let mut pattern = String::from("z");
+    for i in (0..n).rev() {
+        pattern = format!("(a{i}, b{i}, {pattern})");
+    }
+    format!(
+        "pub fn main() -> void $ Console:\n    let t = +1\n    let x: {ty} = {value}\n    let {pattern} = x\n    t = z\n    println(\"$t\")\n"
+    )
+}
+
+/// An option type, value and pattern nested `n` deep.
+fn option_nest(n: usize) -> String {
+    let ty = format!("i32{}", "?".repeat(n));
+    let value = format!("{}t{}", ".Some(".repeat(n), ")".repeat(n));
+    let pattern = format!("{}v{}", ".Some(".repeat(n), ")".repeat(n));
+    // At depth 0 the binding pattern matches every value.
+    let rest = if n == 0 { "" } else { "        _ => +0\n" };
+    format!(
+        "pub fn main() -> void $ Console:\n    let t = +0\n    let o: {ty} = {value}\n    t = match o:\n        {pattern} => v\n{rest}    println(\"$t\")\n"
+    )
+}
+
+/// A generic struct instantiated `n` deep through a generic function.
+fn generic_nest(n: usize) -> String {
+    format!(
+        "use std.meta.inline\n\nstruct W[T]:\n    v: T\n\n@inline(.Never)\nfn wrap[T](x: T) -> W[T]: W {{ v: x }}\n\npub fn main() -> void $ Console:\n    let t = +0\n    w := {}t{}\n    t = w{}\n    println(\"$t\")\n",
+        "wrap(".repeat(n),
+        ")".repeat(n),
+        ".v".repeat(n)
+    )
+}
+
+/// A generic newtype nested `n` deep by a call per level: each level's
+/// value `N^i[i32]` is a newtype over the level below.
+fn newtype_nest(n: usize) -> String {
+    format!(
+        "use std.meta.inline\n\ntype N[T](T)\n\n@inline(.Never)\nfn wrap[T](x: T) -> N[T]: N(x)\n\npub fn main() -> void $ Console:\n    let t = +0\n    w := {}t{}\n    println(\"${{t}}\")\n    _ := w\n",
+        "wrap(".repeat(n),
+        ")".repeat(n),
+    )
 }

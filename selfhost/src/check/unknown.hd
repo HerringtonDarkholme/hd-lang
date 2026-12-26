@@ -369,7 +369,7 @@ fn f[T](x: T) -> void:
 """
         assert_equal(
             errors(source),
-            """8 unknown-name: `T` is not defined
+            """8 type-used-as-value: `T` is a type, not a value
 9 unknown-name: `self` is not defined
 10 unknown-name: `Self` is not defined
 11 unknown-name: `P` is not defined; did you mean `x`?

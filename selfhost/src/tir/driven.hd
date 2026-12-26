@@ -1,0 +1,98 @@
+## The `block_on` that drives a cold call where it stands: `block_on(x.m())`,
+## or `let s = x.m()` and then `block_on(s)` with the local moved in.
+use std.ops.FnMut
+use pkg.tir.body.{Body, READ_MOVE, is_const}
+use pkg.tir.facts.{local_read, stored_local}
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OWN_LOANS,
+    READ,
+    RELEASE,
+    STORE,
+}
+use pkg.types.intern.NONE
+
+# Whether `tag` runs no program code: a block runs where the instruction
+# that owns it runs, and a loan's statements only end what the call took.
+fn is_quiet(tag: u8) -> bool:
+    (
+        tag == BLOCK
+        || tag == RELEASE
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == LOAN_BEGIN
+        || tag == LOAN_CLOSE
+        || tag == OWN_LOANS
+    )
+
+## The `block_on` that alone reads cold call `c`, itself or by one local it
+## was moved through, with nothing between the two that runs program code:
+## then a poll at the call does what the one at the `block_on` would.
+## `blk` and `pos` are the block and the position of each row of `b`, and
+## `drives` whether a call is one of `block_on`.
+##
+## Cost: the rows between the two, in the rest of the call's block and its
+## tail blocks.
+pub fn block_on_of[F < FnMut(u32) -> bool](
+    b: &Body,
+    blk: &List[u32],
+    pos: &List[u32],
+    c: u32,
+    mut drives: F,
+) -> u32?:
+    let local: u32? = .None
+    let moved: u32? = .None
+    let at = blk[usize(c)]
+    let from = usize(pos[usize(c)]) + 1
+    # A block's value may be a constant.
+    while at != NONE && !is_const(at) && b.tags[usize(at)] == BLOCK:
+        items := b.a[usize(at)]
+        for k in from..b.record_len(items):
+            x := b.record_at(items, k)
+            i := usize(x)
+            t := b.tags[i]
+            if is_quiet(t):
+                continue
+            if t == DROP || t == LOAN_END:
+                match b.decode_place(b.a[i])?.root:
+                    .Value(v) if v != c && moved != .Some(v) => continue
+                    .Local(l) if local != .Some(l) => continue
+                    _ => return .None
+            if t == STORE && local.is_none() && b.b[i] == c:
+                let (l, true) = stored_local(b, i)? else:
+                    return .None
+                local = .Some(l)
+                continue
+            if t == READ && moved.is_none() && local.is_some() && b.b[i] == READ_MOVE:
+                if local_read(b, i) == local:
+                    moved = .Some(x)
+                    continue
+            if t == CALL && drives(x):
+                s := b.call_args(i).first()?
+                let read: u32? = if local.is_none(): .Some(c) else: moved
+                return if read == .Some(s): .Some(x) else: .None
+            return .None
+        at = b.b[usize(at)]
+        from = 0
+    .None
+
+tests:
+    use pkg.tir.builder.builder
+    use pkg.tir.topo.topology
+    use pkg.types.pool.I32
+
+    it("no `block_on` follows a call in a block whose value is a constant"):
+        let mut b = builder(4, 0)
+        root := b.open_block()
+        call := b.call(&.Item(7, 0), &[], &.None, u32(I32), 1)
+        one := b.const_value(u32(I32), 1)
+        _ := b.close_block(root, one, u32(I32), 1)
+        topo := topology(&b.body)
+        assert(block_on_of(&b.body, &topo.blk, &topo.pos, call, fn(_x): true).is_none())

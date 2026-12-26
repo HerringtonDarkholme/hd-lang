@@ -8,14 +8,18 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
+use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
+use pkg.mono.links.links
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
+use pkg.mono.whole.whole
+use pkg.mono.loans.{Linking, find_missing, link_loans}
+use pkg.program.loans.Shaping
 use pkg.opt.cleanup.Cleaner
-use pkg.opt.pipeline.{Knobs, Pipeline}
-use pkg.opt.sroa.ColdSpill
+use pkg.opt.pipeline.Pipeline
 use pkg.opt.steps.{FACT_PROOFS, Gates, VERIFY_OWNED, gates}
 use pkg.opt.lowering.{finding, lowering}
 use pkg.opt.simd_legalize.{Refused, Vectors}
@@ -29,7 +33,7 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
-use pkg.program.memory.{read_writes, solved}
+use pkg.program.memory.read_writes
 use pkg.program.calls.item_of
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.answer_sites
@@ -42,7 +46,8 @@ use pkg.program.effects.{Effects, Told as Written, effects}
 use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts, source}
-use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
+use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
+use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
 use pkg.hash.xxh3.{Hash128}
@@ -52,6 +57,7 @@ use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
 use pkg.tables.program.{read_asks, run as tables}
+use pkg.program.walk.walked
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
@@ -103,11 +109,12 @@ let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
 let EFFECTS: u8 = 6
-let MEMORY: u8 = 7
+let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
+let CYCLES: u8 = 12
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -132,32 +139,14 @@ pub struct Stage:
     # Whether the first job, whose settings could ask nothing, was prepared.
     prepared: *mut bool
 
-fn spill(w: u32) -> ColdSpill:
-    if w == 0:
-        return .Off
-    if w == 1: .On else: .LowPressure
-
-## The stage for the build `settings` describes: its target, whether it
-## walks the whole program with summaries, its profile, overflow mode and
-## pipeline, then what it knows by name
-## (`pkg.program.facts.read_known`).
+## The stage for the build `settings` describes (`pkg.program.settings`).
 pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     let mut r = reader(settings)
-    wasm64 := r.u8() != 0
-    whole := r.u8() != 0
-    release := r.u8() != 0
-    checked := r.u8() != 0
-    verify := r.u8() != 0
-    flags := r.u32()
-    max_insts := r.u32()
-    max_depth := r.u32()
-    cold_spill := spill(r.u32())
-    pipeline := box(
-        Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } },
-    )
+    given := read_settings(&mut r)
+    let (whole, verify, pipeline) = (given.whole, given.verify, given.pipeline)
     holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
-    steps := box(gates(&*pipeline, release, checked, verify))
-    build := new_build(asker, whole, wasm64, steps.runs(FACT_PROOFS))
+    steps := box(gates(&*pipeline, given.release, given.checked, verify))
+    build := new_build(asker, whole, given.wasm64, steps.runs(FACT_PROOFS))
     ready := build.learn(&mut r)
     effects := effects(build.clone())
     env := Env { build: build.clone(), effects: effects.clone(), gates: steps }
@@ -224,13 +213,15 @@ impl Stage:
             self.write(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
-        else if kind == MEMORY:
+        else if kind == WALK:
             let mut out = writer()
             out.u8(MADE)
-            solved(&mut r, &mut out)
+            walked(&mut r, &mut out)
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)
+        else if kind == CYCLES:
+            self.cycles(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -413,7 +404,7 @@ impl Stage:
                         .None => pass
         out.bytes
 
-    # The instances whose bodies some bodies' calls run, once each: the
+    # The instances whose bodies some generated bodies' calls run, once each: the
     # bodies' count and wire forms, and what `Effects.tell_walk` writes.
     fn callees(&self, r: &mut Reader) -> List[u8]:
         let mut runs: List[(u32, u32)] = []
@@ -425,7 +416,8 @@ impl Stage:
             let .Some(body) = self.build.read_body(r) else:
                 return flagged(FAILED, "a body of the job does not read")
             bodies.push(body)
-        for body in &bodies:
+        for body in &mut bodies:
+            choose(&self.build, body)
             for node in self.types.calls.runs(body):
                 if seen.insert(node):
                     runs.push(node)
@@ -481,14 +473,16 @@ impl Stage:
         tables.tell(&*self.build.paths, &mut *told, out)
         out.u32(row)
 
-    # Every instance a program reaches (`pkg.mono.collect`). The job is
+    # Every instance a program reaches (`pkg.mono.collect`), then what its
+    # link reads of the whole (`pkg.mono.whole`). The job is
     # tables, the entry's row or `NONE`, the rows of the inits, the further
-    # roots, each an item's row and its arguments', and two bytes: whether
+    # roots, each an item's row and its arguments', two bytes: whether
     # each init is a root of the host boundary, and whether later inputs
-    # extend the program. The result is what `pkg.mono.told` writes; or why
+    # extend the program; the row of the item whose polls a test holds, or
+    # `NONE`; and whether the link asks which types the program writes. The result is what `pkg.mono.told` writes; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some(roots) = self.roots(r) else:
+        let .Some((roots, held, closed)) = self.roots(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
@@ -502,9 +496,45 @@ impl Stage:
         let mut out = writer()
         out.u8(MADE)
         match made:
-            .Ok(program) =>
+            .Ok(all) =>
+                shapes := box(Shaping { build: build.clone() })
+                let mut settled = all
+                find_missing(&mut settled, shapes)
+                program := box(settled)
+                linked := match links(build.pool, env, program, closed):
+                    .Ok(found) => box(found)
+                    .Err(stop) =>
+                        self.stopped(&Stopped { stop }, &mut out)
+                        return out.bytes
+                found := match whole(build.pool, env, program, linked, closed, held):
+                    .Ok(found) => found
+                    .Err(stop) =>
+                        self.stopped(&Stopped { stop }, &mut out)
+                        return out.bytes
+                asked_of := self.build.clone()
+                linking := Linking { open: roots.open_world, threads: program.threads }
+                loans := link_loans(
+                    program,
+                    linked,
+                    shapes,
+                    linking,
+                    fn(def: u32) -> bool: asked_of.item(def).runtime()
+                )
+                unknown := build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
                 out.u8(COLLECTED)
-                if !tell(&program, build.pool, build.paths, build.told, build.tables(), &mut out):
+                tables := build.tables()
+                if !tell(
+                    &*program,
+                    &found,
+                    &loans,
+                    build.pool,
+                    build.paths,
+                    build.told,
+                    tables,
+                    &mut out,
+                ):
                     return flagged(DECLINED, "a program with no wire form")
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
@@ -579,7 +609,7 @@ impl Stage:
         out.append(made)
         out.bytes
 
-    fn roots(&self, r: &mut Reader) -> Roots?:
+    fn roots(&self, r: &mut Reader) -> (Roots, u32, bool)?:
         t := self.build.read(r)?
         let mut roots = Roots { entry: t.def(r.u32()) }
         for _ in 0..r.count():
@@ -588,7 +618,9 @@ impl Stage:
             roots.extra.push((t.def(r.u32())?, t.list(r.u32())?))
         roots.joined_inputs = r.u8() != 0
         roots.open_world = r.u8() != 0
-        if r.ok(): .Some(roots) else: .None
+        held := t.def(r.u32()).unwrap_or(NONE)
+        closed := r.u8() != 0
+        if r.ok(): .Some((roots, held, closed)) else: .None
 
     # Why collection stopped, a byte, its words, and the instruction it was
     # at: tables, its item's row or `NONE`, whether its node is a derive
@@ -622,6 +654,25 @@ impl Stage:
                 out.u8(if site.derived: 1 else: 0)
                 out.u32(site.node)
             .None => pass
+
+    # Whether an object of each of some types can be on a cycle, a byte each,
+    # where any type may be written: tables, then their rows.
+    fn cycles(&self, r: &mut Reader) -> List[u8]:
+        let .Some(t) = self.build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
+        if !r.ok() || tys.contains(&NONE):
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        env := box(self.build.clone())
+        let mut found = cycles(.None)
+        let mut out = writer()
+        out.u8(MADE)
+        for t in &tys:
+            on := found.of(self.build.pool, env, *t) & OBJECT != 0
+            out.u8(if on: 1 else: 0)
+        unknown := self.build.take_declined()
+        if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.
@@ -980,22 +1031,12 @@ fn writing(_talk: &Talk) -> List[u8]:
         w.u32(0)
     w.bytes
 
-# A word or two of no bit.
-fn none(_talk: &Talk) -> List[u8]:
-    List::filled(4, 0u8)
-
 fn no_mask(_talk: &Talk) -> List[u8]:
     List::filled(8, 0u8)
 
 # What a driver says of a function that nothing copies.
 fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
-    {
-        "guards": unguarded,
-        "item": plain_item,
-        "lends": no_mask,
-        "retained": none,
-        "summaries": writing,
-    }
+    { "guards": unguarded, "item": plain_item, "lends": no_mask, "summaries": writing }
 
 # `n` calls of one function, each result's loan closed after it.
 fn guarded(talk: &Talk, n: usize) -> List[u8]:
@@ -1096,7 +1137,6 @@ tests:
                     "item": copied_item,
                     "body": fn(t): coded(t, &copied),
                     "lends": no_mask,
-                    "retained": none,
                     "summaries": writing,
                 },
                 noted: "body",

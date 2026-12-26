@@ -85,7 +85,7 @@ from types and use sites. The ownership passes keep those marks
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
-  (`hd_tir/src/own/pointer.rs`). The owner allows whole-program and
+  (`selfhost/src/own/pointer`). The owner allows whole-program and
   cross-function analysis.
 - **Boundary ownership is planned once per instance.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
@@ -208,7 +208,7 @@ The passes write these; the checker writes none but the pointer loans.
 | `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.hd`) |
 | `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
-| `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`own/loans.rs`; docs/compiler/ownership.md) |
+| `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`selfhost/src/tir/loans.hd`; docs/compiler/ownership.md) |
 | `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/loan_ends.hd`) |
 | `OwnLoans` | a: place of a counter local | a use of the own-loan counter a closure shares (`own::loans::share_counters`) |
 
@@ -506,11 +506,12 @@ and the instances of either.
 
 Dev and release run the passes from one driver, `Run::owned_bottom_up`:
 the first time collection asks for a body, the walk owns it and what it
-calls, callees' strongly connected components first, one level of
-components at a time on the build's threads. Release records each
-body's summary for its callers. Dev records none, so its components
-make one level (argument promotion, which reads a callee's owned body,
-keeps the levels), and it takes each node
+calls. Release records each body's summary for its callers, so it inlines
+every body the walk reaches first, and one stage job (`pkg.program.walk`)
+gives what each writes and the order to own them in: callees' strongly
+connected components first, one level of components at a time on the
+build's threads. Dev records none, so its bodies are owned in any order,
+and it takes each node
 the walk meets from the store when it is current, without inlining it,
 owning it or walking its callees.
 

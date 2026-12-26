@@ -304,7 +304,7 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
             own,
             given,
             ctx,
-        ) if (cx.ready.contains(&key)) =>
+        ) if (cx.driven.ready.contains(&key)) =>
             called = box(
                 with_parts(
                     .DynSlot(

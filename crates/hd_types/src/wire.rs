@@ -280,6 +280,12 @@ impl<'a> TableWriter<'a> {
         (w.bytes, self.made)
     }
 
+    /// The types written in full so far, parts included, in row order.
+    #[must_use]
+    pub fn made_types(&self) -> &[Ty] {
+        &self.made
+    }
+
     /// The types written in full, in row order.
     #[must_use]
     pub fn made(self) -> Vec<Ty> {

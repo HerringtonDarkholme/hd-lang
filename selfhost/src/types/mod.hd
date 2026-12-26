@@ -5,6 +5,7 @@ pub use self.{
     few,
     fuel,
     ids,
+    impl_rows,
     impls,
     intern,
     matching,

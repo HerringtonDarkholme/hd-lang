@@ -717,7 +717,7 @@ this local or field hold here" for every pass:
 A pass that needs reaching values asks these queries and never builds its
 own store census.
 
-**One dataflow engine.** `hd_tir::ir::flow` walks a body's structured
+**One dataflow engine.** `selfhost/src/tir/flow.hd` walks a body's structured
 control forward (`Forward`) or backward, over bit sets in one `BitArena`:
 loops run to their fixpoint, and `Break`, `Continue`, `Return` and cleanup
 suites route their states. A pass that needs a fact across control flow

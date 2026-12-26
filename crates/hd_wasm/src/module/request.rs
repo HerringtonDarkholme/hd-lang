@@ -124,7 +124,7 @@ pub(crate) fn encode(
     made.put(&mut o);
     o.w.bytes.extend(shims);
     m.slots.put(&mut o);
-    let mut ready: Vec<Hash128> = m.ready.iter().copied().collect();
+    let mut ready: Vec<Hash128> = input.collected.whole.ready.iter().copied().collect();
     ready.sort_stable();
     ready.put(&mut o);
     let const_inits: Vec<_> = (m.const_inits.iter())

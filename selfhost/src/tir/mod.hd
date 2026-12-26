@@ -5,6 +5,7 @@ pub use self.{
     captures,
     copy,
     count,
+    driven,
     exits,
     facts,
     finish,

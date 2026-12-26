@@ -18,7 +18,6 @@ hd_check = { path = "../hd_check" }
 hd_driver = { path = "../hd_driver", features = ["analysis", "checked-report", "testing"] }
 hd_host_abi = { path = "../hd_host_abi", features = ["wire"] }
 hd_iface = { path = "../hd_iface", features = ["testing"] }
-hd_tir = { path = "../hd_tir", features = ["test-utils"] }
 hd_types = { path = "../hd_types", features = ["testing"] }
 hd_wasm = { path = "../hd_wasm", features = ["checked-report", "testing"] }
 

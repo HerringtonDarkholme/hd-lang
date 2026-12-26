@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::ir::{Body, Callee, ChoiceKind, SourceAt};
+use hd_tir::ir::{Body, SourceAt};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplUniverseId, Impls, ParamEnv,
     Selection, SolveCx, Solver, TraitRef,
@@ -41,12 +41,6 @@ use crate::layout::{CanonMemo, LayoutEnv, canon};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
-    /// The run's tables, by which a recording names its ids
-    /// (`hd_tir::replay`); `None` records nothing.
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        None
-    }
-
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
@@ -81,18 +75,9 @@ pub trait ProgramEnv: LayoutEnv {
     fn suspends(&self, def: DefId) -> bool;
     /// Whether the selected parameter representation uses the owned cold ABI.
     fn cold_transfers(&self, def: DefId, ty: Ty) -> bool;
-    /// The ownership pipeline's value-parameter decision. Codegen only lowers
-    /// the recorded convention to the concrete count walk.
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode;
-    /// TIR's single function-value input convention; codegen only lowers
-    /// its count ownership to concrete physical walks.
-    fn function_input(&self, ty: Ty) -> hd_tir::own::FunctionInput;
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
-    /// Whether the function is a method with an `&self` or `&mut self`
-    /// receiver, as whether that receiver is mutable.
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool>;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -134,26 +119,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// mask is a value-only operation. Other calls have no such guarantee.
     fn builtin_reads(&self, _def: DefId) -> Option<u64> {
         None
-    }
-
-    /// Resolve only the declaration already selected by the checker or
-    /// instantiation. An open bound or a default body remains an ordinary call.
-    fn call_reads(&self, callee: &Callee) -> Option<u64> {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Builtin, _),
-                ..
-            } => method,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => self.impl_method(DefId::from_raw(owner), method)?,
-            Callee::TraitMethod { .. } => return None,
-        };
-        self.builtin_reads(def)
     }
 
     /// The sequences the parameters of C-bound method `def` lend through
@@ -238,11 +203,6 @@ pub fn class_ref(pool: &InternPool) -> Ty {
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether `t` is a trait value, readonly or `mut`.
-pub fn is_trait_value(pool: &InternPool, t: Ty) -> bool {
-    matches!(pool.get(t), TyData::TraitValue { .. })
 }
 
 /// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
@@ -461,8 +421,8 @@ pub struct Collected {
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
     pub extra: Vec<Hash128>,
-    /// The compiler-supplied methods' bodies (`ProgramEnv::supplied_body`)
-    /// the program reaches, by `(trait method, self type)`.
+    /// The bodies the compiler writes for an intrinsic at one type that the
+    /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
@@ -494,13 +454,70 @@ pub struct Collected {
     /// What the program's tables are made from (`pkg.mono.told.read_for_tables`),
     /// which only that stage reads.
     pub for_tables: Vec<u8>,
+    pub whole: Whole,
+    pub loans: Loans,
+}
+
+/// What the program's pointer loans are, decided once it is collected
+/// (`selfhost/src/mono/loans.hd`); an instance by its row.
+#[derive(Debug, Default)]
+pub struct Loans {
+    /// The loans elision keeps: the instruction that takes one, and the
+    /// step of its place it lies at.
+    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
+    /// Whether a kept loan can cross a return.
+    pub returned: bool,
+    /// The types whose objects a loan may hold, true where one may be
+    /// exclusive. Empty, no access checks a borrow state.
+    pub types: HashMap<Ty, bool>,
+    /// What each instance's accesses reach of them.
+    pub reached: Vec<Vec<Reached>>,
+    /// The top-level bindings that a place writes, which an init's store of
+    /// a whole one does not (`ref.excl.alias.global`).
+    pub written: HashSet<DefId>,
+    /// The bindings that each instance gives an address to, in its
+    /// instruction order.
+    pub addressed: Vec<Vec<(DefId, Ty)>>,
+}
+
+/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
+/// receiver call lends one of the objects the program converts to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    pub ty: Ty,
+    pub exclusive: bool,
+    pub dynamic: bool,
+}
+
+/// What the link reads of a whole program, found once it is collected
+/// (`selfhost/src/mono/whole.hd`).
+#[derive(Debug, Default)]
+pub struct Whole {
+    /// The concrete types whose existing heap objects the program can write
+    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
+    /// link that is not an optimized release of a closed program.
+    pub written: Option<Arc<HashSet<Ty>>>,
+    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
+    /// one's code answers a call made while the same instance is evaluating
+    /// with `true`.
+    pub cyclic: HashSet<Hash128>,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: HashSet<Hash128>,
+    /// The trait methods whose every implementation is one.
+    pub ready_slots: HashSet<DefId>,
+    /// The trait methods awaited through a trait value, those a `block_on`
+    /// drives there, and those with no other use there (§23.39).
+    pub driven: HashSet<DefId>,
+    pub blocking_driven: HashSet<DefId>,
+    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {
-    /// The TIR of an instance whose item has no body of its own: the
-    /// compiler-supplied method's, at the instance's self type.
+    /// The TIR of an instance whose item is an intrinsic that the compiler
+    /// writes a body for, at the instance's type. `build_id`'s, which has no
+    /// type argument, is keyed at `void`.
     #[must_use]
-    /// `build_id`'s, which has no type argument, is keyed at `void`.
     pub fn supplied_body(&self, pool: &InternPool, item: DefId, args: TyList) -> Option<&Body> {
         let self_ty = (pool.list_items(args).first().copied())
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;

@@ -484,6 +484,28 @@ fn a_hint_reads_the_import_index_the_front_stage_built_once() {
     }
 }
 
+/// A REPL input reads only the modules it reaches, and std's import index
+/// reads all of std: the index that an input stores is the one that a check
+/// makes, so a later check names every home.
+#[test]
+fn a_repl_input_builds_the_import_index_of_all_of_std() {
+    let dir = empty_package("hint-repl");
+    let work = dir.join("work.json");
+    std::fs::write(dir.join("session.in"), "missing()\n").unwrap();
+    let out = run(&dir, &work, &["--repl", "session.in"], "1");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("`missing` is not defined"), "{out:?}");
+    let program = include_str!("programs/selfhost/hint_homes.hd");
+    std::fs::write(dir.join("src/main.hd"), program).unwrap();
+    let out = check(&dir, &work);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let homes = "`max` has several public std homes: `std.cmp`, `std.validate`";
+    assert!(stderr.contains(homes), "{stderr}");
+    // It read the input's index and made none.
+    let report = std::fs::read_to_string(&work).unwrap();
+    assert!(counter(&report, "stage_parses") <= 50, "{report}");
+}
+
 /// A build checks every body in the front stage, and the errors of a wrong
 /// one, and of a binding read before it is set, are reported.
 #[test]
