@@ -255,12 +255,64 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
 
+      # The stages an earlier run built, 28 MB: build-stages.sh compares each
+      # with its inputs and builds only those that changed. They are Wasm, so
+      # the jobs of every system read what Build saved.
+      - name: Restore the compiler's stages
+        id: stages
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'scripts/build-stages.sh') }}
+          restore-keys: stages-v1-
+          enableCrossOsArchive: true
+          path: &stage-paths |
+            target/stages/*.wasm
+            target/stages/*.columns
+            target/stages/*.inputs
+
+      # What stage0 compiled for them, 380 MB: with it, an edit that several
+      # stages share takes 19 s where all of them take 63 s (an M-series Mac,
+      # 4 jobs, 2026-12-25). Saved at most twice a day, since the
+      # repository's caches have 10 GB together; a run reads the newest.
+      - name: Name the stages' compiled objects
+        id: objects
+        shell: bash
+        run: |
+          echo "key=stage-objects-v1-$(date -u +%Y%m%d)-$(($(date -u +%-H) / 12))" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the stages' compiled objects
+        id: stage-objects
+        if: steps.stages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.objects.outputs.key }}
+          restore-keys: stage-objects-v1-
+          path: target/stages/cache
+
       # crates/hd_stages embeds them and fails without (scripts/stage0.sh).
       # cost: one download of the last release and one build of each stage,
       # 4 s together on an M-series Mac (2026-12-24).
       - name: Build the compiler's stages with stage0
         shell: bash
+        # The objects of earlier builds go first when they pass this.
+        env:
+          HD_CACHE_MAX_SIZE: 2GiB
         run: bash scripts/build-stages.sh
+
+      - name: Save the compiler's stages
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && steps.stages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.stages.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
+          path: *stage-paths
+
+      - name: Save the stages' compiled objects
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && steps.stages.outputs.cache-hit != 'true' && steps.stage-objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.objects.outputs.key }}
+          path: target/stages/cache
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -522,6 +574,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
+
+      - name: Restore the compiler's stages
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'scripts/build-stages.sh') }}
+          restore-keys: stages-v1-
+          enableCrossOsArchive: true
+          path: *stage-paths
 
       - name: Build the compiler's stages with stage0
         shell: bash
@@ -991,6 +1051,14 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      - name: Restore the compiler's stages
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'scripts/build-stages.sh') }}
+          restore-keys: stages-v1-
+          enableCrossOsArchive: true
+          path: *stage-paths
+
       - name: Build the compiler's stages with stage0
         shell: bash
         run: bash scripts/build-stages.sh
@@ -1146,6 +1214,14 @@ jobs:
         if: steps.cranelift.outputs.cache-hit == 'true'
         shell: bash
         run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
+
+      - name: Restore the compiler's stages
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'scripts/build-stages.sh') }}
+          restore-keys: stages-v1-
+          enableCrossOsArchive: true
+          path: *stage-paths
 
       - name: Build the compiler's stages with stage0
         shell: bash
