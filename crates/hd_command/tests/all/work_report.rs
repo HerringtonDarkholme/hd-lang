@@ -24,7 +24,7 @@ fn fill(dir: &Scratch) {
 
 fn check(dir: &Scratch, work: &std::path::Path) -> std::process::Output {
     hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", dir.cache())
+        .env("HD_CACHE", crate::shared_images(dir.cache()))
         .env("HD_JOBS", "1")
         .env("HD_WORK", work)
         .current_dir(dir)
@@ -71,20 +71,6 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
     assert_eq!(again, report);
 }
 
-/// Copies the tree at `from` to `to`.
-fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("dir");
-    for entry in std::fs::read_dir(from).expect("read dir") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("type").is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), target).expect("copy");
-        }
-    }
-}
-
 /// #1969: the scale check runs each shape in a fresh directory with a
 /// copy of one warm cache. Two such runs of one program count the same
 /// work, allocations included: the cache store's own work, whose pack
@@ -98,7 +84,7 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     let parens = format!("{}1{}", "(".repeat(40), ")".repeat(40));
     let run = |name: &str| {
         let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
-        copy_tree(&warm.cache(), &dir.cache());
+        crate::copy_tree(&warm.cache(), &dir.cache());
         // Saved last: a run reads a file saved within `disk::SETTLE` another
         // way, and on a slow machine the copy takes longer than that.
         fill(&dir);
@@ -235,7 +221,7 @@ fn a_resave_within_the_settle_window_costs_one_file_over_a_settled_run() {
 /// `hd doc NAME` in `dir`, writing its work counters to `work`.
 fn doc(dir: &Scratch, work: &std::path::Path, name: &str) -> std::process::Output {
     hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", dir.cache())
+        .env("HD_CACHE", crate::shared_images(dir.cache()))
         .env("HD_JOBS", "1")
         .env("HD_WORK", work)
         .current_dir(dir)
@@ -385,7 +371,7 @@ fn a_trace_names_each_task_and_the_serial_phases() {
     let dir = package("work-trace");
     let trace = dir.join("trace.json");
     let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", dir.cache())
+        .env("HD_CACHE", crate::shared_images(dir.cache()))
         .env("HD_TRACE", &trace)
         .current_dir(&dir)
         .arg("build")
@@ -445,7 +431,7 @@ fn a_cold_check_prints_the_same_at_one_job_and_at_eight() {
     let run = |jobs: &str| {
         let cache = dir.join(format!("cache-{jobs}"));
         let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-            .env("HD_CACHE", &cache)
+            .env("HD_CACHE", crate::shared_images(&cache))
             .current_dir(&dir)
             .args(["check", "--jobs", jobs])
             .output()
@@ -468,7 +454,7 @@ fn instance_fingerprints_keep_nested_list_build_work_linear() {
         let work = dir.join("work.json");
         let build = || {
             let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-                .env("HD_CACHE", dir.cache())
+                .env("HD_CACHE", crate::shared_images(dir.cache()))
                 .env("HD_JOBS", "1")
                 .env("HD_WORK", &work)
                 .current_dir(&dir)

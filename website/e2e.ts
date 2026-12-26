@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
-import { exampleChecker } from "./src/doc-examples.ts";
+import { checkExamples } from "./src/doc-examples.ts";
 import { siteNav } from "./src/layout.ts";
 import { docExampleSteps } from "./doc-examples-e2e.ts";
 import { docGolden } from "./doc-golden.ts";
@@ -405,14 +405,11 @@ try {
         [[], [], ["Console"], ["FsWrite"]],
       );
       assert.match(facts.examples[1].source, /use std\.cmp\.min\n\nn := 42/);
-      const check = await exampleChecker(join(DIST, PLAYGROUND_APP_DIR, "assets"));
-      assert.ok(check);
-      for (const example of facts.examples) {
-        example.linked = check(example);
-      }
-      assert.deepEqual(
-        facts.examples.map((example: { linked: boolean }) => example.linked),
-        [false, true, true, false],
+      const assets = join(DIST, PLAYGROUND_APP_DIR, "assets");
+      const linked = await checkExamples(assets, facts.examples);
+      assert.deepEqual(linked, [false, true, true, false]);
+      facts.examples.forEach((example: object, index: number) =>
+        Object.assign(example, { linked: linked![index] }),
       );
       const html = await readFile(join(root, "site/a/b.html"), "utf8");
       await page.route("**/std/a/b.html", (route) =>
