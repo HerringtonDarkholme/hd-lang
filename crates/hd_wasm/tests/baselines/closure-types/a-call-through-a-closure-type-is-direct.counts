@@ -18,6 +18,8 @@ fn apply[F < Fn(i32) -> i32](f: F, x: i32) -> i32:
 @inline(.Never)
 fn each[F < FnMut(i32) -> void](xs: List[i32], mut f: F) -> void:
     for x in xs:
+> app/main/each
+>   release std.collections.list.ListIntoIter[i32] (last use)
         f(x)
 
 pub fn main() -> void $ Console:

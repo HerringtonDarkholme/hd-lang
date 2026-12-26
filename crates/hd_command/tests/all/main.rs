@@ -1,12 +1,12 @@
 //! Every `hd` command test, linked once. They spawn `hd` as a child process, so
-//! none shares process state with another. The CLI conformance cases have a
+//! none shares process state with another. Those that are hd programs lie in
+//! `tests/command`; `in_hd` runs them. The CLI conformance cases have a
 //! runner of their own, `hd-tools.sh cli-conformance`.
 
+#[cfg(feature = "wasmtime")]
 #[path = "../support/std_lines.rs"]
 mod std_lines;
-#[cfg(unix)]
-#[path = "../support/tree_sum.rs"]
-mod tree_sum;
+#[cfg(feature = "wasmtime")]
 use std_lines::normalize_std_lines;
 
 /// What these tests share: compiled files alone, each named by its contents.
@@ -52,7 +52,7 @@ fn prime(shared: &Shared, counted: bool) {
     std::fs::create_dir_all(dir.join("src")).expect("dir");
     let manifest = "[package]\nname = \"prime\"\n\n[capabilities]\nConsole = true\n";
     std::fs::write(dir.join("hd.toml"), manifest).expect("write");
-    let program = include_str!("programs/prints_ok.hd");
+    let program = include_str!("../command/programs/prints_ok.hd");
     std::fs::write(dir.join("src/main.hd"), program).expect("write");
     let cache = dir.cache();
     link(&cache, "obj", &shared.objects);
@@ -187,6 +187,7 @@ fn hd_cached(
 }
 
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
+#[cfg(feature = "wasmtime")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     hd_cmd(root, &root.with_extension("cache"))
         .args(args)
@@ -194,67 +195,28 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-mod affected;
-mod build_wat;
 #[cfg(feature = "wasmtime")]
 mod c_providers;
 mod cache_gc;
 mod check_cmd;
-mod claims_concurrent;
-mod dbg;
-mod deps;
-mod doc_data;
-mod doc_links;
-mod doc_name;
-mod doc_tests;
 #[cfg(all(unix, feature = "wasmtime"))]
 mod durable_faults;
 #[cfg(all(unix, feature = "wasmtime"))]
 mod durable_runs;
-mod edit_script;
-#[cfg(unix)]
-mod fifo;
-mod fixing;
-mod fmt_links;
 mod host_traits;
-#[cfg(unix)]
-mod http_server;
-mod install;
-mod instance_cache_edit;
-#[cfg(unix)]
-mod interrupt_signal;
-mod launcher;
-mod lsp;
-#[cfg(unix)]
-mod metrics_fixtures;
+mod in_hd;
 #[cfg(feature = "wasmtime")]
 mod native_companion;
 #[cfg(feature = "wasmtime")]
 mod native_parity;
-mod native_profile;
-mod node_host_exit;
-mod panic_frames;
-mod property_tests;
-mod reproducible_build;
-mod resource_limits;
 mod run;
-mod run_record;
-mod same_size_edit;
 #[cfg(feature = "wasmtime")]
 mod selfhost;
 #[cfg(unix)]
-mod signals;
-mod spread_position;
 #[cfg(feature = "wasmtime")]
 mod stage_work;
 #[cfg(feature = "wasmtime")]
 mod stage_work_collection;
-mod stat_manifest;
-mod test_bodies;
-mod test_cmd;
-mod test_env;
-mod test_only_uses;
-mod tests_block_items;
 #[cfg(feature = "wasmtime")]
 mod wasmtime_engine;
 mod work_report;

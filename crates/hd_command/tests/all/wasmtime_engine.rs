@@ -173,7 +173,9 @@ fn single_module_compilers_obey_the_job_budget() {
 fn a_warm_property_run_loads_the_engine_image() {
     let dir = program(
         "property-image",
-        include_str!("programs/wasmtime_engine/a_warm_property_run_loads_the_engine_image.hd"),
+        include_str!(
+            "../command/programs/wasmtime_engine/a_warm_property_run_loads_the_engine_image.hd"
+        ),
     );
     // A cache of its own, so the first run is cold.
     let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "property-image-cache");
@@ -339,7 +341,7 @@ fn native_artifacts_load_without_translation_and_reuse_the_build()
 fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn std::error::Error>> {
     type Built = ((u64, u64), Vec<u8>);
     let source = include_str!(
-        "programs/wasmtime_engine/a_release_rebuild_compiles_only_the_edited_function.hd"
+        "../command/programs/wasmtime_engine/a_release_rebuild_compiles_only_the_edited_function.hd"
     );
     let dir = work("release-rebuild");
     std::fs::create_dir_all(dir.join("src"))?;
@@ -461,7 +463,9 @@ fn panics_report_and_end_with_status_3() {
 fn test_reports_list_the_same_panic_frames() {
     let dir = program(
         "frames",
-        include_str!("programs/wasmtime_engine/test_reports_list_the_same_panic_frames.hd"),
+        include_str!(
+            "../command/programs/wasmtime_engine/test_reports_list_the_same_panic_frames.hd"
+        ),
     );
     let out = both(&dir, &["test", "main.hd"]);
     // A single file's functions are named after its stem.
@@ -750,7 +754,7 @@ fn stdin_reads_bytes_as_they_arrive() {
     use std::io::{BufRead as _, BufReader};
     let dir = program(
         "stdin-bytes",
-        include_str!("programs/wasmtime_engine/stdin_reads_bytes_as_they_arrive.hd"),
+        include_str!("../command/programs/wasmtime_engine/stdin_reads_bytes_as_they_arrive.hd"),
     );
     let mut outputs = Vec::new();
     for engine in ["node", "wasmtime"] {
@@ -790,7 +794,9 @@ fn stdin_json_values_arrive_one_at_a_time() {
     use std::io::{BufRead as _, BufReader};
     let dir = program(
         "stdin-json",
-        include_str!("programs/wasmtime_engine/stdin_json_values_arrive_one_at_a_time.hd"),
+        include_str!(
+            "../command/programs/wasmtime_engine/stdin_json_values_arrive_one_at_a_time.hd"
+        ),
     );
     let mut outputs = Vec::new();
     for engine in ["node", "wasmtime"] {
@@ -832,7 +838,7 @@ fn stdin_json_values_arrive_one_at_a_time() {
 fn stdin_lines_keep_their_endings() {
     let dir = program(
         "stdin-lines",
-        include_str!("programs/wasmtime_engine/stdin_lines_keep_their_endings.hd"),
+        include_str!("../command/programs/wasmtime_engine/stdin_lines_keep_their_endings.hd"),
     );
     let out = both_with(&dir, &["main.hd"], "ab\r\ncdefg\n\nlast\r", &[]);
     assert_eq!(
@@ -850,7 +856,7 @@ fn stdin_lines_keep_their_endings() {
 fn open_stops_early_on_a_large_file() {
     let dir = program(
         "open-large",
-        include_str!("programs/wasmtime_engine/open_stops_early_on_a_large_file.hd"),
+        include_str!("../command/programs/wasmtime_engine/open_stops_early_on_a_large_file.hd"),
     );
     std::fs::File::create(dir.join("big.bin"))
         .and_then(|f| f.set_len(3 << 30))
@@ -871,7 +877,9 @@ fn open_stops_early_on_a_large_file() {
 fn disposed_files_release_their_descriptors() {
     let dir = program(
         "open-release",
-        include_str!("programs/wasmtime_engine/disposed_files_release_their_descriptors.hd"),
+        include_str!(
+            "../command/programs/wasmtime_engine/disposed_files_release_their_descriptors.hd"
+        ),
     );
     std::fs::write(dir.join("one.txt"), "x").expect("seed");
     let hd_bin = env!("CARGO_BIN_EXE_hd");
@@ -999,7 +1007,7 @@ impl Drop for FifoRun {
 fn a_fifo_read_lets_other_tasks_run() {
     let dir = program(
         "fifo-ticks",
-        include_str!("programs/wasmtime_engine/a_fifo_read_lets_other_tasks_run.hd"),
+        include_str!("../command/programs/wasmtime_engine/a_fifo_read_lets_other_tasks_run.hd"),
     );
     for engine in ["node", "wasmtime"] {
         let mut run = FifoRun::start(&dir, engine);
@@ -1025,7 +1033,7 @@ fn disposing_a_fifo_answers_its_pending_read_closed() {
     let dir = program(
         "fifo-dispose",
         include_str!(
-            "programs/wasmtime_engine/disposing_a_fifo_answers_its_pending_read_closed.hd"
+            "../command/programs/wasmtime_engine/disposing_a_fifo_answers_its_pending_read_closed.hd"
         ),
     );
     for engine in ["node", "wasmtime"] {

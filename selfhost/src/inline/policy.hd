@@ -95,6 +95,13 @@ let LOOP_TRIP_ESTIMATE: u64 = 32
 pub let COPY_METADATA_BUDGET: usize = 1024
 let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
+## What a call changes in the shared copy of its callee.
+pub struct CallFit:
+    ## The parameters whose declared reference role its arguments take.
+    pub roles: List[u32] = []
+    ## The parameters that take an argument's reference kind, with its type.
+    pub kinds: List[(u32, u32)] = []
+
 ## The backend's row costs with [`CALL_PENALTY`] on each row that stays a
 ## call, as LLVM's `CallAnalyzer` adds `CallPenalty`.
 pub struct Priced[C]:
@@ -971,9 +978,23 @@ impl[C < RowCost] Policy[C]:
         copy: &mut Body,
         emit: bool,
     ) -> bool:
+        match self.call_fit(pool, caller, c, copy, emit):
+            .Some(fit) => self.refit(pool, caller, c, copy, &fit)
+            .None => false
+
+    ## [`Policy.bind_call`]'s answer for a copy that many calls share: what
+    ## this call changes in it, or `.None` where it keeps the call.
+    pub fn call_fit(
+        &self,
+        pool: *mut Pool,
+        caller: &Body,
+        c: usize,
+        copy: &Body,
+        emit: bool,
+    ) -> CallFit?:
         # Every copied body must complete before cancellation can unwind it.
         if copy.tags.any(fn(t: &u8) -> bool: is_await(*t)):
-            return false
+            return .None
         args := caller.call_args(c)
         # Only a whole forwarding wrapper keeps an existing Memory place.
         if (
@@ -982,36 +1003,49 @@ impl[C < RowCost] Policy[C]:
             && self.env.memory_value(caller.ty[c])._1
             && !self.forwards_place(caller, copy, &args)
         ):
-            return false
+            return .None
         own := params(copy)
-        let rebound = false
+        let mut fit = CallFit {}
         if own.len() < args.len():
-            return false
+            return .None
         for k in 0..args.len():
             # A `()` argument has no value; its `Store` stores none.
             if args[k] == NONE:
                 continue
-            let .Some(raw) = caller.value_ty(args[k]) else:
-                return false
-            let .Some(arg) = self.passes.reveal(pool, raw) else:
-                return false
-            l := usize(own[k])
-            want := copy.local_ty[l]
+            arg := self.passes.reveal(pool, caller.value_ty(args[k])?)?
+            want := copy.local_ty[usize(own[k])]
             if is_local_ref(pool, want):
-                copy.inlined.borrowed.push((own[k], NONE))
+                fit.roles.push(own[k])
             if lends_by_kind(pool, arg, want):
-                copy.local_ty[l] = arg
-                self.keep_parameter_kind(pool, copy, l)
-                rebound = true
+                fit.kinds.push((own[k], arg))
             else if arg != want && arg != NEVER && want != NEVER:
-                return false
-        let .Some(root) = root_type(copy) else:
-            return false
-        let .Some(result) = self.passes.reveal(pool, caller.ty[c]) else:
-            return false
-        if result != root && result != NEVER && root != NEVER:
-            return false
-        !rebound || kinds_agree(copy)
+                return .None
+        if fit.kinds.is_empty() && !self.gives(pool, caller, c, copy):
+            return .None
+        .Some(fit)
+
+    # Whether the root of `copy` has the type of call `c`'s result.
+    fn gives(&self, pool: *mut Pool, caller: &Body, c: usize, copy: &Body) -> bool:
+        match (root_type(copy), self.passes.reveal(pool, caller.ty[c])):
+            (.Some(root), .Some(result)) => result == root || result == NEVER || root == NEVER
+            _ => false
+
+    ## Changes `copy` as `fit`, its [`Policy.call_fit`], says; whether it is
+    ## then well typed in the call's place.
+    pub fn refit(
+        &self,
+        pool: *mut Pool,
+        caller: &Body,
+        c: usize,
+        copy: &mut Body,
+        fit: &CallFit,
+    ) -> bool:
+        for l in &fit.roles:
+            copy.inlined.borrowed.push((*l, NONE))
+        for (l, kind) in &fit.kinds:
+            copy.local_ty[usize(l)] = kind
+            self.keep_parameter_kind(pool, copy, usize(l))
+        fit.kinds.is_empty() || (self.gives(pool, caller, c, copy) && kinds_agree(copy))
 
     # Whether `copy` gives back an argument that reads a whole place in
     # storage of the caller's.

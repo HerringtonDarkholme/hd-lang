@@ -145,11 +145,6 @@
       call $rt:release_ref
     end
   )
-  (func $"impl Read for Ready.read" (param $self i32) (result i32)
-    ;; 15 |         self.value
-    local.get $self
-    i32.load $heap
-  )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 19 |     $.use(Read).read!()
     local.get $provider0

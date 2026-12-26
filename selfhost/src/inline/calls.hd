@@ -11,6 +11,8 @@
 ## is renumbered and permuted once however many calls are copied, and each
 ## copy costs its own words.
 use pkg.inline.price.{leaf, lowered_size, EachRow}
+use pkg.inline.program.Hashed
+use pkg.hash.xxh3.Hash128
 use std.collections.Set
 use std.mem.replace
 use std.ops.Fn
@@ -46,7 +48,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.captures.settle_captures
-use pkg.tir.copy.{Remap, copy_rows, grow, next_frame, push_frame, take_side}
+use pkg.tir.copy.{Remap, copy_rows, grow, next_frame, push_frame, side_rows}
 use pkg.tir.facts.{anchor, local_read, params, starts_deref, sub_is_generic, use_counts}
 use pkg.tir.splice.{permute, push_record, renumber}
 use pkg.tir.tag.{
@@ -254,11 +256,19 @@ pub fn copyable(b: &Body) -> bool:
     # remain, not a callee environment.
     b.cap_local.len() == b.inlined.shared.len() + held
 
+## A copy made for one call, whose hash nothing asks for.
+pub fn unshared(body: Body) -> *Hashed:
+    box(Hashed { body, hash: Hash128 { lo: 0, hi: 0 } })
+
 ## A call to copy: the caller's call and the callee's copy with the call's
-## types. Bit `k` of each mask is parameter `k`.
+## types, which the calls that take it as it is share. Bit `k` of each mask is
+## parameter `k`.
 pub struct Site:
     pub call: usize
-    pub copy: Body
+    pub copy: *Hashed
+    ## Parameters of `copy` whose declared reference role the call's
+    ## argument takes, besides those `copy` names itself.
+    pub roles: List[u32] = []
     ## Parameters that take the value their argument, a `Ref` of the
     ## caller's, refers to: the copy is promoted, and the `Ref` becomes a
     ## `Read` of its place.
@@ -293,7 +303,9 @@ struct Bound:
 # A site that passed its checks.
 struct Ready:
     c: usize
-    k: Body
+    copy: *Hashed
+    roles: List[u32]
+    by_value: u64
     # The parameters a `Store` binds, each with its argument.
     params: List[(u32, usize)]
     refs: List[Bound]
@@ -307,7 +319,7 @@ struct Ready:
 # across the copy: a read of each, then their block. A copy of a body that
 # runs once takes them instead.
 fn kept(r: &Ready) -> usize:
-    if r.environment.is_empty() || r.k.sub_flags.get(0).unwrap_or(0) & S_ONCE != 0:
+    if r.environment.is_empty() || r.copy.body.sub_flags.get(0).unwrap_or(0) & S_ONCE != 0:
         0
     else:
         r.environment.len() + 1
@@ -370,7 +382,7 @@ pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result
                     arg := b.extra[args + a]
                     if is_const(arg) || b.tags[usize(arg)] != REF:
                         return .Err("a by-value argument that is no `Ref`")
-                    by_value_reads.push((arg, r.k.local_ty[usize(l)]))
+                    by_value_reads.push((arg, r.copy.body.local_ty[usize(l)]))
                 copied[s] = true
                 ready.push(r)
             .None => pass
@@ -393,7 +405,7 @@ pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result
             left -= 1
             ready[left].base = word(i + shift)
             r := &ready[left]
-            shift += r.params.len() + r.k.len() + 1 + kept(r)
+            shift += r.params.len() + r.copy.body.len() + 1 + kept(r)
         fin.push(word(i + shift))
     renumber(b, &fin)?
     # Rows keep their places until the permutation below.
@@ -473,13 +485,13 @@ fn pass_callee(b: &mut Body, c: usize) -> Result[void, string]:
 # Checks `site` against the caller, unchanged yet, and lists the
 # parameters it binds; `.None` skips it.
 fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
-    let mut k = site.copy
+    k := &site.copy.body
     c := site.call
     args := b.call_args(c)
     # Earlier default arguments are evaluated already for the enclosing
     # call: a default binds only the ones it reads or addresses.
     default := k.kind == KIND_DEFAULT
-    used := if default: named_locals(&k) else: []
+    used := if default: named_locals(k) else: []
     let mut bound: List[(u32, usize)] = []
     let mut refs: List[Bound] = []
     let count: usize = 0
@@ -501,20 +513,12 @@ fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
     passed := args.len() + (if site.callee: 1 else: 0)
     if block == NONE || passed != count || site.by_ref & site.by_value != 0 || k.len() == 0:
         return .None
-    # Promotion consumes the referent by value, so it carries no borrowed
-    # parameter context.
-    if !k.inlined.borrowed.is_empty() && site.by_value != 0:
-        let mut promoted: Set[u32] = Set::new()
-        for (local, argument) in &bound:
-            if bit(site.by_value, argument):
-                _ := promoted.insert(local)
-        k.inlined.borrowed.retain(
-            fn(r: &(u32, u32)) -> bool: r._1 != NONE || !promoted.contains(&r._0)
-        )
     .Some(
         Ready {
             c,
-            k,
+            copy: site.copy,
+            roles: site.roles,
+            by_value: site.by_value,
             params: bound,
             refs,
             outer: usize(block),
@@ -630,14 +634,14 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
     c := r.c
     base := r.base
     sub := r.sub
-    let mut k = r.k
-    bound := r.params
-    environment := r.environment
+    k := &r.copy.body
+    bound := &r.params
+    environment := &r.environment
     m := k.len()
     np := bound.len()
     args := out.record(out.b[c])
     lbase := word(out.local_ty.len())
-    lend_roles(out, &mut k, &bound, &r.refs, &args, &environment, lbase)
+    lend_roles(out, &r, &args, lbase)
     root_at := base + word(np + m + keep)
     start := out.len()
     label := word(out.label_inst.len() + k.label_inst.len())
@@ -654,11 +658,11 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
     root := start + np + m + keep
     grow(out, root + 2)
     # The callee's records move whole, after the caller's.
-    for w in &k.extra:
-        out.extra.push(*w)
+    let mut words = k.extra.clone()
+    out.extra.append(&mut words)
     rows := [for j in 0..m => (word(j), word(if j + 1 == m: root else: start + np + j))]
-    copy_rows(&k, &rows, out, &mut map)?
-    take_side(&mut k).copy(out, &mut map)?
+    copy_rows(k, &rows, out, &mut map)?
+    side_rows(k).copy(out, &mut map)?
     for x in &k.label_inst:
         out.label_inst.push(map.new_of[usize(*x)])
     out.label_inst.push(root_at)
@@ -667,7 +671,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
             out.tags[j] = BREAK
             out.b[j] = out.a[j]
             out.a[j] = label
-    substitute_refs(out, start + np, start + np + m - 1, &r.refs, &args, lbase, &environment)?
+    substitute_refs(out, start + np, start + np + m - 1, &r.refs, &args, lbase, environment)?
     syn := out.syn[c]
     ty := out.ty[c]
     # The bindings stand right before the `Scope` in the call's block, so
@@ -697,7 +701,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
     # copy.
     call_anchor := out.anchors[c]
     first := next_frame(out)
-    sources := source_rows(&k)
+    sources := source_rows(k)
     push_frame(out, &sources, k.item, call_anchor)
     nested := first + word(sources.len())
     anchors := Anchors { call: call_anchor, first, nested, rows: sources }
@@ -714,7 +718,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
     for j in 0..m:
         n := if j + 1 == m: root else: start + np + j
         out.syn[n] = if k.syn[j] == NONE: NONE else: syn
-        out.anchors[n] = anchors.moved(anchor(&k, word(j)))
+        out.anchors[n] = anchors.moved(anchor(k, word(j)))
     let n = start + np + m - 1
     for i in 1..keep:
         let (local, parent) = environment[i - 1]
@@ -731,47 +735,41 @@ fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
     out.b[root] = NONE
     out.ty[root] = ty
     put(out, root + 1, SCOPE, root_at, suites, ty, syn, call_anchor)
-    copy_tables(out, &mut k, syn, lbase, &environment, sub)
+    copy_tables(out, k, syn, lbase, environment, sub)
     for x in &r.refs:
-        out.local_flags[usize(relocated(x.local, lbase, &environment))] = 0
+        out.local_flags[usize(relocated(x.local, lbase, environment))] = 0
     .Ok((root_at + 1, before))
 
 # Binds the rows that describe the callee's declared reference roles to
 # the call's arguments, before the copy changes their types to the
 # arguments' kinds.
-fn lend_roles(
-    out: &mut Body,
-    k: &mut Body,
-    bound: &List[(u32, usize)],
-    refs: &List[Bound],
-    args: &List[u32],
-    environment: &List[(u32, u32)],
-    lbase: u32,
-) -> void:
-    if !k.inlined.borrowed.any(fn(r: &(u32, u32)) -> bool: r._1 == NONE):
+#
+# Promotion consumes the referent by value, so a parameter that takes one
+# carries no role.
+fn lend_roles(out: &mut Body, r: &Ready, args: &List[u32], lbase: u32) -> void:
+    let mut roles = [for (l, of) in &r.copy.body.inlined.borrowed if of == NONE => l]
+    for l in &r.roles:
+        roles.push(*l)
+    if roles.is_empty():
         return
     let mut arguments: Map[u32, (usize, bool)] = {}
-    for (local, argument) in bound:
-        arguments[local] = (argument, false)
-    for r in refs:
-        arguments[r.local] = (r.argument, true)
-    let mut kept_rows: List[(u32, u32)] = []
-    for (parameter, argument) in replace(&mut k.inlined.borrowed, []):
-        if argument != NONE:
-            kept_rows.push((parameter, argument))
-            continue
-        match arguments.get(&parameter).copied():
+    for (local, argument) in &r.params:
+        if !bit(r.by_value, argument):
+            arguments[local] = (argument, false)
+    for x in &r.refs:
+        arguments[x.local] = (x.argument, true)
+    for parameter in &roles:
+        match arguments.get(parameter).copied():
             .Some((at, substituted)) =>
-                local := if substituted: NONE else: relocated(parameter, lbase, environment)
+                local := if substituted: NONE else: relocated(*parameter, lbase, &r.environment)
                 out.inlined.borrowed.push((local, args[at]))
             .None => pass
-    k.inlined.borrowed = kept_rows
 
 # The callee's locals, constants, strings and capture facts, after the
 # caller's.
 fn copy_tables(
     out: &mut Body,
-    k: &mut Body,
+    k: &Body,
     syn: u32,
     lbase: u32,
     environment: &List[(u32, u32)],
@@ -782,11 +780,12 @@ fn copy_tables(
         out.local_name.push(k.local_name[l])
         out.local_syn.push(syn)
         out.local_flags.push(k.local_flags[l] & ~L_PARAM)
-    strings := u64(out.strings.len())
+    first := u64(out.strings.len())
     for (ty, bits) in &k.consts:
-        out.consts.push((ty, if ty == u32(STRING): bits + strings else: bits))
+        out.consts.push((ty, if ty == u32(STRING): bits + first else: bits))
     make_room(&mut out.strings, k.strings.len())
-    out.strings.append(&mut k.strings)
+    let mut strings = k.strings.clone()
+    out.strings.append(&mut strings)
     # An instantiation's captures moved with it; the shared cells' facts
     # take rows of their own.
     for (_, c) in &k.inlined.shared:
@@ -1183,7 +1182,7 @@ tests:
         assert(copyable(&c) && leaf(&c) && !leaf(&b))
         assert_equal(lowered_size(&c, c.len(), &EachRow), .Some(c.len()))
         assert_equal(lowered_size(&c, c.len() - 1, &EachRow), .None)
-        copy_one(&mut b, Site { call: 1, copy: c })
+        copy_one(&mut b, Site { call: 1, copy: unshared(c) })
         assert_valid(&b)
         let i: u32 = INLINED
         assert_equal(
@@ -1203,10 +1202,10 @@ tests:
         v := t.get(x, READ_COPY, TEXT, N)
         r := call_of(&mut t, 3, &[v], TEXT)
         let mut middle = closed(&mut t, block, r, TEXT)
-        copy_one(&mut middle, Site { call: 1, copy: returning() })
+        copy_one(&mut middle, Site { call: 1, copy: unshared(returning()) })
         assert(leaf(&middle))
         let mut b = caller()
-        copy_one(&mut b, Site { call: 1, copy: middle })
+        copy_one(&mut b, Site { call: 1, copy: unshared(middle) })
         assert_equal(b.inlined.frames.len(), 2)
         outer := b.inlined.frames[0]
         inner := b.inlined.frames[1]
@@ -1221,8 +1220,8 @@ tests:
         for k in 0..one.len():
             c := one.len() - 1 - k
             if calls_three(&one, c):
-                sites.push(Site { call: c, copy: returning() })
-                copy_one(&mut each, Site { call: c, copy: returning() })
+                sites.push(Site { call: c, copy: unshared(returning()) })
+                copy_one(&mut each, Site { call: c, copy: unshared(returning()) })
         match inline_sites(&mut one, .None, sites):
             .Ok(done) =>
                 assert_equal(done.sites, [true, true])
@@ -1231,6 +1230,35 @@ tests:
             .Err(e) => panic(e)
         assert_equal(live(&one), live(&each))
         assert_valid(&one)
+
+    it("shares one copy between calls, which it leaves as it was"):
+        let mut b = two_calls()
+        shared := unshared(returning())
+        before := shared.body.clone()
+        sites := [for c in 0..b.len() if calls_three(&b, c) => Site { call: c, copy: shared }]
+        assert(inline_sites(&mut b, .None, sites).is_ok())
+        assert_valid(&b)
+        k := &shared.body
+        assert(k.tags == before.tags && k.a == before.a && k.b == before.b)
+        assert(k.extra == before.extra && k.local_ty == before.local_ty)
+        assert(k.strings == before.strings && k.consts == before.consts)
+
+    it("lends a call's roles beside those its copy names"):
+        for (named, roles) in [(false, [0u32]), (true, []), (false, [])]:
+            let (mut b, call) = writer_caller(.Param(0))
+            let mut k = writer(0, 0, 1)
+            if named:
+                k.inlined.borrowed.push((0, NONE))
+            shared := unshared(k)
+            argument := b.call_args(call)[0]
+            lent := named || !roles.is_empty()
+            copy_one(&mut b, Site { call, copy: shared, roles })
+            assert_equal(b.inlined.borrowed.len(), if lent: 1usize else: 0)
+            assert_equal(shared.body.inlined.borrowed.len(), if named: 1usize else: 0)
+            if lent:
+                let (local, of) = b.inlined.borrowed[0]
+                assert_equal(b.tags[usize(of)], b.tags[usize(argument)])
+                assert(local != NONE)
 
     it("binds only the parameters a default reads"):
         for n in [4usize, 65, 1000]:
@@ -1247,7 +1275,7 @@ tests:
             call := t.emit(DEFAULT_CALL, target, earlier, TEXT, N)
             let mut b = closed(&mut t, block, call, TEXT)
             assert(calls_three(&b, usize(call)))
-            copy_one(&mut b, Site { call: usize(call), copy })
+            copy_one(&mut b, Site { call: usize(call), copy: unshared(copy) })
             assert_equal(
                 (tag_count(&b, DEFAULT_CALL), tag_count(&b, STORE), tag_count(&b, CALL)),
                 (0, 1, 1),
@@ -1284,7 +1312,7 @@ tests:
             (Arg.Through(REFERENCE, 0, []), true, 1),
         ]:
             let (mut b, call) = writer_caller(arg)
-            copy_one(&mut b, Site { call, copy: writer(0, 0, 1), by_ref: 1, places: 1 })
+            copy_one(&mut b, Site { call, copy: unshared(writer(0, 0, 1)), by_ref: 1, places: 1 })
             let mut to: List[usize] = [0, 0, 0]
             for i in 0..b.len():
                 if b.tags[i] != STORE:
@@ -1312,7 +1340,7 @@ tests:
         argument := call_of(&mut t, 7, &[], REFERENCE)
         call := call_of(&mut t, 3, &[argument], INT)
         let mut b = closed(&mut t, block, call, INT)
-        copy_one(&mut b, Site { call: usize(call), copy, by_ref: 1 })
+        copy_one(&mut b, Site { call: usize(call), copy: unshared(copy), by_ref: 1 })
         assert_equal((tag_count(&b, STORE), tag_count(&b, CALL)), (0, 1))
         for i in 0..b.len():
             if b.tags[i] == READ:
@@ -1334,7 +1362,7 @@ tests:
         _ := t.record(&[0x80000000])
         call := call_of(&mut t, 3, &[], INT)
         let mut b = closed(&mut t, block, call, INT)
-        copy_one(&mut b, Site { call: usize(call), copy })
+        copy_one(&mut b, Site { call: usize(call), copy: unshared(copy) })
         for i in 0..b.len():
             if b.tags[i] == PROVIDER_GET:
                 assert_equal(b.record(b.a[i]), [TEXT])
@@ -1349,7 +1377,7 @@ tests:
                 switch.b[i] = cases
         assert(switch.tags.contains(&SWITCH_INT) && copyable(&switch))
         let mut b = caller()
-        copy_one(&mut b, Site { call: 1, copy: switch })
+        copy_one(&mut b, Site { call: 1, copy: unshared(switch) })
         assert(b.tags.contains(&SWITCH_INT))
         assert_valid(&b)
 

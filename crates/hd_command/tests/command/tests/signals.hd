@@ -1,0 +1,171 @@
+## Real signals sent to `hd` alone. A program that waits for one handles it and
+## finishes normally, with its cleanup (`cli.cancel.handled`). One with no
+## `Signals` wait of that kind ends `hd` by that signal at once
+## (`cli.cancel.kill`, #2881), with no cleanup: the same whether the program
+## waits on the host, computes, or waits for a child process, which dies with
+## it (`cli.cancel.kill.children`). On the Node engine `hd` passes the signal
+## on to the program's process and then ends by it (`cli.cancel.forward`).
+use pkg.{Ended, Place, place, program, unix, wasmtime}
+use std.encoding.json.decode
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+let WAITS: string = "[package]\nname = \"waits\"\n\n[capabilities]\nArgs = true\nProcess = true\n\n[dev-capabilities]\nClock = true\nSignals = true\n"
+
+# The number of a signal, on Linux and macOS.
+fn number(signal: string) -> i32:
+    match signal:
+        "HUP" => 1
+        "INT" => 2
+        _ => 15
+
+# How `hd ARGS` in `at` ends after `signal`, by `src/signalled.hd`.
+fn signalled!(
+    at: &Place,
+    how: List[string],
+    args: List[string],
+) -> Ended $ Env + FsRead + FsWrite + Process:
+    command := at.command!(args)
+    given := command.args.clone()
+    command.program = "signalled"
+    command.args = [how..., given...]
+    ran := command.run!().unwrap()
+    decode::[Ended](ran.stdout).expect(ran.stderr)
+
+fn handles!(
+    engine: string,
+    more: List[string],
+) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    at := place!("signals", [("main.hd", program!("signals/program.hd"))])
+    # cost: one run for each pair of a wait and a signal.
+    for (kind, signal, handled) in [
+        ("Interrupt", "INT", true),
+        ("Terminate", "TERM", true),
+        ("Hangup", "HUP", true),
+        ("Hangup", "INT", false),
+        ("Interrupt", "HUP", false),
+    ]:
+        ended := signalled!(
+            &at,
+            [signal, "line", "-"],
+            ["--engine", engine, "main.hd", more.clone()..., "--", kind],
+        )
+        let ends_by: i32? = if handled: .None else: .Some(number(signal))
+        assert_equal(ended.signal, ends_by, "$kind $signal")
+        said := if handled: "handled\ncleanup\n" else: ""
+        assert_equal((ended.stdout, ended.stderr), (said, ""), "$kind $signal")
+        if handled:
+            assert_equal(ended.status, 0, "$kind $signal")
+
+it("handles each kind of signal on Node", timeout=3minutes):
+    handles!("node", [])
+
+it("handles each kind of signal under a time limit on Node", timeout=3minutes):
+    handles!("node", ["--time-limit", "30s"])
+
+it("handles each kind of signal on Wasmtime", timeout=3minutes):
+    wasmtime()
+    handles!("wasmtime", [])
+
+# `signal` ends `hd` with nothing on standard error, for a program that waits,
+# one that computes, and one that waits for a child, alike; the child is gone
+# within a second of `hd`'s end.
+fn ends!(
+    engine: string,
+    signal: string,
+) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    # cost: three runs.
+    for (what, child) in [("waiting", "-"), ("computing", "-"), ("child", "sleep")]:
+        at := place!(what, [("main.hd", program!("interrupt_signal/$what.hd"))])
+        ended := signalled!(
+            &at,
+            [signal, "line", child],
+            ["--engine", engine, "--cap", "Process=sleep", "main.hd"],
+        )
+        assert_equal(ended.signal, .Some(number(signal)), what)
+        assert_equal(ended.stderr, "", what)
+        assert(ended.milliseconds < 10_000, "$what: ${ended.milliseconds} ms")
+        assert(!ended.outlived, "the child outlived hd")
+
+it("ends by an interrupt on Node", timeout=5minutes):
+    ends!("node", "INT")
+
+it("ends by a termination on Node", timeout=5minutes):
+    ends!("node", "TERM")
+
+it("ends by an interrupt on Wasmtime", timeout=5minutes):
+    wasmtime()
+    ends!("wasmtime", "INT")
+
+it("ends by a termination on Wasmtime", timeout=5minutes):
+    wasmtime()
+    ends!("wasmtime", "TERM")
+
+# `hd test` binds a granted `Signals` on every engine (#2611). A real signal
+# that a test's `signal` task sends to its own host completes only the live
+# waits of its kind. Once a test's only wait is cancelled, the same signal
+# takes its default action and ends the test host.
+fn waits!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    at := place!(
+        "waits",
+        [
+            ("hd.toml", WAITS),
+            ("tasks/signal.hd", program!("signals/signal_task.hd")),
+            ("tests/live.hd", program!("signals/live_waits.hd")),
+            ("tests/released.hd", program!("signals/released_wait.hd")),
+        ],
+    )
+    options := ["--engine", engine, "--format", "json", "--time-limit", "30s"]
+    live := signalled!(&at, ["-", "never", "-"], ["test", "tests/live.hd", options.clone()...])
+    assert_equal(live.status, 0, live.stdout + live.stderr)
+    # Node's test host ends by the signal, and `hd` with it, as the in-process
+    # engine's host, `hd` itself, ends (`cli.cancel.test`).
+    released := signalled!(&at, ["-", "never", "-"], ["test", "tests/released.hd", options...])
+    assert_equal(released.signal, .Some(number("TERM")), released.stdout)
+
+it("completes the waits of a signal's kind in a test on Node", timeout=2minutes):
+    waits!("node")
+
+it("completes the waits of a signal's kind in a test on Wasmtime", timeout=2minutes):
+    wasmtime()
+    waits!("wasmtime")
+
+# `hd test` passes a SIGINT sent to `hd` alone on to the host that runs the
+# tests, on every engine (`cli.cancel.test`, #2742). A test's wait of that kind
+# completes and the test passes; with no wait of its kind, the signal's default
+# action ends `hd test`.
+fn hears!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    # cost: two runs.
+    for (file, heard) in [("hd_waits", true), ("hd_unhandled", false)]:
+        at := place!(
+            file,
+            [
+                ("hd.toml", WAITS),
+                ("tasks/ready.hd", program!("signals/ready_task.hd")),
+                ("tests/wait.hd", program!("signals/$file.hd")),
+            ],
+        )
+        ended := signalled!(
+            &at,
+            ["INT", "file", "-"],
+            ["test", "--engine", engine, "--time-limit", "60s"],
+        )
+        if heard:
+            assert_equal(ended.status, 0, ended.stdout + ended.stderr)
+            assert(ended.stdout.contains("1 passed"), ended.stdout)
+        else:
+            assert_equal(ended.signal, .Some(number("INT")), ended.stdout)
+
+it("hands a signal sent to hd to the tests on Node", timeout=5minutes):
+    hears!("node")
+
+it("hands a signal sent to hd to the tests on Wasmtime", timeout=5minutes):
+    wasmtime()
+    hears!("wasmtime")

@@ -1,0 +1,35 @@
+# Tests of the `hd` command from outside: each starts the `hd` that `HD_TESTED`
+# names, or this checkout's debug build, and looks at what it prints and leaves
+# on disk. `tests/all/in_hd.rs` runs them all; `hd test tests/FILE.hd` runs one.
+[package]
+name = "command-tests"
+
+[[executable]]
+name = "start"
+module = "main"
+
+[[executable]]
+name = "signalled"
+module = "signalled"
+
+[[executable]]
+name = "orphaned"
+module = "orphaned"
+
+[[executable]]
+name = "asking"
+module = "asking"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+ConsoleInput = true
+Env = true
+FsRead = true
+Process = true
+
+[dev-capabilities]
+FsWrite = true
+Net = true
+Sys = true

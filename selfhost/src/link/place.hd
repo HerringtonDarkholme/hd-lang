@@ -1,0 +1,212 @@
+## The order of a program's functions in its module, which is their order in
+## memory: Wasmtime lays out the machine code by function number.
+##
+## The pages of a large program's hot code do not fit the table of recent
+## addresses (the TLB), so a call of a far function waits for its page's.
+## Each function therefore stands beside the callers that call it most, and the
+## functions that run most stand together.
+##
+## This is Pettis and Hansen's procedure placement ("Profile Guided Code
+## Positioning", PLDI 1990) with the two limits of HHVM's `hfsort` (Ottoni and
+## Maher, CGO 2017): the heaviest call first, a call joins the clusters of its
+## two functions, unless the result is larger than a few pages or would dilute
+## the hotter one. The clusters then follow each other by heat a byte. Both of
+## those read a profile. Here a call's weight is an estimate from the code: how
+## many loops and branches it is under (`Object.weights`), and how often its
+## function runs by the same estimate, from the callers down.
+##
+## It is for a program that outgrows that table ([`outgrows`]). In a smaller one
+## the order saves nothing, and only moves loops on and off the bounds of cache
+## lines.
+##
+## Cost: linear in the functions and their calls, for a fixed number of rounds,
+## plus one sort of the calls and one of the clusters.
+use std.cmp.min
+
+use pkg.wasm_opt.object.{ONCE, Object}
+
+# The power of two that is one run, in heat and in weight.
+let UNIT: u64 = u64(ONCE) - 1
+
+# How far down the calls a function's heat goes. A call chain is seldom longer,
+# and a recursive one has no end.
+let ROUNDS: usize = 12
+# The most heat of one function, and the most weight of its calls of another:
+# their product is below 2^63.
+let HOTTEST: u64 = 1 << 42
+let HEAVIEST: u64 = 1 << 20
+
+# The bytes of Wasm whose machine code 128 pages of 4 KB hold, the first-level
+# table of an x64 core: Cranelift makes some two bytes of each.
+let REACH: usize = 1 << 18
+# The most code of a cluster, in bytes of Wasm: some 8 pages of machine code.
+let CLUSTER: u64 = 16384
+# How many times less heat a byte a cluster may have than either of its parts.
+let DILUTED: f64 = 8.0
+
+# A call between two functions of the program, by their places in its list.
+struct Edge:
+    from: u32
+    to: u32
+    weight: u64
+
+# The clusters: the functions of each, linked from its first to its last.
+struct Clusters:
+    # By function: one nearer to its cluster's first, which is itself there.
+    up: List[u32]
+    next: List[u32]
+    # By a cluster's first function.
+    last: List[u32]
+    size: List[u64]
+    heat: List[u64]
+
+impl Clusters:
+    fn first(&mut self, k: u32) -> u32:
+        let k = k
+        while self.up[k] != k:
+            self.up[k] = self.up[self.up[k]]
+            k = self.up[k]
+        k
+
+    fn density(&self, k: u32) -> f64:
+        f64(self.heat[k]) / f64(self.size[k])
+
+    # Puts the cluster of `to` after the one of `from`, unless a limit says no.
+    fn join(&mut self, from: u32, to: u32) -> void:
+        a := self.first(from)
+        b := self.first(to)
+        size := self.size[a] + self.size[b]
+        if a == b || size > CLUSTER:
+            return
+        heat := self.heat[a] + self.heat[b]
+        hotter := self.density(a).max(self.density(b))
+        if f64(heat) / f64(size) * DILUTED < hotter:
+            return
+        self.up[b] = a
+        self.next[self.last[a]] = b
+        self.last[a] = self.last[b]
+        self.size[a] = size
+        self.heat[a] = heat
+
+## Whether the machine code of `defined` is more than the table of recent
+## addresses reaches. The pages of a smaller program stay in it in any order.
+pub fn outgrows(defined: &List[u32], objects: &List[Object]) -> bool:
+    let size: usize = 0
+    for id in defined:
+        size += objects[*id].bytes.len()
+    size > REACH
+
+## The functions of `defined` in the order they are to stand in. `index` gives
+## a symbol its function's place in `defined` plus `base`, and an import a
+## number below `base`.
+pub fn placed(
+    defined: &List[u32],
+    objects: &List[Object],
+    index: &List[u32],
+    base: u32,
+) -> List[u32]:
+    n := defined.len()
+    let mut edges: List[Edge] = []
+    # By callee: its edge from the function at hand, plus one.
+    let mut known: List[u32] = List::filled(n, 0)
+    for k in 0..n:
+        before := u32(edges.len())
+        object := &objects[defined[k]]
+        let mut weights = object.weights.iter()
+        for r in &object.relocs:
+            let .Call(id, _) = r.ins else:
+                continue
+            # Zero is a call that only leads to a trap.
+            often := weights.next().copied().unwrap_or(0)
+            if often == 0 || index[id] < base:
+                continue
+            to := index[id] - base
+            weight := 1u64 << u64(often - 1)
+            if known[to] > before:
+                at := known[to] - 1
+                edges[at].weight = min(edges[at].weight + weight, HEAVIEST)
+            else:
+                edges.push(Edge { from: u32(k), to, weight })
+                known[to] = u32(edges.len())
+    heat := heats(n, &edges)
+    let mut by_weight: List[(u64, u32)] = [for (k, e) in edges.iter().enumerate() => (
+        heat[e.from] * e.weight,
+        u32(k),
+    )]
+    # The heaviest first, and of equal ones the first.
+    by_weight.sort_by(fn(a, b): b._0.cmp(&a._0).then(a._1.cmp(&b._1)))
+    all := [for k in 0..n => u32(k)]
+    let mut clusters = Clusters {
+        up: all.clone(),
+        next: List::filled(n, u32(n)),
+        last: all.clone(),
+        size: [for id in defined => u64(objects[*id].bytes.len()) + 1],
+        heat,
+    }
+    for (_, k) in by_weight:
+        clusters.join(edges[k].from, edges[k].to)
+    let mut firsts: List[(f64, u32)] = [for k in all if clusters.up[k] == k => (
+        clusters.density(k),
+        k,
+    )]
+    firsts.sort_by(fn(a, b): b._0.total_cmp(a._0).then(a._1.cmp(&b._1)))
+    let mut out: List[u32] = []
+    for (_, first) in firsts:
+        let k = first
+        while k < u32(n):
+            out.push(defined[k])
+            k = clusters.next[k]
+    out
+
+# How often each function runs, in 256ths of a run of the program's start: once
+# for itself, since a host or a table may call it, and as its callers say.
+fn heats(n: usize, edges: &List[Edge]) -> List[u64]:
+    let mut heat: List[u64] = List::filled(n, 1 << UNIT)
+    for _ in 0..ROUNDS:
+        let mut next: List[u64] = List::filled(n, 1 << UNIT)
+        for e in edges:
+            next[e.to] = min(next[e.to] + (heat[e.from] * e.weight >> UNIT), HOTTEST)
+        heat = next
+    heat
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.wasm_opt.object.encode
+    use pkg.wasm_opt.case.case
+
+    # The order of the program whose function `k` is `bodies[k]`, with one
+    # import before them that `call 0` names.
+    fn order(bodies: &List[string]) -> List[u32]:
+        let mut objects: List[Object] = [Object {}]
+        for body in bodies:
+            objects.push(encode(&case(0, 0, body.clone()), false))
+        ids := [for k in 0..objects.len() => u32(k)]
+        placed(&[for k in 1..ids.len() => u32(k)], &objects, &ids, 1)
+
+    it("a callee follows the caller that calls it most"):
+        assert_equal(
+            order(
+                &[
+                    "call 0; call 4",
+                    "call 0",
+                    "call 0; call 2",
+                    "Loop; call 2; i32 1; BrIf 0; End; call 3",
+                ],
+            ),
+            # Function 4 calls 2 in a loop, so 2 is not beside 3.
+            [1, 3, 4, 2],
+        )
+
+    it("every function has one place, and a recursion ends"):
+        n := 400u32
+        bodies := [for k in 0..n => "Loop; call ${k * 7 % n + 1}; call ${(k + 1) % n + 1}; i32 1; BrIf 0; End"]
+        let mut out = order(&bodies)
+        out.sort()
+        assert_equal(out, [for k in 1..n + 1 => k])
+
+    it("only a large program is placed"):
+        objects := fn(size: usize) -> List[Object]:
+            [for _ in 0..2 => Object { bytes: List::filled(size, 0) }]
+        assert(!outgrows(&[0, 1], &objects(REACH / 2)))
+        assert(outgrows(&[0, 1], &objects(REACH / 2 + 1)))
+        assert(!outgrows(&[1], &objects(REACH)))

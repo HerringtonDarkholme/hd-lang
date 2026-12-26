@@ -1,0 +1,330 @@
+## `hd run`, `hd build` and the commands of a package's manifest, on the
+## samples in `examples` and on small packages, with the cache in a directory of
+## the test: a second run is warm.
+use pkg.world.needing
+use pkg.{Place, checkout, exits, place, prints, program, version, wasmtime}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.{Command, Process, ProcessOutput}
+use std.testing.TestRunner
+use std.time.minutes
+
+# Points `command`'s git at no global configuration and sends every remote URL
+# `hd` tries (HTTPS and SSH) to a local path that does not exist, so a test that
+# names a remote requirement fails at once and never reaches the network. Git
+# reads the rewrite from the environment, so no file is left behind.
+fn offline(command: *mut Command) -> *mut Command $ Sys:
+    none := if $.use(Sys).os() == .Ok("windows"): "NUL" else: "/dev/null"
+    _ := command.env("GIT_CONFIG_GLOBAL", none)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_COUNT", "3")
+    # cost: three prefixes.
+    for (i, from) in [(0, "https://"), (1, "ssh://git@"), (2, "git@")]:
+        _ := command.env("GIT_CONFIG_KEY_$i", "url.file:///hd-no-such-remote/.insteadOf")
+            .env("GIT_CONFIG_VALUE_$i", from)
+    command
+
+# A file of the checkout.
+fn source!(path: string) -> string $ FsRead:
+    read_text!(checkout!().join(path)).expect(path)
+
+fn hello!() -> string $ FsRead:
+    source!("spec/conformance/cli/workspace-root-members/app/src/main.hd")
+
+# What each sample prints. A directory is a package, run as `hd run` from
+# inside it; a file is a single-file program, run as `hd FILE`.
+let SAMPLES: List[(string, string)] = [
+    (
+        "examples/contracts.hd",
+        "reserved 2 lamp; 1 left\nnot enough 'desk': requested 20, available 12\n",
+    ),
+    (
+        "examples/package",
+        "Ada: subtotal 42.00; tax 3.36; total 45.36\nGrace: subtotal 21.00; tax 1.68; total 22.68\n",
+    ),
+    ("arith/main.hd", "7\n9\n3\n55\n-1\n0\n1\n16\n-10\n"),
+    ("data", "3\n-4\n7\n30\n"),
+    ("generic", "1\n6\n5\n"),
+    ("trait", "12\n13\n101\n7\n"),
+    ("std_types", "42\n"),
+    # `List`, `Map`, `Option`, `Result`, strings with interpolation, a user
+    # trait, a closure, `match`, `for` and std's own `println`.
+    (
+        "exit/main.hd",
+        "total 14 of 5\n40\nrect 6\ncircle 12\nfound 4\nmissing\nok 3\nerr divide by zero\nnum 7\nplus\nword hi\nann 31, cy 40\n31 years\n3\n",
+    ),
+    # Module initialization across two modules. `prices` initializes before
+    # `main`'s top level, which reads its `markup`, and both run before `main`.
+    ("init", "hello\n15\n1\n5\n2\n"),
+    # `main!` awaits a host timer, then two timed operations with `join!`, then
+    # a `race!` whose loser is cancelled mid-wait: its `defer` runs and its end
+    # never does.
+    (
+        "suspend/main.hd",
+        "slept\nall 10 20\nrace 30\nstart 1\nstart 2\ndone 2\ncleanup 2\ndone 1\ncleanup 1\nstart 3\nstart 4\ndone 3\ncleanup 3\ncleanup 4\n",
+    ),
+    # `defer` on each kind of exit: falling off the end (last in, first out),
+    # `return`, `continue`, `break`, a failing `?` and a nested scope's
+    # `return`.
+    (
+        "defer/main.hd",
+        "5\nerr bad\nok 2\n7\nnormal: body\nnormal: second registered\nnormal: first registered\nreturn: cleanup 5\nloop: cleanup 1\nloop: cleanup 2\nloop: after\ntry: cleanup x\ntry: cleanup y\nnested: inner\nnested: outer\n",
+    ),
+    # Shared enum data (read across modules), `$x` of a top-level binding, and
+    # `for` over ranges and a list.
+    (
+        "gaps",
+        "200 OK false\n404 Not Found false\n503 Service Unavailable true\nlevel 1 top 9\nhi\n0\n1\n2\n25\ntick\ntick\na\nb\n",
+    ),
+    # #146: bang calls in branch and loop arms, on the ready path and then the
+    # resume path, validate and give the same values.
+    ("await_branches/main.hd", "2 10 30 3 41 50 60 31 3\n2 10 30 3 41 50 60 31 3\n"),
+]
+
+it("runs the samples cold and then warm", timeout=5minutes):
+    at := place!("samples", [])
+    # cost: two runs of each of 13 programs.
+    for round in ["cold", "warm"]:
+        for (name, expected) in &SAMPLES:
+            folder := if name.starts_with("examples/"):
+                ""
+            else:
+                "crates/hd_command/tests/cases/samples"
+            target := checkout!().join(folder).join(name)
+            ran := if name.ends_with(".hd"):
+                at.hd!([target.to_string()])
+            else:
+                at.command!(["run"]).current_dir(target).run!().unwrap()
+            assert_equal((ran.status, ran.stdout), (0, expected), "$name ($round): ${ran.stderr}")
+
+# `main` returning `.Err` prints the error's report on standard error and exits
+# with status 1 (module.entry.err-sources-to-stderr).
+it("exits with the report of main's error"):
+    at := place!("error", [])
+    file := checkout!().join("crates/hd_command/tests/cases/samples/err_exit/main.hd").to_string()
+    ran := at.hd!([file])
+    assert_equal((ran.status, ran.stdout, ran.stderr), (1, "got 1\n", "oops: too big\n"))
+
+# `cli.stdin.program`: with no arguments and piped standard input, `hd` runs
+# the input as a single-file program, and reports a broken one as `main.hd`.
+it("runs its input as a single-file program"):
+    at := place!("input", [])
+    ran := at.command!([]).stdin(program!("prints_one.hd")).run!().unwrap()
+    assert_equal((ran.status, ran.stdout, ran.stderr), (0, "1\n", ""))
+    text := source!("spec/conformance/cli/json-run/broken.hd")
+    broken := at.command!([]).stdin(text).run!().unwrap()
+    assert(broken.status != 0, broken.stdout)
+    assert(broken.stderr.contains("main.hd"), broken.stderr)
+    assert(broken.stderr.contains("unknown-name"), broken.stderr)
+
+# `cli.mode.package.nearest`: `hd run` runs the package's one executable from a
+# directory below the package. A CLI case runs every command in the case's own
+# directory, so this stays here.
+it("runs the one executable from below the package"):
+    case := "spec/conformance/cli/program-leaves-test-code-out"
+    at := place!(
+        "shop",
+        [
+            ("hd.toml", prints("shop")),
+            ("main.hd", source!("$case/main.hd")),
+            ("tasks/seed.hd", source!("$case/tasks/seed.hd")),
+        ],
+    )
+    ran := at.at("tasks").hd!(["run"])
+    assert_equal((ran.status, ran.stdout), (0, "main\n"), ran.stderr)
+
+# Wasmtime gives a bad string slice the panic Node gives it. Node's four are
+# the `std-text` stage cases of `hd_driver` (`a-slice-*`,
+# `a-reversed-slice-*`).
+it("tells a slice inside a character from one out of bounds"):
+    wasmtime()
+    at := place!("slices", [])
+    # cost: four programs.
+    for (start, end, message) in [
+        (0, 2, "string slice offset is inside a character"),
+        (2, 3, "string slice offset is inside a character"),
+        (0, 7, "string slice out of bounds"),
+        (4, 3, "string slice out of bounds"),
+    ]:
+        text := program!("run/slice.hd").replace("START", "$start").replace("END", "$end")
+        at.write!([("bad.hd", text)])
+        ran := at.hd!(["--engine", "wasmtime", "bad.hd"])
+        exits(&ran, 3)
+        assert(ran.stderr.contains("panic: index-out-of-bounds: $message"), ran.stderr)
+
+# `cli.command.help`, `cli.command.help.command`: the command list names every
+# command, and one command's help names its flags.
+it("lists the commands, and each command's flags"):
+    at := place!("help", [])
+    # cost: a fixed list of names in each of two texts.
+    for args in [["help"], ["--help"]]:
+        listed := at.hd!(args)
+        exits(&listed, 0)
+        for name in [
+            "FILE.wasm",
+            "build",
+            "run",
+            "test",
+            "check",
+            "lint",
+            "doc",
+            "new",
+            "add",
+            "update",
+            "remove",
+            "fetch",
+            "clean",
+            "fmt",
+            "cache gc",
+            "help",
+        ]:
+            assert(listed.stdout.contains("\n  $name "), "$name: ${listed.stdout}")
+    add := at.hd!(["help", "add"])
+    exits(&add, 0)
+    assert(add.stdout.contains("--dev"), add.stdout)
+    assert_equal(at.hd!(["add", "--help"]).stdout, add.stdout)
+    assert(at.hd!(["clean", "--help"]).stdout.contains("--cache"))
+    # `cli.build.output.file-artifact`, `cli.run.package-only`: what
+    # `hd build FILE` writes, in both profiles, and that it needs a package.
+    build := at.hd!(["help", "build"]).stdout
+    for words in ["build/debug/files/STEM.wasm", "build/release/files/", "Outside a package"]:
+        assert(build.contains(words), "$words: $build")
+    exits(&at.hd!(["help", "bogus"]), 101)
+
+# `cli.new.app`, `cli.new.workspace-member`, `cli.new.existing`: a new
+# application under a workspace root runs at once and joins `members`; a second
+# `hd new` over it writes nothing.
+it("makes a package that joins its workspace"):
+    at := place!("new", [("hd.toml", "[workspace]\nmembers = [\"old\"]\n")])
+    exits(&at.hd!(["new", "--app", "--vcs", "none", "my-app"]), 0)
+    assert_equal(at.read!("hd.toml"), "[workspace]\nmembers = [\"old\", \"my-app\"]\n")
+    assert(at.has!("my-app/tests/my_app.hd"), "no test")
+    made := at.read!("my-app/hd.toml")
+    let (_, granted) = made.split_once("[capabilities]\n").expect(made)
+    for key in ["Console", "Args", "Clock", "Random"]:
+        assert(granted.contains("$key = true\n"), made)
+    ran := at.at("my-app").hd!(["run"])
+    assert_equal((ran.status, ran.stdout), (0, "hello, world\n"), ran.stderr)
+    exits(&at.hd!(["new", "--lib", "--vcs", "none", "my-app"]), 101)
+    assert(!at.has!("my-app/src/lib.hd"), "it wrote over a package")
+
+# `cli.clean.cache.*`: `hd clean --cache` removes the read-only fetched
+# versions and the compiled entries, and keeps the cache directory; a directory
+# that holds anything else is no cache, and nothing goes.
+it("cleans only a cache of hd"):
+    at := place!(
+        "clean",
+        [
+            ("cache/pkg/github.com/acme/json@2.1.0/hd.toml", prints("json")),
+            ("cache/pkg/github.com/acme/json@2.1.0/src/none", ""),
+            ("cache/obj/check/none", ""),
+            ("mine/notes.txt", "mine"),
+        ],
+    )
+    if $.use(Sys).os() != .Ok("windows"):
+        for folder in ["src", ""]:
+            version := at.root.join("cache/pkg/github.com/acme/json@2.1.0")
+            set_permissions!(version.join(folder), 0o555).unwrap()
+    clean := fn!(cache: string) -> ProcessOutput:
+        path := at.root.join(cache).to_string()
+        at.command!(["clean", "--cache"]).env("HD_CACHE", path).run!().unwrap()
+    cleaned := clean!("cache")
+    exits(&cleaned, 0)
+    said := "removed github.com/acme/json@2.1.0\nremoved 1 version from "
+    assert(cleaned.stdout.starts_with(said), cleaned.stdout)
+    assert(at.has!("cache"), "the cache itself is gone")
+    assert(!at.has!("cache/pkg") && !at.has!("cache/obj"), "it is not empty")
+    again := clean!("cache").stdout
+    assert(again.contains("is empty"), again)
+    exits(&clean!("mine"), 101)
+    assert_equal(at.read!("mine/notes.txt"), "mine")
+
+# A tree hash's form, which `hd.sum` lines hold.
+let HASH: string = "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+# A package `name` that requires `money`, a package in its folder.
+fn moneyed!(name: string, own: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        name,
+        [
+            ("hd.toml", own),
+            ("money/hd.toml", prints("money")),
+            ("money/src/lib.hd", program!("one.hd")),
+            ("src/main.hd", hello!()),
+        ],
+    )
+
+# `cli.dep.remove`, `cli.dep.edit`, `cli.dep.edit.empty-table`,
+# `cli.dep.tidy-assets`: `hd remove` deletes the key's line and an emptied
+# table's header, keeps the other lines, and tidies `hd.sum` to the selection;
+# a NAME of neither table is an error.
+it("removes a requirement's line and keeps the others"):
+    kept := "[package]\nname = \"app\"  # mine\n\n[capabilities]\nConsole = true\n\n[dependencies]\nmoney = { path = \"money\" }\n"
+    at := moneyed!("remove", kept + "\n[dev-dependencies]\njson = \"github.com/acme/json@2.1.0\"\n")
+    json := "github.com/acme/json@2.1.0"
+    at.write!([("hd.sum", "$json $HASH\n$json/hd.toml $HASH\ngithub.com/acme/yaml@1.0.0 $HASH\n")])
+    exits(&offline(at.command!(["remove", "json"])).run!().unwrap(), 0)
+    assert_equal(at.read!("hd.toml"), kept)
+    # Tidy keeps one entry per selected version and read manifest, and no
+    # other: nothing is selected now, so not even yaml's line stays.
+    assert_equal(at.read!("hd.sum"), "")
+    again := offline(at.command!(["remove", "json"])).run!().unwrap()
+    exits(&again, 101)
+    assert(again.stderr.contains("`json` is no key"), again.stderr)
+
+# `cli.dep.fetch-assets`, `cli.dep.path`: with path requirements only there is
+# nothing to fetch and no `hd.sum` line to add; a remote requirement needs a
+# fetch.
+it("fetches nothing for path requirements"):
+    at := moneyed!("fetch", needing("shop", "money = { path = \"money\" }\n"))
+    ran := at.hd!(["fetch", "--format", "json"])
+    exits(&ran, 0)
+    assert(ran.stdout.starts_with("{\"kind\":\"summary\""), ran.stdout)
+    assert(!at.has!("hd.sum"), "it wrote hd.sum")
+    at.write!([("hd.toml", needing("shop", "json = \"github.com/acme/json@2.1.0\"\n"))])
+    # The remote is unreachable at once: both its URLs map to a missing path.
+    remote := offline(at.command!(["fetch"])).run!().unwrap()
+    exits(&remote, 101)
+    assert(remote.stderr.contains("fetch-failed"), remote.stderr)
+
+# `cli.workspace.select.anywhere`: `-p NAME` picks the member from inside
+# another member, and an unknown NAME names the workspace. A CLI case runs
+# every command in its own directory, and the message holds the workspace's
+# absolute path, so these two stay here; the rest is `cli/workspace-run-name`.
+it("runs a member's task from inside another member"):
+    says := program!("prints_ok.hd")
+    at := place!(
+        "workspace",
+        [
+            ("hd.toml", "[workspace]\nmembers = [\"web\", \"api\"]\n"),
+            (
+                "web/hd.toml",
+                prints("web") + "\n[[executable]]\nname = \"serve\"\nmodule = \"serve\"\n",
+            ),
+            ("web/src/serve.hd", says.replace("ok", "serving")),
+            ("web/tasks/seed.hd", says.replace("ok", "seeded web")),
+            ("api/hd.toml", prints("api")),
+            ("api/tasks/seed.hd", says.replace("ok", "seeded api")),
+            ("api/tasks/audit.hd", says.replace("ok", "audited")),
+        ],
+    )
+    ran := at.at("web").hd!(["run", "--package", "api", "seed"])
+    assert_equal((ran.status, ran.stdout), (0, "seeded api\n"), ran.stderr)
+    unknown := at.hd!(["run", "-p", "nope", "seed"])
+    exits(&unknown, 101)
+    assert(unknown.stderr.contains("`-p nope` names no member"), unknown.stderr)
+
+# The release archive and setup-hd action use the compiler's own version.
+it("prints its version without a build or a cache"):
+    at := place!("version", [])
+    missing := at.root.join("none")
+    ran := at.command!(["--version"])
+        .env("HD_CACHE", missing.to_string())
+        .env("HD_CACHE_MAX_SIZE", "invalid")
+        .env("HD_ENGINE", "no-such-engine")
+        .env("HD_STD", missing.join("std").to_string())
+        .run!()
+        .unwrap()
+    assert_equal((ran.status, ran.stdout, ran.stderr), (0, "hd ${version!()}\n", ""))
+    assert(stat!(missing).unwrap().is_none(), "it made a cache")

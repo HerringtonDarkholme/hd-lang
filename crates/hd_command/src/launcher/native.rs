@@ -296,7 +296,7 @@ mod tests {
     use super::*;
 
     /// The lock files that Wasmtime gives a program: what
-    /// `tests/all/launcher.rs` has a program on Node do.
+    /// `tests/command/tests/launcher.hd` has a program on Node do.
     #[test]
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
@@ -304,11 +304,11 @@ mod tests {
         for (file, text) in [
             (
                 "hd.toml",
-                include_str!("../../tests/all/programs/launcher/hd.toml"),
+                include_str!("../../tests/command/programs/launcher/hd.toml"),
             ),
             (
                 "src/main.hd",
-                include_str!("../../tests/all/programs/launcher/locks.hd"),
+                include_str!("../../tests/command/programs/launcher/locks.hd"),
             ),
             (
                 "src/host.hd",
@@ -346,7 +346,7 @@ mod tests {
             &Arc::default(),
         )?;
         assert_eq!(end, RunEnd::Exit(0));
-        let expected = include_str!("../../tests/all/programs/launcher/locks.txt");
+        let expected = include_str!("../../tests/command/programs/launcher/locks.txt");
         assert_eq!(
             std::fs::read_to_string(&said).map_err(|e| e.to_string())?,
             expected.replace("9.8.7", crate::disk::TOOLCHAIN)

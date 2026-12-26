@@ -12,6 +12,7 @@ fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) ->
 > app/main/total
 >   release string? (last use)
     for row in &rows:
+>   release List[string] (last use)
         sum += row.len()
     sum
 
@@ -34,6 +35,7 @@ fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) ->
 > app/main/total
 >   release string? (last use)
     for row in &rows:
+>   release List[string] (last use)
         sum += row.len()
     sum
 
@@ -45,7 +47,6 @@ tests:
         assert_equal(total(rows), 60)
 == @build: release
 # @dump: tests counts
-> no count operations
 # @build: dev | checked | release | release checked
 # fn.default.earlier-borrows: a default borrows the earlier arguments, so a call
 # that omits one still moves a `List` argument into its callee: no copy
@@ -54,6 +55,8 @@ use std.testing.assert_equal
 
 fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
     let mut sum = extra
+> app/main/total
+>   release List[string] (last use)
     for row in &rows:
         sum += row.len()
     sum
@@ -66,7 +69,6 @@ tests:
         assert_equal(total(rows), 60)
 == @build: release checked
 # @dump: tests counts
-> no count operations
 # @build: dev | checked | release | release checked
 # fn.default.earlier-borrows: a default borrows the earlier arguments, so a call
 # that omits one still moves a `List` argument into its callee: no copy
@@ -75,6 +77,8 @@ use std.testing.assert_equal
 
 fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
     let mut sum = extra
+> app/main/total
+>   release List[string] (last use)
     for row in &rows:
         sum += row.len()
     sum

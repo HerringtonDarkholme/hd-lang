@@ -69,7 +69,7 @@ fn a_file_with_errors_is_reported_by_the_embedded_stage() {
     let dir = empty_package("syntax");
     std::fs::write(
         dir.join("src/main.hd"),
-        include_str!("programs/selfhost/lexer_errors.hd"),
+        include_str!("../command/programs/selfhost/lexer_errors.hd"),
     )
     .unwrap();
     let work = dir.join("work.json");
@@ -91,7 +91,7 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
     let dir = empty_package("emit");
     std::fs::write(
         dir.join("src/main.hd"),
-        include_str!("programs/selfhost/ported_units.hd"),
+        include_str!("../command/programs/selfhost/ported_units.hd"),
     )
     .unwrap();
     std::fs::write(
@@ -126,14 +126,14 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
 #[test]
 fn a_link_gives_the_same_module_on_any_number_of_threads() {
     let dir = empty_package("threads");
-    let step = include_str!("programs/selfhost/long_step.hd");
+    let step = include_str!("../command/programs/selfhost/long_step.hd");
     let call = "    stepNUMBER(&mut all)\n";
     let numbered = |text: &str| -> String {
         (0..600)
             .map(|k| text.replace("NUMBER", &k.to_string()))
             .collect()
     };
-    let main = include_str!("programs/selfhost/long_main.hd");
+    let main = include_str!("../command/programs/selfhost/long_main.hd");
     assert!(main.contains(call));
     let main = main.replace(call, &numbered(call)) + "\n" + &numbered(step);
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
@@ -182,13 +182,13 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
     .unwrap();
     // `main` calls `note` and six functions that call `util.bump`.
     let steps = 6;
-    let main = include_str!("programs/selfhost/rebuild_main.hd");
+    let main = include_str!("../command/programs/selfhost/rebuild_main.hd");
     let noted = main.replace("x * 7", "x * 9");
     let unused = format!(
         "{noted}\n{}",
-        include_str!("programs/selfhost/rebuild_unused.hd")
+        include_str!("../command/programs/selfhost/rebuild_unused.hd")
     );
-    let util = include_str!("programs/selfhost/rebuild_util.hd");
+    let util = include_str!("../command/programs/selfhost/rebuild_util.hd");
     let bumped = util.replace("x + 1", "x + 2");
     let write = |main: &str, util: &str| {
         std::fs::write(dir.join("src/main.hd"), main).unwrap();
@@ -286,14 +286,17 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
 fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     let dir = empty_package("front");
     let work = dir.join("work.json");
-    let shapes = include_str!("programs/selfhost/shapes.hd");
+    let shapes = include_str!("../command/programs/selfhost/shapes.hd");
     for (file, text) in [
         (
             "src/main.hd",
-            include_str!("programs/selfhost/resolver_main.hd"),
+            include_str!("../command/programs/selfhost/resolver_main.hd"),
         ),
         ("src/shapes.hd", shapes),
-        ("src/broken.hd", include_str!("programs/selfhost/broken.hd")),
+        (
+            "src/broken.hd",
+            include_str!("../command/programs/selfhost/broken.hd"),
+        ),
     ] {
         std::fs::write(dir.join(file), text).unwrap();
     }
@@ -377,7 +380,7 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
         // with `from` replaced by `to`.
         let module = |k: usize, (from, to): (&str, &str)| {
             let next = ((k + 1) % modules).to_string();
-            let text = include_str!("programs/selfhost/cycle.hd")
+            let text = include_str!("../command/programs/selfhost/cycle.hd")
                 .replace("NEXT", &next)
                 .replace("HERE", &k.to_string())
                 .replace(from, to);
@@ -420,11 +423,11 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
 #[test]
 fn a_hint_reads_the_import_index_the_front_stage_built_once() {
     let resolver = (
-        include_str!("programs/selfhost/hint_type.hd"),
+        include_str!("../command/programs/selfhost/hint_type.hd"),
         "unknown-type: no type named `StringBuilder`; add `use std.text.StringBuilder`",
     );
     let checker = (
-        include_str!("programs/selfhost/hint_value.hd"),
+        include_str!("../command/programs/selfhost/hint_value.hd"),
         "unknown-name: `min` is not defined; add `use std.cmp.min`",
     );
     for (name, order) in [
@@ -457,7 +460,7 @@ fn a_repl_input_builds_the_import_index_of_all_of_std() {
     let out = run(&dir, &work, &["--repl", "session.in"], "1");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("`missing` is not defined"), "{out:?}");
-    let program = include_str!("programs/selfhost/hint_homes.hd");
+    let program = include_str!("../command/programs/selfhost/hint_homes.hd");
     std::fs::write(dir.join("src/main.hd"), program).unwrap();
     let out = check(&dir, &work);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -480,11 +483,11 @@ fn a_program_is_checked_in_the_front_stage() {
         ),
         (
             "src/main.hd",
-            include_str!("programs/selfhost/checker_main.hd"),
+            include_str!("../command/programs/selfhost/checker_main.hd"),
         ),
         (
             "src/numbers.hd",
-            include_str!("programs/selfhost/numbers.hd"),
+            include_str!("../command/programs/selfhost/numbers.hd"),
         ),
     ] {
         std::fs::write(dir.join(file), text).unwrap();
@@ -500,7 +503,7 @@ fn a_program_is_checked_in_the_front_stage() {
 
     std::fs::write(
         dir.join("src/early.hd"),
-        include_str!("programs/selfhost/early.hd"),
+        include_str!("../command/programs/selfhost/early.hd"),
     )
     .unwrap();
     let out = check(&dir, &work);
@@ -522,9 +525,18 @@ fn a_program_is_checked_in_the_front_stage() {
 fn the_modules_of_a_cycle_are_checked_apart() {
     let dir = empty_package("cycle");
     for (file, text) in [
-        ("left", include_str!("programs/selfhost/cycle_left.hd")),
-        ("middle", include_str!("programs/selfhost/cycle_middle.hd")),
-        ("right", include_str!("programs/selfhost/cycle_right.hd")),
+        (
+            "left",
+            include_str!("../command/programs/selfhost/cycle_left.hd"),
+        ),
+        (
+            "middle",
+            include_str!("../command/programs/selfhost/cycle_middle.hd"),
+        ),
+        (
+            "right",
+            include_str!("../command/programs/selfhost/cycle_right.hd"),
+        ),
     ] {
         std::fs::write(dir.join("src").join(file).with_extension("hd"), text).unwrap();
     }
@@ -556,7 +568,8 @@ fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     let dir = empty_package("match-work");
     let write = |arms: u64| {
         let mut text = String::new();
-        for line in include_str!("programs/selfhost/match_work.hd").split_inclusive('\n') {
+        for line in include_str!("../command/programs/selfhost/match_work.hd").split_inclusive('\n')
+        {
             if line.contains("if g") {
                 text.push_str(&line.repeat(500));
             } else if line.contains("=> 8") {
@@ -622,7 +635,7 @@ fn optimized_in(dir: &Path, main: &str, jobs: &str) -> (Vec<u8>, String) {
 /// (`CacheVerification::Always`), so there the units it reuses show it.
 #[test]
 fn a_rebuild_after_a_callees_edit_makes_the_module_of_a_clean_build() {
-    let reads = include_str!("programs/selfhost/shelf.hd");
+    let reads = include_str!("../command/programs/selfhost/shelf.hd");
     let holds = reads.replace("shelf.seen += row.len()", "shelf.rows.push(row)");
     assert_ne!(reads, holds);
     let dir = empty_package("opt-edit");
@@ -707,7 +720,7 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
 fn a_wrong_use_path_of_an_unreached_module_is_an_error() {
     let dir = empty_package("unbuilt");
     std::fs::write(dir.join("src/main.hd"), "pub fn main() -> void: pass\n").unwrap();
-    let unreached = include_str!("programs/selfhost/unbuilt_uses.hd");
+    let unreached = include_str!("../command/programs/selfhost/unbuilt_uses.hd");
     std::fs::write(dir.join("src/unreached.hd"), unreached).unwrap();
     let out = crate::hd_cmd(&dir, &dir.join("cache"))
         .arg("run")

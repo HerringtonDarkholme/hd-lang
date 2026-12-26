@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $t0 i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -32,15 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=112
     global.get $"impl Fast for Tree.regular#evaluating"
     if
       i32.const 1
@@ -75,6 +66,9 @@
       local.get $seen.entry_capacity
       i32.eq
       if
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=112
         local.get $t0
         local.get $seen.slots.ptr
         i32.store $heap offset=120
@@ -130,6 +124,9 @@
       i32.mul
       i32.add
       local.set $base
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=72
       local.get $t0
       local.get $seen.seed
       i64.store $heap offset=80
@@ -428,6 +425,9 @@
       i32.mul
       i32.add
       local.set $base
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
       local.get $t0
       local.get $seen.seed
       i64.store $heap offset=24

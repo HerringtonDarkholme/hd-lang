@@ -1,0 +1,100 @@
+## `` [`NAME`] `` links in `hd doc` pages (`cli.doc.link.*`): resolved in the
+## module scope of the documented item, relative to the page that holds them. A
+## name that resolves to no item, or to a private item the run does not
+## document, is a `broken-doc-link` finding from `hd lint`. `hd doc` still
+## writes the pages but reports compiler errors only.
+use pkg.{Place, exits, manifest, place, plain_page, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+
+fn shop!() -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop") + "\n[dependencies]\nmoney = { path = \"money\" }\n"),
+            ("money/hd.toml", manifest("money")),
+            ("money/src/lib.hd", program!("doc_links/money.hd")),
+            ("src/lib.hd", program!("doc_links/lib.hd").replace("[`Cart.add`]", "`Cart.add`")),
+            ("src/cart.hd", program!("doc_links/cart.hd")),
+            ("src/shop/mod.hd", program!("doc_links/shop.hd")),
+            ("src/shop/deep.hd", program!("doc_links/deep.hd")),
+        ],
+    )
+
+# Runs `hd ARGS`, which passes; everything it printed.
+fn said!(shop: &Place, args: List[string]) -> string $ Env + FsRead + FsWrite + Process:
+    ran := shop.hd!(args)
+    exits(&ran, 0)
+    ran.stderr + ran.stdout
+
+it("resolves links across modules and nested pages"):
+    shop := shop!()
+    _ := said!(&shop, ["doc"])
+    cart := shop.read!("build/doc/cart.md")
+    assert(cart.contains("summed by `pkg.total`."), cart)
+    assert(cart.contains("Adds to a `cart.Cart`."), cart)
+    deep := shop.read!("build/doc/shop/deep.md")
+    assert(deep.contains("See `pkg.total` and `cart.Cart.add`."), deep)
+    html := shop.read!("build/doc/shop/deep.html")
+    assert(html.contains("<a href=\"../pkg/fn.total.html\"><code>total</code></a>"), html)
+    root := shop.read!("build/doc/pkg.md")
+    plain_page(root)
+    assert(root.contains("`std.text.split`"), root)
+
+it("checks a dependency's name and shows it as code"):
+    shop := shop!()
+    _ := said!(&shop, ["doc"])
+    cart := shop.read!("build/doc/cart.md")
+    assert(
+        cart.contains(
+            "costs `dep.money.cents`, `dep.money.Sum.double`, `dep.money.Sum.n` and `sluggify`, not `Sum.nope`.",
+        ),
+        cart,
+    )
+    # Only the names that resolve to nothing are reported by lint.
+    lint := said!(&shop, ["lint"])
+    # cost: three searches of one report, here and below.
+    for found in ["broken-doc-link", "sluggify", "Sum.nope"]:
+        assert(lint.contains(found), lint)
+    for resolved in ["`[`cents`]`", "[`Sum.double`]", "[`Sum.n`]"]:
+        assert(!lint.contains(resolved), lint)
+
+it("warns of a broken link and writes the pages"):
+    shop := shop!()
+    doc := said!(&shop, ["doc", "--out", "site"])
+    assert(!doc.contains("broken-doc-link"), doc)
+    lint := said!(&shop, ["lint"])
+    for found in ["warning", "broken-doc-link", "src/cart.hd"]:
+        assert(lint.contains(found), lint)
+    # cost: one lookup per page listed here.
+    for page in ["pkg.md", "pkg.html", "cart.md", "cart.html", "shop/deep.md"]:
+        assert(shop.has!("site/$page"), page)
+
+it("warns of a private target unless private items are documented"):
+    shop := shop!()
+    _ := said!(&shop, ["doc", "--out", "site"])
+    public := shop.read!("site/pkg.md")
+    assert(public.contains("Sums a `helper` result"), public)
+    lint := said!(&shop, ["lint"])
+    assert(lint.contains("helper") && lint.contains("private"), lint)
+
+    doc := said!(&shop, ["doc", "--private", "--out", "site"])
+    private := shop.read!("site/pkg.md")
+    assert(private.contains("Sums a `pkg.helper` result"), private)
+    assert(!doc.contains("helper"), doc)
+
+it("applies the policy of a broken link in lint"):
+    shop := shop!()
+    allowed := said!(&shop, ["lint", "--allow", "broken-doc-link"])
+    assert(!allowed.contains("broken-doc-link"), allowed)
+    denied := shop.hd!(["lint", "--deny", "broken-doc-link"])
+    exits(&denied, 101)
+    all := denied.stderr + denied.stdout
+    assert(all.contains("error") && all.contains("broken-doc-link"), all)
+
+it("reports only what a file reaches when it lints one"):
+    lint := said!(&shop!(), ["lint", "src/lib.hd"])
+    assert(lint.contains("helper"), lint)
+    assert(!lint.contains("sluggify") && !lint.contains("Sum.nope"), lint)

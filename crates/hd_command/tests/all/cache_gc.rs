@@ -16,10 +16,10 @@ fn scratch(name: &str) -> Scratch {
     Scratch::new(env!("CARGO_TARGET_TMPDIR"), name)
 }
 
-const CART: &str = include_str!("programs/cache_gc/cart.hd");
-const TAX: &str = include_str!("programs/cache_gc/tax.hd");
-const MAIN: &str = include_str!("programs/cache_gc/main.hd");
-const GROWTH_TAX: &str = include_str!("programs/cache_gc/growth_tax.hd");
+const CART: &str = include_str!("../command/programs/cache_gc/cart.hd");
+const TAX: &str = include_str!("../command/programs/cache_gc/tax.hd");
+const MAIN: &str = include_str!("../command/programs/cache_gc/main.hd");
+const GROWTH_TAX: &str = include_str!("../command/programs/cache_gc/growth_tax.hd");
 
 /// A package `shop` of three modules in `src`.
 fn package(name: &str) -> Scratch {
@@ -343,7 +343,7 @@ fn a_recently_hit_entry_outlives_older_ones() {
     // which mark their entries used.
     std::fs::write(
         pkg.join("src/tax.hd"),
-        include_str!("programs/cache_gc/a_recently_hit_entry_outlives_older_ones.hd"),
+        include_str!("../command/programs/cache_gc/a_recently_hit_entry_outlives_older_ones.hd"),
     )
     .expect("write");
     let r = hd(&pkg, &cache, None, &["check"]);
@@ -614,7 +614,7 @@ fn together(dir: &Path, cache: &Path, files: &[String]) -> Vec<(u64, u64)> {
 fn processes_checking_one_program_together_compute_each_entry_once() {
     for n in [4, 16] {
         let dir = scratch(&format!("compute-once-{n}"));
-        std::fs::write(dir.join("a.hd"), include_str!("programs/cache_gc/processes_checking_one_program_together_compute_each_entry_once.hd")).expect("write");
+        std::fs::write(dir.join("a.hd"), include_str!("../command/programs/cache_gc/processes_checking_one_program_together_compute_each_entry_once.hd")).expect("write");
         let alone = together(&dir, &dir.join("alone"), &["a.hd".to_owned()]);
         let cache = dir.join("cache");
         let runs = together(&dir, &cache, &vec!["a.hd".to_owned(); n]);

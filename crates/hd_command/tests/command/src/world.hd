@@ -1,0 +1,199 @@
+## Remote dependencies with no network: each "remote" is a repository of the
+## test's own directory, and git's `url.<base>.insteadOf`, in a global git
+## configuration of the test, maps `https://github.com/` to it. The environment
+## is cleared, so `HOME`, `HD_CACHE` and git's configuration are the test's own:
+## no test reads the user's git configuration, credentials or cache.
+use pkg.{Place, exits, place, prints, program, tested, unix}
+use std.crypto.sha256.sha256
+use std.encoding.base64.Base64
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, remove_dir_all, set_permissions, write_text}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{Command, Process, ProcessOutput}
+use std.testing.TestRunner
+
+## Files of a package: each a path and a text.
+pub type Files = List[(string, string)]
+
+## A test's directory: its remotes, home, cache and packages.
+pub struct World:
+    pub at: Place
+
+## A world with no remote.
+pub fn world!() -> World $ FsRead + FsWrite + Sys + TestRunner:
+    unix()
+    at := place!(
+        "world",
+        [
+            ("bin/ssh", program!("deps/ssh.sh")),
+            ("bin/user-ssh", program!("deps/user_ssh.sh")),
+            ("home/none", ""),
+            ("remotes/none", ""),
+        ],
+    )
+    at.write!(
+        [
+            (
+                "gitconfig",
+                [
+                    "[user]",
+                    "name = hd test",
+                    "email = test@example.invalid",
+                    "[init]",
+                    "defaultBranch = main",
+                    "[tag]",
+                    "gpgSign = false",
+                    "[commit]",
+                    "gpgSign = false",
+                    "",
+                ].join("\n"),
+            ),
+        ],
+    )
+    for name in ["ssh", "user-ssh"]:
+        set_permissions!(at.root.join("bin").join(name), 0o755).expect(name)
+    made := World { at }
+    made.map!("https://github.com/", "remotes/")
+    made
+
+impl World:
+    ## The path `path` of the world.
+    pub fn path(&self, path: string) -> Path:
+        self.at.root.join(path)
+
+    ## The arguments of each call of the fake ssh, and of the user's command,
+    ## as `user-ssh`.
+    pub fn ssh_calls!(&self) -> List[string] $ FsRead:
+        if self.at.has!("ssh.log"):
+            [for call in self.at.read!("ssh.log").lines() => call.to_string()]
+        else:
+            []
+
+    ## Maps the URL prefix `from` to `to` in the world, as git's `insteadOf`.
+    pub fn map!(&self, from: string, to: string) -> void $ FsRead + FsWrite:
+        base := "file://" + self.at.root.to_string() + "/" + to
+        rule := "[url \"$base\"]\ninsteadOf = $from\n"
+        self.at.write!([("gitconfig", self.at.read!("gitconfig") + rule)])
+
+    ## `program ARGS` in the package `within` with only the test's environment.
+    pub fn command!(
+        &self,
+        program: string,
+        within: string,
+        args: List[string],
+    ) -> *mut Command $ Env + FsRead + FsWrite:
+        path := self.path("bin").to_string() + ":" + env("PATH").unwrap_or("")
+        self.at.at(within)
+            .through!(program, args)
+            .env_clear()
+            .env("PATH", path)
+            .env("HOME", self.path("home").to_string())
+            .env("HD_CACHE", self.at.cache.to_string())
+            .env("GIT_CONFIG_GLOBAL", self.path("gitconfig").to_string())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+
+    ## Runs `git ARGS` in `within`; what it prints.
+    pub fn git!(
+        &self,
+        within: string,
+        args: List[string],
+    ) -> string $ Env + FsRead + FsWrite + Process:
+        ran := self.command!("git", within, args).run!().expect("git")
+        exits(&ran, 0)
+        ran.stdout
+
+    ## A remote repository `github.com/acme/NAME`, one commit and tag for each
+    ## version, each commit holding exactly its files. A version without a tag
+    ## has an empty one.
+    ##
+    ## cost: a fixed number of commands for each version.
+    pub fn remote!(
+        &self,
+        name: string,
+        versions: List[(string, Files)],
+    ) -> void $ Env + FsRead + FsWrite + Process:
+        within := "remotes/acme/$name"
+        create_dir_all!(self.path(within)).expect(within)
+        _ := self.git!(within, ["init", "--quiet"])
+        for (tag, files) in versions:
+            _ := self.git!(within, ["rm", "-r", "--quiet", "--ignore-unmatch", "."])
+            self.at.at(within).write!(files)
+            _ := self.git!(within, ["add", "--all"])
+            message := if tag == "": "untagged" else: tag
+            _ := self.git!(within, ["commit", "--quiet", "--allow-empty", "-m", message])
+            if tag != "":
+                _ := self.git!(within, ["tag", tag])
+
+    ## Removes the remote `name`, as a host that is gone.
+    pub fn forget!(&self, name: string) -> void $ FsWrite:
+        remove_dir_all!(self.path("remotes/acme/$name")).expect(name)
+
+    ## Writes the package `name`.
+    pub fn package!(&self, name: string, files: Files) -> void $ FsWrite:
+        self.at.at(name).write!(files)
+
+    ## Writes the package in the folder `within`, which gives its name, with
+    ## `[dependencies]` as given and one module.
+    pub fn app!(&self, within: string, needs: string, main: string) -> void $ FsWrite:
+        name := Path(within).file_name().expect(within)
+        self.package!(within, [("hd.toml", needing(name, needs)), ("src/main.hd", main)])
+
+    ## The text of the file `path` of the world.
+    pub fn read!(&self, path: string) -> string $ FsRead:
+        read_text!(self.path(path)).expect(path)
+
+    ## Runs `hd ARGS` in the package `within`.
+    pub fn hd!(
+        &self,
+        within: string,
+        args: List[string],
+    ) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        self.command!(tested!(), within, args).run!().expect("hd")
+
+    ## Runs `hd ARGS` in the package `within`, which has to pass.
+    pub fn passes!(
+        &self,
+        within: string,
+        args: List[string],
+    ) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        ran := self.hd!(within, args)
+        exits(&ran, 0)
+        ran
+
+    ## Runs `hd ARGS` in the package `within`, which has to report errors; all
+    ## that it prints.
+    pub fn fails!(
+        &self,
+        within: string,
+        args: List[string],
+    ) -> string $ Env + FsRead + FsWrite + Process:
+        ran := self.hd!(within, args)
+        exits(&ran, 101)
+        ran.stdout + ran.stderr
+
+## The manifest of a package that prints, with `[dependencies]` as given.
+pub fn needing(name: string, needs: string) -> string:
+    prints(name) + "\n[dependencies]\n" + needs
+
+# The tree hash of files (`cli.sum.summary`, `cli.sum.hash`): `h1:` and the
+# Base64 SHA-256 of the summary, one line for each file in path order with its
+# SHA-256 in lowercase hexadecimal, two spaces, and its path. It is computed
+# here from those rules, so a test does not take `hd`'s word for it.
+fn hash(files: &Files) -> string:
+    let mut lines = [for (path, text) in files => (
+        path,
+        "${sha256(&text.to_utf8()).to_hex()}  $path\n",
+    )]
+    lines.sort()
+    summary := [for (_, line) in lines => line].join("")
+    "h1:" + Base64.Standard.encode(&sha256(&summary.to_utf8()).bytes)
+
+## A version's line of `hd.sum` for its manifest (`cli.sum.manifest-line`).
+pub fn manifest_line(key: string, files: &Files) -> string:
+    manifest := [for (path, text) in files if path == "hd.toml" => (path, text)]
+    "$key/hd.toml ${hash(&manifest)}\n"
+
+## A version's two lines of `hd.sum`: its tree's (`cli.sum.line`), then its
+## manifest's.
+pub fn sum_lines(key: string, files: &Files) -> string:
+    "$key ${hash(files)}\n" + manifest_line(key, files)

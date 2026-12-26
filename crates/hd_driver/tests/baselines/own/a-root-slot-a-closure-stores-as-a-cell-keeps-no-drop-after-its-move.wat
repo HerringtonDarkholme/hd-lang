@@ -27,7 +27,6 @@
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "impl[T] List[T] #2.map[string, string, rounds#closure1]" (func $"impl[T] List[T] #2.map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[string]]" (func $"release_value[std.rt.memory.Buffer[string]]" (param i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
@@ -361,31 +360,31 @@
     local.get $ctx
     local.get $env
   )
-  (func $rounds (param $n i32) (result i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $tag.0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $rounds (param $n i32) (result i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $tag.0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; 12 |     let mut xs: List[string] = ["a"]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 152
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 152
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $self.end
       local.set $self.start
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -432,21 +431,6 @@
       local.get $t2
       local.get $self.start
       i32.store $heap offset=8
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=28
       i32.const 1
       local.set $t1
     ;; 13 |     for i in 0..n:
@@ -474,9 +458,9 @@
     ;; 12 |     let mut xs: List[string] = ["a"]
       local.get $t0
       i64.const 0
-      i64.store $heap offset=64
+      i64.store $heap offset=48
       local.get $t0
-      i32.const 72
+      i32.const 56
       i32.add
       local.set $t4
     ;; 13 |     for i in 0..n:
@@ -628,9 +612,9 @@
           end
           local.get $t0
           i64.const 0
-          i64.store $heap offset=88
+          i64.store $heap offset=72
           local.get $t0
-          i32.const 96
+          i32.const 80
           i32.add
           local.set $self.start
           block
@@ -743,40 +727,7 @@
               local.get $t1
               if
                 local.get $t2
-                i32.load $heap offset=12
-                if
-                  local.get $t2
-                  call $"release_value[List[string]]"
-                else
-                  local.get $t2
-                  i32.load $heap offset=16
-                  if
-                    local.get $t2
-                    call $"release_value[std.rt.memory.Buffer[string]]"
-                  else
-                    local.get $t2
-                    i32.load $heap offset=20
-                    if
-                      local.get $t2
-                      i32.load $heap
-                      local.set $t1
-                    end
-                    local.get $t2
-                    i32.load $heap offset=24
-                    if
-                      local.get $t2
-                      i32.load $heap offset=4
-                      local.set $t1
-                    end
-                  end
-                  local.get $t2
-                  i32.load $heap offset=28
-                  if
-                    local.get $t2
-                    i32.load $heap offset=8
-                    local.set $t1
-                  end
-                end
+                call $"release_value[List[string]]"
               end
     ;; 15 |         xs = xs.map(fn(x): "$x$tag")
               local.get $t2
@@ -789,21 +740,6 @@
               local.get $n
               i32.store $heap offset=8
     ;; 13 |     for i in 0..n:
-              local.get $t2
-              i32.const 1
-              i32.store $heap offset=12
-              local.get $t2
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t2
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t2
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t2
-              i32.const 1
-              i32.store $heap offset=28
               i32.const 1
               local.set $t1
               br 1
@@ -857,9 +793,9 @@
     ;; 12 |     let mut xs: List[string] = ["a"]
       local.get $t0
       i64.const 0
-      i64.store $heap offset=104
+      i64.store $heap offset=88
       local.get $t0
-      i32.const 112
+      i32.const 96
       i32.add
       local.set $self.end
     ;; 17 |     for x in xs:
@@ -875,24 +811,6 @@
       local.get $self.end
       local.get $t9
       i32.store $heap offset=12
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $self.end
-      i32.const 1
-      i32.store $heap offset=36
       local.get $self.end
       local.set $t9
       block
@@ -979,11 +897,11 @@
     end
     local.get $n
     local.get $t0
-    i32.const 152
+    i32.const 112
     i32.add
     global.set $stack
   )
-  (func $rounds_cell (param $n i32) (result i32) (local $t0 i32) (local $self.end i32) (local $add.1 i32) (local $add.0 i32) (local $t1 i32) (local $self.start i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
+  (func $rounds_cell (param $n i32) (result i32) (local $self.end i32) (local $add.1 i32) (local $add.0 i32) (local $t1 i32) (local $t0 i32) (local $self.start i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
     ;; 22 |     let mut xs: List[string] = ["a"]
     global.get $stack
     global.get $stack_limit
@@ -999,15 +917,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $add.0
       local.set $add.1
       local.set $self.end
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

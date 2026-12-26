@@ -1,0 +1,33 @@
+# @dump: wat
+# @build: dev | release
+# `NONE` and `turn` live in memory, since a reference takes each. No code
+# writes `NONE`, so a read of it is its value; `turn` is loaded, as `step`
+# writes it.
+use std.meta.inline
+
+let NONE: u32 = 0xFFFF_FFFF
+let turn: u32 = 7
+
+@inline(.Never)
+fn none(x: u32) -> bool:
+    x == NONE
+    #^^^^^^^^
+
+@inline(.Never)
+fn now() -> u32:
+    turn
+    #^^^
+
+@inline(.Never)
+fn step() -> void:
+    turn = turn + 1
+
+@inline(.Never)
+fn has(xs: &List[u32], x: &u32) -> bool:
+    xs.contains(x)
+
+pub fn main() -> void $ Console:
+    xs := [1u32, 8, 0xFFFF_FFFF]
+    println("${has(&xs, &NONE)} ${none(xs[2])}")
+    step()
+    println("${has(&xs, &turn)} ${now()}")

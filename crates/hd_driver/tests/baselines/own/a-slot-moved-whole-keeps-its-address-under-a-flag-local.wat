@@ -8,11 +8,10 @@
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1" (func $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1" (param i32)))
+  (import "fixture" "release_value[std.rt_tests.stage_case.Held]" (func $"release_value[std.rt_tests.stage_case.Held]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'2" (func $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'2" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -106,14 +105,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -128,12 +127,6 @@
       local.get $held
       local.get $n
       i32.store $heap
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=4
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=8
     ;; 74 |     bump(&mut held)
       local.get $held
       local.set $n
@@ -149,14 +142,14 @@
       local.get $held
       if
         local.get $held
-        call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
+        call $"release_value[std.rt_tests.stage_case.Held]"
       end
       i32.const 0
       local.set $held
     end
     local.get $n
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -165,14 +158,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -423,21 +416,6 @@
               local.get $t5
               local.get $t1
               i32.store $heap offset=8
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=12
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=28
               i32.const 1
               local.set $self.end
     ;; 61 |         grow(&mut xs)
@@ -533,7 +511,7 @@
     end
     local.get $total
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
   )
@@ -542,14 +520,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -755,12 +733,6 @@
               local.get $self.end
               local.get $n
               i32.store $heap
-              local.get $self.end
-              i32.const 1
-              i32.store $heap offset=4
-              local.get $self.end
-              i32.const 1
-              i32.store $heap offset=8
               i32.const 1
               local.set $self.start
     ;; 42 |         bump(&mut held)
@@ -821,7 +793,7 @@
                 local.get $self.end
                 if
                   local.get $self.end
-                  call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
+                  call $"release_value[std.rt_tests.stage_case.Held]"
                 end
                 i32.const 0
                 local.set $self.end
@@ -842,7 +814,7 @@
     end
     local.get $total
     local.get $t0
-    i32.const 48
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -889,14 +861,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -913,12 +885,6 @@
       local.get $held
       local.get $t1
       i32.store $heap
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=4
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=8
       i32.const 1
       local.set $t1
     ;; 49 |     let mut total = 0
@@ -949,9 +915,9 @@
     ;; 48 |     let mut held = Held { id: 0 }
       local.get $t0
       i64.const 0
-      i64.store $heap offset=24
+      i64.store $heap offset=16
       local.get $t0
-      i32.const 32
+      i32.const 24
       i32.add
       local.set $t3
     ;; 50 |     for i in 0..n:
@@ -1168,31 +1134,13 @@
               local.get $t1
               if
                 local.get $held
-                i32.load $heap offset=4
-                if
-                  local.get $held
-                  call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'2"
-                else
-                  local.get $held
-                  i32.load $heap offset=8
-                  if
-                    local.get $held
-                    i32.load $heap
-                    local.set $t1
-                  end
-                end
+                call $"release_value[std.rt_tests.stage_case.Held]"
               end
     ;; 54 |         held = Held { id: i }
               local.get $held
               local.get $n
               i32.store $heap
     ;; 50 |     for i in 0..n:
-              local.get $held
-              i32.const 1
-              i32.store $heap offset=4
-              local.get $held
-              i32.const 1
-              i32.store $heap offset=8
               i32.const 1
               local.set $t1
               br 1
@@ -1217,7 +1165,7 @@
         local.get $held
         if
           local.get $held
-          call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
+          call $"release_value[std.rt_tests.stage_case.Held]"
         end
         i32.const 0
         local.set $held
@@ -1247,7 +1195,7 @@
     end
     local.get $n
     local.get $t0
-    i32.const 48
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -1256,14 +1204,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1283,21 +1231,6 @@
     local.get $xs
     local.get $t3
     i32.store $heap offset=8
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=28
     block
       local.get $xs
       local.set $t1
@@ -1316,7 +1249,7 @@
     end
     local.get $t2
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -1325,14 +1258,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1346,19 +1279,7 @@
     local.get $held
     local.get $t1
     i32.store $heap
-    local.get $held
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $held
-    i32.const 1
-    i32.store $heap offset=8
     block
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=4
-      local.get $held
-      i32.const 1
-      i32.store $heap offset=8
       i32.const 1
       local.set $t1
       local.get $held
@@ -1395,7 +1316,7 @@
         local.get $held
         if
           local.get $held
-          call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
+          call $"release_value[std.rt_tests.stage_case.Held]"
         end
         i32.const 0
         local.set $held
@@ -1403,7 +1324,7 @@
     end
     local.get $early
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )

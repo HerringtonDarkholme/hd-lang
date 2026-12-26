@@ -53,13 +53,18 @@ pub trait Host: Send {
 /// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
+/// Whether this build holds the machine code of `program`. cost: O(1).
+#[must_use]
+pub fn holds(program: Program) -> bool {
+    BUILT && Made::of(program).is_some()
+}
+
 /// A stage that has machine code: each that a build runs.
 #[derive(Clone, Copy)]
 enum Made {
     Front,
     Opt,
     Code,
-    Packages,
     HostAbi,
 }
 
@@ -71,7 +76,6 @@ impl Made {
             Program::Front => Some(Made::Front),
             Program::Opt => Some(Made::Opt),
             Program::Code => Some(Made::Code),
-            Program::Packages => Some(Made::Packages),
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
             Program::Syntax
@@ -79,6 +83,7 @@ impl Made {
             | Program::Lint
             | Program::Diag
             | Program::Edit
+            | Program::Packages
             | Program::AbiModel
             | Program::TirView
             | Program::Cases

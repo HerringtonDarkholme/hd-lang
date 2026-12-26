@@ -201,7 +201,6 @@ fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) 
     out.len_of(&output.scopes);
     for (module, names) in &output.scopes {
         out.str(module);
-        // As the front stage gives them (`scope_names` of `selfhost/src/front.hd`).
         out.bytes.extend_from_slice(names);
     }
     out.len_of(&output.ifaces);

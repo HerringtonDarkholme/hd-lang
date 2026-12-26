@@ -3,7 +3,7 @@
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -81,7 +81,8 @@
       i32.const 16
     else
       local.get $t4
-      call $rt:str
+      i32.const 0
+      call $rt:new
     end
     local.tee $t5
     local.tee $t6
@@ -169,7 +170,8 @@
       i32.const 16
     else
       local.get $t1
-      call $rt:str
+      i32.const 0
+      call $rt:new
     end
     local.tee $t2
     local.tee $t3

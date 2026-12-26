@@ -1,0 +1,39 @@
+## A client of `hd lsp`, for a test that asks it one message at a time.
+##
+## `asking HD` starts `HD lsp` and reads one JSON message from each line of its
+## input. It sends the message with the protocol's header, and for a request,
+## which has an `id`, prints the answer as a line. The end of the input ends
+## the server.
+use std.cli.{Args, args}
+use std.console.{ConsoleInput, read_line}
+use std.encoding.json.parse
+use std.io.{BufReader, read_exact}
+use std.process.{Command, Process, Stdio}
+
+pub fn main!() -> void $ Args + Console + ConsoleInput + Process:
+    hd := args()[0]
+    let mut server = Command::new(hd)
+        .args(["lsp"])
+        .input(.Piped)
+        .stdout(.Piped)
+        .stderr(.Inherit)
+        .spawn!()
+        .expect(hd)
+    let mut input = server.take_stdin().expect("standard input")
+    let mut output = BufReader::new(server.take_stdout().expect("standard output"))
+    while true:
+        message := match read_line!().expect("a message"):
+            .Some(line) => line
+            .None => break
+        body := message.to_utf8()
+        input.write!("Content-Length: ${body.len()}\r\n\r\n".to_utf8()).expect("a header")
+        input.write!(body).expect("a message")
+        input.flush!().expect("a message")
+        if parse(message).expect("JSON").get("id").is_some():
+            header := output.read_line!().expect("a header").expect("an answer")
+            size := header.strip_prefix("Content-Length: ").expect(header).trim().parse::[usize]()
+            _ := output.read_line!().expect("an empty line")
+            answer := read_exact!(&mut output, size.expect(header)).expect("a body")
+            println(string::from_utf8(answer).expect("UTF-8"))
+    input.close()
+    _ := server.wait!().expect("its end")

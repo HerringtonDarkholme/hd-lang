@@ -20,7 +20,7 @@
     ;; 8 |     &p.name
     local.get $p
   )
-  (func $borrow_then_change (result i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $borrow_then_change (result i32 i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 11 |     let mut ps = [box(P { name: "a" })]
     global.get $stack
     global.get $stack_limit
@@ -36,9 +36,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 12
     call $alloc
     local.tee $block
@@ -51,6 +48,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

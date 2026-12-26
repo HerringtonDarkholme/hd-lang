@@ -1,0 +1,102 @@
+## The parts of a Wasm module that the tests of `hd` look at, and two modules
+## made by hand.
+
+## A section: its id, a custom section's name, and its bytes after the size.
+@derive(Debug, Eq)
+pub struct Section:
+    pub id: u8
+    pub name: string
+    pub bytes: List[u8]
+
+# The unsigned LEB128 number at `at` in `bytes`, and where it ends.
+fn number(bytes: &List[u8], at: usize) -> (usize, usize):
+    let value: usize = 0
+    let shift: usize = 1
+    let next = at
+    # cost: a number is at most ten bytes.
+    while true:
+        byte := usize(bytes[next])
+        next += 1
+        value += (byte % 128) * shift
+        if byte < 128:
+            break
+        shift *= 128
+    (value, next)
+
+# The name at `at` in `bytes`, after its length, and where it ends.
+fn named(bytes: &List[u8], at: usize) -> (string, usize):
+    let (len, start) = number(bytes, at)
+    (string::from_utf8(bytes.slice(start, start + len)).expect("a name"), start + len)
+
+## The sections of `wasm` in order.
+##
+## cost: linear in the module.
+pub fn sections(wasm: &List[u8]) -> List[Section]:
+    let mut all = []
+    let at = 8
+    while at < wasm.len():
+        id := wasm[at]
+        let (len, start) = number(wasm, at + 1)
+        name := if id == 0: named(wasm, start)._0 else: ""
+        all.push(Section { id, name, bytes: wasm.slice(start, start + len) })
+        at = start + len
+    all
+
+## The function names of the `name` section of `wasm`.
+##
+## cost: linear in the module.
+pub fn function_names(wasm: &List[u8]) -> List[string]:
+    let mut names = []
+    for section in sections(wasm):
+        if section.id == 0 && section.name == "name":
+            bytes := &section.bytes
+            let at = named(bytes, 0)._1
+            while at < bytes.len():
+                kind := bytes[at]
+                let (len, start) = number(bytes, at + 1)
+                at = start + len
+                if kind == 1:
+                    let (count, first) = number(bytes, start)
+                    let next = first
+                    for _ in 0..count:
+                        let (name, end) = named(bytes, number(bytes, next)._1)
+                        names.push(name)
+                        next = end
+    names
+
+## A module with 64 KiB of memory, whose `hd.init` runs the instructions `init`
+## and whose `hd.poll` returns 0.
+pub fn module(init: List[u8]) -> List[u8]:
+    let mut all: List[u8] = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+    start := [2, u8(init.len() + 2), 0, init..., 0x0b, 4, 0, 0x41, 0, 0x0b]
+    # cost: five sections.
+    for (id, body) in [
+        (1, [2, 0x60, 0, 0, 0x60, 1, 0x7f, 1, 0x7f]),
+        (3, [2, 0, 1]),
+        (5, [1, 0, 1]),
+        (
+            7,
+            [
+                3,
+                7,
+                "hd.init".to_utf8()...,
+                0,
+                0,
+                7,
+                "hd.poll".to_utf8()...,
+                0,
+                1,
+                4,
+                "hd.x".to_utf8()...,
+                2,
+                0,
+            ],
+        ),
+        (10, start),
+    ]:
+        all = [all..., id, u8(body.len()), body...]
+    all
+
+## A [`module`] whose start never ends.
+pub fn spinning() -> List[u8]:
+    module([0x03, 0x40, 0x0c, 0, 0x0b])

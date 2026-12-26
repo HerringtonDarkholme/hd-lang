@@ -16,6 +16,7 @@ fn tally(words: List[string]) -> Map[string, i64]:
     for word in words:
 > app/main/tally
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)
         counts[word] = counts.get(&word).copied().unwrap_or(0) + 1
 >   retain string (second owner)
 >   release string (last use)

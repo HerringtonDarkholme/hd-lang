@@ -53,24 +53,6 @@
       local.get $xs.buffer.ptr
       i32.store $heap offset=12
       local.get $t0
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t0
       local.set $xs.buffer.ptr
       block
         loop

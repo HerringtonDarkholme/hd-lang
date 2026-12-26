@@ -51,11 +51,8 @@ std/rt.cycle/due#0
 app/main/derive Count for Marked.count#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:type_id
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -77,7 +74,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#4
 rt:panic#5
-rt:entry_poll
 rt:collect
 rt:cycle_trace
 rt:cycle_release
