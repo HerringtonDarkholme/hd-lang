@@ -8,7 +8,8 @@
 ##     each calls and otherwise reaches (`pkg.program.reached`);
 ##   `w_probe`: what the store holds of these, which no walk may ever reach;
 ##   `w_own`: keep what each of these writes, then own these components, which
-##     read nothing of each other.
+##     read nothing of each other, each from the entry at its key where that is
+##     unchanged (`pkg.program.stored`).
 ##
 ## In a dev build the passes over a body read nothing of its callees', so what
 ## makes a body owns it too. In a release build they read what the callees'
@@ -27,6 +28,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.own.memory_effects.{Call, Equation, Writes, external, solve}
 use pkg.program.asker.Asker
 use pkg.program.memory.{read_equation, read_known, write_writes}
+use pkg.program.stored.component_key
 use pkg.resolve.scc.{components, is_cycle}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
@@ -46,6 +48,9 @@ let OWNED: u8 = 3
 struct Body:
     n: u32
     id: Hash128
+    # Its own key, where a build may store it, and the hash of its inlined body.
+    key: Hash128?
+    inlined: Hash128
     callees: List[u32]
     equation: Equation
 
@@ -116,8 +121,10 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
                 found.extend(numbers(&mut r))
                 found.extend(tables.takes(&numbers(&mut r), &numbers(&mut r)))
                 id := r.hash()
+                let key: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+                inlined := r.hash()
                 equation := read_equation(&mut r)
-                bodies.push(Body { n: *n, id, callees, equation })
+                bodies.push(Body { n: *n, id, key, inlined, callees, equation })
         if !r.ok():
             return .Err("what a walk reached does not read")
         # A body from the store ends this walk, but not those that reach what
@@ -143,6 +150,7 @@ fn placed(bodies: List[Body], settled: &Map[u32, Writes]) -> (Writer, List[List[
     let mut work: usize = 0
     let place: Map[u32, usize] = {for (k, b) in bodies.enumerate() => b.n: k}
     names := bodies.map(fn(b): b.n)
+    keys := bodies.map(fn(b): (b.key, b.inlined))
     runs := [for b in &bodies => [for n in &b.callees if place.contains_key(n) => place[n]]]
     let mut all: List[Equation] = []
     for b in bodies:
@@ -163,11 +171,21 @@ fn placed(bodies: List[Body], settled: &Map[u32, Writes]) -> (Writer, List[List[
     for row in levels(&runs, &mut work):
         out.push(
             [for c in row => Component {
-                members: [for m in c.members => names[usize(m)]],
+                members: [for m in &c.members => names[usize(*m)]],
                 recursive: c.recursive,
+                key: keyed(&c, &keys),
             }],
         )
     (w, out)
+
+# The key of `c`, whose members' keys are among `keys`; `.None` where one has
+# none.
+fn keyed(c: &Component, keys: &List[(Hash128?, Hash128)]) -> Hash128?:
+    let mut of: List[(Hash128, Hash128)] = []
+    for m in &c.members:
+        let (key, inlined) = &keys[usize(*m)]
+        of.push((key.clone()?, inlined.clone()))
+    .Some(component_key(c.recursive, &of))
 
 # Has `all` owned, after the bodies that `writes` names have what they write;
 # it names none where it is empty.
@@ -180,6 +198,11 @@ fn own(asker: &mut dyn Asker, writes: Writer, all: &List[Component]) -> Result[v
     w.len(all.len())
     for c in all:
         w.u8(if c.recursive: 1 else: 0)
+        match &c.key:
+            .Some(key) =>
+                w.u8(1)
+                w.hash(key)
+            .None => w.u8(0)
         w.len(c.members.len())
         for n in &c.members:
             w.u32(*n)
@@ -190,6 +213,7 @@ struct Component:
     members: List[u32]
     ## Whether one calls itself, or they call each other.
     recursive: bool
+    key: Hash128? = .None
 
 # The components by level, where body `v` calls the bodies `runs[v]`. Adds the
 # bodies and the calls it reads to `work`.
@@ -259,6 +283,11 @@ tests:
                 w.bytes.append(&mut numbered(list).bytes)
             # The driver orders them from the last.
             w.hash(Hash128 { lo: 0, hi: 1000 - u64(n) })
+            # 5 has no key.
+            w.u8(if n == 5: 0 else: 1)
+            if n != 5:
+                w.hash(Hash128 { lo: 1, hi: u64(n) })
+            w.hash(Hash128 { lo: 2, hi: u64(n) })
             w.bytes.append(&mut numbered(calls).bytes)
             at := w.bytes.len()
             w.len(0)
@@ -285,7 +314,19 @@ tests:
                     line.push("writes ${debug(&written)}")
                 for _ in 0..r.count():
                     mark := if r.u8() != 0: "*" else: ""
-                    line.push("${debug(&numbers(&mut r))}$mark")
+                    let key: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+                    members := numbers(&mut r)
+                    # Each member's, in the order that it was given.
+                    of := [for n in &members => (
+                        Hash128 { lo: 1, hi: u64(*n) },
+                        Hash128 { lo: 2, hi: u64(*n) },
+                    )]
+                    let own: Hash128? = if members.contains(&5):
+                        .None
+                    else:
+                        .Some(component_key(mark == "*", &of))
+                    assert_equal(key, own)
+                    line.push("${debug(&members)}$mark")
             else:
                 names := numbers(&mut r)
                 self.named += names.len()

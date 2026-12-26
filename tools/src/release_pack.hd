@@ -40,12 +40,14 @@ fn smoke!(
 ) -> Result[string, ToolError] $ Process + Clock + Console:
     # Inherit ordinary environment values, but remove the caller's SDK override
     # and empty PATH: the archive must find its own std and Wasmtime runtime.
+    # Its cache is its own too, so each command is a user's first one.
     let result: Result[ProcessOutput, SmokeError] = apply!(timeout(60s, cleanup=2s)):
         Command::new(string(executable))
             .args(args.clone())
             .current_dir(directory)
             .env("PATH", "")
             .env_remove("HD_STD")
+            .env("HD_CACHE", string(directory.join("cache")))
             .run!()
             .map_err(fn(error): SmokeError.Process(error))
     output := result.map_err(fn(error): ToolError.Host("$error"))?
@@ -85,6 +87,13 @@ pub fn pack!(
         ],
         60s,
     )?
+    # The machine code of the compiler's own stages, which the first command
+    # would else make on the user's machine. A folder of an earlier pack may
+    # hold those of another hd.
+    stages := bundle.join("lib/stages")
+    if stat!(stages).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        remove_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
+    _ := command!(root, string(bundle.join(binary)), ["--stage-images", string(stages)], 300s)?
     copy!(root.join(".node-version"), bundle.join(".node-version"))
         .map_err(fn(error): ToolError.Host("$error"))?
     name := archive_name(target)
@@ -98,7 +107,16 @@ pub fn pack!(
     _ := command!(
         root,
         tar,
-        [options..., string(archive), "-C", string(bundle), binary, ".node-version", "lib/std"],
+        [
+            options...,
+            string(archive),
+            "-C",
+            string(bundle),
+            binary,
+            ".node-version",
+            "lib/std",
+            "lib/stages",
+        ],
         60s,
     )?
     unpacked := work.join("smoke-$target")
@@ -120,6 +138,9 @@ pub fn pack!(
     )?
     if output.replace("\r\n", "\n") != "hello from hd\n":
         return .Err(.Host("archive did not run hello-world: ${debug(output)}"))
+    made := unpacked.join("cache/native/stages")
+    if stat!(made).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(.Host("the archive's hd compiled its own stages: they are not in lib/stages"))
     write_text!(Path("$archive.sha256"), "${checksum!(archive)?}  $name\n")
         .map_err(fn(error): ToolError.Host("$error"))?
     println("$target: unpacked archive passed --version and hello-world on its native runner")
@@ -155,7 +176,7 @@ tests:
         assert(native_target("no host\n", .None).is_err())
         assert(native_target("host: unknown\n", .None).is_err())
 
-    it("release archive smoke removes only the external SDK and empties PATH"):
+    it("release archive smoke removes the external SDK, empties PATH and has its own cache"):
         process := ScriptedProcess::new()
         process.reply("/archive/hd", .Ok(ProcessOutput { stdout: "hd 0.0.8\n" }))
         process.reply("/archive/hd", .Ok(ProcessOutput { status: 1, stderr: "broken SDK\n" }))
@@ -171,5 +192,8 @@ tests:
         assert_equal(calls.len(), 2)
         for call in calls:
             assert_equal(call.current_dir, .Some(Path("/archive")))
-            assert_equal(call.env, [("PATH", .Some("")), ("HD_STD", .None)])
+            assert_equal(
+                call.env,
+                [("PATH", .Some("")), ("HD_STD", .None), ("HD_CACHE", .Some("/archive/cache"))],
+            )
             assert(!call.env_cleared)
