@@ -3909,7 +3909,7 @@ impl Env<'_> {
         }
         for k in self.lifted_subs(def, args) {
             let k = u16::try_from(k).unwrap_or(u16::MAX);
-            self.run.render_own(self.p, def, k, owned, false);
+            self.run.render_own(self.p, def, k, owned);
         }
     }
 

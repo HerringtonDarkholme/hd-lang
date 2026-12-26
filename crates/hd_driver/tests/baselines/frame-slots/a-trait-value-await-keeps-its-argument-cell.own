@@ -128,7 +128,7 @@ fn through_value!(sizer: &dyn Sizer, n: usize) -> usize $ Clock:
 >   %8 = Release %22 FrameDrop child #2 : ()
 >   %9 = Read copy [$1] : usize
 >   %10 = Call std/text/impl string.repeat[] ("v", %9) : string
->   %11 = Box #2 #1 : ()
+>   %11 = Box #2 #0 : ()
 >   %12 = Store [$2] %10 : ()
 >   %22 = Block %15 : usize
 >   %28 = Intrinsic ParamOwned [0:i32] : bool
@@ -147,7 +147,7 @@ fn through_value!(sizer: &dyn Sizer, n: usize) -> usize $ Clock:
 >   %20 = Drop [$2] : ()
 >   %21 = Drop [$0] : ()
 >   exit sub 0 drops [$0 $2]
->   storage sub 0: $2 cell
+>   storage sub 0: $2 slot
 >   cancel %15 releases [%14 %2147483648 %2147483650 %4294967295]
 >   cancel %22 releases [%4 %28]
 

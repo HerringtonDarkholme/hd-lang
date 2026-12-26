@@ -21,7 +21,6 @@ use pkg.tir.body.{
     Body,
     L_PARAM,
     READ_MOVE,
-    REF_PROMOTED,
     REF_TAKES,
     S_BORROWED_RESULT,
     S_ONCE,
@@ -54,8 +53,6 @@ pub struct Census:
     ## The one use that takes each value's count, a statement of the value's
     ## block or that block, `NONE` for a value that ends with a `Drop`.
     pub consumers: List[u32]
-    ## By sub-body, each promoted argument with the type it is read as.
-    pub promoted: List[List[(u32, u32)]]
     # By sub-body, the values that hold no count of their own.
     lends: List[List[u32]]
     # The parameters, those of closures too.
@@ -69,15 +66,7 @@ pub struct Census:
 
 impl Census:
     pub fn none() -> Census:
-        Census {
-            consumers: [],
-            promoted: [],
-            lends: [],
-            params: {},
-            moved: {},
-            shared: {},
-            waits: false,
-        }
+        Census { consumers: [], lends: [], params: {}, moved: {}, shared: {}, waits: false }
 
     # Whether read `i` hands its value's count to no one.
     fn only_lends(&self, i: u32) -> bool:
@@ -103,7 +92,6 @@ pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
     let mut out = Census {
         ...Census.none(),
         consumers: consumers(cx, b, f),
-        promoted: [for _ in &b.sub_root => []],
         lends: [for _ in &b.sub_root => []],
     }
     for l in 0..b.local_flags.len():
@@ -124,16 +112,6 @@ pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
             out.waits = true
         if t != tag.READ && t != tag.STORE && t != tag.REF:
             continue
-        if t == tag.REF && b.b[i] & REF_PROMOTED != 0:
-            match cx.reference(b.ty[i]):
-                # A promoted argument is a read of its place, typed as its
-                # thin referent. A counted one lends, unless it takes its
-                # local's count.
-                .Some((target, false)) =>
-                    out.promoted[sub].push((x, target))
-                    if b.b[i] & REF_TAKES == 0 && cx.needs_drop(target):
-                        out.lends[sub].push(x)
-                _ => pass
         p := view(b, b.a[i])
         match p.root:
             .Local(l) =>
@@ -271,9 +249,11 @@ pub fn plan(
     sub := em.sub
     for x in &census.lends[usize(sub)]:
         em.loans[*x] = true
-    let mut cells: Map[u32, bool] = {}
-    for (l, _) in &em.facts.storage[usize(sub)]:
-        cells[l] = true
+    # An argument passed by value lends a value with a count, unless it takes
+    # its local's.
+    for (x, target) in &em.by_value.clone():
+        if b.b[usize(*x)] & REF_TAKES == 0 && em.needs_drop(*target):
+            em.loans[*x] = true
     let mut owned: Map[u32, bool] = {}
     for l in &em.facts.exits[usize(sub)]:
         owned[*l] = true
@@ -284,7 +264,7 @@ pub fn plan(
     framed := suspending && sub == 0 && !census.waits
     for k in 0..params.len():
         l := params[k]
-        if !by_type && !framed || cells.contains_key(&l) || census.shared.contains_key(&l):
+        if !by_type && !framed || em.is_cell(l) || census.shared.contains_key(&l):
             continue
         t := b.local_ty[usize(l)]
         # A framed body's lent parameter ends with its frame, whose glue only
@@ -308,7 +288,7 @@ pub fn plan(
             if census.only_lends(*i):
                 em.loans[*i] = true
     if sub != 0 && !suspending && b.sub_flags[usize(sub)] & S_ONCE == 0:
-        captures(em, &cells, &mut out.borrowed)
+        captures(em, &mut out.borrowed)
         for l in &out.borrowed:
             held[*l] = true
     for k in 0..params.len():
@@ -343,7 +323,7 @@ pub fn plan(
 # Adds the captures that the closure being emitted, which may run again, only
 # reads to `borrowed`, and their reads to the loans: the closure's value
 # keeps their counts. Cost: the closure's own instructions.
-fn captures(em: &mut Em, cells: &Map[u32, bool], borrowed: &mut List[u32]) -> void:
+fn captures(em: &mut Em, borrowed: &mut List[u32]) -> void:
     b := em.b
     census := em.census
     facts := em.facts
@@ -357,7 +337,7 @@ fn captures(em: &mut Em, cells: &Map[u32, bool], borrowed: &mut List[u32]) -> vo
     for c in row[0]..row[0] + row[1]:
         l := b.cap_local[usize(c)]
         shared := shares(b.cap_mode.get(usize(c)).unwrap_or(0)) && !facts.recursive.contains_key(&l)
-        if itself == .Some(l) || shared || cells.contains_key(&l):
+        if itself == .Some(l) || shared || em.is_cell(l):
             continue
         reads[l] = []
         names.push(l)

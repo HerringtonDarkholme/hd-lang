@@ -469,10 +469,10 @@ fn tabbed_indentation(src: &List[u8], lexed: &List[Diagnostic]) -> List[(u32, u3
     out
 
 # The scope of each `unclosed-delimiter` the lexer reported: from its
-# opener to the next column-0 item start, else to the end of the file.
-# They are sorted, and since each ends at the first item start after its
-# opener, a later one never ends before an earlier one.
-# cost: a sort of the scopes, and a binary search of the item starts each.
+# opener to the next column-0 item start, else to the end of the file. The
+# lexer matches the brackets in order, so both columns ascend.
+#
+# Cost: a binary search a scope.
 fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     for d in lexed:
@@ -482,7 +482,6 @@ fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)
         next := toks.resync.partition_point(fn(token): toks.start[usize(*token)] <= lo)
         end := if next < toks.resync.len(): toks.start[usize(toks.resync[next])] else: NONE
         out.push((lo, end))
-    out.sort()
     out
 
 # The top-level children that hold a parse error (`grammar.recovery.item`),
@@ -879,15 +878,11 @@ fn format_count(
     if is_digit(src[at]):
         let end = at
         let value: u64 = 0
-        let fits = true
         while end < hi && is_digit(src[end]):
-            # The digits after the one that no longer fits only have an end.
-            if fits:
-                value = value * 10 + u64(src[end] - 0x30)
-                fits = value <= 4294967295
+            value = value * 10 + u64(src[end] - 0x30)
+            if value > 4294967295:
+                return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
             end += 1
-        if !fits:
-            return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
         return (end, .None)
     if src[at] != 0x24:
         return (at, .None)
@@ -1241,20 +1236,15 @@ impl Parser:
         end := u32(self.cur.src.len())
         (end, end)
 
-    # The end of the last scope of an unclosed delimiter that opens before
-    # `offset`: no other such scope ends later (`unclosed_scopes`).
-    # cost: a binary search.
-    fn unclosed_before(&self, offset: u32) -> u32?:
-        index := self.unclosed.partition_point(fn(scope): scope._0 < offset)
-        if index == 0: .None else: .Some(self.unclosed[index - 1]._1)
-
     # Whether the lexer already reported at `offset`. Cost: two binary
     # searches; `lexed_reach` holds the greatest end of each prefix, so no
     # lookup scans the prefix.
     fn lexed_covers(&self, offset: u32) -> bool:
         # grammar.recovery.unclosed: the lines after an unclosed opener are
         # inside it until the item start that ended it.
-        if self.unclosed_before(offset).is_some_and(fn(end): offset <= end):
+        # Of the scopes that begin before it, the last ends last.
+        opened := self.unclosed.partition_point(fn(scope): scope._0 < offset)
+        if opened > 0 && offset <= self.unclosed[opened - 1]._1:
             return true
         index := self.lexed.partition_point(fn(span): span._0 <= offset)
         if index == 0:
@@ -1265,15 +1255,23 @@ impl Parser:
     # unclosed: the end of the file, or the item start that ended it.
     fn at_unclosed_end(&self) -> bool:
         let (at, _) = self.token_span(self.pos())
-        end_of_file := self.pos() >= self.count()
-        self.unclosed_before(at).is_some_and(fn(end): at == end || end_of_file && end == NONE)
+        if self.pos() >= self.count():
+            return self.unclosed_to_end()
+        ended := self.unclosed.partition_point(fn(scope): scope._1 < at)
+        ended < self.unclosed.len() && self.unclosed[ended]._1 == at
+
+    # A delimiter's scope is open at the end of the file.
+    fn unclosed_to_end(&self) -> bool:
+        match self.unclosed.last():
+            .Some(scope) => scope._1 == NONE
+            .None => false
 
     # A lexer error's span or an unclosed delimiter's scope reaches the
     # end of the file, so an error found there is its fallout.
     fn lexed_reaches_end(&self) -> bool:
-        if self.unclosed.last().is_some_and(fn(scope): scope._1 == NONE):
-            return true
-        self.lexed_reach.last().is_some_and(fn(reach): reach >= u32(self.cur.src.len()))
+        match self.lexed_reach.last():
+            .Some(reach) if reach >= u32(self.cur.src.len()) => true
+            _ => self.unclosed_to_end()
 
     # Reports `code` at the current token, once per statement, and never
     # where the lexer already reported.
