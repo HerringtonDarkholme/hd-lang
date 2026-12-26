@@ -65,8 +65,6 @@ use std::time::Instant;
 use hd_cache::DiskStore;
 use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
 
-use crate::report::Reporter;
-
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
 
@@ -726,44 +724,12 @@ fn build_output(
 }
 
 /// Compiles a program to Wasm bytes, reporting diagnostics.
-fn compile(
-    program: &disk::Program,
-    settings: (BuildProfile, Pipeline),
-    rep: &mut Reporter,
-) -> Result<Vec<u8>, ExitCode> {
-    let store = hd_cache::DeferredStore::new(disk_store());
-    let (diags, artifact) = built::artifact(program, settings, &store).map_err(|e| rep.fail(&e))?;
-    rep.diags(&diags);
-    artifact
-        .map(|a| a.wasm)
-        .ok_or_else(|| rep.finish(HD_FAILURE))
-}
-
 /// The package host contract of a built module, when it declares one
 /// with interfaces: one walk over the module's section headers.
 pub(crate) fn host_contract(wasm: &[u8]) -> Result<Option<hd_host_abi::schema::Contract>, String> {
     hd_host_abi::schema::from_wasm(wasm)
         .map(|c| c.filter(|c| !c.interfaces.is_empty()))
         .map_err(|e| format!("the built host contract: {e}"))
-}
-
-/// The C tables of a built module's C-bound root interfaces
-/// (`hd_host_abi::c`), and their import modules: one more walk over its
-/// section headers.
-pub(crate) fn host_c_tables(
-    wasm: &[u8],
-) -> Result<
-    (
-        Vec<hd_host_abi::c::Table>,
-        std::collections::BTreeSet<String>,
-    ),
-    String,
-> {
-    let tables = hd_host_abi::schema::module_metadata(wasm)
-        .map(|m| m.c_tables)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    let modules = tables.iter().map(|t| t.module.clone()).collect();
-    Ok((tables, modules))
 }
 
 pub(crate) use hd_stages::node::publish;

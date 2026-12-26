@@ -7,6 +7,7 @@
 use pkg.command.compile.{Builds, owned, programs, single}
 use pkg.command.contents.contents
 use pkg.command.places.{cache_root, here}
+use pkg.command.providers.{Consent, Home, homes}
 use pkg.deps.assets.{Assets, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
@@ -34,6 +35,8 @@ pub struct Package:
     pub number: u64
     pub files: Files
     pub program: Program
+    ## Where its packages are, for what provides their host traits.
+    pub homes: List[Home] = []
 
 ## The end of a command that needs a package and finds none
 ## (`cli.run.package-only`).
@@ -151,11 +154,7 @@ pub fn libraries!(
 # its `[capabilities]` table grants (`cli.host.c.asset.*`). A denial of one of a
 # trait's names wins (`cli.cap.order.deny`).
 fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Wanted]:
-    let mut grants: Map[string, bool] = {}
-    for (key, grant) in &program.capabilities:
-        match grant:
-            .Scopes(_) => ()
-            _ => grants[key] = grant == .All && grants.get(&key) != .Some(&false)
+    consent := Consent::new(&program.capabilities, &[])
     let mut out: List[Wanted] = []
     for (k, host) in program.host_packages.iter().enumerate():
         let .Some(entries) = host.declarations.as_ref().and_then(fn(d): d.providers.as_ref()) else:
@@ -164,9 +163,7 @@ fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Want
         for (i, entry) in entries.iter().enumerate():
             let .Some(library) = entry.c else:
                 continue
-            listed := &owners.packages[k].listed[i]
-            said := [for name in &listed.selectors for grant in grants.get(name) => *grant]
-            if said.is_empty() || said.contains(&false):
+            if consent.given(&owners.packages[k].listed[i].selectors).is_err():
                 continue
             of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
             out.push(
@@ -240,7 +237,9 @@ fn taken!(
     let mut out: List[Package] = []
     for (program, number) in programs.into_iter().zip(numbers):
         program := program?
-        out.push(Package { number: number?, files: files[program.files].clone(), program })
+        homes := homes(&program, &files)
+        own := files[program.files].clone()
+        out.push(Package { number: number?, files: own, program, homes })
     .Ok(out)
 
 ## What a load needs, for a value that loads later.

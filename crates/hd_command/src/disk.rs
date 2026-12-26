@@ -257,11 +257,6 @@ pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {
 /// 0 for the root and `i + 1` for `Program::deps[i]`.
 pub type Requires = Vec<(String, u16)>;
 
-/// The file of each C library that a package's `[host]` entries name, by the
-/// package's place, 0 for the root, and the library's name, or why there is
-/// none (`selfhost/src/deps/assets.hd`).
-pub type Libraries = HashMap<(u16, String), Result<PathBuf, hd_deps::Refusal>>;
-
 #[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
@@ -269,8 +264,6 @@ pub struct Program {
     /// command keeps anything of, as a REPL's session.
     pub inputs: Option<Hash128>,
     pub host_packages: Vec<hd_driver::HostPackage>,
-    /// Its packages' C libraries.
-    pub libraries: Libraries,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
     /// (`cli.host.c.header`).
@@ -304,7 +297,6 @@ pub struct Program {
     pub package_dir: Option<PathBuf>,
     /// What `hd run NAME` can run (`cli.exe.*`, `cli.task.*`).
     pub executables: Vec<Runnable>,
-    pub tasks: Vec<Runnable>,
     /// This selected package's `[lint]` table. Dependency policy is never
     /// carried into the root command.
     pub lint: Option<hd_project::LintTable>,
@@ -321,7 +313,6 @@ impl Program {
             std,
             inputs: None,
             host_packages: Vec::new(),
-            libraries: Libraries::default(),
             c_tables: false,
             sources: DiskSources::default(),
             package: String::new(),
@@ -336,7 +327,6 @@ impl Program {
             dev_capabilities: Vec::new(),
             package_dir: None,
             executables: Vec::new(),
-            tasks: Vec::new(),
             lint: None,
             manifest_target: None,
         }
@@ -413,23 +403,6 @@ impl Program {
     pub fn only_program(&mut self, entry_file: &str) {
         self.sources
             .retain(|path| hd_project::in_program(entry_file, path));
-    }
-
-    /// The on-disk directory of a selected package, with the root at index zero.
-    pub(crate) fn package_directory(&self, package: u16) -> Option<&Path> {
-        if package == 0 {
-            self.package_dir.as_deref()
-        } else {
-            Some(&self.deps.get(usize::from(package) - 1)?.sources.root)
-        }
-    }
-
-    /// The name of a package of the program, with the root at index zero.
-    pub(crate) fn package_name(&self, package: u16) -> Option<&str> {
-        if package == 0 {
-            return Some(&self.package);
-        }
-        Some(&self.deps.get(usize::from(package) - 1)?.name)
     }
 
     /// The keys of its manifest's two tables of grants; none for a file that no
@@ -555,11 +528,6 @@ pub(crate) fn programs(
                 fetched: d.fetched,
             }
         });
-        let mut libraries = Libraries::default();
-        for (package, p) in (0..).zip(&p.host_packages) {
-            let found = p.libraries.iter().cloned();
-            libraries.extend(found.map(|(name, library)| ((package, name), library)));
-        }
         let host_packages = (0..).zip(p.host_packages);
         let host_packages = host_packages.map(|(package, p)| hd_driver::HostPackage {
             package,
@@ -569,7 +537,6 @@ pub(crate) fn programs(
             manifest: p.manifest,
         });
         Program {
-            libraries,
             package,
             package_dir: Some(sources.root.clone()),
             sources,
@@ -582,7 +549,6 @@ pub(crate) fn programs(
             capabilities: p.capabilities,
             dev_capabilities: p.dev_capabilities,
             executables: p.executables,
-            tasks: p.tasks,
             lint: p.lint,
             manifest_target: (p.target).and_then(|t| hd_driver::WasmTarget::parse(&t)),
             ..Program::base(std)

@@ -201,6 +201,61 @@ fn release_unit_edits_emit_only_their_readers_at_50_functions() {
     assert_eq!(warm.wasm, fresh.wasm);
 }
 
+/// A release link's passes run on the units an edit reaches alone, and take
+/// what the last link of the program made of every other, whose functions they
+/// do not read (`pkg.wasm_opt.kept`): as many functions after an edit of
+/// `note` in a program with 20 functions more as in a small one. They were most of what an
+/// edit of a large program cost. The module is a cold build's, at one job and
+/// on a pool.
+#[test]
+fn a_release_edit_runs_the_link_passes_on_what_it_reaches_alone() {
+    let build = |store: &dyn CacheStore, n: usize, note: &str, threads: Option<usize>| {
+        let mut src = MemorySources::default();
+        for (path, text) in release_program(n, note) {
+            src.insert(&path, &text);
+        }
+        let serial = hd_testkit::serial_host(&src, store);
+        let host = hd_driver::Host {
+            executor: threads.map_or(serial.executor, hd_driver::Executor::Pool),
+            ..serial
+        };
+        let packages = Packages {
+            build_profile: hd_driver::BuildProfile::Release,
+            level: OptLevel::Optimized,
+            cache_verification: CacheVerification::TrustValidated,
+            ..Packages::default()
+        };
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let out = build_packages(&host, "own", &packages, &goal);
+        assert!(out.wasm.is_some(), "{}", out.render());
+        out
+    };
+    let after_edit = |n: usize, edited: &str, threads: Option<usize>| {
+        let store = hd_testkit::warm_std_store();
+        let cold = build(&store, n, "\"a\".repeat(2)", threads);
+        let all = cold.counters.linked_functions;
+        assert!(all >= n + 2, "{all}");
+        let warm = build(&store, n, edited, threads);
+        let fresh = build(&hd_testkit::warm_std_store(), n, edited, threads);
+        assert_eq!(warm.wasm, fresh.wasm, "{threads:?}");
+        assert_eq!(fresh.counters.linked_functions, all);
+        warm.counters.linked_functions
+    };
+    for threads in [None, Some(4)] {
+        let small = after_edit(5, "\"a\".repeat(3)", threads);
+        assert!((1..=4).contains(&small), "{small}");
+        assert_eq!(
+            after_edit(25, "\"a\".repeat(3)", threads),
+            small,
+            "{threads:?}"
+        );
+        // Other bytes at the same place change no code.
+        assert_eq!(after_edit(5, "\"b\".repeat(2)", threads), 0, "{threads:?}");
+    }
+}
+
 /// The function bodies of `wasm`, in order.
 fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
     wasmparser::Parser::new(0)

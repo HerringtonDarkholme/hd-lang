@@ -29,117 +29,13 @@ pub struct HostProvider {
     pub path: PathBuf,
 }
 
-/// The selected host packages indexed once for provider selection: each
-/// package by its ABI identity (package and version, hashed once per
-/// package rather than once per required trait), and each package's
-/// `[host]` entries by trait path. The first package or entry of a key
-/// wins, as a front-to-back search would find it. Cost: O((P + E) log)
-/// to build for P packages and E entries, O(log) per lookup.
-struct Providers<'a> {
-    packages: BTreeMap<(String, String), &'a hd_driver::HostPackage>,
-    entries: BTreeMap<(u16, &'a str), &'a hd_project::HostProvider>,
-}
-
-impl<'a> Providers<'a> {
-    fn new(packages: &'a [hd_driver::HostPackage]) -> Self {
-        let mut index = Providers {
-            packages: BTreeMap::new(),
-            entries: BTreeMap::new(),
-        };
-        for package in packages {
-            // `None` only for a selected version without `@`, which no
-            // trait identity can name, as before.
-            if let Some(id) = package.trait_identity("") {
-                index
-                    .packages
-                    .entry((id.package, id.version))
-                    .or_insert(package);
-            }
-            let entries = package
-                .declarations
-                .as_ref()
-                .and_then(|d| d.providers.as_deref())
-                .unwrap_or_default();
-            for entry in entries {
-                index
-                    .entries
-                    .entry((package.package, entry.trait_path.as_str()))
-                    .or_insert(entry);
-            }
-        }
-        index
-    }
-
-    /// Both hosts check consent before resolving the same manifest entry.
-    fn resolve(
-        &self,
-        program: Option<&'a crate::disk::Program>,
-        grants: &Grants,
-        interface: &'a Interface,
-    ) -> Result<Binding<'a>, Refusal> {
-        let grant = grants
-            .consent
-            .package(interface)
-            .map_err(|why| why.message(interface))?;
-        let name = &interface.identity;
-        let key = (name.package.clone(), name.version.clone());
-        let package = self.packages.get(&key).copied().ok_or_else(|| {
-            format!(
-                "no selected package manifest provides {name}; run this program in its app package"
-            )
-        })?;
-        let root = program
-            .and_then(|p| p.package_directory(package.package))
-            .ok_or_else(|| format!("no package directory provides {name}"))?;
-        let entry = self
-            .entries
-            .get(&(package.package, name.trait_path.as_str()))
-            .copied()
-            .ok_or_else(|| format!("{} has no `[host]` entry for {name}", package.manifest))?;
-        Ok(Binding {
-            package,
-            root,
-            entry,
-            grant,
-        })
-    }
-}
-
-struct Binding<'a> {
-    package: &'a hd_driver::HostPackage,
-    root: &'a Path,
-    entry: &'a hd_project::HostProvider,
-    grant: &'a str,
-}
-
-/// Why no provider was selected, with the refusal's diagnostic code.
-pub(crate) struct Refusal(Option<hd_diag::Code>, String);
-
-impl Refusal {
-    pub(crate) fn new(code: Option<hd_diag::Code>, message: impl Into<String>) -> Self {
-        Self(code, message.into())
-    }
-
-    /// The refusal's message.
-    pub(crate) fn message(&self) -> &str {
-        &self.1
-    }
-
-    /// The refusal as the diagnostic `hd` reports.
-    pub(crate) fn diag(&self) -> crate::report::Diag {
-        crate::report::Diag::error(self.0, &self.1)
-    }
-}
-
-impl From<String> for Refusal {
-    fn from(message: String) -> Self {
-        Self(None, message)
-    }
-}
-
 /// The library of one C-bound root trait, selected from its declaring
 /// package's `native/<target-triple>/` folder (`cli.host.c.file`).
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    not(feature = "wasmtime"),
+    expect(dead_code, reason = "only that engine opens a library")
+)]
 pub struct CLibrary {
     pub module: String,
     pub path: PathBuf,
@@ -152,175 +48,6 @@ pub struct CLibrary {
 
 /// The target triple this `hd` runs on, whose folder holds a C provider.
 pub(crate) const TARGET_TRIPLE: &str = env!("HD_TARGET_TRIPLE");
-
-/// The libraries of the module's C-bound root traits, selected after the
-/// root manifest's consent, from each declaring package's
-/// `native/<target-triple>/` folder (`cli.host.c.file`). A missing file
-/// refuses the run before the guest starts, naming the package, the triple
-/// and the trait (`cli.host.c.library-missing`). Nothing is loaded here.
-/// Cost: as [`manifest_providers`], one lookup per C-bound root.
-pub(crate) fn manifest_c_libraries(
-    contract: Option<&hd_host_abi::schema::Contract>,
-    tables: &[hd_host_abi::c::Table],
-    program: Option<&crate::disk::Program>,
-    grants: &Grants,
-) -> Result<Vec<CLibrary>, Refusal> {
-    let Some(contract) = contract.filter(|_| !tables.is_empty()) else {
-        return Ok(Vec::new());
-    };
-    let c: std::collections::BTreeSet<&str> = tables.iter().map(|t| t.module.as_str()).collect();
-    let providers = Providers::new(program.map_or(&[][..], |p| &p.host_packages[..]));
-    // Each trait's name, its library, and what a run holds of it.
-    let mut found = Vec::new();
-    for interface in contract
-        .interfaces
-        .iter()
-        .filter(|i| !i.handle && c.contains(i.module.as_str()))
-    {
-        let binding = providers.resolve(program, grants, interface)?;
-        let name = &interface.identity;
-        let Some(library) = &binding.entry.c else {
-            return Err(format!(
-                "{}:{}: {name} was built for a C provider, and its `[host]` entry names none; rebuild the program",
-                binding.package.manifest, binding.entry.line
-            )
-            .into());
-        };
-        found.push((
-            name.to_string(),
-            binding.package.package,
-            library.as_str(),
-            &interface.module,
-        ));
-    }
-    if found.is_empty() {
-        return Ok(Vec::new());
-    }
-    let program = program.ok_or_else(|| "no consumer package for native asset pin".to_owned())?;
-    let selected = found.into_iter().map(|(name, package, library, module)| {
-        let at = (package, library.to_owned());
-        let (found, package) = (program.libraries.get(&at))
-            .zip(program.package_name(package))
-            .ok_or_else(|| "a selected C provider has no package".to_owned())?;
-        let path = (found.clone())
-            .map_err(|why| Refusal::new(why.code, format!("{}; trait `{name}`", why.message)))?;
-        Ok(CLibrary {
-            module: module.clone(),
-            path,
-            name: library.to_owned(),
-            package: package.to_owned(),
-            triple: TARGET_TRIPLE.to_owned(),
-        })
-    });
-    selected.collect()
-}
-
-/// Resolve only reachable package providers. A CLI flag cannot supply the
-/// missing manifest consent, and no provider module is imported here. A
-/// trait whose `[host]` entry names only a C library has no provider on a
-/// JavaScript host (`cli.host.c.engine`): `native-provider-missing`.
-pub(crate) fn manifest_providers(
-    contract: Option<&hd_host_abi::schema::Contract>,
-    program: Option<&crate::disk::Program>,
-    grants: &Grants,
-) -> Result<Vec<HostProvider>, Refusal> {
-    let Some(contract) = contract else {
-        return Ok(Vec::new());
-    };
-    let providers = Providers::new(program.map_or(&[][..], |p| &p.host_packages[..]));
-    let mut selected = Vec::new();
-    for interface in contract.interfaces.iter().filter(|i| !i.handle) {
-        let binding = providers.resolve(program, grants, interface)?;
-        let name = &interface.identity;
-        // A C-only trait has no provider a JavaScript host can load
-        // (`cli.host.c.engine`); a `{ c, js }` trait's `js` provider takes
-        // the C arguments through the generated glue.
-        if let (None, Some(library)) = (&binding.entry.path, &binding.entry.c) {
-            return Err(Refusal(
-                Some(hd_diag::Code::NativeProviderMissing),
-                format!(
-                    "{}:{}: {name} has only the C provider `{library}`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
-                    binding.package.manifest, binding.entry.line
-                ),
-            ));
-        }
-        let Some(file) = &binding.entry.path else {
-            return Err(format!(
-                "{}:{}: provider for {name} must name a file",
-                binding.package.manifest, binding.entry.line
-            )
-            .into());
-        };
-        let root = hd_run::canonicalize(binding.root)
-            .map_err(|e| format!("{}: {e}", binding.root.display()))?;
-        let wanted = root.join(file);
-        let path = hd_run::canonicalize(&wanted).map_err(|e| {
-            format!(
-                "{}:{}: provider `{file}` for {name}: {e}",
-                binding.package.manifest, binding.entry.line
-            )
-        })?;
-        if !path.starts_with(&root) || !path.is_file() {
-            return Err(format!(
-                "{}:{}: provider `{file}` for {name} must be a file inside its declaring package",
-                binding.package.manifest, binding.entry.line
-            )
-            .into());
-        }
-        selected.push(HostProvider {
-            module: interface.module.clone(),
-            grant_path: binding.grant.to_owned(),
-            path,
-        });
-    }
-    Ok(selected)
-}
-
-/// Where a run's package providers come from.
-#[derive(Clone, Copy)]
-pub(crate) enum ProviderSource<'a> {
-    /// The declaring packages of the program, after the root manifest's
-    /// consent (`cli.host.c.file`).
-    Package(Option<&'a crate::disk::Program>),
-    /// An installed command's C libraries, which its loader copied out of
-    /// the installation and validated (`cli.install.c-provider-copy`).
-    Installed(&'a [CLibrary]),
-}
-
-/// The providers of a run on `engine`: JavaScript modules on Node, C
-/// libraries on Wasmtime. An installed command has C libraries only, so
-/// Node refuses its package host traits (`cli.host.c.engine`). Cost: the
-/// selection's, or one pass over the contract's interfaces.
-pub(crate) fn select(
-    engine: crate::engine::EngineKind,
-    contract: Option<&hd_host_abi::schema::Contract>,
-    tables: &[hd_host_abi::c::Table],
-    source: ProviderSource<'_>,
-    grants: &Grants,
-) -> Result<(Vec<HostProvider>, Vec<CLibrary>), Refusal> {
-    use crate::engine::EngineKind::{Node, Wasmtime};
-    match (engine, source) {
-        (Node, ProviderSource::Package(program)) => {
-            manifest_providers(contract, program, grants).map(|p| (p, Vec::new()))
-        }
-        (Wasmtime, ProviderSource::Package(program)) => {
-            manifest_c_libraries(contract, tables, program, grants).map(|c| (Vec::new(), c))
-        }
-        (Wasmtime, ProviderSource::Installed(c)) => Ok((Vec::new(), c.to_vec())),
-        (Node, ProviderSource::Installed(_)) => {
-            match contract.and_then(|c| c.interfaces.iter().find(|i| !i.handle)) {
-                None => Ok((Vec::new(), Vec::new())),
-                Some(interface) => Err(Refusal(
-                    Some(hd_diag::Code::NativeProviderMissing),
-                    format!(
-                        "the installed command binds {} through a C provider, which a JavaScript host cannot load",
-                        interface.identity
-                    ),
-                )),
-            }
-        }
-    }
-}
 
 fn validate(wasm: &[u8], providers: &[HostProvider]) -> Result<(), LoadError> {
     if wasm.get(..4) != Some(b"\0asm") {
@@ -1711,7 +1438,7 @@ mod tests {
                 verify_own: true,
                 ..program.packages()
             };
-            let mut reporter = crate::Reporter::stderr(false);
+            let mut reporter = crate::report::Reporter::stderr(false);
             let out = hd_driver::build_packages(
                 &host,
                 &program.package,
@@ -1736,9 +1463,23 @@ mod tests {
                 reporter,
             };
             let module = crate::asked::build::Module::wasm(out.wasm.ok_or("compiled fixture")?);
-            let source = crate::node::ProviderSource::Package(Some(&program));
-            let ready = crate::asked::run::ready(setup, module, source)?;
-            let code = ready.map_err(|refusal| refusal.message)?.run();
+            let contract = crate::host_contract(&module.wasm)?.ok_or("a host trait")?;
+            let next = crate::asked::run::Next {
+                host: setup.host(),
+                engine: setup.engine,
+                optimized: setup.optimized,
+                profile: None,
+                reporter: setup.reporter,
+                providers: vec![super::HostProvider {
+                    module: contract.interfaces[0].module.clone(),
+                    grant_path: contract.interfaces[0].selectors[0].clone(),
+                    path: scratch.join("provider.ts"),
+                }],
+                module,
+                c: Vec::new(),
+                durable: None,
+            };
+            let code = next.run();
             assert_eq!(
                 code,
                 std::process::ExitCode::SUCCESS,

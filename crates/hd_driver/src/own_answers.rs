@@ -17,7 +17,7 @@ use super::Env;
 use super::collect_stage::DONE;
 use super::opt_stage::{self, Made, Message};
 use super::own::Node;
-use super::own::reads::Reads;
+use super::own::reads::{Kind, Reads};
 use super::own::recorded::Summary;
 
 /// A body for the ownership passes: instance `(body.item, args)`.
@@ -150,10 +150,10 @@ impl Env<'_> {
         let (pool, paths, syms) = self.tables();
         let body = Body::read_told(r, (pool, paths, syms), told)?;
         let summary = Summary::read(r);
-        let exclusive = if summary.relies == 0 {
-            None
-        } else {
+        let exclusive = if summary.has_copy() {
             Some(Body::read_told(r, (pool, paths, syms), told)?)
+        } else {
+            None
         };
         Some(Ok(Decided {
             body,
@@ -176,12 +176,9 @@ impl Env<'_> {
             self.write_memory(node, w, reads);
         }
         if settled {
-            w.blob(&self.param_fields(node, reads));
-            let (lends, relies) = self.summary_masks(node, reads);
-            w.u64(lends);
-            w.u64(relies);
-        } else {
-            w.blob(&[]);
+            for kind in [Kind::Exclusive, Kind::Fields, Kind::Lent] {
+                w.blob(&self.told_of(node, kind, reads).unwrap_or_default());
+            }
         }
     }
 

@@ -4,7 +4,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
-use pkg.graph.owners.{Bound, Owning, write_owners}
+use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, encode}
@@ -20,6 +20,12 @@ use std.time.{Clock, ManualClock, Timestamp}
 
 ## The manifest of the package `shop`.
 pub let SHOP: string = "[package]\nname = \"shop\"\n"
+
+## What it says of the trait of [`Compiler.with_trait`], whose C library is the
+## file [`LIBRARY`].
+pub let DISK: string = "[host]\n\"disk.Disk\" = { c = \"disk\", js = \"disk.mjs\" }\n"
+
+pub let LIBRARY: string = "/work/native/x86_64-unknown-linux-gnu/libdisk.so"
 
 ## A disk, git with the repository github.com/acme/json, a compiler, and what a
 ## command prints.
@@ -187,10 +193,6 @@ pub struct Compiler:
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
     ## missing, 2 for the text.
     pub refusal: (u8, string) = (0, "")
-    ## The C libraries that a module needs, each its name and its path, and the
-    ## refusal of one that is missing.
-    pub libraries: List[(string, string)] = []
-    pub missing: List[Report] = []
     ## The files whose hash is another one, by their ends.
     pub changed: List[string] = []
     ## What the cache has.
@@ -286,9 +288,10 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
         _ => .None
 
 impl Compiler:
-    ## Gives the module the package host trait `disk.Disk`.
+    ## Gives the module the host trait `disk.Disk` of the package.
     pub fn with_trait(*mut self) -> void:
-        identity := Identity { package: "shop", version: "1.0.0", trait_path: "disk.Disk" }
+        package := known_by(".", .None).unwrap().package
+        identity := Identity { package, version: "", trait_path: "disk.Disk" }
         disk := Interface {
             identity,
             module: "hd:pkg:disk",
@@ -359,12 +362,7 @@ impl Compiler:
                 # A text that a job holds has no fault.
                 write_reports(&mut w, &(if texts.is_empty(): self.reports.clone() else: []))
                 "${targets.join("")}$scope${texts.join("")}"
-            "libraries" =>
-                write_reports(&mut w, &self.missing)
-                w.len(self.libraries.len())
-                for (name, path) in &self.libraries:
-                    for text in ["hd:pkg:$name", name, "shop", "x86_64-unknown-linux-gnu", path]:
-                        w.str(text)
+            "real" =>
                 w.len(2)
                 w.str("Clock")
                 w.u8(0)
@@ -372,7 +370,7 @@ impl Compiler:
                 w.u8(2)
                 w.len(1)
                 w.str("/work/data")
-                " ${r.u64()} ${r.u64()}"
+                "${grants(&mut r)} in ${r.str()}"
             "digest" =>
                 path := r.str()
                 w.str(
@@ -397,7 +395,7 @@ impl Compiler:
                 if self.refusal._0 == 2:
                     w.str(self.refusal._1)
                 " ${r.str()} ${r.str()}"
-            "providers" =>
+            "pinned" =>
                 match self.providers:
                     .None => w.u8(0)
                     .Some((package, file)) =>
@@ -406,6 +404,11 @@ impl Compiler:
                         for package in package:
                             w.str(package)
                         w.str(file)
+                        w.blob(&self.contract.encode())
+                        w.blob(&encode(&self.tables))
+                        w.len(1)
+                        w.str("pkg.disk.Disk")
+                        w.u8(0)
                 " ${r.str()} ${r.str()}"
             "resume" =>
                 run := " ${r.str()} ${r.str()}"
@@ -413,18 +416,17 @@ impl Compiler:
                 if r.u8() == 1:
                     limit = " limit=${r.u64()}"
                 json := flag(&mut r, "json")
-                program := match r.u8():
+                provided := match r.u8():
                     0 => ""
-                    1 => " program=${r.u64()}"
-                    _ => " unloaded=${r.str()}"
+                    1 => libraries(&mut r)
+                    _ => " unprovided=${r.str()}"
                 w.u8(self.refusal._0)
                 if self.refusal._0 == 2:
                     w.str(self.refusal._1)
-                "$run$limit$json$program"
+                "$run$limit$json$provided"
             _ =>
                 let mut setup = reader(r.blob())
                 let (said, durable) = exec(&mut setup, &mut r)
-                write_reports(&mut w, &[])
                 w.u8(if durable: 1 else: 0)
                 if durable:
                     w.str("abc")
@@ -433,7 +435,7 @@ impl Compiler:
         .Ok(w.bytes)
 
     fn module(*mut self, r: &mut Reader, w: &mut Writer) -> string:
-        program := " ${r.u64()}${shown(text(r), "entry")}${flag(r, "release")}${engine(r)}"
+        program := " ${r.u64()}${shown(text(r), "entry")}${flag(r, "release")}${flag(r, "checked")}${engine(r)}"
         features := match r.u8():
             0 => " own"
             1 => " portable"
@@ -479,6 +481,12 @@ impl Compiler:
             }]
             w.blob(&write_owners(&[shop], &bound))
 
+fn libraries(r: &mut Reader) -> string:
+    let said = ""
+    for _ in 0..r.count():
+        said += " library=${[for _ in 0..5 => r.str()].join(",")}"
+    said
+
 ## The job, and whether it starts a durable run.
 fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     name := setup.str()
@@ -492,15 +500,13 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
         limit = " limit=${setup.u64()}"
     ends := "${shown(text(setup), "profile")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
     module := r.u64()
-    program := match r.u8():
-        0 => ""
-        1 => " program=${r.u64()}"
-        _ =>
-            libraries := [for _ in 0..r.count() => [for _ in 0..5 => r.str()].join(",")]
-            " copied=${libraries.join(";")}"
+    let provided = ""
+    for _ in 0..r.count():
+        provided += " provider=${[for _ in 0..3 => r.str()].join(",")}"
+    provided += libraries(r)
     here := shown(text(r), "here")
     let durable = ""
     if r.u8() == 1:
         durable = " durable=${r.str()}${shown(text(r), "of")}:${r.str()}"
-    said := " $module $name(${args.join(",")})$how$program$here$durable${shown(directory, "in")} table:$table caps:$flags$limit$ends"
+    said := " $module $name(${args.join(",")})$how$provided$here$durable${shown(directory, "in")} table:$table caps:$flags$limit$ends"
     (said, durable != "")

@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
-# Collect only the nine conformance summaries from one Test push. This step
+# Collect only the nine conformance summaries of one commit. This step
 # alone gets actions:read credentials. Never execute or interpolate log text.
+# main runs no job that was green for the same tree on lane/batch
+# (scripts/ci-todo.sh), so each summary is read from the newest run that has it.
+# cost: one listing of runs, one of jobs for each, and nine logs.
 set -euo pipefail
 sha=$(git rev-parse HEAD)
 api="repos/$GITHUB_REPOSITORY/actions"
-run=$(gh api "$api/workflows/test.yml/runs?head_sha=$sha&event=push&per_page=1" |
-  jq -er --arg sha "$sha" '.workflow_runs[0] | select(.head_sha == $sha and .event == "push") | .id // empty')
-jobs=$(gh api "$api/runs/$run/jobs?filter=latest&per_page=100" |
-  jq -ce --arg sha "$sha" '[.jobs[] | select(.head_sha == $sha and .status == "completed")
+runs=$(gh api "$api/workflows/test.yml/runs?head_sha=$sha&event=push&per_page=20" |
+  jq -r --arg sha "$sha" '.workflow_runs[] | select(.head_sha == $sha and .event == "push") | .id')
+[ -n "$runs" ]
+run=$(head -n 1 <<<"$runs")
+jobs=$(for id in $runs; do gh api "$api/runs/$id/jobs?filter=latest&per_page=100"; done |
+  jq -cse --arg sha "$sha" '[.[].jobs[] | select(.head_sha == $sha and .status == "completed")
+    | select(.conclusion == "success" or .conclusion == "failure")
     | select(.name == "Rust tests (cli)" or (.name | startswith("Driver conformance (")))
-    | {name,id,conclusion}]')
+    | {name,id,conclusion}]
+    | reduce .[] as $job ({}; if has($job.name) then . else .[$job.name] = $job end) | [.[]]')
 # The Wasmtime CLI binary excludes native fixtures that require a build
 # without that optional engine. Count registered fixtures only.
 excluded=$(jq 'select(.without_wasmtime == true) | input_filename | split("/")[-2]' \

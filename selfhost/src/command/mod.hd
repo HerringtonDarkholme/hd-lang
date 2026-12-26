@@ -24,6 +24,7 @@ pub use self.{
     options,
     places,
     prompt,
+    providers,
     release,
     remove,
     repl,

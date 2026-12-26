@@ -24,6 +24,7 @@ use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins, LOCAL, Static, next_code}
+use pkg.hash.xxh3.Hash128
 use pkg.wasm_opt.alone
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
@@ -42,6 +43,7 @@ use pkg.wasm_opt.ends.{Ended, Ends, read_whole}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
 use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
+use pkg.wasm_opt.kept.{Edges, Kept, Made, Places, kept, places, quiet_hash}
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.locals
@@ -78,11 +80,9 @@ pub struct Shared:
     ## Whether a worker keeps the functions that the link reads no more of than
     ## what they name, until [`Parts.ends`].
     pub stays: bool = false
-
-## What a function names: the functions and the vtables.
-pub struct Edges:
-    pub symbols: List[u32] = []
-    pub vtables: List[u64] = []
+    ## Whether the passes run where an earlier link's results hold too, and
+    ## must give the same.
+    pub compares: bool = false
 
 ## A function on its way through the passes.
 pub struct Item:
@@ -95,133 +95,339 @@ pub struct Item:
 
 let FORM: string = "ruled out: a worker is another instance of this program"
 
+# Functions that go through the steps together: those of one unit whose code is
+# stored, no init and none that keeps its counts plain calls, or all the others.
+struct Group:
+    items: List[Item] = []
+    # The unit, whose functions are not read until a step needs their code.
+    unit: Stored? = .None
+    read: bool = false
+    # What the store keeps of it, when it keeps any ([`Kept`]).
+    kept: Kept? = .None
+    # What the counts of its functions rest on ([`Part.static_counts`]).
+    fixed: List[List[bool]] = []
+    edges: List[Edges] = []
+
+impl Group:
+    fn len(&self) -> usize:
+        match &self.unit:
+            .Some(unit) => unit.funcs.len()
+            .None => self.items.len()
+
+    # The symbol of function `k`.
+    fn at(&self, k: usize) -> u32:
+        match &self.unit:
+            .Some(unit) => unit.funcs[k]._0
+            .None => self.items[k].at
+
 # The functions of one worker, and what it needs for them.
 struct Part:
     shared: Shared
-    items: List[Item]
-    # The functions whose code it has yet to read, no init and none that keeps
-    # its counts plain calls, and what changes in them.
-    stored: List[Stored] = []
-    # The bytes that hold their code.
+    # The link's own functions, which are no unit's, and then the units.
+    groups: List[Group]
+    # The bytes that hold the code of the units, and what an earlier link made
+    # of it.
     source: In
     edits: Edits = Edits {}
     check: Check
+    places: Places = places()
+    # What the counts step was told, for a unit that a later step reads.
+    quiet: List[u32?] = []
+    # The functions that it keeps for [`Part.ends`].
+    held: List[Item] = []
+    # How many functions of units its passes ran on.
+    worked: u32 = 0
 
 impl Part:
-    # Reads the stored functions, after the others.
-    fn open(&mut self) -> void:
-        for unit in replace(&mut self.stored, []):
-            for k in 0..unit.funcs.len():
-                f := unit.read(k, &self.edits, &mut self.source).expect(FORM)
-                self.check.after(&"emission and the link's choices", &f, &self.shared.env)
-                self.items.push(Item { at: unit.funcs[k]._0, plain: false, init: false, f })
+    # Reads the functions of `group`, if that is to be done.
+    fn open(&mut self, group: &mut Group) -> void:
+        if group.read:
+            return
+        group.read = true
+        let .Some(unit) = &mut group.unit else:
+            return
+        self.worked += u32(unit.funcs.len())
+        for k in 0..unit.funcs.len():
+            f := unit.read(k, &self.edits, &mut self.source).expect(FORM)
+            self.check.after(&"emission and the link's choices", &f, &self.shared.env)
+            group.items.push(Item { at: unit.funcs[k]._0, plain: false, init: false, f })
+
+    # Runs `step` on each group.
+    fn each[T](&mut self, step: fn(&mut Part, &mut Group) -> List[T]) -> List[T]:
+        let mut out: List[T] = []
+        for group in replace(&mut self.groups, []):
+            let mut group = group
+            out.append(&mut step(self, &mut group))
+            self.groups.push(group)
+        out
+
+    # Adds what a step gave of a unit, `bytes`, which rests on `hash`.
+    fn keep(&mut self, group: &mut Group, hash: Hash128, bytes: List[u8]?, step: string) -> void:
+        let .Some(kept) = &mut group.kept else:
+            return
+        if !kept.add(hash, bytes, &mut self.source) && self.check.failed.is_none():
+            name := group.unit.as_ref().and_then(fn(u): u.names.first()).unwrap_or("")
+            self.check.failed = .Some("a stored result of $step in $name differs from a new one")
+
+    # Whether an earlier link's result of the next step stands for running it.
+    fn holds(&self, group: &Group, hash: Hash128) -> bool:
+        !self.shared.compares && group.kept.as_ref().is_some_and(fn(k): k.holds(hash))
 
     # Folds constants and the locals they leave; gives what each function
     # passes to its callees.
     fn constants(&mut self) -> List[Values]:
-        self.open()
+        settings := self.shared.settings()
+        self.each(fn(part, group): part.constants_of(group, &settings))
+
+    fn constants_of(&mut self, group: &mut Group, settings: &List[u8]) -> List[Values]:
+        let hash: Hash128? = .None
+        match (&mut group.unit, &group.kept):
+            (.Some(unit), .Some(_)) =>
+                hash = .Some(
+                    self.places.code(
+                        unit,
+                        &mut self.source,
+                        &self.edits,
+                        settings,
+                        self.shared.kept.skipped,
+                        &self.shared.env,
+                    ),
+                )
+            _ => pass
+        let .Some(hash) = hash else:
+            self.clean(group)
+            return self.values(group)
+        if self.holds(group, hash):
+            match (&mut group.unit, &mut group.kept):
+                (.Some(unit), .Some(kept)) =>
+                    match kept.values(&mut self.source, &mut unit.numbers):
+                        .Some(given) => return given
+                        .None => pass
+                _ => pass
+        self.clean(group)
+        values := self.values(group)
+        let bytes: List[u8]? = .None
+        match &mut group.unit:
+            .Some(unit) => bytes = self.places.values(&mut unit.numbers, &values)
+            .None => pass
+        self.keep(group, hash, bytes, "constants")
+        values
+
+    # The first step, but for what it gives.
+    fn clean(&mut self, group: &mut Group) -> void:
+        self.open(group)
         env := &self.shared.env
-        let mut values: List[Values] = []
-        for item in &mut self.items:
+        for item in &mut group.items:
             f := &mut item.f
             if !f.cleaned:
                 alone.run(f, env, self.shared.double)
                 self.check.after(&"constants and locals", f, env)
-            values.push(static_values.values(f, env, false))
-        values
+
+    fn values(&self, group: &Group) -> List[Values]:
+        [for item in &group.items => static_values.values(&item.f, &self.shared.env, false)]
 
     # Drops the counts of static data, where the parameters that `fixed` marks,
     # by item, hold only constants, and the pairs; gives what each
     # helper and init calls.
-    fn static_counts(&mut self, fixed: &List[List[bool]]) -> List[Summary?]:
-        env := &self.shared.env
+    fn static_counts(&mut self, fixed: List[List[bool]]) -> List[Summary?]:
+        let mut fixed = fixed.into_iter()
         let mut calls: List[Summary?] = []
-        for k in 0..self.items.len():
-            item := &mut self.items[k]
+        for group in replace(&mut self.groups, []):
+            let mut group = group
+            group.fixed = [for _ in 0..group.len() => fixed.next().expect(FORM)]
+            if group.read:
+                self.drop_counts(&mut group)
+            for k in 0..group.len():
+                # A unit's functions are neither.
+                calls.push(
+                    match group.items.get_ref(k):
+                        .Some(item) if item.plain || item.init =>
+                            .Some(counts.summary(item.plain, item.init, &item.f))
+                        _ => .None
+                )
+            self.groups.push(group)
+        calls
+
+    fn drop_counts(&mut self, group: &mut Group) -> void:
+        env := &self.shared.env
+        for k in 0..group.items.len():
+            item := &mut group.items[k]
             f := &mut item.f
             paired := !item.plain && counts.pairs(f, env)
-            if static_values.static_counts(f, env, &fixed[k]) || paired:
+            if static_values.static_counts(f, env, &group.fixed[k]) || paired:
                 locals.run(f, env)
             self.check.after(&"counts of static data and pairs", f, env)
-            asked := item.plain || item.init
-            calls.push(if asked: .Some(counts.summary(item.plain, item.init, f)) else: .None)
-        calls
 
     # Drops the calls of what does nothing, `quiet`, and puts counts in place;
     # gives what each function names then.
-    fn counts(&mut self, quiet: &List[u32?]) -> List[Edges]:
+    fn counts(&mut self, quiet: List[u32?]) -> List[Edges]:
+        self.quiet = quiet
+        self.each(fn(part, group): part.counts_of(group))
+
+    fn counts_of(&mut self, group: &mut Group) -> List[Edges]:
+        let (.Some(unit), .Some(kept)) = (&mut group.unit, &mut group.kept) else:
+            self.place_counts(group)
+            return group.named()
+        hash := quiet_hash(&unit.numbers, &group.fixed, &self.quiet)
+        if !group.read && !self.shared.compares && kept.holds(hash):
+            match kept.edges(&mut self.source, &mut unit.numbers):
+                .Some(given) =>
+                    group.edges = given.clone()
+                    return given
+                .None => pass
+        self.up_to_counts(group)
+        edges := group.named()
+        group.edges = edges.clone()
+        let bytes: List[u8]? = .None
+        match &mut group.unit:
+            .Some(unit) => bytes = self.places.edges(&mut unit.numbers, &edges)
+            .None => pass
+        self.keep(group, hash, bytes, "counts")
+        edges
+
+    # Reads `group` if that is to be done, with the steps so far, and puts its
+    # counts in place.
+    fn up_to_counts(&mut self, group: &mut Group) -> void:
+        if !group.read:
+            self.clean(group)
+            self.drop_counts(group)
+        self.place_counts(group)
+
+    fn place_counts(&mut self, group: &mut Group) -> void:
         env := &self.shared.env
-        let mut edges: List[Edges] = []
-        for item in &mut self.items:
+        for item in &mut group.items:
             f := &mut item.f
-            if counts.drop_quiet(f, quiet):
+            if counts.drop_quiet(f, &self.quiet):
                 locals.run(f, env)
             if self.shared.inline && counts.inline(f, env, self.shared.kept.acyclic):
                 locals.run(f, env)
             self.check.after(&"counts in place", f, env)
-            edges.push(named(f))
-        edges
 
     # The rules of each function that `reached` marks, by item, once its counts
     # are final, and its last passes when the link lowers nothing of it.
     fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> Done:
+        let mut done = Done {}
+        let next: usize = 0
+        for group in replace(&mut self.groups, []):
+            let mut group = group
+            to := next + group.len()
+            symbols := [for k in 0..group.len() => group.at(k)]
+            made := self.rules_of(&mut group, &reached.slice(next, to), vtables)
+            next = to
+            match (&group.unit, &group.kept):
+                (.Some(unit), .Some(kept)) =>
+                    match (unit.key, kept.entry(&mut self.source)):
+                        (.Some(key), .Some(entry)) => done.entries.push((key, entry))
+                        _ => pass
+                _ => pass
+            for (k, made) in made.into_iter().enumerate():
+                match made:
+                    .Some(made) => self.give(&mut done, symbols[k], made)
+                    .None => pass
+        done.failed = self.check.failed
+        done.worked = self.worked
+        done
+
+    fn rules_of(
+        &mut self,
+        group: &mut Group,
+        reached: &List[bool],
+        vtables: &List[VTable],
+    ) -> List[Made?]:
+        let (.Some(unit), .Some(kept)) = (&mut group.unit, &mut group.kept) else:
+            return self.ruled(group, reached, vtables)
+        hash := self.places.words(
+            &mut unit.numbers,
+            reached,
+            &group.edges,
+            vtables,
+            &self.shared.env,
+        )
+        if !group.read && kept.holds(hash):
+            match kept.made(&mut self.source, &mut unit.numbers):
+                .Some(given) =>
+                    let mut given = given
+                    for (k, name) in unit.names.iter().enumerate():
+                        match &mut given[k]:
+                            .Some(made) => made.f.name = *name
+                            .None => pass
+                    return given
+                .None => pass
+        if !group.read:
+            self.up_to_counts(group)
+        let mut made = self.ruled(group, reached, vtables)
+        let bytes: List[u8]? = .None
+        match &mut group.unit:
+            .Some(unit) => bytes = self.places.made(&mut unit.numbers, &mut made)
+            .None => pass
+        self.keep(group, hash, bytes, "rules")
+        made
+
+    fn ruled(
+        &mut self,
+        group: &mut Group,
+        reached: &List[bool],
+        vtables: &List[VTable],
+    ) -> List[Made?]:
+        let mut out: List[Made?] = []
+        for (k, item) in replace(&mut group.items, []).into_iter().enumerate():
+            out.push(if reached[k]: .Some(self.make(item, vtables)) else: .None)
+        out
+
+    fn make(&mut self, item: Item, vtables: &List[VTable]) -> Made:
         shared := &self.shared
         env := &shared.env
-        let mut done = Done {}
-        let mut held: List[Item] = []
-        for (k, item) in replace(&mut self.items, []).into_iter().enumerate():
-            if !reached[k]:
-                continue
-            let mut item = item
-            f := &mut item.f
-            if !item.plain && count_tests.run(f, env, &shared.kept):
-                locals.run(f, env)
-            self.check.after(&"tests around counts", f, env)
-            rules(f, shared, vtables, &mut self.check)
-            let mut records = tables.records(LOCAL)
-            if tables.run(f, &mut records):
-                locals.run(f, env)
-                coalesce.run(f)
-            self.check.after(&"tables", f, env)
-            final := last.final(f, env, &shared.limits)
-            if final:
-                last.run(f, env, &mut self.check)
-            if shared.stays && final && records.made.is_empty() && !read_whole(f, true):
-                done.kept.push((item.at, f.thin()))
-                held.push(item)
-                continue
-            if !records.made.is_empty():
-                done.made.push((u32(done.codes.len()), records.made))
-            done.codes.push((item.at, item.f, final))
-        self.items = held
-        done.failed = self.check.failed
-        done
+        let mut f = item.f
+        if !item.plain && count_tests.run(&mut f, env, &shared.kept):
+            locals.run(&mut f, env)
+        self.check.after(&"tests around counts", &f, env)
+        rules(&mut f, shared, vtables, &mut self.check)
+        let mut records = tables.records(LOCAL)
+        if tables.run(&mut f, &mut records):
+            locals.run(&mut f, env)
+            coalesce.run(&mut f)
+        self.check.after(&"tables", &f, env)
+        final := last.final(&f, env, &shared.limits)
+        if final:
+            last.run(&mut f, env, &mut self.check)
+        Made { f, final, statics: records.made }
+
+    # Gives function `at` to the link, or what it names while its code stays.
+    fn give(&mut self, done: &mut Done, at: u32, made: Made) -> void:
+        let mut made = made
+        statics := replace(&mut made.statics, [])
+        if self.shared.stays && made.final && statics.is_empty() && !read_whole(&made.f, true):
+            done.kept.push((at, made.f.thin()))
+            self.held.push(Item { at, plain: false, init: false, f: made.f })
+            return
+        if !statics.is_empty():
+            done.made.push((u32(done.codes.len()), statics))
+        done.codes.push((at, made.f, made.final))
 
     # Reads the functions and shares their locals, all that a build which is not
     # optimized does of these steps.
     fn read(&mut self) -> Done:
-        # The link has what the stored ones name.
-        known := self.items.len()
-        self.open()
-        shared := &self.shared
         let mut done = Done {}
-        let mut held: List[Item] = []
-        for (k, item) in replace(&mut self.items, []).into_iter().enumerate():
-            let mut item = item
-            f := &mut item.f
-            if !f.coalesced:
-                coalesce.run(f)
-            self.check.after(&"shared locals", f, &shared.env)
-            final := last.final(f, &shared.env, &shared.limits)
-            if shared.stays && final && !read_whole(f, false):
-                if k < known:
-                    done.kept.push((item.at, f.thin()))
+        for group in replace(&mut self.groups, []):
+            let mut group = group
+            self.open(&mut group)
+            shared := &self.shared
+            for item in group.items:
+                let mut item = item
+                f := &mut item.f
+                if !f.coalesced:
+                    coalesce.run(f)
+                self.check.after(&"shared locals", f, &shared.env)
+                final := last.final(f, &shared.env, &shared.limits)
+                if shared.stays && final && !read_whole(f, false):
+                    # The link has what a unit's functions name.
+                    if group.unit.is_none():
+                        done.kept.push((item.at, f.thin()))
+                    else:
+                        done.stay.push(item.at)
+                    self.held.push(item)
                 else:
-                    done.stay.push(item.at)
-                held.push(item)
-            else:
-                done.codes.push((item.at, item.f, final))
-        self.items = held
+                    done.codes.push((item.at, item.f, final))
         done.failed = self.check.failed
         done
 
@@ -229,10 +435,24 @@ impl Part:
     fn ends(&mut self, ends: &Ends) -> (List[Ended], string?):
         self.check.width = .Some(self.shared.limits.width)
         let mut out: List[Ended] = []
-        for item in replace(&mut self.items, []):
+        for item in replace(&mut self.held, []):
             let mut f = item.f
             out.push(ends.run(item.at, &mut f, &mut self.check))
         (out, self.check.failed)
+
+impl Group:
+    fn named(&self) -> List[Edges]:
+        [for item in &self.items => named(&item.f)]
+
+impl Shared:
+    # What the passes read beside the program's facts, for a hash.
+    fn settings(&self) -> List[u8]:
+        let mut o = new_out()
+        for on in [self.double, self.inline, self.kept.acyclic, self.kept.known_inlined]:
+            on.put(&mut o)
+        for n in [self.limits.width, self.limits.locals]:
+            u64(n).put(&mut o)
+        o.w.bytes
 
 # What `f` names, each once.
 fn named(f: &Func) -> Edges:
@@ -273,6 +493,10 @@ pub struct Given:
     pub final: List[bool]
     ## Those whose code a part keeps, final too.
     pub away: List[bool]
+    ## What the store is to keep of the units that the passes ran on
+    ## (`pkg.wasm_opt.kept`), and how many functions these have.
+    pub entries: List[(Hash128, List[u8])] = []
+    pub worked: usize = 0
 
 ## The parts of one module, which run here or, two and more, with a crew.
 pub struct Parts:
@@ -314,7 +538,7 @@ pub fn split(
         parts.here.push(
             Part {
                 shared: shared.clone(),
-                items: [],
+                groups: [Group { read: true }],
                 source: new_in([], []),
                 edits: edits.clone(),
                 check: check.clone(),
@@ -326,16 +550,16 @@ pub fn split(
         # One more, so that functions of no code are shared out too.
         held[k] += item.f.body.len() + 1
         parts.at[k].push(item.at)
-        parts.here[k].items.push(item)
+        parts.here[k].groups[0].items.push(item)
     # A part's stored functions come after its others.
     for unit in stored:
         k := emptiest(&held)
         held[k] += unit.len(&mut source) + unit.funcs.len()
         for (id, _) in &unit.funcs:
             parts.at[k].push(id)
-        parts.here[k].stored.push(unit)
+        parts.here[k].groups.push(Group { unit: .Some(unit) })
     if n == 1:
-        parts.here[0].source = source
+        parts.here[0].take(source)
     parts
 
 fn emptiest(held: &List[usize]) -> usize:
@@ -381,7 +605,7 @@ impl Parts:
         let mut given: List[List[Summary?]] = []
         if self.crew.is_none():
             of := self.fixed_of(0, fixed)
-            given.push(self.here[0].static_counts(&of))
+            given.push(self.here[0].static_counts(of))
         else:
             let mut jobs = jobs(self.at.len())
             for k in 0..self.at.len():
@@ -396,7 +620,7 @@ impl Parts:
     ## gives what each function names then, by symbol.
     pub fn counts(&mut self, quiet: &List[u32?]) -> List[Edges?]:
         given := if self.crew.is_none():
-            [self.here[0].counts(quiet)]
+            [self.here[0].counts(quiet.clone())]
         else:
             let mut jobs = jobs(self.at.len())
             for _ in &self.at:
@@ -470,7 +694,12 @@ impl Parts:
         let mut away: List[bool] = List::filled(n, false)
         let mut made: List[List[Static]] = []
         made.resize(n, [])
+        let mut entries: List[(Hash128, List[u8])] = []
+        let worked: usize = 0
         for part in done:
+            let mut part = part
+            entries.append(&mut part.entries)
+            worked += usize(part.worked)
             if check.failed.is_none():
                 check.failed = part.failed
             for (at, statics) in part.made:
@@ -495,7 +724,7 @@ impl Parts:
             match &mut funcs[k]:
                 .Some(f) => renumber(&mut f.body, &at)
                 .None => pass
-        Given { funcs, final, away }
+        Given { funcs, final, away, entries, worked }
 
 # Gives the data that `body` names from [`LOCAL`] the addresses `at`.
 fn renumber(body: &mut List[Ins], at: &List[DataAddr]) -> void:
@@ -561,7 +790,7 @@ impl Worker:
         if step == CONSTANTS || step == READ:
             self.part = received_part(&mut i)
             match &mut self.part:
-                .Some(part) => part.source = replace(&mut i, new_in([], []))
+                .Some(part) => part.take(replace(&mut i, new_in([], [])))
                 .None => pass
         let .Some(part) = &mut self.part else:
             return []
@@ -569,10 +798,10 @@ impl Worker:
             part.constants().put(&mut o)
         else if step == STATIC_COUNTS:
             let fixed: List[List[bool]] = read(&mut i).expect(FORM)
-            part.static_counts(&fixed).put(&mut o)
+            part.static_counts(fixed).put(&mut o)
         else if step == COUNTS:
             let quiet: List[u32?] = read(&mut i).expect(FORM)
-            part.counts(&quiet).put(&mut o)
+            part.counts(quiet).put(&mut o)
         else if step == READ:
             part.read().put(&mut o)
         else if step == RULES:
@@ -597,6 +826,9 @@ struct Done:
     kept: List[(u32, List[Ins])] = []
     stay: List[u32] = []
     failed: string? = .None
+    # What it gives the store, and how many functions of units it ran on.
+    entries: List[(Hash128, List[u8])] = []
+    worked: u32 = 0
 
 impl Coded for Done:
     fn put(&self, o: &mut Out) -> void:
@@ -609,14 +841,38 @@ impl Coded for Done:
         self.kept.put(o)
         self.stay.put(o)
         self.failed.put(o)
+        o.w.len(self.entries.len())
+        for (key, entry) in &self.entries:
+            key.put(o)
+            o.w.blob(entry)
+        self.worked.put(o)
 
     fn get(i: &mut In) -> Done?:
         let mut codes: List[(u32, Func, bool)] = []
         for _ in 0..i.r.count():
             codes.push((read(i)?, next_code(i)?, read(i)?))
-        .Some(Done { codes, made: read(i)?, kept: read(i)?, stay: read(i)?, failed: read(i)? })
+        let mut done = Done {
+            codes,
+            made: read(i)?,
+            kept: read(i)?,
+            stay: read(i)?,
+            failed: read(i)?,
+        }
+        for _ in 0..i.r.count():
+            done.entries.push((read(i)?, i.r.blob()))
+        done.worked = read(i)?
+        .Some(done)
 
 impl Part:
+    # Takes the bytes that hold its units' code, and what the store has of them.
+    fn take(&mut self, source: In) -> void:
+        self.source = source
+        for group in &mut self.groups:
+            match &group.unit:
+                .Some(unit) if unit.key.is_some() =>
+                    group.kept = .Some(kept(unit.had, &mut self.source))
+                _ => pass
+
     # Writes it for the instance that takes it, with holes for the stored code.
     fn send(&self, o: &mut Out, holes: &mut List[Hole]) -> void:
         shared := &self.shared
@@ -628,13 +884,16 @@ impl Part:
             shared.kept.acyclic,
             shared.kept.known_inlined,
             shared.stays,
+            shared.compares,
             self.check.on,
         ]:
             on.put(o)
         for n in [shared.limits.width, shared.limits.locals]:
             u64(n).put(o)
-        o.w.len(self.items.len())
-        for item in &self.items:
+        # The link's own functions, then the units.
+        own := &self.groups[0usize].items
+        o.w.len(own.len())
+        for item in own:
             item.at.put(o)
             item.plain.put(o)
             item.init.put(o)
@@ -642,9 +901,11 @@ impl Part:
             # A check that fails names its function.
             if self.check.on:
                 item.f.name.put(o)
-        o.w.len(self.stored.len())
-        for unit in &self.stored:
-            unit.send(o, holes)
+        o.w.len(self.groups.len() - 1)
+        for group in &self.groups:
+            match &group.unit:
+                .Some(unit) => unit.send(o, holes)
+                .None => pass
         self.edits.put(o)
 
 # What [`Part.send`] wrote next in `i`, its holes filled.
@@ -656,26 +917,26 @@ fn received_part(i: &mut In) -> Part?:
     shared.kept.acyclic = read(i)?
     shared.kept.known_inlined = read(i)?
     shared.stays = read(i)?
-    let mut part = Part { shared, items: [], source: new_in([], []), check: Check { on: read(i)? } }
+    shared.compares = read(i)?
+    let mut part = Part {
+        shared,
+        groups: [],
+        source: new_in([], []),
+        check: Check { on: read(i)? },
+    }
     part.shared.limits.width = usize(read::[u64](i)?)
     part.shared.limits.locals = usize(read::[u64](i)?)
+    let mut own = Group { read: true }
     for _ in 0..i.r.count():
         let mut item = Item { at: read(i)?, plain: read(i)?, init: read(i)?, f: next_code(i)? }
         if part.check.on:
             item.f.name = read(i)?
-        part.items.push(item)
+        own.items.push(item)
+    part.groups.push(own)
     for _ in 0..i.r.count():
-        part.stored.push(received(i)?)
+        part.groups.push(Group { unit: .Some(received(i)?) })
     part.edits = read(i)?
     .Some(part)
-
-impl Coded for Edges:
-    fn put(&self, o: &mut Out) -> void:
-        self.symbols.put(o)
-        self.vtables.put(o)
-
-    fn get(i: &mut In) -> Edges?:
-        .Some(Edges { symbols: read(i)?, vtables: read(i)? })
 
 # The rules of one function, once its counts are final.
 fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Check) -> void:
@@ -720,9 +981,13 @@ fn clean(f: &mut Func, env: &Env) -> void:
     _ := blocks.run(f, env)
 
 tests:
+    use pkg.emit.op
+    use pkg.emit.op.mem
     use pkg.wasm_opt.alone.literals
     use pkg.wasm_opt.case.{case, text}
     use pkg.wasm_opt.ends.Calls
+    use pkg.wasm_opt.ins.{call, get, i32c}
+    use pkg.wasm_opt.stored.Numbers
     use pkg.wasm_opt.tail.Results
 
     # What the first step leaves for the blocks or the literals, each later
@@ -739,12 +1004,12 @@ tests:
         env := Env { arity: [.Some((1, 0)), .Some((1, 0))] }
         let mut part = Part {
             shared: Shared { env: env.clone() },
-            items,
+            groups: [Group { items, read: true }],
             source: new_in([], []),
             check: Check {},
         }
         _ := part.constants()
-        for item in &mut part.items:
+        for item in &mut part.groups[0].items:
             made := text(&item.f)
             assert(!literals(&mut item.f, &env, true) && !blocks.run(&mut item.f, &env))
             assert_equal(text(&item.f), made)
@@ -761,13 +1026,13 @@ tests:
         }]
         let mut part = Part {
             shared: Shared { env: Env { arity: [.Some((1, 0))] } },
-            items,
+            groups: [Group { items, read: true }],
             source: new_in([], []),
             check: Check {},
         }
         assert_equal(part.constants().len(), 2)
         assert_equal(
-            [for item in &part.items => text(&item.f)],
+            [for item in &part.groups[0].items => text(&item.f)],
             [text(&case(1, 1, body)), "i32 5; call 0"],
         )
 
@@ -790,7 +1055,7 @@ tests:
         env := Env { arity: List::filled(4, .Some((1, 0))) }
         let mut part = Part {
             shared: Shared { env: env.clone(), stays: true },
-            items,
+            groups: [Group { items, read: true }],
             source: new_in([], []),
             check: Check {},
         }
@@ -805,3 +1070,110 @@ tests:
             [for r in &ended[0usize].object.relocs => r.ins.text()],
             ["call 2", "static 3+0", "call 0"],
         )
+
+    # A program's facts about a unit of two functions: `f`, which passes 8 to
+    # `g`, and `g`, which passes its parameter and the first word of a vtable
+    # to a third one.
+    struct Facts:
+        # The first of the unit's numbers, which any link may choose.
+        at: u32 = 0
+        slot: u32 = 1
+        arity: u32 = 1
+        fixed: bool = true
+        quiet: u32? = .None
+        reached: bool = true
+
+    # What a link with these facts gives, where the store has `had`: the code,
+    # the entry for the store, and how many functions the passes ran on.
+    fn linked(facts: &Facts, had: &List[u8], compares: bool = false) -> (List[string], Done):
+        at := facts.at
+        bodies := [
+            [i32c(8), call(LOCAL | 1)],
+            [
+                get(0),
+                call(LOCAL | 2),
+                .VTable(u64(LOCAL)),
+                .Op(mem(op.I32_LOAD, 0, 2, 0)),
+                call(LOCAL | 2),
+            ],
+        ]
+        let mut bytes: List[u8] = []
+        let mut funcs: List[(u32, (usize, usize))] = []
+        for k in 0..2:
+            let mut o = new_out()
+            let mut f = case(k, 0, "")
+            f.body = bodies[k].clone()
+            f.put_code(&mut o)
+            funcs.push((at + u32(k), (bytes.len(), o.w.bytes.len())))
+            bytes.extend(o.w.bytes)
+        unit := Stored {
+            numbers: Numbers { names: [at, at + 1, at + 2], objects: [u64(at)] },
+            funcs,
+            key: .Some(Hash128 { lo: 1, hi: 2 }),
+            had: (bytes.len(), had.len()),
+        }
+        bytes.extend(had.clone())
+        let mut env = Env { arity: List::filled(usize(at) + 5, .Some((1, 0))) }
+        env.arity[at] = .Some((0, 0))
+        env.arity[at + 2 + facts.slot] = .Some((facts.arity, 0))
+        # One of the link's own beside the unit.
+        items := [Item { at: at + 4, plain: false, init: false, f: case(1, 0, "get 0; Drop") }]
+        let mut part = Part {
+            shared: Shared { env, compares },
+            groups: [Group { items, read: true }, Group { unit: .Some(unit) }],
+            source: new_in([], []),
+            check: Check {},
+        }
+        part.take(new_in(bytes, []))
+        assert_equal(part.constants().len(), 3)
+        _ := part.static_counts([[false], [], [facts.fixed]])
+        let mut quiet: List[u32?] = List::filled(usize(at) + 5, .None)
+        quiet[at + 2] = facts.quiet
+        assert_equal(part.counts(quiet).len(), 3)
+        let mut vtables: List[VTable] = []
+        for _ in 0..at + 1:
+            vtables.push(VTable { slots: [at + 2 + facts.slot] })
+        done := part.rules(&[true, true, facts.reached], &vtables)
+        ([for code in &done.codes => "${code._0}: ${text(&code._1)}"], done)
+
+    # A release edit changes few functions, and most of its link was these
+    # passes on all the others.
+    it("a unit whose facts are what they were is not read, whatever its numbers are"):
+        let (_, first) = linked(&Facts {}, &[])
+        assert_equal((first.entries.len(), first.worked), (1, 2))
+        had := &first.entries[0usize]._1
+        for facts in [
+            Facts {},
+            Facts { at: 7 },
+            # Another function in the vtable, of which nothing else is known.
+            Facts { at: 3, slot: 2 },
+        ]:
+            let (code, done) = linked(&facts, had)
+            assert_equal((done.entries.len(), done.worked), (0, 0))
+            let (fresh, _) = linked(&facts, &[])
+            assert_equal(code, fresh)
+
+    it("a unit runs the passes again when a fact that they read is another"):
+        let (_, first) = linked(&Facts {}, &[])
+        had := &first.entries[0usize]._1
+        for facts in [
+            Facts { arity: 2 },
+            Facts { fixed: false },
+            Facts { quiet: .Some(1) },
+            Facts { reached: false },
+        ]:
+            let (code, done) = linked(&facts, had)
+            assert_equal((done.entries.len(), done.worked), (1, 2))
+            let (fresh, again) = linked(&facts, &[])
+            assert_equal(code, fresh)
+            assert(done.entries[0usize]._1 == again.entries[0usize]._1)
+
+    it("a build that compares fails where a stored result is another"):
+        let (_, first) = linked(&Facts {}, &[])
+        let mut had = first.entries[0usize]._1.clone()
+        let (_, same) = linked(&Facts { at: 7 }, &had, true)
+        assert_equal((same.failed, same.worked), (.None, 2))
+        # The last byte is of the last function's code.
+        had[had.len() - 1] ^= 1
+        let (_, other) = linked(&Facts {}, &had, true)
+        assert_equal(other.failed, .Some("a stored result of rules in  differs from a new one"))

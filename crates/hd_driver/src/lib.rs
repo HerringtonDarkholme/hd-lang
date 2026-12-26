@@ -1506,7 +1506,7 @@ struct Run<'a> {
     verify_tir: bool,
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
-    summaries: Option<Box<own::Summaries>>,
+    summaries: Option<Box<own::recorded::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
     /// (`hd_wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
@@ -1761,19 +1761,6 @@ impl<T: Copy> HostTargets<T> {
             native: target,
             external: target,
         }
-    }
-
-    /// One pass over root C bindings, stopping at the first missing one.
-    #[must_use]
-    pub fn for_module(self, bindings: impl IntoIterator<Item = bool>) -> T {
-        let mut selected = self.default;
-        for bound in bindings {
-            if !bound {
-                return self.external;
-            }
-            selected = self.native;
-        }
-        selected
     }
 }
 

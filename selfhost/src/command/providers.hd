@@ -1,0 +1,355 @@
+## The providers of a program's package host traits: a JavaScript module of the
+## declaring package on Node, and a C library of it on Wasmtime
+## (`cli.host.package.*`, `cli.host.c.*`). They are chosen once the engine is
+## and before the program starts, and nothing is loaded here.
+##
+## Cost: one step for each package, for each trait that a `[host]` table lists
+## and for each trait that the program needs, whose module is looked up on the
+## disk. None of that for a program without a package host trait.
+use pkg.command.compile.{Library, Provider, Providers}
+use pkg.command.engine.Engine
+use pkg.command.report.coded
+use pkg.command.words.Cap
+use pkg.deps.program.{Files, HostPackage, Program}
+use pkg.deps.sources.has
+use pkg.diag.record.{Report, error}
+use pkg.graph.owners.known_by
+use pkg.host.Launcher
+use pkg.host_abi.c.Table
+use pkg.host_abi.schema.{Contract, Interface}
+use pkg.project.manifest.{Grant, HostProvider}
+use std.collections.Set
+use std.fs.{FsRead, canonicalize}
+use std.path.Path
+
+## Where a program's providers come from.
+pub enum Hosts:
+    ## The packages that it reaches, the root first; none for a file of its own.
+    Packages(homes: List[Home])
+    ## The C libraries that its installation copied
+    ## (`cli.install.c-provider-copy`). It has no other.
+    Copied(libraries: List[Library])
+
+## A package on the disk.
+pub struct Home:
+    pub package: HostPackage
+    pub directory: string
+    pub name: string
+
+## Those of `program`, whose places are in `files`.
+pub fn homes(program: &Program, files: &List[Files]) -> List[Home]:
+    let mut out: List[Home] = []
+    for (k, package) in program.host_packages.iter().enumerate():
+        of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
+        out.push(Home { package: package.clone(), directory: of.directory, name: of.name })
+    out
+
+## What the root's `[capabilities]` table and the flags say of loading a
+## provider (`cli.host.package.manifest-consent`). A deny always wins
+## (`cli.cap.order.deny`), and a flag's `true` consents to nothing
+## (`cli.host.package.no-flag-consent`).
+pub struct Consent:
+    says: Map[string, bool] = {}
+
+impl Consent:
+    pub fn new(table: &List[(string, Grant)], flags: &List[Cap]) -> Consent:
+        let mut says: Map[string, bool] = {}
+        for (key, grant) in table:
+            match grant:
+                .Scopes(_) => ()
+                _ => says[key] = grant == .All && says.get(&key) != .Some(&false)
+        for flag in flags:
+            if flag.grant == .Deny:
+                says[flag.key] = false
+        Consent { says }
+
+    ## The first name of a trait that consents, when none is denied; or the
+    ## denied one.
+    pub fn given(&self, names: &List[string]) -> Result[string, string?]:
+        let found: string? = .None
+        for name in names:
+            match self.says.get(name):
+                .Some(true) => found = found.or(.Some(*name))
+                .Some(false) => return .Err(.Some(*name))
+                .None => ()
+        found.ok_or(.None)
+
+    fn of(&self, trait_: &Interface) -> Result[string, Report]:
+        name := trait_.identity.text()
+        first := trait_.selectors.first()
+        self.given(&trait_.selectors)
+            .map_err(fn(denied):
+                error(
+                    match (denied, first):
+                        (.Some(by), _) =>
+                            "package capability denied: $name, by a `false` grant of `$by`"
+                        (_, .Some(path)) =>
+                            "package capability $name is not granted; add `\"$path\" = true` to the app's `[capabilities]` table"
+                        _ =>
+                            "package capability $name has no source path the app's `[capabilities]` table can grant"
+                )
+            )
+
+## The providers of the traits of `contract`, of which those with a table in
+## `tables` have a C provider, on `engine`; or the refusal of the first trait
+## without one.
+pub fn select!(
+    engine: Engine,
+    contract: &Contract,
+    tables: &List[Table],
+    hosts: &Hosts,
+    consent: &Consent,
+) -> Result[Providers, Report] $ FsRead + Launcher:
+    if contract.interfaces.iter().all(fn(i): i.handle):
+        return .Ok(Providers {})
+    match hosts:
+        .Packages(homes) => of_packages!(engine, contract, tables, homes, consent)
+        .Copied(libraries) if engine == .Wasmtime => .Ok(Providers { libraries: libraries.clone() })
+        .Copied(_) =>
+            for trait_ in &contract.interfaces:
+                if !trait_.handle:
+                    return .Err(
+                        coded(
+                            "native-provider-missing",
+                            "the installed command binds ${trait_.identity.text()} through a C provider, which a JavaScript host cannot load",
+                        ),
+                    )
+            .Ok(Providers {})
+
+fn of_packages!(
+    engine: Engine,
+    contract: &Contract,
+    tables: &List[Table],
+    homes: &List[Home],
+    consent: &Consent,
+) -> Result[Providers, Report] $ FsRead + Launcher:
+    # The first package that a host knows by a name and a version, and the first
+    # entry of a trait in its table.
+    let mut places: Map[(string, string), usize] = {}
+    let mut entries: Map[(usize, string), HostProvider] = {}
+    for (k, home) in homes.iter().enumerate():
+        for known in known_by(home.package.identity, home.package.versioned_source):
+            _ := places.get_or_insert((known.package, known.version), k)
+        for declared in home.package.declarations.as_ref():
+            for listed in declared.providers.as_ref():
+                for entry in listed:
+                    _ := entries.get_or_insert((k, entry.trait_path), entry.clone())
+    let bound: Set[string] = tables.iter().map(fn(t): t.module).collect()
+    let mut out = Providers {}
+    for trait_ in &contract.interfaces:
+        # Wasmtime names a trait that has no C provider itself.
+        if trait_.handle || engine == .Wasmtime && !bound.contains(&trait_.module):
+            continue
+        name := trait_.identity.text()
+        grant := consent.of(trait_)?
+        let .Some(k) = places.get(&(trait_.identity.package, trait_.identity.version)) else:
+            return .Err(
+                error(
+                    "no selected package manifest provides $name; run this program in its app package",
+                ),
+            )
+        home := &homes[*k]
+        manifest := home.package.manifest
+        let .Some(entry) = entries.get(&(*k, trait_.identity.trait_path)) else:
+            return .Err(error("$manifest has no `[host]` entry for $name"))
+        if engine == .Wasmtime:
+            path := library(home, entry, name)?
+            out.libraries.push(
+                Library {
+                    module: trait_.module,
+                    name: entry.c.unwrap_or(""),
+                    package: home.name,
+                    triple: $.use(Launcher).target().unwrap_or(""),
+                    path,
+                },
+            )
+        else:
+            path := module!(home, entry, name)?
+            out.modules.push(Provider { module: trait_.module, grant, path })
+    .Ok(out)
+
+# The file of the C library that `entry` names (`cli.host.c.file`), or why there
+# is none (`cli.host.c.library-missing`).
+fn library(home: &Home, entry: &HostProvider, name: string) -> Result[string, Report]:
+    let .Some(c) = entry.c else:
+        return .Err(
+            error(
+                "${home.package.manifest}:${entry.line}: $name was built for a C provider, and its `[host]` entry names none; rebuild the program",
+            ),
+        )
+    for (library, found) in &home.package.libraries:
+        if library == c:
+            return found.clone()
+                .map_err(
+                    fn(why): Report { code: why.code, message: "${why.message}; trait `$name`" }
+                )
+    .Err(error("this hd loads no C provider, which $name needs"))
+
+# The JavaScript module that `entry` names, a file inside its package. A trait
+# with only a C library has none (`cli.host.c.engine`).
+fn module!(home: &Home, entry: &HostProvider, name: string) -> Result[string, Report] $ FsRead:
+    at := "${home.package.manifest}:${entry.line}"
+    let .Some(file) = entry.path else:
+        for c in entry.c:
+            return .Err(
+                coded(
+                    "native-provider-missing",
+                    "$at: $name has only the C provider `$c`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
+                ),
+            )
+        return .Err(error("$at: provider for $name must name a file"))
+    root := canonicalize!(Path(home.directory)).map_err(fn(e): error("$e"))?
+    path := canonicalize!(root.join(file))
+        .map_err(fn(e): error("$at: provider `$file` for $name: $e"))?
+    if !path.starts_with(root) || !has!(path, .File):
+        return .Err(
+            error("$at: provider `$file` for $name must be a file inside its declaring package"),
+        )
+    .Ok("$path")
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.deps.assets.Refusal
+    use pkg.host_abi.schema.Identity
+    use pkg.project.manifest.HostDeclarations
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.testing.it_each
+
+    fn interface(trait_path: string, handle: bool = false) -> Interface:
+        Interface {
+            identity: Identity { package: "h/lamp", version: "1.0.0", trait_path },
+            module: "hd:$trait_path",
+            selectors: if trait_path == "Lost": [] else: ["lamp.$trait_path", "pkg.$trait_path"],
+            handle,
+            methods: [],
+        }
+
+    fn table(name: string) -> Table:
+        Table { module: "hd:$name", trait_name: name, handle: false, methods: [] }
+
+    # The packages of an app that requires `lamp`, whose table has an entry of
+    # each kind.
+    fn lamps() -> Hosts:
+        host := fn(versioned_source: string?, listed: List[HostProvider]) -> HostPackage:
+            HostPackage {
+                identity: ".",
+                versioned_source,
+                declarations: .Some(HostDeclarations { providers: .Some(listed), line: 1 }),
+                manifest: "lamp/hd.toml",
+                libraries: [
+                    ("bulb", .Ok("/lamp/libbulb.so")),
+                    ("gone", .Err(Refusal { code: .Some("sum-mismatch"), message: "no gone" })),
+                ],
+            }
+        entry := fn(trait_path: string, path: string?, c: string?) -> HostProvider:
+            HostProvider { trait_path, path, c, line: 7 }
+        listed := [
+            entry("Js", .Some("js.mjs"), .None),
+            entry("Both", .Some("js.mjs"), .Some("bulb")),
+            entry("C", .None, .Some("bulb")),
+            entry("Gone", .Some("gone.mjs"), .Some("gone")),
+            entry("Out", .Some("../out.mjs"), .None),
+            entry("Folder", .Some("src"), .None),
+            entry("Bare", .None, .None),
+        ]
+        .Packages(
+            [
+                Home { package: host(.None, []), directory: "/app", name: "app" },
+                Home {
+                    package: host(.Some("h/lamp@1.0.0"), listed),
+                    directory: "/lamp",
+                    name: "lamp",
+                },
+            ],
+        )
+
+    # What the trait `name` gets on `engine` with `table`.
+    fn chosen!(
+        engine: Engine,
+        trait_: Interface,
+        hosts: &Hosts,
+        grants: &List[(string, Grant)],
+        flags: &List[Cap] = &[],
+    ) -> string:
+        contract := Contract { interfaces: [interface("Handle", handle=true), trait_] }
+        tables := [for name in ["Js", "Both", "C", "Gone"] if name != "Js" => table(name)]
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk, Launcher=box(FakeLauncher {})):
+            create_dir_all!(Path("/lamp/src")).unwrap()
+            for file in ["/lamp/js.mjs", "/out.mjs"]:
+                write_text!(Path(file), "").unwrap()
+            match select!(engine, &contract, &tables, hosts, &Consent::new(grants, flags)):
+                .Ok(found) =>
+                    modules := [for p in &found.modules => "${p.module} ${p.grant} ${p.path}"]
+                    libraries := [for l in &found.libraries => "${l.module} ${l.name} ${l.package} ${l.path}"]
+                    [modules..., libraries...].join(";")
+                .Err(report) => "${report.code.unwrap_or("-")}: ${report.message}"
+
+    it_each("a trait gets the provider that its engine loads", [
+        (Engine.Node, "Js", "hd:Js lamp.Js /lamp/js.mjs"),
+        (Engine.Node, "Both", "hd:Both lamp.Both /lamp/js.mjs"),
+        (Engine.Wasmtime, "Both", "hd:Both bulb lamp /lamp/libbulb.so"),
+        (Engine.Wasmtime, "C", "hd:C bulb lamp /lamp/libbulb.so"),
+        # The engine refuses it.
+        (Engine.Wasmtime, "Js", ""),
+        (
+            Engine.Node,
+            "C",
+            "native-provider-missing: lamp/hd.toml:7: h/lamp@1.0.0/C has only the C provider `bulb`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
+        ),
+        (Engine.Wasmtime, "Gone", "sum-mismatch: no gone; trait `h/lamp@1.0.0/Gone`"),
+        (
+            Engine.Node,
+            "Out",
+            "-: lamp/hd.toml:7: provider `../out.mjs` for h/lamp@1.0.0/Out must be a file inside its declaring package",
+        ),
+        (
+            Engine.Node,
+            "Folder",
+            "-: lamp/hd.toml:7: provider `src` for h/lamp@1.0.0/Folder must be a file inside its declaring package",
+        ),
+        (Engine.Node, "Bare", "-: lamp/hd.toml:7: provider for h/lamp@1.0.0/Bare must name a file"),
+        (Engine.Node, "None", "-: lamp/hd.toml has no `[host]` entry for h/lamp@1.0.0/None"),
+    ], body=fn!(row: (Engine, string, string)):
+        grants := [("lamp.${row._1}", Grant.All)]
+        assert_equal(chosen!(row._0, interface(row._1), &lamps(), &grants), row._2)
+    )
+
+    it("a provider needs a true of the table, and no false"):
+        said := fn!(trait_path: string, grants: List[(string, Grant)], flags: List[Cap]) -> string:
+            chosen!(.Node, interface(trait_path), &lamps(), &grants, &flags)
+        flag := fn(key: string, grant: Grant): Cap { key, grant, text: "--cap" }
+        lacks := "-: package capability h/lamp@1.0.0/Js is not granted; add `\"lamp.Js\" = true` to the app's `[capabilities]` table"
+        denied := "-: package capability denied: h/lamp@1.0.0/Js, by a `false` grant of `pkg.Js`"
+        assert_equal(said!("Js", [("pkg.Js", .All)], []), "hd:Js pkg.Js /lamp/js.mjs")
+        assert_equal(said!("Js", [], [flag("pkg.Js", .All)]), lacks)
+        assert_equal(said!("Js", [("lamp.Js", .Scopes(["/a"]))], []), lacks)
+        assert_equal(said!("Js", [("lamp.Js", .All), ("pkg.Js", .Deny)], []), denied)
+        assert_equal(said!("Js", [("lamp.Js", .All)], [flag("pkg.Js", .Deny)]), denied)
+        assert_equal(
+            said!("Lost", [], []),
+            "-: package capability h/lamp@1.0.0/Lost has no source path the app's `[capabilities]` table can grant",
+        )
+
+    it("a program outside its package has no provider, and an installed one has its libraries"):
+        grants := [("lamp.C", Grant.All)]
+        assert_equal(
+            chosen!(.Node, interface("C"), &.Packages([]), &grants),
+            "-: no selected package manifest provides h/lamp@1.0.0/C; run this program in its app package",
+        )
+        copied := Hosts.Copied(
+            [
+                Library {
+                    module: "hd:C",
+                    name: "bulb",
+                    package: "lamp",
+                    triple: "",
+                    path: "/r/bulb",
+                },
+            ],
+        )
+        assert_equal(chosen!(.Wasmtime, interface("C"), &copied, &[]), "hd:C bulb lamp /r/bulb")
+        assert_equal(
+            chosen!(.Node, interface("C"), &copied, &[]),
+            "native-provider-missing: the installed command binds h/lamp@1.0.0/C through a C provider, which a JavaScript host cannot load",
+        )
