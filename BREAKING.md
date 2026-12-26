@@ -73,6 +73,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   - A `@cfg(.Debug)` and `@cfg(.Release)` pair that writes no requirement
     row and whose bodies need different ones (`invalid-cfg-declaration`).
     Write the row on both.
+  - An implementation's method that takes a function with another
+    requirement row, or another suspension, than the trait's method takes,
+    where the type names an associated type (`trait-method-signature`).
+    Write the trait's row.
   - A `using` binding whose type is known only from a later line and whose
     `dispose` needs a key that the function's row does not have
     (`missing-requirement`). Add the key to the row.
