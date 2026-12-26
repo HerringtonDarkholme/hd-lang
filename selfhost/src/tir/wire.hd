@@ -149,15 +149,17 @@ impl Refs:
                 if at & BARE_LOCAL == 0 && !self.place(b, .Const(c), at):
                     return false
             .None => pass
-        match (b.call_footer(i), b.call_providers(i)):
-            (.Some(footer), .Pairs(start, len)) =>
-                if len > 0:
-                    if !self.span(b, .Extra(footer + 1), usize(start), usize(len)):
-                        return false
-                    let k: usize = 0
-                    while k < usize(len):
-                        self.id(.Ty, usize(start) + k)
-                        k += 2
+        match b.call_footer(i):
+            # A row of types and values, for the providers that are pairs.
+            .Some(footer) if b.extra[footer] == 1 && b.extra[footer + 2] > 0 =>
+                start := usize(b.extra[footer + 1])
+                len := usize(b.extra[footer + 2])
+                if !self.span(b, .Extra(footer + 1), start, len):
+                    return false
+                let k: usize = 0
+                while k < len:
+                    self.id(.Ty, start + k)
+                    k += 2
             _ => pass
         self.tag_ids(b, i)
 
@@ -212,31 +214,42 @@ impl Refs:
         true
 
 impl Refs:
-    # The reached runs of `extra`, spans that overlap merged, by start:
-    # start, end and first reach. Cost: a sort of the spans.
-    fn runs(&self) -> List[(usize, usize, usize)]:
-        let mut by_start: List[usize] = [for k in 0..self.spans.len() => k]
-        by_start.sort_by_key(fn(k: &usize) -> usize: self.spans[*k].start)
-        let mut runs: List[(usize, usize, usize)] = []
-        for k in &by_start:
-            start := self.spans[*k].start
-            end := self.spans[*k].end
-            match runs.last():
-                .Some((from, to, first)) =>
-                    if start < to:
-                        last := runs.len() - 1
-                        runs[last] = (from, max(to, end), min(first, *k))
-                    else:
-                        runs.push((start, end, *k))
-                .None => runs.push((start, end, *k))
-        runs
+    # The reached runs of the `words` words of `extra`, spans that overlap
+    # merged, in first-reach order: the start and the end of each. Cost: the
+    # spans and the words, and no sort.
+    fn runs(&self, words: usize) -> List[(usize, usize)]:
+        # Per word, the furthest end of the spans that start there, then the
+        # run that they lie in.
+        let mut starts: List[u32] = List::filled(words, 0)
+        for s in &self.spans:
+            starts[s.start] = max(starts[s.start], word(s.end))
+        let mut runs: List[(usize, usize)] = []
+        let (from, to) = (0usize, 0usize)
+        for at in 0..words:
+            if starts[at] == 0:
+                continue
+            if at >= to:
+                if to > 0:
+                    runs.push((from, to))
+                from = at
+            to = max(to, usize(starts[at]))
+            starts[at] = word(runs.len())
+        if to > 0:
+            runs.push((from, to))
+        let mut laid: List[(usize, usize)] = List::with_capacity(runs.len())
+        for s in &self.spans:
+            k := usize(starts[s.start])
+            if runs[k]._1 > 0:
+                laid.push(runs[k])
+                runs[k] = (0, 0)
+        laid
 
 ## The `extra` words `b`'s references reach, each once; `.None` past
 ## `limit`, or for a reference that is not known. A rebuild leaves records
 ## nothing reaches, which are no part of the body.
 ##
-## Cost: the references until the first record longer than `limit`, and a
-## sort of them; no word is read twice.
+## Cost: the references until the first record longer than `limit`, and the
+## words of `extra`, each once.
 pub fn reached_words(b: &Body, limit: usize) -> usize?:
     let mut refs = Refs {}
     let checked: usize = 0
@@ -252,7 +265,7 @@ pub fn reached_words(b: &Body, limit: usize) -> usize?:
         if len > 0 && !refs.span(b, .SubParams(s), usize(start), usize(len) + 1):
             return .None
     let total: usize = 0
-    for (start, end, _) in &refs.runs():
+    for (start, end) in &refs.runs(b.extra.len()):
         total += end - start
     if total > limit: .None else: .Some(total)
 
@@ -401,8 +414,8 @@ fn words_of['a](b: &'a Body, laid: &'a (Laid?)) -> Words['a]:
 # when the body is already in that form.
 #
 # Spans that overlap, a record shared or a range inside one, move
-# together: sorted by start, they merge into runs, and the runs are laid
-# out by their first reach. Cost: a sort of the spans and one copy.
+# together, as one run, and the runs are laid out by their first reach. Cost:
+# the references and one copy.
 fn compact(b: &Body, refs: &mut Refs) -> Laid?:
     # Every span extends the prefix reached so far or lies inside it: the
     # words are in first-reach order already.
@@ -415,11 +428,9 @@ fn compact(b: &Body, refs: &mut Refs) -> Laid?:
         prefix = max(prefix, s.end)
     if ordered && prefix == b.extra.len():
         return .None
-    let mut runs = refs.runs()
-    runs.sort_by_key(fn(r: &(usize, usize, usize)) -> usize: r._2)
     let mut offsets: List[u32] = List::filled(b.extra.len(), NONE)
     let mut extra: List[u32] = List::with_capacity(b.extra.len())
-    for (start, end, _) in &runs:
+    for (start, end) in &refs.runs(b.extra.len()):
         for at in start..end:
             offsets[at] = word(extra.len())
             extra.push(b.extra[at])
