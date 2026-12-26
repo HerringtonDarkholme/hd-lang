@@ -1,14 +1,31 @@
 #!/usr/bin/env python3
+# /// script
+# dependencies = ["xxhash"]
+# ///
 """Regenerate the two CI shards from both complete Compare job logs.
 
-Cost: O(N log N) time, O(N) storage; greedy longest-first within runtime
-and nonruntime partitions keeps the runtime-only modes balanced too.
+A mode builds the cases of its determinism quarter twice and audits them, at
+three to five times the cost of another case, and all modes but one take the
+runtime cases alone. So each quarter of the runtime cases and of the others is
+dealt out on its own, longest first, and every mode's two shards are even.
+
+Needs `xxhash` (`uv run`, or `pip install xxhash`).
+Cost: O(N log N) time, O(N) storage.
 """
 import argparse
 import csv
 from decimal import Decimal
 from pathlib import Path
 import re
+
+import xxhash
+
+QUARTERS = 4
+
+
+def quarter(path):
+    """The share of `Determinism::threads` (selfhost/src/conformance/settings.hd)."""
+    return (xxhash.xxh3_128_intdigest(path.encode()) & (1 << 64) - 1) % QUARTERS
 
 
 def generate(logs, run, phases=None):
@@ -33,10 +50,12 @@ def generate(logs, run, phases=None):
         raise ValueError('no completed case timings')
     known = [(path, micros, phases[path]) for path, micros in times.items() if path in phases]
     assignment = {}
-    totals = {'nonruntime': [0, 0], 'runtime': [0, 0]}
+    totals = {(kind, k): [0, 0] for kind in ('nonruntime', 'runtime') for k in range(QUARTERS)}
     for path, micros, phase in sorted(known, key=lambda row: (-row[1], row[0])):
-        loads = totals['runtime' if phase == 'runtime' else 'nonruntime']
-        shard = min(range(2), key=lambda i: (loads[i], i))
+        kind = 'runtime' if phase == 'runtime' else 'nonruntime'
+        loads = totals[kind, quarter(path)]
+        # The lighter shard of the quarter, then of the whole kind.
+        shard = min(range(2), key=lambda i: (loads[i], sum(totals[kind, k][i] for k in range(QUARTERS)), i))
         assignment[path] = shard
         loads[shard] += micros
     lines = [f'# Measured Compare run {run}; regenerate: python3 scripts/conformance-shards.py --run RUN --logs JOB0.log JOB1.log',

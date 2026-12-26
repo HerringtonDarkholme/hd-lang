@@ -40,7 +40,7 @@ function run(changed: Record<string, string | null> = {}): Job[] {
     "Crate packages",
     "Rust tests (cli)",
     "Rust tests (workspace remainder)",
-    "Rust tests (driver workloads)",
+    "Rust tests (driver stages)",
     "Driver conformance (checked, 0/2)",
     "Driver conformance (checked, 1/2)",
     "Build host crates on windows-latest",

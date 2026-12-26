@@ -453,23 +453,27 @@ implementations in their required home. The directive requires only the
 
 ### Measured conformance shards (#3130)
 
-CI keeps two shards and every selected case. Their checked-in assignments are
+Each of CI's modes runs every selected case, in as many shards as let the jobs
+end together: one for `checked`, three for `checked optimized` and two for the
+others. Two shards take the assignments of
 `hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
-Compare logs of green run49142553301. Runtime and nonruntime cases are assigned
-independently by descending measured microseconds, placing each next case on
-the lighter shard (path and shard number break ties). Thus runtime-only modes
-keep balanced estimates too. This changes neither manifest order within a shard
-nor the path-hash determinism quarter, case selection, machines, or time limit.
+Compare logs of green run 52011317000; other counts deal the cases in turn. The
+runtime cases and the others are assigned independently, and so is each
+path-hash quarter of them: a mode builds one quarter twice and audits it, which
+takes three to five times as long. Within one group each next case, by
+descending measured microseconds, goes to the lighter shard. So each mode's two
+shards are even, whichever quarter is its own. This changes neither manifest
+order within a shard nor the determinism quarter, case selection, or time limit.
 
 Measured worker-time estimates from that run (not predicted CI elapsed time):
 
-| Selection | Shard0 | Shard1 |
+| Selection | Shard 0 | Shard 1 |
 | --- | ---: | ---: |
-| All cases / Compare |2016.090s|2016.066s|
-| Runtime only / checked, optimized, checked optimized |1885.468s|1885.444s|
+| All cases / Compare | 1395.5 s | 1395.6 s |
+| Runtime only / optimized | 1320.5 s | 1320.7 s |
 
 When timings drift or many cases are added/changed, download both **completed**
-Compare job logs from a green run and regenerate:
+Compare job logs from a green run and regenerate (it needs `xxhash`):
 
 ```sh
 python3 scripts/conformance-shards.py --run RUN_ID --logs JOB0.log JOB1.log
