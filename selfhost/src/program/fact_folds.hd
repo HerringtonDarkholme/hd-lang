@@ -12,7 +12,7 @@
 ## Cost: each is one body through the same passes as any instance, once per
 ## body and facts, or one probe of the store.
 use pkg.hash.xxh3.Hash128
-use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.inline.calls.{Site, inline_sites, plain_call, unshared}
 use pkg.mono.env.{FactFold, FactFolds, Held, Outcome, Reads, Stop, bug, unsent}
 use pkg.mono.folds.{fold as fold_known, specialize}
 use pkg.mono.keys.canons
@@ -156,7 +156,7 @@ impl FactFolds for Folding:
             ) else:
                 continue
             match self.lookup(pool, callee, targs, slot, false)?:
-                .Some(copy) => sites.push(Site { call, copy })
+                .Some(copy) => sites.push(Site { call, copy: unshared(copy) })
                 .None => pass
         if sites.is_empty():
             return .Ok(.None)

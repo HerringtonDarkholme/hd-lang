@@ -2602,3 +2602,10 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | generated families (#3384) | types | `"${names}"` of a `List[string]`. | `unsatisfied-trait-bound` | Yes: it names `debug`. | `debug(names)`. | Opus 5.6 |
 | 2026-12-26 | written bodies (#3384) | types | `pool.list([ty])` for a parameter of type `&List[u32]`. | `type-mismatch` | Yes | `&[ty]`. | Opus 5.6 |
 | 2026-12-26 | written bodies (#3384) | name | `made := make()`, then `made := made?` two lines on. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
+| 2026-12-26 | one copy for every call (#3384) | name | `pub enum Copy:` for the two ways a site holds its callee's copy. | A prelude name that may not be shadowed. | Yes | One pointer type for both ways, and no enum. | Opus 5.6 |
+| 2026-12-26 | one copy for every call (#3384) | ownership | `match self: .Shared(made) => &made.body`, where `made` is a counted pointer. | A reference that escapes: a counted reference binds by value. | Partly: it does not name another way. | The pointer in the field, and `&site.copy.body` at each use. | Opus 5.6 |
+| 2026-12-26 | one copy for every call (#3384) | std | `out.extra.extend(&k.extra)`, three times. | `unsatisfied-trait-bound`: a reference to a list is not an iterable | Yes | `append` of a clone, or a loop. | Opus 5.6 |
+| 2026-12-26 | one copy for every call (#3384) | ownership | `Site { copy: box(made), .. }` and then `made.hash` in the same tuple. | `use-of-moved-value` | Yes | The hash in a name first. | Opus 5.6 |
+| 2026-12-26 | returns looked at first (#3384) | syntax | `.Unasked \| .Nowhere => pass`. | `syntax-error: match patterns do not use '\|'` | Yes | One arm each. | Opus 5.6 |
+| 2026-12-26 | returns looked at first (#3384) | inference | `List::filled(n, .Unasked)`, where the list's type is known from the binding. | `missing-contextual-enum-type` | Yes | `Flow.Unasked`. | Opus 5.6 |
+| 2026-12-26 | returns looked at first (#3384) | syntax | `a \|\| match x: ..` as a function's last expression. | `syntax-error: a 'match' expression used as an operand needs parentheses` | Yes | An early `return true`. | Opus 5.6 |

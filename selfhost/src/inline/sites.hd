@@ -293,27 +293,33 @@ pub fn choose[C < RowCost](
     facts: &mut Facts,
     pending: &mut Set[usize],
     a: &Asking,
-    made: &Hashed,
+    made: *Hashed,
     loops_only: bool,
 ) -> Chosen?:
     c := a.call
     whole := &made.body
     let mut known = made.judged
-    let mut copy = whole.clone()
+    # Most calls take the callee's copy as it is, which they all share.
+    let mut copy = made
     single := match a.hint:
         .Single(_) => true
         _ => false
     always := a.hint == .Always
     release := optimizes() && p.env.release()
     borrowed_writer := release && known.writer(p, pool, whole)
-    if !p.bind_call(pool, b, c, &mut copy, true):
-        return .None
+    fit := p.call_fit(pool, b, c, whole, true)?
+    let mut roles = fit.roles.clone()
     # A parameter that took its argument's reference kind makes another
     # copy of it, which has its own answers.
-    let changed = copy.local_ty != whole.local_ty
+    let changed = !fit.kinds.is_empty()
     if changed:
-        known = judged()
-    let mut writer_refs = p.scalar_writer_refs(pool, &copy)
+        let mut own = whole.clone()
+        if !p.refit(pool, b, c, &mut own, &fit):
+            return .None
+        copy = box(Hashed { body: own, hash: made.hash })
+        roles = []
+        known = copy.judged
+    let mut writer_refs = p.scalar_writer_refs(pool, &copy.body)
     match writer_refs:
         .Some(mask) =>
             if facts.origins.is_none():
@@ -324,9 +330,9 @@ pub fn choose[C < RowCost](
         .None => pass
     if loops_only && !a.in_loop && !always && writer_refs.is_none():
         return .None
-    result := p.declared(&a.key, &copy)
-    bound := if a.hint == .Default && p.takes_reference(pool, result, &copy):
-        bind_references(p, pool, b, facts, a, &copy, known, writer_refs, borrowed_writer)?
+    result := p.declared(&a.key, &copy.body)
+    bound := if a.hint == .Default && p.takes_reference(pool, result, &copy.body):
+        bind_references(p, pool, b, facts, a, &copy.body, known, writer_refs, borrowed_writer)?
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:
@@ -341,10 +347,15 @@ pub fn choose[C < RowCost](
                 .Some(lends) => fields = slot_fields(b, c, lends)
                 .None => pass
         if !given.is_empty() || !constants.is_empty() || !fields.is_empty():
-            if !simplify_given(p, pool, &mut copy, &given, &constants, &fields, lent):
+            let mut own = copy.body.clone()
+            for l in &roles:
+                own.inlined.borrowed.push((*l, NONE))
+            if !simplify_given(p, pool, &mut own, &given, &constants, &fields, lent):
                 return .None
+            copy = box(Hashed { body: own, hash: made.hash })
+            roles = []
             changed = true
-        slots := slot_params(&copy, lent)
+        slots := slot_params(&copy.body, lent)
         facts.need_loops(b)
         if facts.cold.is_empty():
             facts.cold = cold_rows(b)
@@ -354,13 +365,17 @@ pub fn choose[C < RowCost](
         if a.hint == .Shared && p.rows.lowers_to_call(b, c):
             threshold += 1 + CALL_PENALTY
         small := if changed || slots.contains(&true):
-            p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
+            p.fits_size(pool, &copy.body, threshold, &SlotArgs { cost: &p.rows, slots })
         else:
             known.fits(p, pool, whole, threshold)
         # A copy that is one known value costs nothing.
         if (
             !small
-            && !(optimizes() && p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some())
+            && !(
+                optimizes()
+                && p.env.const_fold()
+                && collapse(&copy.body, p.env.wasm64()).is_some()
+            )
         ):
             if release && lent != 0:
                 match &facts.lends:
@@ -370,18 +385,20 @@ pub fn choose[C < RowCost](
                     .None => pass
             return .None
     if bound.by_value != 0:
-        copy = p.passes.promote(pool, &copy, bound.by_value)
+        body := p.passes.promote(pool, &copy.body, bound.by_value)
+        copy = box(Hashed { body, hash: made.hash })
     # A reference parameter whose argument is a plain place names that
     # place in the copy, whatever admitted it, so a loop around the call
     # sees one place (#3018).
     if facts.loans.is_empty():
         facts.loans = loan_sites(b)
-    places := p.place_refs(pool, b, c, &copy, &facts.loans) & ~bound.by_value
+    places := p.place_refs(pool, b, c, &copy.body, &facts.loans) & ~bound.by_value
     .Some(
         Chosen {
             site: Site {
                 call: c,
                 copy,
+                roles,
                 by_value: bound.by_value,
                 by_ref: bound.by_ref | places,
                 places,
