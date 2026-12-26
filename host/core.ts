@@ -275,8 +275,8 @@ export const timeLimitReport = (ms: number): string =>
   `panic: ${messages.TEST_TIMEOUT_CATEGORY}: ${messages.test_timeout(ms)}\n`;
 
 // What `hd.poll` returns for a root that ended cancelled, its cleanup run
-// to its end, and one less when a part of it was cut short (rt.rs
-// `CANCELLED_END`, req.entry.cancelled).
+// to its end, and one less when a part of it was cut short
+// (selfhost/src/emit/rt/entry.hd, req.entry.cancelled).
 const CANCELLED_END = -2;
 
 // The start of every panic report after its `panic: `, the instance's

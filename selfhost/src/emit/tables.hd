@@ -153,3 +153,34 @@ impl Coded for ProgramTables:
             sections: read(i)?,
         }
         if made.holds(): .Some(made) else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.codec.new_in
+
+    it("a table stored from its parts is the table stored whole"):
+        cold := box(Helper.DynTrap([1], [1, 2]))
+        drive := box(Helper.Drive(true, cold, [1], [2]))
+        whole := Table {
+            slots: [.Helper((*cold).clone())],
+            parents: [0],
+            drives: [.Helper((*drive).clone())],
+        }
+        let mut o = new_out()
+        whole.put(&mut o)
+        form := table_form(&[cold], &[0], &[drive])
+        assert_equal(o.w.bytes, form.clone())
+        let mut program = ProgramTables { tables: [Table {}, whole], asked: [1], lends: true }
+        let mut one = new_out()
+        program.put(&mut one)
+        let mut other = new_out()
+        program.put_after(&[table_form(&[], &[], &[]), form], &mut other)
+        assert_equal(one.w.bytes.clone(), other.w.bytes)
+        let read_back: ProgramTables? = ProgramTables::get(&mut new_in(one.w.bytes.clone(), []))
+        assert(read_back.unwrap().tables == program.tables)
+        # A number that names no table.
+        program.asked = [2]
+        let mut bad = new_out()
+        program.put(&mut bad)
+        let refused: ProgramTables? = ProgramTables::get(&mut new_in(bad.w.bytes, []))
+        assert(refused.is_none())

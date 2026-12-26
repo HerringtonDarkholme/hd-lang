@@ -5,7 +5,7 @@
 # A handle trait inherits `close` from `Closer` twice, through `Stream` and
 # directly. The inherited `close` imports from `hd:Handle`, the handle's
 # own module, once; `Closer`'s vtable is built once and shared by both
-# parents (boundary.rs `HandleTree`).
+# parents (`walk` in selfhost/src/tables/host.hd).
 pub trait Closer:
     fn close(&mut self) -> i32
 

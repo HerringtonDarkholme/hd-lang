@@ -100,10 +100,14 @@ impl Env<'_> {
             }
             for set in asks.driven {
                 rows.count(set.len());
-                set.iter().for_each(|&def| rows.def(def));
+                for &def in set {
+                    rows.def(def);
+                }
             }
             rows.count(asks.ready.len());
-            asks.ready.iter().for_each(|&key| rows.words.hash(key));
+            for &key in asks.ready {
+                rows.words.hash(key);
+            }
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
             rows.words.u8(u8::from(asks.steps));

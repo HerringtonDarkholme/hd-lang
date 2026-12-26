@@ -225,7 +225,8 @@ what the spec names as intrinsic or what only it can build.
 | the backend up to units: layouts and emission from TIR | the crate `crates/hd_wasm`, and its port `selfhost/src/emit` (§23.44) |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
-| `layout/mod.rs` | the Wasm loads, stores and discriminant tests of a type's linear layout; the layout itself (its values, size, alignment and field offsets, §23.3) is the crate `hd_layout`'s |
+| `hd_layout`, `selfhost/src/emit/layout.hd` | a type's linear layout: its values, size, alignment and field offsets (§23.3), and in hd its loads, stores and discriminant tests |
+| `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
@@ -236,7 +237,7 @@ what the spec names as intrinsic or what only it can build.
 | the allocator | hd in `std.rt.alloc`, over `std.rt.memory` |
 | counts | `retain` and `release` in `std.rt.alloc`, called by emitted code, with release glue that `emit/rt/glue.hd` generates per layout |
 | lists and maps | hd in `std.collections` over `std.rt.memory`'s `Buffer`; the emitter has no list or map code, and `emit/rt` only the per-run map seed (§23.17) |
-| closures and `dyn` | `selfhost/src/emit/closure.hd` and `cell.hd` for environments, cells and calls of function values, `dyn_value.hd` there for trait values, `emit/dyn_value.rs` for their vtables (§23.19) |
+| closures and `dyn` | `selfhost/src/emit/closure.hd` and `cell.hd` for environments, cells and calls of function values, `dyn_value.hd` there for trait values, `selfhost/src/tables/slots.hd` for their vtables (§23.19) |
 | references, cleanup scopes, releases at last use | `selfhost/src/emit/place.hd` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
 | host codecs | `emit/rt/boundary.hd`: each boundary type's encoder and decoder over the exchange buffer, and the host method slots that call them (§23.23) |
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and the entry wrapper's audit at its end, with checked allocation/count auditing enabled (§23.24) |
@@ -948,7 +949,7 @@ runtime code knows them; their operations are hd in
 
 Closure environments and function-value calls are in
 `selfhost/src/emit/closure.hd`. Trait values use `dyn_value.hd` there, and the
-link builds their vtables in `emit/dyn_value.rs` (§23.8).
+link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
@@ -1563,8 +1564,8 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   objects for its results, which means calling back into the module
   during an import (§17.3 forbids nested calls); it would also tie the
   host to this backend's layouts.
-- **Boundary types.** `boundary::of` describes a checked type as an
-  `LTy` from its linear layout: scalars, strings, records, enums,
+- **Boundary types.** `selfhost/src/tables/boundary.hd` describes a checked
+  type as an `LTy` from its linear layout: scalars, strings, records, enums,
   sequences and maps. Records cross as their fields in order; enums
   cross as a variant index followed by that variant's payload fields.
   The enum codec reads its tagged or niche-filled `layout::Flat`.
@@ -2608,11 +2609,11 @@ in one (`drive.rs`).
   a method that is not generic, of a trait with no type arguments but
   rows (`AsyncDisposable[$ R]`), has a drive slot, so all of the trait's
   vtables have the same shape. In a closed program, a method that only
-  drive slots call keeps a trapping normal slot (`Facts::drive_only`).
+  drive slots call keeps a trapping normal slot (`Driven.only`).
 - **The vtable.** Before any vtable is built, `drive::collect` reads
   every body for the methods that some call awaits at once. Each vtable
   of their trait gets their drive slots after its method slots, in
-  method order (`Module::vtable_full`). A program with no such call has
+  method order (`built` in `selfhost/src/tables/slots.hd`). A program with no such call has
   no drive slot, and its module is unchanged.
 - **The slot.** `(data, arguments) -> (frame, results)`. Frame 0 means
   the call is done, and the results come with a count each. Otherwise
@@ -2774,7 +2775,7 @@ object files.
 - Vtables: a unit holds none. It names the coercion that needs one, the
   payload's type, and how many symbols and count shims it had named by then
   (`module::TraitTable`). The link's request builds the table between those and the
-  later ones, once per payload representation (`Module::dyn_vtables`), so
+  later ones, once per payload representation (`selfhost/src/tables`), so
   the module is byte for byte the one a single emission in order makes, and
   no unit is emitted twice for its vtables. rustc's codegen units and
   wasm-ld's comdats instead emit a copy each and let the linker keep one.
@@ -3034,7 +3035,8 @@ stored makes no call.
   pay for it again. An optimized build shares them after the link's passes.
 - **What stays in Rust**: the facts the link pass decides before emission
   (`emit/loan_facts.rs`, `emit/excl.rs`), and the choice
-  of which vtables the link's request holds (`emit/dyn_value.rs`).
+  of which coercions and methods the program's tables answer (`drive.rs`,
+  `hd_driver/src/table_stage.rs`).
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

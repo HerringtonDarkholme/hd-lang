@@ -31,6 +31,7 @@ fn coercion(cx: &mut Cx, root: u32, from: u32, made: &mut Map[(u32, u32), u64]) 
     while true:
         let .Some((id, next)) = stack.pop() else:
             break
+        cx.work += 1
         if made.contains_key(&(id, from)):
             continue
         parents := cx.out.vtables[usize(id)].parents.clone()
@@ -313,3 +314,106 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
             )
         _ => pass
     .Ok(.Drive(blocking, called, params, results))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.codec.{Coded, new_in}
+    use pkg.emit.layout.VAL_I32
+    use pkg.emit.tables.Table
+    use pkg.hash.xxh3.Hash128
+    use pkg.mono.program.{Collected, VTable}
+    use pkg.mono.stable.ZERO
+    use pkg.mono.table_env.{Sig, Tables, table_env}
+    use pkg.program.build.Build
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tables.cx.new_cx
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID}
+
+    # Trait `T` with `methods`, each of one number after its receiver, all of
+    # which calls name, and `wait`, which suspends.
+    fn with_trait(build: &Build) -> (Cx, u32, List[u32]):
+        let mut paths = build.paths
+        trait_ := paths.item("app", "main", "T")
+        methods := [for name in ["one", "two", "wait"] => paths.item("app", "main", name)]
+        let mut tables = Tables { methods: { trait_: methods.clone() } }
+        for k in 0..methods.len():
+            tables.sigs[methods[k]] = Sig {
+                params: [u32(VOID), u32(I32)],
+                ret: u32(I32),
+                suspends: k == 2,
+            }
+        let mut out = Collected {}
+        for m in &methods:
+            _ := out.dyn_methods.insert(*m)
+        all := [trait_, methods[0], methods[1], methods[2]]
+        (new_cx(build, table_env(&*build.paths, &all, tables), out), trait_, methods)
+
+    fn target(item: u32) -> CallTarget:
+        key := Hash128 { hi: 0, lo: u64(item) }
+        CallTarget { key, item, args: EMPTY_LIST, ret: u32(I32), kind: .Instance }
+
+    fn read_table(cx: &Cx, k: u64) -> Table:
+        let made: Table? = Table::get(&mut new_in(cx.tables[usize(k)].clone(), []))
+        made.unwrap()
+
+    it("equal tables are one, and an unequal one has its own number"):
+        build := build_over(items())
+        let (mut cx, trait_, methods) = with_trait(&build)
+        payload := Payload { ty: u32(I32) }
+        let mut numbers: List[u64] = []
+        for first in [methods[0], methods[0], methods[1]]:
+            let mut slots: List[*Helper] = []
+            for m in [first, methods[1], methods[2]]:
+                slots.push(box(slot(&mut cx, m, &target(m), &payload).unwrap()))
+            numbers.push(table(&mut cx, trait_, slots, []).unwrap())
+        assert_equal(numbers, [0, 0, 1])
+        assert_equal(cx.tables.len(), 2)
+
+    it("a drive slot calls its cold one, whose own place then traps when only drives name it"):
+        build := build_over(items())
+        let (mut cx, trait_, methods) = with_trait(&build)
+        _ := cx.driven.awaited.insert(methods[2])
+        _ := cx.driven.only.insert(methods[2])
+        let mut slots: List[*Helper] = []
+        for m in &methods:
+            slots.push(box(slot(&mut cx, *m, &target(*m), &Payload { ty: u32(I32) }).unwrap()))
+        k := table(&mut cx, trait_, slots.clone(), []).unwrap()
+        made := read_table(&cx, k)
+        assert_equal((made.slots.len(), made.drives.len()), (3, 1))
+        assert(made.slots[0] == .Helper((*slots[0]).clone()))
+        trap := Helper.DynTrap([VAL_I32, VAL_I32], [VAL_I32])
+        assert(made.slots[2] == .Helper(trap))
+        want := Helper.Drive(false, slots[2], [VAL_I32, VAL_I32], [VAL_I32])
+        assert(made.drives[0] == .Helper(want))
+
+    it("a trait's table has a slot for each method that keeps one"):
+        build := build_over(items())
+        let (mut cx, trait_, _) = with_trait(&build)
+        assert(table(&mut cx, trait_, [], []).is_err())
+
+    # `n` traits with no methods, trait `k` extending the two after it, and a
+    # table of each, which has its parents before it.
+    it("a ladder of shared supertraits costs its edges once, and a coercion again one step"):
+        for n in [100usize, 1000]:
+            build := build_over(items())
+            let mut paths = build.paths
+            defs := [for k in 0..n => paths.item("app", "main", "T$k")]
+            let mut out = Collected {}
+            for k in 0..n:
+                # Table `k` is trait `n - 1 - k`'s.
+                let mut parents: List[u32] = []
+                for up in [1usize, 2]:
+                    if k >= up:
+                        parents.push(u32(k - up))
+                out.vtables.push(
+                    VTable { trait_: defs[n - 1 - k], slots: [], recv: [], parents, digest: ZERO },
+                )
+            let mut cx = new_cx(&build, table_env(&*paths, &defs, Tables {}), out)
+            top := u32(n - 1)
+            assert(coercions(&mut cx, &[(top, u32(I32)), (top, u32(I32))]).is_ok())
+            assert_equal(cx.made.asked[0], cx.made.asked[1])
+            assert(cx.work <= 6 * n)
+            once := cx.work
+            assert(coercions(&mut cx, &[for _ in 0..n => (top, u32(I32))]).is_ok())
+            # Its walk again, and a step for each other one.
+            assert_equal(cx.work, 2 * once + n - 2)

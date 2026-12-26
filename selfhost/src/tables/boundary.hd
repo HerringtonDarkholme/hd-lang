@@ -1,5 +1,5 @@
-## How each type that crosses to or from a host is laid out for its codec: the
-## port of `boundary.rs` (`crates/hd_wasm/DESIGN.md` §23.23). The codecs
+## How each type that crosses to or from a host is laid out for its codec
+## (`crates/hd_wasm/DESIGN.md` §23.23). The codecs
 ## themselves are the linker's (`pkg.emit.rt.boundary`).
 ##
 ## Cost: one step per part of a type. A recursive type is described once for
@@ -294,3 +294,55 @@ pub fn is_tags(ty: &LTy) -> bool:
                 _ => false
         )
     )
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.VAL_I32
+    use pkg.mono.program.Collected
+    use pkg.mono.table_env.{Tables, table_env}
+    use pkg.program.build.Build
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tables.cx.new_cx
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, VOID}
+    use pkg.types.intern.NONE
+
+    fn over(build: &Build, defs: &List[u32], tables: Tables) -> Cx:
+        new_cx(build, table_env(&*build.paths, defs, tables), Collected {})
+
+    it("describes a value by its parts"):
+        build := build_over(items())
+        let mut cx = over(&build, &[], Tables {})
+        let mut pool = build.pool
+        pair := pool.product(pool.list(&[u32(BOOL), u32(STRING), u32(I32)]), NONE)
+        want := LTy.Record([.Int(1, false), .Str(VAL_I32), .Int(32, true)])
+        assert_equal(crossing(&mut cx, pair, .None), .Ok(want))
+        assert_equal(crossing(&mut cx, u32(VOID), .None), .Ok(.Void))
+
+    # `struct List: next: *List?`, by its layout.
+    it("describes a recursive type once for each direction, and names it by number"):
+        build := build_over(items())
+        let mut pool = build.pool
+        let mut paths = build.paths
+        option := paths.item("std", "option", "Option")
+        chain := paths.item("app", "main", "Chain")
+        of := pool.intern_ty(&.Adt(.Declared(chain), EMPTY_LIST))
+        next := pool.intern_ty(
+            &.Adt(.Declared(option), pool.list(&[pool.reference(of, false, true)])),
+        )
+        let mut cx = over(
+            &build,
+            &[option, chain],
+            Tables {
+                option,
+                fields: { chain: [u32(I32), next] },
+                enums: { option: [[pool.reference(of, false, true)], []] },
+            },
+        )
+        first := crossing(&mut cx, of, .Some(Way { out: true }))
+        assert(first == .Ok(.Named(0, [VAL_I32, VAL_I32])))
+        assert_equal(crossing(&mut cx, of, .Some(Way { out: true })), first)
+        assert_equal(cx.named.len(), 1)
+        assert(crossing(&mut cx, of, .Some(Way {})) == .Ok(.Named(1, [VAL_I32, VAL_I32])))
+        match &cx.named[0]:
+            .Some(.Record(parts)) => assert(&parts[0] == &LTy.Int(32, true))
+            _ => panic("a chain is no record")

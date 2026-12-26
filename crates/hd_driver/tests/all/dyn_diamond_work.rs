@@ -66,7 +66,6 @@ fn work(source: &str) -> DynWork {
 fn linear(small: DynWork, large: DynWork) {
     eprintln!("dyn DAG work: {small:?} -> {large:?}");
     for (phase, a, b) in [
-        ("emission", small.emitted, large.emitted),
         ("paths", small.paths, large.paths),
         ("conversion facts", small.conversions, large.conversions),
     ] {
@@ -101,14 +100,12 @@ fn repeated_dyn_coercions_share_emission_and_conversion_walks() {
     // Only coercion-site requests grow. The single go body and its path
     // index are unchanged; constructing a graph per site would multiply
     // both width and depth instead.
-    for (a, b) in [
-        (small.emitted, large.emitted),
-        (small.conversions, large.conversions),
-    ] {
-        // At most four constant-time requests per added coercion in a
-        // phase; traversing even the 100 shared branches again fails this.
-        assert!(a > 0 && b <= a + 4 * 900, "{small:?} -> {large:?}");
-    }
+    // At most four constant-time requests per added coercion; traversing
+    // even the 100 shared branches again fails this.
+    assert!(
+        small.conversions > 0 && large.conversions <= small.conversions + 4 * 900,
+        "{small:?} -> {large:?}"
+    );
     assert!(small.paths > 0);
     assert_eq!(small.paths, large.paths);
 }

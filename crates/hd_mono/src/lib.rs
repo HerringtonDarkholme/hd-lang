@@ -407,25 +407,6 @@ pub struct VTable {
     digest: Hash128,
 }
 
-/// Whether a fresh reference coercion reads an erased referent's data and
-/// vtable. Materialized supertrait coercions are handled by the caller.
-/// Identity erasure describes the immediate referent, including a reference
-/// value; it does not peel through that value to its erased referent.
-#[must_use]
-pub fn trait_value_widens(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to: Ty) -> bool {
-    let sealed = env.decls().sealed();
-    if matches!(pool.get(to), TyData::TraitValue { def, .. }
-        if def == sealed.inspectable || def == sealed.any)
-    {
-        return false;
-    }
-    let mut value = from;
-    while let TyData::Ref { inner, .. } = pool.get(value) {
-        value = inner;
-    }
-    is_trait_value(pool, value)
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct HostBridge {
     pub wire: Ty,
@@ -433,7 +414,7 @@ pub struct HostBridge {
 }
 
 /// Only profiles and package hosts use private-field codecs. Built-in
-/// ABI rows lower the fields directly (`hd_wasm::boundary::of_at`).
+/// ABI rows lower the fields directly (`selfhost/src/tables/boundary.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostBoundary {
     Abi,
@@ -445,7 +426,7 @@ pub enum HostBoundary {
 /// `.deserialize.exact`): `std.host`'s codecs, `&T -> string` out of hd and
 /// `string -> T` into it, for a profile's own host and for a package host,
 /// and `std.rt.host_provider`, which puts a host handle that enters hd as a
-/// trait value reference behind a new object (`BoundaryCodecs::handle_ref`).
+/// trait value reference behind a new object (`selfhost/src/mono/boundary.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostItems {
     pub encode: DefId,
@@ -454,7 +435,7 @@ pub struct HostItems {
     pub package_decode: DefId,
     pub host_provider: DefId,
     /// The trait items a sequence or a map crosses through
-    /// ([`SeqCodec`], [`TableCodec`]).
+    /// (`selfhost/src/mono/boundary.hd`).
     pub boundary: hd_types::BoundaryItems,
 }
 

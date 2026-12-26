@@ -116,6 +116,8 @@ pub struct Cx:
     ## The tables, each in its stored form, and one's number by its hash.
     pub tables: List[List[u8]] = []
     at: Map[Hash128, u64] = {}
+    ## The steps the coercions' walk of their tables took.
+    pub work: usize = 0
     ## The numbered recursive types: one's definition is `.None` until it is
     ## built.
     pub named: List[LTy?] = []
