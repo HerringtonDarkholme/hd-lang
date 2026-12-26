@@ -1,8 +1,8 @@
 ## The inliner's stack of copies: a port of `Stack` and `CycleMarks` in
 ## `hd_opt::inline`. Ancestors are found by key, never by a walk of the
 ## stack's depth, and each cycle marks each active frame at most once.
-use std.cmp.min
 use std.testing.{assert, assert_equal}
+use pkg.types.pool.EMPTY_LIST
 
 ## Every number of copies of one function on the stack at which the next is
 ## taken for a cycle: collection's own bound on instance nesting
@@ -10,18 +10,17 @@ use std.testing.{assert, assert_equal}
 ## ever-larger types.
 pub let MAX_DEPTH: usize = 32
 
-## A copy on the stack: its function and type arguments, or none for the
-## body being inlined into, whose instance the inliner is not told, and
-## which stands for every instance of its function.
+## A copy on the stack, or below them all the body being inlined into: its
+## function and type arguments.
 pub struct Frame:
     pub def: u32
-    pub args: u32?
+    pub args: u32
 
 ## The active copies, the caller first.
 pub struct Stack:
     pub frames: List[Frame] = []
     by_def: Map[u32, List[usize]] = {}
-    by_key: Map[(u32, u32?), List[usize]] = {}
+    by_key: Map[(u32, u32), List[usize]] = {}
     # The frames whose hint is not `.Always`, and the unmarked frames of
     # each kind, each a sorted stack.
     non_always: List[usize] = []
@@ -30,11 +29,9 @@ pub struct Stack:
     ## Whether the copies are for a flag solve, where every flag call not
     ## solved yet is one of the solve's members and stays a call.
     pub solving: bool
-    # The root body's type arguments, when its frame has none.
-    root_args: u32 = 0
 
-pub fn stack(def: u32, args: u32?, solving: bool, always: bool, root_args: u32) -> Stack:
-    let mut s = Stack { solving, root_args }
+pub fn stack(def: u32, args: u32, solving: bool, always: bool) -> Stack:
+    let mut s = Stack { solving }
     s.push(def, args, always)
     s
 
@@ -43,7 +40,7 @@ fn drop_last(list: &mut List[usize], at: usize) -> void:
         _ := list.pop()
 
 impl Stack:
-    pub fn push(&mut self, def: u32, args: u32?, always: bool) -> void:
+    pub fn push(&mut self, def: u32, args: u32, always: bool) -> void:
         at := self.frames.len()
         self.frames.push(Frame { def, args })
         match self.by_def.get_mut(&def):
@@ -74,35 +71,22 @@ impl Stack:
     ## The type arguments of the body the top frame copies into.
     pub fn args(&self) -> u32:
         match self.frames.last():
-            .Some(f) => f.args.unwrap_or(self.root_args)
-            .None => self.root_args
+            .Some(f) => f.args
+            .None => EMPTY_LIST
 
-    fn first(&self, def: u32, args: u32?) -> usize?:
+    ## The first active copy of `def` at `args`. A frame of `def` at other
+    ## arguments is another function: taken for a cycle, it marked the
+    ## copies between them recursive for every later body, so what a body
+    ## copied depended on those inlined before it.
+    pub fn exact(&self, def: u32, args: u32) -> usize?:
         match self.by_key.get(&(def, args)):
             .Some(list) => list.get(0)
             .None => .None
 
-    ## The first active copy of `def` at `args`, a frame of any arguments
-    ## included.
-    pub fn exact(&self, def: u32, args: u32) -> usize?:
-        match (self.first(def, .None), self.first(def, .Some(args))):
-            (.Some(a), .Some(b)) => .Some(min(a, b))
-            (.Some(a), .None) => .Some(a)
-            (_, b) => b
-
     ## The first active copy of `(def, args)`, or of `def` past
-    ## [`MAX_DEPTH`]. For a lifted function's or a closure's (`local`),
-    ## keyed by its item `def`, the root's frame, which names `def` at any
-    ## arguments, is one only at the root's own: a closure's code copied
-    ## into a callee of its item is no call of the item.
-    pub fn cycle(&self, def: u32, args: u32, local: bool) -> usize?:
-        active := if !local:
-            self.exact(def, args)
-        else:
-            match self.first(def, .Some(args)):
-                .Some(at) => .Some(at)
-                .None =>
-                    if self.root_args == args: self.first(def, .None) else: .None
+    ## [`MAX_DEPTH`].
+    pub fn cycle(&self, def: u32, args: u32) -> usize?:
+        active := self.exact(def, args)
         if active.is_some():
             return active
         match self.by_def.get(&def):
@@ -132,35 +116,33 @@ impl Stack:
 
 tests:
     it("finds an ancestor by key and a deep recursion by function"):
-        let mut s = stack(1, .None, false, false, 7)
-        s.push(2, .Some(5), false)
+        let mut s = stack(1, 7, false, false)
+        s.push(2, 5, false)
         assert_equal(s.exact(2, 5), .Some(1))
         assert_equal(s.exact(2, 6), .None)
-        # The root stands for each instance, but for a closure's code only
-        # at its own arguments.
-        assert_equal(s.cycle(1, 9, false), .Some(0))
-        assert_equal(s.cycle(1, 9, true), .None)
-        assert_equal(s.cycle(1, 7, true), .Some(0))
+        # The body itself is one instance, as every copy is.
+        assert_equal(s.cycle(1, 9), .None)
+        assert_equal(s.cycle(1, 7), .Some(0))
         for k in 0..MAX_DEPTH:
-            assert_equal(s.cycle(3, 1000, false), .None)
-            s.push(3, .Some(u32(k)), false)
-        assert_equal(s.cycle(3, 1000, false), .Some(2))
+            assert_equal(s.cycle(3, 1000), .None)
+            s.push(3, u32(k), false)
+        assert_equal(s.cycle(3, 1000), .Some(2))
         for _ in 0..MAX_DEPTH:
             s.pop()
-        assert_equal(s.cycle(3, 1000, false), .None)
+        assert_equal(s.cycle(3, 1000), .None)
         assert_equal(s.args(), 5)
 
     it("marks each frame once, and only those not always inlined"):
-        let mut s = stack(1, .None, false, false, 0)
+        let mut s = stack(1, 0, false, false)
         for k in 2..6u32:
-            s.push(k, .Some(0), k % 2 == 0)
+            s.push(k, 0, k % 2 == 0)
         marked := s.mark_cycle(1).map(fn(f: &Frame) -> u32: f.def)
         assert_equal(marked, [5, 3])
         assert(s.mark_cycle(1).is_empty())
         assert_equal(s.items(3), [4, 5])
 
     it("marks an all-always cycle whole"):
-        let mut s = stack(1, .None, false, true, 0)
-        s.push(2, .Some(0), true)
+        let mut s = stack(1, 0, false, true)
+        s.push(2, 0, true)
         marked := s.mark_cycle(0).map(fn(f: &Frame) -> u32: f.def)
         assert_equal(marked, [2, 1])

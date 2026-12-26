@@ -257,7 +257,7 @@ impl[C < RowCost] Inliner[C]:
         hash: Hash128,
     ) -> Hash128:
         always := self.policy.env.inline_hint(b.item) == .Always
-        let mut active = stack(b.item, .None, false, always, args)
+        let mut active = stack(b.item, args, false, always)
         self.run(pool, b, hash, &mut active)
 
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
@@ -555,7 +555,7 @@ impl[C < RowCost] Inliner[C]:
             .Plain => pass
         # A function at other type arguments is another instance, up to a
         # bound on the copies of one function.
-        match active.cycle(def, args, key.local()):
+        match active.cycle(def, args):
             .Some(at) =>
                 self.found_cycle(active, at)
                 return .Skip
@@ -630,8 +630,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Records the copies from `at` up as a cycle. A mixed cycle breaks at
     # every function not marked `.Always`; one of `.Always` functions alone
-    # is rejected by the package check. A frame with no type arguments is
-    # the body being inlined into, which no copy names.
+    # is rejected by the package check.
     fn found_cycle(&mut self, active: &mut Stack, at: usize) -> void:
         if !(optimizes() && self.policy.env.release()):
             return
@@ -640,9 +639,7 @@ impl[C < RowCost] Inliner[C]:
             return
         cycle := box(active.items(at))
         for f in &marked:
-            match f.args:
-                .Some(args) => self.memo.mark((f.def, args), cycle)
-                .None => pass
+            self.memo.mark((f.def, f.args), cycle)
 
     # Starts the copy a call of `key` inlines. An instance is made once a
     # release run; a dev build makes one per explicit call site.
@@ -661,7 +658,7 @@ impl[C < RowCost] Inliner[C]:
             match prepared(&self.policy, pool, key.def, key.args):
                 .Some((checked, ready)) if ready.hash != checked =>
                     always := self.policy.env.inline_hint(key.def) == .Always
-                    active.push(key.def, .Some(key.args), always)
+                    active.push(key.def, key.args, always)
                     return .Wait(
                         Task {
                             key,
@@ -681,7 +678,7 @@ impl[C < RowCost] Inliner[C]:
             return .Made(.None)
         if leaf(&made.copy.body):
             return .Made(self.settle(pool, &key, &hint, made, .None))
-        active.push(key.def, .Some(key.args), hint == .Always)
+        active.push(key.def, key.args, hint == .Always)
         nested := Into { body: made.copy.body.clone(), hash: made.copy.hash }
         .Wait(Task { key, hint, into: nested, stage: .Nested(made) })
 
@@ -954,7 +951,7 @@ impl[C < RowCost] Inliner[C]:
         let (_, ready) = prepared(&self.policy, pool, def, args)?
         let mut b = ready.body
         always := self.policy.env.inline_hint(def) == .Always
-        let mut active = stack(def, .Some(args), true, always, EMPTY_LIST)
+        let mut active = stack(def, args, true, always)
         hash := self.run(pool, &mut b, ready.hash, &mut active)
         if self.fold_flag(pool, &mut b, hash).is_some(): .Some(box(b)) else: .None
 
