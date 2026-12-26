@@ -30,7 +30,9 @@ use pkg.emit.unit.{
 use pkg.emit.tables.Table
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Data, TOOLCHAIN, no_data}
+use pkg.wasm_opt.object.Object
 use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.ends.{Ended, lower_counts}
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module
 use pkg.wasm_opt.stored.Numbers
@@ -68,6 +70,9 @@ pub struct Linker:
     ## path.
     pub labels: Map[DataAddr, string] = {}
     pub storage_names: Map[Hash128, string] = {}
+    ## The final code of each function that a worker kept, once it is back, by
+    ## symbol.
+    pub ended: List[Object?] = []
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the
@@ -315,20 +320,45 @@ impl Linker:
             let .Some(f) = &self.m.funcs[id] else:
                 continue
             self.walked += 1
-            for i in &f.body:
-                match symbol(i):
-                    .Some(to) =>
-                        if !seen[to]:
-                            work.push(to)
-                    .None => pass
-                match i:
-                    .VTable(k) =>
-                        if !tables[k]:
-                            tables[k] = true
-                            work.extend(self.m.vtables[k].slots.clone())
-                            work.extend(self.m.vtables[k].drives.clone())
-                    _ => pass
+            match self.ended.get_ref(usize(id)):
+                .Some(.Some(object)) =>
+                    for r in &object.relocs:
+                        self.follow(&r.ins, &seen, &mut tables, &mut work)
+                _ =>
+                    for i in &f.body:
+                        self.follow(i, &seen, &mut tables, &mut work)
         seen
+
+    # Adds what `i` names to `work`.
+    fn follow(
+        &self,
+        i: &Ins,
+        seen: &List[bool],
+        tables: &mut List[bool],
+        work: &mut List[u32],
+    ) -> void:
+        match i:
+            .Op(_) => pass
+            .VTable(k) =>
+                if !tables[k]:
+                    tables[k] = true
+                    work.extend(self.m.vtables[k].slots.clone())
+                    work.extend(self.m.vtables[k].drives.clone())
+            _ =>
+                match symbol(i):
+                    .Some(to) if !seen[to] => work.push(to)
+                    _ => pass
+
+    ## Takes the code of the functions that the workers kept.
+    pub fn take(&mut self, ended: List[Ended]) -> void:
+        self.ended.clear()
+        self.ended.resize_with(self.m.funcs.len(), fn(): .None)
+        for one in ended:
+            match &mut self.m.funcs[one.at]:
+                .Some(f) =>
+                    f.data_refs.extend(one.refs)
+                    self.ended[one.at] = .Some(one.object)
+                .None => pass
 
     ## Writes the helpers that the program reaches, and drops each function
     ## that it does not.
@@ -351,13 +381,6 @@ impl Linker:
                 .Helper(_) => false
                 _ => true
         )
-
-## Makes each count of `f` a plain call.
-pub fn lower_counts(f: &mut Func) -> void:
-    for k in 0..f.body.len():
-        match f.body[k]:
-            .CallCount(count, site) => f.body[k] = .Call(count.to, site)
-            _ => pass
 
 tests:
     use pkg.emit.rt.probe.key

@@ -13,6 +13,7 @@ use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{CountAction, Func, Ins}
 use pkg.link.linker.Linker
+use pkg.wasm_opt.ends.{Calls, Leaf, closed}
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     NONE,
@@ -26,18 +27,22 @@ use pkg.wasm_opt.ins.{
     number_const,
 }
 
-struct Leaf:
-    code: List[Ins]
-    ## What it names in the static data, folded addresses included.
-    refs: List[DataAddr]
-    params: usize
+## Makes each such call what it runs, but in the functions that the workers
+## keep; gives what stands for the calls there.
+pub fn run(l: &mut Linker) -> Calls:
+    calls := found(l)
+    for k in 0..l.m.funcs.len():
+        if l.m.is_away(k):
+            continue
+        match &mut l.m.funcs[k]:
+            .Some(f) => calls.apply(f)
+            .None => pass
+    calls
 
-## Makes each such call what it runs.
-pub fn run(l: &mut Linker) -> void:
+fn found(l: &Linker) -> Calls:
     if l.p.checked():
         # Its audit reads each count's helper by name.
-        inline(l, &[])
-        return
+        return instead(l, &[])
     let mut to: List[(u32, u32)] = []
     for (helper, key) in [
         (l.find(&.Helper(.RetainKnown)), l.p.runtime.retain_known),
@@ -46,14 +51,7 @@ pub fn run(l: &mut Linker) -> void:
         match (helper, l.find(&.Inst(key))):
             (.Some(from), .Some(id)) if l.m.funcs[id].is_some() => to.push((from, id))
             _ => pass
-    inline(l, &to)
-
-# How many instructions of `body` come before the returns that close it.
-fn closed(body: &List[Ins]) -> usize:
-    let n = body.len()
-    while n > 0 && code(&body[n - 1]) == op.RETURN:
-        n -= 1
-    n
+    instead(l, &to)
 
 fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
     n := closed(&f.body)
@@ -163,64 +161,28 @@ fn lasts(l: &Linker, forwards: &List[u32?]) -> List[u32?]:
     out
 
 # `direct` are functions whose calls are calls of another whatever they count.
-fn inline(l: &mut Linker, direct: &List[(u32, u32)]) -> void:
+fn instead(l: &Linker, direct: &List[(u32, u32)]) -> Calls:
     n := l.m.funcs.len()
     let mut leaves: List[Leaf?] = []
     for id in 0..n:
         leaves.push(
             match &l.m.funcs[id]:
-                .Some(f) => leaf(l, u32(id), f)
-                .None => .None
+                .Some(f) if !l.m.is_away(id) => leaf(l, u32(id), f)
+                _ => .None
         )
     let mut forwards: List[u32?] = []
     for id in 0..n:
         forwards.push(
             match &l.m.funcs[id]:
-                .Some(f) => forward(l, u32(id), f, &leaves)
-                .None => .None
+                .Some(f) if !l.m.is_away(id) => forward(l, u32(id), f, &leaves)
+                _ => .None
         )
     let mut to = lasts(l, &forwards)
     let mut any = leaves.any(fn(x: &(Leaf?)): x.is_some()) || to.any(fn(x: &(u32?)): x.is_some())
     for (from, id) in direct:
         to[from] = .Some(to[id].unwrap_or(id))
         any = true
-    if !any:
-        return
-    for k in 0..n:
-        match &mut l.m.funcs[k]:
-            .Some(f) => calls(f, &leaves, &to)
-            .None => pass
-
-fn calls(f: &mut Func, leaves: &List[Leaf?], to: &List[u32?]) -> void:
-    let mut at: List[usize] = []
-    for k in 0..f.body.len():
-        match f.body[k]:
-            .Call(id, site) =>
-                id := match to[id]:
-                    .Some(next) =>
-                        f.body[k] = .Call(next, site)
-                        next
-                    .None => id
-                if leaves[id].is_some():
-                    at.push(k)
-            _ => pass
-    if at.is_empty():
-        return
-    let mut refs: List[DataAddr] = []
-    let mut e = edit(f, 2 * at.len())
-    for k in at:
-        match &leaves[arg(&e.body[k])]:
-            .Some(leaf) =>
-                e.upto(k)
-                e.put(&leaf.code, k, k + 1)
-                e.skip(k + 1)
-                refs.extend(leaf.refs.clone())
-            .None => pass
-    e.finish(f)
-    match &mut f.statics:
-        .Some(statics) => statics.extend(refs.clone())
-        .None => pass
-    f.data_refs.extend(refs)
+    if any: Calls { leaves, to } else: Calls {}
 
 tests:
     use pkg.emit.rt.probe.key

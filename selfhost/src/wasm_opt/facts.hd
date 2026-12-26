@@ -12,6 +12,7 @@
 ## slower.
 ##
 ## Cost: a query is one table row.
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.unit.Ins
 use pkg.wasm_opt.ins
@@ -466,6 +467,25 @@ pub struct Env:
     pub tracing: u32 = NONE
     ## The heap's first address when the program starts.
     pub floor: u32 = NONE
+
+impl Coded for Env:
+    fn put(&self, o: &mut Out) -> void:
+        self.arity.put(o)
+        self.signatures.put(o)
+        for id in [self.stack, self.limit, self.tracing, self.floor]:
+            id.put(o)
+
+    fn get(i: &mut In) -> Env?:
+        .Some(
+            Env {
+                arity: read(i)?,
+                signatures: read(i)?,
+                stack: read(i)?,
+                limit: read(i)?,
+                tracing: read(i)?,
+                floor: read(i)?,
+            },
+        )
 
 ## What straight-line instruction `i` pops and pushes, a call's by its
 ## callee; `.None` for control, for a callee of no known arity, and for a

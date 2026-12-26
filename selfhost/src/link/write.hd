@@ -20,7 +20,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.fold.folds
 use pkg.link.linker.{Linker, is_instance}
-use pkg.link.object.{Object, Reloc, encode}
+use pkg.wasm_opt.object.{Object, Reloc, encode}
 use pkg.link.origins
 use pkg.link.origins.{FunctionOrigins, Numbers}
 use pkg.link.session.{Epoch, Exported, Session}
@@ -164,15 +164,19 @@ impl Writer:
             _ => .None
 
 ## The module of `l`, whose functions are final and reached.
-pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
+pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
     n := l.m.names.len()
+    let mut ended = replace(&mut l.ended, [])
+    ended.resize_with(n, fn(): .None)
     let mut objects: List[Object] = []
-    for f in &l.m.funcs:
+    for (k, object) in ended.into_iter().enumerate():
         objects.push(
-            match f:
-                .Some(f) => encode(f, l.p.tools)
+            match &l.m.funcs[k]:
+                .Some(f) =>
+                    if object.is_some(): object.unwrap() else: encode(f, l.p.tools)
                 .None => Object {}
         )
+    let l: &Linker = &*l
     # The helpers follow the program's own functions.
     let mut order = l.order.clone()
     for id in 0..n:
@@ -273,9 +277,9 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
     let mut keep: List[bool]? = .None
     match &options.epoch:
         .Some(epoch) if epoch.previous.is_some() =>
-            keep = .Some(l.data.reached(&own_data(l, &defined, &globals, own, epoch)))
+            keep = .Some(l.data.reached(&own_data(l, &defined, &objects, &globals, own, epoch)))
         _ => pass
-    layout := lay_out(l, &mut w, &objects_named, &defined, keep.as_ref(), &mut words)
+    layout := lay_out(l, &mut w, &objects_named, &defined, &objects, keep.as_ref(), &mut words)
     for id in &defined:
         for r in &objects[*id].relocs:
             match r.ins:
@@ -471,6 +475,7 @@ fn lay_out(
     w: &mut Writer,
     live: &List[bool],
     defined: &List[u32],
+    objects: &List[Object],
     keep: (&List[bool])?,
     words: &mut List[u32],
 ) -> Layout:
@@ -505,35 +510,42 @@ fn lay_out(
             layout.write(word, w.slot_of(*s))
             word += 4
     let mut roots = l.data_roots.clone()
-    roots.extend(named_data(l, defined))
+    roots.extend(named_data(l, defined, objects))
     layout.mark(&roots)
     layout
 
 # The static addresses that the functions name.
-fn named_data(l: &Linker, defined: &List[u32]) -> List[DataAddr]:
+fn named_data(l: &Linker, defined: &List[u32], objects: &List[Object]) -> List[DataAddr]:
     let mut out: List[DataAddr] = []
     for id in defined:
         match &l.m.funcs[*id]:
             .Some(f) =>
                 out.extend(f.data_refs.clone())
-                for i in &f.body:
-                    match i:
-                        .Static(at) => out.push(at)
-                        .Static64(at) => out.extend([at._0, at._1])
-                        _ => pass
+                if f.raw.is_some():
+                    for i in &f.body:
+                        static_of(i, &mut out)
+                for r in &objects[*id].relocs:
+                    static_of(&r.ins, &mut out)
             .None => pass
     out
+
+fn static_of(i: &Ins, out: &mut List[DataAddr]) -> void:
+    match i:
+        .Static(at) => out.push(at)
+        .Static64(at) => out.extend([at._0, at._1])
+        _ => pass
 
 # The addresses that a later module of a session has data for: what its
 # functions name, and its own bindings.
 fn own_data(
     l: &Linker,
     defined: &List[u32],
+    objects: &List[Object],
     globals: &List[u32],
     own: usize,
     epoch: &Epoch,
 ) -> List[DataAddr]:
-    let mut out = named_data(l, defined)
+    let mut out = named_data(l, defined, objects)
     for id in defined:
         match &l.m.funcs[*id]:
             .Some(f) =>

@@ -35,6 +35,7 @@ use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.ends.Calls
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
 use pkg.wasm_opt.last.Limits
@@ -81,9 +82,11 @@ pub fn link(input: Input) -> Result[Linked, string]:
         skipped,
         double: input.double,
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
+        # These read every body after the passes.
+        stays: !l.p.tools && input.audit.is_none() && input.session.is_none(),
     }
     optimize(&mut l, &settings)
-    lower(&mut l)?
+    calls := lower(&mut l)?
     l.m.check.width = .Some(wide.WIDTH)
     module.verify(&mut l.m, &"the last calls in place")
     anchors := match &input.audit:
@@ -107,6 +110,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
+    if settings.stays:
+        l.take(module.ends(&mut l.m, calls))
     match replace(&mut l.m.check.failed, .None):
         .Some(why) => return .Err(why)
         .None => pass
@@ -123,7 +128,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         entries,
         sections: replace(&mut input.made.sections, []),
     }
-    let mut linked = write(&l, &options)?
+    let mut linked = write(&mut l, &options)?
     before := options.epoch.and_then(fn(e): e.previous)
     match (before, replace(&mut linked.session, .None)):
         (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
@@ -259,7 +264,7 @@ fn optimize(l: &mut Linker, settings: &Settings) -> void:
         placed := l.place(replace(&mut l.m.records.made, []), TOOLCHAIN)
         renumber(l, next, &placed)
     else:
-        module.share_locals(&mut l.m)
+        module.read(&mut l.m, settings)
     l.lower()
     l.reach()
 
@@ -299,8 +304,9 @@ impl['a] Helpers for Named['a]:
         self.l.name(&.Helper(.MemoryFill(memory)))
 
 # Makes each bulk operation, each wide signature and each call of a trivial
-# function what the final code has.
-fn lower(l: &mut Linker) -> Result[void, string]:
+# function what the final code has; gives what stands for the calls in the
+# functions that the workers keep.
+fn lower(l: &mut Linker) -> Result[Calls, string]:
     bulk_operations(l)
     module.verify(&mut l.m, &"bulk operations")
     wide.run(l)?
@@ -308,8 +314,7 @@ fn lower(l: &mut Linker) -> Result[void, string]:
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
-    leaves.run(l)
-    .Ok(())
+    .Ok(leaves.run(l))
 
 fn bulk_operations(l: &mut Linker) -> void:
     # A helper that this names is written by the next walk of the program, and
@@ -441,25 +446,32 @@ tests:
         assert(code.contains(&0x11))
         assert(!function_names(&whole).contains(&"init"))
 
-    # The workers' jobs leave the stored code out, and say where it is.
+    # The workers' jobs leave the stored code out, and say where it is. They
+    # keep most functions until these are bytes, which a tool's link does not.
     it("a crew of any size links the stored code of a program as one instance does"):
-        let mut units = units()
-        for k in 0..4:
-            units.push(
-                unit(
-                    "long $k",
-                    [host("seen")],
-                    [],
-                    "i32 $k; i32 1; I32Add; call #0; ".repeat(2500),
-                ),
-            )
-        let (bytes, tys) = request(units, 8, true).encode()
-        alone := link(decode_input(bytes.clone(), tys.clone()).unwrap()).unwrap().wasm
-        for size in [2usize, 3]:
-            let mut input = decode_input(bytes.clone(), tys.clone()).unwrap()
-            input.crew = .Some(crew(size, bytes.clone()))
-            input.workers = size
-            assert(link(input).unwrap().wasm == alone)
+        # Enough for four parts where the workers run every pass, and for three
+        # where they only read.
+        for (optimized, times) in [(true, 2500), (false, 13000)]:
+            let mut units = units()
+            for k in 0..4:
+                units.push(
+                    unit(
+                        "long $k",
+                        [host("seen")],
+                        [],
+                        "i32 $k; i32 1; I32Add; call #0; ".repeat(times),
+                    ),
+                )
+            let (bytes, tys) = request(units, 8, optimized).encode()
+            alone := link(decode_input(bytes.clone(), tys.clone()).unwrap()).unwrap().wasm
+            let mut whole = decode_input(bytes.clone(), tys.clone()).unwrap()
+            whole.tools = true
+            assert(link(whole).unwrap().wasm == alone)
+            for size in [2usize, 3]:
+                let mut input = decode_input(bytes.clone(), tys.clone()).unwrap()
+                input.crew = .Some(crew(size, bytes.clone()))
+                input.workers = size
+                assert(link(input).unwrap().wasm == alone)
 
     it("the sections of a module are in the order that an engine asks"):
         let mut input = request(units(), 1, false)

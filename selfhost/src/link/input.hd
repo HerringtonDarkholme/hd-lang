@@ -218,9 +218,8 @@ pub fn rest_of(i: &mut In) -> Input?:
     let open: bool = read(i)?
     let tools: bool = read(i)?
     let verify: bool = read(i)?
-    # A tool and a build without the optimizer read whole functions before the
-    # passes do.
-    thin := optimized && !tools
+    # A tool reads whole functions before the passes do.
+    thin := !tools
     let mut insts: List[Inst] = []
     for _ in 0..i.r.count():
         insts.push(read_inst(i, thin)?)

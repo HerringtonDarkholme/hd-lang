@@ -10,6 +10,7 @@
 ## Cost: one walk of the body, and one copy of the bytes.
 use std.ops.FnMut
 
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.encode.{instruction, locals}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
@@ -112,6 +113,28 @@ impl Object:
                 write(&self.relocs[k], out)
         out.push(0x0B)
         placed
+
+impl Coded for Object:
+    # `places` stays behind: a tool's functions never cross.
+    fn put(&self, o: &mut Out) -> void:
+        o.w.blob(&self.bytes)
+        o.w.len(self.relocs.len())
+        for r in &self.relocs:
+            r.at.put(o)
+            r.ins.put(o)
+            r.plus.put(o)
+        o.w.len(self.lines.len())
+        for row in &self.lines:
+            for n in [row.at, row.reloc, row.of]:
+                n.put(o)
+
+    fn get(i: &mut In) -> Object?:
+        let mut out = Object { bytes: i.r.blob() }
+        for _ in 0..i.r.count():
+            out.relocs.push(Reloc { at: read(i)?, ins: read(i)?, plus: read(i)? })
+        for _ in 0..i.r.count():
+            out.lines.push(Row { at: read(i)?, reloc: read(i)?, of: read(i)? })
+        .Some(out)
 
 # Gives `out` the rows from `next` on that come before relocation `k`, each
 # `base` bytes on, and says which row is next.

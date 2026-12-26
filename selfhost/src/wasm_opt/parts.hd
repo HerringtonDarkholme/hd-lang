@@ -9,7 +9,9 @@
 ## here keeps its functions from its first step to its last, so each function
 ## crosses once each way, and what crosses between is what the steps on the whole
 ## program read. A function whose code is stored crosses as it is, and its
-## worker reads it (`pkg.wasm_opt.stored`).
+## worker reads it (`pkg.wasm_opt.stored`). When the link has no more to read of
+## it than what it names, it crosses back as bytes, once the whole program is
+## settled (`pkg.wasm_opt.ends`).
 ##
 ## A worker is another instance of this program, which the compiler starts
 ## ([`Crew`]). Threads on one heap (`std.thread`) would share the functions, but
@@ -35,6 +37,7 @@ use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
 use pkg.wasm_opt.empty_loops
+use pkg.wasm_opt.ends.{Ended, Ends, read_whole}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
 use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
@@ -71,6 +74,9 @@ pub struct Shared:
     ## Whether counts take their fast paths in place.
     pub inline: bool = false
     pub kept: Counts = Counts {}
+    ## Whether a worker keeps the functions that the link reads no more of than
+    ## what they name, until [`Parts.ends`].
+    pub stays: bool = false
 
 ## What a function names: the functions and the vtables.
 pub struct Edges:
@@ -84,8 +90,6 @@ pub struct Item:
     ## Whether it keeps its counts plain calls and its pairs.
     pub plain: bool
     pub init: bool
-    ## Whether it has had its last passes (`pkg.wasm_opt.last`).
-    pub final: bool = false
     pub f: Func
 
 let FORM: string = "ruled out: a worker is another instance of this program"
@@ -101,9 +105,6 @@ struct Part:
     source: In
     edits: Edits = Edits {}
     check: Check
-    # The static data that a rule made for an item, by its place. The item
-    # names it from [`LOCAL`].
-    made: List[(u32, List[Static])] = []
 
 impl Part:
     # Reads the stored functions, after the others.
@@ -165,10 +166,11 @@ impl Part:
 
     # The rules of each function that `reached` marks, by item, once its counts
     # are final, and its last passes when the link lowers nothing of it.
-    fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> void:
+    fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> Done:
         shared := &self.shared
         env := &shared.env
-        let mut items: List[Item] = []
+        let mut done = Done {}
+        let mut held: List[Item] = []
         for (k, item) in replace(&mut self.items, []).into_iter().enumerate():
             if !reached[k]:
                 continue
@@ -180,15 +182,59 @@ impl Part:
             rules(f, shared, vtables, &mut self.check)
             let mut records = tables.records(LOCAL)
             if tables.run(f, &mut records):
-                self.made.push((u32(items.len()), records.made))
                 locals.run(f, env)
                 coalesce.run(f)
             self.check.after(&"tables", f, env)
-            item.final = last.final(f, env, &shared.limits)
-            if item.final:
+            final := last.final(f, env, &shared.limits)
+            if final:
                 last.run(f, env, &mut self.check)
-            items.push(item)
-        self.items = items
+            if shared.stays && final && records.made.is_empty() && !read_whole(f):
+                done.kept.push((item.at, f.thin()))
+                held.push(item)
+                continue
+            if !records.made.is_empty():
+                done.made.push((u32(done.codes.len()), records.made))
+            done.codes.push((item.at, item.f, final))
+        self.items = held
+        done.failed = self.check.failed
+        done
+
+    # Reads the functions and shares their locals, all that a build which is not
+    # optimized does of these steps.
+    fn read(&mut self) -> Done:
+        # The link has what the stored ones name.
+        known := self.items.len()
+        self.open()
+        shared := &self.shared
+        let mut done = Done {}
+        let mut held: List[Item] = []
+        for (k, item) in replace(&mut self.items, []).into_iter().enumerate():
+            let mut item = item
+            f := &mut item.f
+            if !f.coalesced:
+                coalesce.run(f)
+            self.check.after(&"shared locals", f, &shared.env)
+            final := last.final(f, &shared.env, &shared.limits)
+            if shared.stays && final && !read_whole(f):
+                if k < known:
+                    done.kept.push((item.at, f.thin()))
+                else:
+                    done.stay.push(item.at)
+                held.push(item)
+            else:
+                done.codes.push((item.at, item.f, final))
+        self.items = held
+        done.failed = self.check.failed
+        done
+
+    # The last steps of the functions that it kept.
+    fn ends(&mut self, ends: &Ends) -> (List[Ended], string?):
+        self.check.width = .Some(self.shared.limits.width)
+        let mut out: List[Ended] = []
+        for item in replace(&mut self.items, []):
+            let mut f = item.f
+            out.push(ends.run(item.at, &mut f, &mut self.check))
+        (out, self.check.failed)
 
 # Folds the constants of `f`, and drops the blocks that no branch names.
 fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
@@ -212,14 +258,28 @@ fn named(f: &Func) -> Edges:
     edges
 
 ## The fewest instructions of a part, when there are more than one: what a part
-## costs beside its functions is about what its passes do to a few thousand.
-let LEAST: usize = 1 << 13
+## costs beside its functions is about what its passes do to a few thousand, or
+## to more where they only read the functions.
+pub let LEAST: usize = 1 << 13
+pub let LEAST_READ: usize = 1 << 16
 
 # The step that a job asks for, its first byte.
 let CONSTANTS: u8 = 1
 let STATIC_COUNTS: u8 = 2
 let COUNTS: u8 = 3
 let RULES: u8 = 4
+let READ: u8 = 5
+let ENDS: u8 = 6
+
+## The functions that the parts gave back, by symbol.
+pub struct Given:
+    ## One that is `away` has only the instructions that name something
+    ## (`Func.thin`).
+    pub funcs: List[Func?]
+    ## Those that had their last passes and that the link lowers nothing in.
+    pub final: List[bool]
+    ## Those whose code a part keeps, final too.
+    pub away: List[bool]
 
 ## The parts of one module, which run here or, two and more, with a crew.
 pub struct Parts:
@@ -246,6 +306,7 @@ pub fn split(
     check: &Check,
     crew: (*mut dyn Crew)?,
     workers: usize,
+    least: usize,
 ) -> Parts:
     let mut source = source
     let total: usize = 0
@@ -253,7 +314,7 @@ pub fn split(
         total += item.f.body.len()
     for unit in &stored:
         total += unit.len(&mut source)
-    n := if crew.is_none(): 1 else: clamp(total / LEAST, 1, max(workers, 1))
+    n := if crew.is_none(): 1 else: clamp(total / least, 1, max(workers, 1))
     let mut parts = Parts { crew: if n == 1: .None else: crew, rest: funcs }
     for _ in 0..n:
         parts.at.push([])
@@ -316,7 +377,7 @@ impl Parts:
         else:
             let mut jobs = jobs(self.at.len())
             for part in replace(&mut self.here, []):
-                jobs.part(&part)
+                jobs.part(CONSTANTS, &part)
             self.ask(jobs)
         self.by_symbol(given)
 
@@ -351,43 +412,87 @@ impl Parts:
         self.by_symbol(given)
 
     ## The rules of each function that `reached` marks, by symbol, once its
-    ## counts are final; gives back these functions, by symbol, and `final` says
-    ## which of them had their last passes. Tables that the rules make join
-    ## `records`, in the order of their functions' symbols, so their numbers do
-    ## not depend on the split.
+    ## counts are final; gives back these functions, by symbol. Tables that the
+    ## rules make join `records`, in the order of their functions' symbols, so
+    ## their numbers do not depend on the split.
     pub fn rules(
-        self,
+        &mut self,
         reached: &List[bool],
         vtables: &List[VTable],
         records: &mut Records,
         check: &mut Check,
-        final: &mut List[bool],
-    ) -> List[Func?]:
-        let mut parts = self
-        final.clear()
-        final.resize(parts.rest.len(), false)
+    ) -> Given:
         let mut done: List[Done] = []
-        if parts.crew.is_none():
-            of := [for at in &parts.at[0] => reached[*at]]
-            parts.here[0].rules(&of, vtables)
-            done.push(parts.here.pop().expect(FORM).done())
+        if self.crew.is_none():
+            of := [for at in &self.at[0] => reached[*at]]
+            done.push(self.here[0].rules(&of, vtables))
         else:
-            let mut jobs = jobs(parts.at.len())
-            for list in &parts.at:
+            let mut jobs = jobs(self.at.len())
+            for list in &self.at:
                 jobs.add(RULES, &([for at in list => reached[*at]], vtables.clone()))
-            done = parts.ask(jobs)
+            done = self.ask(jobs)
+        self.given(done, records, check)
+
+    ## Reads the functions, with the changes in them, and shares their locals:
+    ## what [`Parts.constants`] and the steps after it are in a build that is not
+    ## optimized. Gives them back, by symbol.
+    pub fn read(&mut self, check: &mut Check) -> Given:
+        done := if self.crew.is_none():
+            [self.here[0].read()]
+        else:
+            let mut jobs = jobs(self.at.len())
+            for part in replace(&mut self.here, []):
+                jobs.part(READ, &part)
+            self.ask(jobs)
+        self.given(done, &mut tables.records(0), check)
+
+    ## The last steps of the functions that the parts kept.
+    pub fn ends(self, ends: &Ends, check: &mut Check) -> List[Ended]:
+        let mut parts = self
+        let mut given: List[(List[Ended], string?)] = []
+        if parts.crew.is_none():
+            given.push(parts.here[0].ends(ends))
+        else:
+            # Each part reads the same.
+            let mut form = new_out()
+            ends.put(&mut form)
+            let mut jobs = jobs(parts.at.len())
+            for _ in &parts.at:
+                jobs.raw(ENDS, &form.w.bytes)
+            given = parts.ask(jobs)
+        let mut out: List[Ended] = []
+        for (list, failed) in given:
+            if check.failed.is_none():
+                check.failed = failed
+            let mut list = list
+            out.append(&mut list)
+        out
+
+    # What the parts gave back of their functions, by symbol.
+    fn given(&mut self, done: List[Done], records: &mut Records, check: &mut Check) -> Given:
+        n := self.rest.len()
         let mut funcs: List[Func?] = []
-        funcs.resize_with(parts.rest.len(), fn(): .None)
+        funcs.resize_with(n, fn(): .None)
+        let mut final: List[bool] = List::filled(n, false)
+        let mut away: List[bool] = List::filled(n, false)
         let mut made: List[List[Static]] = []
-        made.resize(parts.rest.len(), [])
+        made.resize(n, [])
         for part in done:
             if check.failed.is_none():
                 check.failed = part.failed
             for (at, statics) in part.made:
                 made[part.codes[at]._0] = statics
+            for at in part.stay:
+                away[at] = true
+                funcs[at] = replace(&mut self.rest[at], .None)
+            for (at, names) in part.kept:
+                away[at] = true
+                let mut f = replace(&mut self.rest[at], .None).expect(FORM)
+                f.body = names
+                funcs[at] = .Some(f)
             for (at, code, ended) in part.codes:
                 final[at] = ended
-                let mut f = replace(&mut parts.rest[at], .None).expect(FORM)
+                let mut f = replace(&mut self.rest[at], .None).expect(FORM)
                 f.take_code(code)
                 funcs[at] = .Some(f)
         for (k, statics) in made.into_iter().enumerate():
@@ -397,7 +502,7 @@ impl Parts:
             match &mut funcs[k]:
                 .Some(f) => renumber(&mut f.body, &at)
                 .None => pass
-        funcs
+        Given { funcs, final, away }
 
 # Gives the data that `body` names from [`LOCAL`] the addresses `at`.
 fn renumber(body: &mut List[Ins], at: &List[DataAddr]) -> void:
@@ -427,11 +532,18 @@ impl Jobs:
         self.o.w.close(at)
         self.o.w.len(0)
 
-    # The first job, which gives its instance `part`.
-    fn part(&mut self, part: &Part) -> void:
+    # The same, of what `form` holds.
+    fn raw(&mut self, step: u8, form: &List[u8]) -> void:
+        self.o.w.len(1 + form.len())
+        self.o.w.u8(step)
+        self.o.w.raw(form)
+        self.o.w.len(0)
+
+    # The first job, of step `step`, which gives its instance `part`.
+    fn part(&mut self, step: u8, part: &Part) -> void:
         at := self.o.w.bytes.len()
         self.o.w.len(0)
-        self.o.w.u8(CONSTANTS)
+        self.o.w.u8(step)
         let mut holes: List[Hole] = []
         part.send(&mut self.o, &mut holes)
         self.o.w.close(at)
@@ -453,7 +565,7 @@ impl Worker:
         let mut i = new_in(job, [])
         let mut o = new_out()
         step := i.r.u8()
-        if step == CONSTANTS:
+        if step == CONSTANTS || step == READ:
             self.part = received_part(&mut i)
             match &mut self.part:
                 .Some(part) => part.source = replace(&mut i, new_in([], []))
@@ -468,29 +580,30 @@ impl Worker:
         else if step == COUNTS:
             let quiet: List[u32?] = read(&mut i).expect(FORM)
             part.counts(&quiet).put(&mut o)
-        else:
+        else if step == READ:
+            part.read().put(&mut o)
+        else if step == RULES:
             let of: (List[bool], List[VTable]) = read(&mut i).expect(FORM)
             let (reached, vtables) = of
-            part.rules(&reached, &vtables)
-            match replace(&mut self.part, .None):
-                .Some(part) => part.done().put(&mut o)
-                .None => pass
+            part.rules(&reached, &vtables).put(&mut o)
+        else:
+            let ends: Ends = read(&mut i).expect(FORM)
+            part.ends(&ends).put(&mut o)
+        if step == ENDS || step >= RULES && !part.shared.stays:
+            self.part = .None
         o.w.bytes
 
-# What a part gives back: each function's code, by symbol, the static data its
-# rules made, by place among these, and why a check failed.
+# What a part gives back: each function's code, by symbol, and whether it is
+# final; the static data that its rules made, by place among these, which the
+# function names from [`LOCAL`]; and why a check failed.
 struct Done:
-    codes: List[(u32, Func, bool)]
-    made: List[(u32, List[Static])]
-    failed: string?
-
-impl Part:
-    fn done(self) -> Done:
-        Done {
-            codes: [for item in self.items => (item.at, item.f, item.final)],
-            made: self.made,
-            failed: self.check.failed,
-        }
+    codes: List[(u32, Func, bool)] = []
+    made: List[(u32, List[Static])] = []
+    # The functions that it keeps, and what each names; or only the functions,
+    # where the link knows that.
+    kept: List[(u32, List[Ins])] = []
+    stay: List[u32] = []
+    failed: string? = .None
 
 impl Coded for Done:
     fn put(&self, o: &mut Out) -> void:
@@ -500,28 +613,28 @@ impl Coded for Done:
             f.put_code(o)
             ended.put(o)
         self.made.put(o)
+        self.kept.put(o)
+        self.stay.put(o)
         self.failed.put(o)
 
     fn get(i: &mut In) -> Done?:
         let mut codes: List[(u32, Func, bool)] = []
         for _ in 0..i.r.count():
             codes.push((read(i)?, next_code(i)?, read(i)?))
-        .Some(Done { codes, made: read(i)?, failed: read(i)? })
+        .Some(Done { codes, made: read(i)?, kept: read(i)?, stay: read(i)?, failed: read(i)? })
 
 impl Part:
     # Writes it for the instance that takes it, with holes for the stored code.
     fn send(&self, o: &mut Out, holes: &mut List[Hole]) -> void:
         shared := &self.shared
-        env := &shared.env
-        env.arity.put(o)
-        env.signatures.put(o)
-        for id in [env.stack, env.limit, env.tracing, env.floor, shared.kept.skipped]:
-            id.put(o)
+        shared.env.put(o)
+        shared.kept.skipped.put(o)
         for on in [
             shared.double,
             shared.inline,
             shared.kept.acyclic,
             shared.kept.known_inlined,
+            shared.stays,
             self.check.on,
         ]:
             on.put(o)
@@ -543,18 +656,13 @@ impl Part:
 
 # What [`Part.send`] wrote next in `i`, its holes filled.
 fn received_part(i: &mut In) -> Part?:
-    let mut shared = Shared { env: Env {} }
-    shared.env.arity = read(i)?
-    shared.env.signatures = read(i)?
-    shared.env.stack = read(i)?
-    shared.env.limit = read(i)?
-    shared.env.tracing = read(i)?
-    shared.env.floor = read(i)?
+    let mut shared = Shared { env: read(i)? }
     shared.kept.skipped = read(i)?
     shared.double = read(i)?
     shared.inline = read(i)?
     shared.kept.acyclic = read(i)?
     shared.kept.known_inlined = read(i)?
+    shared.stays = read(i)?
     let mut part = Part { shared, items: [], source: new_in([], []), check: Check { on: read(i)? } }
     part.shared.limits.width = usize(read::[u64](i)?)
     part.shared.limits.locals = usize(read::[u64](i)?)
@@ -620,6 +728,8 @@ fn clean(f: &mut Func, env: &Env) -> void:
 
 tests:
     use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.ends.Calls
+    use pkg.wasm_opt.tail.Results
 
     # What the first step leaves for the blocks or the literals, each later
     # step pays for with another run of every local rule.
@@ -644,3 +754,38 @@ tests:
             made := text(&item.f)
             assert(!literals(&mut item.f, &env, true) && !blocks.run(&mut item.f, &env))
             assert_equal(text(&item.f), made)
+
+    # A build that reads no body after its passes would else pay for each one
+    # twice more: from the worker, and through the link's own steps.
+    it("a part keeps the functions that the link reads only the names of"):
+        bodies := [
+            "get 0; i32 1; I32Add; call 1; static 3 0; call 0",
+            # A leaf and two that hand on their parameter.
+            "i32 7",
+            "get 0; call 0",
+            "get 0; release 0",
+        ]
+        items := [for (k, body) in bodies.iter().enumerate() => Item {
+            at: u32(k),
+            plain: false,
+            init: false,
+            f: case(1, 0, *body),
+        }]
+        env := Env { arity: List::filled(4, .Some((1, 0))) }
+        let mut part = Part {
+            shared: Shared { env: env.clone(), stays: true },
+            items,
+            source: new_in([], []),
+            check: Check {},
+        }
+        done := part.read()
+        assert_equal([for code in &done.codes => code._0], [1, 2, 3])
+        assert_equal([for (at, names) in &done.kept => (at, names.len())], [(0, 3)])
+        calls := Calls { leaves: List::filled(4, .None), to: [.None, .Some(2), .None, .None] }
+        ends := Ends { calls, results: Results { calls: List::filled(4, .Some([])) }, env }
+        let (ended, _) = part.ends(&ends)
+        assert_equal([for one in &ended => one.at], [0])
+        assert_equal(
+            [for r in &ended[0usize].object.relocs => r.ins.text()],
+            ["call 2", "static 3+0", "call 0"],
+        )
