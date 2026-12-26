@@ -1,0 +1,26 @@
+# test: on Wasm64 lists that reserve more than 4 GiB together keep their items
+# fixture-target: wasm64
+# Spec std/collections: std-collections.list.with-capacity; Spec 10 std.rt.memory: module.rt.memory.pages.wasm64.
+# Each list reserves 1.5 GiB and writes only its start, so the program uses little of the memory it reserves. A checked build fills what it allocates and needs all 4.5 GiB, so this is one test, not two.
+tests:
+    use std.testing.assert_equal
+
+    it("three lists of 1.5 GiB and strings after them keep what they hold"):
+        let mut lists: List[List[u64]] = []
+        for k in 0..3u64:
+            let mut list: List[u64] = List::with_capacity(201326592)
+            for i in 0..1000u64:
+                list.push(k * 1000 + i)
+            lists.push(list)
+        let mut words: List[string] = []
+        for i in 0..2000:
+            words.push("word $i")
+        kept := words.clone()
+        words.clear()
+        words.extend(kept.clone())
+        assert_equal(words, kept)
+        for k in 0..3usize:
+            let sum: u64 = 0
+            for x in &lists[k]:
+                sum += *x
+            assert_equal(sum, u64(k) * 1000000 + 499500)

@@ -31,7 +31,7 @@
 //! one row per call), and one pass over the link's loan facts; decoding
 //! the answer is O(the units' bytes).
 
-use std::collections::hash_map::Entry;
+use hd_base::hash::hash_map::Entry;
 use std::sync::Arc;
 
 use hd_base::SliceSort as _;

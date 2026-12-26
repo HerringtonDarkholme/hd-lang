@@ -15,16 +15,33 @@ pub use std.rt.checked.{
     retained,
     released,
 }
-use std.rt.alloc.{alloc, block_of, free_block}
+use std.rt.alloc.{alloc, block_of, free_block, shared_cycle_counts}
 use std.rt.checked.{CountObserver, observe_counts}
 use std.rt.checked_report.pairs
 # std's runtime tests read the pair table (spec/lang/10-modules.md#r-module.use.facade.module).
 pub use std.rt.checked_report.{pairs}
 use std.rt.cycle.freeing_cycles
-use std.rt.memory.{copy, fill, load_u32, load_u64, load_usize, store_u64, word}
+use std.rt.memory.{
+    atomic_compare_exchange_usize,
+    atomic_load_usize,
+    copy,
+    fill,
+    load_u32,
+    load_u64,
+    load_usize,
+    pages,
+    store_u64,
+    store_usize,
+    word,
+}
 
 let counts: usize = 0
 let slots: usize = 0
+# With threads, this instance's entry in the list at `shared_cycle_counts`,
+# 0 before its first count: the next entry, then `counts` and `slots`. A
+# thread collects its own garbage when its heap asks for that, and its
+# globals end with it, so the report finds its table here.
+let entry: usize = 0
 
 let count_site: usize = 0
 let observing: bool = false
@@ -63,11 +80,17 @@ pub fn count_mark_generated(site: usize) -> usize:
         count_site = site
     previous
 
+# The block that holds `value`, 0 for none. `value` is any number a program
+# stores, and on Wasm64 most name no page of the heap, so none has an entry
+# in the tables `block_of` reads.
+fn block_at(value: usize) -> usize:
+    if value / 65536 < pages(): block_of(value) else: 0
+
 pub fn count_observe(address: usize) -> usize:
     if observing:
         return address
     observing = true
-    pairs.observed(block_of(address))
+    pairs.observed(block_at(address))
     observing = false
     address
 
@@ -77,14 +100,14 @@ pub fn count_header(base: usize, offset: usize, width: usize) -> usize:
     if observing:
         return base
     observing = true
-    if offset <= 0xffffffff - base:
+    if offset <= ~base:
         address := base + offset
-        block := block_of(address)
+        block := block_at(address)
         if block != 0 && address - block < 4:
             pairs.observed(block)
-        if width != 0 && width - 1 <= 0xffffffff - address:
+        if width != 0 && width - 1 <= ~address:
             last := address + width - 1
-            tail := block_of(last)
+            tail := block_at(last)
             if tail != 0 && tail >= address && tail <= last:
                 pairs.observed(tail)
     observing = false
@@ -94,8 +117,8 @@ pub fn count_escape(destination: usize, address: usize) -> usize:
     if observing:
         return address
     observing = true
-    if block_of(destination) != 0:
-        pairs.observed(block_of(address))
+    if block_at(destination) != 0:
+        pairs.observed(block_at(address))
     observing = false
     address
 
@@ -108,7 +131,7 @@ pub fn count_escape_range(destination: usize, length: usize) -> void:
     let index: usize = 0
     while index <= length - word():
         at := destination + index
-        pairs.observed(block_of(load_usize(at)))
+        pairs.observed(block_at(load_usize(at)))
         index += 1
     observing = false
 
@@ -118,6 +141,10 @@ pub fn count_pairs_pointer() -> usize:
 pub fn count_pairs_length() -> usize:
     pairs.length()
 
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
 @intrinsic("descriptor_glue_mask")
 fn descriptor_glue_mask() -> usize:
     panic("intrinsic")
@@ -126,7 +153,10 @@ fn descriptor_glue_mask() -> usize:
 pub fn collected(block: usize) -> void:
     if !freeing_cycles():
         return
-    id := usize(load_u32(block + 4)) & descriptor_glue_mask()
+    count(usize(load_u32(block + 4)) & descriptor_glue_mask(), 1)
+
+# Adds `n` to descriptor `id`'s count.
+fn count(id: usize, n: u64) -> void:
     if id >= slots:
         let capacity: usize = if slots == 0: 16 else: slots * 2
         while id >= capacity:
@@ -138,10 +168,46 @@ pub fn collected(block: usize) -> void:
             free_block(counts)
         counts = bigger
         slots = capacity
+        if threaded():
+            list()
     at := counts + id * 8
-    store_u64(at, load_u64(at) + 1)
+    store_u64(at, load_u64(at) + n)
 
+# Puts this instance's table, just made or grown, in its entry, which its
+# first table adds to the list.
+fn list() -> void:
+    made := entry == 0
+    if made:
+        entry = alloc(3 * word())
+    store_usize(entry + word(), counts)
+    store_usize(entry + 2 * word(), slots)
+    while made:
+        at := shared_cycle_counts()
+        head := atomic_load_usize(at)
+        store_usize(entry, head)
+        if atomic_compare_exchange_usize(at, head, entry) == head:
+            return
+
+# Moves the other threads' counts to this instance's table. The host asks
+# once the program ended, so no thread is counting.
+# cost: one pass over each thread's table, whose slots are the program's
+# descriptors.
+fn gather() -> void:
+    let from = atomic_load_usize(shared_cycle_counts())
+    while from != 0:
+        table := load_usize(from + word())
+        if from != entry:
+            for id in 0..load_usize(from + 2 * word()):
+                n := load_u64(table + id * 8)
+                if n != 0:
+                    store_u64(table + id * 8, 0)
+                    count(id, n)
+        from = load_usize(from)
+
+## Where the counts lie, with those of every thread; the host asks for it before [`length`].
 pub fn pointer() -> usize:
+    if threaded():
+        gather()
     counts
 pub fn length() -> usize:
     slots

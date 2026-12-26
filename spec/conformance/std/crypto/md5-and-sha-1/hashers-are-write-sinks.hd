@@ -1,5 +1,4 @@
 # test: md5, sha1, sha256 and sha512 hashers are Write sinks: io.copy! streams bytes into them, and write! is update
-# fixture-target: wasm32
 # Spec std/crypto Hashers As Write Sinks: std-crypto.hasher.write, std-crypto.hasher.write-update.
 use std.crypto.md5.{Md5, md5}
 use std.crypto.sha1.{Sha1, sha1}
