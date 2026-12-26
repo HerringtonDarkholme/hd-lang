@@ -462,10 +462,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
         let given = match r.u8() {
-            0 => Given::Checked {
-                tir: Arc::new(r.blob().to_vec()),
-                beside: r.blob().to_vec(),
-            },
+            0 => Given::Checked(Arc::new(r.blob().to_vec())),
             1 => {
                 let rows = read_rows(r.blob())?;
                 let partial = Some(r.str().to_owned()).filter(|why| !why.is_empty());
@@ -591,7 +588,6 @@ mod tests {
         let checked: End = |w, _| {
             w.u8(0);
             w.blob(b"tir");
-            w.blob(b"beside");
         };
         let frame = |parts: &[u8]| {
             let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();

@@ -1,0 +1,211 @@
+## What the ownership passes ask of a module's checked bodies as a whole, so
+## that no pass and no later build reads the bodies again to answer
+## (`pkg.program.build`): the parameter that a body returns and uses for
+## nothing else, whose call lends its result (`own.return_loan`); the bodies
+## that hand a loan they hold to their caller, whose call must keep it; and
+## the one caller of a private function, which the inliner may move it into;
+## and whether a module's initialization awaits, as a REPL input's may.
+##
+## Precedent: LLVM infers a function's attributes (`returned`, `noalias`)
+## once, and its callers read them in place of its body.
+##
+## Cost: one pass over each body, and its topology where a result may be a
+## parameter or a call may be a function's only one.
+use pkg.check.body.{Checked, Module}
+use pkg.own.return_loan.forwarded_parameter
+use pkg.tir.body.{Body, KIND_INIT, LOAN_TRANSFER, is_call, is_const}
+use pkg.tir.facts.params
+use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL, DEFAULT_CALL, ITEM_REF, LOAN_CLOSE, READ}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.few.Seen
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+use pkg.types.wire.{table_writer, writer}
+
+struct Passed:
+    # By definition, in the order they were found: the parameter that its
+    # body returns, or `NONE`.
+    returned: Map[u32, u32] = {}
+    order: List[u32] = []
+    guards: Seen[u32] = Seen::new()
+    # Each private function that a body names, and its one caller, or `NONE`
+    # where it has several uses or one that is no lone call in a loop.
+    callers: Map[u32, u32] = {}
+    named: List[u32] = []
+    # The initializations that await outside a closure.
+    awaits: List[u32] = []
+    # Whether a definition is such a function.
+    private: Map[u32, bool] = {}
+
+## What the passes ask of the bodies of `m`: the checked ones, and `made`,
+## which its derivations added; empty where nothing is told of any. Else the
+## tables (`pkg.types.wire`), then four lists, each a count and rows in which
+## a definition is a row of the tables: a body and the place of the parameter
+## it returns; a body that hands on a loan; a function and its one caller; and
+## an initialization that awaits.
+##
+## A function configured for several profiles (`annot.cfg`) has a body for
+## each: what one of them alone says is not told, but that it hands on a loan.
+pub fn passed_of(m: *Module, bodies: &List[Checked], made: &List[Body]) -> List[u8]:
+    let mut found = Passed {}
+    for c in bodies:
+        match &c.body:
+            .Ok(b) => found.read(m, c.def, b)
+            .Err(_) => pass
+    for b in made:
+        found.read(m, b.item, b)
+    returned := [for d in &found.order if found.returned[d] != NONE => *d]
+    called := [for d in &found.named if found.callers[d] != NONE => *d]
+    guards := found.guards.items()
+    if [returned.len(), guards.len(), called.len(), found.awaits.len()].all(fn(n): *n == 0):
+        return []
+    paths := &m.u.names.paths
+    let mut tables = table_writer()
+    let mut w = writer()
+    w.len(returned.len())
+    for d in &returned:
+        w.u32(tables.def(paths, *d))
+        w.u32(found.returned[d])
+    w.len(guards.len())
+    for d in guards:
+        w.u32(tables.def(paths, *d))
+    w.len(called.len())
+    for d in &called:
+        w.u32(tables.def(paths, *d))
+        w.u32(tables.def(paths, found.callers[d]))
+    w.len(found.awaits.len())
+    for d in &found.awaits:
+        w.u32(tables.def(paths, *d))
+    let mut out = writer()
+    tables.write(paths, &mut out)
+    out.bytes.append(&mut w.bytes)
+    out.bytes
+
+impl Passed:
+    # Adds what `b`, the body of `def`, says.
+    fn read(&mut self, m: *Module, def: u32, b: &Body) -> void:
+        let mut topo: Topology? = .None
+        gives := returned_place(b, &mut topo)
+        match self.returned.get(&def).copied():
+            .Some(other) if other != gives => self.returned[def] = NONE
+            .Some(_) => pass
+            .None =>
+                self.returned[def] = gives
+                self.order.push(def)
+        for i in 0..b.len():
+            t := b.tags[i]
+            if b.kind == KIND_INIT && (t == AWAIT || t == AWAIT_VALUE || t == AWAIT_ALL):
+                if !self.awaits.contains(&def) && known(&mut topo, b).sub[i] == 0:
+                    self.awaits.push(def)
+            if t == LOAN_CLOSE:
+                if b.b[i] == LOAN_TRANSFER:
+                    _ := self.guards.insert(def)
+            else if t == ITEM_REF || t == DEFAULT_CALL:
+                self.use_of(m, b.record(b.a[i])[0], NONE)
+            else if is_call(t):
+                let .Some(.Item(callee, targs)) = b.callee(i) else:
+                    continue
+                if !self.is_private(m, callee):
+                    continue
+                alone := t == CALL && targs == EMPTY_LIST && callee != def
+                looped := alone && known(&mut topo, b).loop_of[i] != NONE
+                self.use_of(m, callee, if looped: def else: NONE)
+
+    # Notes a use of `callee` by its lone caller `by`, or by `NONE`.
+    fn use_of(&mut self, m: *Module, callee: u32, by: u32) -> void:
+        if !self.is_private(m, callee):
+            return
+        if self.callers.contains_key(&callee):
+            self.callers[callee] = NONE
+        else:
+            self.callers[callee] = by
+            self.named.push(callee)
+
+    # Whether `def` is a function that the module `m` alone names: a private
+    # one, or a private method of an inherent block, that takes no arguments
+    # of its own and no block's.
+    fn is_private(&mut self, m: *Module, def: u32) -> bool:
+        match self.private.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        found := private(m, def)
+        self.private[def] = found
+        found
+
+fn private(m: *Module, def: u32) -> bool:
+    if m.u.names.module_node(def) != m.node:
+        return false
+    let .Some(item) = m.u.item(def) else:
+        return false
+    if item.public:
+        return false
+    match &item.data:
+        .Fn(sig, _) => sig.generics.is_empty()
+        .Method(owner, sig, _, _) =>
+            let .Some(block) = m.u.item(owner) else:
+                return false
+            inherent := match &block.data:
+                .Impl(of) => of.trait_def == NONE
+                _ => false
+            inherent && block.generics.is_empty() && sig.generics.is_empty()
+        _ => false
+
+# The place among the parameters of `b` of the one that every return
+# forwards, or `NONE`.
+fn returned_place(b: &Body, topo: &mut (Topology?)) -> u32:
+    if b.sub_root.is_empty():
+        return NONE
+    # Most bodies end in a value that is no parameter's.
+    tail := b.b[usize(b.sub_root[0])]
+    if tail != NONE:
+        if is_const(tail):
+            return NONE
+        i := usize(tail)
+        reads := b.tags[i] == READ && view(b, b.a[i]).whole()
+        if !reads && !b.same_value_coercion(i):
+            return NONE
+    let .Some(local) = forwarded_parameter(b, known(topo, b)) else:
+        return NONE
+    # ruled out: it is one of the parameters.
+    u32(params(b).index_of(&local).unwrap())
+
+# The topology of `b`, made once.
+fn known['t](topo: &'t mut (Topology?), b: &Body) -> &'t Topology:
+    if topo.is_none():
+        *topo = .Some(topology(b))
+    # ruled out: it is made above.
+    topo.as_ref().unwrap()
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.module_after
+    use pkg.types.wire.{Reader, read_tables, reader}
+
+    # What the passes ask of the bodies of `source`, a line for each row.
+    fn passed(source: string) -> List[string]:
+        let (m, bodies) = module_after([], source)
+        for c in &bodies:
+            for d in &c.refusal.rows:
+                panic("${d.code} ${d.message}")
+        found := passed_of(m, &bodies, &[])
+        if found.is_empty():
+            return []
+        names := m.u.names
+        let mut r = reader(found)
+        let .Some(read) = read_tables(&mut r, &mut names.pool, &mut names.paths, &[]) else:
+            panic("the tables do not read")
+        name := fn(r: &mut Reader) -> string: names.path(read.def(r.u32()).unwrap())
+        returned := [for _ in 0..r.count() => "${name(&mut r)} returns ${r.u32()}"]
+        guards := [for _ in 0..r.count() => "${name(&mut r)} hands on a loan"]
+        called := [for _ in 0..r.count() => "${name(&mut r)} is called by ${name(&mut r)}"]
+        assert_equal(r.count(), 0)
+        assert_equal(r.at_end(), true)
+        [returned..., guards..., called...]
+
+    it("tells which parameter every return of a body forwards"):
+        source := "struct S: pass\n\nfn whole(a: i32, s: S) -> S:\n    if a == 0:\n        return s\n    s\n\nfn either(a: S, b: S, c: bool) -> S:\n    if c:\n        return a\n    b\n\nfn twice(s: S) -> (S, S):\n    (s, s)\n"
+        assert_equal(passed(source), ["app/whole returns 1"])
+
+    it("tells the one caller of a private function, which calls it in a loop"):
+        source := "fn looped(n: i32) -> i32: n + 1\n\nfn once(n: i32) -> i32: n + 2\n\nfn twice(n: i32) -> i32: n + 3\n\nfn valued(n: i32) -> i32: n + 4\n\npub fn open(n: i32) -> i32: n + 5\n\nfn wide[T](t: T) -> i32: 6\n\nfn main() -> void:\n    let mut s = once(1)\n    while s < 100:\n        s += looped(s) + twice(s) + twice(s) + open(s) + wide(s) + valued(s)\n    f := valued\n    _ := f(s)\n"
+        assert_equal(passed(source), ["app/looped is called by app/main"])

@@ -18,7 +18,6 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
-use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -947,6 +946,8 @@ struct BodyOut {
     /// unit's, the bindings that only their statement stores, and its flow.
     joint: Joint,
     constants: Vec<DefId>,
+    /// What the passes ask of its bodies ([`joint::BodyFacts`]).
+    passed: Vec<u8>,
     flow: Flow,
     /// The C tables of its host traits ([`c_tables`]).
     c_tables: Vec<u8>,
@@ -1326,8 +1327,6 @@ struct LazyBody {
 /// A body once decoded, and with the ownership passes on, the body after them.
 #[derive(Default)]
 struct BodyForms {
-    /// Whether a checked exit transfers a pointer guard, before inlining.
-    returns_guard: OnceLock<bool>,
     body: OnceLock<Option<(Body, Hash128)>>,
     owned: OnceLock<Option<(Body, Hash128)>>,
     /// Set once a rendering build has offered the body to its view.
@@ -1870,10 +1869,9 @@ struct Run<'a> {
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
-    /// Per module: the bindings only their statement stores, read from
-    /// its init summary once ([`Run::module_constants`]), with a digest
-    /// of the set that a fold's recorded reads compare across builds.
-    constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
+    /// Per module: what its flow tells of its bodies, read once
+    /// ([`Run::body_facts`]).
+    body_facts: Vec<OnceLock<joint::BodyFacts>>,
     report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
@@ -1895,8 +1893,6 @@ struct RunCaches {
     host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
     /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
     owners: OnceLock<OwnerMap>,
-    /// Checked-body pass-through result facts, independent of summary order.
-    own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
     /// Each generic instance's body after the passes
     /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
@@ -3464,7 +3460,7 @@ fn run_setup<'r>(
             None => Vec::new(),
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
-        constants: (0..n).map(|_| OnceLock::new()).collect(),
+        body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         report: Mutex::new(PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -4516,29 +4512,12 @@ impl Run<'_> {
             .copied()
     }
 
-    /// Module `m`'s bindings that only their statement stores
-    /// ([`crate::check::init::InitSummary::constants`]), and their digest:
-    /// the summary is read once per module and run.
-    ///
-    /// cost: O(bindings of `m`) once, then O(1).
-    fn module_constants(&self, m: usize) -> Option<&(HashSet<DefId>, Hash128)> {
-        Some(self.constants.get(m)?.get_or_init(|| {
-            let names = self.names();
-            let set: HashSet<DefId> = match self.check[m].get() {
-                Some(Some(c)) => summary_constants(&c.summary, &names)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect(),
-                _ => HashSet::default(),
-            };
-            let mut paths: Vec<Hash128> = set.iter().map(|&d| names.path_hash(d)).collect();
-            paths.sort_stable_by_key(|h| h.0);
-            let mut h = hd_base::StableHasher::new("module-constants");
-            h.len(paths.len());
-            for p in paths {
-                h.hash(p);
-            }
-            (set, h.finish())
+    /// What the checker tells of module `m`'s bodies; none when it has
+    /// errors.
+    fn body_facts(&self, m: usize) -> Option<&joint::BodyFacts> {
+        Some(self.body_facts.get(m)?.get_or_init(|| {
+            let summary = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.summary));
+            joint::BodyFacts::read(summary.unwrap_or_default(), &self.names())
         }))
     }
 
@@ -8017,6 +7996,7 @@ impl Run<'_> {
             bindings,
             joint,
             constants,
+            passed,
             flow,
             c_tables,
         })) = self.body[m].get()
@@ -8047,7 +8027,7 @@ impl Run<'_> {
         let keep: &[Written] = if diags.has_errors() { &[] } else { bodies };
         let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
         let tw = self.write_bodies(keep, &cfg_bodies, Some(&mut content));
-        let summary = joint::encode_flow(constants, flow, &names, &lines);
+        let summary = joint::encode_flow((constants, passed), flow, &names, &lines);
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
         // `prog_key` reads.
@@ -9643,7 +9623,8 @@ impl Run<'_> {
                         continue;
                     }
                     types.push(
-                        (self.pool).intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
+                        (self.pool)
+                            .intern_ty(&TyData::Adt(hd_types::AdtId::Declared(def), TyList::EMPTY)),
                     );
                     let file = self.table.files[data.file.idx()].clone();
                     heads.push((names.path(def), file, src.span(node)));
@@ -11035,7 +11016,6 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
-                body_calls: &|bodies, named, each| env.body_calls(bodies, named, each),
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -11366,19 +11346,6 @@ impl Lines<'_> {
         let next = self.starts.get(line + 1).copied().unwrap_or(self.len);
         start.saturating_add(off).min(next)
     }
-}
-
-/// The bindings of an encoded flow ([`joint::encode_flow`]) that only their
-/// statement stores; empty for none.
-fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
-    if b.is_empty() {
-        return Some(Vec::new());
-    }
-    let mut r = Reader::new(b);
-    // Its statements and its crossing closures.
-    let _ = (r.count(), r.count());
-    let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
-    (0..r.count()).map(|_| t.def(r.u32())).collect()
 }
 
 /// The statement count of an encoded init summary; 0 for none.
@@ -12176,30 +12143,8 @@ impl Env<'_> {
     /// is a driver context, so it suspends where it awaits outside its
     /// closures. No other top level awaits.
     fn init_suspends(&self, def: DefId) -> bool {
-        // Declaration queries also run while a recursive component's
-        // ownership is pending. Read checked TIR rather than re-entering
-        // that component through body_of (defaults/facts have no signature).
-        let Some((b, _)) = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b))
-        else {
-            return false;
-        };
-        let awaits = |t: &hd_tir::Tag| {
-            matches!(
-                t,
-                hd_tir::Tag::Await | hd_tir::Tag::AwaitValue | hd_tir::Tag::AwaitAll
-            )
-        };
-        if b.kind != hd_tir::BodyKind::Init || !b.tags.iter().any(awaits) {
-            return false;
-        }
-        let subs = b.inst_subs();
-        b.tags
-            .iter()
-            .zip(subs)
-            .any(|(t, sub)| awaits(t) && sub == 0)
+        let facts = (self.run.item_module(def)).and_then(|m| self.run.body_facts(m.idx()));
+        facts.is_some_and(|facts| facts.awaits.contains(&self.run.names().path_hash(def)))
     }
 }
 
@@ -12301,17 +12246,6 @@ impl Env<'_> {
         }
         let lazy = self.run.lazy_body(self.p, def)?;
         self.run.decode(lazy).map(|b| &b.0)
-    }
-
-    /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
-    /// which borrows through the parameters in its mask across calls that
-    /// may write, and which a call may run where
-    /// `pkg.mono.exclusive.exclusive_call` holds.
-    pub(crate) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
-        self.run
-            .summaries
-            .as_ref()?
-            .exclusive(self.run, self.node(def, args))
     }
 
     /// The std items a host boundary calls: the host codecs of a

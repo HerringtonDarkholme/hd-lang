@@ -1,0 +1,114 @@
+## Whether a body holds together between the inliner and the ownership passes,
+## whose output has a verifier of its own (`pkg.tir.owned.verify`): the
+## invariants of a checked body, and no type that its instance leaves open.
+##
+## Precedent: LLVM's `-verify-each`, which names the pass that broke a module.
+##
+## Cost: a pass over the body and one over its records, in a build that
+## verifies alone; and one copy of a body that has anchors.
+use pkg.opt.lowering.finding
+use pkg.tir.body.Body
+use pkg.tir.retype.record_type_words
+use pkg.tir.verify.{VerifyError, verify_checked}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.show.within
+
+## What is wrong with `body`, the inliner's output, if anything is. `open`:
+## whether it recorded an open type before (`left_open`).
+pub fn fault(body: &Body, open: bool, pool: *mut Pool, paths: &Paths) -> string?:
+    finding("the inliner's output", &broken(body))
+        .or_else(fn(): left_open("the inliner's output", body, open, pool, paths))
+
+## What to say of the first open type that `body`, `whose`, records. No layout
+## can be made of one, so it would fail far from the pass that left it. One
+## that the job was given is no fault of its passes.
+pub fn left_open(whose: string, body: &Body, open: bool, pool: *mut Pool, paths: &Paths) -> string?:
+    if open:
+        return .None
+    t := open_type(body, &*pool)?
+    let mut pool = pool
+    .Some("$whose leaves the type ${within(&mut *pool, paths, NONE, 200).show(t)} open")
+
+# What the verifier finds in `body`, which has no ownership yet. Its anchors,
+# which an inlined copy has and a checked body does not, are one per
+# instruction, and stand aside for it.
+fn broken(body: &Body) -> List[VerifyError]:
+    if body.anchors.is_empty():
+        return verify_checked(body)
+    let mut bare = body.clone()
+    bare.anchors = []
+    let mut errs = verify_checked(&bare)
+    if body.anchors.len() != body.len():
+        what := "its anchors are not one per instruction"
+        errs.push(VerifyError { invariant: 22, inst: NONE, what })
+    errs
+
+## The first type of `b`'s columns, then of its records, that an instance has
+## to decide.
+pub fn open_type(b: &Body, pool: &Pool) -> u32?:
+    for t in &b.ty:
+        if is_open(pool, *t):
+            return .Some(*t)
+    for t in &b.local_ty:
+        if is_open(pool, *t):
+            return .Some(*t)
+    for (t, _) in &b.consts:
+        if is_open(pool, t):
+            return .Some(t)
+    for (at, list) in record_type_words(b):
+        w := b.extra[at]
+        if !list:
+            if is_open(pool, w):
+                return .Some(w)
+            continue
+        for t in pool.list_items(w):
+            if is_open(pool, t):
+                return .Some(t)
+    .None
+
+fn is_open(pool: &Pool, t: u32) -> bool:
+    pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{KIND_FN, L_PARAM, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.RETURN
+    use pkg.types.pool.{I32, NEVER, new_pool}
+
+    # `return $0`, with a parameter of type `t`.
+    fn returns(t: u32) -> Body:
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        p := b.local(t, 0, L_PARAM, 1)
+        read := b.get(p, READ_COPY, t, 1)
+        _ := b.emit(RETURN, read, NONE, NEVER, 1)
+        end := b.close_block(root, NONE, NEVER, 1)
+        b.close(end, &[])
+
+    it("names what is wrong with a body, and nothing of a sound one"):
+        let pool: *mut Pool = box(new_pool())
+        paths := Paths::new()
+        let mut b = returns(u32(I32))
+        assert_equal(fault(&b, false, pool, &paths), .None)
+        # The anchors of a copy's rows are the passes' own.
+        b.anchors = List::filled(b.len(), 0)
+        assert_equal(fault(&b, false, pool, &paths), .None)
+        b.anchors.push(0)
+        assert(
+            fault(&b, false, pool, &paths).unwrap().contains("anchors are not one per instruction"),
+        )
+        b.anchors.clear()
+        b.a[0] = 9999
+        assert(fault(&b, false, pool, &paths).unwrap().contains("breaks invariant 20"))
+
+    it("finds a type that the instance left open"):
+        let mut open = new_pool()
+        let mut paths = Paths::new()
+        param := open.intern_ty(&.Param(paths.item("app", "main", "wide"), 0))
+        let pool: *mut Pool = box(open)
+        b := returns(param)
+        assert_equal(fault(&b, true, pool, &paths), .None)
+        why := fault(&b, false, pool, &paths)
+        assert_equal(why, .Some("the inliner's output leaves the type wide#0 open"))
