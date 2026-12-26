@@ -30,7 +30,15 @@ use pkg.resolve.items.{Mods, cut_supertrait_cycles, lower_aliases, lower_item, s
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.parameter_nodes
 use pkg.resolve.names.Names
-use pkg.resolve.resolver.{Exports, ModScopes, bind_scopes, module_uses, reread_uses, unit_exports}
+use pkg.resolve.resolver.{
+    Exports,
+    LIBRARY,
+    ModScopes,
+    bind_scopes,
+    module_uses,
+    reread_uses,
+    unit_exports,
+}
 use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
@@ -244,11 +252,11 @@ fn session_around(u: *mut Unit, nodes: List[u32], items: &List[Item], index: &It
     out.session = nodes
     out
 
-## Gives `u`, the unit of a REPL input, the private declarations of the
-## session's library, the module `path`, which its interface leaves out
-## (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
-## lowering of the library a run, and one visit of each such declaration.
-pub fn note_library(u: *mut Unit, path: string) -> void:
+# Gives `u`, the unit of a REPL input, the private declarations of the
+# session's library, the module `path`, which its interface leaves out
+# (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
+# lowering of the library a run, and one visit of each such declaration.
+fn note_library(u: *mut Unit, path: string) -> void:
     match u.store.lib:
         .Some(lib) =>
             if lib.private.is_none():
@@ -367,6 +375,12 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
             note_head(u, src, h)
         for seed in &seed_items(store.names, unit.mods[k].path):
             note_seed(u, seed)
+        match unit.mods[k].session:
+            .Some(session) =>
+                for (by, module) in &session.nested:
+                    if by == LIBRARY:
+                        note_library(u, module)
+            .None => pass
         locals.push(box(Locals::new(store.names, &s.heads[k])))
     let mut m = Mods {
         paths: [for x in &unit.mods => x.path],

@@ -1150,8 +1150,8 @@ pub fn use_paths(unit: &mut UnitIn, store: *mut Store) -> Diags:
             diags.error("unknown-module", u.span, message)
     diags
 
-# What declares the names of `src/lib.hd` in a session.
-let LIBRARY: string = "src/lib.hd"
+## What declares the names of `src/lib.hd` in a session.
+pub let LIBRARY: string = "src/lib.hd"
 
 ## The scope of the library's module `path`, bound over its unit's finished
 ## interface, which a REPL input's build finds built. Cost: the module's

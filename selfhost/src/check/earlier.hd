@@ -16,12 +16,9 @@ use pkg.resolve.item.Item
 use pkg.resolve.names.Names
 use pkg.resolve.scope.{Binding, FROM_PRELUDE, ITEM, ModuleScope, USE}
 use pkg.resolve.state.Unit
-use pkg.resolve.unit.{note_library, note_seed}
+use pkg.resolve.unit.note_seed
 use pkg.resolve.world.Session
 use pkg.types.wire.{read_tables, reader}
-
-# What declares the names of the library in a session.
-let LIBRARY: string = "src/lib.hd"
 
 ## A top-level binding of an earlier input or of the session's library.
 @derive(Clone)
@@ -60,8 +57,6 @@ pub fn after(u: *mut Unit, scope: *ModuleScope, s: &Session) -> (*ModuleScope, B
     let mut out = scope.clone()
     let mut before = Before { declared_by: s.declared_by.clone() }
     for (by, module) in &s.nested:
-        if by == LIBRARY:
-            note_library(u, module)
         let .Some(live) = u.r.world.live else:
             continue
         for (name, b) in read_bindings(u.names, live.bindings(module)):
