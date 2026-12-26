@@ -5,22 +5,18 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (result i32)
     ;; 8 |     parts := text.split(",").collect::[List[string]]()
+    local.get $text.0
+    local.get $text.1
     i32.const 517 ;; &","
     i32.load8_u $heap
-    local.tee $t0
-    local.get $t0
+    local.tee $text.0
+    local.get $text.0
     i64.extend_i32_u
     i64.const 4294967295
     i64.and
     i32.wrap_i64
-    local.set $t0
-    local.set $t1
-    local.get $text.0
-    local.get $text.1
-    local.get $t1
-    local.get $t0
     i32.const 0
     i64.const 0
     i32.const 0

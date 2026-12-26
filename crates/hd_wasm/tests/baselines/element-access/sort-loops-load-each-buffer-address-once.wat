@@ -195,10 +195,11 @@
         i32.lt_u
         i32.sub
         i32.eqz
-        local.set $t9
+        local.tee $t9
+        local.set $t10
         local.get $t7
         local.get $t8
-        local.get $t9
+        local.get $t10
         select
         local.set $t7
         local.get $t6

@@ -36,7 +36,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.builder
 use pkg.tir.slots.{Loc, Operand, Use, operands}
-use pkg.tir.splice.{edits, push_record}
+use pkg.tir.splice.{Edits, edits, push_record}
 use pkg.tir.tag.{
     CALL,
     COERCE,
@@ -79,41 +79,50 @@ fn inert(b: &Body, i: usize) -> bool:
 fn is_access(tag: u8) -> bool:
     tag == READ || tag == STORE || tag == REF
 
-# The uses of each value in compressed rows, `at[v]..at[v + 1]`: the
-# instruction, and whether the use is the root of its place.
+# The uses of each read that may fold, first to last: the instruction of each
+# use, and the next one. `first` is `NONE` for a read without a use, and for
+# one with a use that is not the root of a place, which cannot fold.
 struct Uses:
-    at: List[u32]
-    inst: List[u32]
-    root: List[bool]
+    first: List[u32]
+    rows: List[(u32, u32)]
+
+# The first of a read that cannot fold.
+let SPOILED: u32 = 0xFFFFFFFE
+
+# Whether read `v` may fold: a `move` takes its place's value, which a fold
+# would leave there.
+fn may_fold(b: &Body, v: usize) -> bool:
+    b.tags[v] == READ && b.b[v] != READ_MOVE
 
 fn uses(b: &Body) -> Uses:
     n := b.len()
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
-    let mut at: List[u32] = List::filled(n + 1, 0)
-    for i in 0..n:
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            at[usize(op.value) + 1] += 1
-    for v in 0..n:
-        at[v + 1] += at[v]
-    let mut fill = at.clone()
-    let mut inst: List[u32] = List::filled(usize(at[n]), NONE)
-    let mut root: List[bool] = List::filled(usize(at[n]), false)
-    for i in 0..n:
+    let mut first: List[u32] = List::filled(n, NONE)
+    let mut rows: List[(u32, u32)] = []
+    # From the last instruction, so each row comes before the later ones.
+    for k in 0..n:
+        i := n - 1 - k
         operands(b, i, &mut scratch, &mut ops)
         # Not a raw pointer's: its place is what the pointer addresses.
         placed := is_access(b.tags[i]) && view(b, b.a[i]).at_value()
         for op in &ops:
             v := usize(op.value)
-            k := usize(fill[v])
-            inst[k] = word(i)
+            if first[v] == SPOILED || !may_fold(b, v):
+                continue
             # The place's root value sits at its record's third word.
-            root[k] = match op.at:
+            root := match op.at:
                 .Extra(p) => placed && p == usize(b.a[i]) + 2
                 .Data(_) => false
-            fill[v] += 1
-    Uses { at, inst, root }
+            if root:
+                rows.push((word(i), first[v]))
+                first[v] = word(rows.len() - 1)
+            else:
+                first[v] = SPOILED
+    for v in 0..n:
+        if first[v] == SPOILED:
+            first[v] = NONE
+    Uses { first, rows }
 
 # Whether local `l` keeps its value from read `v` to its last use `last`,
 # whatever runs between: nothing between but `v`'s own uses, marked in
@@ -129,7 +138,21 @@ fn unreached(b: &Body, l: u32, v: usize, last: usize, mark: &List[u32]) -> bool:
 ## Folds every base read of a local's place into the places rooted at its
 ## value, and deletes the reads it folds. An error is a compiler bug.
 pub fn root_places(b: &mut Body) -> Result[void, string]:
-    fold_reads(b, &[])
+    fold_all(b, &[])
+
+## Adds the folds of [`root_places`] to `batch`, the loans to be placed in
+## `b`, whose block structure is `topo`. They fold what [`root_places`]
+## would once `batch` is applied.
+pub fn root_edits(b: &mut Body, topo: &Topology, batch: &mut Edits) -> void:
+    fold_reads(b, topo, &[], batch)
+
+fn fold_all(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
+    topo := topology(b)
+    let mut batch = edits()
+    fold_reads(b, &topo, quiet, &mut batch)
+    if !batch.is_empty():
+        _ := batch.apply(b, &topo)?
+    .Ok(())
 
 ## [`root_places`] of a rooted body, for the reads that a call of a callee
 ## that is `pure`, one that writes nothing the body can reach, and the shared
@@ -147,21 +170,23 @@ pub fn root_across(b: &mut Body, pure: impl Fn(&Callee) -> bool) -> Result[void,
                     quiet[s] = true
                     any = true
                 _ => pass
-    if any: fold_reads(b, &quiet) else: .Ok(())
+    if any: fold_all(b, &quiet) else: .Ok(())
 
 # The folds of both rootings. `quiet` marks the statements that leave every
 # place as it was beside the inert ones, and then only a read one of them
-# stands after folds; it is empty for the first rooting.
-fn fold_reads(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
+# stands after folds; it is empty for the first rooting. The instructions
+# that `batch` inserts already count: none of them is inert.
+fn fold_reads(b: &mut Body, topo: &Topology, quiet: &List[bool], batch: &mut Edits) -> void:
     n := b.len()
-    topo := topology(b)
     all := uses(b)
+    let mut added: List[u64] = List::with_capacity(batch.inserts.len())
+    for ed in &batch.inserts:
+        added.push(place_key(ed.block, ed.pos))
+    added.sort()
     let mut gone: List[bool] = List::filled(n, false)
     let mut mark: List[u32] = List::filled(n, NONE)
-    let mut folded = edits()
     for v in 0..n:
-        # A `move` takes its place's value, which a fold would leave there.
-        if b.tags[v] != READ || b.b[v] == READ_MOVE || topo.blk[v] == NONE:
+        if all.first[v] == NONE || topo.blk[v] == NONE:
             continue
         p := view(b, b.a[v])
         deref := p.has_deref(b)
@@ -176,19 +201,17 @@ fn fold_reads(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
             _ => continue
         if valued && !deref:
             continue
-        lo := usize(all.at[v])
-        hi := usize(all.at[v + 1])
-        if lo == hi:
-            continue
         let last = topo.pos[v]
         let ok = true
-        for k in lo..hi:
-            u := usize(all.inst[k])
+        let at = all.first[v]
+        while at != NONE:
+            let (used, next) = all.rows[usize(at)]
+            at = next
+            u := usize(used)
             # A `Store` or a `Ref` of the value's own parts would change or
             # address a copy, which the local does not hold.
             if (
-                !all.root[k]
-                || topo.blk[u] != topo.blk[v]
+                topo.blk[u] != topo.blk[v]
                 || topo.pos[u] <= topo.pos[v]
                 || (b.tags[u] != READ && !view(b, b.a[u]).has_deref(b))
             ):
@@ -202,15 +225,18 @@ fn fold_reads(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
         let held: bool? = if valued:
             .None
         else:
-            still(b, &topo, v, usize(last), deref, &gone, &mark, quiet)
+            still(b, topo, v, usize(last), deref, &gone, &mark, quiet, &added)
         if !quiet.is_empty() && held != .Some(true):
             continue
         # Each use's place is `P` followed by the use's own steps. Where a
         # statement between may write, only a `Store`'s or a `Ref`'s: they
         # use the place as it is when they run.
         let kept = false
-        for k in lo..hi:
-            u := usize(all.inst[k])
+        at = all.first[v]
+        while at != NONE:
+            let (used, next) = all.rows[usize(at)]
+            at = next
+            u := usize(used)
             if held.is_none() && b.tags[u] == READ:
                 kept = true
                 continue
@@ -224,13 +250,15 @@ fn fold_reads(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
             b.a[u] = push_record(b, &words)
         if !kept:
             gone[v] = true
-            folded.remove(word(v))
-    if !folded.is_empty():
-        _ := folded.apply(b, &topo)?
-    .Ok(())
+            batch.remove(word(v))
+
+# Where an insertion before member `pos` of `block` stands among the others.
+fn place_key(block: u32, pos: u32) -> u64:
+    (u64(block) << 32) | u64(pos)
 
 # When no statement between read `v` and position `last` of its block may
 # change the place it reads, whether one that `quiet` marks stands there.
+# `added` is where the instructions to insert go, in order.
 fn still(
     b: &Body,
     topo: &Topology,
@@ -240,6 +268,7 @@ fn still(
     gone: &List[bool],
     mark: &List[u32],
     quiet: &List[bool],
+    added: &List[u64],
 ) -> bool?:
     members := usize(b.a[usize(topo.blk[v])]) + 1
     calm := match view(b, b.a[v]).local():
@@ -247,6 +276,11 @@ fn still(
         .None => false
     if calm:
         return .Some(false)
+    if !added.is_empty():
+        after := place_key(topo.blk[v], topo.pos[v])
+        k := added.partition_point(fn(x: &u64) -> bool: *x <= after)
+        if k < added.len() && added[k] <= place_key(topo.blk[v], word(last)):
+            return .None
     let crossed = false
     for k in usize(topo.pos[v]) + 1..last:
         s := usize(b.extra[members + k])

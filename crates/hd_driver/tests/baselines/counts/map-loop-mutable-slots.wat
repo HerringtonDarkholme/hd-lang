@@ -15,11 +15,11 @@
               i32.eqz
               br_if 1
               local.get $t0
+              local.set $index
               local.get $t0
               i32.const 1
               i32.add
               local.set $t0
-              local.set $index
               local.get $items
               i32.load $heap
               local.get $index
@@ -55,15 +55,13 @@
         br_if 1
         local.get $index
     ;; 11 |         *value += key
+        local.get $index
         i32.load $heap
     ;; 10 |     for (key, value) in items:
         local.get $t1
     ;; 11 |         *value += key
         i32.load $heap
         i32.add
-        local.set $t1
-        local.get $index
-        local.get $t1
         i32.store $heap
     ;; 12 |         total += *value
         local.get $total

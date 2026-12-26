@@ -27,7 +27,6 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_iface::AllocKind;
 use hd_mono::ProgramEnv;
-use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::inline::Chosen;
@@ -59,6 +58,7 @@ pub(crate) enum GeneratedHandle {
 mod facts;
 mod program;
 pub(crate) mod reuse;
+mod sites;
 pub(super) mod walk;
 
 thread_local! {
@@ -137,13 +137,6 @@ impl Summaries {
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
-#[derive(Clone, Copy)]
-pub(super) struct ColdSignature {
-    item: DefId,
-    params: TyList,
-    dynamic_receiver: bool,
-}
-
 /// A promoted copy's item, type arguments, whether of the exclusive copy,
 /// and the parameters its call may pass by value and lend with no count
 /// ([`Env::promoted_copy`]).
@@ -172,11 +165,17 @@ pub(super) struct Settling {
 }
 
 /// What inlining makes of an instance: its body, with a hash that covers all
-/// it read, and in release what it writes.
+/// it read, and what the walk reads of it.
 pub(super) struct Expanded {
     pub(super) body: Body,
     pub(super) hash: Hash128,
-    pub(super) equation: Option<walk::Equation>,
+    pub(super) facts: walk::Facts,
+}
+
+impl Expanded {
+    fn walked(self) -> (walk::Form, Hash128, walk::Facts) {
+        (walk::Form::Body(Box::new(self.body)), self.hash, self.facts)
+    }
 }
 
 /// What [`Env::own_passes`] gives: the body after the passes, its
@@ -258,104 +257,7 @@ thread_local! {
     static ROOTS: RefCell<hd_tir::ir::RootTables> = RefCell::new(hd_tir::ir::RootTables::default());
 }
 
-/// The intrinsics that read only their arguments and write nothing
-/// (`OwnCx::may_write`): the scalar square root, a trait value's downcasts
-/// and type identity, which compare its type and return it or nothing,
-/// the reads and conversions of a string, a character or a number, which
-/// return a scalar or a new value, an integer's bit counts and bounds, a
-/// raw load, which reads memory and changes none, and the panic, which
-/// never returns.
-/// One that writes through a `&mut` argument is not here: a caller's
-/// passes read that write from `may_write` alone.
-const PURE_INTRINSICS: &[&str] = &[
-    "sqrt",
-    "threads_reachable",
-    "int_wrapping_add",
-    "int_wrapping_sub",
-    "int_wrapping_mul",
-    "int_widening_mul",
-    "int_trailing_zeros",
-    "int_leading_zeros",
-    "int_count_ones",
-    "int_rotate_left",
-    "int_rotate_right",
-    "int_min",
-    "int_max",
-    "ptr_offset",
-    "mem_string_bytes",
-    "mem_ref_address",
-    "mem_load_u8",
-    "mem_load_u16",
-    "mem_load_u32",
-    "mem_load_u64",
-    "ptr_size_of",
-    "ptr_align_of",
-    "ptr_needs_drop",
-    "ptr_ref",
-    "ptr_mut",
-    "downcast_ref",
-    "downcast_mut",
-    "type_id_of",
-    "bytes_len",
-    "bytes_at",
-    "bytes_index",
-    "bytes_index_set",
-    "bytes_index_pair",
-    "bytes_mismatch",
-    "bytes_slice",
-    "string_from_bytes",
-    "string_lower",
-    "string_upper",
-    "char_from_scalar",
-    "char_scalar",
-    "panic",
-    "panic_message",
-];
-
-/// The intrinsics that own their value arguments, as a function's value
-/// parameters do: `string_from_bytes` takes over the raw buffer or string
-/// room it is given (`std.rt.bytes`), so the call consumes it, moved in at
-/// its last use;
-/// `thread_spawn` keeps its closure's environment in the thread's block,
-/// whose thread runs it (`module.rt.thread.spawn`).
-const OWNING_INTRINSICS: &[&str] = &["string_from_bytes", "thread_spawn"];
-
-impl Env<'_> {
-    /// Whether a call may write by the names of the operations that only
-    /// read.
-    fn intrinsic_may_write(&self, callee: &Callee) -> bool {
-        if let Callee::Item { def, .. } = *callee {
-            // Retain the existing reuse edge even on the builtin fast path.
-            note_reads(&[def]);
-        }
-        if self.call_reads(callee).is_some() {
-            return false;
-        }
-        let readonly = |def| {
-            self.intrinsic(def)
-                .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
-        };
-        match *callee {
-            Callee::Item { def, .. } => !readonly(def),
-            Callee::TraitMethod {
-                method,
-                self_ty,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } if matches!(self.run.pool.get(self_ty), TyData::Prim(_)) => {
-                let implementation = self.impl_method(DefId::from_raw(owner), method);
-                !implementation.is_some_and(readonly)
-            }
-            Callee::TraitMethod {
-                method,
-                self_ty,
-                choice: (ChoiceKind::Builtin, _),
-                ..
-            } if matches!(self.run.pool.get(self_ty), TyData::Prim(_)) => !readonly(method),
-            Callee::TraitMethod { .. } => true,
-        }
-    }
-}
+impl Env<'_> {}
 
 /// One run's shared Copy answers and associated-type normal forms.
 #[derive(Default)]
@@ -391,68 +293,9 @@ impl Env<'_> {
     pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
         (&self.run.pool, &self.run.paths, &self.run.syms)
     }
-
-    /// Whether argument `k` of a call of `callee` leaves the call with
-    /// nothing keeping it (#1449): its parameter is a bare type parameter
-    /// of the callee's own that no lifetime bounds and no other parameter
-    /// and no result names. Such a value, a closure among them, may hold
-    /// local references (`ref.generic.outlives.argument`), so the callee
-    /// can keep it nowhere: a place that outlives the call asks `'static`
-    /// (`ref.generic.static.capture`). A suspending callee's frame and an
-    /// intrinsic's code keep their arguments. Cost: one walk of the
-    /// callee's signature.
-    fn leaves_with_nothing(&self, callee: &Callee, k: usize) -> bool {
-        let Callee::Item { def, .. } = *callee else {
-            return false;
-        };
-        if self.intrinsic(def).is_some() || ProgramEnv::suspends(self, def) {
-            return false;
-        }
-        let Some(sig) = self.sig(def) else {
-            return false;
-        };
-        let pool = self.run.pool.types();
-        let Some(&(_, p)) = sig.params.get(k) else {
-            return false;
-        };
-        let TyData::Param(param) = pool.get(p) else {
-            return false;
-        };
-        let static_bound = self.run.known.static_bound;
-        let bounded = sig.generics.get(usize::from(param.index)).is_none_or(|g| {
-            g.outlives != 0
-                || g.bounds
-                    .iter()
-                    .any(|&b| pool.trait_value(b).is_some_and(|(d, _)| d == static_bound))
-        });
-        if param.owner != def || bounded {
-            return false;
-        }
-        let names = |t: Ty| {
-            let mut stack = vec![t];
-            let mut parts = Vec::new();
-            while let Some(u) = stack.pop() {
-                if !pool.has_param(u) {
-                    continue;
-                }
-                if pool.get(u) == TyData::Param(param) {
-                    return true;
-                }
-                parts.clear();
-                pool.children(u, &mut parts);
-                stack.extend_from_slice(&parts);
-            }
-            false
-        };
-        !(sig.params.iter().enumerate()).any(|(j, &(_, t))| j != k && names(t)) && !names(sig.ret)
-    }
 }
 
 impl OwnCx for Env<'_> {
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        Some(self.tables())
-    }
-
     fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {
         self.parameter_mode(ty, function)
     }
@@ -467,107 +310,6 @@ impl OwnCx for Env<'_> {
         }
     }
 
-    fn by_address(&self, ty: Ty) -> Tri {
-        // A function value is one address in every instance.
-        if matches!(self.run.pool.get(ty), TyData::Fn { .. }) {
-            return Tri::No;
-        }
-        if self.is_open(ty) {
-            return Tri::Maybe;
-        }
-        if let Some(hit) = lock(&self.run.own_types).get(ty).and_then(|f| f.by_address) {
-            return hit;
-        }
-        let pool = &self.run.pool;
-        let answer = if hd_layout::by_address(pool, self, ty).is_ok_and(|b| b) {
-            Tri::Yes
-        } else if self.may_widen(ty) {
-            Tri::Maybe
-        } else {
-            Tri::No
-        };
-        self.ref_facts(ty);
-        if let Some(f) = lock(&self.run.own_types).get_mut(ty) {
-            f.by_address = Some(answer);
-        }
-        answer
-    }
-
-    fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: Ty) -> bool {
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            ..
-        } = *callee
-        else {
-            return false;
-        };
-        let pool = &self.run.pool;
-        let TyData::Ref { inner, .. } = pool.get(receiver) else {
-            return false;
-        };
-        if self.ref_target_or(inner) == inner && !self.is_open(inner) {
-            return false;
-        }
-        let value = self.ref_target_or(self_ty);
-        (hd_mono::dispatches_through_table(pool, self, self_ty, trait_) || self.is_open(value))
-            && self.trait_method_dispatches(trait_, method)
-            && self.sig(method).is_none_or(|sig| sig.generics.is_empty())
-    }
-
-    fn call_has_requirement_context(&self, callee: &Callee) -> bool {
-        let chosen = self.chosen(callee);
-        let instance = match chosen {
-            Callee::Item { def, targs } => Some((def, targs)),
-            Callee::TraitMethod { .. } => self.impl_target(&chosen),
-        };
-        if let Some((def, args)) = instance {
-            if self.intrinsic(def).is_some() {
-                return false;
-            }
-            // Read the call's row arguments before node() makes them open.
-            // An unresolved argument may acquire keys in its instance.
-            let args = self.run.pool.list_items(args);
-            return self
-                .generic_rows(self.generics_owner(def))
-                .into_iter()
-                .enumerate()
-                .any(|(j, row)| {
-                    row && args.get(j).is_none_or(|&t| {
-                        let TyData::Row(r) = self.run.pool.get(t) else {
-                            return true;
-                        };
-                        let r = self.run.pool.row_data(r);
-                        !r.keys.is_empty() || !r.params.is_empty()
-                    })
-                });
-        }
-        // A dynamic slot packages its row's keys at the trait value's
-        // arguments too. An unresolved bound or argument keeps the same
-        // conditional contract until its instance selects a concrete
-        // signature.
-        let Callee::TraitMethod { method, targs, .. } = chosen else {
-            return false;
-        };
-        if self.intrinsic(method).is_some() {
-            return false;
-        }
-        let Some(sig) = self.sig(method) else {
-            return self.has_requirement_row(method);
-        };
-        // The method's row at the trait's arguments, `Self` left out.
-        let pool = &self.run.pool;
-        let mut all = vec![hd_mono::class_ref(pool)];
-        all.extend(pool.list_items(targs).iter().copied());
-        let row = pool.intern_ty(&TyData::Row(sig.row));
-        let row = match pool.get(hd_mono::subst(pool, self, method, pool.list(&all), row)) {
-            TyData::Row(r) => pool.row_data(r),
-            _ => pool.row_data(sig.row),
-        };
-        !row.keys.is_empty() || !row.params.is_empty() || hd_mono::has_row_params(self, method)
-    }
-
     fn has_requirement_row(&self, item: DefId) -> bool {
         self.sig(item).map_or_else(
             || !self.init_keys(item).is_empty(),
@@ -576,33 +318,6 @@ impl OwnCx for Env<'_> {
                     || hd_mono::has_row_params(self, item)
             },
         )
-    }
-
-    fn retains_result(&self, callee: &Callee) -> bool {
-        self.shared_argument(callee).is_some()
-    }
-
-    fn shared_argument(&self, callee: &Callee) -> Option<u8> {
-        self.returned_loan(callee).or_else(|| {
-            let Callee::Item { def, .. } = callee else {
-                return None;
-            };
-            self.intrinsic(*def)
-                .and_then(|key| hd_iface::intrinsics::view_argument(&key))
-        })
-    }
-
-    fn returned_loan(&self, callee: &Callee) -> Option<u8> {
-        let chosen = self.chosen(callee);
-        let node = self.callee_node(&chosen)?;
-        self.return_loan_layout(node.0, node.1)
-    }
-
-    fn call_reads_storage_only(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if matches!(self.intrinsic(*def).as_deref(),
-            Some("sqrt" | "ptr_offset" | "mem_string_bytes" | "mem_ref_address" | "ptr_size_of" | "ptr_align_of" | "ptr_needs_drop" | "ptr_ref" | "ptr_mut"
-                | "type_id_of" | "bytes_len" | "bytes_at" | "bytes_index"
-                | "bytes_index_pair" | "bytes_mismatch" | "char_scalar" | "char_from_scalar")))
     }
 
     fn counted(&self, ty: Ty) -> bool {
@@ -616,283 +331,6 @@ impl OwnCx for Env<'_> {
             .flatten()
     }
 
-    fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
-        !self.is_open(from)
-            && !self.is_open(to)
-            && hd_mono::trait_value_widens(&self.run.pool, self, from, to)
-    }
-
-    fn plain_reference(&self, ty: Ty) -> bool {
-        !self.is_open(ty) && hd_layout::facts::plain_reference_type(&self.run.pool, self, ty)
-    }
-
-    fn plain_result(&self, callee: &Callee) -> bool {
-        let Callee::Item { def, .. } = callee else {
-            return false;
-        };
-        self.intrinsic(*def)
-            .is_some_and(|key| hd_iface::intrinsics::address_reference(&key))
-    }
-
-    fn pointer_ref(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("ptr_ref"))
-    }
-
-    fn wrapping_add(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("int_wrapping_add"))
-    }
-
-    fn raw_addresses(&self, callee: &Callee) -> u32 {
-        let Callee::Item { def, .. } = callee else {
-            return 0;
-        };
-        self.intrinsic(*def).map_or(0, |key| {
-            u32::from(hd_iface::intrinsics::raw_addresses(&key))
-        })
-    }
-
-    fn tracked(&self, ty: Ty) -> bool {
-        hd_layout::tracked(&self.run.pool, self, ty)
-    }
-
-    fn pass(&self, callee: &Callee, k: usize, n: usize) -> Pass {
-        if self
-            .returned_loan(callee)
-            .is_some_and(|p| usize::from(p) == k)
-        {
-            return Pass::Lent;
-        }
-        if let Some((def, ty)) = self.cold_parameter(callee, k, n) {
-            return if self.cold_transfers_declared(def, ty) || self.cold_moves(ty) {
-                self.value_parameter(ty)
-            } else {
-                Pass::Lent
-            };
-        }
-        let chosen = self.chosen(callee);
-        let callee = &chosen;
-        // Release: a parameter the callee's summary lends, unless the
-        // compiler supplies the code of the call (an intrinsic), whose
-        // declared body is no summary of it.
-        if self.run.summarizes()
-            && let Some(node) = self.callee_node(callee)
-            && self.intrinsic(node.0).is_none()
-            && self.summary_lends(node, k)
-        {
-            return Pass::Lent;
-        }
-        // A call through a trait value lends its receiver to its slot, which
-        // takes any count its concrete target owns. It lends an argument
-        // too, unless the call takes
-        // it (`emit/dyn_value.hd`): an open value, whose type is
-        // open in a generic method's slot or at the caller's instance, or a
-        // value holding a `Drop` hook, which moves.
-        // A cold method's explicit arguments use the selected mode above.
-        // Its erased receiver still lends its payload through the adapter.
-        // An intrinsic supplies its own ownership behavior.
-        if let Callee::TraitMethod {
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::TraitValue, _),
-            ..
-        } = callee
-            && self.intrinsic(*method).is_none()
-            && self.sig(*method).is_some_and(|sig| {
-                sig.params.len() == n
-                    && (k == 0 || !sig.suspends && self.slot_lends(*method, *self_ty, *targs, k))
-            })
-        {
-            return Pass::Lent;
-        }
-        // The signature's parameters, the receiver first.
-        let def = match callee {
-            Callee::Item { def, .. } => *def,
-            Callee::TraitMethod { method, .. } => *method,
-        };
-        let key = (def, hd_tir::ir::u32_of(k), hd_tir::ir::u32_of(n));
-        let cached = lock(&self.run.own_params).get(&key).copied();
-        let p = cached.unwrap_or_else(|| {
-            let p = self.declared_pass(def, k, n);
-            lock(&self.run.own_params).insert(key, p);
-            p
-        });
-        if p != Pass::Owned {
-            return p;
-        }
-        // A call names its instance, directly or through the impl chosen:
-        // the shared instance parameter convention decides
-        // (`id(&u.name)` borrows).
-        let instance = match *callee {
-            Callee::Item { def, targs } => Some((def, targs)),
-            Callee::TraitMethod { .. } => self.impl_target(callee),
-        };
-        if let Some((def, targs)) = instance {
-            return self.instance_pass(def, targs, k, n).unwrap_or(p);
-        }
-        p
-    }
-
-    fn cold_argument_transfers(&self, callee: &Callee, k: usize, n: usize) -> bool {
-        self.cold_parameter(callee, k, n)
-            .is_some_and(|(def, ty)| self.cold_transfers_declared(def, ty))
-    }
-
-    fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool {
-        if self
-            .returned_loan(callee)
-            .is_some_and(|p| usize::from(p) == k)
-        {
-            return false;
-        }
-        let chosen = self.chosen(callee);
-        let target = match chosen {
-            Callee::Item { def, targs } => Some((def, targs)),
-            Callee::TraitMethod { .. } => self.impl_target(&chosen),
-        };
-        let Some((def, args)) = target else {
-            return false;
-        };
-        if self
-            .intrinsic(def)
-            .is_some_and(|key| !hd_iface::intrinsics::supplies_body(&key))
-            || ProgramEnv::suspends(self, def)
-            || !ProgramEnv::has_body(self, def)
-        {
-            return false;
-        }
-        let Some(sig) = self
-            .sig(def)
-            .filter(|s| !s.suspends && self.arity(def, s) == n && k < n)
-        else {
-            return false;
-        };
-        let ty = hd_mono::subst(&self.run.pool, self, def, args, self.param_ty(sig, k));
-        ty != Ty::POISON && self.value_parameter(ty) == Pass::Owned
-    }
-
-    fn pass_value(&self, fn_ty: Ty, k: usize, n: usize) -> Pass {
-        let pool = &self.run.pool;
-        let TyData::Fn {
-            params, suspends, ..
-        } = pool.get(hd_layout::strip_newtype(pool, self, pool.fn_view(fn_ty)))
-        else {
-            return Pass::Lent;
-        };
-        let params = pool.list_items(params);
-        if params.len() != n {
-            // A spread transfers its tuple's native components; its count
-            // carrier is retained independently by the argument packet.
-            return Pass::Owned;
-        }
-        let ty = params[k];
-        if self.copies(ty) != Tri::Yes && self.value_parameter(ty) == Pass::Owned {
-            return Pass::Owned;
-        }
-        if suspends
-            && self.function_input(params[k]).mode.pass() != Pass::Owned
-            && !self.cold_moves(params[k])
-        {
-            return Pass::Lent;
-        }
-        self.function_parameter(ty)
-    }
-
-    fn function_lends_counts(&self, fn_ty: Ty, k: usize, n: usize) -> bool {
-        let pool = &self.run.pool;
-        let TyData::Fn { params, .. } =
-            pool.get(hd_layout::strip_newtype(pool, self, pool.fn_view(fn_ty)))
-        else {
-            return false;
-        };
-        let params = pool.list_items(params);
-        params.len() != n
-            || params
-                .get(k)
-                .is_some_and(|&ty| self.is_open(ty) || self.function_parameter(ty) == Pass::Lent)
-    }
-
-    fn keeps(&self, callee: &Callee, k: usize, _: usize) -> bool {
-        if self.leaves_with_nothing(callee, k) {
-            return false;
-        }
-        // Release: a parameter the callee's summary lends, which it never
-        // stores, captures or returns, unless the compiler supplies the
-        // call's code (an intrinsic) or the callee suspends, whose frame
-        // keeps every parameter. Read-only: no summary read is recorded.
-        if self.run.summarizes()
-            && let Some(node) = self.callee_node(callee)
-            && self.intrinsic(node.0).is_none()
-            && !ProgramEnv::suspends(self, node.0)
-            && self.lent_mask(node) & (1 << k) != 0
-        {
-            return false;
-        }
-        true
-    }
-
-    fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool {
-        let Callee::Item { def, .. } = *callee else {
-            return true;
-        };
-        let Some(sig) = self.sig(def).filter(|s| !s.suspends) else {
-            return true;
-        };
-        if self.intrinsic(def).is_some() {
-            return true;
-        }
-        let pool = self.run.pool.types();
-        let (Some(&(_, dest)), Some(&(_, source))) = (sig.params.get(into), sig.params.get(from))
-        else {
-            return true;
-        };
-        // Generic slots and hidden captures have dependency variables
-        // beyond the written local-reference slots. Keep their existing
-        // conservative relation until that full map is available here.
-        if [dest, source]
-            .into_iter()
-            .any(|t| pool.has_param(t) || pool.has_fn(t) || pool.has_opaque(t) || pool.has_assoc(t))
-        {
-            return true;
-        }
-        let TyData::Ref {
-            counted: false,
-            mutable: true,
-            ..
-        } = pool.get(dest)
-        else {
-            return true;
-        };
-        let slots = |p: usize| {
-            let start: usize = sig.params[..p]
-                .iter()
-                .map(|&(_, t)| pool.ref_slots(t))
-                .sum();
-            start..start + pool.ref_slots(sig.params[p].1)
-        };
-        // The outer destination reference lends the destination's own
-        // storage; only its referent's slots can keep another argument.
-        // Elided input slots are distinct anonymous lifetimes, not one
-        // shared lifetime numbered zero (ref.dep.slot).
-        slots(into).skip(1).any(|d| {
-            sig.lifetimes.get(d).is_some_and(|&life| {
-                life != 0 && slots(from).any(|s| sig.lifetimes.get(s) == Some(&life))
-            })
-        })
-    }
-
-    fn may_write(&self, callee: &Callee) -> bool {
-        self.call_writes(callee).any()
-    }
-
-    fn call_writes(&self, callee: &Callee) -> Writes {
-        if self.call_reads(callee).is_some() {
-            return Writes::default();
-        }
-        self.recorded_writes(callee)
-            .unwrap_or_else(|| Writes::whether(self.intrinsic_may_write(callee)))
-    }
-
     fn received(&self, item: DefId, k: usize, n: usize) -> Pass {
         let Some(sig) = self.sig(item) else {
             return Pass::Owned;
@@ -903,27 +341,11 @@ impl OwnCx for Env<'_> {
         self.value_parameter(self.param_ty(sig, k))
     }
 
-    fn suspending(&self, item: DefId) -> bool {
-        ProgramEnv::suspends(self, item)
-    }
-
     fn entry_root(&self, item: DefId) -> bool {
         self.run
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&item))
-    }
-
-    fn param_fields(&self, callee: &Callee, k: usize, out: &mut Vec<u32>) -> bool {
-        out.clear();
-        let fields = self.run.summaries.as_ref().and_then(|all| {
-            let node = self.callee_node(callee)?;
-            all.recorded.fields(self.run, node, hd_tir::ir::u32_of(k))
-        });
-        fields.is_some_and(|f| {
-            *out = f;
-            true
-        })
     }
 
     fn local_ref_param(&self, item: DefId, k: usize, n: usize) -> bool {
@@ -941,65 +363,8 @@ impl OwnCx for Env<'_> {
         matches!(pool.get(t), TyData::TraitValue { .. })
     }
 
-    fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
-        if self.is_open(ty) {
-            out.clear();
-            return false;
-        }
-        // An enum's own runtime Drop hook still runs for an empty
-        // variant; its fields alone do not describe its ownership.
-        if variant.is_some()
-            && let TyData::Adt(AdtId::Declared(def), _) = self
-                .run
-                .pool
-                .get(hd_layout::strip_newtype(&self.run.pool, self, ty))
-            && self.has_drop(def)
-        {
-            out.clear();
-            return false;
-        }
-        hd_layout::facts::in_place_parts(&self.run.pool, self, ty, variant, out)
-    }
-
-    fn pool(&self) -> Option<&InternPool> {
-        Some(&self.run.pool)
-    }
-
-    fn shown(&self, ty: Ty) -> String {
-        hd_mono::shown_type(&self.run.pool, self, ty)
-    }
-
     fn summarizes(&self) -> bool {
         self.run.summarizes()
-    }
-
-    fn holds_coll(&self, _: Ty) -> bool {
-        false
-    }
-
-    fn holds_ref(&self, ty: Ty) -> bool {
-        self.ref_facts(ty).holds
-    }
-
-    fn lends(&self, from: Ty, to: Ty) -> bool {
-        !self.is_open(from)
-            && !self.is_open(to)
-            && hd_layout::facts::lending_types(&self.run.pool, self, from, to)
-    }
-
-    fn holds_local_ref(&self, ty: Ty) -> bool {
-        self.ref_facts(ty).local
-    }
-
-    fn holds_suspension(&self, ty: Ty) -> bool {
-        self.ref_facts(ty).suspension
-    }
-
-    fn counted_refs_only(&self, ty: Ty) -> bool {
-        // A type of counted references: what `holds_ref` finds with each
-        // counted `Ref` taken out holds none.
-        let f = self.ref_facts(ty);
-        f.only_counted && f.counted
     }
 
     fn copies(&self, ty: Ty) -> Tri {
@@ -1120,47 +485,17 @@ impl TypeTable {
         }
     }
 
-    pub fn get_mut(&mut self, t: Ty) -> Option<&mut TypeFacts> {
+    /// The entry of `t`, which says nothing yet where it is a new one.
+    pub fn entry(&mut self, t: Ty) -> &mut TypeFacts {
         if t.is_local() {
-            self.local.get_mut(&t)
-        } else {
-            self.global.get_mut(index(t))?.as_mut()
-        }
-    }
-
-    /// A part's reference facts, made before the type that holds it
-    /// ([`ref_facts`]); a part without an entry would be a bug, and gets
-    /// the facts that claim least: it may hold any reference.
-    fn part_refs(&self, t: Ty) -> RefFacts {
-        debug_assert!(self.contains(t), "a part's entry is made first");
-        self.get(t).map_or(
-            RefFacts {
-                holds: true,
-                only_counted: false,
-                counted: false,
-                local: true,
-                suspension: true,
-            },
-            |f| f.refs,
-        )
-    }
-
-    #[must_use]
-    pub fn contains(&self, t: Ty) -> bool {
-        self.get(t).is_some()
-    }
-
-    pub fn insert(&mut self, t: Ty, facts: TypeFacts) {
-        if t.is_local() {
-            self.local.insert(t, facts);
-            return;
+            return self.local.entry(t).or_default();
         }
         let i = index(t);
         if i >= self.global.len() {
             // Doubling growth: amortized O(1) per entry.
             self.global.resize((i + 1).max(2 * self.global.len()), None);
         }
-        self.global[i] = Some(facts);
+        self.global[i].get_or_insert_default()
     }
 }
 
@@ -1172,190 +507,14 @@ fn index(t: Ty) -> usize {
 }
 
 /// One type's entry in the run's layout memo (`Run::own_types`), keyed by
-/// type id: what the ownership passes ask of the type's layout. The
-/// reference facts are filled when the entry is made, from its parts'
-/// entries; the counted facts the first time a pass asks them of a type
-/// that names no parameter ([`Env::layout_facts`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// type id: how a parameter of the type takes its argument, each fact kept
+/// the first time it is asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypeFacts {
-    pub refs: RefFacts,
     /// Whether it holds a counted leaf, and its reference ownership.
     pub layout: Option<(bool, Option<bool>)>,
     pub mode: Option<hd_tir::own::ParameterMode>,
     pub function_input: Option<hd_tir::own::FunctionInput>,
-    pub collection: Option<bool>,
-    /// Whether it may live by address in the link ([`OwnCx::by_address`]).
-    pub by_address: Option<Tri>,
-}
-
-/// The references a value of a type may hold, from its own kind and its
-/// parts' facts ([`ref_facts`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RefFacts {
-    /// It may hold a reference ([`OwnCx::holds_ref`]): a reference type, a
-    /// trait value, a function value, which may hold the references its
-    /// closure captured, a `Ptr[T]`, whose address `as_ref` makes a
-    /// reference of, so a `Ptr` read from what a reference reaches lives
-    /// on what it reaches, or a type whose arguments or parts are one. A
-    /// type parameter's value may hold a local reference
-    /// (`ref.generic.local`), but never one into a local of the body that
-    /// holds it: no expression makes a `T` from that body's storage
-    /// (`ref.generic.body`), so for frame locals it holds none.
-    pub holds: bool,
-    /// Every reference it may hold is a counted `Ref`: no local `Ref`,
-    /// trait value, function value, `Ptr` or type parameter.
-    pub only_counted: bool,
-    /// It holds a counted `Ref` ([`OwnCx::counted_refs_only`] with
-    /// `only_counted`).
-    pub counted: bool,
-    /// It may hold a local reference ([`OwnCx::holds_local_ref`]): `holds`
-    /// but for a function value, which never captures one
-    /// (`ref.local.escape.fn-capture`) or returns one without a source
-    /// (`ref.local.escape.fn-value-result`), and for a counted `Ref`.
-    pub local: bool,
-    /// It may hold a suspension, a `Suspend[R]`
-    /// ([`OwnCx::holds_suspension`]): a value that holds every reference
-    /// its call's arguments held (`ref.dep.suspension`), which its type
-    /// does not show. Its references are not all counted.
-    pub suspension: bool,
-}
-
-impl RefFacts {
-    /// A type that holds no reference and nothing open.
-    pub const NONE: Self = Self {
-        holds: false,
-        only_counted: true,
-        counted: false,
-        local: false,
-        suspension: false,
-    };
-
-    /// The facts of a value holding values of `self` and of `other`.
-    fn and(self, other: Self) -> Self {
-        Self {
-            holds: self.holds || other.holds,
-            only_counted: self.only_counted && other.only_counted,
-            counted: self.counted || other.counted,
-            local: self.local || other.local,
-            suspension: self.suspension || other.suspension,
-        }
-    }
-}
-
-/// The types whose facts make `t`'s ([`ref_facts`]): a type's arguments,
-/// a tuple's members and rest, a union's members. A reference's referent
-/// is not one: the reference alone decides.
-fn ref_parts(pool: &hd_types::InternPool, t: Ty, out: &mut Vec<Ty>) {
-    if let TyData::Adt(_, args) = pool.get(t) {
-        out.extend(pool.list_items(args));
-    }
-}
-
-/// `t`'s reference facts from its kind and its parts' facts, which `part`
-/// reads.
-fn ref_facts_of(
-    pool: &hd_types::InternPool,
-    (ptr, suspend): (DefId, DefId),
-    t: Ty,
-    part: &dyn Fn(Ty) -> RefFacts,
-) -> RefFacts {
-    let all = |ts: &[Ty]| ts.iter().fold(RefFacts::NONE, |f, &u| f.and(part(u)));
-    match pool.get(t) {
-        TyData::Ref { counted: true, .. } => RefFacts {
-            holds: true,
-            only_counted: true,
-            counted: true,
-            ..RefFacts::NONE
-        },
-        TyData::Fn { .. } => RefFacts {
-            holds: true,
-            only_counted: false,
-            ..RefFacts::NONE
-        },
-        TyData::Ref { .. } | TyData::TraitValue { .. } | TyData::Closure { .. } => RefFacts {
-            holds: true,
-            only_counted: false,
-            local: true,
-            ..RefFacts::NONE
-        },
-        TyData::Adt(AdtId::Declared(def), args) if def == suspend => RefFacts {
-            only_counted: false,
-            suspension: true,
-            ..all(pool.list_items(args))
-        },
-        TyData::Adt(AdtId::Declared(def), args) if def == ptr => RefFacts {
-            holds: true,
-            only_counted: false,
-            local: true,
-            ..all(pool.list_items(args))
-        },
-        TyData::Adt(_, l) => all(pool.list_items(l)),
-
-        TyData::Param(..) => RefFacts {
-            only_counted: false,
-            local: true,
-            ..RefFacts::NONE
-        },
-        _ => RefFacts::NONE,
-    }
-}
-
-/// `t`'s reference facts, from the run's layout memo `memo`: each type
-/// without an entry gets one from its parts' entries, which an explicit
-/// stack makes first. Cost: one probe of `memo` for a type with an entry;
-/// otherwise one entry per distinct type not yet in it, each made from
-/// its direct parts, with no native recursion. A type that doubles at each
-/// level, `(D, D)` over `n` aliases, costs `n` entries, not its `2^n`
-/// leaves.
-/// `holders` are `Ptr` and `Suspend`, which hold more than their
-/// arguments show.
-pub fn ref_facts(
-    pool: &hd_types::InternPool,
-    holders: (DefId, DefId),
-    t: Ty,
-    memo: &mut TypeTable,
-) -> RefFacts {
-    crate::work::layout_probe();
-    if let Some(f) = memo.get(t) {
-        return f.refs;
-    }
-    let mut stack = vec![(t, false)];
-    let mut parts = Vec::new();
-    // The bottom of the stack, `(t, true)`, is popped last, and `t` is no
-    // part of itself: the last entry made is `t`'s.
-    let mut refs = RefFacts::NONE;
-    while let Some((u, ready)) = stack.pop() {
-        if memo.contains(u) {
-            continue;
-        }
-        if !ready {
-            parts.clear();
-            ref_parts(pool, u, &mut parts);
-            stack.push((u, true));
-            stack.extend(
-                parts
-                    .iter()
-                    .filter(|&&p| !memo.contains(p))
-                    .map(|&p| (p, false)),
-            );
-            continue;
-        }
-        crate::work::layout_probe();
-        // Each part's entry is made before `u` is ready.
-        refs = ref_facts_of(pool, holders, u, &|p| memo.part_refs(p));
-        memo.insert(
-            u,
-            TypeFacts {
-                refs,
-                layout: None,
-                mode: None,
-                function_input: None,
-                collection: None,
-                by_address: None,
-            },
-        );
-    }
-    refs
 }
 
 impl Env<'_> {
@@ -1387,141 +546,6 @@ impl Env<'_> {
         types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
     }
 
-    /// [`OwnCx::pass`] of parameter `k` of `def` called with `n`
-    /// arguments, from its declaration. A body without a signature (a
-    /// module's init) is never called.
-    fn declared_pass(&self, def: DefId, k: usize, n: usize) -> Pass {
-        let Some(sig) = self.sig(def) else {
-            return Pass::Lent;
-        };
-        // Cold calls transfer Drop values and parameters with the
-        // selected owned convention. An open parameter may become a
-        // Drop value. A call of an
-        // `@intrinsic` function, which the backend lowers in place and
-        // which counts whatever it keeps itself (`emit/kernel.hd`), unless
-        // it takes over its argument ([`OWNING_INTRINSICS`]). An intrinsic
-        // whose code the compiler supplies as an ordinary body
-        // (`hd_iface::intrinsics::supplies_body`) is called as that body:
-        // by its declared parameters, so a value the body consumes moves
-        // in. Lending it instead made the backend copy the argument into
-        // the owned parameter, which a unique value cannot be.
-        if self.arity(def, sig) != n {
-            return Pass::Lent;
-        }
-        if sig.suspends {
-            let ty = self.param_ty(sig, k);
-            if !self.cold_moves(ty) && !self.cold_transfers_declared(def, ty) {
-                return Pass::Lent;
-            }
-        }
-        // A host intrinsic's leaf frame keeps its arguments until its first
-        // poll reads them, as a cold call's frame does: it takes a Drop
-        // value, which has no count to retain, and retains the rest.
-        if let Some(key) = self.intrinsic(def)
-            && hd_iface::intrinsics::crosses_host(&key)
-        {
-            let ty = self.param_ty(sig, k);
-            return if self.cold_moves(ty) {
-                self.value_parameter(ty)
-            } else {
-                Pass::Lent
-            };
-        }
-        if let Some(key) = self.intrinsic(def)
-            && !OWNING_INTRINSICS.contains(&key.as_str())
-            && !hd_iface::intrinsics::supplies_body(&key)
-        {
-            return Pass::Lent;
-        }
-        // The declared type decides, unsubstituted: substituting would read
-        // the callee's generics, which a default body's owner keeps in its
-        // body, and the passes read no other body.
-        self.value_parameter(self.param_ty(sig, k))
-    }
-
-    /// What a reference type `t` refers to, or `t` itself.
-    fn ref_target_or(&self, t: Ty) -> Ty {
-        match self.run.pool.get(t) {
-            TyData::Ref { inner, .. } => inner,
-            _ => t,
-        }
-    }
-
-    /// `callee` with a bound's call at a closed receiver chosen as the
-    /// backend's collection chooses it: a trait value dispatches through
-    /// its table, and any other receiver runs its impl. A derive's instance
-    /// and a generic instance at a trait value keep such calls.
-    fn chosen(&self, callee: &Callee) -> Callee {
-        let mut out = callee.clone();
-        if let Callee::TraitMethod {
-            trait_,
-            self_ty,
-            targs,
-            choice: choice @ (ChoiceKind::Bound, _),
-            ..
-        } = &mut out
-        {
-            if hd_mono::dispatches_through_table(&self.run.pool, self, *self_ty, *trait_) {
-                *choice = (ChoiceKind::TraitValue, 0);
-            } else if let Some(d) = Env::select_impl(self, *trait_, *self_ty, *targs) {
-                *choice = (ChoiceKind::Impl, d.raw());
-            }
-        }
-        // A derived newtype impl forwards to its base's, which runs.
-        while let Callee::TraitMethod {
-            trait_,
-            self_ty,
-            targs,
-            choice: choice @ (ChoiceKind::Impl, _),
-            ..
-        } = &mut out
-            && self.is_derived_newtype_impl(DefId::from_raw(choice.1))
-        {
-            let base = hd_mono::layout::strip_newtype(&self.run.pool, self, *self_ty);
-            let Some(d) = (base != *self_ty)
-                .then(|| Env::select_impl(self, *trait_, base, *targs))
-                .flatten()
-            else {
-                break;
-            };
-            *self_ty = base;
-            *choice = (ChoiceKind::Impl, d.raw());
-        }
-        out
-    }
-
-    /// [`OwnCx::pass`] of parameter `k` of instance `(def, targs)`: its
-    /// declared type substituted as the backend substitutes a callee's
-    /// parameters (`hd_mono::subst`, which maps a default body's types to
-    /// its owner's generics). `None` while it stays open (the caller's own
-    /// generics, in a generic body that serves several instances), for a
-    /// suspending callee, whose frame keeps its arguments, and for an
-    /// intrinsic.
-    fn instance_pass(&self, def: DefId, targs: TyList, k: usize, n: usize) -> Option<Pass> {
-        if self.intrinsic(def).is_some() || ProgramEnv::suspends(self, def) {
-            return None;
-        }
-        let sig = self.sig(def)?;
-        if sig.suspends || self.arity(def, sig) != n {
-            return None;
-        }
-        let t = hd_mono::subst(&self.run.pool, self, def, targs, self.param_ty(sig, k));
-        (t != Ty::POISON && !self.is_open(t)).then(|| self.value_parameter(t))
-    }
-
-    /// Whether a call through a trait value lends argument `k > 0` to the
-    /// slot of `method`: see [`OwnCx::pass`].
-    fn slot_lends(&self, method: DefId, self_ty: Ty, targs: TyList, k: usize) -> bool {
-        let pool = &self.run.pool;
-        let self_value = self.ref_target_or(self_ty);
-        let items = pool.list_items(targs);
-        self.sig(method).is_some_and(|sig| {
-            let all = pool.list(&[&[self_value], items].concat());
-            let t = hd_mono::subst(pool, self, method, all, self.low(sig.params[k].1));
-            t != Ty::POISON && !self.is_open(t) && !self.holds_drop_value(t)
-        })
-    }
-
     /// How a parameter of declared type `t` takes its argument: owned when
     /// it is a value, or may be one in an instance (a type parameter, an
     /// associated type, a newtype over a type parameter); lent when it is
@@ -1530,14 +554,6 @@ impl Env<'_> {
     /// local `&` references and counting nothing for uncounted values.
     pub(super) fn value_parameter(&self, t: Ty) -> Pass {
         self.parameter_mode(t, false).pass()
-    }
-
-    /// Function values lend Copy inputs and the existing reference-variance
-    /// inputs (`hd_layout::holds_thin_ref`). Adapters and closure entry
-    /// acquire any count their concrete body owns. Other inputs keep their
-    /// ownership transfer, including noncopy resources.
-    pub(super) fn function_parameter(&self, t: Ty) -> Pass {
-        self.parameter_mode(t, true).pass()
     }
 
     /// One ownership policy for passes and emission; layout supplies facts,
@@ -1551,10 +567,7 @@ impl Env<'_> {
             return hit;
         }
         let answer = self.classify_parameter(t, false);
-        self.ref_facts(t);
-        if let Some(f) = lock(&self.run.own_types).get_mut(t) {
-            f.mode = Some(answer);
-        }
+        lock(&self.run.own_types).entry(t).mode = Some(answer);
         answer
     }
 
@@ -1579,10 +592,7 @@ impl Env<'_> {
                 thin: hd_layout::holds_thin_ref(&self.run.pool, self, physical),
             }
         });
-        self.ref_facts(t);
-        if let Some(f) = lock(&self.run.own_types).get_mut(t) {
-            f.function_input = Some(answer);
-        }
+        lock(&self.run.own_types).entry(t).function_input = Some(answer);
         answer
     }
 
@@ -1617,110 +627,11 @@ impl Env<'_> {
         self.value_parameter(ty) == Pass::Owned && !self.holds_drop_value(ty)
     }
 
-    /// The same selected signature used by direct emission and a trait slot.
-    /// A dynamic receiver lends its erased payload through the slot bridge.
-    fn cold_parameter(&self, callee: &Callee, k: usize, n: usize) -> Option<(DefId, Ty)> {
-        let declared = match callee {
-            Callee::Item { def, .. } => *def,
-            Callee::TraitMethod { method, .. } => *method,
-        };
-        if !self.sig(declared)?.suspends {
-            return None;
-        }
-        let key = callee.words();
-        let cached = lock(&self.run.own_cold).get(&key).copied();
-        let signature = if let Some(signature) = cached {
-            signature
-        } else {
-            let signature = (|| {
-                let chosen = self.chosen(callee);
-                let (def, args, dynamic) = match chosen {
-                    Callee::Item { def, targs } => (def, targs, false),
-                    Callee::TraitMethod {
-                        method,
-                        self_ty,
-                        targs,
-                        choice: (ChoiceKind::TraitValue, _),
-                        ..
-                    } => {
-                        let args = self
-                            .run
-                            .pool
-                            .list(&[&[self_ty], self.run.pool.list_items(targs)].concat());
-                        (method, args, true)
-                    }
-                    Callee::TraitMethod { .. } => {
-                        let (def, args) = self.impl_target(&chosen)?;
-                        (def, args, false)
-                    }
-                };
-                let sig = self.sig(def).filter(|sig| sig.suspends)?;
-                let mut substitutions = HashMap::default();
-                let params: Vec<_> = sig
-                    .params
-                    .iter()
-                    .map(|p| {
-                        let ty = self.low(p.1);
-                        *substitutions
-                            .entry(ty)
-                            .or_insert_with(|| hd_mono::subst(&self.run.pool, self, def, args, ty))
-                    })
-                    .collect();
-                Some(ColdSignature {
-                    item: def,
-                    params: self.run.pool.list(&params),
-                    dynamic_receiver: dynamic,
-                })
-            })();
-            lock(&self.run.own_cold).insert(key, signature);
-            signature
-        };
-        let signature = signature?;
-        let params = self.run.pool.list_items(signature.params);
-        if params.len() != n || signature.dynamic_receiver && k == 0 {
-            return None;
-        }
-        params.get(k).copied().map(|ty| (signature.item, ty))
-    }
-
-    /// The borrowed cold convention still transfers inline Drop
-    /// values. An open value parameter may become one at instantiation.
-    /// The walk follows the types `t` holds by value, as the backend lays
-    /// them out (`hd_layout::facts::value_part_types`): tuple and union
-    /// members, struct fields, and every value enum's payloads, `Option`'s
-    /// as any other's. A self-recursive enum's cell, a list or a map is a
-    /// counted object the frame retains by its count.
-    ///
-    /// Cost: one visit per distinct type held by value, with a worklist.
-    fn cold_moves(&self, t: Ty) -> bool {
-        let pool = &self.run.pool;
-        let mut seen = hd_base::HashSet::default();
-        let mut work = vec![t];
-        while let Some(t) = work.pop() {
-            let t = hd_layout::strip_newtype(pool, self, t);
-            if !seen.insert(t) {
-                continue;
-            }
-            if self.holds_drop_value(t) {
-                return true;
-            }
-            match pool.get(t) {
-                // Copy-bound arguments may be lent to the constructor.
-                // Only a parameter without a Copy bound needs a possible ownership transfer.
-                TyData::Param(_) if self.copies(t) != Tri::Yes => return true,
-                TyData::Assoc { .. } | TyData::Opaque { .. } => return true,
-                _ => work.extend(hd_layout::facts::value_part_types(pool, self, t)),
-            }
-        }
-        false
-    }
-
     /// Whether a value of type `t`, which names no parameter, holds a
     /// counted leaf, and its reference ownership (None for a value, false
     /// for a local loan, true for a counted reference): one normalized kind
     /// query per distinct type, with constant-time warm lookup.
     fn layout_facts(&self, t: Ty) -> (bool, Option<bool>) {
-        crate::work::layout_probe();
         if let Some(facts) = known_facts(self.run.layout_key, t).and_then(|f| f.layout) {
             return facts;
         }
@@ -1741,93 +652,10 @@ impl Env<'_> {
             )
         });
         let mut memo = lock(&self.run.own_types);
-        ref_facts(pool, self.holders(), t, &mut memo);
-        if let Some(entry) = memo.get_mut(t) {
-            entry.layout = Some(facts);
-            keep_facts(self.run.layout_key, t, *entry);
-        }
+        let entry = memo.entry(t);
+        entry.layout = Some(facts);
+        keep_facts(self.run.layout_key, t, *entry);
         facts
-    }
-
-    /// Whether a value of `t` may live by address in the link though not
-    /// in this run (#2535). The link lays out each closure's own type held
-    /// by value as the tuple of its code and captures
-    /// (`LayoutEnv::closure_repr`); ownership work sees its signature's
-    /// function value, one address (#2485). So this bounds the link's
-    /// scalars: this run's count, plus per closure held by value each
-    /// capture's bound, at least one (a shared capture is its cell's
-    /// address), and one more for the loan counter the ownership passes
-    /// may add (`own::loans`). A generic item's closure keeps its
-    /// function value in the link too. Cost: one visit per distinct type
-    /// held by value that holds a function type, on an explicit stack.
-    fn may_widen(&self, t: Ty) -> bool {
-        let (pool, types) = (&self.run.pool, self.run.pool.types());
-        let past = hd_layout::INDIRECT + 1;
-        let own = |u: Ty| hd_layout::layout(pool, self, u).map_or(past, |l| l.scalars as usize);
-        let closure = |u: Ty| match pool.get(u) {
-            TyData::Closure { args, captures, .. } if args == TyList::EMPTY => Some(captures),
-            _ => None,
-        };
-        let parts = |u: Ty| match closure(u) {
-            Some(captures) => pool.list_items(captures).to_vec(),
-            None => hd_layout::value_parts(pool, self, hd_layout::strip_newtype(pool, self, u)),
-        };
-        // Per type, the scalars its closures add in the link, saturated.
-        let mut extra: HashMap<Ty, usize> = HashMap::default();
-        let mut open = hd_base::HashSet::default();
-        let mut stack = vec![(t, false)];
-        while let Some((u, ready)) = stack.pop() {
-            if extra.contains_key(&u) {
-                continue;
-            }
-            if !types.has_fn(u) {
-                extra.insert(u, 0);
-                continue;
-            }
-            let ps = parts(u);
-            if !ready {
-                // A part met again while open is a cell's (a recursive
-                // closure's own binding): its address adds nothing.
-                open.insert(u);
-                stack.push((u, true));
-                stack.extend(
-                    ps.into_iter()
-                        .filter(|p| !open.contains(p))
-                        .map(|p| (p, false)),
-                );
-                continue;
-            }
-            let of = |p: &Ty| extra.get(p).copied().unwrap_or(0);
-            let added = match closure(u) {
-                Some(_) => ps.iter().fold(0usize, |n, c| {
-                    n.saturating_add(own(*c).saturating_add(of(c)).max(1) + 1)
-                }),
-                None => ps.iter().fold(0usize, |n, p| n.saturating_add(of(p))),
-            };
-            open.remove(&u);
-            extra.insert(u, added.min(past));
-        }
-        own(t).saturating_add(extra.get(&t).copied().unwrap_or(0)) >= past
-    }
-
-    /// The types [`ref_facts`] reads by their definition: `Ptr` and
-    /// `Suspend`.
-    fn holders(&self) -> (DefId, DefId) {
-        (self.run.known.ptr, self.run.known.suspend)
-    }
-
-    /// `t`'s reference facts from the run's layout memo ([`ref_facts`]).
-    pub fn ref_facts(&self, t: Ty) -> RefFacts {
-        if let Some(f) = known_facts(self.run.layout_key, t) {
-            crate::work::layout_probe();
-            return f.refs;
-        }
-        let mut memo = lock(&self.run.own_types);
-        let refs = ref_facts(&self.run.pool, self.holders(), t, &mut memo);
-        if let Some(&entry) = memo.get(t) {
-            keep_facts(self.run.layout_key, t, entry);
-        }
-        refs
     }
 
     /// Runs the ownership passes over `body`, which verify their output in
@@ -2206,16 +1034,6 @@ impl Env<'_> {
             hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
         all.extend_from_slice(own);
         Some((m, pool.list(&all)))
-    }
-
-    /// The impl of `trait_` at a concrete receiver and trait arguments, as
-    /// collection selects it; `None` for an open type or a compiler-supplied
-    /// implementation.
-    pub(super) fn select_impl(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<DefId> {
-        match self.solve(trait_, self_ty, targs)? {
-            Chosen::Impl(d) => Some(d),
-            Chosen::Builtin(_) => None,
-        }
     }
 
     /// As `hd_mono`'s collection chooses a bound's call (`Cx::scan`): a
@@ -2822,14 +1640,22 @@ impl Env<'_> {
         equations.iter().map(|(n, _)| *n).zip(solved).collect()
     }
 
-    /// What the passes made of the body a call of `callee` runs writes, where
-    /// a walk has recorded that.
-    pub(super) fn recorded_writes(&self, callee: &Callee) -> Option<Writes> {
+    /// What the passes made of the body of instance `node` writes, where a walk
+    /// has recorded that.
+    pub(super) fn recorded_writes(&self, node: Node) -> Option<Writes> {
         let all = self.run.summaries.as_ref()?;
         // The construction of a suspension does not do what its poll does.
-        let node = (self.callee_node(callee))
-            .filter(|n| !ProgramEnv::suspends(self, n.0) && self.intrinsic(n.0).is_none())?;
+        if ProgramEnv::suspends(self, node.0) {
+            return None;
+        }
         all.recorded.memory(self.run, node)
+    }
+
+    /// The first fields of the referent of reference parameter `k` that `node`
+    /// or its callees may touch, sorted; `None` for any part.
+    pub(super) fn param_fields(&self, node: Node, k: u32) -> Option<Vec<u32>> {
+        let all = self.run.summaries.as_ref()?;
+        all.recorded.fields(self.run, node, k)
     }
 
     /// What a call of instance `node` writes, as far as is recorded.
@@ -3031,23 +1857,17 @@ impl Env<'_> {
         Ok((body, k.finish()))
     }
 
-    /// Whether what `callee`'s summary says is final: it has none, as an
-    /// intrinsic and a declaration with no body never do, or the
-    /// passes over its component are done. Until then a member reads its
+    /// Whether what the summary of instance `node` says is final: it has none,
+    /// as a declaration with no body never does, or the passes over its
+    /// component are done. Until then a member reads its
     /// component's assumptions, and the first reading of a parameter
     /// settles it. A recheck reads what its first run read, so nothing is
     /// settled for it.
-    pub(super) fn settled(&self, callee: &Callee) -> bool {
-        if !self.run.summarizes() {
-            return true;
-        }
+    pub(super) fn settled(&self, node: Node) -> bool {
         if self.rechecking() {
             return false;
         }
-        let Some(node) = self.callee_node(&self.chosen(callee)) else {
-            return true;
-        };
-        if self.intrinsic(node.0).is_some() || !ProgramEnv::has_body(self, node.0) {
+        if !ProgramEnv::has_body(self, node.0) {
             return true;
         }
         if self.task.assumed(node).is_some() {
@@ -3072,7 +1892,7 @@ impl Env<'_> {
     /// `node` with no count, as its summary lends it. The first answer
     /// stays, so a caller's passes and its emission agree; one read before
     /// the record is no.
-    fn summary_lends(&self, node: Node, k: usize) -> bool {
+    pub(super) fn summary_lends(&self, node: Node, k: usize) -> bool {
         let Some(all) = &self.run.summaries else {
             return false;
         };
@@ -3358,47 +2178,6 @@ impl Env<'_> {
         let copy = hd_tir::own::promote::promote(b, mask, referent);
         Some((mask, std::sync::Arc::new(copy)))
     }
-
-    /// The callee scan: the instances whose summaries inlined body
-    /// `body`'s calls read, once each in call order
-    /// ([`Env::callee_node`]). Only items with a body of their own, at
-    /// type arguments that name no parameter: a generic body's call of
-    /// an open instance reads no summary.
-    fn summarized_callees(&self, body: &Body) -> Vec<Node> {
-        let (mut out, mut seen) = (Vec::new(), hd_base::HashSet::default());
-        for i in (0..body.len()).filter(|&i| {
-            matches!(
-                body.tags[i],
-                hd_tir::ir::Tag::Call | hd_tir::ir::Tag::DefaultCall
-            )
-        }) {
-            // A default argument's record starts with its function and
-            // the call's type arguments.
-            let node = if body.tags[i] == hd_tir::ir::Tag::DefaultCall {
-                let r = body.record(body.data[i][0]);
-                r.first()
-                    .zip(r.get(1))
-                    .map(|(&d, &l)| self.node(DefId::from_raw(d), TyList(l)))
-            } else {
-                body.callee(i).and_then(|c| self.callee_node(&c))
-            };
-            if let Some(n) = node
-                && self.intrinsic(n.0).is_none()
-                && (self.run.lazy_body(self.p, n.0).is_some()
-                    || self.supplied_walk_family(n).is_some())
-                && !self
-                    .run
-                    .pool
-                    .list_items(n.1)
-                    .iter()
-                    .any(|&t| self.is_open(t))
-                && seen.insert(n)
-            {
-                out.push(n);
-            }
-        }
-        out
-    }
 }
 
 thread_local! {
@@ -3567,12 +2346,12 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
 /// ([`Run::inline_recorded`]); `None` for one without a body to inline.
 type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
 
-/// Each walked node's inlined body and its hash, and in dev its store key
-/// and the bodies its inlining read ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, (walk::Form, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+/// Each walked node's inlined body and its hash, and in dev where its owned
+/// form is stored ([`Run::owned_bottom_up`]).
+type Inlined = HashMap<Node, (walk::Form, Hash128, Option<Store>)>;
 
 /// [`Inlined`] with each body decoded, for the component's passes.
-type Decoded = HashMap<Node, (Body, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+type Decoded = HashMap<Node, (Body, Hash128, Option<Store>)>;
 
 /// Type `t`'s facts, when this thread has read them in run `run`.
 fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
@@ -3680,16 +2459,17 @@ impl Run<'_> {
     }
 
     /// Body `body`, with TIR hash `hash`, after the ownership passes, and
-    /// its hash, which changes with them; `None`, with the error noted for
-    /// `Collect`, when the passes refuse it or their output fails its
-    /// verification.
+    /// its hash, which changes with them, then the nodes it calls; `None`,
+    /// with the error noted for `Collect`, when the passes refuse it or their
+    /// output fails its verification.
     pub(super) fn own_body(
         &self,
         p: &ProgramTables,
         body: &Body,
         hash: Hash128,
-    ) -> Option<(Body, Hash128)> {
+    ) -> Option<((Body, Hash128), Vec<Node>)> {
         let _work = OwnWork::enter();
+        let mut callees = Vec::new();
         let owned = self.with_env(p, |env| {
             let start = Start {
                 body,
@@ -3700,10 +2480,12 @@ impl Run<'_> {
                 shared: Shared::None,
             };
             // As in `Env::inlined_instance`: each layout once per run.
-            let Expanded { body, hash, .. } = hd_layout::cached_for_run(self.layout_key, || {
-                let _span = super::phase("collect: inline");
-                env.fold_and_inline((body.item, TyList::EMPTY), &start)
-            })?;
+            let Expanded { body, hash, facts } =
+                hd_layout::cached_for_run(self.layout_key, || {
+                    let _span = super::phase("collect: inline");
+                    env.fold_and_inline((body.item, TyList::EMPTY), &start)
+                })?;
+            callees = facts.callees;
             if self.summaries.is_none() {
                 return env.own_inlined(body, hash, TyList::EMPTY);
             }
@@ -3761,7 +2543,7 @@ impl Run<'_> {
             })
         });
         match owned {
-            Ok(owned) => Some(owned),
+            Ok(owned) => Some((owned, callees)),
             Err(e) => {
                 lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 None
@@ -4122,7 +2904,7 @@ impl Run<'_> {
         sections: &[super::CacheSection],
         args: TyList,
     ) -> Option<Stored> {
-        let [hash, wire, reads, decls, bodies] = sections else {
+        let [hash, wire, reads, decls, bodies, facts] = sections else {
             return None;
         };
         for (path, then) in hash_rows(reads)? {
@@ -4149,7 +2931,12 @@ impl Run<'_> {
         )?;
         #[cfg(feature = "testing")]
         test_hooks::verify_wire(self, &body, args, wire);
-        Some((body, hash, named(wire, &names, args)))
+        Some(Stored {
+            body,
+            hash,
+            named: named(wire, &names, args),
+            callees: self.read_facts(facts)?.callees,
+        })
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
@@ -4164,10 +2951,14 @@ impl Run<'_> {
         &self,
         p: &ProgramTables,
         n: Node,
-        key: Hash128,
         (body, hash): &(Body, Hash128),
-        mut reads: Vec<DefId>,
+        store: Store,
     ) -> Option<Named> {
+        let Store {
+            key,
+            mut reads,
+            callees,
+        } = store;
         let def = n.0;
         let std = self.table.packages.len() - 1;
         reads.sort_stable_by_key(|d| d.raw());
@@ -4210,10 +3001,14 @@ impl Run<'_> {
         let [decls, bodies] = self
             .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
             .sections();
+        let facts = self.write_facts(&walk::Facts {
+            callees,
+            equation: None,
+        })?;
         self.put(
             hd_cache::EntryKind::Owned,
             key,
-            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies],
+            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies, &facts],
         );
         Some(named(&wire, &names, n.1))
     }
@@ -4344,33 +3139,6 @@ impl Run<'_> {
         })
     }
 
-    /// Decodes the bodies `body` calls by item, on the task's threads, before
-    /// [`Env::summarized_callees`] reads each one's kind
-    /// (`ProgramEnv::generics_owner`): the same decodes, each memoized,
-    /// made at once instead of one after another.
-    fn decode_callees(&self, p: &ProgramTables, body: &Body) {
-        let mut seen = hd_base::HashSet::default();
-        let defs: Vec<DefId> = (0..body.len())
-            .filter(|&i| body.tags[i] == Tag::Call)
-            .filter_map(|i| match body.callee(i)? {
-                Callee::Item { def, .. } => Some(def),
-                Callee::TraitMethod { .. } => None,
-            })
-            .filter(|&def| seen.insert(def))
-            .filter(|&def| {
-                self.lazy_body(p, def)
-                    .is_some_and(|b| b.body.get().is_none())
-            })
-            .collect();
-        if defs.len() >= PROBE_BATCH {
-            hd_sched::par_map(&defs, |&def| {
-                if let Some(b) = self.lazy_body(p, def) {
-                    self.decode(b);
-                }
-            });
-        }
-    }
-
     /// In dev without argument promotion, ownership reads neither summaries
     /// nor callees' owned forms. Even recursive members are independent.
     /// Like rustc's parallel mono-item collection, visit each instance
@@ -4402,18 +3170,22 @@ impl Run<'_> {
                     if let Some(hit) = probe.hit {
                         self.count_lookup(hd_cache::EntryKind::Owned, hit);
                     }
-                    if let Some(stored) = probe.stored {
-                        let calls = env.summarized_callees(&stored.0);
+                    if let Some(mut stored) = probe.stored {
+                        let calls = std::mem::take(&mut stored.callees);
                         return Some((calls, Some(stored), None));
                     }
                     let (made, reads) = reading(|| env.inlined_instance(n));
                     // Its error is reported by the task that emits it.
-                    let Ok(Some(Expanded { body, hash, .. })) = made else {
+                    let Ok(Some(Expanded { body, hash, facts })) = made else {
                         return Some((Vec::new(), None, None));
                     };
-                    let calls = env.summarized_callees(&body);
+                    let calls = facts.callees;
                     let mut bodies = Inlined::default();
-                    let store = probe.key.map(|key| (key, reads));
+                    let store = probe.key.map(|key| Store {
+                        key,
+                        reads,
+                        callees: calls.clone(),
+                    });
                     bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, store));
                     let component = std::sync::Mutex::new(Some((vec![n], false, bodies)));
                     Some((calls, None, Some(component)))
@@ -4462,30 +3234,6 @@ impl Run<'_> {
         }
     }
 
-    /// What the walk reads of inlined body `body` ([`walk::Facts`]).
-    fn facts_of(
-        &self,
-        p: &ProgramTables,
-        env: &Env<'_>,
-        (body, equation): (&Body, Option<walk::Equation>),
-        nested: bool,
-    ) -> walk::Facts {
-        if !nested {
-            self.decode_callees(p, body);
-        }
-        walk::Facts {
-            callees: env.summarized_callees(body),
-            equation,
-        }
-    }
-
-    /// Node `n`'s inlined body, from the store or made, with its facts.
-    fn inlined_form(&self, p: &ProgramTables, env: &Env<'_>, n: Node, nested: bool) -> Walked {
-        let inline = || env.inlined_instance(n);
-        let facts = |body: &Body, equation| self.facts_of(p, env, (body, equation), nested);
-        self.inline_recorded(p, env, n, inline, facts)
-    }
-
     /// The inlined body of each unowned node a release walk from `roots`
     /// reaches. The inliner reads no summary the walk records
     /// ([`Env::effects_digest`]), so a body is inlined as soon as it is
@@ -4509,7 +3257,7 @@ impl Run<'_> {
                     return None;
                 }
                 self.with_env(p, |env| {
-                    let walked = self.inlined_form(p, env, n, false);
+                    let walked = self.inline_recorded(p, env, n, || env.inlined_instance(n));
                     let calls = match &walked {
                         Ok(Some((_, _, facts))) => facts.callees.clone(),
                         _ => Vec::new(),
@@ -4618,8 +3366,7 @@ impl Run<'_> {
                     return false;
                 };
                 if !nested {
-                    self.decode_callees(p, &stored.0);
-                    self.probe_callees(p, &env.summarized_callees(&stored.0));
+                    self.probe_callees(p, &stored.callees);
                 }
                 self.take_stored(p, n, stored);
                 true
@@ -4642,21 +3389,19 @@ impl Run<'_> {
                 // A refused body stays unowned: `owned_instance` reports it.
                 let (walked, read) = if key.is_some() {
                     let (made, read) = reading(|| env.inlined_instance(n));
-                    let walked = made.map(|made| {
-                        made.map(|made| {
-                            let facts = self.facts_of(p, env, (&made.body, made.equation), nested);
-                            (walk::Form::Body(Box::new(made.body)), made.hash, facts)
-                        })
-                    });
-                    (walked, read)
+                    (made.map(|made| made.map(Expanded::walked)), read)
                 } else {
-                    let walked = made
-                        .remove(&n)
-                        .unwrap_or_else(|| self.inlined_form(p, env, n, nested));
+                    let walked = made.remove(&n).unwrap_or_else(|| {
+                        self.inline_recorded(p, env, n, || env.inlined_instance(n))
+                    });
                     (walked, Vec::new())
                 };
                 let out = if let Ok(Some((form, hash, facts))) = walked {
-                    let store = key.map(|key| (key, read));
+                    let store = key.map(|key| Store {
+                        key,
+                        reads: read,
+                        callees: facts.callees.clone(),
+                    });
                     inlined.borrow_mut().insert(n, (form, hash, store));
                     if let Some(equation) = facts.equation {
                         equations.borrow_mut().insert(n, equation);
@@ -4794,10 +3539,7 @@ impl Run<'_> {
                 let _work = OwnWork::enter();
                 self.with_env(p, |env| {
                     let probe = self.probe_owned(env, c)?;
-                    let next = probe
-                        .stored
-                        .as_ref()
-                        .map(|(body, ..)| env.summarized_callees(body));
+                    let next = probe.stored.as_ref().map(|stored| stored.callees.clone());
                     Some((probe, next))
                 })
             });
@@ -4828,7 +3570,10 @@ impl Run<'_> {
 
     /// Keeps node `n`'s owned form, taken from the store: an instance's
     /// for collection, an item's own in its lazy body.
-    fn take_stored(&self, p: &ProgramTables, n: Node, (body, hash, named): Stored) {
+    fn take_stored(&self, p: &ProgramTables, n: Node, stored: Stored) {
+        let Stored {
+            body, hash, named, ..
+        } = stored;
         #[cfg(feature = "testing")]
         let armed = test_hooks::verify_stored(self, p, &body);
         #[cfg(not(feature = "testing"))]
@@ -4923,11 +3668,11 @@ impl Run<'_> {
                 }
                 for &m in &members {
                     let (owned, named) = match bodies.remove(&m) {
-                        Some((body, hash, Some((key, mut read)))) => {
+                        Some((body, hash, Some(mut store))) => {
                             let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
                             let named = owned.as_ref().and_then(|owned| {
-                                read.extend(passes);
-                                self.store_owned(p, m, key, owned, read)
+                                store.reads.extend(passes);
+                                self.store_owned(p, m, owned, store)
                             });
                             (owned, named)
                         }
@@ -4982,8 +3727,24 @@ struct OwnedProbe {
     stored: Option<Stored>,
 }
 
-/// A stored owned form: the body, its hash, and its bytes' [`Named`].
-pub(super) type Stored = (Body, Hash128, Named);
+/// A stored owned form.
+pub(super) struct Stored {
+    body: Body,
+    hash: Hash128,
+    /// Of its bytes.
+    named: Named,
+    /// Those its inlined body calls ([`walk::Facts`]), which the walk probes
+    /// next.
+    callees: Vec<Node>,
+}
+
+/// Where a dev build stores an owned form: its key, the bodies its inlining
+/// and passes read, and the nodes its inlined body calls.
+pub(super) struct Store {
+    pub(super) key: Hash128,
+    pub(super) reads: Vec<DefId>,
+    pub(super) callees: Vec<Node>,
+}
 
 /// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
 /// the declarations its tables name, from the bytes the store holds or

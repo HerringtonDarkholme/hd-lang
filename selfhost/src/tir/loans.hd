@@ -41,7 +41,7 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.slots.{Operand, Use, for_blocks, operands}
-use pkg.tir.splice.{Insert, edits}
+use pkg.tir.splice.{Edits, Insert, edits}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -295,15 +295,15 @@ fn walk_of['t](
     }
     (walk, usize(bits))
 
-## Places `loans` in `b`, whose block structure is `topo`. An error is a malformed insertion, a compiler
-## bug.
-pub fn place(b: &mut Body, topo: &Topology, loans: &Loans) -> Result[void, string]:
+## The edits that place `loans` in `b`, whose block structure is `topo`.
+pub fn place(b: &Body, topo: &Topology, loans: &Loans) -> Edits:
     place_by(b, topo, loans, true)
 
 # [`place`], with the walk for every loan unless `by_uses`.
-fn place_by(b: &mut Body, topo: &Topology, loans: &Loans, by_uses: bool) -> Result[void, string]:
+fn place_by(b: &Body, topo: &Topology, loans: &Loans, by_uses: bool) -> Edits:
+    let mut batch = edits()
     if loans.sites.is_empty():
-        return .Ok(())
+        return batch
     let mut placed: List[bool] = List::filled(loans.sites.len(), false)
     let mut near: Straight? = .None
     if by_uses:
@@ -329,11 +329,9 @@ fn place_by(b: &mut Body, topo: &Topology, loans: &Loans, by_uses: bool) -> Resu
                 if placed[k]:
                     walk.near(of, k)
         .None => pass
-    let mut batch = edits()
     for ed in walk.inserts(b, &loans.transfers):
         _ := batch.insert(ed)
-    _ := batch.apply(b, topo)?
-    .Ok(())
+    batch
 
 # The local instruction `x` reads: a place rooted at it, but not a whole
 # store into it, which replaces what it holds.
@@ -645,7 +643,8 @@ fn work(loans: usize, ifs: usize, breaks: usize) -> usize:
     let mut s = flow(bits)
     backward(&b, &mut s, &mut walk)
     total := s.arena.work + walk.work
-    place(&mut b, &topo, &given).unwrap()
+    batch := place(&b, &topo, &given)
+    _ := batch.apply(&mut b, &topo).unwrap()
     let begins: usize = 0
     for i in 0..b.len():
         if b.tags[i] == LOAN_BEGIN:
@@ -682,7 +681,7 @@ fn nested(n: usize) -> usize:
 
 # A body made from `seed`: references and reads through earlier values, some
 # in the arm of a branch, each of which holds some loans of what it reads.
-fn mixed(seed: u32) -> (Body, Loans):
+pub fn mixed(seed: u32) -> (Body, Loans):
     let mut state = seed
     next := fn(state: &mut u32, n: u32) -> u32:
         *state = state.wrapping_mul(1664525).wrapping_add(1013904223)
@@ -705,7 +704,8 @@ fn mixed(seed: u32) -> (Body, Loans):
             from = t.record(&[ROOT_VALUE, v, PROJ_DEREF])
             held = theirs.filter(fn(_k: &u32) -> bool: true)
         site := next(&mut state, 2) == 0
-        v := t.emit(if site: REF else: READ, from, 0, u32(I32), step + 2)
+        tag := if site && next(&mut state, 3) != 0: REF else: READ
+        v := t.emit(tag, from, 0, u32(I32), step + 2)
         if site:
             held.push(word(sites.len()))
             kind := if next(&mut state, 4) == 0: LOAN_RESULT else: 0
@@ -736,8 +736,10 @@ tests:
                         if of.takes(k, given.sites[k].at):
                             taken += 1
                 .None => pass
-            place_by(&mut by_uses, &topo, &given, true).unwrap()
-            place_by(&mut by_walk, &topo, &given, false).unwrap()
+            near := place_by(&by_uses, &topo, &given, true)
+            far := place_by(&by_walk, &topo, &given, false)
+            _ := near.apply(&mut by_uses, &topo).unwrap()
+            _ := far.apply(&mut by_walk, &topo).unwrap()
             assert_equal(by_uses.tags, by_walk.tags, reason="seed $seed")
             assert_equal(by_uses.a, by_walk.a, reason="seed $seed")
             assert_equal(by_uses.b, by_walk.b, reason="seed $seed")
@@ -749,7 +751,8 @@ tests:
     it("begins a loan after its site and closes it after its last read"):
         let (mut b, given) = shape(1, 0, 0)
         topo := topology(&b)
-        place(&mut b, &topo, &given).unwrap()
+        batch := place(&b, &topo, &given)
+        _ := batch.apply(&mut b, &topo).unwrap()
         assert_equal(b.tags.slice(0, b.len() - 1), [REF, LOAN_BEGIN, STORE, READ, LOAN_CLOSE])
         assert_equal(b.a[4], 1)
 

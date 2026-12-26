@@ -126,26 +126,26 @@
     ;; 22 |     for p in &mut out:
     local.get $t0
     i32.load $heap offset=8
+    local.set $prices.buffer.ptr
     local.get $t0
     i32.load $heap offset=16
-    local.set $prices.buffer.ptr
     local.set $prices.buffer.capacity
     block
       loop
         block
           block
-            local.get $prices.buffer.ptr
+            local.get $prices.buffer.capacity
             i32.eqz
             br_if 3
-            local.get $prices.buffer.capacity
+            local.get $prices.buffer.ptr
             local.tee $prices.len
             i32.const 8
             i32.add
-            local.set $prices.buffer.capacity
-            local.get $prices.buffer.ptr
+            local.set $prices.buffer.ptr
+            local.get $prices.buffer.capacity
             i32.const 1
             i32.sub
-            local.set $prices.buffer.ptr
+            local.set $prices.buffer.capacity
     ;; 23 |         *p = *p + "!"
             local.get $prices.len
             i32.load $heap

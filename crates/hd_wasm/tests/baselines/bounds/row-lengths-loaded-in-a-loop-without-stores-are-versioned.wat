@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $self i32) (local $t3 f64) (local $t4 f64)
+  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $self i32) (local $t3 f64)
     ;; 9 |     for k in 0..n:
     i32.const 0
     local.set $t0
@@ -108,11 +108,11 @@
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap
-        local.set $t4
+        local.set $value
         local.get $s
         local.get $t3
-        local.get $t4
+        local.get $value
+        f64.load $heap
         f64.mul
         f64.add
         local.set $s

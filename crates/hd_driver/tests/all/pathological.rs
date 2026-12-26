@@ -1281,40 +1281,33 @@ fn doubled_through_aliases(n: usize, generic: bool) -> String {
     s
 }
 
-// Driver: the ownership passes ask a type's layout through the run's
-// memo keyed by type id, each entry made from its parts' entries:
-// `holds_ref` and `counted_refs_only` walked every part of a type, so
-// depth 24 took 9 s and depth 130 did not end. Collection keeps instance
+// Driver: the optimizer's stage asks for each declaration once and works a
+// type out of its parts' records, each made once: a walk of every part
+// took 9 s at depth 24 and did not end at 130. Collection keeps instance
 // arguments under `instantiation-too-deep`'s 32 levels, so the generic
 // shape runs at 3 and 30.
 #[test]
-fn layout_probes_grow_linearly_in_alias_depth() {
+fn stage_questions_do_not_double_with_alias_depth() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let probes = |n: usize, generic: bool| {
-            let (out, probes) = hd_driver::work::count_layout_probes(|| {
+        let questions = |n: usize, generic: bool| {
+            let (out, asked) = hd_driver::work::count_stage_asks(|| {
                 compile(&doubled_through_aliases(n, generic), &goal)
             });
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            probes
+            asked
         };
         for (small, large, generic) in [(13, 130, false), (3, 30, true)] {
             // The first build owns std's bodies, which later builds take
-            // from the store; depth 1 is then the probes of the program's
-            // other bodies, which the depth adds to.
-            probes(2, generic);
-            let base = probes(1, generic);
-            let (a, b) = (probes(small, generic), probes(large, generic));
-            let (a, b) = (a.saturating_sub(base), b.saturating_sub(base));
-            // Per level past the first, the large depth asks at most twice
-            // what the small one does: 44 at 13 and at 130, plain.
-            let levels = |n: usize| u64::try_from(n - 1).expect("a depth");
+            // from the store.
+            questions(2, generic);
+            let (a, b) = (questions(small, generic), questions(large, generic));
+            // Each level adds one type and one function.
             assert!(
-                a > 0 && b * levels(small) <= 2 * a * levels(large),
-                "layout probes past depth 1 at depth {small} and {large} \
-                 (generic: {generic}): {a} and {b}"
+                a > 0 && b <= 10 * a,
+                "questions at depth {small} and {large} (generic: {generic}): {a} and {b}"
             );
         }
     });
@@ -2420,23 +2413,23 @@ fn trait_item_cells(n: usize) -> String {
 }
 
 #[test]
-fn frame_cell_layout_probes_grow_linearly_with_locals() {
+fn stage_questions_grow_linearly_with_frame_locals() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let probes = |n| {
-            let (out, probes) =
-                hd_driver::work::count_layout_probes(|| compile(&trait_item_cells(n), &goal));
+        let questions = |n| {
+            let (out, asked) =
+                hd_driver::work::count_stage_asks(|| compile(&trait_item_cells(n), &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            probes
+            asked
         };
-        probes(1); // Warm std's bodies, as in the scale metric.
-        let (small, large) = (probes(500), probes(2000));
-        eprintln!("frame cell layout probes: 500={small}, 2000={large}");
+        questions(1); // Warm std's bodies, as in the scale metric.
+        let (small, large) = (questions(500), questions(2000));
+        eprintln!("frame local questions: 500={small}, 2000={large}");
         assert!(
             small > 0 && large <= 5 * small,
-            "4x the locals must ask at most 5x the ownership questions: {small} -> {large}"
+            "4x the locals must ask at most 5x the questions: {small} -> {large}"
         );
     });
 }

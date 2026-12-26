@@ -6,11 +6,9 @@
   (func $restored (param $n i32) (result i32) (local $t0 i32) (local $capacity'2 i32) (local $capacity'1 i32) (local $alignment i32) (local $t1 i32) (local $found i32)
     ;; ...
     ;; 13 |     for x in 0..e:
+    local.tee $n
     i32.const 0
-    ;; ...
-    local.set $n
     local.set $t0
-    local.get $n
     local.get $t1
     i32.le_u
     if

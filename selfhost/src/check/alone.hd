@@ -24,7 +24,17 @@ use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, Iface, ModIn, Place, Questions, Store, UnitIn, decode_iface, new_store}
+use pkg.resolve.world.{
+    Answers,
+    Iface,
+    ModIn,
+    Place,
+    Questions,
+    Store,
+    UnitIn,
+    decode_iface,
+    new_store,
+}
 use pkg.tir.verify.verify_checked
 use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body

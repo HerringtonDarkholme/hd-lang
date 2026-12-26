@@ -232,30 +232,33 @@ pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
     x.written = x.writes()
     risky := x.at_risk()
     if risky.any(fn(l): *l != NONE):
-        x.order = Order::new(g.f.b, g.f.src, g.f.topo)
-        x.note_locals()
         for (at, nodes) in &g.bound:
             x.bound[at._0] = *nodes
         sites := x.sites(&risky)
         if !sites.is_empty():
+            x.order = Order::new(g.f.b, g.f.src, g.f.topo)
             x.live_conflicts(&sites, &mut marked, words, &mut found)
     x.call_conflicts(&marked, words, &mut found)
     g.ls.u.work += *x.work
     [for (node, message) in found => (node, "conflicting-access", message)]
 
 impl['a] Exclusive['a]:
-    fn note_locals(&mut self) -> void:
+    # Lists the reads and whole stores of each local that `holds` is set for.
+    fn note_locals(&mut self, holds: &List[bool]) -> void:
         b := self.g.f.b
         self.reads = [for _ in &b.local_ty => []]
         self.sets = [for _ in &b.local_ty => []]
         for i in 0..b.len():
             tag := b.tags[i]
             for l in b.captures(i):
-                self.reads[usize(l)].push(word(i))
+                if holds[usize(l)]:
+                    self.reads[usize(l)].push(word(i))
             if tag != READ && tag != REF && tag != STORE:
                 continue
             p := view(b, b.a[i])
             let .Some(l) = p.local() else:
+                continue
+            if !holds[usize(l)]:
                 continue
             if tag == STORE && p.whole():
                 self.sets[usize(l)].push(word(i))
@@ -319,10 +322,12 @@ impl['a] Exclusive['a]:
             .None => self.g.f.places.loan[usize(i)]
 
     # Each loan at risk that a local or a later value may hold.
-    fn sites(&self, risky: &List[u32]) -> List[Site]:
+    fn sites(&mut self, risky: &List[u32]) -> List[Site]:
         g := self.g
         b := g.f.b
         let mut held_by: List[List[u32]] = [for _ in &g.loans => []]
+        let mut holds: List[bool] = List::filled(b.local_ty.len(), false)
+        let any = false
         for h in 0..g.locals:
             for r in g.local(h).r:
                 if self.sol.empty(r):
@@ -333,6 +338,10 @@ impl['a] Exclusive['a]:
                     list := &mut held_by[usize(loan)]
                     if list.is_empty() || list[list.len() - 1] != h:
                         list.push(h)
+                        holds[usize(h)] = true
+                        any = true
+        if any:
+            self.note_locals(&holds)
         let mut temps_by = self.temporaries(risky)
         let mut out: List[Site] = []
         for loan in 0..g.loans.len():

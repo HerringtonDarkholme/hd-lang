@@ -29,73 +29,76 @@
     i32.eq
     i32.and
   )
-  (func $list_eq (param $a i32) (param $b i32) (result i32) (local $t0 i32) (local $t3 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
+  (func $list_eq (param $a i32) (param $b i32) (result i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |     a == b
     local.get $a
     i32.load $heap offset=8
-    local.set $t0
-    block
-      local.get $t0
-      local.get $b
-      i32.load $heap offset=8
-      i32.ne
-      br_if 0
-      local.get $a
-      i32.load $heap
-      local.set $a
-      local.get $b
-      i32.load $heap
-      local.set $b
-      block
-        loop
-          local.get $index
-          local.get $t0
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $a
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $t1
-          local.get $b
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $t2
-          i32.load $heap offset=4
-          local.get $t2
-          i32.load $heap offset=4
-          i32.eq
-          i32.eqz
-          br_if 2
-          local.get $t1
-          i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          local.get $t2
-          i32.load $heap
-          local.get $t2
-          i32.load $heap offset=4
-          call $rt:bytes_mismatch
-          local.get $t1
-          i32.load $heap offset=4
-          i32.eq
-          i32.eqz
-          br_if 2
-          local.get $index
-          i32.const 1
-          i32.add
-          local.set $index
-          br 0
-        end
-      end
-      i32.const 1
-      local.set $t3
+    local.tee $t0
+    local.get $b
+    i32.load $heap offset=8
+    i32.ne
+    if
+      i32.const 0
+      return
     end
-    local.get $t3
+    local.get $a
+    i32.load $heap
+    local.set $a
+    local.get $b
+    i32.load $heap
+    local.set $b
+    block
+      loop
+        local.get $index
+        local.get $t0
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $a
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $t1
+        local.get $b
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $t2
+        local.set $t3
+        block
+          local.get $t3
+          i32.load $heap offset=4
+          local.get $t2
+          i32.load $heap offset=4
+          i32.eq
+          if
+            local.get $t1
+            i32.load $heap
+            local.get $t1
+            i32.load $heap offset=4
+            local.get $t2
+            i32.load $heap
+            local.get $t2
+            i32.load $heap offset=4
+            call $rt:bytes_mismatch
+            local.get $t1
+            i32.load $heap offset=4
+            i32.eq
+            br_if 1
+          end
+          i32.const 0
+          return
+        end
+        local.get $index
+        i32.const 1
+        i32.add
+        local.set $index
+        br 0
+      end
+    end
+    i32.const 1
   )
   (func $order_refs (param $a i32) (param $b i32) (result i32)
     ;; 18 |     a < b

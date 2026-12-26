@@ -101,8 +101,6 @@
         local.get $value
         i32.const 251
         i32.rem_u
-        i32.const 255
-        i32.and
         local.set $value
         local.get $t0
         i32.load $heap offset=48

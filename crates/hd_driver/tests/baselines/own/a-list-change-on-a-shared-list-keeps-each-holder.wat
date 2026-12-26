@@ -257,30 +257,30 @@
     local.get $count
     call $"impl[T] List[T].push[usize]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $copy.buffer.capacity
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $copy.buffer.ptr
-    local.get $t0
-    local.get $block
+    local.set $copy.buffer.capacity
     i32.store $heap offset=32
     local.get $t0
-    local.get $copy.buffer.capacity
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $copy.buffer.ptr
+    local.get $copy.buffer.capacity
     i32.store $heap offset=40
     ;; 22 |     copy := xs.clone()
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $block
     local.get $t0
     i32.const 32
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=40
+    local.get $block
     call $"impl[T < Clone] List[T] #2.cloned[usize]"
     local.set $block
     local.set $copy.buffer.capacity
@@ -339,6 +339,8 @@
     i32.const 1
     i32.add
     i32.store $heap offset=40
+    ;; 25 |     n := copy.len()
+    local.get $block
     ;; 26 |     xs.extend(copy)
     local.get $t0
     i32.const 32
@@ -348,17 +350,18 @@
     local.get $block
     call $"impl[T] List[T].extend[usize, List[usize]]"
     ;; 27 |     xs.push(n)
-    local.get $t0
-    i32.load $heap offset=40
     local.set $count
     local.get $t0
+    i32.load $heap offset=40
+    local.set $block
+    local.get $t0
     i32.load $heap offset=36
-    local.get $count
+    local.get $block
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $count
+      local.get $block
       i32.sub
       i32.gt_u
       if
@@ -373,21 +376,21 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.get $count
+      local.get $block
       i32.const 1
       i32.add
       call $"impl[T] List[T].reserve_for[usize]"
     end
     local.get $t0
     i32.load $heap offset=32
-    local.get $count
+    local.get $block
     i32.const 4
     i32.mul
     i32.add
-    local.get $block
+    local.get $count
     i32.store $heap
     local.get $t0
-    local.get $count
+    local.get $block
     i32.const 1
     i32.add
     i32.store $heap offset=40
@@ -522,6 +525,9 @@
     i32.add
     i32.store $heap offset=16
     ;; 15 |     xs.extend([count + 2])
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 12
     call $alloc
     local.tee $block
@@ -538,9 +544,6 @@
     i32.const 2
     i32.add
     i32.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $block
     i32.const 1
     i32.const 1

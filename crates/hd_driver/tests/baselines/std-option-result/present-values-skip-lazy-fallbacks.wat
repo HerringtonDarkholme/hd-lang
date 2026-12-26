@@ -4,13 +4,10 @@
   (func $result (param $value i32) (result i32)
     ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
     block
-      block
-        local.get $value
-        return
-      end
-      unreachable
+      local.get $value
+      return
     end
-    i32.const 0
+    unreachable
   )
 )
 == @build: release checked
@@ -18,12 +15,9 @@
   (func $result (param $value i32) (result i32)
     ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
     block
-      block
-        local.get $value
-        return
-      end
-      unreachable
+      local.get $value
+      return
     end
-    i32.const 0
+    unreachable
   )
 )

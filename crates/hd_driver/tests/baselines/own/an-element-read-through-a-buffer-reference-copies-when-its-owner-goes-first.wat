@@ -53,21 +53,21 @@
     local.tee $t1
     i32.const 1
     i32.store $heap
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $t2
-    i32.const 42
-    i32.store $heap
     local.get $t0
     i32.const 8
     i32.add
     local.get $t1
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t1
+    i32.const 42
+    i32.store $heap
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t2
+    local.get $t1
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.load $heap offset=8
@@ -200,23 +200,23 @@
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 1
     i32.store $heap
-    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $t2
-    ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
-    i32.const 40
-    i32.store $heap
     local.get $t0
     i32.const 32
     i32.add
     local.get $t1
+    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t1
+    ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
+    i32.const 40
+    i32.store $heap
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.const 32
     i32.add
-    local.get $t2
+    local.get $t1
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.load $heap offset=32

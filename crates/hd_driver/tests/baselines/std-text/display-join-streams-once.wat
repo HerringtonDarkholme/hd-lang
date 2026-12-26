@@ -93,10 +93,6 @@
               local.get $t5
               i32.eqz
               br_if 1
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.set $t1
               local.get $t5
               local.get $t0
               i32.load $heap offset=12
@@ -105,7 +101,9 @@
               i32.sub
               i32.gt_u
               if
-                local.get $t1
+                local.get $t0
+                i32.const 8
+                i32.add
                 local.get $t5
                 call $"impl TextBuffer #2.grow_bytes"
               end

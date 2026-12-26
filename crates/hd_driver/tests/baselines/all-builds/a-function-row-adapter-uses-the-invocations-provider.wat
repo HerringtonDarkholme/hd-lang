@@ -289,7 +289,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 13 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
@@ -311,16 +311,17 @@
     i32.const 4
     i32.store $heap
     ;; 31 |         println(invoke(callback))
+    local.tee $t1
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $t1
+    local.tee $t2
     i64.const 4001368541509488683
     i64.store $heap offset=16
-    local.get $t1
+    local.get $t2
     local.get $t0
     i32.store $heap offset=24
-    local.get $t1
+    local.get $t2
     i32.const 396 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
@@ -330,15 +331,15 @@
       local.get $t0
       call $retain
     end
+    local.get $t2
     local.get $t1
-    local.get $callback
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t1
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $rt:release_ref
     end
     local.get $provider0
@@ -432,7 +433,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
@@ -454,16 +455,17 @@
     i32.const 4
     i32.store $heap
     ;; 31 |         println(invoke(callback))
+    local.tee $t1
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $t1
+    local.tee $t2
     i64.const 4001368541509488683
     i64.store $heap offset=16
-    local.get $t1
+    local.get $t2
     local.get $t0
     i32.store $heap offset=24
-    local.get $t1
+    local.get $t2
     i32.const 828 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
@@ -475,15 +477,15 @@
     else
       call $skipped_test
     end
+    local.get $t2
     local.get $t1
-    local.get $callback
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t1
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $rt:release_ref
     else
       call $skipped_test

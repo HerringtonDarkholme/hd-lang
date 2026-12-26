@@ -60,22 +60,9 @@
       local.get $t7
       return
     end
-    block
-      i32.const 65 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i64.const 0
-    i64.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i64.const 0
-    i64.const 0
+    unreachable
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.items.buffer.capacity i32) (local $other.items.buffer.ptr i32) (local $other.a i64) (local $other.b i64) (local $other.c i64) (local $other.d i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.items.buffer.capacity i32) (local $other.a i64) (local $other.b i64) (local $other.items.buffer.ptr i32) (local $other.c i64) (local $other.d i64)
     ;; 14 |     row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }
     global.get $stack
     global.get $stack_limit
@@ -119,14 +106,14 @@
     i64.const 3
     call $"impl[T] List[T].push[i64]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $other.items.buffer.capacity
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $other.items.buffer.ptr
+    local.set $other.items.buffer.capacity
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
@@ -136,14 +123,12 @@
     local.get $t0
     i64.const 2
     i64.store $heap offset=40
-    local.get $t0
-    local.get $block
     i32.store $heap offset=64
     local.get $t0
-    local.get $other.items.buffer.capacity
+    local.get $block
     i32.store $heap offset=68
     local.get $t0
-    local.get $other.items.buffer.ptr
+    local.get $other.items.buffer.capacity
     i32.store $heap offset=72
     local.get $t0
     i64.const 4

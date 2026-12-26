@@ -13,6 +13,8 @@
 use std.mem.replace
 use std.simd.Simd
 use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.{byte_slice, bytes_out}
+use pkg.types.ids.Ids
 use pkg.types.intern.{KINDS, NONE, Paths}
 use pkg.types.pool.{
     AdtId,
@@ -36,6 +38,7 @@ use pkg.types.pool.{
     inputs_from_bits,
     inputs_word,
 }
+use pkg.types.room.make_room
 
 ## Reads little-endian fields and never panics (`hd_base::wire::Reader`): a
 ## read past the end yields zeros and marks the reader bad, which the
@@ -126,15 +129,7 @@ impl Reader:
     pub fn raw(&mut self, n: usize) -> List[u8]:
         let .Some(at) = self.take(n) else:
             return []
-        let mut out: List[u8] = List::filled(n, 0)
-        let k: usize = 0
-        while n - k >= 16:
-            Simd::[u8, 16]::load(&self.bytes, at + k).store(&mut out, k)
-            k += 16
-        while k < n:
-            out[k] = self.bytes[at + k]
-            k += 1
-        out
+        byte_slice(&self.bytes, at, at + n)
 
     ## The next `n` words, each four bytes ([`Writer.words`]).
     pub fn words(&mut self, n: usize) -> List[u32]:
@@ -153,6 +148,22 @@ impl Reader:
             out[k] = self.u32()
             k += 1
         out
+
+    ## The bytes that all reads are from and where the next `n` start, moved
+    ## past, for a caller that only looks at them; `.None` past the end, as
+    ## for any read. cost: nothing is copied.
+    pub fn lend(&mut self, n: usize) -> (&List[u8], usize)?:
+        at := self.take(n)?
+        .Some((&self.bytes, at))
+
+    ## Gives the bytes away, for a reader that keeps places in them.
+    pub fn give(&mut self) -> List[u8]:
+        replace(&mut self.bytes, [])
+
+    ## Moves past a blob unread.
+    pub fn skip_blob(&mut self) -> void:
+        n := usize(self.u32())
+        self.skip(n)
 
     ## A blob that must be UTF-8; else the reader is bad and the text empty.
     pub fn str(&mut self) -> string:
@@ -230,36 +241,20 @@ impl Writer:
 
     ## `b` with no length before it, sixteen bytes at a time.
     pub fn raw(&mut self, b: &List[u8]) -> void:
-        n := b.len()
-        let mut out: List[u8] = List::filled(n, 0)
-        let k: usize = 0
-        while n - k >= 16:
-            Simd::[u8, 16]::load(b, k).store(&mut out, k)
-            k += 16
-        while k < n:
-            out[k] = b[k]
-            k += 1
-        self.append(out)
+        self.append(byte_slice(b, 0, b.len()))
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:
         let mut bytes = bytes
+        make_room(&mut self.bytes, bytes.len())
         self.bytes.append(&mut bytes)
 
     ## Each word's four bytes, the lowest first: a block, four words at a
     ## time, with no length before it.
     pub fn words(&mut self, words: &List[u32]) -> void:
-        n := words.len()
-        let mut out: List[u8] = List::filled(4 * n, 0)
-        let k: usize = 0
-        while n - k >= 4:
-            Simd::[u32, 4]::load(words, k).bitcast::[u8, 16]().store(&mut out, 4 * k)
-            k += 4
-        while k < n:
-            for (j, b) in words[k].to_le_bytes().into_iter().enumerate():
-                out[4 * k + j] = b
-            k += 1
-        self.append(out)
+        let mut out = bytes_out(4 * words.len())
+        out.words(words, 0, words.len())
+        self.append(out.done())
 
     ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
     pub fn take_blob(&mut self, b: List[u8]) -> void:
@@ -326,16 +321,16 @@ struct TyRow:
 ## the pool and the path table, which the Rust writer borrows for its life.
 pub struct TableWriter:
     path_rows: List[(u32, u32)]
-    path_index: Map[u32, u32]
+    path_index: Ids
     ## Unwritten ancestors, collected leaf first and emitted parent first.
     path_walk: List[u32]
     ty_rows: List[TyRow]
     ty_words: List[u32]
-    ty_index: Map[u32, u32]
-    list_index: Map[u32, u32]
-    row_index: Map[u32, u32]
+    ty_index: Ids
+    list_index: Ids
+    row_index: Ids
     sym_rows: List[u32]
-    sym_index: Map[u32, u32]
+    sym_index: Ids
     ## The explicit stack of [`TableWriter.ty`]: each type with whether its
     ## parts are pushed. A nested call (a row's keys) works above the
     ## caller's entries, so one buffer serves every call.
@@ -363,7 +358,7 @@ pub struct TableWriter:
 ## is the first to name.
 pub struct Told:
     types: List[u32] = []
-    at: Map[u32, u32] = {}
+    at: Ids = Ids::new()
 
 impl Told:
     ## Nothing told yet.
@@ -373,8 +368,8 @@ impl Told:
     ## Takes in what a table told.
     pub fn learn(&mut self, types: &List[u32]) -> void:
         for t in types:
-            if !self.at.contains_key(t):
-                self.at[*t] = u32(self.types.len())
+            if !self.at.contains(*t):
+                self.at.set(*t, u32(self.types.len()))
             self.types.push(*t)
 
     ## Every type, by position.
@@ -391,15 +386,15 @@ impl Told:
 pub fn table_writer() -> TableWriter:
     TableWriter {
         path_rows: [],
-        path_index: {},
+        path_index: Ids::new(),
         path_walk: [],
         ty_rows: [],
         ty_words: [],
-        ty_index: {},
-        list_index: {},
-        row_index: {},
+        ty_index: Ids::new(),
+        list_index: Ids::new(),
+        row_index: Ids::new(),
         sym_rows: [],
-        sym_index: {},
+        sym_index: Ids::new(),
         walk: [],
         hashing: false,
         hashes: {},
@@ -420,7 +415,7 @@ pub fn table_telling(told: *Told) -> TableWriter:
 ## one visit per direct part of `t`, not per nested one.
 pub fn with_parts(pool: &Pool, t: u32) -> List[u32]:
     let mut parts: List[(u32, bool)] = []
-    nested_parts(pool, &{}, t, &mut parts)
+    nested_parts(pool, &Ids::new(), t, &mut parts)
     let mut out: List[u32] = [t]
     for (p, _) in &parts:
         out.push(p)
@@ -429,7 +424,7 @@ pub fn with_parts(pool: &Pool, t: u32) -> List[u32]:
 ## Pushes the parts of `t` not `written` yet, unexpanded, in the order
 ## [`TableWriter.ty_row`] writes them: not a row's keys or a trait value's
 ## bindings, which it writes in a content order of their own.
-fn nested_parts(pool: &Pool, written: &Map[u32, u32], t: u32, out: &mut List[(u32, bool)]) -> void:
+fn nested_parts(pool: &Pool, written: &Ids, t: u32, out: &mut List[(u32, bool)]) -> void:
     match pool.get(t):
         .Adt(_, args) => push_list(pool, written, args, out)
         .TraitValue(_, args, _) => push_list(pool, written, args, out)
@@ -450,11 +445,11 @@ fn nested_parts(pool: &Pool, written: &Map[u32, u32], t: u32, out: &mut List[(u3
         # A leaf, or parts written in an order of their own.
         _ => pass
 
-fn push_part(written: &Map[u32, u32], p: u32, out: &mut List[(u32, bool)]) -> void:
-    if !written.contains_key(&p):
+fn push_part(written: &Ids, p: u32, out: &mut List[(u32, bool)]) -> void:
+    if !written.contains(p):
         out.push((p, false))
 
-fn push_list(pool: &Pool, written: &Map[u32, u32], l: u32, out: &mut List[(u32, bool)]) -> void:
+fn push_list(pool: &Pool, written: &Ids, l: u32, out: &mut List[(u32, bool)]) -> void:
     for k in 0..pool.list_len(l):
         push_part(written, pool.list_at(l, k), out)
 
@@ -501,7 +496,7 @@ impl TableWriter:
     # The position of `t` among the types the reader has.
     fn position(&self, t: u32) -> u32?:
         match &self.known:
-            .Some(told) => told.at.get(&t).copied()
+            .Some(told) => told.at.get(t)
             .None => .None
 
     ## The types written as their hash, each once, in first-use order.
@@ -519,9 +514,9 @@ impl TableWriter:
         let parent = NONE
         let at = p
         while at != NONE:
-            match self.path_index.get(&at):
+            match self.path_index.get(at):
                 .Some(row) =>
-                    parent = *row
+                    parent = row
                     break
                 .None => pass
             self.path_walk.push(at)
@@ -530,7 +525,7 @@ impl TableWriter:
             path := self.path_walk.pop().unwrap()
             row := u32(self.path_rows.len())
             self.path_rows.push((parent, path))
-            self.path_index[path] = row
+            self.path_index.set(path, row)
             parent = row
         parent
 
@@ -542,12 +537,12 @@ impl TableWriter:
         [for (_, p) in &self.path_rows => p]
 
     pub fn sym(&mut self, s: u32) -> u32:
-        match self.sym_index.get(&s):
-            .Some(row) => return *row
+        match self.sym_index.get(s):
+            .Some(row) => return row
             .None => pass
         row := u32(self.sym_rows.len())
         self.sym_rows.push(s)
-        self.sym_index[s] = row
+        self.sym_index.set(s, row)
         row
 
     fn row(&mut self, tag: u8, words: &List[u32]) -> u32:
@@ -576,8 +571,8 @@ impl TableWriter:
     ## The row of list `l`, after its items' rows. `.None` when an item
     ## holds a variable.
     pub fn list(&mut self, pool: &Pool, paths: &Paths, l: u32) -> u32?:
-        match self.list_index.get(&l):
-            .Some(row) => return .Some(*row)
+        match self.list_index.get(l):
+            .Some(row) => return .Some(row)
             .None => pass
         n := pool.list_len(l)
         start := self.reserve_words(n)
@@ -585,7 +580,7 @@ impl TableWriter:
             row := self.ty(pool, paths, pool.list_at(l, k))?
             self.ty_words[start + k] = row
         row := self.finish_row(TAG_LIST, start, start + n)
-        self.list_index[l] = row
+        self.list_index.set(l, row)
         .Some(row)
 
     ## A row (§3.4): its keys in content order, then its row parameters
@@ -594,12 +589,16 @@ impl TableWriter:
     ## sorts by its own encoding in a fresh table, which holds only stable
     ## paths and content (`crates/hd_sched/DESIGN.md` §6.5).
     pub fn row_id(&mut self, pool: &Pool, paths: &Paths, r: u32) -> u32?:
-        match self.row_index.get(&r):
-            .Some(row) => return .Some(*row)
+        match self.row_index.get(r):
+            .Some(row) => return .Some(row)
             .None => pass
         d := pool.row_data(r)
         let mut keyed: List[(List[u8], u32)] = List::with_capacity(d.keys.len())
         for k in &d.keys:
+            # One key is in order.
+            if d.keys.len() == 1:
+                keyed.push(([], *k))
+                break
             # The key's own table takes the hashes for its write and gives
             # them back: a move each way, where a copy per key would cost
             # the memo's size per key.
@@ -632,7 +631,7 @@ impl TableWriter:
             self.ty_words[at + 1] = u32(p.index)
             at += 2
         row := self.finish_row(TAG_ROW, start, at)
-        self.row_index[r] = row
+        self.row_index.set(r, row)
         .Some(row)
 
     ## The row of `t`, after the rows of its parts: each part is written
@@ -642,8 +641,8 @@ impl TableWriter:
     ## which keep a content order of their own. `.None` when `t` holds a
     ## variable, which a cache entry never does.
     pub fn ty(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
-        match self.ty_index.get(&t):
-            .Some(row) => return .Some(*row)
+        match self.ty_index.get(t):
+            .Some(row) => return .Some(row)
             .None => pass
         base := self.walk.len()
         self.walk.push((t, false))
@@ -657,7 +656,7 @@ impl TableWriter:
         let last = NONE
         while self.walk.len() > base:
             let (u, expanded) = self.walk.pop().unwrap()
-            if self.ty_index.contains_key(&u):
+            if self.ty_index.contains(u):
                 continue
             if expanded:
                 last = self.ty_row(pool, paths, u)?
@@ -666,7 +665,7 @@ impl TableWriter:
             match self.position(u):
                 .Some(position) =>
                     last = self.row(TAG_KNOWN, &[position])
-                    self.ty_index[u] = last
+                    self.ty_index.set(u, last)
                     continue
                 .None => pass
             if self.hashing:
@@ -680,7 +679,7 @@ impl TableWriter:
                             u32(hash.hi >> 32),
                         ]
                         last = self.row(TAG_HASHED, &words)
-                        self.ty_index[u] = last
+                        self.ty_index.set(u, last)
                         self.hashed_tys.push(u)
                         continue
                     .None => pass
@@ -796,25 +795,27 @@ impl TableWriter:
             # A cache entry holds finished types: inference variables are
             # solved before a body's facts are written.
             .Infer(_) => return .None
-        self.ty_index[t] = row
+        self.ty_index.set(t, row)
         .Some(row)
 
     ## Writes the tables: paths, symbols, then type rows.
     pub fn write(&self, paths: &Paths, w: &mut Writer) -> void:
-        w.len(self.path_rows.len())
+        rows := self.path_rows.len() + self.sym_rows.len() + self.ty_rows.len()
+        let mut out = bytes_out(12 + 24 * rows + 4 * self.ty_words.len())
+        out.len(self.path_rows.len())
         for (parent, path) in &self.path_rows:
-            w.u32(parent)
-            w.u8(paths.kind(path))
-            w.str(paths.segment(path))
-        w.len(self.sym_rows.len())
+            out.u32(parent)
+            out.u8(paths.kind(path))
+            out.str(paths.segment(path))
+        out.len(self.sym_rows.len())
         for s in &self.sym_rows:
-            w.str(paths.symbols.resolve(*s))
-        w.len(self.ty_rows.len())
+            out.str(paths.symbols.resolve(*s))
+        out.len(self.ty_rows.len())
         for r in &self.ty_rows:
-            w.u8(r.tag)
-            w.len(r.end - r.start)
-            for k in r.start..r.end:
-                w.u32(self.ty_words[k])
+            out.u8(r.tag)
+            out.len(r.end - r.start)
+            out.words(&self.ty_words, r.start, r.end)
+        w.append(out.done())
 
 ## What a checked body has beside its TIR, on its own: the tables, the row
 ## `row`, then each of `taken`, a statement, a trait and an implementation of

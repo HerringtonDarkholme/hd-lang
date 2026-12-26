@@ -11,7 +11,7 @@ use pkg.own.shape.lends_arg
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
-use pkg.tir.topo.topology
+use pkg.tir.topo.{step, topology, view}
 use pkg.types.intern.NONE
 
 pub struct Facts:
@@ -151,21 +151,16 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
                 f.blk[m] = u32(i)
                 f.pos[m] = u32(k)
         else if t == tag.STORE:
-            match b.decode_place(b.a[i]):
-                .Some(p) =>
-                    match p.root:
-                        .Local(l) => f.stored[usize(l)] = true
-                        _ => pass
-                .None => pass
+            match view(b, b.a[i]).root:
+                .Local(l) => f.stored[usize(l)] = true
+                _ => pass
         else if t == tag.DROP || t == tag.READ && b.b[i] == READ_MOVE:
-            match b.decode_place(b.a[i]):
-                .Some(p) =>
-                    match p.root:
-                        .Value(v) =>
-                            if !p.proj.is_empty():
-                                f.parted[v] = true
-                        _ => pass
-                .None => pass
+            p := view(b, b.a[i])
+            if !p.whole():
+                match p.root:
+                    .Value(v) => f.parted[v] = true
+                    .Const(v) => f.parted[v] = true
+                    _ => pass
         else if t == tag.BREAK:
             to := b.label_inst[usize(b.a[i])]
             f.breaks[to] = f.breaks.get(&to).copied().unwrap_or(0) + 1
@@ -223,12 +218,9 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         if t == tag.CLOSURE && f.made_by[usize(b.a[i])] == NONE:
             f.made_by[usize(b.a[i])] = u32(i)
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
-            match b.decode_place(b.a[i]):
-                .Some(p) =>
-                    match p.root:
-                        .Local(l) => f.flagged[(f.sub[i], l)] = true
-                        _ => pass
-                .None => pass
+            match view(b, b.a[i]).root:
+                .Local(l) => f.flagged[(f.sub[i], l)] = true
+                _ => pass
         else if t == tag.STORE:
             l := whole_local(b, i)
             if l == NONE || f.declared[usize(l)] != NONE || b.local_flags[usize(l)] & L_PARAM != 0:
@@ -260,14 +252,12 @@ fn names(b: &Body, f: &mut Facts) -> void:
     for i in 0..b.len():
         if b.tags[i] != tag.REF:
             continue
-        match b.decode_place(b.a[i]):
-            .Some(p) =>
-                match p.root:
-                    .Local(l) =>
-                        if !p.proj.contains(&Proj.Deref):
-                            addressed[usize(l)] = true
-                    _ => pass
-            .None => pass
+        p := view(b, b.a[i])
+        match p.root:
+            .Local(l) =>
+                if !p.has_deref(b):
+                    addressed[usize(l)] = true
+            _ => pass
     for i in 0..b.len():
         if b.tags[i] != tag.CLOSURE || b.syn[i] == NONE:
             continue
@@ -313,11 +303,10 @@ fn place(b: &Body, f: &mut Facts, owner: List[u32]) -> void:
 ## The whole local that `Read` or `Store` `i` names, `NONE` for another
 ## place.
 pub fn whole_local(b: &Body, i: usize) -> u32:
-    let .Some(p) = b.decode_place(b.a[i]) else:
-        return NONE
+    p := view(b, b.a[i])
     match p.root:
         .Local(l) =>
-            if p.proj.is_empty(): l else: NONE
+            if p.whole(): l else: NONE
         _ => NONE
 
 ## The one value instruction `i` uses only to decide on its tag, to reach a
@@ -331,14 +320,15 @@ fn part_use(b: &Body, i: usize) -> u32:
     ends := t == tag.LOAN_END || t == tag.DROP
     if !ends && t != tag.READ && t != tag.REF || b.a[i] & BARE_LOCAL != 0:
         return NONE
-    let .Some(p) = b.decode_place(b.a[i]) else:
-        return NONE
+    p := view(b, b.a[i])
     let .Value(v) = p.root else:
         return NONE
     if ends:
         return v
-    match p.proj.first():
-        .Some(.Variant(_)) => v
+    if p.whole():
+        return NONE
+    match step(b.extra[p.from]):
+        .Variant(_) => v
         _ => NONE
 
 ## The value instruction `i` reads only a part of, `NONE` for none.
@@ -347,9 +337,8 @@ fn part_root(b: &Body, i: usize) -> u32:
         return b.a[i]
     if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
         return NONE
-    let .Some(p) = b.decode_place(b.a[i]) else:
-        return NONE
-    if p.proj.is_empty() || p.proj.contains(&Proj.Deref):
+    p := view(b, b.a[i])
+    if p.whole() || p.has_deref(b):
         return NONE
     match p.root:
         .Value(v) => v

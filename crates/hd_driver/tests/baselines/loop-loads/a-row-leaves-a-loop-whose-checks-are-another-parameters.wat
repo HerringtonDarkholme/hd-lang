@@ -83,16 +83,14 @@
           i32.mul
           i32.add
           local.tee $self'2
+          local.get $self'2
           i32.load $heap
           i32.const 1
           i32.add
-          local.tee $t2
-          local.set $t3
-          local.get $self'2
-          local.get $t3
+          local.tee $self'2
           i32.store $heap
     ;; 16 |             if marks[hit] != 1:
-          local.get $t2
+          local.get $self'2
           i32.const 1
           i32.ne
           br_if 2
@@ -175,12 +173,10 @@
               i32.mul
               i32.add
               local.tee $value'2
+              local.get $value'2
               i32.load $heap
               i32.const 1
               i32.sub
-              local.set $self'3
-              local.get $value'2
-              local.get $self'3
               i32.store $heap
     ;; 18 |             for k in 0..4:
               local.get $self'2

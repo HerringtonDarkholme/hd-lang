@@ -80,10 +80,6 @@
     i32.store $heap
     block
       block
-        i32.const 1
-        br_if 0
-        i32.const 1
-        br_if 0
         br 1
       end
     end
@@ -96,17 +92,15 @@
     ;; 25 |         self
     local.get $self
   )
-  (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32) (local $t0 i32)
+  (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32)
     ;; 15 |         *self.calls += 1
     local.get $self
     i32.load $heap
     local.tee $self
+    local.get $self
     i32.load $heap
     i32.const 1
     i32.add
-    local.set $t0
-    local.get $self
-    local.get $t0
     i32.store $heap
     i32.const 0
     i32.const 0

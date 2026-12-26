@@ -60,11 +60,13 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
+    i32.load $heap offset=16
+    local.set $t.len
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $t.len
     call $"impl[T < Clone] List[T] #2.cloned[usize]"
     local.set $t.len
     local.set $t.buffer.capacity
@@ -139,15 +141,13 @@
       call $rt:release_spilled
     end
     ;; 24 |     t.len() + a.len()
+    local.get $t2
     local.get $t0
     i32.load $heap offset=16
-    local.set $t.len
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[usize]]"
-    local.get $t2
-    local.get $t.len
     i32.add
     ;; 22 |     let mut t = a.clone()
     local.get $t0
@@ -256,11 +256,13 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
+    i32.load $heap offset=16
+    local.set $t.len
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $t.len
     call $"impl[T < Clone] List[T] #2.cloned[usize]"
     local.set $t.len
     local.set $t.buffer.capacity
