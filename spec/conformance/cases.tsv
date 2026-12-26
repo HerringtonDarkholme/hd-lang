@@ -6780,6 +6780,7 @@ std/collections/list-methods/list-capacity.hd	runtime	accept	std/collections.md#
 std/collections/list-methods/list-shrink-to-fit.hd	runtime	accept	std/collections.md#r-std-collections.list.shrink-to-fit
 std/text/joining-and-building/string-builder-capacity.hd	runtime	accept	std/text.md#r-std-text.builder.with-capacity
 std/collections/list-methods/list-with-capacity.hd	runtime	accept	std/collections.md#r-std-collections.list.with-capacity
+std/collections/list-methods/lists-past-4-gib-of-heap-wasm64.hd	runtime	accept	std/collections.md#r-std-collections.list.with-capacity
 std/collections/list-methods/list-reserve.hd	runtime	accept	std/collections.md#r-std-collections.list.reserve
 std/collections/list-methods/list-truncate.hd	runtime	accept	std/collections.md#r-std-collections.list.truncate
 std/collections/list-methods/list-split-off.hd	runtime	accept	std/collections.md#r-std-collections.list.split-off
