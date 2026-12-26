@@ -210,7 +210,7 @@ impl Env<'_> {
         for _ in 0..r.count() {
             let node = (t.def(r.u32())?, t.list(r.u32())?);
             let (key, calls, does) = (r.hash(), r.blob(), r.blob());
-            let reads = run.reads_with_decls(self.p, &[node], Reads::read(r), &[]);
+            let reads = run.reads_with_decls(self.p, &[node], self.p.copies.reads(r.blob()), &[]);
             let Some(reads) = reads.filter(|_| r.ok()) else {
                 continue;
             };

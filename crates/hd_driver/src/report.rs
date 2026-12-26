@@ -86,6 +86,8 @@ impl PipelineReport {
 pub struct InlineWork {
     /// The copies asked for that no earlier one answered.
     pub preparations: usize,
+    /// The copies that another instance of the stage had made.
+    pub taken: usize,
     /// Of those, the ones given their instance's cleanup.
     pub simplified: usize,
     /// The rows judged as call sites.

@@ -75,6 +75,19 @@ tests:
         # Function 3 is made once for both of its callers.
         assert_equal(work.work.preparations, 2)
 
+    it("takes what another worker made, and makes none of it again"):
+        copies := box({})
+        for (made, taken) in [(3usize, 0usize), (0, 3)]:
+            let mut world = Fake { copies }
+            define(&mut world, 1, chain(1, 0, &[2, 3, 4]))
+            define(&mut world, 2, chain(2, 2, &[3]))
+            define(&mut world, 3, chain(3, 2, &[]))
+            # Its call stays, which a worker says of it too.
+            define(&mut world, 4, chain(4, 300, &[]))
+            let mut work = inliner_of(world)
+            assert_equal(called(&inlined(&mut work, 1)), [4])
+            assert_equal((work.work.preparations, work.work.taken), (made, taken))
+
     it("visits the calls of a body, not its other rows"):
         for adds in [10usize, 10_000]:
             let mut world = Fake {}

@@ -1,0 +1,77 @@
+## Twelve functions that each copy `outer`, and `inner` and `least` inside it.
+## A test edits `least` between two builds.
+use std.meta.inline
+
+fn least(x: u32) -> u32:
+    x * 3 + 1
+
+fn inner(x: u32) -> u32:
+    least(x) ^ least(x + 1)
+
+fn outer(x: u32) -> u32:
+    inner(x) + inner(x + 7)
+
+@inline(.Never)
+fn user0(x: u32) -> u32:
+    outer(x + 0) | outer(x * 2)
+
+@inline(.Never)
+fn user1(x: u32) -> u32:
+    outer(x + 1) | outer(x * 3)
+
+@inline(.Never)
+fn user2(x: u32) -> u32:
+    outer(x + 2) | outer(x * 4)
+
+@inline(.Never)
+fn user3(x: u32) -> u32:
+    outer(x + 3) | outer(x * 5)
+
+@inline(.Never)
+fn user4(x: u32) -> u32:
+    outer(x + 4) | outer(x * 6)
+
+@inline(.Never)
+fn user5(x: u32) -> u32:
+    outer(x + 5) | outer(x * 7)
+
+@inline(.Never)
+fn user6(x: u32) -> u32:
+    outer(x + 6) | outer(x * 8)
+
+@inline(.Never)
+fn user7(x: u32) -> u32:
+    outer(x + 7) | outer(x * 9)
+
+@inline(.Never)
+fn user8(x: u32) -> u32:
+    outer(x + 8) | outer(x * 10)
+
+@inline(.Never)
+fn user9(x: u32) -> u32:
+    outer(x + 9) | outer(x * 11)
+
+@inline(.Never)
+fn user10(x: u32) -> u32:
+    outer(x + 10) | outer(x * 12)
+
+@inline(.Never)
+fn user11(x: u32) -> u32:
+    outer(x + 11) | outer(x * 13)
+
+pub fn main() -> void:
+    let mut n: u32 = 0
+    n += user0(n)
+    n += user1(n)
+    n += user2(n)
+    n += user3(n)
+    n += user4(n)
+    n += user5(n)
+    n += user6(n)
+    n += user7(n)
+    n += user8(n)
+    n += user9(n)
+    n += user10(n)
+    n += user11(n)
+    if n == 1:
+        panic("one")

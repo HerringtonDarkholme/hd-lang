@@ -4,7 +4,9 @@
 //! (`selfhost/src/program/items.hd` and `build.hd` read them).
 //!
 //! Every answer is a function of the program alone, never of a summary the
-//! walk is still making, so an instance may keep it. It states what it read
+//! walk is still making, so an instance may keep it. Only whether another
+//! instance made a copy yet ([`super::copies`]) is of the moment, and no
+//! result depends on that. It states what it read
 //! ([`super::own::reads`]), by which a later build knows when to build
 //! what used it again.
 
@@ -144,6 +146,8 @@ impl Env<'_> {
             "keep_effects" => self.keep_effects(r, t)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
+            "copy" => self.copy_answer(r, t, w)?,
+            "copied" => self.copied_answer(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
             _ => return None,
         }

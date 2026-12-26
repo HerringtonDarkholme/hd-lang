@@ -28,7 +28,7 @@ use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
-use super::own::reads::{Kind, Reads};
+use super::own::reads::Kind;
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -420,7 +420,8 @@ impl Env<'_> {
             }
             "c_store" => {
                 let place = given.places.get(r.u32() as usize)?;
-                let (reads, wire, scans) = (Reads::of(r.blob()), r.blob(), r.blob());
+                let reads = self.p.copies.reads(r.blob());
+                let (wire, scans) = (r.blob(), r.blob());
                 let body = self.store_written(place, reads, wire, scans)?;
                 w.u32(given.hold(Arc::new(body)));
                 Some(())
