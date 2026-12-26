@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use hd_cache::CacheStore;
-use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
+use hd_driver::{CacheVerification, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 /// `k` modules of 20 small functions and a `run` each, and a `main` that
@@ -49,6 +49,15 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
 }
 
 fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
+    build_with(store, files, CacheVerification::Always)
+}
+
+/// `Always` makes each stored result again, to compare the two.
+fn build_with(
+    store: &dyn CacheStore,
+    files: &[(String, String)],
+    cache_verification: CacheVerification,
+) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -56,6 +65,7 @@ fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     let host = hd_testkit::serial_host(&src, store);
     let packages = Packages {
         level: OptLevel::Optimized,
+        cache_verification,
         ..Packages::default()
     };
     let goal = Goal::Program {
@@ -332,6 +342,30 @@ fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
         ["own/m1/touch", "own/main/main"]
     );
     assert_eq!(warm.counters.inlined_decoded, ["own/main/main"]);
+}
+
+/// What a call of each body does is kept with what each callee does
+/// (`pkg.program.summaries`), so after an edit that leaves what `m0.run` does,
+/// a build finds that of `m0.run` alone again. For each module more it decodes
+/// one body more, the `run` that `main` takes in. The keys of the inlined
+/// bodies hold what every call below them does, and each of a module's 21
+/// bodies was decoded again to find it.
+#[test]
+fn a_release_edit_reads_only_the_edited_body_to_learn_what_calls_do() {
+    let decoded = |modules: usize| {
+        let store = hd_testkit::warm_std_store();
+        build(&store, &program(modules, 1));
+        let edited = program(modules, 2);
+        let warm = build_with(&store, &edited, CacheVerification::TrustValidated);
+        assert_eq!(
+            warm.wasm,
+            build(&hd_testkit::warm_std_store(), &edited).wasm
+        );
+        assert_eq!(warm.counters.misses.get("effects"), Some(&1));
+        assert!(warm.counters.hit("effects") > 21 * modules);
+        warm.counters.bodies_decoded
+    };
+    assert_eq!(decoded(25), decoded(5) + 20);
 }
 
 /// A release build keys each component's owned form, never a node's, so
