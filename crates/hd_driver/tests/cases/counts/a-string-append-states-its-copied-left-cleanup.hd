@@ -1,6 +1,6 @@
 # @dump: own counts wat
 # @build: v8 release
-# expected: a single-use copied left read states its conditional append cleanup; cell appends retire that copy before transferring the place, borrowed reads count nothing, and a RHS call that writes the place prevents transfer.
+# expected: a copied left read counts once and the append consumes it; the store releases what the place holds only where the place no longer holds the string that was read, and a borrowed left with a quiet right counts nothing.
 # `run` and `run_with` keep each closure a value, so `current` keeps its
 # cell; an inlined closure would leave it none (#3018).
 use std.meta.inline

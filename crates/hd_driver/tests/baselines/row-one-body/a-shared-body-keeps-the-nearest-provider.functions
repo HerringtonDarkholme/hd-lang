@@ -103,8 +103,8 @@ rt:release_known
 rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
-rt:str
 rt:ctx_new
+rt:str
 rt:frame#0
 rt:poll_check
 rt:cancel_enter

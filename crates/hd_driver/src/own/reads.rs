@@ -17,7 +17,6 @@
 //! What std's bodies and declarations say has no query: the toolchain's hash
 //! covers them.
 
-use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashSet, PathId, SliceSort as _};
 
 use super::super::{LazyBody, ProgramTables, Run, lock};
@@ -83,10 +82,16 @@ impl Kind {
 
 /// A query and its answer: the kind's byte, whom it asks of, and what that
 /// said.
-type Row = [u8; 33];
+type Row = [u8; ROW];
+
+const ROW: usize = 33;
+
+/// The kind of a row that is no query, but names the place of a shared copy's
+/// reads. None is stored: [`Reads::whole`] leaves none.
+const SHARED: u8 = u8::MAX;
 
 fn row(kind: Kind, id: Hash128, answer: Hash128) -> Row {
-    let mut out = [0; 33];
+    let mut out = [0; ROW];
     out[0] = kind as u8;
     out[1..17].copy_from_slice(&id.0.to_le_bytes());
     out[17..].copy_from_slice(&answer.0.to_le_bytes());
@@ -113,13 +118,36 @@ impl Reads {
         self.0.extend_from_slice(&row(kind, id, answer));
     }
 
-    /// What a stage's job or unit read, as it says it.
-    pub(crate) fn read(r: &mut Reader<'_>) -> Self {
-        Self(r.blob().to_vec())
+    /// Adds that a shared copy was taken, whose reads are at `place` of the
+    /// run's ([`crate::copies`]).
+    pub(crate) fn take(&mut self, place: u32) {
+        let mut row = [0; ROW];
+        row[0] = SHARED;
+        row[1..5].copy_from_slice(&place.to_le_bytes());
+        self.0.extend_from_slice(&row);
     }
 
-    pub(crate) fn of(rows: &[u8]) -> Self {
-        Self(rows.to_vec())
+    /// The reads that `rows` name, with those of each shared copy that they
+    /// say was taken, once, which `reads_of` gives by place.
+    ///
+    /// Cost: the rows of `rows` and of each copy below it, once.
+    pub(crate) fn whole<'a>(rows: &'a [u8], reads_of: impl Fn(u32) -> Option<&'a [u8]>) -> Self {
+        let mut out = Vec::with_capacity(rows.len());
+        let mut seen = HashSet::default();
+        let mut left = vec![rows];
+        while let Some(rows) = left.pop() {
+            for row in rows.as_chunks::<ROW>().0 {
+                if row[0] != SHARED {
+                    out.extend_from_slice(row);
+                    continue;
+                }
+                let place = u32::from_le_bytes([row[1], row[2], row[3], row[4]]);
+                if seen.insert(place) {
+                    left.extend(reads_of(place));
+                }
+            }
+        }
+        Self(out)
     }
 
     pub(crate) fn rows(&self) -> &[u8] {
@@ -383,4 +411,33 @@ fn loan_answer(p: Option<u32>) -> Hash128 {
 /// `Some(v)` and `None` as distinct answers.
 fn optional(v: Option<u64>) -> Hash128 {
     Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy that many took, and one inside it that others took too, are
+    /// read once each.
+    #[test]
+    fn a_job_reads_each_shared_copy_below_it_once() {
+        let note = |reads: &mut Reads, n: u128| reads.note(Kind::Body, Hash128(n), Hash128(n));
+        let mut inner = Reads::default();
+        note(&mut inner, 1);
+        let mut outer = Reads::default();
+        outer.take(0);
+        note(&mut outer, 2);
+        let copies = [inner, outer];
+        let mut job = Reads::default();
+        for _ in 0..3 {
+            job.take(1);
+            job.take(0);
+        }
+        note(&mut job, 3);
+        let whole = Reads::whole(job.rows(), |place| Some(copies.get(place as usize)?.rows()));
+        let mut read: Vec<u128> = whole.bodies().map(|path| path.0).collect();
+        read.sort_stable();
+        assert_eq!(read, [1, 2, 3]);
+        assert_eq!(whole.rows().len(), 3 * ROW);
+    }
 }

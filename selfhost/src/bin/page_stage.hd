@@ -14,7 +14,7 @@
 use pkg.doc.fields.{Answer, Fields}
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
-use pkg.link.host.{INNER, Outside}
+use pkg.link.host.{ASKED, INNER, Outside}
 use pkg.link.program
 use pkg.lsp.ask.new_asker
 use pkg.lsp.page.answer_page
@@ -78,8 +78,9 @@ fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         if asked != LINK:
             panic("the page asks for job $asked of a link")
         outside := box(Outside { compiler })
+        asker := box(Host { compiler, mark: .Some(ASKED) })
         inner := box(Host { compiler, mark: .Some(INNER) })
-        compiler.bytes(1, &program.answer(job, outside, box(Host { compiler }), inner, outside))
+        compiler.bytes(1, &program.answer(job, outside, asker, inner, outside))
 
 fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
     stage := new_stage(box(Host { compiler }), settings)

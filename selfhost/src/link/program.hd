@@ -14,6 +14,7 @@ use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
 use pkg.emit.emitter
 use pkg.emit.layout.too_large
 use pkg.emit.request.{
+    DOUBLE_ADD,
     MUL_DIVIDE,
     OPEN_WORLD,
     OPTIMIZED,
@@ -98,6 +99,7 @@ impl Job:
             (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
             (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
             (self.has(F_MUL_DIVIDE), MUL_DIVIDE),
+            (self.has(F_DOUBLE_ADD), DOUBLE_ADD),
             (self.on(OPEN), OPEN_WORLD),
             (self.on(WIDE), WIDE_ARITHMETIC),
             (self.on(TOOLS | AUDITS), ORIGINS),

@@ -15,7 +15,6 @@ use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::DONE;
-use super::opt_answers::unhex;
 use super::opt_stage::{self, Made, Message};
 use super::own::Node;
 use super::own::reads::Reads;
@@ -189,9 +188,8 @@ impl Env<'_> {
     /// The answer to a question about the summaries of several callees, a
     /// count and their rows: each after what it read, so a job that reads one
     /// depends on no other.
-    pub(super) fn summaries_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    pub(super) fn summaries_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(bytes);
         let t = self.read_told(r, told)?;
         let mut w = Message::new(told);
         for _ in 0..r.count() {

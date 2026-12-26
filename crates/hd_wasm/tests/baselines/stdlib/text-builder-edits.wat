@@ -405,7 +405,7 @@
         if
           i32.const 95 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 778 ;; &"StringBuilder.truncate requires a scalar boundary"
+          i32.const 744 ;; &"StringBuilder.truncate requires a scalar boundary"
           i32.const 49
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)

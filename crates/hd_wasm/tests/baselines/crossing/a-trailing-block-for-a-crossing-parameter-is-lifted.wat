@@ -960,13 +960,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 516 ;; &"a"
+    i32.const 480 ;; &"a"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 517 ;; &"b"
+    i32.const 481 ;; &"b"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     i32.const 40
@@ -1025,7 +1025,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 518 ;; &"c"
+    i32.const 482 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -1275,11 +1275,11 @@
   (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32)
     ;; 23 |         base + i32(words.len())
     i64.const 0
-    i32.const 512 ;; &vtable[wire#1]
+    i32.const 476 ;; &vtable[wire#1]
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     drop
     ;; 22 |     run_wire():
-    i32.const 512 ;; &vtable[wire#1]
+    i32.const 476 ;; &vtable[wire#1]
     ;; 23 |         base + i32(words.len())
     local.get $base
     local.get $words.buffer.ptr

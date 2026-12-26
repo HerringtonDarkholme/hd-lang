@@ -1238,6 +1238,50 @@ mod instantiation_chain_tests {
         }
     }
 
+    /// What a worker prepared for inlining is taken by the others with what
+    /// making it read (`selfhost/src/program/copies.hd`): after an edit to a
+    /// function that is copied through two others, a release build on eight
+    /// threads makes again each body that holds the copy, whichever worker
+    /// made that. One thread shares nothing.
+    #[test]
+    fn a_shared_copy_is_made_again_after_an_edit_to_what_is_inside_it() {
+        const PROGRAM: &str = include_str!("../programs/shared_copies.hd");
+        let program = |least: &str| {
+            let mut sources = MemorySources::default();
+            sources.insert("main.hd", &PROGRAM.replace("x * 3 + 1", least));
+            sources
+        };
+        let release = Packages {
+            level: OptLevel::Optimized,
+            build_profile: BuildProfile::Release,
+            ..Packages::default()
+        };
+        let built = |sources: &MemorySources, store: &MemoryStore, executor| {
+            let host = Host {
+                executor,
+                ..hd_testkit::serial_host(sources, store)
+            };
+            let goal = Goal::Program {
+                entry: "main".into(),
+            };
+            let out = build_packages(&host, "shared_copies", &release, &goal);
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            (out.wasm.expect("wasm"), out.counters.inline_work)
+        };
+        let serial = Executor::Serial(SerialOrder::Priority);
+        let (before, after) = (program("x * 3 + 1"), program("x * 3 + 2"));
+        let store = MemoryStore::default();
+        let (cold, _) = built(&before, &store, Executor::Pool(8));
+        let (warm, _) = built(&after, &store, Executor::Pool(8));
+        let (one, work) = built(&after, &MemoryStore::default(), serial);
+        assert!(cold != one, "the edit changes the program");
+        assert!(warm == one, "eight threads, after the edit");
+        assert_eq!(work.taken, 0);
+        // Each function once: the 12, the three that they copy, and those
+        // of std that `main` runs.
+        assert!(work.preparations < 200, "{work:?}");
+    }
+
     /// A generic local function is lifted (`pkg.tir.lift`, #2180):
     /// each distinct type arguments make one instance of its enclosing
     /// item, which emits that sub-body. `n` types, each instantiating it

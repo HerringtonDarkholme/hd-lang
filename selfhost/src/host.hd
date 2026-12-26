@@ -9,8 +9,8 @@ pub trait Compiler:
     fn source_len(&mut self) -> usize
     ## Writes the source into `into`, which holds `source_len()` bytes.
     fn source(&mut self, into: &mut List[u8]) -> void
-    ## Asks the compiler `request`, UTF-8 words, and gives its answer's
-    ## length in bytes. The front stage's requests are in
+    ## Asks the compiler `request`, which starts with UTF-8 words, and gives
+    ## its answer's length in bytes. The front stage's requests are in
     ## `crates/hd_iface/DESIGN.md` §4.13.
     fn ask(&mut self, request: &List[u8]) -> usize
     ## Writes the last answer into `into`, which holds its length in

@@ -46,7 +46,7 @@ use pkg.inline.flag_fields.candidate
 use pkg.inline.flags.solve_flags
 use pkg.opt.unroll.{run as unroll}
 use pkg.inline.initializers.fold_initializers
-use pkg.inline.memo.{Candidate, Forward, Instance, Link, Memo, Solved, Step, memo}
+use pkg.inline.memo.{Forward, Instance, Link, Memo, Solved, Step, memo}
 use pkg.inline.policy.{
     Form,
     INLINE_THRESHOLD,
@@ -57,7 +57,7 @@ use pkg.inline.policy.{
     result_holds_local,
 }
 use pkg.inline.price.{RowCost, leaf, sized}
-use pkg.inline.program.{Hashed, Hint}
+use pkg.inline.program.{Candidate, Hashed, Hint}
 use pkg.inline.sites.{Asking, Facts, choose, facts}
 use pkg.inline.stack.{MAX_DEPTH, Stack, solving, stack}
 use pkg.mono.folds.{
@@ -92,6 +92,8 @@ pub struct Work:
     pub rows: usize = 0
     ## The copies asked for that no earlier one answered.
     pub preparations: usize = 0
+    ## The copies that another worker had made.
+    pub taken: usize = 0
     ## Of those, the ones given their instance's cleanup.
     pub simplified: usize = 0
     ## The most copies in progress at once, one inside another.
@@ -147,6 +149,8 @@ struct Task:
 
 enum Progress:
     Made(copy: (*Hashed)?)
+    # One that this worker or another had made.
+    Known(copy: (*Hashed)?)
     Wait(task: Task)
 
 # What a row of a round comes to.
@@ -284,7 +288,6 @@ impl[C < RowCost] Inliner[C]:
                 .Some(wanted) =>
                     if release:
                         self.policy.env.reads_open()
-                    self.work.preparations += 1
                     self.work.depth = max(self.work.depth, tasks.len() + 1)
                     key = wanted.clone()
                     next = self.prepare(pool, active, wanted)
@@ -302,11 +305,27 @@ impl[C < RowCost] Inliner[C]:
                     tasks.push(task)
                 .Made(copy) =>
                     if release:
-                        reads := self.policy.env.reads_close()
-                        self.memo.record_reads((key.def, key.args), reads)
+                        reads := self.closed(&key)
+                        self.share(&key, reads)
+                    reply = copy
+                .Known(copy) =>
+                    if release:
+                        _ := self.closed(&key)
                     reply = copy
         *b = root.body
         root.hash
+
+    # Closes the frame of what the answer for `key` read: its number.
+    fn closed(&mut self, key: &Key) -> u32:
+        reads := self.policy.env.reads_close()
+        self.memo.record_reads((key.def, key.args), reads)
+        reads
+
+    # Tells the build's other workers the answer for `key` made here.
+    fn share(&self, key: &Key, reads: u32) -> void:
+        match self.memo.inlined.get(&(key.def, key.args)):
+            .Some(found) => self.policy.env.share(key.def, key.args, found, reads)
+            .None => pass
 
     # Moves `t` until a call of it needs a copy no answer is known for, its
     # key then, or its rounds end. `reply` answers the call it waits on.
@@ -652,15 +671,25 @@ impl[C < RowCost] Inliner[C]:
             self.memo.mark((f.def, f.args), cycle)
 
     # Starts the copy a call of `key` inlines. An instance is made once a
-    # release run; a dev build makes one per explicit call site.
+    # release run, by the first worker that is through with it, as rustc's
+    # workers share what a query gave; a dev build makes one per explicit
+    # call site.
     fn prepare(&mut self, pool: *mut Pool, active: &mut Stack, key: Key) -> Progress:
         hint := self.policy.hint(pool, &key)
         if optimizes() && self.policy.env.release():
             match self.memo.known((key.def, key.args)):
                 .Settled(copy) =>
                     self.memo.note(self.policy.env, (key.def, key.args))
-                    return .Made(copy)
+                    return .Known(copy)
                 .Unsettled => pass
+            match self.policy.env.shared(key.def, key.args):
+                .Some(found) =>
+                    self.work.taken += 1
+                    copy := found.ready()
+                    self.keep(&key, found)
+                    return .Known(copy)
+                .None => pass
+        self.work.preparations += 1
         if !key.local() && optimizes() && self.policy.env.const_fold():
             # Where the folds of its own instance expose a body whose
             # effects all stay in its frame, the copy may be one value

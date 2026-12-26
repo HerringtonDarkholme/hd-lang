@@ -134,7 +134,7 @@
     ;; 11 |     text.split(",")
     local.get $text.0
     local.get $text.1
-    i32.const 811 ;; &","
+    i32.const 777 ;; &","
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0

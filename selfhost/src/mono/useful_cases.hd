@@ -12,16 +12,19 @@ use pkg.types.pool.{EMPTY_LIST, I32, NEVER, VOID}
 
 let FIND: u32 = 90000
 
+# A type that can hold facts: any that is not primitive.
+let HOLDS: u32 = VOID
+
 fn call(b: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
     let callee: Callee = .Item(def, EMPTY_LIST)
     let none: Providers = .None
-    b.call(&callee, args, &none, u32(I32), NONE)
+    b.call(&callee, args, &none, HOLDS, NONE)
 
 fn parameter(b: &mut TirBuilder) -> u32:
-    b.local(u32(I32), 0, L_PARAM, NONE)
+    b.local(HOLDS, 0, L_PARAM, NONE)
 
 fn read(b: &mut TirBuilder, l: u32) -> u32:
-    b.get(l, READ_COPY, u32(I32), NONE)
+    b.get(l, READ_COPY, HOLDS, NONE)
 
 fn close(b: TirBuilder, root: u32) -> Body:
     match b.finish(root, &[], &[]):
@@ -54,7 +57,7 @@ fn analyze(bodies: &List[Body]) -> Useful:
                             key: key(def),
                             item: def,
                             args: targs,
-                            ret: u32(I32),
+                            ret: HOLDS,
                             kind: .Instance,
                         },
                     )
@@ -71,7 +74,7 @@ fn forwarding(item: u32, width: usize, callee: u32, finds: bool) -> Body:
     if finds:
         for arg in &args:
             _ := call(&mut b, FIND, &[*arg])
-    root := b.close_block(block, result, u32(I32), NONE)
+    root := b.close_block(block, result, HOLDS, NONE)
     close(b, root)
 
 pub fn forwarded() -> void:
@@ -106,7 +109,7 @@ pub fn breaks_and_returns() -> void:
     value := read(&mut b, p)
     _ := b.emit(BREAK, label, value, halt, NONE)
     body := b.close_block(inner, NONE, VOID, NONE)
-    result := b.close_loop(label, body, u32(I32), NONE)
+    result := b.close_loop(label, body, HOLDS, NONE)
     _ := b.emit(RETURN, result, NONE, halt, NONE)
     root := b.close_block(block, NONE, halt, NONE)
     producer := close(b, root)
@@ -117,7 +120,21 @@ pub fn breaks_and_returns() -> void:
     arg := read(&mut c, q)
     made := call(&mut c, 1, &[arg])
     sought := call(&mut c, FIND, &[made])
-    at := c.close_block(outer, sought, u32(I32), NONE)
+    at := c.close_block(outer, sought, HOLDS, NONE)
     found := analyze(&[producer, close(c, at)])
     assert_equal(found.flags[&0].clone(), [true])
     assert_equal(found.flags[&1].clone(), [true, false])
+
+# What a number is made from holds the facts of no lookup.
+pub fn numbers() -> void:
+    for (ty, flags) in [(HOLDS, 1usize), (u32(I32), 0)]:
+        let mut b = builder(1, KIND_FN)
+        p := parameter(&mut b)
+        block := b.open_block()
+        arg := read(&mut b, p)
+        let none: Providers = .None
+        length := b.call(&Callee.Item(2, EMPTY_LIST), &[arg], &none, ty, NONE)
+        _ := call(&mut b, FIND, &[length])
+        root := b.close_block(block, NONE, VOID, NONE)
+        found := analyze(&[close(b, root)])
+        assert_equal(found.flags.len(), flags)

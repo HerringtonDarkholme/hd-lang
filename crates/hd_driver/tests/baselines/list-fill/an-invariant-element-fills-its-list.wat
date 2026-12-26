@@ -513,19 +513,19 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 504 ;; &"a"
+    i32.const 470 ;; &"a"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 505 ;; &"b"
+    i32.const 471 ;; &"b"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 506 ;; &"c"
+    i32.const 472 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     ;; 51 |     s := "hd" + "!"

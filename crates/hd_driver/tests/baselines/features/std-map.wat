@@ -1190,7 +1190,7 @@
         local.set $m
         br 1
       end
-      i32.const 404 ;; &"map inserted key is absent"
+      i32.const 370 ;; &"map inserted key is absent"
       i32.const 26
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1219,7 +1219,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 430 ;; &"collection capacity does not fit the address space"
+        i32.const 396 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -1742,7 +1742,7 @@
             local.set $t6
             br 1
           end
-          i32.const 480 ;; &"map found a deleted entry"
+          i32.const 446 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 1
           call_indirect $table0 (param i32 i32)

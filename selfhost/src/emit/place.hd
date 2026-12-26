@@ -29,6 +29,7 @@ use pkg.emit.own.{
 use pkg.emit.request.CHECKED
 use pkg.emit.sym.{DataAddr, with_parts}
 use pkg.emit.unit.{Address, StoredBinding}
+use pkg.emit.value.place_part
 use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, is_const}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.tag
@@ -524,6 +525,87 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     if releases && whole:
         release_old(em, &Lies.Locals(old), t)?
     .Ok(())
+
+## Where the values of a place that a store writes lie: in Wasm locals, in
+## memory past the address in local `at`, or in the Wasm globals of a
+## top-level binding.
+pub enum Spot:
+    Locals(ls: List[u32])
+    Mem(at: u32, leaves: List[Leaf])
+    Globals(binding: Hash128, slots: List[(u32, u8)])
+
+## Where the values of `p`, the place that `Store` `i` writes, lie. The code
+## that finds an address is pushed here.
+##
+## Cost: the steps of `p`, plus its values.
+pub fn spot(em: &mut Em, i: u32, p: &Place) -> Result[Spot, string]:
+    root := root_ty(em, p)?
+    match last_through(em, p)?:
+        .Some((d, _)) =>
+            r := pointer_at(em, i, p, d.step)?
+            return spot_at(em, r, 0, d.target, &p.proj.slice(d.step + 1, p.proj.len()))
+        .None => pass
+    match p.root:
+        .Local(l) =>
+            if em.is_cell(l):
+                c := cell.cell_of(em, l)?
+                return spot_at(em, c, 0, root, &p.proj)
+            match em.homes.locals.get(&l).copied():
+                .Some((at, off)) => return spot_at(em, at, off, root, &p.proj)
+                .None => pass
+            ls := em.local(l)?
+            let .Some(part) = place_part(em, root, &p.proj) else:
+                return .Err("a part out of its local's locals")
+            .Ok(.Locals([for s in &part.slots => ls[usize(*s)]]))
+        .Global(def, _) =>
+            h := em.link.paths.hash(def)
+            em.name_binding(h, def)
+            match em.link.addressed.get(&h).map(fn(at): at.clone()):
+                .Some(slot) =>
+                    a := em.code.local(em.code.ptr())
+                    em.code.address(&slot)
+                    em.code.set(a)
+                    return spot_at(em, a, 0, root, &p.proj)
+                .None => pass
+            let .Some(path) = fields(&p.proj) else:
+                return .Err("a store to a payload")
+            vs := em.classes_of(root)?
+            let (_, part) = fold(em, root, &path)?
+            slots := [for k in part.first..part.first + part.count => (u32(k), vs[k])]
+            .Ok(.Globals(h, slots))
+        _ => .Err("a store to a value")
+
+## The part at `proj` of the `t` value `off` bytes past the address in `at`.
+fn spot_at(em: &mut Em, at: u32, off: u32, t: u32, proj: &List[Proj]) -> Result[Spot, string]:
+    let .Some(path) = fields(proj) else:
+        return .Err("a store to a payload")
+    let (ty, part) = fold(em, t, &path)?
+    .Ok(.Mem(at, [for l in &memory(em, ty)?.leaves => l.after(off + part.offset)]))
+
+## Pushes the first value at `spot`.
+pub fn push_first(em: &mut Em, spot: &Spot) -> void:
+    match spot:
+        .Locals(ls) => em.code.get(ls[0])
+        .Mem(at, leaves) =>
+            em.code.get(at)
+            em.code.load(&leaves[0], 0)
+        .Globals(h, slots) => em.code.global_get(.Storage(h, slots[0]._0, slots[0]._1))
+
+## Writes zeros at `spot`: a value that holds no count.
+pub fn empty_spot(em: &mut Em, spot: &Spot) -> void:
+    match spot:
+        .Locals(ls) =>
+            for l in ls:
+                em.code.zero(*l)
+        .Mem(at, leaves) =>
+            for l in leaves:
+                em.code.get(at)
+                em.code.push_zero(l.val)
+                em.code.store_leaf(l, 0)
+        .Globals(h, slots) =>
+            for (at, class) in slots:
+                em.code.push_zero(class)
+                em.code.global_set(.Storage(h, at, class))
 
 ## Stores the values of `src` as `leaves` of the value `base` bytes past the
 ## address in local `at`.

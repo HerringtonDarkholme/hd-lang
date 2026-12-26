@@ -151,7 +151,7 @@
     i32.const 1
     local.set $t1
     local.tee $alignment'2
-    i32.const 439 ;; &"north"
+    i32.const 405 ;; &"north"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -191,7 +191,7 @@
     i32.const 8
     i32.add
     local.tee $alignment'2
-    i32.const 444 ;; &"south"
+    i32.const 410 ;; &"south"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -263,9 +263,9 @@
             i32.const 2
             i32.ge_u
             if
-              i32.const 449 ;; &"index-out-of-bounds"
+              i32.const 415 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 468 ;; &"list index out of bounds"
+              i32.const 434 ;; &"list index out of bounds"
               i32.const 24
               i32.const 1
               call_indirect $table0 (param i32 i32 i32 i32)

@@ -43,7 +43,7 @@
     i32.const 1
     i32.store8 $heap offset=8
     local.get $t1
-    i32.const 691 ;; &"a"
+    i32.const 657 ;; &"a"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -57,7 +57,7 @@
     i32.const 0
     i32.store8 $heap offset=8
     local.get $t2
-    i32.const 692 ;; &"z"
+    i32.const 658 ;; &"z"
     i32.store $heap
     local.get $t2
     i32.const 1
@@ -288,7 +288,7 @@
     i32.const 104
     i32.add
     i32.const 1
-    i32.const 693 ;; &"c"
+    i32.const 659 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[Cell]"
     local.get $t0
@@ -358,9 +358,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 660 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 713 ;; &"list index out of bounds"
+      i32.const 679 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -378,9 +378,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 660 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 713 ;; &"list index out of bounds"
+      i32.const 679 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -401,9 +401,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 660 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 713 ;; &"list index out of bounds"
+      i32.const 679 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -421,9 +421,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 660 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 713 ;; &"list index out of bounds"
+      i32.const 679 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -482,7 +482,7 @@
     local.get $other
     i32.load $heap
     local.get $other
-    i32.const 737 ;; &"b"
+    i32.const 703 ;; &"b"
     i32.store $heap
     local.get $other
     i32.const 1
@@ -499,7 +499,7 @@
     ;; 19 |     *held = "c"
     i32.load $heap
     local.get $c
-    i32.const 693 ;; &"c"
+    i32.const 659 ;; &"c"
     i32.store $heap
     local.get $c
     i32.const 1

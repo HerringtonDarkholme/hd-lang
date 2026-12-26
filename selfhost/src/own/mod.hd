@@ -21,6 +21,7 @@ pub use self.{
     frame_lends,
     full_copy,
     insert,
+    joins,
     known,
     late,
     lend_parameters,
