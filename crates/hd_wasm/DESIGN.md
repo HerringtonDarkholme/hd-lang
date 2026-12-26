@@ -3106,11 +3106,16 @@ REPL input also get each function's map and the session's new tables.
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its
   callees, what it calls, what it names. The first step sends each other
-  instance of the stage a part of the functions, about equal in length, most
-  as the bytes of their units, and the last brings them back. This is ThinLTO's shape: a short serial step on
-  summaries between backends that run at once. The driver starts the
-  instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow core
-  leaves no thread idle for long. Tables that a rule makes are numbered in
+  instance of the stage a part of the functions, about equal in length, and
+  the last brings them back. This is ThinLTO's shape: a short serial step on
+  summaries between backends that run at once. Most of a part is the stored
+  code of its units, which the instance that links never reads: its job says
+  only where each function's code is in the request, and the driver copies
+  it on the thread of the instance that takes it. The last step also runs
+  the passes on final code (`last.hd`) on each function that the link does
+  not lower afterwards; the link runs them on the others. The driver starts
+  the instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow
+  core leaves no thread idle for long. Tables that a rule makes are numbered in
   the order of their functions, so the bytes are the same with any number of
   parts. On one thread, in a small program and on the page, the instance
   that links does the passes itself. An instance shares no memory with

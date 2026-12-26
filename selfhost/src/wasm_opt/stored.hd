@@ -156,31 +156,58 @@ impl Edits:
         e.finish(f)
 
 ## The functions of one unit whose code is stored: its numbers, and each
-## one's symbol and code.
+## one's symbol and where its code is in the bytes that the link or a worker
+## was given: its start and its length. It stays there until a pass wants it.
 pub struct Stored:
     pub numbers: Numbers
-    pub funcs: List[(u32, List[u8])] = []
+    pub funcs: List[(u32, (usize, usize))] = []
     ## The functions' names, when a check of the bodies may say one.
     pub names: List[string] = []
 
 impl Stored:
-    ## Function `k` with its code read, and changed as `edits` says.
-    pub fn read(&self, k: usize, edits: &Edits) -> Func?:
-        let mut f = next_code(&mut new_in(self.funcs[k]._1.clone(), []))?
+    ## Function `k` with its code read from `source`, and changed as `edits`
+    ## says.
+    pub fn read(&self, k: usize, edits: &Edits, source: &mut In) -> Func?:
+        let (at, len) = self.funcs[k]._1
+        source.r.seek(at)
+        let mut f = next_code(source)?
+        if !source.r.ok() || source.r.pos() != at + len:
+            return .None
         self.numbers.body(&mut f)
         edits.apply(&mut f)
         f.name = self.names.get(k).unwrap_or("")
         .Some(f)
 
     ## How many instructions its functions have.
-    pub fn len(&self) -> usize:
+    pub fn len(&self, source: &mut In) -> usize:
         let n: usize = 0
         for (_, code) in &self.funcs:
-            n += code_len(code)
+            n += code_len(source, code._0)
         n
+
+    ## Writes it for a worker. The code of each function is a hole in what `o`
+    ## holds, which whoever gives the worker its job fills ([`Hole`]).
+    pub fn send(&self, o: &mut Out, holes: &mut List[Hole]) -> void:
+        self.numbers.put(o)
+        o.w.len(self.funcs.len())
+        for (id, code) in &self.funcs:
+            id.put(o)
+            o.w.len(code._1)
+            holes.push(Hole { at: o.w.bytes.len(), from: code._0, len: code._1 })
+        self.names.put(o)
+
+## Bytes that a job leaves out: at `at` of the job, `len` bytes from `from` of
+## the link's request on. The stored code is most of a request, and the link
+## does not touch it.
+pub struct Hole:
+    pub at: usize
+    pub from: usize
+    pub len: usize
 
 ## The functions of a module whose code is stored.
 pub struct Bodies:
+    # The request that holds the code.
+    source: In
     units: List[Stored] = []
     # Where each symbol's code is: its unit and its place there.
     at: Map[u32, (u32, u32)] = {}
@@ -188,12 +215,13 @@ pub struct Bodies:
 
 let FORM: string = "ruled out: a unit's code is of the form it was written in"
 
-pub fn no_bodies() -> Bodies:
-    Bodies {}
+## None yet, of a request `source`.
+pub fn bodies(source: List[u8]) -> Bodies:
+    Bodies { source: new_in(source, []) }
 
 impl Bodies:
     ## Keeps the code of functions `funcs` of a unit whose numbers are `numbers`.
-    pub fn keep(&mut self, numbers: Numbers, funcs: List[(u32, List[u8])]) -> void:
+    pub fn keep(&mut self, numbers: Numbers, funcs: List[(u32, (usize, usize))]) -> void:
         for k in 0..funcs.len():
             self.at[funcs[k]._0] = (u32(self.units.len()), u32(k))
         self.units.push(Stored { numbers, funcs })
@@ -210,7 +238,9 @@ impl Bodies:
     pub fn open(&mut self, id: u32, f: &mut Func) -> void:
         match self.at.remove(&id):
             .Some((unit, k)) =>
-                f.take_code(self.units[unit].read(usize(k), &self.edits).expect(FORM))
+                f.take_code(
+                    self.units[unit].read(usize(k), &self.edits, &mut self.source).expect(FORM),
+                )
             .None => pass
 
     ## Gives each datum that the units name the number `to` says.
@@ -225,7 +255,7 @@ impl Bodies:
         let mut out: List[Stored] = []
         for (n, unit) in replace(&mut self.units, []).into_iter().enumerate():
             let mut unit = unit
-            let mut funcs: List[(u32, List[u8])] = []
+            let mut funcs: List[(u32, (usize, usize))] = []
             for (k, one) in replace(&mut unit.funcs, []).into_iter().enumerate():
                 # Another function may have the symbol now.
                 if self.at.get(&one._0).copied() == .Some((u32(n), u32(k))) && wanted(one._0):
@@ -235,6 +265,10 @@ impl Bodies:
                 out.push(unit)
         self.at = {}
         out
+
+    ## Gives the request away, once [`Bodies.take`] has given the units.
+    pub fn give(&mut self) -> In:
+        replace(&mut self.source, new_in([], []))
 
 impl Coded for Numbers:
     fn put(&self, o: &mut Out) -> void:
@@ -273,21 +307,16 @@ impl Coded for Edits:
             edits.values[g] = constant
         .Some(edits)
 
-impl Coded for Stored:
-    fn put(&self, o: &mut Out) -> void:
-        self.numbers.put(o)
-        o.w.len(self.funcs.len())
-        for (id, code) in &self.funcs:
-            id.put(o)
-            o.w.blob(code)
-        self.names.put(o)
-
-    fn get(i: &mut In) -> Stored?:
-        let numbers: Numbers = read(i)?
-        let mut funcs: List[(u32, List[u8])] = []
-        for _ in 0..i.r.count():
-            funcs.push((read(i)?, i.r.blob()))
-        .Some(Stored { numbers, funcs, names: read(i)? })
+## What [`Stored.send`] wrote next in `i`, its holes filled.
+pub fn received(i: &mut In) -> Stored?:
+    let numbers: Numbers = read(i)?
+    let mut funcs: List[(u32, (usize, usize))] = []
+    for _ in 0..i.r.count():
+        let id: u32 = read(i)?
+        n := i.r.count()
+        funcs.push((id, (i.r.pos(), n)))
+        i.r.skip(n)
+    .Some(Stored { numbers, funcs, names: read(i)? })
 
 tests:
     use pkg.emit.code.{I32, I64}
@@ -336,20 +365,21 @@ tests:
             values: { 20: i32c(7) },
         }
 
-    fn stored(f: &Func) -> Stored:
+    fn stored(f: &Func) -> (Stored, List[u8]):
         let mut o = new_out()
         f.put_code(&mut o)
-        Stored { numbers: numbers(), funcs: [(5, o.w.bytes)] }
+        (Stored { numbers: numbers(), funcs: [(5, (0, o.w.bytes.len()))] }, o.w.bytes)
 
     it("a stored function reads back in the module's numbers, with the changes made"):
         f := sample()
-        one := stored(&f)
-        assert_equal(one.len(), f.body.len())
+        let (one, bytes) = stored(&f)
+        let mut source = new_in(bytes, [])
+        assert_equal(one.len(&mut source), f.body.len())
         let mut whole = f.clone()
         numbers().func(&mut whole)
-        assert(one.read(0, &Edits {}).unwrap() == whole)
+        assert(one.read(0, &Edits {}, &mut source).unwrap() == whole)
         edits().apply(&mut whole)
-        got := one.read(0, &edits()).unwrap()
+        got := one.read(0, &edits(), &mut source).unwrap()
         assert(got == whole)
         assert(
             text(&got)
@@ -377,8 +407,8 @@ tests:
         assert_equal(named(&thin), named(&whole))
 
     it("the last function that a symbol has is the one that is read"):
-        first := stored(&sample())
-        let mut bodies = no_bodies()
+        let (first, bytes) = stored(&sample())
+        let mut bodies = bodies(bytes)
         bodies.keep(numbers(), first.funcs.clone())
         bodies.keep(numbers(), first.funcs.clone())
         bodies.keep(numbers(), [(6, first.funcs[0usize]._1.clone())])

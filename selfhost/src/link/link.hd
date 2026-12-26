@@ -37,14 +37,16 @@ use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
+use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.module
 use pkg.wasm_opt.module.Settings
+use pkg.wasm_opt.stored.bodies
 use pkg.wasm_opt.tables.records
 
 ## The module of the program `input`.
 pub fn link(input: Input) -> Result[Linked, string]:
     let mut input = input
-    let mut l = linker(&input)
+    let mut l = linker(&mut input)
     acyclic := input.asked.acyclic
     let cold = merge(&mut l, &mut input)?
     entries := entry(&mut l, &input)?
@@ -78,6 +80,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         acyclic: l.p.acyclic,
         skipped,
         double: input.double,
+        limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
     }
     optimize(&mut l, &settings)
     lower(&mut l)?
@@ -128,7 +131,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
     .Ok(linked)
 
 # An empty module for the program, which knows what `input` says of it.
-fn linker(input: &Input) -> Linker:
+fn linker(input: &mut Input) -> Linker:
     asked := &input.asked
     let mut p = Program {
         runtime: asked.runtime.clone(),
@@ -149,6 +152,7 @@ fn linker(input: &Input) -> Linker:
     l.m.check.on = input.verify
     l.m.crew = input.crew
     l.m.workers = input.workers
+    l.m.bodies = bodies(replace(&mut input.source, []))
     for i in &input.insts:
         if i.flags & RUNTIME != 0:
             _ := l.p.rt_insts.insert(i.key)
@@ -308,6 +312,8 @@ fn bulk_operations(l: &mut Linker) -> void:
     # A helper that this names is written by the next walk of the program, and
     # has none itself.
     for k in 0..l.m.funcs.len():
+        if l.m.is_final(k):
+            continue
         let .Some(f) = l.m.funcs[k].take() else:
             continue
         let mut f = f
@@ -323,7 +329,7 @@ tests:
     use pkg.emit.unit.Unit
     use pkg.link.input.{Inst, decode_input}
     use pkg.wasm_opt.ins.i32c
-    use pkg.wasm_opt.case.case
+    use pkg.wasm_opt.case.{case, crew}
     use pkg.link.probe.{body, function_names, host, request, sections, unit}
     use std.testing.{assert, assert_equal}
 
@@ -373,7 +379,7 @@ tests:
             )
             input.insts.push(Inst { key: key(6), unit: unit("release", [], [], "") })
             input.inline_counts = inline_counts
-            let mut l = linker(&input)
+            let mut l = linker(&mut input)
             _ := merge(&mut l, &mut input).unwrap()
             l.exports.push(("a", 0))
             optimize(&mut l, &Settings { inline_counts: input.inline_counts })
@@ -431,6 +437,26 @@ tests:
         code := sections(&whole).find(fn(s): s._0 == "10").unwrap()._1
         assert(code.contains(&0x11))
         assert(!function_names(&whole).contains(&"init"))
+
+    # The workers' jobs leave the stored code out, and say where it is.
+    it("a crew of any size links the stored code of a program as one instance does"):
+        let mut units = units()
+        for k in 0..4:
+            units.push(
+                unit(
+                    "long $k",
+                    [host("seen")],
+                    [],
+                    "i32 $k; i32 1; I32Add; call #0; ".repeat(2500),
+                ),
+            )
+        let (bytes, tys) = request(units, 8, true).encode()
+        alone := link(decode_input(bytes.clone(), tys.clone()).unwrap()).unwrap().wasm
+        for size in [2usize, 3]:
+            let mut input = decode_input(bytes.clone(), tys.clone()).unwrap()
+            input.crew = .Some(crew(size, bytes.clone()))
+            input.workers = size
+            assert(link(input).unwrap().wasm == alone)
 
     it("the sections of a module are in the order that an engine asks"):
         let mut input = request(units(), 1, false)
