@@ -3,6 +3,7 @@
 ## pure query. The second is the passes other modules own, which the inliner
 ## runs on its copies.
 use pkg.hash.xxh3.Hash128
+use pkg.inline.judged.{Judged, judged}
 use pkg.opt.static_data.env.Constant
 use pkg.own.writes.Writes
 use pkg.tir.body.{Body, Callee}
@@ -36,6 +37,8 @@ pub struct Signature:
 pub struct Hashed:
     pub body: Body
     pub hash: Hash128
+    ## What the calls that may take the body asked of it.
+    pub judged: *mut Judged = judged()
 
 ## A closure's code as a function body, whose first locals are its
 ## captures, with whether each shares its variable through a cell.

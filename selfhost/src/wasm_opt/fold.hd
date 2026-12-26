@@ -8,6 +8,7 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts}
 use pkg.wasm_opt.frame.{Frame, frame_in}
 use pkg.wasm_opt.ins.{
+    op_code,
     GLOBAL_GET,
     arg,
     code,
@@ -355,10 +356,10 @@ pub fn narrow(f: &mut Func) -> bool:
     let stores = false
     let masks = false
     for at in 0..f.body.len():
-        c := code(&f.body[at])
+        c := op_code(&f.body[at])
         if c == op.I32_STORE8 || c == op.I32_STORE16:
             stores = true
-        else if c == op.I32_AND && at > 0 && code(&f.body[at - 1]) == op.I32_CONST:
+        else if c == op.I32_AND && at > 0 && op_code(&f.body[at - 1]) == op.I32_CONST:
             masks = true
     if !stores || !masks:
         return false

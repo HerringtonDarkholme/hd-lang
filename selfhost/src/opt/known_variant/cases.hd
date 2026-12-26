@@ -1,7 +1,7 @@
 ## Bodies the known-variant tests build. The enum's type is opaque to the
 ## pass: `bool` stands in.
 use std.testing.{assert, assert_equal}
-use pkg.opt.known_variant.arguments.counted_arguments
+use pkg.opt.known_variant.arguments.{counted_arguments, holders}
 use pkg.opt.known_variant.run.{counted, projections}
 use pkg.opt.known_variant.state.Check
 use pkg.opt.known_variant.walk.Given
@@ -242,7 +242,10 @@ fn chain(links: u32, lend: bool, before: bool) -> (List[Given], usize):
     body := b.finish(end, &[], &[]).unwrap()
     let mut work: usize = 0
     args := counted_arguments(&body, &mut work)
-    (args.given(&body, usize(c)), work)
+    given := args.given(&body, usize(c))
+    # The first look says no only where nothing is given.
+    assert(given.is_empty() || holders(&body).may_give(&body, usize(c)))
+    (given, work)
 
 # Two maps of one value: a constructor's, or parameter 0's referent's.
 fn maps(plan: &TagMap, ty: u32, variant: u32?, clobber: bool) -> (Body, List[usize]):
@@ -502,6 +505,19 @@ tests:
             let mut work: usize = 0
             _ := counted(&mut b, writes, .None, &[], 32, &mut work)
             assert_equal(*asked, want)
+
+    it("leaves a body with one test or one comparison after one look"):
+        # One look at each row, and none of the tree or the keys.
+        let (_, work, size) = folded(nests(1, 1, false, .Nothing), true, &[])
+        assert_equal(work, size)
+        let (_, work, size) = decided(tests_of(1, 0, P_LT, P_LT, false, NONE))
+        assert_equal(work, size)
+        let (folds, work, size) = decided(tests_of(1, 1, P_LT, P_LT, false, NONE))
+        assert(folds == 1 && work > size)
+        # A constructor or a given variant decides the one test.
+        assert_equal(folded(built(1, false, .None), true, &[])._0, 1)
+        given := [Given { param: 0, deref: false, variant: 1 }]
+        assert_equal(folded(built(1, true, .None), true, &given)._0, 1)
 
     it("takes linear work in width and depth"):
         small := folded(nests(100, 2, true, .Nothing), true, &[])

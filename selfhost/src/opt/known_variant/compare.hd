@@ -14,6 +14,7 @@
 ## comparison and per check need in the walk.
 use pkg.opt.known_variant.sets.{Set, only}
 use pkg.opt.known_variant.state.{
+    Access,
     Check,
     Compares,
     Pair,
@@ -71,12 +72,19 @@ fn holds(op: u32) -> u64:
         return EQ
     if op == P_NE: LT | GT else: 0
 
-## Whether `b` has a comparison, the only source of a fact.
-pub fn candidates(b: &Body) -> bool:
-    for i in 0..b.len():
-        if b.tags[i] == PRIM && holds(b.a[i]) != 0:
-            return true
-    false
+## Whether row `i` compares, the only source of a fact.
+pub fn compares(b: &Body, i: usize) -> bool:
+    b.tags[i] == PRIM && holds(b.a[i]) != 0
+
+## Whether row `i` may hold a check a comparison decides.
+pub fn checks(b: &Body, i: usize, access: Access) -> bool:
+    if b.tags[i] == INTRINSIC:
+        return b.a[i] == I_STR_INDEX
+    if b.tags[i] != CALL:
+        return false
+    match b.callee(i):
+        .Some(c) => access(&c).is_some()
+        .None => false
 
 ## Whether a proof cleared call `i`'s check of its arguments.
 pub fn call_check_cleared(b: &Body, i: usize) -> bool:
