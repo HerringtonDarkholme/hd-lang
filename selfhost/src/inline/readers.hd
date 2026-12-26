@@ -6,7 +6,7 @@
 ## at most 64 references with the caller's index and its fixed link budget,
 ## and all copies splice in one rebuild.
 use pkg.hash.xxh3.Hash128
-use pkg.inline.calls.{Site, inline_sites, loan_sites, plain_call}
+use pkg.inline.calls.{Site, inline_sites, loan_sites, plain_call, unshared}
 use pkg.inline.cells.Cells
 use pkg.inline.data.fold_from
 use pkg.inline.memo.{Instance, Memo}
@@ -103,7 +103,7 @@ pub fn inline_readers[C < RowCost](
         if !p.fits_size(pool, &copy, threshold, &p.rows):
             continue
         places := p.place_refs(pool, b, r.call, &copy, &loans)
-        copies.push(Site { call: r.call, copy, by_ref: r.refs | places, places })
+        copies.push(Site { call: r.call, copy: unshared(copy), by_ref: r.refs | places, places })
         digest.hash(r.copy.hash)
         for h in &used:
             digest.hash(*h)

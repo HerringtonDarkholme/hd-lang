@@ -11,7 +11,7 @@
 ## one count of the uses and a worklist each row enters once.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.drop_dead_reads
-use pkg.inline.calls.{Site, copyable, inline_sites}
+use pkg.inline.calls.{Site, copyable, inline_sites, unshared}
 use pkg.inline.cells.Cells
 use pkg.inline.extract.function_body
 use pkg.inline.policy.{COPY_METADATA_BUDGET, INLINE_THRESHOLD, Policy}
@@ -248,7 +248,7 @@ fn copy_codes[C < RowCost](
             taken = p.read_only_inputs(pool, &refs, &copy, p.site_lends(pool, b, t.call))
         if !taken || !p.bind_call(pool, b, t.call, &mut copy, true):
             continue
-        sites.push(Site { call: t.call, copy, by_ref: mask })
+        sites.push(Site { call: t.call, copy: unshared(copy), by_ref: mask })
         dead.push(b.a[t.read])
         used.push((t.source, t.sub))
     if sites.is_empty():

@@ -389,13 +389,14 @@ pub fn side_groups(b: &Body, groups: usize, group: &List[u32]) -> List[SideRows]
         out[usize(group[usize(row.call)])].loan_slots.push(row.clone())
     out
 
-## `b`'s side rows, taken out of it.
-pub fn take_side(b: &mut Body) -> SideRows:
+## `b`'s side rows, without its pending declaration roles, which its caller
+## settles.
+pub fn side_rows(b: &Body) -> SideRows:
     SideRows {
-        borrowed: replace(&mut b.inlined.borrowed, []),
-        fallback: replace(&mut b.fallback, []),
-        held: replace(&mut b.held_args, []),
-        loan_slots: replace(&mut b.loan_slots, []),
+        borrowed: [for row in &b.inlined.borrowed if row._1 != NONE => *row],
+        fallback: b.fallback.clone(),
+        held: b.held_args.clone(),
+        loan_slots: b.loan_slots.clone(),
     }
 
 fn kept[M < Remap](map: &M, w: u32) -> u32?:
