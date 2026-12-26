@@ -11,8 +11,8 @@
 //! A stage whose Rust is gone has the bootstrap check that stays: the
 //! reference of the syntax and resolve stages is the one that the last
 //! release built from the same sources, embedded in this test
-//! (`hd_stages`), whose columns `hd_testkit::stages::whole_view` and the
-//! driver's `resolve_trace` render. The stage here is built by this
+//! (`hd_stages`), whose views `hd_testkit::stages::whole_view` and the
+//! driver's `resolve_trace` give. The stage here is built by this
 //! checkout's `hd`, so a difference is one between the two compilers.
 //!
 //! ```sh
@@ -948,10 +948,9 @@ fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) ->
     Stage0Build { wasm_size, times }
 }
 
-/// The rendering of `view` for a whole file in this process, from what the
-/// embedded syntax stage gave: the stage views of
-/// `hd_testkit::stages::whole_view`, and `skim`, the bytes of the file's skim,
-/// as `selfhost/src/syntax/view.hd` renders it.
+/// The rendering of `view` for a whole file, by `selfhost/src/syntax/view.hd`
+/// as the last release built it (`hd_testkit::stages::whole_view`), but for
+/// `skim`: the bytes of the skim that the embedded syntax stage gave.
 fn rust_view(view: &str, text: &str) -> Option<String> {
     if view != "skim" {
         return hd_testkit::stages::whole_view(view, text);
@@ -1174,7 +1173,7 @@ fn is_std_unit(path: &str) -> bool {
 }
 
 /// A unit interface a build leaves: its path and blob.
-type Unit = (String, std::sync::Arc<[u8]>);
+type Unit = (String, hd_driver::CacheSection);
 
 /// How many corpus files one analyze build of the check inputs takes,
 /// each as its own module: past about 64 the fixed work per build is

@@ -1,0 +1,171 @@
+## A case of the suite, and the fixture that it builds
+## (`spec/conformance/README.md` "Package Roles", "Package Trees").
+use pkg.conformance.headers.Headers
+use pkg.conformance.suite.{Files, SPEC, Suite, below, names, text}
+use pkg.modules.paths.{Role, role_of}
+use std.encoding.{Deserialize, Serialize}
+
+## When a case's verdict is known.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub enum Phase:
+    Parse
+    Type
+    Runtime
+
+impl Phase:
+    pub fn name(self) -> string:
+        match self:
+            .Parse => "parse"
+            .Type => "type"
+            .Runtime => "runtime"
+
+## A row of `spec/conformance/cases.tsv`.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub struct Case:
+    ## Below `spec/conformance`.
+    pub path: string
+    pub phase: Phase
+    ## `accept`, `reject` or `panic`.
+    pub expectation: string
+    pub specification: string
+
+impl Case:
+    ## The tier of a runtime case: `std` for a stdlib chapter's, else `lang`.
+    pub fn tier(&self) -> string:
+        if self.specification.starts_with("std/"): "std" else: "lang"
+
+    ## The file of the rule.
+    pub fn chapter(&self) -> string:
+        self.specification.split("#").next().unwrap_or("")
+
+    ## Whether its path or its rule contains one of `parts`.
+    pub fn named(&self, parts: &List[string]) -> bool:
+        parts.any(fn(p): self.path.contains(*p) || self.specification.contains(*p))
+
+## The rows of the index, in order.
+pub fn index!() -> Result[List[Case], string] $ Suite:
+    let mut cases: List[Case] = []
+    for line in text!("$SPEC/cases.tsv")?.lines().skip(1):
+        fields := line.split("\t").collect::[List[string]]()
+        if fields.len() != 4:
+            return .Err("bad cases.tsv row: $line")
+        phase := match fields[1]:
+            "parse" => Phase.Parse
+            "type" => Phase.Type
+            "runtime" => Phase.Runtime
+            other => return .Err("unknown conformance phase $other")
+        cases.push(
+            Case { path: fields[0], phase, expectation: fields[2], specification: fields[3] },
+        )
+    .Ok(cases)
+
+## The program of a case.
+pub struct Fixture:
+    pub text: string
+    pub headers: Headers
+    ## The package that its files are: `std` for a file of the standard library.
+    pub package: string = "fixture"
+    ## The path of `text` in the package.
+    pub primary: string = "main.hd"
+    ## Whether it is a file of a package tree, whose doc tests count.
+    pub tree: bool = false
+    ## The package's other files. For `std` they are beside its own.
+    pub files: Files = []
+    ## The packages that it requires, each by its name.
+    pub deps: List[(string, Files)] = []
+    pub checked: bool = false
+
+impl Fixture:
+    ## A single file.
+    pub fn single(text: string, checked: bool) -> Fixture:
+        Fixture { text, headers: Headers::read(text), checked }
+
+    ## The package's files, with `more`.
+    pub fn sources(&self, more: Files = []) -> Files:
+        let mut files = self.files.clone()
+        files.push((self.primary, self.text))
+        files.extend(more)
+        files
+
+    ## Whether its file is a test module or an integration test.
+    pub fn test_code(&self) -> bool:
+        role_of(self.primary) == Role.Test
+
+    ## Whether only the tests of its own file run it, in a package tree.
+    pub fn tree_tests(&self) -> bool:
+        self.tree && self.headers.tree_tests(self.test_code())
+
+# The stem of a fixture's file.
+fn stem(path: string) -> string:
+    name := path.rsplit_once("/").map(fn(p): p._1).unwrap_or(path)
+    name.strip_suffix(".hd").unwrap_or(name)
+
+## The fixture of `case`, whose text is `source`. A header that names no place
+## for it is `unsupported:Discover`, and a file that does not read is a crash.
+##
+## Cost: one read per file of its tree, or of the packages of its tier.
+pub fn fixture!(case: &Case, source: string, checked: bool) -> Result[Fixture, string] $ Suite:
+    let mut found = Fixture::single(source, checked)
+    unplaced := "unsupported:Discover"
+    # Each tier has trees and packages of its own.
+    tier := "$SPEC/${case.path.split("/").next().unwrap_or("")}"
+    if (role := found.headers.role()).is_some():
+        found.primary = match role.unwrap_or(""):
+            "library" => "src/lib.hd"
+            "root-application" => "src/main.hd"
+            "standard-library" => "conformance/${stem(case.path)}.hd"
+            _ => return .Err(unplaced)
+        if role == .Some("standard-library"):
+            found.package = "std"
+        else:
+            found.deps = packages!("$tier/packages").map_err(crash)?
+    else if (tree := found.headers.tree()).is_some():
+        let .Some((name, path)) = tree.unwrap_or("").split_once("/") else:
+            return .Err(unplaced)
+        found.tree = true
+        found.primary = path
+        found.files = loaded!("$tier/trees/$name").map_err(crash)?.filter(fn(f): f._0 != path)
+    else if (layout := found.headers.layout()).is_some():
+        found.primary = match layout.unwrap_or(""):
+            "test-module" => "src/${stem(case.path)}_test.hd"
+            "integration" => "tests/${stem(case.path)}.hd"
+            _ => return .Err(unplaced)
+    .Ok(found)
+
+## The verdict of a case that something other than its program failed.
+pub fn crash(why: string) -> string:
+    "crash:$why"
+
+# The `.hd` files below `folder`, with `prefix` before their paths.
+fn loaded!(folder: string, prefix: string = "") -> Result[Files, string] $ Suite:
+    let mut files: Files = []
+    for path in below!(folder, ".hd")?:
+        files.push(("$prefix$path", text!("$folder/$path")?))
+    .Ok(files)
+
+# The packages of a tier's multi-package environment: each folder of `folder`,
+# in byte order, whose files are below the source root.
+fn packages!(folder: string) -> Result[List[(string, Files)], string] $ Suite:
+    let mut packages: List[(string, Files)] = []
+    for name in names!(folder, fn(_name, inner): inner)?:
+        at := "$folder/$name"
+        # A packaged library is tested from its shipped sources, not from a
+        # copy under the fixtures.
+        match $.use(Suite).read!("$at/package-root.txt")?:
+            .Some(root) =>
+                shipped := joined("$at/${root.trim()}")
+                let mut files = loaded!("$shipped/src", "src/")?
+                files.push(("hd.toml", text!("$shipped/hd.toml")?))
+                packages.push((name, files))
+            .None => packages.push((name, loaded!(at, "src/")?))
+    .Ok(packages)
+
+# A path without its `..` parts.
+fn joined(path: string) -> string:
+    let mut parts: List[string] = []
+    for part in path.split("/"):
+        if part == "..":
+            _ := parts.pop()
+        else if part != ".":
+            parts.push(part)
+    parts.join("/")

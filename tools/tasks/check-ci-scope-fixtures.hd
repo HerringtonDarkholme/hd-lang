@@ -134,6 +134,9 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     assert_equal((docs.run, docs.packages), ("false", "false"))
     host := change!(script, root, "crates/hd_command/src/main.rs")
     assert_equal((host.run, host.conformance, host.driver_tests), ("true", "false", "false"))
+    # The runner of the CLI cases, which the host jobs run too.
+    cases := change!(script, root, "tools/src/conformance/cli_run.hd")
+    assert_equal((cases.run, cases.conformance, cases.driver_tests), ("true", "false", "false"))
     # A list longer than a pipe holds (64 KiB), whose first path decides.
     git!(root, ["checkout", "-q", "--detach", "base"])
     long := "a".repeat(200)

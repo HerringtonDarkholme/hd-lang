@@ -1,0 +1,146 @@
+## std's own tests: the `tests:` blocks of its modules, the tests of its runtime
+## modules, which only a module of std may use (`module.rt.std-only`), and the
+## examples in its documentation.
+use pkg.conformance.case.{Fixture, crash}
+use pkg.conformance.judge.{Judge, Ran}
+use pkg.conformance.settings.Settings
+use pkg.conformance.suite.{Suite, below, names, text}
+use pkg.doc.examples.documentation
+use pkg.modules.paths.module_below
+use std.encoding.{Deserialize, Serialize}
+
+let STD: string = "lib/std"
+# Files that join std as `rt_tests/NAME`, in a unit above its root one, since
+# they use the root modules, which the runtime's unit does not reach.
+let RUNTIME: string = "crates/hd_driver/tests/std_rt"
+
+# Those that ask the checked runtime what is allocated.
+let CHECKED: List[string] = ["rt_tests/room_tests.hd", "rt_tests/loop_exit_tests.hd"]
+
+# Those that also run checked in a run that is not, for what a test of owned
+# values must cover.
+let CHECKED_TOO: List[string] = [
+    "rt_tests/drop_tests.hd",
+    "rt_tests/dyn_call_tests.hd",
+    "rt_tests/inline_drop_tests.hd",
+    "rt_tests/wide_drop_tests.hd",
+    "rt_tests/ref_tests.hd",
+    "rt_tests/header_field_tests.hd",
+    "rt_tests/parameter_join_tests.hd",
+]
+
+## The tests of one module.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub struct Module:
+    ## Its path in std, which `HD_CONFORMANCE_ONLY` matches after `std/`.
+    pub path: string
+    pub checked: bool
+
+## The modules whose tests a run takes: those of the parts in `only`, or each.
+##
+## Cost: one read of each file of std.
+pub fn modules!(settings: &Settings) -> Result[List[Module], string] $ Suite:
+    let mut paths: List[string] = []
+    for path in below!(STD, ".hd")?:
+        if text!("$STD/$path")?.contains("\ntests:"):
+            paths.push(path)
+    for name in names!(RUNTIME, fn(name, _inner): name.ends_with("_tests.hd"))?:
+        paths.push("rt_tests/$name")
+    chosen := chosen(paths, "std", settings)?
+    let mut found: List[Module] = []
+    for path in &chosen:
+        found.push(Module { path: *path, checked: settings.checked || CHECKED.contains(path) })
+    if !settings.checked:
+        for path in &chosen:
+            if CHECKED_TOO.contains(path):
+                found.push(Module { path: *path, checked: true })
+    .Ok(found)
+
+# The paths that a part of `HD_CONFORMANCE_ONLY` names, with `prefix/` before
+# them.
+fn chosen(paths: List[string], prefix: string, settings: &Settings) -> Result[List[string], string]:
+    all := paths.len()
+    chosen := match &settings.only:
+        .Some(parts) =>
+            paths.filter(fn(path):
+                parts.any(fn(p): "$prefix/$path".contains(*p))
+            )
+        .None => paths
+    if settings.only.is_none():
+        settings.guard(chosen.len(), all)?
+    if chosen.is_empty():
+        return .Err("HD_CONFORMANCE_ONLY selects no module of $prefix/")
+    .Ok(chosen)
+
+## Runs the tests of `module` as the suite runs a case's.
+pub fn run_module!(settings: Settings, module: Module) -> Ran $ Suite:
+    engine := settings.engines.judge()
+    let mut judge = Judge::new(settings, "std/${module.path}")
+    file := match module.path.strip_prefix("rt_tests/"):
+        .Some(name) => "$RUNTIME/$name"
+        .None => "$STD/${module.path}"
+    let ran: Result[usize, string] = match text!(file):
+        .Err(why) => .Err(crash(why))
+        .Ok(source) =>
+            f := Fixture {
+                ...Fixture::single(source, module.checked),
+                package: "std",
+                primary: module.path,
+            }
+            judge.std_tests!(&f)
+    match &ran:
+        .Ok(count) =>
+            checked := if module.checked: ", checked" else: ""
+            judge.ran
+                .note = "std runtime hd tests (linear backend$checked) on $engine: ${module.path}, $count cases pass"
+        .Err(_) => pass
+    judge.done!(ran.map(fn(_count): pass))
+
+## The modules of std whose documentation a run takes.
+pub fn documented!(settings: &Settings) -> Result[List[string], string] $ Suite:
+    # The driver writes this one for each program.
+    paths := below!(STD, ".hd")?.filter(fn(p): p != "rt/entry/mod.hd")
+    chosen(paths, "std-doc", settings)
+
+## Runs each `hd` block in the documentation of the module at `path`, as
+## `cli.doc.include.std` expands it. No other run has std's doc tests.
+pub fn run_documentation!(settings: Settings, path: string) -> Ran $ Suite:
+    engine := settings.engines.judge()
+    checked := settings.checked
+    let mut judge = Judge::new(settings, "std-doc/$path")
+    ran := run_docs!(&mut judge, path, checked)
+    match &ran:
+        .Ok(count) if count > 0 => judge.ran.note = "std doc tests on $engine: $path, $count pass"
+        _ => pass
+    judge.done!(ran.map(fn(_count): pass))
+
+# How many doc tests of the module at `path` pass.
+fn run_docs!(judge: &mut Judge, path: string, checked: bool) -> Result[usize, string] $ Suite:
+    source := text!("$STD/$path").map_err(crash)?
+    if !source.contains("```") && !source.contains("@include("):
+        return .Ok(0)
+    module := module_below("src/$path")
+    # A pure reader cannot ask for the includes, so a first reading names them.
+    let mut files: Map[string, string] = {}
+    if source.contains("@include("):
+        for name in included(source, module):
+            match $.use(Suite).read!("$STD/$name").map_err(crash)?:
+                .Some(text) => files[name] = text
+                .None => pass
+    read := fn(name: string) -> Result[string, string]:
+        files.get(&name).copied().ok_or("$name is no file of std")
+    docs := match documentation(source, module, "std", true, read):
+        .Ok(found) => found.examples
+        .Err(e) => return .Err(crash("line ${e.line}: ${e.message}"))
+    # Its programs are beside no file.
+    f := Fixture { ...Fixture::single("", checked), primary: "src/$path", tree: true }
+    judge.std_docs!(&f, &docs)?
+    .Ok(docs.len())
+
+# The paths that the documentation in `source` includes. The reading after this
+# one reports what is wrong with it.
+fn included(source: string, module: string) -> List[string]:
+    empty := fn(_name: string) -> Result[string, string]: .Ok("")
+    match documentation(source, module, "std", false, empty):
+        .Ok(found) => found.includes
+        .Err(_) => []

@@ -344,7 +344,8 @@ pub fn drift(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
         )
     if blocks.len() == 0:
         return
-    collect_drift(blocks, &decls.derived(), out)
+    targets := [for (block, _) in &blocks => block.target]
+    collect_drift(blocks, &decls.derived(&targets), out)
 
 # The two derives of a target and package with the smallest names, of
 # different traits: a block takes the first that is not its own trait.

@@ -1,0 +1,779 @@
+## The loop of a run's front half ([`Run`]): what the run is about, which
+## stored rows still hold, and which jobs are left, in which order.
+##
+## The compiler starts it with the module graph ([`Run.start`]) and tells it
+## which jobs ended ([`Run.told`]). Each time it answers with what to take
+## from the records and with the jobs that can start now, which the compiler
+## runs on its threads. The compiler decides nothing: a run on one thread and
+## one on sixteen are told the same things in another order.
+##
+## The jobs of a unit are its interface, which waits for the parses of its
+## modules and for the interfaces of the units it uses, and what its uses
+## report, its header, which waits for the interfaces that every module reads
+## too. A module's check waits for the interfaces of what it reads. One whose
+## row still holds is no job: the run takes the row, and goes on in the same
+## call. So a run after an edit asks for the jobs that the edit made
+## necessary, and all else is one call.
+##
+## Precedent: rustc's and Salsa's red-green marking, which goes up from what
+## changed and stops where a result is the same; Buck2's DICE, which keeps the
+## state of the graph in one place and gives workers the keys to compute. Jobs
+## are ranked by their critical path, as Bazel and Buck2 rank theirs.
+##
+## Cost: linear in the modules, the units and the edges of the graph, whatever
+## the number of calls ([`Keys`], [`Reaches`]).
+use std.cmp.max
+use std.mem.replace
+use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, NONE, SUPPLIED_STD}
+use pkg.graph.keys.{Keys, new_keys}
+use pkg.graph.reach.{Scope, scope, units_read}
+use pkg.graph.rows.{Bytes, CHECK, HEADER, INTERFACE, New, Record, read_record, write_record}
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.digest.{Digest, read_digest}
+use pkg.resolve.iface.{finish, tagged}
+use pkg.types.wire.{reader, writer}
+
+## Where a row that the run takes is.
+@derive(Eq, Clone, Debug)
+pub enum From:
+    ## In the unit's record: where its bytes are, and how many.
+    Stored(at: usize, len: usize)
+    ## With the compiler, from the job that this run just had.
+    Built
+    ## Among what an earlier build of the process left, by its place.
+    Kept(of: usize)
+
+## What the compiler does next.
+@derive(Clone)
+pub enum Do:
+    ## The run is about these units, these modules and these modules' bodies.
+    ## The files of `parsed` are known to parse.
+    About(units: List[bool], modules: List[bool], checked: List[bool], parsed: List[bool])
+    ## Parse module `m`'s file: a job. Each job has its rank.
+    Parse(m: usize, rank: usize)
+    ## Build the interface of unit `u`: a job.
+    Build(u: usize, rank: usize)
+    ## Take the interface of unit `u`. `own` and `read` are its keys, and
+    ## `deep` its hash over the units it names. `loose` says that it holds an
+    ## implementation that no owner's unit leads to. `note` is its row's when
+    ## the run leaves it to later builds, and else empty.
+    Take(
+        u: usize,
+        from: From,
+        own: Hash128,
+        read: Hash128,
+        deep: Hash128,
+        loose: bool,
+        note: List[u8],
+    )
+    ## Unit `u` has no interface: one that it uses has none.
+    NoInterface(u: usize)
+    ## Find what the uses of unit `u` report: a job.
+    Uses(u: usize, own: Hash128, key: Hash128, rank: usize)
+    ## Report what the uses of unit `u` were found to.
+    Report(u: usize, from: From, own: Hash128, key: Hash128)
+    NoHeader(u: usize)
+    ## Find which paths of unit `u`, which nothing builds, name no module: a
+    ## job.
+    Paths(u: usize, rank: usize)
+    ## Check module `m`: a job. `row` is where its row under the key is.
+    Check(m: usize, key: Hash128, row: (usize, usize)?, rank: usize)
+    NoCheck(m: usize)
+    ## Write the record of a set.
+    Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
+    ## End the claim on the units of a package, which are written.
+    Release(package: usize)
+    ## The front half is done. `steps` counts the work of the keys.
+    Finish(steps: usize)
+
+## A job that ended.
+pub enum Ended:
+    ## Module `m`'s file parses, or not.
+    Parsed(m: usize, clean: bool)
+    ## Unit `u`'s interface is built. `found` is the list of what its build read
+    ## and its digest. Its row has `len` bytes, and what its uses report `uses`.
+    Built(u: usize, found: List[u8], len: usize, uses: usize)
+    ## The build stopped, and unit `u` has no interface.
+    Stopped(u: usize)
+    ## What the uses of unit `u` report has `len` bytes, or the job stopped.
+    Used(u: usize, len: usize?)
+    Pathed(u: usize)
+    ## Module `m` is checked. With `len`, the compiler holds a new row for it.
+    Checked(m: usize, len: usize?)
+
+## What the loop asks of the compiler while it runs.
+pub trait Store:
+    ## Claims the units of `package` under `key`: another process that has the
+    ## claim is waited for. Whether this run has it, and owes a
+    ## [`Do.Release`].
+    fn claim(&mut self, package: usize, key: Hash128) -> bool
+    ## The index of the record of a set, empty when there is none.
+    fn record(&mut self, set: usize) -> List[u8]
+    ## The text of module `m`.
+    fn text(&mut self, m: usize) -> string
+
+# What waits for nothing more.
+enum Ready:
+    Interface(u: usize)
+    Header(u: usize)
+    Check(m: usize)
+
+pub struct Run:
+    given: *Given
+    scope: Scope
+    keys: Keys
+    store: *mut dyn Store
+    # Per unit, the place in `given.kept` of its interface, and whether it is
+    # a REPL input's.
+    kept: List[usize?]
+    is_input: List[bool]
+    # By the own key of its unit, the interfaces an earlier build left.
+    left: Map[Hash128, usize]
+    # A set per package for its modules, and one for its units.
+    records: List[(*Record)?]
+    made: List[List[New]]
+    # Per package: the unit jobs left, whether the run has the claim, and
+    # whether its units' record is written.
+    units_left: List[usize]
+    claimed: List[bool]
+    written: List[bool]
+    # Per module, whether its file parses, once known.
+    clean: List[bool?]
+    # Per unit, whether a row says that all its files parse, once asked.
+    found: List[bool?]
+    # Per module, the key that its check has.
+    checking: List[Hash128?]
+    # Per package, its files' rows and its units.
+    files: List[List[(u8, string)]]
+    package_units: List[List[usize]]
+    # Per unit, whether its interface is this run's, and of what length what
+    # its uses report then is; or the place of the one that was left.
+    built: List[usize?]
+    reused: List[usize?]
+    # What each still waits for.
+    unit_waits: List[usize]
+    check_waits: List[usize]
+    # Who waits for a unit's interface, and for a module's check.
+    users: List[List[usize]]
+    readers: List[List[usize]]
+    after: List[List[usize]]
+    # The units of the language whose interfaces are not there yet, and the
+    # headers that wait for them.
+    language_left: usize
+    of_language: List[bool]
+    early: List[usize]
+    # The headers, checks and paths that are left.
+    left_jobs: usize
+    build_rank: List[usize]
+    ready: List[Ready]
+    out: List[Do]
+    finished: bool = false
+
+## A run over `given`, which has done nothing yet.
+pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
+    units := given.units.len()
+    modules := given.modules.len()
+    let mut kept = [for _ in 0..units => false]
+    for k in &given.kept:
+        kept[k.unit] = true
+    about := scope(given, &kept)
+    let mut is_input = [for _ in 0..units => false]
+    for i in &given.inputs:
+        is_input[given.modules[i.module].unit] = true
+    let mut left: Map[Hash128, usize] = {}
+    for (k, r) in given.reused.iter().enumerate():
+        left[r.own] = k
+    let mut of_language = [for _ in 0..units => false]
+    for u in &about.language:
+        of_language[*u] = true
+    packages := given.packages.len()
+    let mut files: List[List[(u8, string)]] = [for _ in 0..packages => []]
+    for m in &given.modules:
+        files[m.package].push((CHECK, m.file))
+    let mut package_units: List[List[usize]] = [for _ in 0..packages => []]
+    for (u, unit) in given.units.iter().enumerate():
+        package_units[unit.package].push(u)
+    Run {
+        given,
+        keys: new_keys(given, about.language.clone()),
+        store,
+        kept: [for _ in 0..units => .None],
+        is_input,
+        left,
+        records: [for _ in 0..2 * packages => .None],
+        made: [for _ in 0..2 * packages => []],
+        units_left: [for _ in 0..packages => 0],
+        claimed: [for _ in 0..packages => false],
+        written: [for _ in 0..packages => false],
+        clean: [for _ in 0..modules => .None],
+        found: [for _ in 0..units => .None],
+        checking: [for _ in 0..modules => .None],
+        files,
+        package_units,
+        built: [for _ in 0..units => .None],
+        reused: [for _ in 0..units => .None],
+        unit_waits: [for _ in 0..units => 0],
+        check_waits: [for _ in 0..modules => 0],
+        users: [for _ in 0..units => []],
+        readers: [for _ in 0..units => []],
+        after: [for _ in 0..modules => []],
+        language_left: about.language.len(),
+        scope: about,
+        of_language,
+        early: [],
+        left_jobs: 0,
+        build_rank: [for _ in 0..units => 0],
+        ready: [],
+        out: [],
+    }
+
+# A job's rank is its work and that of the longest chain after it, in units
+# of 16 bytes of source. Per byte, measured over std on a cold build: a
+# module's check costs about ten times its parse, and a unit's interface
+# about twice and its header about once the parse of its modules.
+fn work(bytes: usize) -> usize:
+    bytes / 16 + 1
+
+impl Run:
+    ## What the compiler does first.
+    pub fn start(&mut self) -> List[Do]:
+        g := self.given
+        for (at, k) in g.kept.iter().enumerate():
+            self.kept[k.unit] = .Some(at)
+        building := [for u in 0..g.units.len() => self.builds(u)]
+        self.claim(&building)
+        self.link()
+        self.rank()
+        parses := self.parses(&building)
+        self.out.insert(
+            0,
+            .About(
+                self.scope.units.clone(),
+                self.scope.modules.clone(),
+                self.scope.checked.clone(),
+                [for c in &self.clean => *c == .Some(true)],
+            ),
+        )
+        self.out.extend(parses)
+        for u in &self.scope.paths:
+            self.left_jobs += 1
+            self.out.push(.Paths(*u, 1))
+        for u in &g.order:
+            if self.scope.units[*u] && self.unit_waits[*u] == 0:
+                self.ready.push(.Interface(*u))
+        for m in 0..g.modules.len():
+            if self.scope.checked[m] && self.check_waits[m] == 0:
+                self.ready.push(.Check(m))
+        self.go()
+
+    ## What the compiler does after the jobs `ended`.
+    pub fn told(&mut self, ended: List[Ended]) -> List[Do]:
+        for e in ended:
+            match e:
+                .Parsed(m, clean) =>
+                    self.clean[m] = .Some(clean)
+                    u := self.given.modules[m].unit
+                    if self.builds(u): self.came_one(u) else: self.left_jobs -= 1
+                .Built(u, found, len, uses) => self.took_built(u, found, len, uses)
+                .Stopped(u) => self.miss(u)
+                .Used(u, len) =>
+                    match (len, self.keys.header(u)):
+                        (.Some(n), .Some(key)) => self.keep_header(u, key, n)
+                        _ => pass
+                    self.unit_done(u)
+                .Pathed(_) => self.left_jobs -= 1
+                .Checked(m, len) => self.check_done(m, len)
+        self.go()
+
+    # Does all that waits for nothing, and gives what the compiler does.
+    fn go(&mut self) -> List[Do]:
+        while true:
+            let .Some(next) = self.ready.pop() else:
+                break
+            match next:
+                .Interface(u) => self.interface(u)
+                .Header(u) => self.header(u)
+                .Check(m) => self.check(m)
+        if !self.finished && self.is_done():
+            self.finished = true
+            for set in 0..self.records.len():
+                if set % 2 == 0 || !self.written[set / 2]:
+                    self.write(set)
+            self.out.push(.Finish(self.keys.work()))
+        replace(&mut self.out, [])
+
+    fn is_done(&self) -> bool:
+        self.left_jobs == 0 && self.units_left.all(fn(n): *n == 0)
+
+    # Counts what each unit and module waits for.
+    fn link(&mut self) -> void:
+        g := self.given
+        headers := !g.has(INTERFACES)
+        for u in 0..g.units.len():
+            if !self.scope.units[u]:
+                continue
+            for v in &g.units[u].uses:
+                if *v != u && self.scope.units[*v]:
+                    self.unit_waits[u] += 1
+                    self.users[*v].push(u)
+            # The unit's interface and its header.
+            if self.builds(u):
+                self.units_left[g.units[u].package] += if headers: 2 else: 1
+        for m in 0..g.modules.len():
+            if !headers:
+                self.scope.checked[m] = false
+            if !self.scope.checked[m]:
+                continue
+            self.left_jobs += 1
+            for u in units_read(g, m):
+                if self.scope.units[u]:
+                    self.check_waits[m] += 1
+                    self.readers[u].push(m)
+            if self.language_left > 0:
+                self.check_waits[m] += 1
+        # An input's bodies read the bindings of the inputs before it, and
+        # those of `src/lib.hd`, from what their checks gave.
+        inputs := [for i in &g.inputs if self.scope.checked[i.module] => i.module]
+        for k in 1..inputs.len():
+            self.after[inputs[k - 1]].push(inputs[k])
+            self.check_waits[inputs[k]] += 1
+        if g.library != NONE && self.scope.checked[g.library]:
+            for i in &g.inputs:
+                if i.library && self.scope.checked[i.module]:
+                    self.after[g.library].push(i.module)
+                    self.check_waits[i.module] += 1
+
+    fn unit_len(&self, u: usize) -> usize:
+        g := self.given
+        let n: usize = 0
+        for m in &g.units[u].modules:
+            n += g.modules[*m].len
+        n
+
+    # The rank of each unit's interface: its own work, and the longest chain
+    # of what waits for it.
+    fn rank(&mut self) -> void:
+        g := self.given
+        let last: usize = 0
+        for m in 0..g.modules.len():
+            if self.scope.checked[m]:
+                last = max(last, work(10 * g.modules[m].len))
+        for k in 0..g.order.len():
+            u := g.order[g.order.len() - 1 - k]
+            if !self.scope.units[u]:
+                continue
+            bytes := self.unit_len(u)
+            let rest = work(bytes)
+            if self.of_language[u]:
+                rest = max(rest, last)
+            for m in &self.readers[u]:
+                rest = max(rest, work(10 * g.modules[*m].len))
+            for v in &self.users[u]:
+                rest = max(rest, self.build_rank[*v])
+            self.build_rank[u] = work(2 * bytes) + rest
+
+    # The parses that the run needs: of each file that no row says parses,
+    # those of the units it builds, and in a check every file but those of the
+    # toolchain's std, for what the parser reports.
+    fn parses(&mut self, building: &List[bool]) -> List[Do]:
+        g := self.given
+        let mut out: List[Do] = []
+        for m in 0..g.modules.len():
+            module := &g.modules[m]
+            std := g.has(SUPPLIED_STD) && module.package + 1 == g.packages.len()
+            if !building[module.unit] && (!g.has(ANALYZE) || std):
+                continue
+            if self.vouched(m, building[module.unit]):
+                self.clean[m] = .Some(true)
+                continue
+            if building[module.unit]:
+                self.unit_waits[module.unit] += 1
+            else:
+                self.left_jobs += 1
+            out.push(.Parse(m, work(module.len) + self.build_rank[module.unit]))
+        out
+
+    # Whether a row says that module `m`'s file parses, one of its check or of
+    # the interface of its unit, when the run builds that.
+    fn vouched(&mut self, m: usize, built: bool) -> bool:
+        g := self.given
+        module := &g.modules[m]
+        match self.row(CHECK, module.package, module.file):
+            .Some((_, source, _)) if source == module.source => return true
+            _ => pass
+        if !built:
+            return false
+        if self.found[module.unit].is_none():
+            self.found[module.unit] = .Some(self.found_under(module.unit))
+        self.found[module.unit] == .Some(true)
+
+    # Whether the interface that an earlier build left of unit `u`, or its row,
+    # was found under the files that the unit has now.
+    fn found_under(&mut self, u: usize) -> bool:
+        g := self.given
+        files := self.keys.files(u)
+        own := self.keys.own(u)
+        match self.left.get(&own).copied():
+            .Some(k) if reader(g.reused[k].note.clone()).hash() == files => return true
+            _ => pass
+        unit := &g.units[u]
+        let .Some((_, _, k)) = self.row(INTERFACE, unit.package, unit.path) else:
+            return false
+        record := self.record(unit.package * 2 + 1)
+        reader(record.rows[k].note.clone()).hash() == files
+
+    # The record of a set, read when it is first asked for.
+    fn record(&mut self, set: usize) -> *Record:
+        match self.records[set]:
+            .Some(r) => return r
+            .None => pass
+        r := box(read_record(self.store.record(set)))
+        self.records[set] = .Some(r)
+        r
+
+    # The keys of the row of `path`, and where it is among the record's.
+    fn row(&mut self, kind: u8, package: usize, path: string) -> (Hash128, Hash128, usize)?:
+        record := self.record(package * 2 + (if kind == CHECK: 0 else: 1))
+        k := record.place(kind, path)?
+        .Some((record.rows[k].key, record.rows[k].source, k))
+
+    # Whether the run gives unit `u` its interface: the compiler has none.
+    fn builds(&self, u: usize) -> bool:
+        self.scope.units[u] && self.kept[u].is_none()
+
+    # One of what unit `u` waits for came.
+    fn came_one(&mut self, u: usize) -> void:
+        self.unit_waits[u] -= 1
+        if self.unit_waits[u] == 0:
+            self.ready.push(.Interface(u))
+
+    # Unit `u`'s interface is there, or never will be: what waited for it.
+    fn came(&mut self, u: usize) -> void:
+        for v in replace(&mut self.users[u], []):
+            self.came_one(v)
+        for m in replace(&mut self.readers[u], []):
+            self.check_came(m)
+        if self.builds(u) && !self.given.has(INTERFACES):
+            if self.language_left > 0:
+                self.early.push(u)
+            else:
+                self.ready.push(.Header(u))
+        if self.of_language[u]:
+            self.language_left -= 1
+            if self.language_left == 0:
+                for v in replace(&mut self.early, []):
+                    self.ready.push(.Header(v))
+                for m in 0..self.given.modules.len():
+                    if self.scope.checked[m] && self.check_waits[m] > 0:
+                        self.check_came(m)
+
+    fn check_came(&mut self, m: usize) -> void:
+        self.check_waits[m] -= 1
+        if self.check_waits[m] == 0:
+            self.ready.push(.Check(m))
+
+    fn unit_done(&mut self, u: usize) -> void:
+        p := self.given.units[u].package
+        self.units_left[p] -= 1
+        # Another run that waits for the claim reads the record after it.
+        if self.units_left[p] == 0 && self.claimed[p]:
+            self.write(p * 2 + 1)
+            self.written[p] = true
+            self.out.push(.Release(p))
+
+    fn miss(&mut self, u: usize) -> void:
+        if self.builds(u):
+            self.unit_done(u)
+        self.came(u)
+
+    # Whether every file of unit `u` parses.
+    fn parsed(&self, u: usize) -> bool:
+        self.given.units[u].modules.all(fn(m): self.clean[*m] == .Some(true))
+
+    # The interface of unit `u`, whose uses' are there: one that the compiler
+    # has, from a row, or a job.
+    fn interface(&mut self, u: usize) -> void:
+        g := self.given
+        if g.units[u].uses.any(fn(v): *v != u && self.keys.closed[*v].is_none()):
+            self.out.push(.NoInterface(u))
+            self.miss(u)
+            return
+        match self.kept[u]:
+            .Some(at) =>
+                kept := &g.kept[at]
+                self.keys.close(u, read_digest(&mut reader(kept.digest.clone())), kept.deep)
+                self.came(u)
+                return
+            .None => pass
+        # The key ignores comments, which can break a parse. So a unit with a
+        # file that does not parse is built by every run and never stored,
+        # and a warm run reports what a clean one does.
+        if self.parsed(u) && self.take(u):
+            return
+        self.out.push(.Build(u, self.build_rank[u]))
+
+    fn read_key(&mut self, u: usize, own: Hash128, reads: &List[u8]) -> Hash128?:
+        # An input's scope reads the inputs before it outside of any list.
+        if self.is_input[u]: .Some(self.keys.session(u, own)) else: self.keys.read(u, own, reads)
+
+    # Takes the interface of unit `u` from what an earlier build left or from
+    # its row, if one still holds.
+    fn take(&mut self, u: usize) -> bool:
+        own := self.keys.own(u)
+        if !self.is_input[u]:
+            match self.left.get(&own).copied():
+                .Some(k) =>
+                    g := self.given
+                    r := &g.reused[k]
+                    if self.takes(u, own, r.read, &r.note, .Kept(k)):
+                        self.reused[u] = .Some(k)
+                        # The set's record has it too, as after a build.
+                        self.keep(u, INTERFACE, own, r.read, r.note.clone(), r.len)
+                        return true
+                .None => pass
+        g := self.given
+        unit := &g.units[u]
+        let .Some((key, read, k)) = self.row(INTERFACE, unit.package, unit.path) else:
+            return false
+        if key != own:
+            return false
+        record := self.record(unit.package * 2 + 1)
+        row := &record.rows[k]
+        if !self.takes(u, own, read, &row.note, .Stored(row.at, row.len)):
+            return false
+        # A comment changed: the row is found under these files from now on. A
+        # module that is checked has its own row, which says the same, so the
+        # edit of a body writes no interface again.
+        files := self.keys.files(u)
+        checked := unit.modules.all(fn(m): self.scope.checked[*m])
+        if !checked && reader(row.note.clone()).hash() != files:
+            let mut note = writer()
+            note.hash(files)
+            note.append(row.note.slice(16, row.note.len()))
+            self.made[unit.package * 2 + 1].push(
+                New {
+                    kind: INTERFACE,
+                    path: unit.path,
+                    of: u,
+                    key: own,
+                    source: read,
+                    note: note.bytes,
+                    len: row.len,
+                    stored: .Some(row.at),
+                },
+            )
+        true
+
+    fn takes(&mut self, u: usize, own: Hash128, read: Hash128, note: &List[u8], from: From) -> bool:
+        let mut r = reader(note.clone())
+        _ := r.hash()
+        reads := r.blob()
+        digest := read_digest(&mut r)
+        if !r.ok() || !r.at_end() || self.read_key(u, own, &reads) != .Some(read):
+            return false
+        let .Some(deep) = self.keys.deep(&digest) else:
+            return false
+        self.close(u, from, own, read, deep, digest, note)
+        true
+
+    fn close(
+        &mut self,
+        u: usize,
+        from: From,
+        own: Hash128,
+        read: Hash128,
+        deep: Hash128,
+        digest: Digest,
+        note: &List[u8],
+    ) -> void:
+        # An interface with a broken file is of this run alone, and one of a REPL
+        # input of its session.
+        leaves := self.given.has(LEAVES) && self.parsed(u) && !self.is_input[u]
+        given := if leaves: note.clone() else: []
+        self.out.push(.Take(u, from, own, read, deep, !digest.loose.is_empty(), given))
+        self.keys.close(u, digest, deep)
+        self.unit_done(u)
+        self.came(u)
+
+    fn took_built(&mut self, u: usize, found: List[u8], len: usize, uses: usize) -> void:
+        own := self.keys.own(u)
+        let mut note = writer()
+        note.hash(self.keys.files(u))
+        note.append(found.clone())
+        let mut r = reader(found)
+        reads := r.blob()
+        digest := read_digest(&mut r)
+        let .Some(deep) = self.keys.deep(&digest) else:
+            self.out.push(.NoInterface(u))
+            self.miss(u)
+            return
+        read := self.read_key(u, own, &reads).unwrap_or(own)
+        self.built[u] = .Some(uses)
+        if self.parsed(u):
+            self.keep(u, INTERFACE, own, read, note.bytes.clone(), len)
+        self.close(u, .Built, own, read, deep, digest, &note.bytes)
+
+    # Keeps a row that the run made of unit `u`.
+    fn keep(
+        &mut self,
+        u: usize,
+        kind: u8,
+        key: Hash128,
+        source: Hash128,
+        note: List[u8],
+        len: usize,
+    ) -> void:
+        unit := &self.given.units[u]
+        self.made[unit.package * 2 + 1].push(
+            New { kind, path: unit.path, of: u, key, source, note, len },
+        )
+
+    fn keep_header(&mut self, u: usize, key: Hash128, len: usize) -> void:
+        if self.parsed(u):
+            self.keep(u, HEADER, key, Hash128 { lo: 0, hi: 0 }, [], len)
+
+    # What the uses of unit `u` report.
+    fn header(&mut self, u: usize) -> void:
+        g := self.given
+        let .Some(key) = self.keys.header(u) else:
+            self.out.push(.NoHeader(u))
+            self.unit_done(u)
+            return
+        own := self.keys.own(u)
+        # The build of the interface found it.
+        match self.built[u]:
+            .Some(len) =>
+                self.keep_header(u, key, len)
+                self.out.push(.Report(u, .Built, own, key))
+                self.unit_done(u)
+                return
+            .None => pass
+        match self.reused[u]:
+            .Some(k) if g.reused[k].header == .Some(key) =>
+                self.keep_header(u, key, g.reused[k].header_len)
+                self.out.push(.Report(u, .Kept(k), own, key))
+                self.unit_done(u)
+                return
+            _ => pass
+        unit := &g.units[u]
+        match self.row(HEADER, unit.package, unit.path):
+            .Some((held, _, k)) if held == key =>
+                row := &self.record(unit.package * 2 + 1).rows[k]
+                self.out.push(.Report(u, .Stored(row.at, row.len), own, key))
+                self.unit_done(u)
+            _ => self.out.push(.Uses(u, own, key, work(self.unit_len(u))))
+
+    fn check(&mut self, m: usize) -> void:
+        store := self.store
+        let .Some(key) = self.keys.check(m, fn(at: usize) -> string: store.text(at)) else:
+            self.out.push(.NoCheck(m))
+            self.check_done(m, .None)
+            return
+        g := self.given
+        module := &g.modules[m]
+        let row: (usize, usize)? = .None
+        # A row holds what a check of the package reports, and not the bodies
+        # that a build reads.
+        if g.has(ANALYZE):
+            match self.row(CHECK, module.package, module.file):
+                .Some((held, source, k)) if held == key && source == module.source =>
+                    stored := &self.record(module.package * 2).rows[k]
+                    row = .Some((stored.at, stored.len))
+                _ => pass
+        self.out.push(.Check(m, key, row, work(10 * module.len)))
+        self.checking[m] = .Some(key)
+
+    fn check_done(&mut self, m: usize, len: usize?) -> void:
+        self.left_jobs -= 1
+        module := &self.given.modules[m]
+        match (len, self.checking[m]):
+            (.Some(n), .Some(key)) =>
+                self.made[module.package * 2].push(
+                    New {
+                        kind: CHECK,
+                        path: module.file,
+                        of: m,
+                        key,
+                        source: module.source,
+                        note: [],
+                        len: n,
+                    },
+                )
+            _ => pass
+        for next in replace(&mut self.after[m], []):
+            self.check_came(next)
+
+    # Writes the record of a set over its old one.
+    fn write(&mut self, set: usize) -> void:
+        g := self.given
+        p := set / 2
+        let mut listed: List[(u8, string)] = []
+        if set % 2 == 0:
+            listed = self.files[p].clone()
+        else:
+            for u in &self.package_units[p]:
+                listed.push((INTERFACE, g.units[*u].path))
+                listed.push((HEADER, g.units[*u].path))
+        made := replace(&mut self.made[set], [])
+        old := self.record(set)
+        w := write_record(old, &made, &listed, g.packages[p].partial)
+        self.out.push(.Write(set, w.index, w.bytes, w.changed))
+
+    # Claims the units of each package that the run builds, so that runs which
+    # build them side by side build each once. The key is what the package's
+    # units are made of: their own files, and the keys of the packages it
+    # requires, each hashed once, after those it requires. A claim is only a
+    # hint: each row is still held to its own keys. Claims are taken in the
+    # order of their keys, so that runs which wait for each other's form no
+    # cycle.
+    #
+    # Precedent: the merging of equal actions in Bazel's remote execution.
+    fn claim(&mut self, building: &List[bool]) -> void:
+        g := self.given
+        packages := g.packages.len()
+        let mut own: List[Hash128?] = []
+        for p in 0..packages:
+            let mut k = tagged("units")
+            k.hash(g.packages[p].record)
+            let any = false
+            for u in &self.package_units[p]:
+                if !building[*u]:
+                    continue
+                any = true
+                k.str(g.units[*u].path)
+                for m in &g.units[*u].modules:
+                    k.str(g.modules[*m].path)
+                    k.hash(g.modules[*m].source)
+            own.push(if any: .Some(finish(&k)) else: .None)
+        none := Hash128 { lo: 0, hi: 0 }
+        let mut whole = [for _ in 0..packages => none]
+        let mut entered = [for _ in 0..packages => false]
+        for root in 0..packages:
+            let mut stack = [(root, false)]
+            while true:
+                let .Some((p, done)) = stack.pop() else:
+                    break
+                if !done:
+                    if !entered[p]:
+                        entered[p] = true
+                        stack.push((p, true))
+                        for q in &g.packages[p].requires:
+                            stack.push((*q, false))
+                    continue
+                let mut k = tagged("claim")
+                k.hash(own[p].unwrap_or(none))
+                for q in &g.packages[p].requires:
+                    k.hash(whole[*q])
+                whole[p] = finish(&k)
+        # The first byte is that of the record's key, which picks the part of
+        # the store that both are in: a run that finds the claim, put after
+        # the record, finds the record too.
+        let rest: u64 = 0x00FF_FFFF_FFFF_FFFF
+        let mut keys: List[(u64, u64, usize)] = []
+        for p in 0..packages:
+            if own[p].is_some():
+                hi := g.packages[p].record.hi & (rest ^ 0xFFFF_FFFF_FFFF_FFFF) | whole[p].hi & rest
+                keys.push((hi, whole[p].lo, p))
+        keys.sort()
+        for (hi, lo, p) in keys:
+            self.claimed[p] = self.store.claim(p, Hash128 { lo, hi })

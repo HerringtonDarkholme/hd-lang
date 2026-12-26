@@ -371,13 +371,8 @@ fn check_role(
         .collect();
     let mut command_findings = Vec::new();
     if !policy.all_allow {
-        out = hd_driver::build_packages_with_analysis(
-            &host,
-            &t.program.package,
-            &packages,
-            goal,
-            Some(linter),
-        );
+        packages.lints = true;
+        out = hd_driver::build_packages(&host, &t.program.package, &packages, goal);
     }
     if !shown(&out, t, docs).iter().any(Diag::is_error) {
         // Every lint may be allowed, and the comments are still checked.

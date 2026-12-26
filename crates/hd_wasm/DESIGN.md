@@ -618,7 +618,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 - **The hd tests.** `crates/hd_driver/tests/std_rt/` holds std's own hd
   tests of its runtime modules. The conformance runner adds each file to
   std's sources and runs its cases on the linear backend, on the engines
-  of its mode (`STD_RT_TESTS`).
+  of its mode (`selfhost/src/conformance/std_tests.hd`). It runs the
+  `tests:` block of each other module of std the same way.
 
 ### 23.13 Allocator Integration
 
