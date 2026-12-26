@@ -46,9 +46,9 @@ use pkg.program.build.Build
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
+use pkg.types.answer.Builtin
 use pkg.types.intern.NONE
-use pkg.types.matching.{YES, matcher}
-use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, Pool}
+use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, writer}
@@ -92,9 +92,6 @@ struct Declared:
     newtype_base: u32? = .None
     intrinsic: string? = .None
     builtin: u32? = .None
-    # The one `std.rt.Drop` implementation for a type of it, when its head
-    # alone says so.
-    drop_impl: u32 = NONE
 
 impl Declared:
     fn has(&self, flag: u32) -> bool:
@@ -108,16 +105,13 @@ struct Start:
     drop_method: u32 = NONE
     copy_clone: u32 = NONE
     debug: u32 = NONE
-    sealed: SealedTraits = SealedTraits {}
     host: HostItems = HostItems {}
     crossing: CrossingItems? = .None
     steps: StepItems? = .None
-    structure: u32 = NONE
     # The remote stub's type, which answers every remote trait.
     stub: u32 = NONE
     # The float power at `f32` and `f64`, and the remainder.
     floats: (u32, u32, u32) = (NONE, NONE, NONE)
-    templates: List[Template] = []
     facts: bool = false
     copies: bool = false
 
@@ -256,7 +250,6 @@ fn read_declared(r: &mut Reader, t: &Tables) -> Declared:
     op := r.u32()
     if op != NONE:
         d.builtin = .Some(op)
-    d.drop_impl = def_at(r, t)
     d
 
 fn read_start(r: &mut Reader, t: &Tables) -> Start:
@@ -267,29 +260,6 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
         drop_method: def_at(r, t),
         copy_clone: def_at(r, t),
         debug: def_at(r, t),
-    }
-    out.sealed = SealedTraits {
-        any: def_at(r, t),
-        any_val: def_at(r, t),
-        any_ref: def_at(r, t),
-        inspectable: def_at(r, t),
-        tuple: def_at(r, t),
-        fn_trait: def_at(r, t),
-        fn_mut_trait: def_at(r, t),
-        structure: def_at(r, t),
-        union_type: def_at(r, t),
-        static_bound: def_at(r, t),
-        copy: def_at(r, t),
-        clone: def_at(r, t),
-        list: def_at(r, t),
-        map: def_at(r, t),
-        suspend: def_at(r, t),
-        marker: def_at(r, t),
-        send: def_at(r, t),
-        sync: def_at(r, t),
-        wire: def_at(r, t),
-        remote: def_at(r, t),
-        ptr: def_at(r, t),
     }
     out.host = HostItems {
         encode: def_at(r, t),
@@ -328,14 +298,8 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
         )
     if r.u8() != 0:
         out.steps = .Some(StepItems { pick: def_at(r, t), serve: def_at(r, t) })
-    out.structure = def_at(r, t)
     out.stub = def_at(r, t)
     out.floats = (def_at(r, t), def_at(r, t), def_at(r, t))
-    out.templates = [for _ in 0..r.count() => Template {
-        own: def_at(r, t),
-        method: def_at(r, t),
-        trait_: def_at(r, t),
-    }]
     out.facts = r.u8() != 0
     out.copies = r.u8() != 0
     out
@@ -646,28 +610,6 @@ impl Asked:
         names[def] = found.clone()
         found
 
-    # The arguments of implementation `impl_` that its head takes from a
-    # goal, and whether it matches; `.None` where the head leaves one open,
-    # which a bound of the implementation fixes.
-    fn bound(&self, pool: *mut Pool, impl_: u32, self_ty: u32, args: u32) -> (u8, List[u32])?:
-        let (head, rest, n) = self.of(impl_).impl_head?
-        let mut open = pool
-        let mut heads: List[u32] = [open.erase_fn_deps(head)]
-        given := open.erase_fn_deps_list(rest)
-        heads.extend(open.list_items(given))
-        let mut goals: List[u32] = [self_ty]
-        goals.extend(open.list_items(args))
-        let mut m = matcher(impl_)
-        pattern := open.list(&heads)
-        goal := open.list(&goals)
-        answer := m.list(&mut *open, pattern, goal)
-        while m.binds.len() < n:
-            m.binds.push(.None)
-        let mut own: List[u32] = []
-        for b in &m.binds:
-            own.push((*b)?)
-        .Some((answer, own))
-
 impl Declarations for Asked:
     fn data_fields(&self, def: u32) -> List[u32]?:
         if def == NONE: .None else: self.of(def).data_fields.clone()
@@ -765,7 +707,7 @@ impl ProgramEnv for Asked:
         self.of(trait_).supertraits.clone()
 
     fn supplies(&self, trait_: u32) -> bool:
-        self.start.sealed.supplies(trait_)
+        self.build.known.sealed.supplies(trait_)
 
     fn params(&self, def: u32) -> List[u32]?:
         self.of(def).params.clone()
@@ -798,40 +740,18 @@ impl ProgramEnv for Asked:
         found
 
     fn select(&self, pool: *mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+        # The checker proved that `choice` answers this goal.
         if choice != NONE:
-            # The checker proved that it answers this goal.
-            match self.bound(pool, choice, self_ty, args):
-                .Some((_, own)) => return .Some(.Impl(choice, own))
-                .None => pass
-        else if trait_ == self.start.drop_trait:
-            match pool.get(self_ty):
-                .Adt(.Declared(def), _) =>
-                    only := self.of(def).drop_impl
-                    if only != NONE:
-                        match self.bound(pool, only, self_ty, args):
-                            .Some((YES, own)) => return .Some(.Impl(only, own))
-                            _ => pass
-                _ => pass
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        q.list(args)
-        q.def(choice)
-        let mut r = q.ask("c_select")
-        let found: Picked? = match r.u8():
-            0 => .None
-            1 =>
-                tables := self.build.read(&mut r)
-                match tables:
-                    .Some(t) =>
-                        impl_ := def_at(&mut r, &t)
-                        .Some(.Impl(impl_, pool.list_items(t.list(r.u32()).unwrap_or(EMPTY_LIST))))
-                    .None => .None
-            2 => .Some(.StructuralClone)
-            _ => .Some(.Builtin)
-        if !r.ok():
-            self.failed("a choice")
-        found
+            return .Some(.Impl(choice, self.build.impl_arguments(choice, self_ty, args)?))
+        match self.build.selected(trait_, self_ty, args)?:
+            .Impl(def, own) =>
+                items := pool.list_items(own)
+                # A parameter that neither the head nor a binding fixes.
+                if items.contains(&POISON): .None else: .Some(.Impl(def, items))
+            .Builtin(number) =>
+                .Some(
+                    if number == Builtin.StructuralClone.number(): .StructuralClone else: .Builtin
+                )
 
     fn type_name(&self, def: u32) -> string:
         self.named(def)._0
@@ -846,7 +766,7 @@ impl ProgramEnv for Asked:
         self.named(def)._2
 
     fn sealed(&self) -> SealedTraits:
-        self.start.sealed.clone()
+        self.build.known.sealed
 
     fn drop_items(&self) -> (u32, u32)?:
         .Some((self.start.drop_trait, self.start.drop_method))
@@ -867,7 +787,7 @@ impl ProgramEnv for Asked:
         self.start.steps.clone()
 
     fn private_templates(&self) -> (List[Template], u32):
-        (self.start.templates.clone(), self.start.structure)
+        (self.build.known.templates.clone(), self.build.known.structure)
 
     fn has_body(&self, def: u32) -> bool:
         self.of(def).has(HAS_BODY)
@@ -940,11 +860,7 @@ impl ProgramEnv for Asked:
             _ => .Package
 
     fn self_fixed_args(&self, _pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        let mut r = q.ask("c_fixed")
-        if r.u8() != 0: self.build.named_list(&mut r) else: .None
+        self.build.fixed_arguments(trait_, self_ty)
 
     fn transfer_adapter(&self, def: u32, _args: u32) -> bool:
         self.of(def).has(COLD_TRANSFER)

@@ -51,9 +51,8 @@ use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, 
 use hd_syntax::Parse;
 use hd_tir::Body;
 use hd_types::solver::{
-    Declarations, GlobalMemo, ImplRef, ImplUniverseId, ImplView, Impls, MemberStep, OWN_TABLE,
-    OwnerMap, SealedTraits, TableSolver, TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
-    unit_table,
+    Declarations, GlobalMemo, ImplUniverseId, ImplView, Impls, MemberStep, OwnerMap, SealedTraits,
+    TableSolver, TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation, CountedLeaf, FieldLayout, TypeLayout};
@@ -1049,8 +1048,6 @@ struct ProgramTables {
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
-    /// Where each impl's row lives: its unit's table.
-    impl_rows: HashMap<DefId, ImplRef>,
     /// The program's impl universe: every unit of the program. A build
     /// sees the whole program, so the universe is not narrowed to a
     /// closure (`crates/hd_check/DESIGN.md` (trait solver) §3.2).
@@ -1066,10 +1063,9 @@ struct ProgramTables {
     /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
     /// made once from its item's decoded body.
     closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
-    /// The declarations with a `std.rt.Drop` implementation, each with that
-    /// one, or none where there are several, found once on the first layout
-    /// that asks.
-    drop_impls: OnceLock<HashMap<DefId, Option<DefId>>>,
+    /// The declarations with a `std.rt.Drop` implementation, found once on
+    /// the first layout that asks.
+    drop_impls: OnceLock<HashSet<DefId>>,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
@@ -11567,21 +11563,15 @@ impl Run<'_> {
                 items.add_interface(i);
             }
         }
-        let mut impl_rows = HashMap::default();
         let mut members = Vec::new();
+        let mut listed = HashSet::default();
         for f in 0..self.table.units.len() {
             let fid = UnitId::from_raw(u32_of(f));
             let Some(fi) = self.unit_impls(fid) else {
                 continue;
             };
-            for (row, d) in fi.table.def.iter().enumerate() {
-                impl_rows.insert(
-                    *d,
-                    ImplRef {
-                        module: unit_table(fid),
-                        row: u32_of(row),
-                    },
-                );
+            if !test_role_impls.is_empty() {
+                listed.extend(fi.table.def.iter().copied());
             }
             if fi.in_universe() {
                 members.push((fid, fi));
@@ -11589,21 +11579,11 @@ impl Run<'_> {
         }
         // A `tests:` block's impls are in its module's test-role entry but
         // in no unit interface, which is built without test code.
-        let test_impls: Vec<&Item> = test_role_impls
-            .iter()
-            .filter(|d| !impl_rows.contains_key(*d))
+        let test_impls: Vec<&Item> = (test_role_impls.iter())
+            .filter(|d| !listed.contains(*d))
             .filter_map(|d| items.get(*d))
             .collect();
         let test_impls = hd_iface::impl_table(&names, &test_impls);
-        for (row, d) in test_impls.def.iter().enumerate() {
-            impl_rows.insert(
-                *d,
-                ImplRef {
-                    module: OWN_TABLE,
-                    row: u32_of(row),
-                },
-            );
-        }
         // A module cycle's runs that split a module's init: one body per
         // run (`module.init.cycle.step`).
         for cycles in self.init_runs.iter().filter_map(OnceLock::get) {
@@ -11650,7 +11630,6 @@ impl Run<'_> {
                 bad: std::sync::atomic::AtomicBool::new(false),
                 own_error: Mutex::new(None),
             },
-            impl_rows,
             universe,
             extra,
             test_impls,
@@ -15901,33 +15880,21 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    fn drop_impls(&self) -> &HashMap<DefId, Option<DefId>> {
+    fn drop_impls(&self) -> &HashSet<DefId> {
         self.p.drop_impls.get_or_init(|| {
-            let mut found = HashMap::default();
+            let mut found = HashSet::default();
             for item in self.p.items.impls(|_, inherent| !inherent) {
                 if let ItemData::Impl {
                     trait_, self_ty, ..
                 } = item.data
                     && trait_ == self.run.known.drop_trait
                     && let TyData::Adt(of, _) = self.run.pool.get(self_ty)
-                    && let Some(of) = of.get()
                 {
-                    (found.entry(of))
-                        .and_modify(|only| *only = None)
-                        .or_insert(Some(item.def));
+                    found.extend(of.get());
                 }
             }
             found
         })
-    }
-
-    /// The one `std.rt.Drop` implementation for types of `def`, when its
-    /// head alone says which: it asks no bound of its parameters.
-    pub(crate) fn drop_impl(&self, def: DefId) -> Option<DefId> {
-        let impl_ = (*self.drop_impls().get(&def)?)?;
-        let at = self.impl_row(impl_)?;
-        let table = self.impls.table(at.module)?;
-        table.plan[at.row as usize].is_empty().then_some(impl_)
     }
 }
 
@@ -15959,7 +15926,7 @@ impl LayoutEnv for Env<'_> {
         }
     }
     fn has_drop(&self, def: DefId) -> bool {
-        self.drop_impls().contains_key(&def)
+        self.drop_impls().contains(&def)
     }
     fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
@@ -16379,11 +16346,6 @@ impl Env<'_> {
     /// The item's stable path, for diagnostics.
     pub(crate) fn describe(&self, def: DefId) -> String {
         self.run.names().path(def)
-    }
-
-    /// Where an impl's row lives.
-    pub(crate) fn impl_row(&self, impl_: DefId) -> Option<ImplRef> {
-        self.p.impl_rows.get(&impl_).copied()
     }
 
     /// The methods and factories whose instances at `self_ty` run a body the

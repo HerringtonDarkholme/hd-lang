@@ -46,7 +46,7 @@ use pkg.program.effects.{Effects, Told as Written, effects}
 use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts, source}
-use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
+use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
@@ -413,7 +413,7 @@ impl Stage:
                         .None => pass
         out.bytes
 
-    # The instances whose bodies some bodies' calls run, once each: the
+    # The instances whose bodies some generated bodies' calls run, once each: the
     # bodies' count and wire forms, and what `Effects.tell_walk` writes.
     fn callees(&self, r: &mut Reader) -> List[u8]:
         let mut runs: List[(u32, u32)] = []
@@ -425,7 +425,8 @@ impl Stage:
             let .Some(body) = self.build.read_body(r) else:
                 return flagged(FAILED, "a body of the job does not read")
             bodies.push(body)
-        for body in &bodies:
+        for body in &mut bodies:
+            choose(&self.build, body)
             for node in self.types.calls.runs(body):
                 if seen.insert(node):
                     runs.push(node)

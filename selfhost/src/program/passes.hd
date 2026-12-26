@@ -151,6 +151,11 @@ impl Passes for Copies:
     fn returned_param(&self, b: &Body) -> usize?:
         returned_param(b)
 
+## Chooses each trait call of `b` that was chosen through a bound again,
+## where its receiver is closed.
+pub fn choose(build: &Build, b: &mut Body) -> void:
+    _ := rechoose(b, fn(trait_, self_ty, targs): build.choice(trait_, self_ty, targs))
+
 impl Copies:
     ## Gives the calls of `b` their settled arguments by value; whether it
     ## changed one.
@@ -184,13 +189,13 @@ impl Copies:
     ## were substituted. Any other body may still name an opaque result, and
     ## the inliner may have copied one in: each is opened here, once, and a
     ## trait call chosen through its bound is chosen again at its opened
-    ## receiver. A body with generic local functions keeps its own part, for
-    ## each of them is an instance of its own. A malformed body is left as it
-    ## is, and the owned verifier rejects it. Cost: one pass over the body.
+    ## receiver, which a generated body's always is. A body with generic
+    ## local functions keeps its own part, for each of them is an instance of
+    ## its own. A malformed body is left as it is, and the owned verifier
+    ## rejects it. Cost: one pass over the body.
     pub fn mark_instance(&self, pool: *mut Pool, b: &mut Body) -> void:
-        if close_asking(pool, b, fn(t: u32) -> u32: closed(&self.build, t)):
-            build := &self.build
-            _ := rechoose(b, fn(trait_, self_ty, targs): build.choice(trait_, self_ty, targs))
+        _ := close_asking(pool, b, fn(t: u32) -> u32: closed(&self.build, t))
+        choose(&self.build, b)
         match item_template(b):
             .Ok(.Some(own)) => *b = own
             _ => pass

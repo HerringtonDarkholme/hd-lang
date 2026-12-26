@@ -146,29 +146,35 @@ pub fn links(
     .Ok(out)
 
 impl Linker:
-    # The body of instance `i` as collection has it, and its number. None for
-    # an adapter and for a body the driver has not.
-    fn body(&self, i: usize) -> (Number, *Body)?:
+    # The number of instance `i`'s body, and the body where collection has
+    # it. None for an adapter without one.
+    fn number(&self, i: usize) -> (Number, *Body?)?:
         t := &self.c.table
         let own: BodyRef? = match self.c.bodies.get(&word(i)):
             .Some(made) => .Some(*made)
             .None => self.c.supplied_body(self.pool, t.item[i], t.args[i])
         match own:
-            .Some(b) if b.held != NONE => .Some(((2, b.held), b.body))
-            .Some(b) => .Some(((1, b.id), b.body))
+            .Some(b) if b.held == NONE => .Some(((1, b.id), .Some(b.body)))
+            .Some(b) =>
+                .Some(((2, b.held), if b.body.item == NONE: .None else: .Some(b.body)))
             .None if t.sub[i] == .Adapter => .None
-            .None => .Some(((0, t.item[i]), self.env.body(t.item[i])?))
+            .None => .Some(((0, t.item[i]), .None))
 
-    # That body itself, where the driver kept it back.
-    fn sent(&self, of: (Number, *Body)) -> Outcome[*Body]:
-        let ((kind, held), b) = of
-        if kind == 2 && b.item == NONE: .Ok(self.env.sent(held)?.body) else: .Ok(b)
+    # That body, asked for where the driver kept it back.
+    fn body(&self, of: (Number, *Body?)) -> Outcome[*Body?]:
+        let ((kind, n), kept) = of
+        if kept.is_some():
+            .Ok(kept)
+        else if kind == 2:
+            .Ok(.Some(self.env.sent(n)?.body))
+        else:
+            .Ok(self.env.body(n))
 
     fn at(&self, i: usize, n: Number) -> (Number, u32, u32):
         (n, self.c.table.item[i], self.c.table.args[i])
 
     fn link(&mut self, i: usize) -> Outcome[*Link?]:
-        let .Some((n, kept)) = self.body(i) else:
+        let .Some((n, kept)) = self.number(i) else:
             return .Ok(.None)
         match self.c.played.get(&word(i)).copied():
             .Some(link) =>
@@ -184,7 +190,8 @@ impl Linker:
         sub := match self.c.table.sub[i]:
             .Body(k) => u32(k)
             .Adapter => NONE
-        b := self.sent((n, kept))?
+        let .Some(b) = self.body((n, kept))? else:
+            return .Ok(.None)
         shared := match self.shared.get(&n).copied():
             .Some(shared) => shared
             .None =>
@@ -294,13 +301,14 @@ impl Linker:
     # What the body of instance `i` says, once for the instances that share
     # it at the same arguments.
     fn wide_of(&mut self, i: usize) -> Outcome[u32?]:
-        let .Some((n, kept)) = self.body(i) else:
+        let .Some((n, kept)) = self.number(i) else:
             return .Ok(.None)
         at := self.at(i, n)
         match self.wide.get(&at).copied():
             .Some(w) => return .Ok(.Some(w))
             .None => pass
-        b := self.sent((n, kept))?
+        let .Some(b) = self.body((n, kept))? else:
+            return .Ok(.None)
         facts := match self.facts.get(&n).copied():
             .Some(w) => w
             .None =>

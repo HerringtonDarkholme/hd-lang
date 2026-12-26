@@ -6,6 +6,7 @@
 //! `crates/hd_check/DESIGN.md` (trait solver)).
 
 pub mod context_map;
+pub mod impl_wire;
 pub mod lookup;
 pub mod part_sets;
 pub mod pool;

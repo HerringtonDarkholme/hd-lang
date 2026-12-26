@@ -34,16 +34,13 @@ use pkg.types.answer.{
 use pkg.types.canon.{CanonGoal, IMPLEMENTS, INSTANTIATIONS, TraitRef}
 use pkg.types.context_map.{ContextMaps, context_maps}
 use pkg.types.fuel.fuel
+use pkg.types.impl_rows.{read_origin, read_plan, read_row}
 use pkg.types.impls.{
-    ImplOrigin,
     ImplRef,
-    ImplRow,
     ImplTable,
     ImplView,
-    MemberOn,
     MemberStep,
     OWN_TABLE,
-    PlanStep,
     UnitImpls,
     Unseen,
     impl_table,
@@ -192,29 +189,6 @@ impl Source:
     fn proof(&mut self) -> u32?:
         self.proofs.get(usize(self.r.u32()))
 
-    fn step(&mut self) -> PlanStep?:
-        tag := self.r.u8()
-        param := self.r.u8()
-        d := self.def()
-        args := self.ty()?
-        if tag == 0:
-            return .Some(.Bound(param, d, args))
-        if tag == 1:
-            assoc := self.def()
-            return .Some(.Bind(param, d, args, assoc, self.r.u8()))
-        if tag == 2: .Some(.Call(param, args, d)) else: .None
-
-    fn origin(&mut self) -> ImplOrigin?:
-        match self.r.u8():
-            0 => .Some(.Written)
-            1 => .Some(.Derived(self.def()))
-            2 => .Some(.Delegated(u16(self.r.u32())))
-            3 => .Some(.Error)
-            4 => .Some(.NumericFamily)
-            5 => .Some(.TupleTemplate)
-            6 => .Some(.UnionTemplate)
-            _ => .None
-
     fn sealed(&mut self) -> SealedTraits:
         SealedTraits {
             any: self.def(),
@@ -250,40 +224,15 @@ impl Source:
         for _ in 0..self.r.count():
             module := self.r.u32()
             found := self.r.u8()
-            trait_ := self.def()
-            def := self.def()
-            n_params := self.r.u8()
-            head_self := self.ty()?
-            head_args := self.ty()?
-            head_outlives := self.r.u8() != 0
-            self_head_params := self.r.u8() != 0
-            let mut plan: List[PlanStep] = []
-            for _ in 0..self.r.count():
-                plan.push(self.step()?)
-            assoc := self.bindings()?
-            origin := self.origin()?
+            row := read_row(&mut self.r, &self.t)?
+            let (trait_, def) = (row.trait_, row.def)
             lo := self.r.u32()
             hi := self.r.u32()
             if hi != NONE:
                 seen.extents[def] = (lo, hi)
             t := tables.get_or_insert(module, impl_table())
             at := ImplRef { module, row: u32(t.len()) }
-            t.push(
-                pool,
-                ImplRow {
-                    trait_,
-                    def,
-                    n_params,
-                    head_self,
-                    head_args,
-                    head_outlives,
-                    self_head_params,
-                    plan,
-                    assoc,
-                    origin,
-                    rank: 0,
-                },
-            )
+            t.push(pool, row)
             code := t.head_key[usize(at.row)].code()
             if found & UNOWNED != 0:
                 extra.unowned.insert(&mut maps, trait_, code, at)
@@ -310,16 +259,7 @@ impl Source:
         let mut plans: Map[u32, List[MemberStep]?] = {}
         for _ in 0..self.r.count():
             d := self.def()
-            known := self.r.u8() != 0
-            let mut steps: List[MemberStep] = []
-            for _ in 0..self.r.count():
-                on := match self.r.u8():
-                    0 => MemberOn.Elements
-                    1 => MemberOn.RestItem
-                    _ => MemberOn.RestList
-                trait_ := self.def()
-                steps.push(MemberStep { on, trait_, args: self.ty()? })
-            plans[d] = if known: .Some(steps) else: .None
+            plans[d] = read_plan(&mut self.r, &self.t)?
         .Some(
             ImplView {
                 module_of: fn(d: u32) -> u32: paths.def_module(d),
@@ -407,7 +347,9 @@ impl Source:
                 for _ in 0..self.r.count():
                     impl_row := self.row()?
                     step := u16(self.r.u32())
-                    chain.push(ChainStep { impl_row, step, origin: self.origin()? })
+                    chain.push(
+                        ChainStep { impl_row, step, origin: read_origin(&mut self.r, &self.t)? },
+                    )
                 reason := match self.r.u8():
                     0 => FailReason.NoImpl
                     1 => FailReason.NotInspectable(self.ty()?)

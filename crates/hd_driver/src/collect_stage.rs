@@ -19,10 +19,8 @@ use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
-use hd_types::solver::{
-    BodyMemo, ConcreteTraitRef, Declarations as _, ParamEnv, Selection, SolveCx, Solver as _,
-    TableSolver, TraitRef,
-};
+use hd_types::impl_wire::{ImplRow, write_plan};
+use hd_types::solver::{Declarations as _, ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyData, TyList};
 
@@ -49,12 +47,11 @@ pub(super) struct Roots<'a> {
 }
 
 /// What one collection's answers gave: the bodies and the errors its result
-/// names by number, and the solver's memo.
+/// names by number.
 #[derive(Default)]
 pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
-    memo: BodyMemo,
 }
 
 impl Given {
@@ -70,13 +67,6 @@ const COLLECTED: u8 = 0;
 const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
-
-/// An impl and its arguments, or what the compiler supplies.
-enum Picked {
-    Impl(DefId, TyList),
-    StructuralClone,
-    Builtin,
-}
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -139,6 +129,19 @@ impl Rows<'_> {
 
     pub(super) fn count(&mut self, n: usize) {
         self.words.u32(u32_of(n));
+    }
+
+    /// The rows of `table`, each after the byte `how` gives for it.
+    pub(super) fn impls(&mut self, table: &ImplTable, how: impl Fn(u32) -> u8) -> Option<()> {
+        self.count(table.def.len());
+        (0..table.def.len()).try_for_each(|i| {
+            self.words.u8(how(u32_of(i)));
+            ImplRow::of(table, i).write(&mut self.tables, &mut self.words)
+        })
+    }
+
+    pub(super) fn plan(&mut self, steps: Option<&[MemberStep]>) -> Option<()> {
+        write_plan(steps, &mut self.tables, &mut self.words)
     }
 }
 
@@ -385,12 +388,6 @@ impl Env<'_> {
                 let types = self.closed_types(t.def(r.u32())?);
                 self.rows(w, |rows| rows.types(&types))
             }
-            "c_select" => {
-                let (trait_, self_ty) = (t.def(r.u32())?, t.ty(r.u32())?);
-                let (args, choice) = (t.list(r.u32())?, t.def(r.u32()));
-                let picked = self.pick(trait_, self_ty, args, choice, &mut given.memo);
-                self.give_choice(picked.as_ref(), w)
-            }
             "c_exclusive" | "c_relies" | "c_loan" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
@@ -492,14 +489,6 @@ impl Env<'_> {
                     hd_mono::HostBoundary::Profile => 1,
                     hd_mono::HostBoundary::Package => 2,
                 });
-            }
-            "c_fixed" => {
-                let (trait_, ty) = (t.def(r.u32())?, t.ty(r.u32())?);
-                let types = self.run.pool.types();
-                let fixed = hd_types::solver::self_fixed_args(types, self.impls, trait_, ty);
-                if let Some(args) = opt(fixed, w) {
-                    self.write_list(args, w)?;
-                }
             }
             _ => return None,
         }
@@ -748,78 +737,12 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The impl of `trait_[args]` for the concrete `self_ty`
-    /// (`crates/hd_mono/DESIGN.md` §13.2), or `choice`'s arguments: an impl
-    /// the checker chose binds its head from the goal as selection does.
-    /// `None` when nothing is selected, or an impl's parameter stays open.
-    fn pick(
-        &self,
-        trait_: DefId,
-        self_ty: Ty,
-        args: TyList,
-        choice: Option<DefId>,
-        memo: &mut BodyMemo,
-    ) -> Option<Picked> {
-        let types = self.run.pool.types();
-        if let Some(choice) = choice {
-            let at = self.impl_row(choice)?;
-            let t = self.impls.table(at.module)?;
-            let row = at.row as usize;
-            let goal = types.list_items(args);
-            let own = hd_types::solver::impl_args(types, self.impls, t, row, self_ty, goal)?;
-            return Some(Picked::Impl(t.def[row], self.run.pool.list(&own)));
-        }
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: memo,
-            global,
-        };
-        let goal = ConcreteTraitRef(TraitRef {
-            trait_,
-            self_ty,
-            args,
-        });
-        Some(match TableSolver.select(&mut cx, goal).ok()? {
-            Selection::Impl { impl_row, args } => {
-                if types.list_items(args).contains(&Ty::POISON) {
-                    return None;
-                }
-                let t = self.impls.table(impl_row.module)?;
-                Picked::Impl(t.def[impl_row.row as usize], args)
-            }
-            Selection::Builtin(hd_types::solver::BuiltinImpl::StructuralClone) => {
-                Picked::StructuralClone
-            }
-            Selection::Builtin(_) => Picked::Builtin,
-        })
-    }
-
-    fn give_choice(&self, picked: Option<&Picked>, w: &mut Message<'_>) -> Option<()> {
-        match picked {
-            None => w.u8(0),
-            Some(&Picked::Impl(impl_, args)) => {
-                w.u8(1);
-                self.write_node((impl_, args), w)?;
-            }
-            Some(Picked::StructuralClone) => w.u8(2),
-            Some(Picked::Builtin) => w.u8(3),
-        }
-        Some(())
-    }
-
     /// What the build says once (`pkg.mono.asked.Start`).
     fn start(&self, w: &mut Message<'_>) -> Option<()> {
         let known = &self.run.known;
         let (drop_trait, drop_method) = (known.drop_trait, known.drop_method);
-        let sealed = self.sealed();
         let host = self.host_items();
         let b = &host.boundary;
-        let (templates, structure) = self.private_templates();
         self.rows(w, |rows| {
             for def in [
                 known.option,
@@ -828,27 +751,6 @@ impl Env<'_> {
                 drop_method,
                 known.copy_clone,
                 known.debug,
-                sealed.any,
-                sealed.any_val,
-                sealed.any_ref,
-                sealed.inspectable,
-                sealed.tuple,
-                sealed.fn_trait,
-                sealed.fn_mut_trait,
-                sealed.structure,
-                sealed.union_type,
-                sealed.static_bound,
-                sealed.copy,
-                sealed.clone,
-                sealed.list,
-                sealed.map,
-                sealed.suspend,
-                sealed.marker,
-                sealed.send,
-                sealed.sync,
-                sealed.wire,
-                sealed.remote,
-                sealed.ptr,
                 host.encode,
                 host.decode,
                 host.package_encode,
@@ -883,7 +785,6 @@ impl Env<'_> {
                 rows.def(pick);
                 rows.def(serve);
             }
-            rows.def(structure);
             rows.def(self.run.known.stub);
             let names = self.run.names();
             for name in [
@@ -892,12 +793,6 @@ impl Env<'_> {
                 hd_wasm::FLOAT_REM_F64,
             ] {
                 rows.def(names.item(hd_wasm::FLOAT_MODULE, name));
-            }
-            rows.count(templates.len());
-            for &(own, method, trait_) in templates {
-                for def in [own, method, trait_] {
-                    rows.def(def);
-                }
             }
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
@@ -966,7 +861,6 @@ impl Env<'_> {
         }
         rows.words
             .u32(self.builtin(def).map_or(NONE, |op| op as u32));
-        rows.def(self.drop_impl(def).unwrap_or(DefId::NONE));
         Some(())
     }
 }

@@ -29,25 +29,13 @@ use hd_iface::AllocKind;
 use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
-use hd_tir::inline::Chosen;
-use hd_tir::ir::{Body, Callee, ChoiceKind};
+use hd_tir::ir::Body;
 use hd_tir::own::{OwnCx, Pass, Summary, Tri, Uncopied, Writes};
-use hd_types::solver::{
-    BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
-};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use super::opt_stage::{Shared, Start};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
-
-/// The operation selected by collection for a supplied body.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Traversal {
-    Walk,
-    Build,
-    Describe,
-}
 
 /// What a generated handle factory describes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -894,199 +882,31 @@ impl Env<'_> {
         self.run.decode(self.run.lazy_body(self.p, def)?)
     }
 
-    /// The item and type arguments a trait call chosen as an impl runs:
-    /// the impl's method at the impl's arguments, bound from the receiver
-    /// and the trait's arguments as selection binds them (`Bind` steps
-    /// included), then the method's own; or the trait's default body at the
-    /// receiver and the call's.
-    pub(super) fn impl_target(&self, callee: &Callee) -> Option<(DefId, TyList)> {
-        let &Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Impl, d),
-        } = callee
-        else {
-            return None;
-        };
-        let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
-        // A trait value receiver dispatches through its table, and a
-        // derived newtype impl forwards to its base's, whatever the choice.
-        if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
-            || self.intrinsic(method).is_some()
-            || self.is_derived_newtype_impl(impl_)
-        {
-            return None;
-        }
-        let items = pool.list_items(targs);
-        let Some(m) = self.impl_method(impl_, method) else {
-            return Some((method, pool.list(&[&[self_ty], items].concat())));
-        };
-        let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
-        let at = self.impl_row(impl_)?;
-        let table = self.impls.table(at.module)?;
-        let types = pool.types();
-        let row = at.row as usize;
-        let mut all =
-            hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
-        all.extend_from_slice(own);
-        Some((m, pool.list(&all)))
-    }
-
-    /// As `hd_mono`'s collection chooses a bound's call (`Cx::scan`): a
-    /// trait value dispatches through its table, whatever was chosen, so
-    /// it is left to that; a private template's trait (`DbgStructural`,
-    /// `WireStructural`), which no impl answers, is the compiler's template
-    /// at every receiver (`ProgramEnv::private_templates`; collection reads
-    /// no choice for it);
-    /// any other closed receiver runs the impl or builtin the solver
-    /// selects.
-    pub(super) fn select_choice(
-        &self,
-        trait_: DefId,
-        self_ty: Ty,
-        targs: TyList,
-    ) -> Option<Chosen> {
-        if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
-            return None;
-        }
-        // Clone's template supplies only the structural fallback. A
-        // concrete bound may select a written impl or a bitwise copy.
-        if trait_ != self.run.known.clone
-            && self
-                .private_templates()
-                .0
-                .iter()
-                .any(|&(.., template)| template == trait_)
-        {
-            return Some(Chosen::Builtin(0));
-        }
-        self.solve(trait_, self_ty, targs)
-    }
-
     pub(super) fn sole_caller(&self, def: DefId) -> Option<DefId> {
         self.noted_sole_caller(def)
     }
 
+    /// The family of instance `node`, a `Structure` method that the
+    /// compiler supplies, and its body there, when a caller may copy that.
     pub(super) fn supplied_traversal(
         &self,
-        origin: DefId,
-        callee: &Callee,
-    ) -> Option<(Body, Hash128, TyList, Traversal)> {
-        use Traversal;
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            ..
-        } = *callee
-        else {
-            return None;
-        };
-        if trait_ != self.run.known.structure || self.is_open(self_ty) {
-            return None;
-        }
-        let kind = match self
-            .run
-            .names()
-            .paths
-            .segment(hd_base::PathId::from_raw(method.raw()))
-        {
-            "walk" => Traversal::Walk,
-            "build" => Traversal::Build,
-            "describe" => Traversal::Describe,
-            _ => return None,
-        };
-        // As in collection, private templates select the supplied
-        // traversal of the declaration regardless of public evidence.
-        let (templates, _) = self.private_templates();
-        let (def, args) = if templates.iter().any(|&(own, ..)| own == origin) {
-            let pool = &self.run.pool;
-            self.node(
-                method,
-                pool.list(&[&[self_ty], pool.list_items(targs)].concat()),
-            )
-        } else {
-            self.supplied_builtin_node(callee)?
-        };
-        let (family, index) = self.supplied_member((def, args))?;
+        node: Node,
+    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
+        let (family, index) = self.supplied_member(node)?;
+        let path = hd_base::PathId::from_raw(node.0.raw());
         // A counted build can drop the directory and next call. Cap
-        // speculative work by rows and operands before cloning, then
-        // require the full metadata budget on the actual replacement.
+        // speculative work by rows and operands before copying; the inliner
+        // requires the full metadata budget on the actual replacement.
         let template = &family.bodies[index];
-        if !(family.inlineable
-            || kind == Traversal::Build
+        (family.inlineable
+            || self.run.names().paths.segment(path) == "build"
                 && template.len().saturating_add(template.extra.len())
                     <= hd_opt::inline::COPY_METADATA_BUDGET)
-        {
-            return None;
-        }
-        Some((family.bodies[index].clone(), family.hash, args, kind))
+            .then_some((family, index))
     }
 
-    pub(super) fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool {
-        let Some(item) = self.p.items.get(def) else {
-            return false;
-        };
-        let names = self.run.names();
-        let hd_iface::ItemData::Method { owner, .. } = item.data else {
-            return false;
-        };
-        let Some(hd_iface::ItemData::Impl {
-            trait_, self_ty, ..
-        }) = self.p.items.get(owner).map(|i| &i.data)
-        else {
-            return false;
-        };
-        // The source signature fixes the directory type. The proof
-        // follows the original parameter and its infos projection.
-        let TyData::Ref { inner, .. } = names.pool.get(receiver) else {
-            return false;
-        };
-        let Some((expected, _)) = names.pool.adt(inner) else {
-            return false;
-        };
-        *trait_ == DefId::NONE
-            && names.text(item.name) == name
-            && names.pool.sole_arg(*self_ty, expected).is_some()
-    }
     pub(super) fn index_method(&self) -> DefId {
         self.run.known.index_method
-    }
-    pub(super) fn private_template(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Builtin, _),
-        } = *callee
-        else {
-            return None;
-        };
-        let &(def, ..) = self
-            .private_templates()
-            .0
-            .iter()
-            .find(|&&(_, m, t)| m == method && t == trait_)?;
-        if self.is_open(self_ty)
-            || hd_layout::strip_newtype(&self.run.pool, self, self_ty) != self_ty
-        {
-            return None;
-        }
-        // Match collection's private-template selection. In particular a
-        // copy shim or an explicit implementation is never a template.
-        if OwnCx::copies(self, self_ty) != Tri::No
-            || !matches!(
-                self.select_choice(trait_, self_ty, targs)?,
-                Chosen::Builtin(_)
-            )
-        {
-            return None;
-        }
-        Some((def, self.run.pool.list(&[self_ty])))
     }
     pub(super) fn list_iteration(&self) -> (DefId, DefId) {
         let items = &self.run.known.boundary;
@@ -1219,102 +1039,9 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// What the solver selects for `trait_` at a closed receiver and trait
-    /// arguments: an impl item, or a compiler-supplied implementation by
-    /// the checker's word for it (`hd_check` `choice_of`); `None` for an
-    /// open type or no selection.
-    fn solve(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
-        let types = self.run.pool.types();
-        let items = types.list_items(targs);
-        let args = &items[..self.trait_arity(trait_).min(items.len())];
-        if std::iter::once(&self_ty)
-            .chain(args)
-            .any(|&t| self.is_open(t))
-        {
-            return None;
-        }
-        let tref = TraitRef {
-            trait_,
-            self_ty,
-            args: types.list(args),
-        };
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: &mut BodyMemo::default(),
-            global,
-        };
-        match TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()? {
-            Selection::Impl { impl_row, .. } => Some(Chosen::Impl(
-                self.impls.table(impl_row.module)?.def[impl_row.row as usize],
-            )),
-            Selection::Builtin(b) => Some(Chosen::Builtin(1 + b as u32)),
-        }
-    }
-}
-
-impl Env<'_> {
     /// Instance `(def, args)` as collection keys it ([`Node`]).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
         (def, hd_mono::rowless(&self.run.pool, self, def, args))
-    }
-
-    fn supplied_walk_node(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod { method, .. } = *callee else {
-            return None;
-        };
-        let names = self.run.names();
-        if names.paths.segment(hd_base::PathId::from_raw(method.raw())) != "walk" {
-            return None;
-        }
-        self.supplied_builtin_node(callee)
-    }
-
-    fn supplied_builtin_node(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Builtin | ChoiceKind::Bound, _),
-        } = *callee
-        else {
-            return None;
-        };
-        if trait_ != self.run.known.structure || self.is_open(self_ty) {
-            return None;
-        }
-        let types = self.run.pool.types();
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: &mut BodyMemo::default(),
-            global,
-        };
-        let tref = TraitRef {
-            trait_,
-            self_ty,
-            args: TyList::EMPTY,
-        };
-        if !matches!(
-            TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()?,
-            Selection::Builtin(_)
-        ) {
-            return None;
-        }
-        let args = self
-            .run
-            .pool
-            .list(&[&[self_ty], self.run.pool.list_items(targs)].concat());
-        Some(self.node(method, args))
     }
 
     pub(super) fn supplied_walk_family(
@@ -1328,15 +1055,7 @@ impl Env<'_> {
         {
             return None;
         }
-        let items = self.run.pool.list_items(args);
-        let &target = items.first()?;
-        self.supplied_walk_node(&Callee::TraitMethod {
-            trait_: self.run.known.structure,
-            method: def,
-            self_ty: target,
-            targs: self.run.pool.list(&items[1..]),
-            choice: (ChoiceKind::Builtin, 0),
-        })?;
+        let &target = self.run.pool.list_items(args).first()?;
         let family = self.raw_supplied_family(def, target).ok()??;
         (family.bodies.first()?.item == def).then_some(family)
     }

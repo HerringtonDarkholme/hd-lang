@@ -3,6 +3,7 @@ pub use self.{
     canon,
     context_map,
     fuel,
+    impl_rows,
     impls,
     intern,
     matching,

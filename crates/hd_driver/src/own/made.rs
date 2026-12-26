@@ -42,11 +42,6 @@ impl Env<'_> {
         about: TyList,
         marking: Marking,
     ) -> StageResult<Body> {
-        // A generated body is built at its concrete type and gets no
-        // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
-        // as a list literal's builder calls, is chosen at its closed
-        // receiver here, as `fold_and_inline` chooses a plain body's.
-        hd_tir::inline::rechoose(&mut body, &|t, s, a| Env::select_choice(self, t, s, a));
         Self::root(&mut body);
         let bodies = [body];
         // The passes read what a callee's summary lends, so it is owned

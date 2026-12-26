@@ -32,12 +32,13 @@ use hd_base::wire::Writer;
 use hd_base::{DefId, Fuel, HashMap, UnitId};
 use hd_intern::{PathTable, ShardedInterner};
 
+use crate::impl_wire::{ImplRow, write_origin, write_plan};
 use crate::lookup::{ImplView, OWN_TABLE};
 use crate::pool::{Ty, TyList, Types};
 use crate::sealed::{CopyDecl, Declarations, SealedTraits, TypeDecl};
 use crate::solver::{
-    Answer, BodyMemo, CanonGoal, Evidence, FailReason, GlobalMemo, Goal, GoalKind, ImplOrigin,
-    ImplRef, MemberOn, MemberStep, ParamEnv, PlanStep, RegionObligations, SolveCx,
+    Answer, BodyMemo, CanonGoal, Evidence, FailReason, GlobalMemo, Goal, GoalKind, ImplRef,
+    MemberStep, ParamEnv, RegionObligations, SolveCx,
 };
 use crate::wire::TableWriter;
 
@@ -52,16 +53,7 @@ const DIRECTORY: u8 = 2;
 #[derive(Debug)]
 struct RowRec {
     found: u8,
-    trait_: DefId,
-    def: DefId,
-    n_params: u8,
-    head_self: Ty,
-    head_args: TyList,
-    head_outlives: bool,
-    self_head_params: bool,
-    plan: Vec<PlanStep>,
-    assoc: Vec<(DefId, Ty)>,
-    origin: ImplOrigin,
+    row: ImplRow,
     /// A block-local impl's extent.
     extent: Option<(u32, u32)>,
 }
@@ -137,16 +129,7 @@ pub(crate) fn probed(
                 .entry((r.module.raw(), r.row))
                 .or_insert_with(|| RowRec {
                     found: 0,
-                    trait_: t.trait_[i],
-                    def: t.def[i],
-                    n_params: t.n_params[i],
-                    head_self: t.head_self[i],
-                    head_args: t.head_args[i],
-                    head_outlives: t.head_outlives.get(i).copied().unwrap_or(false),
-                    self_head_params: t.self_head_params.get(i).copied().unwrap_or(false),
-                    plan: t.plan[i].clone(),
-                    assoc: t.assoc[i].clone(),
-                    origin: t.origin[i],
+                    row: ImplRow::of(t, i),
                     extent: v.hidden.extents.and_then(|e| e.get(&t.def[i])).copied(),
                 });
             if k >= unowned {
@@ -474,19 +457,7 @@ impl Reads {
         for (&(module, _), r) in &self.rows {
             e.w.u32(module);
             e.w.u8(r.found);
-            e.def(r.trait_);
-            e.def(r.def);
-            e.w.u8(r.n_params);
-            e.ty(r.head_self)?;
-            e.list(r.head_args)?;
-            e.w.u8(u8::from(r.head_outlives));
-            e.w.u8(u8::from(r.self_head_params));
-            e.w.len_of(&r.plan);
-            for step in &r.plan {
-                e.step(step)?;
-            }
-            e.bindings(&r.assoc)?;
-            e.origin(r.origin);
+            r.row.write(&mut e.tw, &mut e.w)?;
             // An impl that is not block-local is seen everywhere.
             let (lo, hi) = r.extent.unwrap_or((0, NONE));
             e.w.u32(lo);
@@ -505,18 +476,7 @@ impl Reads {
         e.count(self.plans.len());
         for (&d, steps) in &self.plans {
             e.def(DefId::from_raw(d));
-            e.w.u8(u8::from(steps.is_some()));
-            let steps = steps.as_deref().unwrap_or(&[]);
-            e.w.len_of(steps);
-            for s in steps {
-                e.w.u8(match s.on {
-                    MemberOn::Elements => 0,
-                    MemberOn::RestItem => 1,
-                    MemberOn::RestList => 2,
-                });
-                e.def(s.trait_);
-                e.list(s.args)?;
-            }
+            write_plan(steps.as_deref(), &mut e.tw, &mut e.w)?;
         }
         e.count(self.type_decl.len());
         for (&d, decl) in &self.type_decl {
@@ -615,64 +575,6 @@ impl Encoder<'_> {
         Some(())
     }
 
-    fn step(&mut self, s: &PlanStep) -> Option<()> {
-        match *s {
-            PlanStep::Bound {
-                param,
-                trait_,
-                args,
-            } => {
-                self.w.u8(0);
-                self.w.u8(param);
-                self.def(trait_);
-                self.list(args)
-            }
-            PlanStep::Bind {
-                param,
-                trait_,
-                args,
-                assoc,
-                target,
-            } => {
-                self.w.u8(1);
-                self.w.u8(param);
-                self.def(trait_);
-                self.list(args)?;
-                self.def(assoc);
-                self.w.u8(target);
-                Some(())
-            }
-            PlanStep::Call {
-                param,
-                args,
-                suspend,
-            } => {
-                self.w.u8(2);
-                self.w.u8(param);
-                self.def(suspend);
-                self.list(args)
-            }
-        }
-    }
-
-    fn origin(&mut self, o: ImplOrigin) {
-        match o {
-            ImplOrigin::Written => self.w.u8(0),
-            ImplOrigin::Derived { template } => {
-                self.w.u8(1);
-                self.def(template);
-            }
-            ImplOrigin::Delegated { field } => {
-                self.w.u8(2);
-                self.w.u32(u32::from(field));
-            }
-            ImplOrigin::Error => self.w.u8(3),
-            ImplOrigin::NumericFamily => self.w.u8(4),
-            ImplOrigin::TupleTemplate => self.w.u8(5),
-            ImplOrigin::UnionTemplate => self.w.u8(6),
-        }
-    }
-
     /// Numbers the nodes of `root` not numbered yet, each after the ones
     /// its steps name.
     fn number(&mut self, root: &RegionObligations, out: &mut Vec<RegionObligations>) {
@@ -767,7 +669,7 @@ impl Encoder<'_> {
                 for s in &info.chain {
                     self.impl_ref(s.impl_row)?;
                     self.w.u32(u32::from(s.step));
-                    self.origin(s.origin);
+                    write_origin(s.origin, &mut self.tw, &mut self.w);
                 }
                 match info.reason {
                     FailReason::NoImpl => self.w.u8(0),

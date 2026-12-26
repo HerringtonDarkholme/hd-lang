@@ -284,16 +284,6 @@ impl Put for hd_base::BuildProfile {
     }
 }
 
-/// 0 and the impl, or 1 and the builtin's number.
-impl Put for crate::inline::Chosen {
-    fn put(&self, s: &mut Sink<'_>) {
-        match *self {
-            Self::Impl(def) => (0u32, def).put(s),
-            Self::Builtin(number) => (1u32, number).put(s),
-        }
-    }
-}
-
 /// The relation's index and its argument, 0 where it has none.
 /// A row of the recording's bodies, each in the wire form.
 impl Put for Body {
