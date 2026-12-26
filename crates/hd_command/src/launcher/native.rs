@@ -318,8 +318,7 @@ mod tests {
             std::fs::write(path, text).expect("write");
         }
         let program = crate::disk::load_package(&dir)?;
-        let wasm = crate::build_stage(&program, &mut crate::report::Reporter::stderr(false))
-            .map_err(|_| "it does not build")?;
+        let wasm = crate::built::stage(&program, &mut crate::report::Reporter::stderr(false))?;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.cwasm");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

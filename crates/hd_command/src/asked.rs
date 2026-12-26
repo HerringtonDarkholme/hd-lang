@@ -16,6 +16,10 @@ use crate::check_cmd::{self, Options};
 use crate::linter::{Level, Linter};
 use crate::{disk, stdlib};
 
+pub(crate) mod build;
+mod durable;
+pub(crate) mod run;
+
 /// The answer to `job`, or why it has none.
 pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
@@ -27,6 +31,20 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
         "check" => check(&mut r),
         "files" => files(&mut r),
         "fixed" => fixed(&mut r),
+        "programs" => build::programs(&mut r),
+        "single" => build::single(&mut r),
+        "module" => build::module(&mut r),
+        "package" => build::package(&mut r),
+        "write" => build::write(&mut r),
+        "native" => build::native(&mut r),
+        "prebuilt" => build::prebuilt(&mut r),
+        "libraries" => build::libraries(&mut r),
+        "digest" => build::digest(&mut r),
+        "exec" => run::exec(&mut r),
+        "runs" => durable::list(&mut r),
+        "cancel" => durable::cancel(&mut r),
+        "providers" => durable::providers(&mut r),
+        "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.

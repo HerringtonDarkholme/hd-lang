@@ -23,6 +23,17 @@ impl Words:
         self.at += 1
         .Some(word)
 
+    ## Moves past the next word if it is `word`, and says whether it was.
+    pub fn take(&mut self, word: string) -> bool:
+        found := self.list.get(self.at).is_some_and(fn(next): next == word)
+        if found:
+            self.at += 1
+        found
+
+    ## The words that are left.
+    pub fn rest(&self) -> List[string]:
+        self.list.slice(self.at, self.list.len())
+
     ## The value of the option `name` when `word`, the last one read, is
     ## it: the rest of `NAME=VALUE`, or the next word after `NAME`. Without
     ## one it is the error `missing`.
@@ -168,7 +179,7 @@ fn time_limit(words: &mut Words, word: string) -> Result[u64?, string]:
 ## Whole milliseconds, seconds, minutes or hours (`cli.limit.forms`), in
 ## milliseconds.
 fn duration(text: string) -> u64?:
-    let mut end: usize = 0
+    let end: usize = 0
     for byte in text.to_utf8():
         if byte < 48 || byte > 57:
             break
