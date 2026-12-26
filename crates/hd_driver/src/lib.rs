@@ -1212,20 +1212,16 @@ type GivenModule = Mutex<Option<CheckedModule>>;
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 
-/// The REPL input modules of a run ([`Goal::ReplInput`]), and which of
-/// them see `src/lib.hd`.
+/// The REPL inputs among a run's modules.
 struct ReplInputs {
-    /// (number, module), by number.
-    sorted: Vec<(u32, usize)>,
+    /// By number: the module of each, and whether its session holds
+    /// `src/lib.hd`, which `selfhost/src/modules/session.hd` decides.
+    sorted: Vec<(u32, usize, bool)>,
     /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
     /// which no later input sees.
     failed: HashSet<u32>,
     /// Each module's number, if it is an input.
     numbers: Vec<Option<u32>>,
-    /// The input this run builds, by module; `None` for the prelude, which
-    /// is no user input of a package, and every other
-    /// goal.
-    input: Option<usize>,
     /// The numbers of the inputs this run builds, from the first to the
     /// goal's input ([`Packages::inputs_from`]); `None` for every other
     /// goal.
@@ -1233,98 +1229,30 @@ struct ReplInputs {
     /// Whether the run builds them as one module of several inputs, with
     /// numbered entry exports ([`Packages::inputs_from`]).
     joined: bool,
-    /// The root package's `src/lib.hd`, if it has one.
-    lib: Option<usize>,
-    /// Per module: whether it is an input whose session holds `src/lib.hd`
-    /// (`cli.repl.package.lib`). A session loads the library lazily: from
-    /// the first input that names one of its names on, so a session whose
-    /// library does not build still evaluates an input that never names it
-    /// ([`ReplInputs::new`]).
-    with_lib: Vec<bool>,
 }
 
 impl ReplInputs {
-    /// The REPL inputs among `table`'s modules, for a run of `goal`. An
-    /// input's session holds `src/lib.hd` when an earlier input's does, or
-    /// when one of the names it reads is one the library declares
-    /// ([`declared`]), or, for a completion (`completing`), when it is
-    /// the goal's input: the word being written may name any of the
-    /// library's names. `text` reads a module's text; only the library's
-    /// and the inputs' are read, and only while no input holds the library.
     fn new(
-        table: &ModuleTable,
+        modules: usize,
+        sorted: Vec<(u32, usize, bool)>,
+        packages: &Packages<'_>,
         goal: &Goal,
-        (from, session): (Option<u32>, Option<&Session>),
-        (failed, completing): (&[u32], bool),
-        text: &mut dyn FnMut(usize) -> Arc<str>,
     ) -> Self {
-        let n = table.modules.len();
-        // A set, so each input asks once whether it failed.
-        let failed: HashSet<u32> = failed.iter().copied().collect();
-        let numbers: Vec<Option<u32>> = (0..n)
-            .map(|k| {
-                (table.modules[k].package == 0)
-                    .then(|| hd_project::repl_input(&table.files[k]))
-                    .flatten()
-            })
-            .collect();
-        let mut sorted: Vec<(u32, usize)> = numbers
-            .iter()
-            .enumerate()
-            .filter_map(|(k, n)| Some(((*n)?, k)))
-            .collect();
-        sorted.sort_stable();
+        let mut numbers = vec![None; modules];
+        for (number, m, _) in &sorted {
+            numbers[*m] = Some(*number);
+        }
+        let from = packages.inputs_from;
         let built = match goal {
-            Goal::ReplInput { input } => Some(*input),
+            Goal::ReplInput { input } => Some((from.unwrap_or(*input), *input)),
             _ => None,
         };
-        let input = built.and_then(|b| sorted.iter().find(|(n, _)| *n == b).map(|(_, k)| *k));
-        let lib = table
-            .sources
-            .iter()
-            .position(|(p, file)| *p == 0 && file == "src/lib.hd");
-        let mut with_lib = vec![false; n];
-        if let (Some(lib), Some(built)) = (lib, built) {
-            let mut names: Option<HashSet<String>> = None;
-            // An input the session holds says whether its session held the
-            // library, and so does the session's last input before one
-            // built here that did not fail, so the inputs a build leaves
-            // out still decide it (`Session::reach`).
-            let kept = |number: u32| Some(session?.inputs.get(&number)?.lib);
-            let before = |number: u32| {
-                session.is_some_and(|session| {
-                    (session.inputs.range(..number).rev())
-                        .find(|&(&n, _)| !failed.contains(&n))
-                        .is_some_and(|(_, entries)| entries.lib)
-                })
-            };
-            let mut joined = false;
-            for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
-                let own = kept(number).unwrap_or_else(|| {
-                    joined || before(number) || (completing && number == built) || {
-                        let names =
-                            names.get_or_insert_with(|| declared(text_names(&text(lib))).collect());
-                        let mut read = text_names(&text(k)).read.into_iter();
-                        read.any(|name| names.contains(&name))
-                    }
-                });
-                with_lib[k] = own;
-                // A failed input's session is its own: it leaves the
-                // library out of later inputs' that never name it.
-                if !failed.contains(&number) {
-                    joined = own;
-                }
-            }
-        }
         ReplInputs {
             sorted,
-            failed,
+            failed: packages.failed_inputs.iter().copied().collect(),
             numbers,
-            input,
-            built: built.map(|b| (from.unwrap_or(b), b)),
+            built,
             joined: built.is_some() && from.is_some(),
-            lib,
-            with_lib,
         }
     }
 
@@ -1341,30 +1269,11 @@ fn text_names(text: &str) -> hd_syntax::Names {
     hd_syntax::names(text).unwrap_or_default()
 }
 
-/// The names that make an input need `src/lib.hd`: the library's
-/// top-level names, and the name of each of its functions and methods, as
-/// a method of a library trait implemented for a std type is called by
-/// its name alone (`names.member.trait-available`). From its tokens, so
-/// a library that does not parse or check still has them.
+/// The names that a later input may read of a text: its top-level names, and
+/// the name of each of its functions and methods. From its tokens, so a text
+/// that does not parse or check still has them.
 fn declared(names: hd_syntax::Names) -> impl Iterator<Item = String> {
     names.top_level.into_iter().chain(names.functions)
-}
-
-/// The modules REPL input `m` uses for its session scope: `src/lib.hd`,
-/// when its session holds it, and the input just before it. None for any
-/// other module.
-fn session_uses(table: &ModuleTable, repl: &ReplInputs, m: usize) -> Vec<String> {
-    let Some(number) = repl.numbers[m] else {
-        return Vec::new();
-    };
-    let at = repl.sorted.partition_point(|(k, _)| *k < number);
-    let last = at.checked_sub(1).map(|i| repl.sorted[i].1);
-    repl.lib
-        .filter(|_| repl.with_lib[m])
-        .into_iter()
-        .chain(last)
-        .map(|k| table.modules[k].path.clone())
-        .collect()
 }
 
 /// A claimed miss the task still owes a put: dropping it abandons the
@@ -2506,7 +2415,6 @@ fn run_setup<'r>(
     lazy: &Texts<'r>,
     toolchain: Hash128,
 ) -> Result<Box<Run<'r>>, (ModuleTable, String)> {
-    let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
     let setup = phase("run setup");
     // Every set keeps its rows, interfaces included, under a name: its
     // own, or its package's for a set with none, as a REPL session's, a
@@ -2533,19 +2441,6 @@ fn run_setup<'r>(
         table.modules.len(),
         true,
         host.executor.threads(),
-    );
-    let repl_inputs = ReplInputs::new(
-        &table,
-        goal,
-        (packages.inputs_from, packages.session),
-        (
-            packages.failed_inputs,
-            packages
-                .query
-                .as_ref()
-                .is_some_and(|q| q.ask == ide::Ask::Complete),
-        ),
-        &mut text,
     );
     let planner = packages.planner();
     let build_profile = match goal {
@@ -2575,19 +2470,31 @@ fn run_setup<'r>(
         report: cfg!(feature = "checked-report") && gates.checked() && packages.report,
         profile: packages.profile.as_deref(),
         hosts: &packages.host_packages,
+        repl: match goal {
+            Goal::ReplInput { input } => Some(modules::ReplInput {
+                number: *input,
+                from: packages.inputs_from.unwrap_or(*input),
+                completing: (packages.query.as_ref()).is_some_and(|q| q.ask == ide::Ask::Complete),
+                failed: packages.failed_inputs,
+                session: packages.session,
+            }),
+            _ => None,
+        },
     };
     let made = module_graph(
         &mut table,
         host.store,
         lazy,
         &files,
-        (&settings, &repl_inputs, packages.session),
+        &settings,
         host.executor,
     );
     let (deps, skims, misused, decided) = match made {
         Ok(made) => made,
         Err(why) => return Err((table, why)),
     };
+    let inputs = decided.inputs.clone();
+    let repl_inputs = ReplInputs::new(table.modules.len(), inputs, packages, goal);
     let texts = lazy.clone();
     drop(graph_phase);
     let n = table.modules.len();
@@ -2916,7 +2823,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let output = Output {
+    let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
@@ -3117,7 +3024,7 @@ fn module_graph(
     store: &dyn CacheStore,
     texts: &Texts<'_>,
     files: &skims::FileSkims<'_>,
-    (settings, repl, session): (&modules::Settings<'_>, &ReplInputs, Option<&Session>),
+    settings: &modules::Settings<'_>,
     executor: Executor,
 ) -> Result<(Vec<Vec<ModuleId>>, Vec<SkimOut>, DiagBuf, modules::Decided), String> {
     let mut found = DiagBuf::default();
@@ -3127,20 +3034,8 @@ fn module_graph(
             files.get(discovered, m, || Arc::clone(&texts[m]))
         })
     };
-    let session = |m: usize| {
-        let mut uses = session_uses(discovered, repl, m);
-        // A retained binding needs its type's impls even if the import
-        // that introduced the type is outside this input's name closure.
-        // cost: one lookup per reached input, one edge per provider.
-        if let Some(entries) = repl.numbers[m].and_then(|n| session?.inputs.get(&n)) {
-            uses.extend(entries.providers.iter().cloned());
-        }
-        uses
-    };
-    let run = (settings, repl.input);
-    let made = modules::graph(discovered, store, run, &skims, &session, &|m| {
-        Arc::clone(&texts[m])
-    })?;
+    let text = |m: usize| Arc::clone(&texts[m]);
+    let made = modules::graph(discovered, store, settings, &skims, &text)?;
     for (span, message) in &made.loops {
         found.error(Code::ModuleCycle, *span, message);
     }
@@ -3148,13 +3043,13 @@ fn module_graph(
     // would keep one as the file's in its source set's record, and a later
     // run that reaches the file would read it.
     let read: Vec<usize> = (0..made.named.len())
-        .filter(|&m| repl.input.is_none() || made.named[m].reached)
+        .filter(|&m| made.named[m].reached)
         .collect();
     let mut read = skims(&read).into_iter();
     let empty = Arc::new(skims::FileSkim::empty());
     let skims = (made.named.into_iter())
         .map(|names| SkimOut {
-            file: if repl.input.is_none() || names.reached {
+            file: if names.reached {
                 read.next().unwrap_or_else(|| Arc::clone(&empty))
             } else {
                 Arc::clone(&empty)

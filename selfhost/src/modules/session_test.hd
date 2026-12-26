@@ -1,0 +1,115 @@
+use std.collections.{Map, Set}
+use pkg.modules.session.{Asked, Held, Known, Session, session}
+use pkg.modules.table.{Package, Table, discover}
+
+# Files with their texts, and what the session keeps: per input, whether its
+# session holds the library, and its providers.
+struct Kept:
+    texts: Map[string, string]
+    held: List[(u32, bool, List[string])] = []
+    table: Table
+
+impl Known for Kept:
+    fn held(&self, numbers: &List[u32]) -> List[Held?]:
+        [for number in numbers => self.held.iter()
+            .find(fn(h): h._0 == *number)
+            .map(fn(h): Held { library: h._1, providers: h._2.clone() })]
+
+    fn before(&self, number: u32) -> (u32, bool)?:
+        self.held.iter().filter(fn(h): h._0 < number).last().map(fn(h): (h._0, h._1))
+
+    fn text(&self, module: usize) -> string:
+        self.texts[&self.table.modules[module].file]
+
+fn kept(files: &List[(string, string)]) -> Kept:
+    app := Package {
+        name: "app",
+        identity: "app",
+        library: false,
+        requires: [],
+        entries: [],
+        dev_requires: [],
+        files: [for (file, _) in files => file],
+    }
+    Kept {
+        texts: {for (file, text) in files => file: text},
+        table: discover([app], fn(parts: &List[string]): parts.clone())
+    }
+
+fn asked(number: u32) -> Asked:
+    Asked { number, from: number, completing: false, failed: Set::new() }
+
+fn place(k: &Kept, file: string) -> usize:
+    k.table.modules.position(fn(m): m.file == file).unwrap()
+
+fn path(k: &Kept, file: string) -> string:
+    k.table.modules[place(k, file)].path
+
+fn failed(number: u32) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    out.insert(number)
+    out
+
+# The inputs whose session holds the library.
+fn holding(s: &Session) -> List[u32]:
+    [for i in &s.inputs if i.library => i.number]
+
+let LIB: (string, string) = (
+    "src/lib.hd",
+    "pub fn price() -> i32: 1\nimpl Tax for i32:\n    fn taxed(self): 2\n",
+)
+
+it("an input loads the library when it names one of its names, and later ones keep it"):
+    k := kept(
+        &[
+            LIB,
+            ("repl#1", "x := 1"),
+            ("repl#2", "x.taxed()"),
+            ("repl#3", "x"),
+            ("repl#4", "price()"),
+        ],
+    )
+    s := session(&k.table, &.Some(asked(3)), &k)
+    assert_equal(holding(&s), [2, 3])
+    assert_equal([for i in &s.inputs => i.number], [1, 2, 3, 4])
+    assert_equal(s.module, .Some(place(&k, "repl#3")))
+    assert_equal(s.library, .Some(place(&k, "src/lib.hd")))
+    paths := fn(file: string): s.uses(&k.table, place(&k, file))
+    assert_equal(paths("repl#1"), [])
+    assert_equal(paths("repl#2"), ["app", path(&k, "repl#1")])
+    assert_equal(paths("repl#4"), [path(&k, "repl#3")])
+    assert_equal(paths("src/lib.hd"), [])
+
+it("a completion may name any name of the library"):
+    k := kept(&[LIB, ("repl#1", "pr")])
+    assert(holding(&session(&k.table, &.Some(asked(1)), &k)).is_empty())
+    completing := Asked { ...asked(1), completing: true }
+    assert_equal(holding(&session(&k.table, &.Some(completing), &k)), [1])
+
+# A failed input's session is its own: it leaves the library out of the
+# sessions of later inputs that never name it.
+it("the session of an input that failed ends with it"):
+    k := kept(&[LIB, ("repl#1", "price()"), ("repl#2", "1"), ("repl#3", "price()")])
+    about := Asked { ...asked(3), failed: failed(1) }
+    s := session(&k.table, &.Some(about), &k)
+    assert_equal(holding(&s), [1, 3])
+    assert_equal([for i in &s.inputs => i.visible], [false, true, true])
+
+it("what the session keeps of an input decides, also of inputs that are not listed"):
+    let mut k = kept(&[LIB, ("repl#2", "price()"), ("repl#6", "1")])
+    k.held = [(2, false, ["app.shop"]), (3, true, []), (5, false, [])]
+    s := session(&k.table, &.Some(asked(6)), &k)
+    assert(holding(&s).is_empty())
+    assert_equal(s.uses(&k.table, place(&k, "repl#2")), ["app.shop"])
+    # The last input that did not fail.
+    about := Asked { ...asked(6), failed: failed(5) }
+    assert_equal(holding(&session(&k.table, &.Some(about), &k)), [6])
+
+it("a build about no input lists the inputs and loads no library"):
+    k := kept(&[LIB, ("repl#1", "price()"), ("repl#2", "price()")])
+    s := session(&k.table, &.None, &k)
+    assert(holding(&s).is_empty())
+    assert(s.module.is_none())
+    assert_equal(s.uses(&k.table, place(&k, "repl#2")), [path(&k, "repl#1")])
+    none := kept(&[LIB])
+    assert(session(&none.table, &.Some(asked(1)), &none).inputs.is_empty())

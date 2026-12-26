@@ -1,0 +1,155 @@
+## The inputs of a REPL session among the modules of a build: which of them
+## see `src/lib.hd`, and the modules that each uses with no line of its own.
+use std.collections.Set
+use pkg.modules.paths.repl_input
+use pkg.modules.table.Table
+use pkg.syntax.lexer.lex
+use pkg.syntax.names.{functions, names_read, top_level_names}
+
+let LIBRARY: string = "src/lib.hd"
+
+## What the compiler says of the input that a build is about.
+pub struct Asked:
+    ## Its number, and that of the first input that the build makes with it.
+    pub number: u32
+    pub from: u32
+    ## Whether the build is for a completion, whose word may be a name of the
+    ## library that is not written yet.
+    pub completing: bool
+    ## The inputs that failed, which no later one sees.
+    pub failed: Set[u32]
+
+## What the session keeps of an input that an earlier build made.
+pub struct Held:
+    ## Whether its session holds the library.
+    pub library: bool
+    ## The modules of the types of its bindings.
+    pub providers: List[string] = []
+
+## What a session knows, and the texts of a build's modules.
+pub trait Known:
+    ## What the session keeps of each of `numbers`.
+    fn held(&self, numbers: &List[u32]) -> List[Held?]
+    ## The last input below `number` that the session keeps, and whether its
+    ## session holds the library.
+    fn before(&self, number: u32) -> (u32, bool)?
+    fn text(&self, module: usize) -> string
+
+pub struct Input:
+    pub number: u32
+    pub module: usize
+    ## Whether later inputs see it.
+    pub visible: bool
+    ## Whether its session holds the library (`cli.repl.package.lib`). A
+    ## session loads the library late, from the first input that names one of
+    ## its names on, so that one whose library does not build still evaluates
+    ## an input that never names it.
+    pub library: bool
+    pub providers: List[string]
+
+## The inputs of a build.
+pub struct Session:
+    ## By number.
+    pub inputs: List[Input]
+    ## The module of `src/lib.hd`.
+    pub library: usize?
+    ## The module of the input that the build is about.
+    pub module: usize?
+    ## Per module: its place in `inputs`.
+    at: List[usize?]
+
+## The inputs among the modules of `t`, in a build about `asked`. Texts are
+## read only until an input holds the library. Cost: a lookup per input, and
+## one pass over the texts read.
+pub fn session(t: &Table, asked: &(Asked?), known: &dyn Known) -> Session:
+    let mut found: List[(u32, usize)] = []
+    let library: usize? = .None
+    for (m, module) in t.modules.iter().enumerate():
+        if module.package != 0:
+            continue
+        for number in repl_input(module.file):
+            found.push((number, m))
+        if module.file == LIBRARY && library.is_none():
+            library = .Some(m)
+    found.sort()
+    let mut out = Session { inputs: [], library, module: .None, at: [for _ in &t.modules => .None] }
+    if found.is_empty():
+        return out
+    held := known.held(&[for (number, _) in &found => number])
+    let mut names: Set[string]? = .None
+    # Whether the session so far holds the library.
+    let joined = false
+    for (k, (number, module)) in found.iter().enumerate():
+        let mut kept: Held? = held[k].clone()
+        let visible = true
+        let holds = false
+        for asked in asked.as_ref():
+            visible = !asked.failed.contains(&number)
+            if number == asked.number:
+                out.module = .Some(module)
+            for library in library:
+                if number > asked.number:
+                    break
+                holds = match &kept:
+                    .Some(kept) => kept.library
+                    .None =>
+                        (
+                            joined
+                            || last_held(asked, number, known)
+                            || (asked.completing && number == asked.number)
+                            || names_one(&mut names, library, module, known)
+                        )
+                # The session of an input that failed is its own.
+                if visible:
+                    joined = holds
+        out.at[module] = .Some(out.inputs.len())
+        providers := kept.take().map_or([], fn(kept): kept.providers)
+        out.inputs.push(Input { number, module, visible, library: holds, providers })
+    out
+
+# Whether the session of the last input that the session keeps before `number`
+# and that did not fail holds the library.
+fn last_held(asked: &Asked, number: u32, known: &dyn Known) -> bool:
+    let below = number
+    while true:
+        match known.before(below):
+            .Some((number, _)) if asked.failed.contains(&number) => below = number
+            .Some((_, library)) => return library
+            .None => return false
+    false
+
+# Whether the text of `module` reads a name that `library` declares. Those are
+# the names that make an input need it: its top-level names, and that of each of
+# its functions and methods, as a method of a trait of the library that is
+# implemented for a type of std is called by its name alone
+# (`names.member.trait-available`). They are from its tokens, so a library that
+# does not parse or check has them too. `names` keeps them.
+fn names_one(names: &mut (Set[string]?), library: usize, module: usize, known: &dyn Known) -> bool:
+    declared := names.get_or_insert_with(fn():
+        text := known.text(library)
+        lexed := lex(text.to_utf8())
+        let mut names: Set[string] = Set::new()
+        names.extend(top_level_names(&lexed, text))
+        names.extend(functions(&lexed, text))
+        names
+    )
+    text := known.text(module)
+    names_read(&lex(text.to_utf8()), text).any(fn(name): declared.contains(name))
+
+impl Session:
+    ## The modules that module `m` uses for the scope of its session: the
+    ## library, when it holds that, the input just before it, and the modules
+    ## of the types of its bindings, whose implementations it needs even when
+    ## the import that named the type is outside what the input reaches. None
+    ## for a module that is no input.
+    pub fn uses(&self, t: &Table, m: usize) -> List[string]:
+        let .Some(k) = self.at[m] else:
+            return []
+        let mut out: List[string] = []
+        if self.inputs[k].library:
+            for library in self.library:
+                out.push(t.modules[library].path)
+        if k > 0:
+            out.push(t.modules[self.inputs[k - 1].module].path)
+        out.extend(self.inputs[k].providers.clone())
+        out

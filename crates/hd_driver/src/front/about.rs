@@ -21,9 +21,6 @@ const QUERIED: u32 = 1024;
 const PRINTED: u32 = 16384;
 const MARKED: u32 = 32768;
 
-/// No module.
-const NONE: u32 = u32::MAX;
-
 fn flags(of: &[(u32, bool)]) -> u32 {
     of.iter().filter(|(_, on)| *on).map(|(flag, _)| flag).sum()
 }
@@ -121,17 +118,6 @@ impl Run<'_> {
                 w.u32(hi);
                 w.u8(u8::from(public));
             }
-        }
-        let repl = self.repl_inputs();
-        for m in [repl.lib, repl.input] {
-            w.u32(m.map_or(NONE, u32_of));
-        }
-        w.len_of(&repl.sorted);
-        for &(number, m) in &repl.sorted {
-            w.u32(number);
-            w.u32(u32_of(m));
-            w.u8(u8::from(!repl.failed.contains(&number)));
-            w.u8(u8::from(repl.with_lib[m]));
         }
         self.write_left(&mut w);
         w.bytes

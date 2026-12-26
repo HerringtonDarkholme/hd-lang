@@ -403,10 +403,10 @@ impl Run<'_> {
         let mut names: BTreeMap<String, Vec<u32>> = BTreeMap::new();
         let mut impls = BTreeSet::new();
         for (&number, entries) in inputs.iter_mut() {
-            let Ok(at) = repl.sorted.binary_search_by_key(&number, |(n, _)| *n) else {
+            let Ok(at) = repl.sorted.binary_search_by_key(&number, |(n, ..)| *n) else {
                 continue;
             };
-            let k = repl.sorted[at].1;
+            let (_, k, library) = repl.sorted[at];
             let module = &self.table.modules[k];
             let Some(iface) = self.iface_of(module.unit) else {
                 continue;
@@ -465,7 +465,7 @@ impl Run<'_> {
             }
             deps.remove(&number);
             entries.deps = deps.into_iter().collect();
-            entries.lib = repl.with_lib[k];
+            entries.lib = library;
             entries.scope.clone_from(&text.top_level);
             if iface.items.impls().next().is_some() {
                 impls.insert(number);
