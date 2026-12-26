@@ -77,6 +77,7 @@ struct Start:
     floats: (u32, u32, u32) = (NONE, NONE, NONE)
     facts: bool = false
     copies: bool = false
+    checked: bool = false
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -225,6 +226,7 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
     out.floats = (def_at(r, t), def_at(r, t), def_at(r, t))
     out.facts = r.u8() != 0
     out.copies = r.u8() != 0
+    out.checked = r.u8() != 0
     out
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
@@ -891,6 +893,9 @@ impl ProgramEnv for Asked:
 
     fn copies(&self) -> bool:
         self.start.copies
+
+    fn tears_down(&self) -> bool:
+        self.start.checked
 
     fn exclusive_relies(&self, _pool: *mut Pool, def: u32, args: u32) -> u64?:
         match self.relies.get(&(def, args)):

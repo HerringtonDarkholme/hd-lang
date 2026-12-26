@@ -748,6 +748,7 @@ impl Env<'_> {
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
             rows.words.u8(u8::from(self.run.summaries.is_some()));
+            rows.words.u8(u8::from(self.run.checked()));
             Some(())
         })
     }
