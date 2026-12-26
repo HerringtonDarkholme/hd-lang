@@ -3059,7 +3059,7 @@
     local.get $t3
     select
     local.set $t4
-    block (result i32)
+    block
       local.get $t3
       local.get $t4
       i32.load8_u $heap
@@ -3098,10 +3098,12 @@
             i32.store8 $heap
             local.get $t3
           end
+          local.set $t1
           br 2
         end
       end
       i32.const 301 ;; &"/"
+      local.set $t1
       i32.const 1
       local.set $t5
     end
@@ -3114,7 +3116,6 @@
     else
       call $skipped_test
     end
-    local.set $t1
     block
       block
         block
