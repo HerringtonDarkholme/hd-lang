@@ -12,6 +12,10 @@ fn set_writable(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(
+    clippy::permissions_set_readonly_false,
+    reason = "a file is world writable by it on Unix, where this is not compiled"
+)]
 fn set_writable(path: &Path) -> std::io::Result<()> {
     let mut p = std::fs::metadata(path)?.permissions();
     p.set_readonly(false);

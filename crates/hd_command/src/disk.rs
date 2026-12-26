@@ -727,7 +727,7 @@ impl Program {
 /// package stage's.
 #[cfg(test)]
 mod loads {
-    use super::{Path, Program, load_alone, programs};
+    use super::{Path, Program, programs};
 
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
@@ -740,11 +740,12 @@ mod loads {
     }
 
     /// The file `target` alone.
+    #[cfg(unix)]
     pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
         let path = std::path::absolute(target).map_err(|e| e.to_string())?;
         let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
-        load_alone(target, found)
+        super::load_alone(target, found)
     }
 
     /// The scope of a REPL session that starts in `cwd`.
@@ -757,10 +758,12 @@ mod loads {
         }
     }
 }
+#[cfg(all(test, unix))]
+pub(crate) use loads::load_file;
+#[cfg(test)]
+pub(crate) use loads::load_package;
 #[cfg(all(test, feature = "wasmtime"))]
 pub(crate) use loads::load_session;
-#[cfg(test)]
-pub(crate) use loads::{load_file, load_package};
 
 #[cfg(test)]
 mod host_declaration_tests {
