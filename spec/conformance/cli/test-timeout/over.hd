@@ -10,4 +10,4 @@ fn spin(rounds: i32) -> i32:
 
 tests:
     it("overruns", timeout=0ms):
-        spin(100_000)
+        _ := spin(100_000)
