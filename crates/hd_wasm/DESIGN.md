@@ -429,8 +429,9 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   live count falls to zero returns to the page pool. Small classes keep
   an empty head page; medium classes return every empty span, so mixed
   transient sizes share those pages.
-- **Freed lists.** A block freed at its known class goes on one list per
-  class instead, with no page update; allocation pops that list first.
+- **Freed lists.** A freed block of a size class goes on one list per
+  class instead, with no page update; allocation pops that list first. A
+  free that knows the class or the size reads no page entry either.
   Its page still counts it live until the heap needs a page: then every
   listed block goes back to its page first, so empty pages still return
   to the pool.
@@ -572,7 +573,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   changes that count word (`std.rt.memory::room`).
   `Drop` and `grow` call `free_room` with the room's byte size, which
   returns the raw block through `free_sized`: by its size class up to
-  128 bytes, else by its page; no reference-count decrement controls
+  32 KiB, else by its page; no reference-count decrement controls
   that free.
   The collector's `hold_room` defers it while tracing (§23.28).
   Reference dependencies keep the owner live (§23.20).

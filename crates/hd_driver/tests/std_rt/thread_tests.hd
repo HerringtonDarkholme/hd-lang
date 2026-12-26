@@ -5,7 +5,7 @@
 # A program that starts threads shares its heap with them.
 use std.core.{Eq, Hash}
 use std.meta.Send
-use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
+use std.rt.alloc.{alloc, block_of, free_block, free_sized, metadata, block_bytes, reclaim}
 use std.rt.checked.{
     allocate as checked_allocate,
     free as checked_free,
@@ -429,6 +429,27 @@ tests:
             reused = reused || load_u32(MINE + 4 * i) == first
             i = i + 1
         assert(reused)
+
+    it("a block another thread frees by its size goes home when that thread reclaims"):
+        # No other blocks here have this size class. The last one starts past
+        # its span's first page, and the others keep the span.
+        kept := alloc(6000)
+        let block = kept
+        while block / 65536 == kept / 65536:
+            block = alloc(6000)
+        scope(fn(s: &mut Scope) -> void:
+            s.spawn(fn() -> void:
+                # With a heap of its own the thread lists the block as it is.
+                own := alloc(6000)
+                free_sized(block, 6000)
+                reclaim()
+                assert(block_of(own) == own, "its own block stays")
+            )
+                .join()
+        )
+        reclaim()
+        assert(alloc(6000) == block, "its own heap has it back")
+        assert(block_of(kept) == kept, "the span stayed")
 
     it("a block one thread allocates and another frees leaves the live bytes exact"):
         blocks := live()

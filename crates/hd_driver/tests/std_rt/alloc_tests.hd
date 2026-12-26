@@ -10,6 +10,7 @@ use std.rt.alloc.{
     block_of,
     block_size,
     free,
+    free_block,
     free_class,
     free_sized,
     reclaim,
@@ -20,6 +21,7 @@ use std.rt.alloc.{
 }
 use std.rt.cycle.{collect, pending}
 use std.rt.memory.{grow, load_u32, pages, store_u32, store_u8}
+use std.testing.assert
 
 PAGE := 65536
 
@@ -29,8 +31,17 @@ fn unexpected_trace(block: usize) -> void:
 fn unexpected_release(address: usize) -> void:
     panic("a candidate without counts releases nothing")
 
+# A block of `size` bytes has `bytes`, and its sized free gives it back to
+# that class.
+fn check_class(size: usize, bytes: usize) -> void:
+    block := alloc(size)
+    assert(block_bytes(block) == bytes, "a size takes the smallest class that holds it")
+    free_sized(block, size)
+    assert(alloc(size) == block, "a sized free gives the block back to its class")
+    free_sized(block, size)
+
 tests:
-    use std.testing.{assert, it}
+    use std.testing.it
 
     it("large block sizing rounds without overflowing byte counts"):
         for (requested, expected) in [
@@ -74,9 +85,9 @@ tests:
         assert(alloc(24) == b, "then the one freed before it")
 
     it("a sized free gives the block back to the size's class or pages"):
-        # 24 bytes is a small class, 1000 a larger one, and 70000 a run
-        # of pages.
-        for size in [24, 1000, 70000]:
+        # 24 bytes is a small class, 1000 a larger one, 30000 one of
+        # four-page spans, and 70000 a run of pages.
+        for size in [24, 1000, 30000, 70000]:
             a := alloc(size)
             _ := alloc(size)
             free_sized(a, size)
@@ -249,6 +260,8 @@ tests:
             second := alloc_class(bytes, i + 1)
             assert(second == first, "the freed slot is reused")
             free_class(second, i + 1)
+            check_class(if i == 0: 1 else: sizes[i - 1] + 1, bytes)
+            check_class(bytes, bytes)
 
     it("constant-class frees wait on the freed list until reclaim retires empty non-head pages"):
         let mut slots: List[usize] = []
@@ -268,6 +281,24 @@ tests:
         again := alloc_class(2048, 20)
         assert(again / PAGE == first / PAGE, "the empty head page stays cached")
         free_class(again, 20)
+
+    it("a block freed by its address alone is reused first, and reclaim retires its empty page"):
+        let mut slots: List[usize] = []
+        for i in 0..32:
+            slots.push(alloc(2000))
+        first_page := slots[0]
+        second_page := slots[31]
+        assert(first_page / PAGE != second_page / PAGE, "the 32nd slot crosses a page boundary")
+        free_block(second_page)
+        assert(alloc(2000) == second_page, "the block freed last is reused first")
+        for slot in slots:
+            free_block(slot)
+        assert(block_of(second_page) == second_page, "a listed block's page still counts it")
+        reclaim()
+        assert(
+            (block_of(first_page) == 0) != (block_of(second_page) == 0),
+            "of two empty pages the head alone stays",
+        )
 
     it("medium slots cross pages and release through interior addresses"):
         let mut blocks: List[usize] = []
