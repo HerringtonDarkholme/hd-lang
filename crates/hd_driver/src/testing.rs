@@ -187,7 +187,7 @@ pub fn labels_round_trip(labels: &[Label]) -> (Vec<Label>, bool) {
 /// The overlap graph of `found` over no unit interfaces.
 #[must_use]
 pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Option<Vec<u8>> {
-    crate::encode_overlaps(found, &[])
+    crate::front::encode_overlaps(found, &[])
 }
 
 /// The checked entry of module `m` in `out`, if it was checked.
@@ -212,17 +212,3 @@ pub use context_graphs::unit_contexts;
 pub use crate::own::test_hooks::{
     CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,
 };
-
-/// The actual per-program prelude-name cache, over an export provider.
-#[derive(Default)]
-pub struct PreludeNames(crate::PreludeNames);
-
-impl PreludeNames {
-    pub fn get(
-        &self,
-        def: hd_base::DefId,
-        exported: impl FnMut(&str, &str) -> Option<hd_base::DefId>,
-    ) -> Option<&'static str> {
-        self.0.get(def, exported)
-    }
-}
