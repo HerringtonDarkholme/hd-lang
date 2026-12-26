@@ -1,5 +1,4 @@
 # test: md5 gives RFC 1321's test suite digests, 16 bytes each, and a hasher gives the same in pieces
-# fixture-target: wasm32
 # Spec std/crypto MD5 And SHA-1: std-crypto.md5, std-crypto.md5.length, std-crypto.md5.hasher.
 # The digests are RFC 1321, appendix A.5.
 use std.crypto.md5.{Md5, md5}

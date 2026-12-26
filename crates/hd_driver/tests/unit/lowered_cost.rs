@@ -69,7 +69,7 @@ fn emitted(wasm: &[u8]) -> Vec<(String, usize)> {
 #[test]
 fn a_std_body_is_priced_near_the_wasm_it_emits() {
     use hd_base::HashMap;
-    let store = crate::support::warm_std_store();
+    let store = hd_testkit::warm_std_store();
     let mut ratios: HashMap<String, (usize, usize)> = HashMap::default();
     for text in PROGRAMS {
         hd_driver::testing::arm_prices();

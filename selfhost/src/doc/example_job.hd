@@ -1,0 +1,62 @@
+## The job of the `lex` stage (`src/bin/lex_stage.hd`) that reads the
+## documentation of source files: what each includes and its doc tests.
+## `crates/hd_stages/src/examples.rs` is the other side.
+use pkg.doc.examples.{Documentation, IncludeError, documentation}
+use pkg.doc.fields.{Answer, Fields}
+
+## The answer to `job`: the name of the root its includes are below, what it
+## wants (0 the includes, 1 the doc tests too, 2 also their REPL inputs), and
+## the files, each its module below the package root and its text. For each
+## file, in order, it holds the include line that ends it, or its includes
+## and its doc tests. `read` gives an included file or says why it cannot.
+pub fn answer_examples(job: List[u8], read: fn(string) -> Result[string, string]) -> List[u8]:
+    let mut f = Fields.new(job)
+    root := f.text()
+    wants := f.number()
+    let mut out = Answer {}
+    for (module, text) in f.pairs():
+        match documentation(text, module, root, wants > 0, read):
+            .Ok(found) => found_answer(&found, wants > 1, &mut out)
+            .Err(error) => error_answer(&error, &mut out)
+    out.bytes
+
+fn error_answer(error: &IncludeError, out: &mut Answer) -> void:
+    out.text("1")
+    out.texts(&[error.path, error.message])
+    for n in [error.line, error.column, error.end_column]:
+        out.text("$n")
+
+fn found_answer(found: &Documentation, repl: bool, out: &mut Answer) -> void:
+    out.text("0")
+    out.texts(&found.includes)
+    out.text("${found.examples.len()}")
+    for each in &found.examples:
+        out.text(each.name)
+        out.text(each.code)
+        out.text(each.head + each.registration + each.body)
+        out.text("${each.lines.len()}")
+        for source in &each.lines:
+            out.text("${source.file}")
+            out.text("${source.line}")
+            out.text("${source.at}")
+            out.text("${source.shift}")
+        out.texts(&[for code in each.compile_fail => code])
+        out.texts(&(if repl: [each.repl_input()] else: []))
+
+tests:
+    fn job(texts: &List[string]) -> List[u8]:
+        let mut out = Answer {}
+        for t in texts:
+            out.text(t.clone())
+        out.bytes
+
+    it("answers with each file's includes and doc tests, or its bad line"):
+        text := "## @include(\"a.md\")\nfn f(): pass\n"
+        given := job(&["std", "2", "2", "m", text, "n", "## @include(\"b.md\")\n"])
+        read := fn(path: string) -> Result[string, string]:
+            if path == "a.md": .Ok("```hd\nf()\n```\n") else: .Err("gone")
+        got := answer_examples(given, read)
+        found := ["0", "1", "a.md", "1", "doc m.f[0]", "f()", "it(\"doc m.f[0]\"):\n    f()\n", "2"]
+        lines := ["1", "2", "0", "0", "1", "2", "0", "4"]
+        failed := ["1", "2", "b.md", "gone", "1", "1", "20"]
+        assert_equal(got, job(&[found..., lines..., "0", "1", "f()\n", failed...]))

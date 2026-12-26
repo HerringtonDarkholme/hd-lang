@@ -42,15 +42,17 @@ function load(): { exports: CompilerExports; syntax: ReadonlySet<string> } {
 
 /**
  * Whether the Rust compiler accepts `code` as a complete source file as far as
- * syntax goes: its check reports no lexical or grammar diagnostic. Other
+ * syntax goes: its parser reports no lexical or grammar diagnostic. Other
  * errors, such as names the block does not define, do not count. The site
  * asks the compiler wasm in this process; a CLI call per block would be slow.
+ *
+ * cost: one parse per distinct block, and no check of it (`GOAL.parse`).
  */
 export function parsesAsHd(code: string): boolean {
   let parses = cache.get(code);
   if (parses === undefined) {
     const { exports, syntax } = load();
-    const { json } = compileRequest(exports, encodeRequest({ [FILE]: code }, FILE, GOAL.check));
+    const { json } = compileRequest(exports, encodeRequest({ [FILE]: code }, FILE, GOAL.parse));
     parses = !(json.diagnostics ?? []).some(({ code: name }) => name !== null && syntax.has(name));
     cache.set(code, parses);
   }

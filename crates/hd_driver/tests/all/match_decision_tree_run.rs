@@ -3,7 +3,6 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
 use hd_driver::{Goal, Host, build};
 use hd_project::MemorySources;
 
@@ -31,12 +30,12 @@ fn staircase(depth: usize) -> String {
     s
 }
 
-/// The rendered TIR of `fn f` in a program, from a cold store so the
-/// body is checked here.
+/// The rendered TIR of `fn f` in a program, from a store of its own so
+/// the body is checked here.
 fn tir_of_f(main: &str) -> String {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         render_tir: &["app/main/f"],
         ..hd_testkit::serial_host(&src, &store)

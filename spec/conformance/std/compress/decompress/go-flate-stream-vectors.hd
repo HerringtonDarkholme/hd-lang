@@ -1,5 +1,4 @@
 # test: decompress accepts and rejects Go's compress/flate stream vectors as Go and zlib do
-# fixture-target: wasm32
 # Spec std Compress, Decompress: std-compress.decompress, std-compress.decompress.corrupt,
 # std-compress.decompress.end, std-compress.decompress.degenerate, std-compress.inflate.codes.
 # The streams and their results are Go 1.27's flate_test.go TestStreams and

@@ -11,11 +11,11 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
-fn run(store: &MemoryStore, main: &str, goal: &Goal) -> Output {
+fn run(store: &dyn CacheStore, main: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = hd_testkit::serial_host(&src, store);
@@ -23,7 +23,7 @@ fn run(store: &MemoryStore, main: &str, goal: &Goal) -> Output {
 }
 
 /// The program's standard output, building against a previously filled store.
-fn output_in(store: &MemoryStore, name: &str, main: &str) -> String {
+fn output_in(store: &dyn CacheStore, name: &str, main: &str) -> String {
     let goal = Goal::Program {
         entry: "main".into(),
     };

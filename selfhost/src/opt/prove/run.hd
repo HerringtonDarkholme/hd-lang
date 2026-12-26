@@ -86,10 +86,11 @@ let US: u32 = 8
 # and three intrinsics by item number.
 struct Known:
     checked: bool
+    bits: u32 = 32
 
 impl Cx for Known:
     fn usize_bits(&self) -> u32:
-        32
+        self.bits
 
     fn tracked(&self, t: u32) -> bool:
         t == LIST || t == REF_LIST
@@ -239,8 +240,8 @@ fn derefs(b: &Body) -> usize:
     n
 
 # `k` loops `for i in 0..bound: v.lane(i)`, with a bound of 8 for the first
-# half and 9 for the rest; `shared` gives them one index.
-fn lane_loops(k: usize, shared: bool) -> (Body, List[u32]):
+# half and `past` for the rest; `shared` gives them one index.
+fn lane_loops(k: usize, shared: bool, past: u64) -> (Body, List[u32]):
     let mut b = builder(1, 0)
     root := b.open_block()
     v := b.local(VECTOR_TY, 0, L_PARAM, 0)
@@ -249,7 +250,7 @@ fn lane_loops(k: usize, shared: bool) -> (Body, List[u32]):
     for n in 0..k:
         if !shared:
             index = b.local(US, 0, 0, 0)
-        bound := b.const_value(US, if shared || n < k / 2: 8 else: 9)
+        bound := b.const_value(US, if shared || n < k / 2: 8 else: past)
         o := enter(&mut b, index, bound, n % 2 != 0)
         vector := copy(&mut b, v, VECTOR_TY)
         at := copy(&mut b, index, US)
@@ -393,17 +394,23 @@ tests:
     it("clears the check of a lane below a constant bound"):
         let previous: usize = 0
         for k in [8usize, 16]:
-            let (mut b, lanes) = lane_loops(k, false)
+            let (mut b, lanes) = lane_loops(k, false, 9)
             work := proved(&mut b, false)
             for n in 0..k:
                 assert_equal(b.a[usize(lanes[n])] & UNCHECKED != 0, n < k / 2)
             assert(previous == 0 || work <= 2 * previous)
             previous = work
 
+    it("reads all 64 bits of a bound on a 64-bit target"):
+        let (mut b, lanes) = lane_loops(8, false, 0x1_0000_0008)
+        _ := counted(&mut b, box(Known { checked: false, bits: 64 }), true, box(0)).unwrap()
+        for n in 0..8usize:
+            assert_equal(b.a[usize(lanes[n])] & UNCHECKED != 0, n < 4)
+
     it("costs each loop only its own stores of a reused index"):
         let previous: usize = 0
         for k in [64usize, 128]:
-            let (mut b, lanes) = lane_loops(k, true)
+            let (mut b, lanes) = lane_loops(k, true, 9)
             work := proved(&mut b, false)
             for x in &lanes:
                 assert(b.a[usize(*x)] & UNCHECKED != 0)

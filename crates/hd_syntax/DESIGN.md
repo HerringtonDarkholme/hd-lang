@@ -294,7 +294,7 @@ hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
 the call (`module.host.package.native-references`, the provider is
-`hd_command`'s `engine/wasmtime/stage.rs`). The trait is
+[`hd_stages_wasmtime`](../hd_stages_wasmtime/src/lib.rs)). The trait is
 `selfhost/src/host.hd`'s `Compiler`, and the stage is the `selfhost`
 package's executable `syntax-stage`:
 
@@ -336,4 +336,6 @@ A text that no file's parse covers, as a signature or a line of the REPL,
 is lexed or highlighted by the `lex` stage
 (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
-(`Columns::finish_tokens`).
+(`Columns::finish_tokens`). The same stage reads the include lines and
+the doc tests of source files (`hd_stages::examples`), one job for all of
+a command's files.

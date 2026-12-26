@@ -655,34 +655,36 @@ fn a_cancelled_input_leaves_no_timer_behind() {
             "{}",
             text(&io.err)
         );
-        let cancelled = std::time::Instant::now();
-        assert_eq!(
-            repl.input_stopped_waiting("sleep!(Duration.milliseconds(+1500))\n", &stopper),
-            Outcome::Stopped
-        );
-        assert_eq!(text(&io.err), "cancelled\n");
-        assert!(!repl.session.pending(), "the cancelled timer is pending");
-        // The cancelled timer would be due during this input's wait.
-        let started = std::time::Instant::now();
-        assert_eq!(
-            repl.input(include_str!(
-                "programs/repl/a_cancelled_input_leaves_no_timer_behind.hd"
-            )),
-            Outcome::Exit(0),
-            "{}",
-            text(&io.err)
-        );
-        let slept = started.elapsed();
-        assert!(
-            started.duration_since(cancelled) < std::time::Duration::from_millis(1500),
-            "the second input started after the first's timer was due"
-        );
-        assert!(
-            slept >= std::time::Duration::from_secs(2),
-            "woken early: {slept:?}"
-        );
-        assert_eq!(text(&io.out), "woke\n");
-        assert_eq!(text(&io.err), "");
+        // The second input starts before the first's timer is due, unless the
+        // machine is slow to compile it: then the timer is longer.
+        for timer in [1500, 8000, 30_000] {
+            let cancelled = std::time::Instant::now();
+            let first = format!("sleep!(Duration.milliseconds(+{timer}))\n");
+            assert_eq!(
+                repl.input_stopped_waiting(&first, &stopper),
+                Outcome::Stopped
+            );
+            assert_eq!(text(&io.err), "cancelled\n");
+            assert!(!repl.session.pending(), "the cancelled timer is pending");
+            // The cancelled timer would be due during this input's wait.
+            let started = std::time::Instant::now();
+            let second = format!("sleep!(Duration.milliseconds(+{}))\n", timer + 500);
+            assert_eq!(
+                repl.input(&format!("{second}println(\"woke\")\n")),
+                Outcome::Exit(0),
+                "{}",
+                text(&io.err)
+            );
+            let slept = started.elapsed();
+            let wait = |ms| std::time::Duration::from_millis(ms);
+            assert!(slept >= wait(timer + 500), "woken early: {slept:?}");
+            assert_eq!(text(&io.out), "woke\n");
+            assert_eq!(text(&io.err), "");
+            if started.duration_since(cancelled) < wait(timer) {
+                return;
+            }
+        }
+        panic!("each second input started after the first's timer was due");
     });
 }
 

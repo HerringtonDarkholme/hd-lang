@@ -11,7 +11,8 @@
 // and the stdin byte count (always empty in conformance, accepted for
 // protocol completeness). A header with a `tests` field, the `hd test`
 // case list `test:init:kind,...`, runs those cases of the test program as
-// `test.ts` does (`test-run.ts`); its stdout is their result lines.
+// `test.ts` does (`test-run.ts`), under the header's profile if it names
+// one; its stdout is their result lines.
 // It returns one framed message per case over stdout: a 4-byte big-endian
 // header length, the header JSON `{"id","status","stdoutLen","stderrLen"}`,
 // then the stdout and stderr bytes.
@@ -274,6 +275,7 @@ async function runTests(header: Dynamic, wasm: BufferSource): Promise<Dynamic> {
     const module = await WebAssembly.compile(wasm);
     const config = {
       ...configOf(header.tests),
+      profile: header.profile,
       nativeExecutable: process.env.HD_TEST_EXECUTABLE,
     };
     await supervise(module, config, (text) => {

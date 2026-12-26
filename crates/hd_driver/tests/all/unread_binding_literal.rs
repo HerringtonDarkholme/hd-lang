@@ -5,7 +5,6 @@
 //! a module every program reaches, as `std.hash` is, leaves the program's
 //! bytes as they were without it. Both builds also run.
 
-use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -19,7 +18,7 @@ fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
 fn wasm_with(program: &str, level: OptLevel, profile: BuildProfile, origins: bool) -> Vec<u8> {
     let mut src = MemorySources::default();
     src.insert("main.hd", program);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         level,

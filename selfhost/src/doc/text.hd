@@ -2,6 +2,7 @@
 ## page stems, summaries (`cli.doc.summary`), the compile-fail labels of
 ## examples (`cli.doc.example.compile-fail`) and the module documentation
 ## text.
+use pkg.syntax.docs.{below_root, include_path, line_text}
 use pkg.syntax.lexer.{MODULE_DOC, TokenBuf}
 
 ## The file name of a module's pages without the extension
@@ -148,19 +149,8 @@ pub fn module_doc_text(text: string, toks: &TokenBuf) -> string:
     for c in 0..toks.com_kind.len():
         if toks.com_kind[c] != MODULE_DOC:
             continue
-        let line = text.slice(usize(toks.com_start[c]), usize(toks.com_end[c]))
-        if line.starts_with("##"):
-            line = line.slice(2, line.len())
-        if line.starts_with(" "):
-            line = line.slice(1, line.len())
-        while line.ends_with("\r"):
-            line = line.slice(0, line.len() - 1)
-        lines.push(line)
+        lines.push(line_text(text, toks, c))
     lines.join("\n")
-
-# The path of a line that holds only `@include("PATH")`.
-fn included(line: string) -> string?:
-    line.trim().strip_prefix("@include(\"")?.strip_suffix("\")")
 
 ## The documentation text with each line holding only `@include("PATH")`
 ## replaced by the included file's contents (`cli.doc.include`). `read` gives a
@@ -173,7 +163,7 @@ pub fn expand_includes(doc: string, read: fn(string) -> string?) -> string:
         return doc
     let mut out: List[string] = []
     for line in doc.lines():
-        match included(line):
+        match include_path(line).and_then(below_root):
             .Some(path) =>
                 match read(path):
                     .Some(contents) =>

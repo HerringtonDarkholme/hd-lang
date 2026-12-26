@@ -1,5 +1,0 @@
-## @include("a.md")
-
-fn f(): # @include("b.md")
-    x := 1 ## @include("c.md")
-    ## @include("d.md")

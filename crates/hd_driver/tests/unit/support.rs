@@ -1,35 +1,9 @@
-//! What several test modules share: the warm std store, a one-file program
-//! build and the package host's JavaScript runner.
-
-use std::sync::OnceLock;
+//! What several test modules share: a one-file program build and the package
+//! host's JavaScript runner.
 
 use hd_cache::MemoryStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-
-/// A test's store: empty, over a process-wide store where one build per goal has
-/// already prepared std. A test whose subject is std's cold path uses its own
-/// `MemoryStore`.
-pub fn warm_std_store() -> hd_cache::OverlayStore<'static> {
-    static SEED: OnceLock<MemoryStore> = OnceLock::new();
-    hd_cache::OverlayStore::new(SEED.get_or_init(|| {
-        let store = MemoryStore::default();
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", "pub fn main() -> void: pass\n");
-        let host = hd_testkit::serial_host(&sources, &store);
-        for goal in [
-            Goal::Analyze,
-            Goal::CheckTests,
-            Goal::Program {
-                entry: "main".into(),
-            },
-        ] {
-            let out = build_packages(&host, "app", &Packages::default(), &goal);
-            assert!(!out.diags.has_errors(), "{}", out.render());
-        }
-        store
-    }))
-}
 
 #[cfg(feature = "host-artifacts")]
 pub fn run_package_host_javascript(out: &Output, body: &str) {

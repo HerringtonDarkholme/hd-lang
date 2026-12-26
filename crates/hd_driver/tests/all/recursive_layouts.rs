@@ -9,7 +9,7 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -20,7 +20,7 @@ use hd_sched::SerialOrder;
 fn output_of(name: &str, main: &str) -> String {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
-    let wasm = |store: &MemoryStore, executor| {
+    let wasm = |store: &dyn CacheStore, executor| {
         let host = Host {
             executor,
             ..hd_testkit::serial_host(&src, store)
@@ -35,9 +35,9 @@ fn output_of(name: &str, main: &str) -> String {
         assert!(out.diags.is_empty(), "{name}: {}", out.render());
         (out.wasm.expect("wasm"), out.counters.emitted)
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let (serial, _) = wasm(&store, Executor::Serial(SerialOrder::Priority));
-    let (pool, _) = wasm(&MemoryStore::default(), Executor::Pool(4));
+    let (pool, _) = wasm(&hd_testkit::warm_std_store(), Executor::Pool(4));
     assert_eq!(pool, serial, "{name}: pool bytes");
     let (again, emitted) = wasm(&store, Executor::Serial(SerialOrder::Priority));
     assert_eq!(emitted, 0, "{name}: re-emitted");
@@ -180,7 +180,7 @@ fn a_pool_build_from_a_small_rayon_worker_runs_on_the_pool_stacks()
         .stack_size(64 << 10)
         .build()?;
     let out = small.install(|| {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = Host {
             executor: Executor::Pool(2),
             ..hd_testkit::serial_host(&src, &store)

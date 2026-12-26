@@ -3,6 +3,8 @@ pub use self.{
     data,
     directory,
     entry,
+    example_job,
+    examples,
     exports,
     fields,
     html,
