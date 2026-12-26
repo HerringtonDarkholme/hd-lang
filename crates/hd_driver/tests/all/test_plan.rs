@@ -4,7 +4,7 @@
 //! same program. `--filter` is the stage case `test-plan/filter-selects-by-name`.
 
 use hd_base::SliceSort;
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{ChunkPrice, Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -23,7 +23,7 @@ fn sources() -> MemorySources {
     s
 }
 
-fn run(store: &MemoryStore, executor: Executor) -> Output {
+fn run(store: &dyn CacheStore, executor: Executor) -> Output {
     let src = sources();
     let host = Host {
         executor,
@@ -46,7 +46,7 @@ const SERIAL: Executor = Executor::Serial(SerialOrder::Priority);
 
 #[test]
 fn lists_cases_in_content_order_with_their_exports() {
-    let out = run(&MemoryStore::default(), SERIAL);
+    let out = run(&hd_testkit::warm_std_store(), SERIAL);
     assert!(out.diags.is_empty(), "{}", out.render());
     let got: Vec<Listed<'_>> = out
         .tests
@@ -72,7 +72,7 @@ fn lists_cases_in_content_order_with_their_exports() {
 /// the edit.
 #[test]
 fn a_comment_edit_moves_case_lines_without_a_recheck() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run(&store, SERIAL);
     let mut src = sources();
     src.insert(
@@ -105,7 +105,7 @@ fn a_comment_edit_moves_case_lines_without_a_recheck() {
 
 #[test]
 fn a_second_run_is_warm_and_executors_agree() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run(&store, SERIAL);
     let warm = run(&store, SERIAL);
     assert!(
@@ -119,7 +119,7 @@ fn a_second_run_is_warm_and_executors_agree() {
     );
     assert_eq!(warm.wasm, cold.wasm);
     assert_eq!(warm.tests, cold.tests);
-    let pool = run(&MemoryStore::default(), Executor::Pool(4));
+    let pool = run(&hd_testkit::warm_std_store(), Executor::Pool(4));
     assert_eq!(pool.wasm, cold.wasm);
     assert_eq!(pool.tests, cold.tests);
 }
@@ -128,7 +128,7 @@ fn a_second_run_is_warm_and_executors_agree() {
 /// runs: the program links again with an export for it (#316).
 #[test]
 fn an_ignore_edit_relinks() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run(&store, SERIAL);
     assert_eq!(cold.tests[1].run, None);
     let mut src = sources();
@@ -166,7 +166,7 @@ fn entry_counts(k: usize) -> (Vec<String>, u32, usize) {
     let mut src = MemorySources::default();
     src.insert("main.hd", &main);
     src.insert("text.hd", TEXT);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor: SERIAL,
         ..hd_testkit::serial_host(&src, &store)
@@ -239,7 +239,7 @@ fn a_test_program_splits_its_unit_init_dispatch() {
     for i in 0..=arms {
         src.insert(&format!("u{i}/m.hd"), &UNIT.replace("UNIT", &i.to_string()));
     }
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor: SERIAL,
         ..hd_testkit::serial_host(&src, &store)
@@ -299,13 +299,13 @@ fn generated(modules: usize) -> MemorySources {
     src
 }
 
-fn chunked(src: &MemorySources, store: &MemoryStore, price: Option<ChunkPrice>) -> Output {
+fn chunked(src: &MemorySources, store: &dyn CacheStore, price: Option<ChunkPrice>) -> Output {
     chunked_with(src, store, price, SERIAL)
 }
 
 fn chunked_with(
     src: &MemorySources,
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     price: Option<ChunkPrice>,
     executor: Executor,
 ) -> Output {
@@ -335,7 +335,14 @@ fn split_link_moves_programs_and_sorts_each_list_once() {
         page: 10_000,
         relink: 0,
     });
-    let compile = |jobs| chunked_with(&src, &MemoryStore::default(), price, Executor::Pool(jobs));
+    let compile = |jobs| {
+        chunked_with(
+            &src,
+            &hd_testkit::warm_std_store(),
+            price,
+            Executor::Pool(jobs),
+        )
+    };
     let one = compile(1);
     assert!(one.chunks.len() > 1 && one.chunks.iter().all(|c| !c.is_empty()));
     let expected = &one.counters;
@@ -343,7 +350,7 @@ fn split_link_moves_programs_and_sorts_each_list_once() {
     for out in [&one, &compile(8), &compile(14)] {
         assert_eq!(out.chunks, one.chunks);
         assert_eq!(out.counters.units_emitted, expected.units_emitted);
-        assert_eq!(out.counters.link_sorts, 2, "one sort per list");
+        assert_eq!(out.counters.link_sorts, 1, "one sort of the units");
         assert_eq!(out.counters.copied_output_bytes, 0);
     }
 }
@@ -399,16 +406,16 @@ fn per_instance_work_is_the_same_at_ten_times_the_cases() {
         page: 10_000,
         relink: 0,
     };
-    let small = chunked(&generated(10), &MemoryStore::default(), Some(price));
+    let small = chunked(&generated(10), &hd_testkit::warm_std_store(), Some(price));
     let large_src = generated(100);
-    let large = chunked(&large_src, &MemoryStore::default(), Some(price));
+    let large = chunked(&large_src, &hd_testkit::warm_std_store(), Some(price));
     let (at_n, at_10n) = (per_instance(&small), per_instance(&large));
     assert_eq!((at_n.len(), at_10n.len()), (200, 2_000));
     let most = |work: &[u32]| work.iter().copied().max().unwrap_or(0);
     assert!(small.chunks.len() > 1, "{} chunks", small.chunks.len());
     assert!(large.chunks.len() > 5 * small.chunks.len());
     assert_eq!(most(&at_10n), most(&at_n));
-    let one = per_instance(&chunked(&large_src, &MemoryStore::default(), None));
+    let one = per_instance(&chunked(&large_src, &hd_testkit::warm_std_store(), None));
     assert!(
         most(&one) > 8 * most(&at_10n),
         "{} {}",
@@ -423,14 +430,18 @@ fn per_instance_work_is_the_same_at_ten_times_the_cases() {
 #[test]
 fn a_small_suite_is_one_program_and_chunks_are_warm() {
     let src = generated(10);
-    let out = chunked(&src, &MemoryStore::default(), Some(ChunkPrice::MEASURED));
+    let out = chunked(
+        &src,
+        &hd_testkit::warm_std_store(),
+        Some(ChunkPrice::MEASURED),
+    );
     assert!(out.wasm.is_some() && out.chunks.is_empty());
     assert!(out.tests.iter().all(|c| c.chunk == 0));
     let price = ChunkPrice {
         page: 10_000,
         relink: 0,
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = chunked(&src, &store, Some(price));
     let warm = chunked(&src, &store, Some(price));
     assert!(cold.chunks.len() > 1);

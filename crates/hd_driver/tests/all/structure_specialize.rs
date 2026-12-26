@@ -1,7 +1,7 @@
 //! Generated Structure walks specialize only in the release pipeline. A
 //! hand-written consumer stays ordinary user code.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, Host, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -14,7 +14,7 @@ fn built(level: OptLevel) -> hd_driver::Output {
 fn build_source(level: OptLevel, source: &str) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         render_tir: &["app/*"],
         ..hd_testkit::serial_host(&sources, &store)
@@ -117,7 +117,7 @@ fn repeated_fact_contexts_own_one_copy_instead_of_one_per_call() {
         let source = format!("{prefix}{main}");
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let output = build_packages(
             &host,
@@ -148,7 +148,7 @@ fn repeated_fact_contexts_own_one_copy_instead_of_one_per_call() {
 fn context_bodies(source: &str) -> usize {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let output = build_packages(
         &host,
@@ -178,7 +178,8 @@ macro_rules! fact_program {
 fn a_fact_context_is_made_for_each_shape_a_lookup_reads() {
     // No body reads the facts it is given, so no call gets a body of its
     // own for them; one lookup per shape gets each one body, whether the
-    // fact is there or not.
+    // fact is there or not. All of them call the one promoted copy of a
+    // callee.
     let none = context_bodies(fact_program!("fact_no_find_10"));
     assert_eq!(none, context_bodies(fact_program!("fact_no_find_40")));
     for (small, large) in [
@@ -191,8 +192,8 @@ fn a_fact_context_is_made_for_each_shape_a_lookup_reads() {
             fact_program!("fact_present_40"),
         ),
     ] {
-        assert_eq!(context_bodies(small), none + 10);
-        assert_eq!(context_bodies(large), none + 40);
+        let made = [small, large].map(|source| context_bodies(source) - none);
+        assert_eq!(made, [10 + 1, 40 + 1]);
     }
 }
 
@@ -236,8 +237,8 @@ fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
         hd_driver::EngineTarget::V8,
         hd_driver::EngineTarget::Wasmtime,
     ] {
-        let store = MemoryStore::default();
-        let compile = |store: &MemoryStore, facts: &str| {
+        let store = hd_testkit::warm_std_store();
+        let compile = |store: &dyn CacheStore, facts: &str| {
             let mut sources = MemorySources::default();
             sources.insert("main.hd", MAIN);
             sources.insert("facts.hd", facts);
@@ -262,7 +263,7 @@ fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
         for (annotation, value, expected) in cases {
             let facts = declaration(annotation, value);
             let edited = compile(&store, &facts);
-            let cold = compile(&MemoryStore::default(), &facts);
+            let cold = compile(&hd_testkit::warm_std_store(), &facts);
             assert_eq!(edited.wasm, cold.wasm, "{annotation}({value}): stale code");
             let warm = compile(&store, &facts);
             assert_eq!(warm.wasm, edited.wasm, "unchanged warm artifact differs");
@@ -308,7 +309,7 @@ fn linked_probe(source: &str) -> (Vec<String>, usize) {
 fn linked_program(source: &str, check_probe: bool) -> (Vec<String>, usize) {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let output = build_packages(
         &host,

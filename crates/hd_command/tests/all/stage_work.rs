@@ -79,7 +79,7 @@ fn fuel(dir: &Path, cache: &Path, text: &str, release: bool, printed: Option<usi
     let work = dir.join("work.json");
     let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
     command
-        .env("HD_CACHE", crate::shared_images(cache))
+        .env("HD_CACHE", crate::counted_images(cache))
         .env("HD_JOBS", "1")
         .env("HD_VERIFY", "1")
         .env("HD_WORK", &work)

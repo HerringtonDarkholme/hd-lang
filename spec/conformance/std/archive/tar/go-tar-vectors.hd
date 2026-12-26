@@ -1,5 +1,4 @@
 # test: Archive reads Go's archive/tar testdata: ustar, PAX, GNU long names, star, v7, sparse and device entries, and the malformed headers Go rejects
-# fixture-target: wasm32
 # Spec std Archive, Tar: std-archive.tar.next, std-archive.tar.kind, std-archive.tar.header.fields,
 # std-archive.tar.header.text, std-archive.tar.formats, std-archive.tar.pax, std-archive.tar.gnu-long,
 # std-archive.tar.invalid, std-archive.tar.invalid.records, std-archive.tar.unexpected-end,

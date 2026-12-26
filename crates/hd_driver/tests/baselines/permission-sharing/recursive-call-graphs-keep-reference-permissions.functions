@@ -7,6 +7,7 @@ std/rt.alloc/alloc_class#0
 app/main/main#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 app/main/walk#0 [&i32]
 app/main/walk#0 [*i32]
 std/rt.alloc/unlink#0

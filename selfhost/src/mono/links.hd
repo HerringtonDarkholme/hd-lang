@@ -1,0 +1,519 @@
+## What the program's part of the link (`pkg.mono.whole`, `pkg.mono.loans`)
+## reads of each instance, apart from its targets, which collection holds.
+## The last step of a trace keeps it (`pkg.mono.trace`), so that a later
+## build answers those questions without the body.
+##
+## An instance has what its own code says. What a body says as a whole, its
+## item's own code has for the closures beside it, so a body is told once.
+##
+## Cost: one pass over each distinct body, and each target once.
+use std.cmp.max
+use std.collections.Set
+use pkg.mono.env.{BodyRef, Outcome, ProgramEnv}
+use pkg.mono.program.{Collected, Target}
+use pkg.mono.subst.{Scope, close, scope_of, strip_newtype, subst, substitute_in}
+use pkg.mono.trace.{LINK, Player, Trace}
+use pkg.own.pointer.found.{Facts, Found, Global}
+use pkg.own.pointer.packed.{packed, unpacked}
+use pkg.tir.body.{Body, L_MUTATED, L_PARAM, Pointers, REF_LOCAL, is_call, is_const, word}
+use pkg.tir.driven.block_on_of
+use pkg.tir.facts.stored_local
+use pkg.tir.tag.{AWAIT, AWAIT_VALUE, CALL, CALL_VALUE, COERCE, DEFAULT_CALL, REF}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## How a dynamic call uses the suspension it makes: awaits it, has a
+## `block_on` drive it at once, or keeps it.
+pub let AWAITED: u32 = 0
+pub let BLOCKING: u32 = 1
+pub let COLD: u32 = 2
+
+## A call through a trait value: `how` it uses what the method gives.
+@derive(Eq, Debug)
+pub struct Dynamic:
+    pub how: u32
+    pub trait_: u32
+    pub method: u32
+
+@derive(Eq, Debug)
+pub struct Link:
+    ## Whether a call of a function value enters no code that is known.
+    pub unknown: bool = false
+    ## Whether one may make a suspension that it drops, or a target through
+    ## a trait value is at a row that names no method.
+    pub cold: bool = false
+    ## Whether its item's own code has a suspension point that is no await of
+    ## a call; and the awaits, each with the method of one through a trait.
+    pub stalls: bool = false
+    pub awaits: List[(u32, u32)] = []
+    pub dynamics: List[Dynamic] = []
+    ## The rows that enter the code of their target.
+    pub enters: List[u32] = []
+    ## The conversions to a trait value, each with the type converted.
+    pub conversions: List[(u32, u32)] = []
+    ## What its body says as a whole, for an item's own code.
+    pub wide: *Wide? = .None
+
+## What a body says as a whole: its pointer facts, one of `subs` a sub-body,
+## the types it names at the instance's arguments, and those of them whose
+## cell a counted reference can keep.
+@derive(Eq, Debug)
+pub struct Wide:
+    pub subs: List[*Found] = []
+    pub globals: List[Global] = []
+    pub dyns: List[(u32, u32)] = []
+    pub types: List[u32] = []
+    pub cells: List[u32] = []
+
+## The links of a program's instances, `.None` for an adapter and for a body
+## that is not here.
+pub struct Links:
+    pub of: List[*Link?] = []
+    ## What the bodies say, and per instance the row of its own there,
+    ## `NONE` for an adapter.
+    pub wides: List[*Wide] = []
+    pub wide: List[u32] = []
+
+impl Links:
+    pub fn wide_of(&self, i: usize) -> *Wide?:
+        self.wides.get(usize(self.wide[i]))
+
+# What the instances of a distinct body share.
+struct Shared:
+    # The calls of function values, by sub-body.
+    raw: Map[u32, List[u32]] = {}
+    # The suspension points of the item's own code.
+    points: List[u32] = []
+    topo: Topology? = .None
+
+fn shared_of(b: &Body) -> Shared:
+    let mut out = Shared {}
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t != CALL_VALUE && !is_await(t):
+            continue
+        if out.topo.is_none():
+            out.topo = .Some(topology(b))
+        let .Some(topo) = &out.topo else:
+            continue
+        sub := topo.sub[i]
+        if t == CALL_VALUE || t == AWAIT_VALUE:
+            out.raw.get_or_insert(sub, []).push(word(i))
+        if is_await(t) && sub == 0:
+            out.points.push(word(i))
+    out
+
+# A body: by its item, by the number of one made here, or by the number of
+# one the driver holds.
+type Number = (u32, u32)
+
+struct Linker:
+    pool: *mut Pool
+    env: *dyn ProgramEnv
+    c: *mut Collected
+    # Whether the types that bodies name are asked for.
+    typed: bool
+    shared: Map[Number, *Shared] = {}
+    facts: Map[Number, *Wide] = {}
+    # By body, and by the item and arguments that its instances differ in.
+    wide: Map[(Number, u32, u32), u32] = {}
+    wides: List[*Wide] = []
+
+## The links of `c`'s instances, whose bodies hold their pointer facts.
+## Leaves in each trace of this build that of its instance. `closed`: the
+## types that bodies name are asked for.
+pub fn links(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    c: *mut Collected,
+    closed: bool,
+) -> Outcome[Links]:
+    let mut l = Linker { pool, env, c, typed: closed || !c.traces.is_empty() }
+    let mut out = Links {}
+    # An item's own code first: its links have what its body says.
+    for i in 0..c.table.len():
+        out.of.push(l.link(i)?)
+        out.wide.push(NONE)
+    for i in 0..c.table.len():
+        if out.of[i].is_some() && c.table.sub[i] != .Adapter:
+            out.wide[i] = l.wide_of(i)?.unwrap_or(NONE)
+    out.wides = l.wides
+    for k in 0..c.traces.len():
+        match out.of[usize(c.traces[k]._0)]:
+            .Some(link) => write(&*link, &mut c.traces[k]._1)
+            .None => pass
+    .Ok(out)
+
+impl Linker:
+    # The number of instance `i`'s body, and the body where collection has
+    # it. None for an adapter without one.
+    fn number(&self, i: usize) -> (Number, *Body?)?:
+        t := &self.c.table
+        let own: BodyRef? = match self.c.bodies.get(&word(i)):
+            .Some(made) => .Some(*made)
+            .None => self.c.supplied_body(self.pool, t.item[i], t.args[i])
+        match own:
+            .Some(b) if b.held == NONE => .Some(((1, b.id), .Some(b.body)))
+            .Some(b) =>
+                .Some(((2, b.held), if b.body.item == NONE: .None else: .Some(b.body)))
+            .None if t.sub[i] == .Adapter => .None
+            .None => .Some(((0, t.item[i]), .None))
+
+    # That body, asked for where the driver kept it back.
+    fn body(&self, of: (Number, *Body?)) -> Outcome[*Body?]:
+        let ((kind, n), kept) = of
+        if kept.is_some():
+            .Ok(kept)
+        else if kind == 2:
+            .Ok(.Some(self.env.sent(n)?.body))
+        else:
+            .Ok(self.env.body(n))
+
+    fn at(&self, i: usize, n: Number) -> (Number, u32, u32):
+        (n, self.c.table.item[i], self.c.table.args[i])
+
+    fn link(&mut self, i: usize) -> Outcome[*Link?]:
+        let .Some((n, kept)) = self.number(i) else:
+            return .Ok(.None)
+        match self.c.played.get(&word(i)).copied():
+            .Some(link) =>
+                match link.wide:
+                    .Some(w) =>
+                        at := self.at(i, n)
+                        if !self.wide.contains_key(&at):
+                            self.add(at, w)
+                    .None => pass
+                return .Ok(.Some(link))
+            .None => pass
+        # An adapter has a body where collection made one.
+        sub := match self.c.table.sub[i]:
+            .Body(k) => u32(k)
+            .Adapter => NONE
+        let .Some(b) = self.body((n, kept))? else:
+            return .Ok(.None)
+        shared := match self.shared.get(&n).copied():
+            .Some(shared) => shared
+            .None =>
+                made := box(shared_of(&*b))
+                self.shared[n] = made
+                made
+        let mut out = Link {}
+        self.values(i, sub, &*b, &*shared, &mut out)
+        if sub == 0:
+            self.awaits(i, &*b, &*shared, &mut out)
+        self.targets(i, &*b, &*shared, &mut out)
+        if sub == 0:
+            out.wide = self.wide_of(i)?.map(fn(k): self.wides[usize(k)])
+        .Ok(.Some(box(out)))
+
+    # The calls of function values.
+    fn values(&self, i: usize, sub: u32, b: &Body, shared: &Shared, out: &mut Link) -> void:
+        let .Some(rows) = shared.raw.get_ref(&sub) else:
+            return
+        for row in rows:
+            match self.c.calls[i].get_ref(row):
+                .Some(.KnownClosure(_)) => pass
+                .Some(.Dead) => pass
+                _ => out.unknown = true
+            out.cold = out.cold || self.cold_call(i, b, usize(*row))
+
+    # Whether the call of a function value, row `x` of instance `i`, may make
+    # a suspension that it drops: its result says when it can't.
+    fn cold_call(&self, i: usize, b: &Body, x: usize) -> bool:
+        if b.tags[x] == AWAIT_VALUE:
+            return true
+        match self.c.calls[i].get_ref(&word(x)):
+            .Some(.KnownClosure(_)) => return false
+            _ => pass
+        let .Some(written) = b.value_ty(b.a[x]) else:
+            return true
+        t := &self.c.table
+        ty := subst(self.pool, self.env, t.item[i], t.args[i], written)
+        view := self.pool.fn_view(ty)
+        code := strip_newtype(self.pool, self.env, view)
+        let .Fn(_, result, _, false, _, _) = self.pool.get(code) else:
+            return true
+        given := strip_newtype(self.pool, self.env, result)
+        match self.pool.get(given):
+            .Prim(_) => false
+            .Adt(.Declared(def), _) => def == self.env.suspend_def()
+            .Adt(_, _) => false
+            _ => true
+
+    fn awaits(&self, i: usize, b: &Body, shared: &Shared, out: &mut Link) -> void:
+        for row in &shared.points:
+            if b.tags[usize(*row)] != AWAIT:
+                out.stalls = true
+                return
+            match (self.c.calls[i].get_ref(row), b.callee(usize(*row))):
+                (.Some(.Call(_)), _) => out.awaits.push((*row, NONE))
+                (.Some(.Dyn), .Some(.TraitMethod(_, m, _, _, _, _))) => out.awaits.push((*row, m))
+                _ =>
+                    out.stalls = true
+                    return
+
+    # What is done with each target, by row.
+    fn targets(&self, i: usize, b: &Body, shared: &Shared, out: &mut Link) -> void:
+        calls := &self.c.calls[i]
+        let mut rows = [for row in calls.keys() => *row]
+        rows.sort()
+        let made: Topology? = .None
+        for row in &rows:
+            x := usize(*row)
+            # An adapter's target is told at row 0, whatever that row is.
+            let .Some(tag) = b.tags.get(x) else:
+                out.cold = out.cold || calls[row] == .Dyn
+                continue
+            if tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL:
+                out.enters.push(*row)
+            match &calls[row]:
+                .VTable(_) if tag == COERCE && !is_const(b.a[x]) =>
+                    out.conversions.push((*row, b.ty[usize(b.a[x])]))
+                .Dyn =>
+                    callee := if is_call(tag): b.callee(x) else: .None
+                    let .Some(.TraitMethod(trait_, method, _, _, _, _)) = callee else:
+                        out.cold = true
+                        continue
+                    let how = AWAITED
+                    if tag != AWAIT:
+                        if shared.topo.is_none() && made.is_none():
+                            made = .Some(topology(b))
+                        let .Some(topo) = (if made.is_some(): &made else: &shared.topo) else:
+                            continue
+                        on := block_on_of(
+                            b,
+                            &topo.blk,
+                            &topo.pos,
+                            *row,
+                            fn(y): is_block_on(calls, y)
+                        )
+                        how = if on.is_some(): BLOCKING else: COLD
+                    out.dynamics.push(Dynamic { how, trait_, method })
+                _ => pass
+
+    fn add(&mut self, at: (Number, u32, u32), w: *Wide) -> u32:
+        k := word(self.wides.len())
+        self.wides.push(w)
+        self.wide[at] = k
+        k
+
+    # What the body of instance `i` says, once for the instances that share
+    # it at the same arguments.
+    fn wide_of(&mut self, i: usize) -> Outcome[u32?]:
+        let .Some((n, kept)) = self.number(i) else:
+            return .Ok(.None)
+        at := self.at(i, n)
+        match self.wide.get(&at).copied():
+            .Some(w) => return .Ok(.Some(w))
+            .None => pass
+        let .Some(b) = self.body((n, kept))? else:
+            return .Ok(.None)
+        facts := match self.facts.get(&n).copied():
+            .Some(w) => w
+            .None =>
+                made := box(facts_of(&unpacked(b)))
+                self.facts[n] = made
+                made
+        let w = facts
+        if self.typed:
+            let mut own = Wide::clone(&*facts)
+            self.types(at._1, at._2, &*b, &mut own)
+            w = box(own)
+        .Ok(.Some(self.add(at, w)))
+
+    # The types that `b` names, but plain ones, and those of the reassigned
+    # locals whose cell a counted reference can keep.
+    fn types(&self, item: u32, args: u32, b: &Body, out: &mut Wide) -> void:
+        scope := scope_of(self.env, item)
+        let mut seen: Set[u32] = Set::new()
+        for col in [&b.ty, &b.local_ty]:
+            let last = NONE
+            for t in col:
+                if *t == last:
+                    continue
+                last = *t
+                if seen.insert(*t):
+                    closed := self.closed(&scope, args, *t)
+                    match self.pool.get(closed):
+                        .Prim(_) => pass
+                        _ => out.types.push(closed)
+        let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+        for k in 0..b.len():
+            match stored_local(b, k):
+                .Some((l, true)) => stores[usize(l)] += 1
+                _ => pass
+        for k in 0..b.len():
+            if b.tags[k] != REF || b.b[k] & REF_LOCAL != 0:
+                continue
+            let .Some(l) = view(b, b.a[k]).local() else:
+                continue
+            flags := b.local_flags[usize(l)]
+            # A parameter's cell holds the caller's value.
+            if flags & L_PARAM != 0 || flags & L_MUTATED == 0 && stores[usize(l)] < 2:
+                continue
+            match self.pool.get(self.closed(&scope, args, b.ty[k])):
+                .Ref(_, true, _) => pass
+                _ => out.cells.push(self.closed(&scope, args, b.local_ty[usize(l)]))
+        out.cells.sort()
+        out.cells.dedup()
+
+    # Type `t` of a body in `scope` at `args`.
+    fn closed(&self, scope: &Scope, args: u32, t: u32) -> u32:
+        if !self.pool.has_param(t) && !self.pool.has_assoc(t):
+            return t
+        close(self.pool, self.env, substitute_in(self.pool, scope, args, t))
+
+fn is_block_on(calls: &Map[u32, Target], x: u32) -> bool:
+    match calls.get_ref(&x):
+        .Some(.Call(c)) => c.kind == .Intrinsic("block_on")
+        _ => false
+
+fn facts_of(found: &Facts) -> Wide:
+    Wide {
+        subs: [for f in &found.subs => box(f.clone())],
+        globals: found.globals.clone(),
+        dyns: found.dyns.clone(),
+    }
+
+# The bits of a kept link's first word.
+let UNKNOWN: u32 = 1
+let IS_COLD: u32 = 2
+let STALLS: u32 = 4
+let HAS_WIDE: u32 = 8
+
+## Ends trace `t` with `link`.
+pub fn write(link: &Link, t: &mut Trace) -> void:
+    let bits: u32 = 0
+    for (on, bit) in [
+        (link.unknown, UNKNOWN),
+        (link.cold, IS_COLD),
+        (link.stalls, STALLS),
+        (link.wide.is_some(), HAS_WIDE),
+    ]:
+        if on:
+            bits = bits | bit
+    t.words.extend([LINK, bits, word(link.awaits.len())])
+    for (row, method) in &link.awaits:
+        t.words.extend([row, if method == NONE: 0 else: 1])
+        if method != NONE:
+            t.defs.push(method)
+    t.words.push(word(link.dynamics.len()))
+    for d in &link.dynamics:
+        t.words.push(d.how)
+        t.defs.extend([d.trait_, d.method])
+    t.words.push(word(link.enters.len()))
+    t.words.extend(link.enters.clone())
+    t.words.push(word(link.conversions.len()))
+    for (row, from) in &link.conversions:
+        t.words.push(row)
+        t.types.push(from)
+    let .Some(w) = link.wide else:
+        return
+    # The rows its accesses are at, with their nodes apart: a body that only
+    # moved in its file has others.
+    let end: u32 = 0
+    for f in &w.subs:
+        for a in &f.accesses:
+            end = max(end, a.at + 1)
+            t.nodes.push(a.node)
+    p := packed(
+        &Facts {
+            subs: [for f in &w.subs => (*f).clone()],
+            globals: w.globals.clone(),
+            dyns: w.dyns.clone(),
+        },
+    )
+    t.words.extend([word(w.subs.len()), end])
+    for n in [p.words.len(), p.types.len(), p.defs.len(), w.types.len(), w.cells.len()]:
+        t.words.push(word(n))
+    t.words.extend(p.words)
+    t.types.extend(p.types)
+    t.defs.extend(p.defs)
+    t.types.extend(w.types.clone())
+    t.types.extend(w.cells.clone())
+
+## The link that [`write`] wrote, whose step `p` is past.
+pub fn read(p: &mut Player) -> Link:
+    bits := p.next()
+    let mut out = Link {
+        unknown: bits & UNKNOWN != 0,
+        cold: bits & IS_COLD != 0,
+        stalls: bits & STALLS != 0,
+    }
+    for _ in 0..p.next():
+        row := p.next()
+        out.awaits.push((row, if p.next() == 0: NONE else: p.next_def()))
+    for _ in 0..p.next():
+        how := p.next()
+        trait_ := p.next_def()
+        out.dynamics.push(Dynamic { how, trait_, method: p.next_def() })
+    out.enters = [for _ in 0..p.next() => p.next()]
+    for _ in 0..p.next():
+        row := p.next()
+        out.conversions.push((row, p.next_ty()))
+    if bits & HAS_WIDE == 0:
+        return out
+    subs := usize(p.next())
+    end := usize(p.next())
+    let (words, types, defs) = (p.next(), p.next(), p.next())
+    let (named, cells) = (p.next(), p.next())
+    pointers := Pointers {
+        words: [for _ in 0..words => p.next()],
+        types: [for _ in 0..types => p.next_ty()],
+        defs: [for _ in 0..defs => p.next_def()],
+    }
+    # A body with these facts alone.
+    b := Body {
+        item: NONE,
+        kind: 0,
+        syn: List::filled(end, NONE),
+        sub_root: List::filled(subs, 0),
+        pointers,
+    }
+    let mut found = unpacked(box(b))
+    for f in &mut found.subs:
+        for a in &mut f.accesses:
+            a.node = p.next_node()
+    let mut wide = facts_of(&found)
+    wide.types = [for _ in 0..named => p.next_ty()]
+    wide.cells = [for _ in 0..cells => p.next_ty()]
+    out.wide = .Some(box(wide))
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.trace.player
+    use pkg.own.pointer.facts.Access
+
+    it("a trace keeps a link after what its scan asked"):
+        access := fn(at: u32, node: u32) -> Access: Access { at, node, writes: at == 3 }
+        wide := Wide {
+            subs: [
+                box(Found { accesses: [access(1, 70), access(3, 70)], calls: [2] }),
+                box(Found { accesses: [access(9, 71)], waits: [8] }),
+            ],
+            globals: [Global { how: 5, def: 40, ty: 12 }],
+            dyns: [(41, 11)],
+            types: [11, 13],
+            cells: [13],
+        }
+        link := Link {
+            unknown: true,
+            stalls: true,
+            awaits: [(4, NONE), (6, 42)],
+            dynamics: [
+                Dynamic { how: AWAITED, trait_: 41, method: 42 },
+                Dynamic { how: COLD, trait_: 41, method: 43 },
+            ],
+            enters: [2, 5],
+            conversions: [(7, 11)],
+            wide: .Some(box(wide)),
+        }
+        for link in [link, Link { cold: true }]:
+            let mut trace = Trace { defs: [40], types: [9], words: [2, 0], nodes: [60] }
+            write(&link, &mut trace)
+            let mut p = player(box(trace))
+            _ := (p.next(), p.next(), p.next_def(), p.next_ty(), p.next_node())
+            assert_equal(p.next(), LINK)
+            assert_equal(read(&mut p), link)

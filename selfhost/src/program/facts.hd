@@ -1,16 +1,10 @@
-## What the driver says of an item and a callee: each one answer that holds
-## every fact of it, so the program asks once for each
-## (`crates/hd_driver/src/opt_answers.rs` writes them). A field these readers
-## read is written in their order. What a type's facts are, the stage works
-## out of its declarations ([`type_facts`]).
-##
-## What an answer must read other bodies for has a record of its own
-## (the questions of `pkg.program.build`): the note of
-## a declaration's record would else make each job that names the
-## declaration depend on them.
-##
-## Ids of an answer are rows of the tables before them, `NONE` for none.
+## What a job reads of a type, an item and a callee, and what the build knows
+## by name. The stage works a type's out of its declarations
+## ([`type_facts`]), and an item's out of its own (`pkg.program.items`); the
+## driver gives the names with the settings ([`read_known`]), as rows of the
+## tables before them, `NONE` for none.
 use pkg.inline.program.{Hint, Signature}
+use pkg.mono.env.Template
 use pkg.mono.lanes.Shape
 use pkg.mono.origins.{Builder, Shape as Shapes}
 use pkg.mono.subst.{Scope}
@@ -21,6 +15,7 @@ use pkg.program.cost.{ONE, Size}
 use pkg.program.types.{Names, Types}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool}
+use pkg.types.sealed.{CopyDecl, SealedTraits}
 use pkg.types.wire.{Reader, Tables, Told, read_told}
 
 let DROPS: u32 = 1
@@ -131,35 +126,33 @@ pub fn type_facts(types: &mut Types, known: &Known, t: u32) -> TypeFacts:
         rooted: rooted.unwrap_or(NONE),
     }
 
-let FACTORY: u32 = 1
-let READS_FACT: u32 = 2
-let FREES: u32 = 4
-let HANDLE: u32 = 8
-let LIST_EMPTY: u32 = 16
-let WALKS: u32 = 32
-let BUILDS: u32 = 64
-let DESCRIBES: u32 = 128
-let DERIVED: u32 = 256
-let COLD: u32 = 512
-let FRESH: u32 = 1024
-let TRAIT_METHOD: u32 = 2048
-let SIGNED: u32 = 4096
+pub let FACTORY: u32 = 1
+pub let READS_FACT: u32 = 2
+pub let FREES: u32 = 4
+pub let HANDLE: u32 = 8
+pub let LIST_EMPTY: u32 = 16
+pub let WALKS: u32 = 32
+pub let BUILDS: u32 = 64
+pub let DESCRIBES: u32 = 128
+pub let DERIVED_METHOD: u32 = 256
+pub let COLD_ITEM: u32 = 512
+pub let FRESH: u32 = 1024
+pub let TRAIT_METHOD: u32 = 2048
+pub let SIGNED: u32 = 4096
 pub let SUSPENDS: u32 = 8192
-let HAS_ROW: u32 = 16384
-let ROW_PARAMS: u32 = 32768
-let IN_IMPL: u32 = 65536
-pub let DECLARED: u32 = 131072
-let HIDDEN_SITE: u32 = 262144
-let NEEDS_ROW: u32 = 524288
-let NOT_COPY: u32 = 1048576
-let HAS_DROP: u32 = 2097152
-let FACT_LOOKUP: u32 = 4194304
-let READS: u32 = 8388608
-pub let HAS_BODY: u32 = 16777216
-let NEWTYPE_IMPL: u32 = 33554432
-pub let IN_SLOT: u32 = 67108864
-
-let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
+pub let HAS_ROW: u32 = 16384
+pub let ROW_PARAMS: u32 = 32768
+pub let DECLARED: u32 = 65536
+pub let HIDDEN_SITE: u32 = 131072
+pub let NEEDS_ROW: u32 = 262144
+pub let NOT_COPY: u32 = 524288
+pub let HAS_DROP: u32 = 1048576
+pub let FACT_LOOKUP: u32 = 2097152
+pub let HAS_BODY: u32 = 4194304
+pub let DERIVED_IMPL: u32 = 8388608
+pub let RECEIVER: u32 = 16777216
+pub let VALUE: u32 = 33554432
+pub let NOT_CLONE: u32 = 67108864
 
 ## What a declaration's own types are: a data type's, over its parameters,
 ## or an impl's head.
@@ -170,8 +163,11 @@ pub enum Data:
     ## The fields each variant shares, then each variant's own.
     Enum(shared: List[u32], variants: List[List[u32]])
     Newtype(base: u32)
-    ## The self type, and the list of the trait's arguments.
-    Impl(self_ty: u32, args: u32)
+    ## Its methods.
+    Trait(methods: List[u32])
+    ## The trait, `NONE` for an inherent impl; the self type; the list of the
+    ## trait's arguments; and its methods by their names.
+    Impl(trait_: u32, self_ty: u32, args: u32, methods: Map[u32, u32])
 
 ## How the backend lowers an intrinsic.
 @derive(Eq)
@@ -191,6 +187,8 @@ pub enum Lowering:
 
 pub struct ItemFacts:
     flags: u32
+    ## Its name, a symbol, or `NONE` for an item with no declaration.
+    pub name: u32 = NONE
     pub intrinsic: string? = .None
     pub lowering: Lowering = .Plain
     pub hint: Hint = .Never
@@ -206,6 +204,8 @@ pub struct ItemFacts:
     ## Which of the parameters of its generics' owner are rows; empty where
     ## none is.
     pub rows: List[bool] = []
+    ## Which of its own parameters are constants; empty where none is.
+    pub consts: List[bool] = []
     ## The arguments a call of it only reads through, for an operation with
     ## no body whose declaration says so.
     pub reads: u64? = .None
@@ -221,6 +221,10 @@ pub struct ItemFacts:
     pub data: Data = .Other
 
 impl ItemFacts:
+    ## Sets each flag that holds.
+    pub fn mark(&mut self, all: &List[(bool, u32)]) -> void:
+        self.flags = self.flags | bits(all)
+
     pub fn factory(&self) -> bool:
         self.flags & FACTORY != 0
 
@@ -247,10 +251,10 @@ impl ItemFacts:
 
     ## Whether it is a method of a derived implementation.
     pub fn derived(&self) -> bool:
-        self.flags & DERIVED != 0
+        self.flags & DERIVED_METHOD != 0
 
     pub fn cold(&self) -> bool:
-        self.flags & COLD != 0
+        self.flags & COLD_ITEM != 0
 
     ## Whether it makes a fresh allocation.
     pub fn fresh(&self) -> bool:
@@ -301,16 +305,35 @@ impl ItemFacts:
     pub fn has_body(&self) -> bool:
         self.flags & HAS_BODY != 0
 
-    ## Whether it is a derived impl of a newtype, whose methods are its base
-    ## type's.
-    pub fn newtype_impl(&self) -> bool:
-        self.flags & NEWTYPE_IMPL != 0
+    ## Whether it is a derived implementation.
+    pub fn derived_impl(&self) -> bool:
+        self.flags & DERIVED_IMPL != 0
 
-    ## Whether a trait value's table may hold it: a trait's method with a
-    ## receiver, which names `Self` nowhere else, no generics and no code of
-    ## the compiler's.
-    pub fn in_slot(&self) -> bool:
-        self.flags & IN_SLOT != 0
+    ## Whether its first parameter is a method's `self`.
+    pub fn method(&self) -> bool:
+        self.flags & RECEIVER != 0
+
+    ## Whether it is a top-level binding, or has no declaration, as a private
+    ## one has none.
+    pub fn value(&self) -> bool:
+        self.flags & VALUE != 0
+
+    ## Whether it is declared `!Clone`, or implements `std.rt.Drop`: its
+    ## members' `Clone` gives it none.
+    pub fn not_clone(&self) -> bool:
+        self.flags & NOT_CLONE != 0
+
+    ## What the `Copy` rule reads of a type's declaration.
+    pub fn copy_decl(&self) -> CopyDecl:
+        let mut members: List[u32] = []
+        match &self.data:
+            .Struct(fields) => members = fields.clone()
+            # A value holds its payload; its variant's shared data is one
+            # global every value reads (`data.shared.no-move`).
+            .Enum(_, variants) => members = [for v in variants for t in v => *t]
+            .Newtype(base) => members = [base]
+            _ => return .Copies
+        if self.not_copy(): .NotCopy(members) else: .Members(members)
 
     ## Whether a parameter in scope is a row.
     pub fn row_params(&self) -> bool:
@@ -324,97 +347,19 @@ pub fn no_intrinsic() -> ItemFacts:
 pub fn unknown_item() -> ItemFacts:
     ItemFacts { flags: HANDLE | SUSPENDS | ROW_PARAMS }
 
-## Tables, then `count` records. Each is its flags; the intrinsic's name, and
-## then two bytes for its lowering's number and what that names;
-## the hint's place in [`HINTS`]; how many parameters it, the owning impl or
-## trait, and that trait's declaration have, 0 without one; the rows of the
-## generics' owner and of that impl or trait; how many arguments an instance
-## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the
-## result's row; the rows of the parameter types; the row of its signature's
-## row; a count and bytes for `bounded`; a count and words for `lifetimes`; the
-## supertraits; and its data: a byte and what [`Data`] holds, each a row or a
-## count and rows.
-pub fn read_items(
-    r: &mut Reader,
-    pool: &mut Pool,
-    paths: &mut Paths,
-    told: &mut Told,
-    count: usize,
-) -> List[ItemFacts]:
-    let .Some(t) = read_told(r, pool, paths, told) else:
-        return []
-    [for _ in 0..count => read_item(r, &t)]
-
-fn rows(r: &mut Reader, t: &Tables) -> List[u32]:
-    [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
-
-fn read_item(r: &mut Reader, t: &Tables) -> ItemFacts:
-    let mut out = ItemFacts { flags: r.u32() }
-    if r.u8() != 0:
-        out.intrinsic = .Some(r.str())
-        kind := r.u8()
-        of := u32(r.u8())
-        out.lowering = match kind:
-            1 => .Body
-            2 => .Host
-            3 => .Raw(of)
-            4 => .Reference(of)
-            5 => .View(of)
-            _ => .Plain
-    out.hint = HINTS.get(usize(r.u8())).unwrap_or(.Never)
-    out.generics = usize(r.u32())
-    count := usize(r.u32())
-    arity := usize(r.u32())
-    out.scope = Scope {
-        own: t.def(r.u32()).unwrap_or(NONE),
-        up: t.def_or_none(r.u32()).unwrap_or(NONE),
-        count,
-        arity,
-        in_impl: out.flags & IN_IMPL != 0,
-    }
-    out.arguments = usize(r.u32())
-    if out.flags & ROW_PARAMS != 0:
-        out.rows = [for _ in 0..out.arguments => r.u8() != 0]
-    if out.flags & READS != 0:
-        out.reads = .Some(r.u64())
-    out.result = t.ty(r.u32()).unwrap_or(NONE)
-    out.params = rows(r, t)
-    out.row = t.ty(r.u32()).unwrap_or(NONE)
-    out.bounded = [for _ in 0..r.count() => r.u8() != 0]
-    out.lifetimes = [for _ in 0..r.count() => r.u32()]
-    out.supertraits = rows(r, t)
-    out.data = match r.u8():
-        1 => .Struct(rows(r, t))
-        2 =>
-            shared := rows(r, t)
-            .Enum(shared, [for _ in 0..r.count() => rows(r, t)])
-        3 => .Newtype(t.ty(r.u32()).unwrap_or(NONE))
-        4 =>
-            self_ty := t.ty(r.u32()).unwrap_or(NONE)
-            .Impl(self_ty, t.list(r.u32()).unwrap_or(NONE))
-        _ => .Other
-    out
-
+@derive(Clone)
 pub struct CallFacts:
     ## The impl's own method for a trait call chosen as one, where it has it.
     pub method: u32? = .None
     ## The item and arguments a trait call chosen as an impl runs.
     pub target: (u32, u32)? = .None
 
-## Tables, the method's row or `NONE`, and a byte: 1 before the target's rows.
-pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> CallFacts:
-    let .Some(t) = read_told(r, pool, paths, told) else:
-        return CallFacts {}
-    method := t.def(r.u32())
-    let target: (u32, u32)? = .None
-    if r.u8() != 0:
-        def := t.def(r.u32()).unwrap_or(NONE)
-        target = .Some((def, t.list(r.u32()).unwrap_or(NONE)))
-    CallFacts { method, target }
-
 ## What the stage must know of the program by name, given once with its
 ## settings.
 pub struct Known:
+    ## The traits the compiler answers for, and std's private templates.
+    pub sealed: SealedTraits = SealedTraits {}
+    pub templates: List[Template] = []
     pub copy_trait: u32 = NONE
     pub clone_trait: u32 = NONE
     pub structure: u32 = NONE
@@ -426,6 +371,11 @@ pub struct Known:
     pub walker: u32 = NONE
     pub data_variant: u32 = NONE
     pub data_member: u32 = NONE
+    ## What finds a fact of a type, and a reference to one.
+    pub fact_find: u32 = NONE
+    pub fact_find_ref: u32 = NONE
+    ## `Result`, which the code of a crossing literal gives.
+    pub result: u32 = NONE
     ## The types whose values hold more than their fields say, and the most
     ## bytes of a room.
     pub types: Names = Names {}
@@ -463,7 +413,9 @@ impl Known:
         false
 
 ## Tables, the rows of the items above in their order, the places of the
-## fields a handle fills, the place of a list's length, the bytes of a room, and one shape.
+## fields a handle fills, the place of a list's length, the bytes of a room,
+## one shape, the rows of the sealed traits, what finds a fact, `Result`, and a
+## count of templates.
 pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Known?:
     t := read_told(r, pool, paths, told)?
     let mut known = Known {
@@ -504,6 +456,36 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut
     let mut factory = known.shape.clone()
     factory.factory = true
     known.factory_shape = factory
+    known.sealed = SealedTraits {
+        any: t.def_or_none(r.u32())?,
+        any_val: t.def_or_none(r.u32())?,
+        any_ref: t.def_or_none(r.u32())?,
+        inspectable: t.def_or_none(r.u32())?,
+        tuple: t.def_or_none(r.u32())?,
+        fn_trait: t.def_or_none(r.u32())?,
+        fn_mut_trait: t.def_or_none(r.u32())?,
+        structure: t.def_or_none(r.u32())?,
+        union_type: t.def_or_none(r.u32())?,
+        static_bound: t.def_or_none(r.u32())?,
+        copy: t.def_or_none(r.u32())?,
+        clone: t.def_or_none(r.u32())?,
+        list: t.def_or_none(r.u32())?,
+        map: t.def_or_none(r.u32())?,
+        suspend: t.def_or_none(r.u32())?,
+        marker: t.def_or_none(r.u32())?,
+        send: t.def_or_none(r.u32())?,
+        sync: t.def_or_none(r.u32())?,
+        wire: t.def_or_none(r.u32())?,
+        remote: t.def_or_none(r.u32())?,
+        ptr: t.def_or_none(r.u32())?,
+    }
+    known.fact_find = t.def_or_none(r.u32())?
+    known.fact_find_ref = t.def_or_none(r.u32())?
+    known.result = t.def_or_none(r.u32())?
+    for _ in 0..r.count():
+        known.templates.push(
+            Template { own: t.def(r.u32())?, method: t.def(r.u32())?, trait_: t.def(r.u32())? },
+        )
     if r.ok(): .Some(known) else: .None
 
 # The fact list's type and the facts type, `NONE` for a program with none;

@@ -1,6 +1,5 @@
 //! Cold fat-reference temporaries keep exact owners: the checked runs' exit
 //! audit fails on a leaked owner.
-use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -24,7 +23,7 @@ fn cold_trait_temporaries_keep_exact_owners() -> Result<(), Box<dyn std::error::
     for (name, source) in cases {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", source);
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             for checked in [false, true] {

@@ -8,7 +8,7 @@
 //! interfaces only, never syntax.
 
 use hd_types::AdtId;
-pub mod dyn_graph;
+pub mod held;
 pub mod layout;
 pub mod marks;
 pub use hd_tir::opaque;
@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::ir::{Body, Callee, ChoiceKind, SourceAt};
+use hd_tir::ir::{Body, SourceAt};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplUniverseId, Impls, ParamEnv,
     Selection, SolveCx, Solver, TraitRef,
@@ -41,12 +41,6 @@ use crate::layout::{CanonMemo, LayoutEnv, canon};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
-    /// The run's tables, by which a recording names its ids
-    /// (`hd_tir::replay`); `None` records nothing.
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        None
-    }
-
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
@@ -79,20 +73,9 @@ pub trait ProgramEnv: LayoutEnv {
 
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool;
-    /// Whether the selected parameter representation uses the owned cold ABI.
-    fn cold_transfers(&self, def: DefId, ty: Ty) -> bool;
-    /// The ownership pipeline's value-parameter decision. Codegen only lowers
-    /// the recorded convention to the concrete count walk.
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode;
-    /// TIR's single function-value input convention; codegen only lowers
-    /// its count ownership to concrete physical walks.
-    fn function_input(&self, ty: Ty) -> hd_tir::own::FunctionInput;
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
-    /// Whether the function is a method with an `&self` or `&mut self`
-    /// receiver, as whether that receiver is mutable.
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool>;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -117,8 +100,6 @@ pub trait ProgramEnv: LayoutEnv {
     fn generics_owner(&self, def: DefId) -> DefId;
     /// An impl's head: self type, trait arguments, parameter count.
     fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
-    /// The suspension type `Suspend[T]`, a suspending call's cold value.
-    fn suspend_def(&self) -> DefId;
     /// The method of `impl_` that implements the trait method `method`.
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId>;
     /// A trait's own methods, in declaration order (the vtable shape),
@@ -136,26 +117,6 @@ pub trait ProgramEnv: LayoutEnv {
         None
     }
 
-    /// Resolve only the declaration already selected by the checker or
-    /// instantiation. An open bound or a default body remains an ordinary call.
-    fn call_reads(&self, callee: &Callee) -> Option<u64> {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Builtin, _),
-                ..
-            } => method,
-            Callee::TraitMethod {
-                method,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => self.impl_method(DefId::from_raw(owner), method)?,
-            Callee::TraitMethod { .. } => return None,
-        };
-        self.builtin_reads(def)
-    }
-
     /// The sequences the parameters of C-bound method `def` lend through
     /// `AsSpan`, by parameter index with their element types, as the
     /// checker resolved them (`module.host.package.c-references`).
@@ -170,20 +131,11 @@ pub trait ProgramEnv: LayoutEnv {
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>>;
     /// The names of `def`'s data fields, in [`ProgramEnv::data_fields`]'
     /// order, for development tools that name a value's parts
-    /// (`hd_layout::value_paths`); `None` when unknown.
+    /// (`value_paths` of `selfhost/src/layout/facts.hd`); `None` when unknown.
     fn data_field_names(&self, _def: DefId) -> Option<Vec<String>>;
     /// Variant and payload field names in `LayoutEnv::enum_variants` order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
-    /// Whether `def` is a `struct` declaration: a value whose copies copy
-    /// the collections it holds (`crates/hd_wasm/DESIGN.md` §15.2,
-    /// "Collection values").
-    fn is_struct(&self, def: DefId) -> bool;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute
@@ -231,61 +183,8 @@ pub trait ProgramEnv: LayoutEnv {
 const CLASS_REF: u32 = hd_types::CANON_MARKERS;
 
 #[must_use]
-pub fn class_ref(pool: &InternPool) -> Ty {
-    pool.intern_ty(&TyData::Canon(CLASS_REF))
-}
-
-#[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether `t` is a trait value, readonly or `mut`.
-pub fn is_trait_value(pool: &InternPool, t: Ty) -> bool {
-    matches!(pool.get(t), TyData::TraitValue { .. })
-}
-
-/// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
-/// through a trait value's table (`trait.dyn.bound.reference-dispatch`):
-/// `self_ty` is a trait value, or a reference to one whose trait is
-/// `trait_` or reaches it through supertraits. A reference whose trait
-/// does not reach `trait_` implements it itself, as every `*dyn Tr`
-/// implements `Clone` by copy (`ref.clone.copy`). One walk over the
-/// supertraits, each once.
-pub fn dispatches_through_table(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    self_ty: Ty,
-    trait_: DefId,
-) -> bool {
-    let def = match pool.get(self_ty) {
-        TyData::TraitValue { .. } => return true,
-        TyData::Ref { inner, .. } => match pool.get(inner) {
-            TyData::TraitValue { def, .. } => def,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let mut stack = vec![def];
-    let mut seen = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if t == trait_ {
-            return true;
-        }
-        if seen.insert(t) {
-            // A supertrait is a trait value type `dyn Parent[...]`.
-            stack.extend(
-                env.decls()
-                    .supertraits(t)
-                    .iter()
-                    .filter_map(|&p| match pool.get(p) {
-                        TyData::TraitValue { def, .. } => Some(def),
-                        _ => None,
-                    }),
-            );
-        }
-    }
-    false
 }
 
 /// How a call is lowered.
@@ -398,8 +297,9 @@ pub struct VTableId(pub usize);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VTable {
     pub trait_: DefId,
-    /// Per method of [`slot_methods`], its target, or `None` for one that
-    /// keeps no slot ([`Collected::slots`]): collection never resolves it.
+    /// Per method that can have a slot, its target, or `None` for one that
+    /// keeps none (`Collected.keeps` of `selfhost/src/mono/program.hd`):
+    /// collection never resolves it.
     pub slots: Vec<Option<CallTarget>>,
     pub parents: Vec<VTableId>,
     /// Own slot representations and ordered parent digests, computed once.
@@ -461,15 +361,15 @@ pub struct Collected {
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
     pub extra: Vec<Hash128>,
-    /// The compiler-supplied methods' bodies (`ProgramEnv::supplied_body`)
-    /// the program reaches, by `(trait method, self type)`.
+    /// The bodies the compiler writes for an intrinsic at one type that the
+    /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
     /// The trait methods that scanned code calls through a trait value
     /// ([`Target::Dyn`], a function reference's adapter included).
     pub dyn_methods: HashSet<DefId>,
-    /// Whether every method with a slot keeps it ([`Collected::slots`]):
+    /// Whether every method with a slot keeps it (`Collected.keeps`):
     /// a REPL session's, whose later inputs call the tables built earlier.
     pub all_slots: bool,
     /// Per instance, the slot facts its code reads besides its own TIR
@@ -494,28 +394,74 @@ pub struct Collected {
     /// What the program's tables are made from (`pkg.mono.told.read_for_tables`),
     /// which only that stage reads.
     pub for_tables: Vec<u8>,
+    pub whole: Whole,
+    pub loans: Loans,
+}
+
+/// What the program's pointer loans are, decided once it is collected
+/// (`selfhost/src/mono/loans.hd`); an instance by its row.
+#[derive(Debug, Default)]
+pub struct Loans {
+    /// The loans elision keeps: the instruction that takes one, and the
+    /// step of its place it lies at.
+    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
+    /// Whether a kept loan can cross a return.
+    pub returned: bool,
+    /// The types whose objects a loan may hold, true where one may be
+    /// exclusive. Empty, no access checks a borrow state.
+    pub types: HashMap<Ty, bool>,
+    /// What each instance's accesses reach of them.
+    pub reached: Vec<Vec<Reached>>,
+    /// The top-level bindings that a place writes, which an init's store of
+    /// a whole one does not (`ref.excl.alias.global`).
+    pub written: HashSet<DefId>,
+    /// The bindings that each instance gives an address to, in its
+    /// instruction order.
+    pub addressed: Vec<Vec<(DefId, Ty)>>,
+}
+
+/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
+/// receiver call lends one of the objects the program converts to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    pub ty: Ty,
+    pub exclusive: bool,
+    pub dynamic: bool,
+}
+
+/// What the link reads of a whole program, found once it is collected
+/// (`selfhost/src/mono/whole.hd`).
+#[derive(Debug, Default)]
+pub struct Whole {
+    /// The concrete types whose existing heap objects the program can write
+    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
+    /// link that is not an optimized release of a closed program.
+    pub written: Option<Arc<HashSet<Ty>>>,
+    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
+    /// one's code answers a call made while the same instance is evaluating
+    /// with `true`.
+    pub cyclic: HashSet<Hash128>,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: HashSet<Hash128>,
+    /// The trait methods whose every implementation is one.
+    pub ready_slots: HashSet<DefId>,
+    /// The trait methods awaited through a trait value, those a `block_on`
+    /// drives there, and those with no other use there (§23.39).
+    pub driven: HashSet<DefId>,
+    pub blocking_driven: HashSet<DefId>,
+    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {
-    /// The TIR of an instance whose item has no body of its own: the
-    /// compiler-supplied method's, at the instance's self type.
+    /// The TIR of an instance whose item is an intrinsic that the compiler
+    /// writes a body for, at the instance's type. `build_id`'s, which has no
+    /// type argument, is keyed at `void`.
     #[must_use]
-    /// `build_id`'s, which has no type argument, is keyed at `void`.
     pub fn supplied_body(&self, pool: &InternPool, item: DefId, args: TyList) -> Option<&Body> {
         let self_ty = (pool.list_items(args).first().copied())
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;
         self.supplied.get(&(item, self_ty)).map(AsRef::as_ref)
-    }
-
-    /// The methods of trait `trait_` that keep a slot in this program's
-    /// dispatch tables, in slot order: [`slot_methods`] less those no call
-    /// site can reach ([`slot_kept`]). Every table of the trait and every
-    /// call through one number their slots by this one list.
-    #[must_use]
-    pub fn slots(&self, env: &dyn ProgramEnv, trait_: DefId) -> Vec<DefId> {
-        let mut methods = slot_methods(env, trait_);
-        methods.retain(|&m| slot_kept(env, self.all_slots, &self.dyn_methods, trait_, m));
-        methods
     }
 
     /// Decides once how each call passes its arguments and what each
@@ -557,31 +503,8 @@ impl Collected {
     }
 }
 
-/// Whether method `m` of trait `trait_`, one of [`slot_methods`], keeps
-/// its slot in a program whose trait-value calls name the methods
-/// `called`. A call through a trait value ([`Target::Dyn`]) is what reads
-/// a slot, so a method that no such call names has none, and no
-/// implementation of it is collected for a table. Kept besides: every
-/// slot when `all` (a REPL session, whose later inputs call the tables
-/// earlier inputs built), and every slot of a compiler-supplied trait,
-/// whose `runtime_type` slot the `runtime_type` and downcast intrinsics
-/// read with no call site (`trait.inspect.dynamic`).
-#[must_use]
-pub fn slot_kept(
-    env: &dyn ProgramEnv,
-    all: bool,
-    called: &HashSet<DefId>,
-    trait_: DefId,
-    m: DefId,
-) -> bool {
-    all || called.contains(&m) || env.decls().sealed().supplies(trait_)
-}
-
 pub use layout::InstanceTable;
-pub use rows::{
-    arg_is_open, declared_row_keys, has_row_params, open_row, row_args_open, row_is_open,
-    row_param_keys, rowless, slot_methods,
-};
+pub use rows::{has_row_params, open_row, rowless};
 
 /// A `DefId` ordered by its stable path hash, never by run ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -592,6 +515,10 @@ pub struct DefIdOrd(pub Hash128, pub u32);
 /// base becomes concrete resolves to the impl's binding (`crates/hd_mono/DESIGN.md` §13).
 #[must_use]
 pub fn subst(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList, t: Ty) -> Ty {
+    // Most types of an instance's own body name none of these.
+    if !pool.has_param(t) && !pool.has_opaque(t) && !pool.has_assoc(t) {
+        return t;
+    }
     close(pool, env, substitute(pool, env, item, args, t))
 }
 
@@ -963,7 +890,7 @@ fn name_into(
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
         }
-        TyData::Canon(_) if printed && arg_is_open(pool, t) => out.push_str("{open row}"),
+        TyData::Canon(_) if printed && rows::is_open_key(pool, t) => out.push_str("{open row}"),
         TyData::Canon(i) => {
             let _ = write!(out, "^{i}");
         }

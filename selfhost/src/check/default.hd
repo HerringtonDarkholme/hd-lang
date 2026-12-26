@@ -52,7 +52,7 @@ pub fn check_defaults(m: *Module, heads: &List[Head], out: &mut List[Checked]) -
         let .Some(block) = src.child(h.node, BLOCK) else:
             continue
         slots := Slots { owner: h.def, all: [for f in fields => (f.name, f.ty)], sees: false }
-        nodes := [for f in src.children(block) if src.kind(f) == DATA_FIELD => f]
+        nodes := [for f in src.each(block) if src.kind(f) == DATA_FIELD => f]
         each(m, &slots, &nodes, out)
     for h in heads:
         for (def, node) in body_nodes(m.u.names, src, h):

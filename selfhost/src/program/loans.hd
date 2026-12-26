@@ -1,0 +1,60 @@
+## What the pointer loans (`pkg.mono.loans`) read of a build: its types, and
+## what the callees' declarations take. The answers are the build's own, so
+## those that a job reads are among its notes.
+use pkg.mono.loans.Shapes
+use pkg.mono.subst.substitute_in
+use pkg.own.pointer.context.Reference
+use pkg.own.cx.Tri
+use pkg.program.build.Build
+use pkg.tir.body.Callee
+
+pub struct Shaping:
+    pub build: Build
+
+impl Shapes for Shaping:
+    fn reference(&self, ty: u32) -> Reference?:
+        let mut types = self.build.types()
+        let (target, fat, whole, mutable) = types.pointer(ty)?
+        .Some(Reference { target, whole, fat, mutable })
+
+    fn strip(&self, ty: u32) -> u32:
+        let mut types = self.build.types()
+        types.strip(ty)
+
+    fn field(&self, ty: u32, k: u32) -> u32?:
+        let mut types = self.build.types()
+        types.field(ty, k)
+
+    fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?:
+        let mut types = self.build.types()
+        types.payload(ty, variant, k)
+
+    fn trait_of(&self, ty: u32) -> u32?:
+        t := self.strip(ty)
+        self.build.pool.trait_value(t).map(fn(of): of._0)
+
+    fn large(&self, ty: u32) -> bool:
+        let mut types = self.build.types()
+        types.by_address(ty) != .No
+
+    fn receiver(&self, method: u32) -> bool?:
+        item := self.build.item(method)
+        if !item.method():
+            return .None
+        match self.build.pool.get(item.params.first()?):
+            .Ref(_, mutable, false) => .Some(mutable)
+            _ => .None
+
+    fn params(&self, c: &Callee) -> List[u32]:
+        let (def, args) = match c:
+            .Item(def, args) => (def, args)
+            .TraitMethod(_, _, _, _, _, _) =>
+                match self.build.call(c).target:
+                    .Some(target) => target
+                    .None => return []
+        item := self.build.item(def)
+        pool := self.build.pool
+        let mut out: List[u32] = List::with_capacity(item.params.len())
+        for t in &item.params:
+            out.push(if pool.has_param(*t): substitute_in(pool, &item.scope, args, *t) else: *t)
+        out

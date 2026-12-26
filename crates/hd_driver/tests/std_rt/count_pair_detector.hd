@@ -101,3 +101,9 @@ pub fn main() -> void:
     require(pairs.flagged(400) == 2)
     _ := release(block2 + 8)
     free(block2)
+    # Any number may stand where an address does: here one past the heap,
+    # and past 4 GiB on Wasm64.
+    outside := ~usize(7)
+    require(count_observe(outside) == outside)
+    require(count_header(outside, 4, 8) == outside)
+    require(count_escape(outside, outside) == outside)

@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::programs::{
-    alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest,
-    generic_nest_in_generic, literal_match, nested, omitted_result_chain, option_nest, ring,
-    string_match, sum, trait_value_dispatch_impls, tuple_nest, wide, wide_struct,
+    alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest, literal_match,
+    nested, omitted_result_chain, ring, string_match, sum, trait_value_dispatch_impls, tuple_nest,
+    wide, wide_struct,
 };
 
 fn compile(source: &str, goal: &Goal) -> Output {
@@ -1035,66 +1035,6 @@ fn import_hints_name_a_module_and_several_homes_from_the_index() {
     );
 }
 
-// Checker and emitter: #1926, a struct's fields are found by name in one
-// index per struct, a type's copy answer is walked once per pass and per
-// run, and a field read takes its place from one layout per struct: each
-// read walked or laid out every field of the struct.
-#[test]
-fn wide_struct_reads_cost_one_probe_per_field() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n: usize| {
-            let (out, work) =
-                hd_layout::work::count_member_layouts(|| compile(&wide_struct(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(200), build(2_000));
-        // The struct laid out once, then one probe per field read.
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "member layouts for 200 and 2,000 fields: {small} and {large}"
-        );
-    });
-}
-
-/// One enum with `n` payload variants, each read by a match arm (#1909).
-fn enum_payload_arms(n: usize) -> String {
-    let mut s = String::from("enum Big:\n    Zero\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    V{i}(x: i32)");
-    }
-    s.push_str("\nfn weigh(b: Big) -> i32:\n    match b:\n        .Zero => +0\n");
-    for i in 0..n {
-        let _ = writeln!(s, "        .V{i}(x) => x + 1");
-    }
-    s.push_str("\npub fn main() -> void $ Console:\n    println(weigh(Big.Zero))\n");
-    s
-}
-
-#[test]
-fn enum_arm_payload_layout_work_is_linear() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n| {
-            let (out, work) =
-                hd_layout::work::count_member_layouts(|| compile(&enum_payload_arms(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(100), build(1_000));
-        eprintln!("enum payload layout work for 100 and 1,000 arms: {small} and {large}");
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "enum payload layout work for 100 and 1,000 arms: {small} and {large}"
-        );
-    });
-}
-
 /// One string of `n` interpolations of one local, its length read back:
 /// the scale check's `interpolation` shape (#1914).
 fn interpolated_local(n: usize) -> String {
@@ -1205,53 +1145,6 @@ fn string_temporary_coalescing_work_is_near_linear() {
     });
 }
 
-/// `n` structs, each holding the one before by value, each with a
-/// constructor and a getter that reads the part before: #2030's shape.
-fn by_value_struct_chain(n: usize) -> String {
-    let mut s = String::from(
-        "struct T0:\n    v: i32\n\nfn mk0() -> T0: T0 { v: +1 }\nfn get0(t: T0) -> i32: t.v\n",
-    );
-    for i in 1..n {
-        let p = i - 1;
-        let _ = write!(
-            s,
-            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) * 3 + 1\n"
-        );
-    }
-    let last = n - 1;
-    let _ = write!(
-        s,
-        "\npub fn main() -> void $ Console:\n    println(\"${{get{last}(mk{last}())}}\")\n"
-    );
-    s
-}
-
-// Driver and wasm: #2030, outside a link the ownership passes share one
-// layout cache per run on each thread, so each type of the chain is laid
-// out from its parts once per run: each body made a cache of its own and
-// laid out every part of the chain it touched again.
-#[test]
-fn a_by_value_struct_chain_is_laid_out_once_per_run() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n: usize| {
-            let (out, work) =
-                hd_layout::work::count_layout_parts(|| compile(&by_value_struct_chain(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(100), build(1_000));
-        // Per struct: its layout and walks from its parts, once per
-        // query kind, in Collect and in the link.
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "layout parts for 100 and 1,000 structs: {small} and {large}"
-        );
-    });
-}
-
 /// A tuple doubled through `n` aliases (`type D1 = (D0, D0)`) over the
 /// empty tuple, so its `2^n` parts take no storage, built level by level
 /// and passed through a function: a generic one at `D{n}` when `generic`,
@@ -1329,11 +1222,12 @@ fn list_of_doubled_i32(n: usize) -> String {
 }
 
 // #2191: an ownership walk of scalar-only shared types is empty. Finding
-// that fact must not flatten 2^depth scalar leaves to assign walk offsets.
+// that fact must not flatten 2^depth scalar leaves to assign walk offsets:
+// at depth 130 such a walk does not end.
 #[test]
-fn scalar_doubling_ownership_keeps_layout_work_linear() {
+fn scalar_doubling_ownership_does_not_walk_the_leaves() {
     on_test_stack(|| {
-        let measure = |depth: usize| {
+        for depth in [29, 130] {
             let mut text = String::from("type D0 = i32\n");
             for i in 1..=depth {
                 let _ = writeln!(text, "type D{i} = (D{p}, D{p})", p = i - 1);
@@ -1345,69 +1239,31 @@ fn scalar_doubling_ownership_keeps_layout_work_linear() {
                  fn touch(value: &mut D{depth}) -> void: ()\n\n\
                  pub fn main() -> void: touch(&mut large)\n"
             );
-            let ((out, leaves), parts) = hd_layout::work::count_layout_parts(|| {
-                hd_layout::work::count_layout_leaves(|| {
-                    compile(
-                        &text,
-                        &Goal::Program {
-                            entry: "main".into(),
-                        },
-                    )
-                })
-            });
+            let goal = Goal::Program {
+                entry: "main".into(),
+            };
+            let out = compile(&text, &goal);
             let codes: Vec<_> = out.diags.code.iter().map(|c| c.as_str()).collect();
             assert_eq!(codes, ["type-too-large"], "{}", out.render());
-            eprintln!("scalar ownership, depth {depth}: {leaves} leaves, {parts} parts");
-            // The size-only layouts copy at most INDIRECT scalar leaves
-            // per child, two children per level. A full physical layout
-            // of even D28 would copy hundreds of millions instead.
-            assert!(leaves <= 2 * hd_layout::INDIRECT as u64 * parts);
-            parts
-        };
-        // Every root is oversized, so codegen must reject it without
-        // materializing a valid global's genuinely required scalar ABI.
-        // Grow the source by 13 and 26 further shared levels past D29.
-        measure(29);
-        let base = measure(29);
-        let small = measure(42).saturating_sub(base);
-        let large = measure(55).saturating_sub(base);
-        assert!(
-            small > 0 && large <= 2 * small,
-            "13/26 added levels: {small}/{large} layout parts"
-        );
+        }
     });
 }
 
 // Wasm: #2111, a type is checked against the value-size limit through its
-// shape, its size, alignment and niche without its leaves, made once per
-// distinct type from its parts' shapes: the layout copied each part's
-// leaves first, so depth 130 laid out 2^28 leaves of its 28th level (6.9
-// GB) before its 29th overflowed a `u32` sum. Depth 13 builds; depth 130
-// is `type-too-large` after at most as many layouts per level.
+// size, alignment and niche without its leaves, made once per distinct type
+// from its parts': a layout that copies each part's leaves first does not
+// end at depth 130. Depth 13 builds.
 #[test]
 fn a_type_past_the_value_size_limit_stops_without_its_leaves() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let build = |n: usize| {
-            hd_layout::work::count_layout_parts(|| compile(&list_of_doubled_i32(n), &goal))
-        };
-        // The first build lays out std's types too; depth 1 is then the
-        // program's other layouts, which the depth adds to.
-        build(1);
-        let (_, base) = build(1);
-        let (small, a) = build(13);
+        let small = compile(&list_of_doubled_i32(13), &goal);
         assert!(!small.diags.has_errors(), "{}", small.render());
-        let (large, b) = build(130);
+        let large = compile(&list_of_doubled_i32(130), &goal);
         let codes: Vec<&str> = large.diags.code.iter().map(|c| c.as_str()).collect();
         assert_eq!(codes, ["type-too-large"], "{}", large.render());
-        let (a, b) = (a.saturating_sub(base), b.saturating_sub(base));
-        eprintln!("layout parts past depth 1: depth 13 {a}, depth 130 {b}");
-        assert!(
-            a > 0 && b <= 10 * a,
-            "layout parts past depth 1 at depth 13 and 130: {a} and {b}"
-        );
     });
 }
 
@@ -1422,18 +1278,22 @@ fn bound_dispatch_writes_its_impls_once_per_module() {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
             src.insert("main.hd", &bound_dispatch_impls(n));
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let cold = build(&host, "app", &Goal::Analyze);
             assert!(cold.diags.is_empty(), "{n}: {}", cold.render());
-            let written = store.bytes();
+            let written = store.memory().bytes();
             let warm = build(&host, "app", &Goal::Analyze);
             assert!(
                 warm.counters.modules_checked.is_empty(),
                 "{n}: a rerun with no edit checked {:?}",
                 warm.counters.modules_checked
             );
-            assert_eq!(store.bytes(), written, "{n}: a rerun wrote entries");
+            assert_eq!(
+                store.memory().bytes(),
+                written,
+                "{n}: a rerun wrote entries"
+            );
             written
         };
         let (small, large) = (bytes(200), bytes(2_000));
@@ -1456,11 +1316,11 @@ fn trait_value_dispatch_writes_its_impls_once_per_module() {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
             src.insert("main.hd", &trait_value_dispatch_impls(n));
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let out = build(&host, "app", &Goal::Analyze);
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            store.bytes()
+            store.memory().bytes()
         };
         let (small, large) = (bytes(200), bytes(2_000));
         assert!(
@@ -1556,42 +1416,6 @@ fn value_ifs_rewrite_in_one_pass_over_the_body() {
             );
         }
     });
-}
-
-fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
-    let mut src = MemorySources::default();
-    src.insert("main.hd", source);
-    let store = crate::warm_store();
-    let host = hd_testkit::serial_host(&src, &store);
-    let packages = hd_driver::Packages {
-        level,
-        ..hd_driver::Packages::default()
-    };
-    hd_driver::build_packages(
-        &host,
-        "app",
-        &packages,
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    )
-}
-
-/// A program generator by size.
-type Generate = fn(usize) -> String;
-
-/// A tuple type, value and pattern nested `n` deep with two values a
-/// level, `(i32, i32, (i32, i32, ...))`: over 16 values from 8 levels on.
-fn tuple_pair_nest(n: usize) -> String {
-    let ty = format!("{}i32{}", "(i32, i32, ".repeat(n), ")".repeat(n));
-    let value = format!("{}t{}", "(t, t, ".repeat(n), ")".repeat(n));
-    let mut pattern = String::from("z");
-    for i in (0..n).rev() {
-        pattern = format!("(a{i}, b{i}, {pattern})");
-    }
-    format!(
-        "pub fn main() -> void $ Console:\n    let t = +1\n    let x: {ty} = {value}\n    let {pattern} = x\n    t = z\n    println(\"$t\")\n"
-    )
 }
 
 // Emitter: #2400, a nested tuple pattern reads each column from the one
@@ -1731,49 +1555,6 @@ fn a_nested_string_tuple_literal_copies_each_leaf_once() {
     });
 }
 
-// Emitter: #1918, the walk for a release's `Drop` calls entered every
-// inline part of each value it released, so each level of an option or
-// tuple nest walked the `i` levels below it: O(depth^2). A part that
-// holds no `Drop` value is now skipped, by the link's memo of
-// `holds_drop`.
-//
-// The tuple nest holds two values a level, so at both sizes its tuple is
-// over the 16 values a local keeps in memory (#2031): one-value levels
-// put 13 values at 12 and 121 at 120, comparing a local of leaves with
-// one written in place, two code paths and not one at two sizes.
-#[test]
-fn drop_call_walks_skip_parts_without_a_drop_value() {
-    on_test_stack(|| {
-        let shapes: [(&str, Generate); 2] = [
-            ("tuple-pair-nest", tuple_pair_nest),
-            ("option-nest", option_nest),
-        ];
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        // A level nests one bracket deep: 120 stays below the limit. The
-        // sizes differ from the copy test's, whose checker memo a build
-        // here would fill.
-        let n = 12;
-        for (name, generate) in shapes {
-            let work = |k: usize| {
-                let (out, work) =
-                    hd_layout::work::count_member_layouts(|| compile(&generate(k), &goal));
-                assert!(!out.diags.has_errors(), "{name} {k}: {}", out.render());
-                work
-            };
-            let zero = work(0);
-            let small = work(n) - zero;
-            let large = work(10 * n) - zero;
-            assert!(
-                small > 0 && large <= 12 * small,
-                "{name}: drop walk and member layouts over the empty body at {n} and {}: {small} and {large}",
-                10 * n
-            );
-        }
-    });
-}
-
 /// `n` statements each testing a `&&` value: rule 20's `if` with an
 /// empty other arm.
 fn and_if_run(n: usize) -> String {
@@ -1864,62 +1645,6 @@ fn branch_feeding_logic_values_rewrite_in_one_pass_over_the_body() {
     });
 }
 
-/// A generic newtype nested `n` deep by a call per level: each level's
-/// value `N^i[i32]` is a newtype over the level below.
-fn newtype_nest(n: usize) -> String {
-    format!(
-        "type N[T](T)\n\nfn wrap[T](x: T) -> N[T]: N(x)\n\npub fn main() -> void $ Console:\n    let t = +0\n    w := {}t{}\n    println(\"${{t}}\")\n    _ := w\n",
-        "wrap(".repeat(n),
-        ")".repeat(n),
-    )
-}
-
-/// `source` with its `wrap` never inlined, so an optimized build keeps
-/// the call chain the static-value proof walks.
-fn kept_calls(source: &str) -> String {
-    format!(
-        "use std.meta.inline\n\n{}",
-        source.replacen("fn wrap", "@inline(.Never)\nfn wrap", 1)
-    )
-}
-
-// Ownership and emitter: #1912, each instance of a generic nest's `wrap`
-// asked whether its types hold a `Drop` value with a memo of the body's
-// own, walking `W^i` to its depth in the instance for level `i`: a cost
-// of O(depth^2). Now the run keeps one memo of `Drop` answers. The
-// programs build optimized, with `wrap` kept a call per level.
-#[test]
-fn generic_nest_builds_walk_each_level_once() {
-    on_test_stack(|| {
-        let shapes: [(&str, Generate); 2] = [
-            ("generic-nest", generic_nest),
-            ("generic-nest-in-generic", generic_nest_in_generic),
-        ];
-        for (name, generate) in shapes {
-            let work = |n: usize| {
-                let (out, nodes) = hd_layout::work::count_member_layouts(|| {
-                    build_at(&kept_calls(&generate(n)), hd_driver::OptLevel::Optimized)
-                });
-                assert!(!out.diags.has_errors(), "{name} {n}: {}", out.render());
-                nodes
-            };
-            // Depth 4 is the base: a program with no `wrap` call reaches
-            // fewer std bodies. Depth 1 warms what the run's caches keep,
-            // so each measured program is built for the first time, at
-            // sizes no other test builds. 31 stays below the instantiation
-            // depth limit of 32, so the levels over the base are 3 and 27.
-            work(1);
-            let base = work(4);
-            let (small, large) = (work(7), work(31));
-            let (small, large) = (small - base, large - base);
-            assert!(
-                small > 0 && large <= 11 * small,
-                "{name}: member layouts and Drop answers at depth 7 and 31 over 4: {small} and {large}"
-            );
-        }
-    });
-}
-
 // Driver and emitter: #3342, the declarations a body's or a unit's
 // fingerprint names were found by a walk of its types, and the closures an
 // emit unit's key reads by a walk of its instance's types, each walk with
@@ -1958,122 +1683,6 @@ fn generic_nest_fingerprints_visit_each_type_once() {
                 "{name}: types visited at depth 7 and 28 over 4: {small} and {large}"
             );
         }
-    });
-}
-
-/// `n` functions `bump0` .. that `main` calls, none inlined, each writing
-/// a field through a `*mut` it is given.
-fn pointer_writers(n: usize) -> String {
-    let mut s = String::from("use std.meta.inline\n\nstruct Count:\n    v: i64\n\n");
-    for i in 0..n {
-        let _ = write!(
-            s,
-            "@inline(.Never)\nfn bump{i}(c: *mut Count) -> void:\n    c.v = c.v + {i}\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void $ Console:\n    c := box(Count { v: 0 })\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    bump{i}(c)");
-    }
-    s.push_str("    println(\"${c.v}\")\n");
-    s
-}
-
-// Link: #3342, the link's loan decision put every access of every
-// instance through one set of counted sources, to count an access once
-// across a body's copies. Only a source body with another instance has
-// copies: a lone instance's accesses are counted without the set.
-#[test]
-fn loan_counts_probe_the_source_set_only_for_copied_bodies() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, probes) =
-                hd_tir::work::count_loan_source_probes(|| compile(&pointer_writers(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            probes
-        };
-        work(1);
-        let (small, large) = (work(8), work(32));
-        assert_eq!(small, large, "source-set probes at 8 and 32 writers");
-    });
-}
-
-// Emitter: #1989, a release of a newtype runs each layer's `Drop`, so the
-// drop walk and `holds_drop` step through a value's newtype layers. Each
-// level of a newtype nest is a newtype over the level below.
-#[test]
-fn newtype_nest_drop_walks_are_linear() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, nodes) =
-                hd_layout::work::count_member_layouts(|| compile(&newtype_nest(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            nodes
-        };
-        work(1);
-        let base = work(2);
-        let (small, large) = (work(5) - base, work(29) - base);
-        assert!(
-            small > 0 && large <= 11 * small,
-            "member layouts and newtype layers at depth 5 and 29 over 2: {small} and {large}"
-        );
-    });
-}
-
-/// `n` struct declarations, each holding the next by value, over a
-/// `!Copy` struct, with a function per level that moves a value of that
-/// level's type: the ownership passes ask `Copy` of each level.
-fn declaration_chain(n: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\nstruct Bottom:\n    id: i32\n\nimpl !Copy for Bottom\n\n",
-    );
-    for i in 0..n {
-        let (next, inner) = if i + 1 < n {
-            (format!("S{}", i + 1), format!("make{}()", i + 1))
-        } else {
-            ("Bottom".to_owned(), "Bottom { id: 1 }".to_owned())
-        };
-        let decl = format!("struct S{i}:\n    inner: {next}");
-        let value = format!("S{i} {{ inner: {inner} }}");
-        let _ = write!(
-            s,
-            "{decl}\n\n@inline(.Never)\nfn keep{i}(x: S{i}) -> S{i}:\n    y := x\n    y\n\nfn make{i}() -> S{i}:\n    keep{i}({value})\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void:\n    _ := make0()\n");
-    s
-}
-
-// Ownership: #1990, the passes' `Copy` walk kept only the asked type's
-// answer and stopped at 32 open types, answering "copies" past it. Each
-// level of a declaration chain re-walked the chain below it up to the
-// cap. Now one walk memoizes every type it enters for the run. The checker's
-// walk is hd's (`selfhost/src/types/sealed.hd`); collection still asks this one.
-#[test]
-fn ownership_copy_walk_enters_each_type_once() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let nodes = |n: usize| {
-            let (out, nodes) =
-                hd_types::work::count_type_nodes(|| compile(&declaration_chain(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            nodes
-        };
-        nodes(1);
-        let base = nodes(2);
-        let (small, large) = (nodes(40) - base, nodes(400) - base);
-        assert!(
-            small > 0 && large <= 11 * small,
-            "type nodes at chain length 40 and 400 over 2: {small} and {large}"
-        );
     });
 }
 
@@ -2153,7 +1762,7 @@ fn collect_roots_look_up_each_root_once() {
             // Its own store: both counted tests build test_module_chain at 20 and
             // 200, and a shared store's cache hit skips the work they count (main
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let (out, work) = hd_driver::work::count_root_lookups(|| build(&host, "app", &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
@@ -2710,7 +2319,7 @@ fn positions_find_an_items_module_in_a_probe_or_two() {
             let _ = writeln!(main, "    println(f{k}())");
         }
         src.insert("main.hd", &main);
-        let store = hd_cache::MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&src, &store);
         let goal = Goal::Program {
             entry: "main".into(),

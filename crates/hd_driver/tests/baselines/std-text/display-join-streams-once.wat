@@ -67,24 +67,24 @@
     local.set $t1
     local.get $t2
     i32.load $heap
-    local.set $t3
     local.get $t2
     i32.load $heap offset=8
-    local.set $t4
+    local.set $t2
+    local.set $t3
     block
       loop
-        local.get $t4
+        local.get $t2
         i32.eqz
         br_if 1
         local.get $t3
-        local.tee $t2
+        local.tee $t4
         i32.const 4
         i32.add
         local.set $t3
-        local.get $t4
+        local.get $t2
         i32.const 1
         i32.sub
-        local.set $t4
+        local.set $t2
         local.get $t1
         i32.eqz
         if
@@ -129,7 +129,7 @@
         end
         i32.const 0
         local.set $t1
-        local.get $t2
+        local.get $t4
         local.get $t0
         i32.const 8
         i32.add

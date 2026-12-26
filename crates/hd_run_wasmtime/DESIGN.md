@@ -22,7 +22,7 @@ build.
 | the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `hd_wasm` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
 | frames, `join!` and `race!` frames, vtables, closure environments, entry wrappers, init sequencing, panic stubs, check sequences | generated | §12 to §15 |
 | boundary encoders and decoders | generated per boundary type | like a derive, from the type's structure (§17.4) |
-| `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`hd_iface::intrinsics::INTRINSICS`) | a few Wasm instructions each |
+| `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`selfhost/src/resolve/intrinsics.hd`) | a few Wasm instructions each |
 | float text, float parsing, case mapping | host primitives (`hd:prim`, §17.2) | the spec makes them host work |
 | capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `TestExecution`, `TestEngine` | host | §17 |
 
@@ -448,7 +448,7 @@ JSPI or `WebAssembly.promising` wrappers.
 | --- | --- | --- |
 | time (`--time-limit`, a test's `timeout`) | epoch interruption: one `hd-epochs` thread per process, started only when a store has a deadline, increments every registered engine's epoch every 10 ms; the store's epoch callback checks the wall clock, which stays authoritative. Only code compiled for it has the checks (`EngineConfig::epochs`): a run with a time limit or guest sampling, a test, a REPL session. A plain run's code, and its release image, have none; a release image is keyed by the choice, and a plain one refuses a run that needs them | `time-limit`; a pending host wait is cut at the same deadline |
 | an embedder's cancel (`HostInterrupt`) | `cancel.rs`: the request sets a flag and wakes the reactor. A request found in a host wait becomes a repoll that calls `hd.cancel`, then `hd.abandon` at the next request or at the cleanup deadline, which the wait honors as a timer; a request found in Wasm stops it through the epoch callback, so the store needs epochs. `hd run` sets none: an unhandled Ctrl-C ends `hd` by the signal, after its handler kills the children's process groups (`hd_run::groups`, `cli.cancel.kill`) | the run ends cancelled or stopped, status 130 |
-| linear memory and the exchange buffer | no limit of the host's own: the engine's memory reservations and the machine. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
+| linear memory and the exchange buffer | no limit of the host's own: what the module declares, and the machine. Each memory reserves 16 GiB of address space (`MEMORY_RESERVATION`), as much as a Wasm64 heap that threads share declares, because such a heap and a test's memory can't move to grow. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
 | stack | `Config::max_wasm_stack`, 16 MiB by default | `stack-exhausted` |
 | instances, tables, memories in `hd test` | the pooling allocator's totals, one slot per worker plus shrink spares. The runner never runs more stores at once than the pool has slots, so exhaustion means a bug | an internal error naming the limit |
 

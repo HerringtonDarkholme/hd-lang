@@ -254,7 +254,7 @@ fn parts_of(ck: &Ck, n: usize, name: u32) -> Result[Parts, Declined]:
     let .Some(body) = ck.src.child(n, BLOCK) else:
         return .Err("ruled out: closure form (the parser builds no other)")
     let ret: usize? = .None
-    for c in ck.src.children(n):
+    for c in ck.src.each(n):
         if is_type(ck.src.kind(c)) && ck.src.kind(c) != REQUIREMENT_ROW:
             ret = .Some(c)
     .Ok(
@@ -314,7 +314,7 @@ pub fn closure_value(
     match p.params:
         .Some(list) =>
             let at: usize = 0
-            for c in ck.src.children(list):
+            for c in ck.src.each(list):
                 if ck.src.kind(c) != PARAMETER:
                     return .Err("ruled out: closure parameter form (the parser builds no other)")
                 seen := match p.upto:
@@ -620,7 +620,7 @@ fn parameter(
     let (formals, spoilt) = expected
     let t = NONE
     let mut written: List[u16] = []
-    for c in ck.src.children(p):
+    for c in ck.src.each(p):
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
             continue
         if !is_type(ck.src.kind(c)) || t != NONE:

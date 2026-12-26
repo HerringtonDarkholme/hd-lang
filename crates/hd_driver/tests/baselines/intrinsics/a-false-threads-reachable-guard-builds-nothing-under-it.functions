@@ -3,6 +3,7 @@
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/block_of#0
 std/rt.alloc/full#0
+std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/head#0

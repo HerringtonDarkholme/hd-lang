@@ -83,6 +83,9 @@ jobs:
       # driver Rust shards leave Build's shard list.
       conformance: ${{ steps.scope.outputs.conformance }}
       driver-tests: ${{ steps.scope.outputs.driver-tests }}
+      # Whether this commit can change the site, whose Chrome tests take 10
+      # minutes.
+      site: ${{ steps.scope.outputs.site }}
     steps:
       # The scope diffs against the merge base with main. History without
       # blobs: the few files it reads are fetched on demand.
@@ -140,6 +143,7 @@ jobs:
             echo "packages=true" >> "$GITHUB_OUTPUT"
             echo "conformance=true" >> "$GITHUB_OUTPUT"
             echo "driver-tests=true" >> "$GITHUB_OUTPUT"
+            echo "site=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = pull_request ]; then
@@ -152,6 +156,11 @@ jobs:
           if ! git diff --quiet "$base" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml; then
             base_key=$(dependency_key "$base")
             echo "base-deps=$base_key" >> "$GITHUB_OUTPUT"
+          fi
+          # Use the whole branch diff, including doc comments removed from std.
+          if ! git diff --quiet "$base" HEAD -- website/ crates/hd_command/doc-ui/ selfhost/src/doc/ ||
+             ! git diff --quiet -G '^[[:space:]]*##' "$base" HEAD -- lib/std/; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
           fi
           git diff --no-renames --name-only "$base" HEAD
           bash scripts/ci-scope.sh "$base" HEAD | tee -a "$GITHUB_OUTPUT"
@@ -267,7 +276,7 @@ jobs:
           enableCrossOsArchive: true
           path: &stage-paths |
             target/stages/*.wasm
-            target/stages/*.columns
+            target/stages/*.files
             target/stages/*.inputs
 
       # What stage0 compiled for them, 380 MB: with it, an edit that several
@@ -517,8 +526,7 @@ jobs:
     needs: [build, lint]
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # 28 minutes when the site changes too (its Chrome tests take 9 to 12).
-    timeout-minutes: 40
+    timeout-minutes: 30
     # The native gates read main's stored count measurements.
     permissions:
       contents: read
@@ -534,14 +542,16 @@ jobs:
           fetch-depth: 0
 
       # The whole build: the shared archive and every shard's test binaries.
-      - name: Fetch the build
+      - &fetch-build
+        name: Fetch the build
         uses: actions/download-artifact@v8
         with:
           pattern: ci-*
           merge-multiple: true
           path: target
 
-      - name: Unpack the build
+      - &unpack-build
+        name: Unpack the build
         shell: bash
         run: |
           for archive in target/ci-common.tar.zst target/ci-tests-*.tar.zst; do
@@ -549,16 +559,19 @@ jobs:
           done
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
-      - name: Set up pnpm
+      - &pnpm
+        name: Set up pnpm
         uses: pnpm/action-setup@v6
 
-      - name: Set up Node
+      - &node
+        name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           cache: pnpm
 
-      - name: Install dependencies
+      - &packages
+        name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       # The key as in Build: toolchain, profiles, third-party packages.
@@ -575,7 +588,8 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
 
-      - name: Restore the compiler's stages
+      - &restore-stages
+        name: Restore the compiler's stages
         uses: actions/cache/restore@v6
         with:
           key: stages-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'website/playground/src/**', 'scripts/build-stages.sh') }}
@@ -583,13 +597,15 @@ jobs:
           enableCrossOsArchive: true
           path: *stage-paths
 
-      - name: Build the compiler's stages with stage0
+      - &build-stages
+        name: Build the compiler's stages with stage0
         shell: bash
         run: bash scripts/build-stages.sh
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
-      - name: Set up sccache
+      - &sccache
+        name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
         with:
@@ -597,7 +613,8 @@ jobs:
 
       # Use it only once its server is up: on Windows it once timed out
       # starting, and then every compile failed (run 45182764260).
-      - name: Use sccache
+      - &use-sccache
+        name: Use sccache
         shell: bash
         # Only main and lane/batch write objects (as in Cache Rust build): any
         # other branch's objects serve that branch alone
@@ -615,7 +632,8 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
-      - name: Install browser target
+      - &browser-target
+        name: Install browser target
         run: rustup target add wasm32-unknown-unknown
 
       # check:cost runs one `ast-grep scan` (.ast-grep/sgconfig.yml, .ast-grep/rules/).
@@ -649,7 +667,6 @@ jobs:
       # unreasoned shortcut, a stated cost, a test with each fix, a .wat for new programs.
       # The base is the push's `before` on main, else the merge base with main.
       - name: Change quality
-        id: change
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -666,11 +683,6 @@ jobs:
           else
             base="$(git merge-base HEAD origin/main)"
           fi
-          # Use the whole branch diff, including doc comments removed from std.
-          if ! git diff --quiet "$base" HEAD -- website/ crates/hd_command/doc-ui/ selfhost/src/doc/ ||
-             ! git diff --quiet -G '^[[:space:]]*##' "$base" HEAD -- lib/std/; then
-            echo "site=true" >> "$GITHUB_OUTPUT"
-          fi
           bash scripts/hd-tools.sh check-change "$base" HEAD
 
       # oxlint and the formatter run in the JS lint job, before this one.
@@ -683,7 +695,8 @@ jobs:
 
       # LLVM tools may sit beside the canonical clang binary without an
       # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
-      - name: Select LLVM demangler
+      - &demangler
+        name: Select LLVM demangler
         if: ${{ !cancelled() }}
         timeout-minutes: 1
         shell: bash
@@ -769,34 +782,6 @@ jobs:
       - name: Build browser-safe crates
         if: ${{ !cancelled() }}
         run: cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
-
-      # LTO build, then compile and run a fixture through
-      # the exports, with the size gate (crates/hd_web/DESIGN.md §7, W3).
-      - name: Web compiler smoke test and size gate
-        if: ${{ !cancelled() }}
-        env:
-          HD_WEB_SIZE_REPORT: target/web-size
-        run: |
-          pnpm run -s test:web-compiler
-
-      # Reuse the native SDK from Build and the web compiler from the smoke test.
-      - name: Build and test the website in Chrome
-        if: ${{ !cancelled() && steps.change.outputs.site == 'true' }}
-        timeout-minutes: 15
-        env:
-          HD_TEST_COMMAND: hd
-        run: |
-          pnpm run website:build
-          pnpm run website:e2e
-
-      # The same link emits a map; no second compiler build or unstripped download.
-      - name: Store web compiler size attribution
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-size
-          path: target/web-size/
-          retention-days: 7
 
       # The specification's own check. Spec and doc examples are checked
       # by the conformance test binary in the Rust tests job.
@@ -955,6 +940,62 @@ jobs:
             target/conservative-sites/build.log
             target/conservative-sites/reports/*.tsv
           if-no-files-found: ignore
+
+  # The web compiler and the site, beside Checks: in one job they made it the
+  # last to end by 17 minutes (run 51882040404: 31 minutes, the next 14).
+  # It has no Rust cache of its own, as the repository's caches are full:
+  # sccache holds the crates that the web compiler builds.
+  website:
+    name: Website
+    needs: [dedupe, build, lint]
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Repository tools use the compiler and adjacent SDK from this commit.
+      HD: hd
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - *fetch-build
+      - *unpack-build
+      - *pnpm
+      - *node
+      - *packages
+      - *restore-stages
+      - *build-stages
+      - *sccache
+      - *use-sccache
+      - *browser-target
+      - *demangler
+
+      # LTO build, then compile and run a fixture through
+      # the exports, with the size gate (crates/hd_web/DESIGN.md §7, W3).
+      - name: Web compiler smoke test and size gate
+        if: ${{ !cancelled() }}
+        env:
+          HD_WEB_SIZE_REPORT: target/web-size
+        run: |
+          pnpm run -s test:web-compiler
+
+      # Reuse the native SDK from Build and the web compiler from the smoke test.
+      - name: Build and test the website in Chrome
+        if: ${{ !cancelled() && needs.dedupe.outputs.site == 'true' }}
+        timeout-minutes: 15
+        env:
+          HD_TEST_COMMAND: hd
+        run: |
+          pnpm run website:build
+          pnpm run website:e2e
+
+      # The same link emits a map; no second compiler build or unstripped download.
+      - name: Store web compiler size attribution
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-size
+          path: target/web-size/
+          retention-days: 7
 
   # CI tests in release for speed (owner, 2026-10-11: dev took 26 min,
   # release 6). Local gates stay in the dev profile, where debug
@@ -1448,9 +1489,9 @@ jobs:
     needs: [dedupe, build, lint]
     env:
       HD_VERIFY: "1"
-      # The limit is for a hung binary. `checked optimized` takes 535 to 546 s
-      # on a usual runner and over 600 s on a slow one (run 51847176743).
-      CI_TEST_LIMIT: "900"
+      # The limit is for a hung binary. `checked optimized` takes 580 to 970 s,
+      # by the runner, and was stopped at 900 s on a slow one (run 51899475051).
+      CI_TEST_LIMIT: "1300"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
     if: github.event_name != 'schedule' && needs.dedupe.outputs.conformance != 'false'
     runs-on: ubuntu-latest
@@ -1567,3 +1608,23 @@ jobs:
         env:
           HD_CONFORMANCE_CHECKED: "1"
         run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
+
+      # Wasm64 (#3385), whose addresses and `usize` are 64 bits, in about 40 s:
+      # one runtime case in 25 on Node, then on both engines the cases that
+      # name Wasm64 and the thread cases, whose checked runtime reads another
+      # heap's page table. Checked, because the checked runtime and the host's
+      # reports take addresses too. A type case whose verdict depends on the
+      # target names it, so the sample leaves out the other type cases.
+      - name: Wasm64 sample (checked)
+        if: ${{ !cancelled() && matrix.mode == 'checked' && matrix.partition == '1/2' }}
+        env:
+          HD_CONFORMANCE_TARGET: wasm64
+          HD_CONFORMANCE_CHECKED: "1"
+        run: |
+          status=0
+          suite=specification_conformance_passes_except_known_failures
+          HD_CONFORMANCE_SHARD=0/25 HD_CONFORMANCE_PHASE=runtime \
+            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+          HD_CONFORMANCE_ONLY=wasm64,std/thread/ HD_CONFORMANCE_ENGINE=wasmtime \
+            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+          exit "$status"

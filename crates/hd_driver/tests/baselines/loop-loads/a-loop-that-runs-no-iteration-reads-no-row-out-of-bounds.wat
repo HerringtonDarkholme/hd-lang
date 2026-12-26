@@ -486,24 +486,22 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $a i32) (param $i i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self i32)
+  (func $total (param $a i32) (param $i i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $self i32)
     ;; 12 |     for k in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $a
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $a
     i32.load $heap
     local.set $a
     block
-      local.get $t0
+      local.get $t1
       local.get $n
       i32.ge_u
       br_if 0
     ;; 13 |         s += a[i][k]
       local.get $i
-      local.get $t1
+      local.get $t0
       i32.ge_u
       if
         i32.const 502 ;; &"index-out-of-bounds"
@@ -516,11 +514,11 @@
       end
     ;; 12 |     for k in 0..n:
       loop
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 13 |         s += a[i][k]
         local.get $a
         local.get $i
@@ -552,7 +550,7 @@
         i64.add
         local.set $s
     ;; 12 |     for k in 0..n:
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.lt_u
         br_if 0

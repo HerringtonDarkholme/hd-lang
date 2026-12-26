@@ -123,6 +123,10 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
+    /// How many bodies went to the stage for collection to read (#3384): in
+    /// a dev rebuild, those of the instances an edit changed and those the
+    /// compiler writes.
+    pub collected_bodies: usize,
     /// How many nodes the ownership walks probed the store for an owned
     /// form (#2106): none in release, which keys each component's owned
     /// form instead (#2826).
@@ -137,8 +141,9 @@ pub struct Counters {
     /// (`pkg.tir.owned.verify`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.
     pub elaborated_verified: usize,
-    /// Ownership-pass runs with no separate Owned cache entry: supplied
-    /// glue and exclusive copies. A verifying build verifies these too.
+    /// Ownership-pass runs with no Owned cache entry: in a release build,
+    /// the bodies the compiler writes and exclusive copies; in any, those
+    /// collection owns in its own job. A verifying build verifies these too.
     pub uncached_owned: usize,
     /// How many owned bodies taken from the store were verified: each, in
     /// a build that verifies the ownership passes or one a test armed to
@@ -149,11 +154,6 @@ pub struct Counters {
     /// (#2826): the walk reads a stored body's callees and memory
     /// equation from the store beside it.
     pub inlined_decoded: Vec<String>,
-    /// The instances whose loan facts a link derived, by item path,
-    /// sorted, rather than taking them from the store (#3342).
-    pub loans_derived: Vec<String>,
-    /// How many instances' loan facts a link took from the store.
-    pub loans_reused: usize,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
@@ -217,14 +217,12 @@ impl Counters {
         self.instances_owned.sort_stable();
         self.bodies_inlined.sort_stable();
         self.inlined_decoded.sort_stable();
-        // A split test link appends these lists one chunk at a time.
-        // Sort the complete lists once, after all chunks have joined.
-        for names in [&mut self.units_emitted, &mut self.loans_derived] {
-            names.sort_stable();
-            #[cfg(feature = "testing")]
-            {
-                self.link_sorts += 1;
-            }
+        // A split test link appends to this list one chunk at a time.
+        // Sort the complete list once, after all chunks have joined.
+        self.units_emitted.sort_stable();
+        #[cfg(feature = "testing")]
+        {
+            self.link_sorts += 1;
         }
     }
 }

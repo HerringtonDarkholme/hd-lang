@@ -250,7 +250,7 @@ field) one place to live.
 ### 6.4 Keys And Determinism
 
 - **The gate key** (`hd_opt::steps::Gates::key`) is part of every
-  back-half key: the table of body steps, the flags, the knobs, the
+  back-half key: the flags, the knobs, the
   profile, a checked build and the owned verifier
   ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §3.2). The
   pipeline's name, its target and its level are not hashed, so two rows

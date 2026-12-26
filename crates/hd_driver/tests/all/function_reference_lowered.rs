@@ -8,11 +8,11 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
-fn build_program(store: &MemoryStore, main: &str) -> Output {
+fn build_program(store: &dyn CacheStore, main: &str) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = hd_testkit::serial_host(&src, store);
@@ -30,7 +30,7 @@ fn build_program(store: &MemoryStore, main: &str) -> Output {
 /// Builds the program twice and checks the second build re-emits
 /// nothing, then runs it on V8 and returns its standard output.
 fn run(name: &str, main: &str) -> String {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let out = build_program(&store, main);
     let again = build_program(&store, main);
     assert_eq!(again.counters.emitted, 0, "{name}: re-emitted");

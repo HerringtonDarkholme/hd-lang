@@ -14,6 +14,7 @@
 ## Cost: one map probe per intern or find, plus the segment's bytes once
 ## for the hash.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.bytes_out.BytesOut
 use std.simd.Simd
 
 ## The absent id: `PathId::NONE`, `DefId::NONE`, `Symbol::NONE`
@@ -38,6 +39,10 @@ pub let KINDS: u8 = 8
 ## numbered by first use.
 pub struct Symbols:
     text: List[string]
+    # The bytes of every text, one after another, and where each ends: a
+    # writer copies them from here without a count of the string.
+    bytes: List[u8]
+    ends: List[u32]
     index: Map[string, u32]
     # The last string of at most 16 bytes that each slot met: its bytes, as
     # two words, its length and its symbol. A module names the same few
@@ -54,10 +59,33 @@ struct Recent:
 # The slots of `Symbols.recent`, a power of two.
 let RECENT: usize = 4096
 
+impl Recent:
+    # The top bits of a product depend on every bit of both words.
+    fn slot(&self) -> usize:
+        mixed := self.lo ^ self.hi.rotate_left(23) ^ u64(self.len)
+        usize(mixed.wrapping_mul(0x9E3779B97F4A7C15) >> 52)
+
+# The key of the bytes `from..to` of `text`, if they are at most 16 and lie
+# that far from its end.
+fn key_in(text: string, from: usize, to: usize) -> Recent?:
+    size := to - from
+    if size > 16 || from + 16 > text.len():
+        return .None
+    words := Simd::[u8, 16]::load_str(text, from).bitcast::[u64, 2]()
+    lo := words.lane(0) & low_bytes(size)
+    hi := words.lane(1) & low_bytes(size.saturating_sub(8))
+    .Some(Recent { lo, hi, len: u32(size), id: NONE })
+
+# A mask of the low `n` bytes of a word, all of them from eight on.
+fn low_bytes(n: usize) -> u64:
+    if n >= 8: ~0u64 else: (1u64 << u64(8 * n)) - 1
+
 impl Symbols:
     pub fn new() -> Symbols:
         Symbols {
             text: [],
+            bytes: [],
+            ends: [],
             index: {},
             recent: List::filled(RECENT, Recent { lo: 0, hi: 0, len: NONE, id: NONE }),
         }
@@ -67,16 +95,37 @@ impl Symbols:
         if s.len() > 16:
             return self.probe(s)
         words := Simd::[u8, 16]::load_str_or(s, 0, 0).bitcast::[u64, 2]()
-        let (lo, hi) = (words.lane(0), words.lane(1))
-        len := u32(s.len())
-        # The top bits of a product depend on every bit of both words.
-        mixed := (lo ^ hi.rotate_left(23) ^ u64(len)).wrapping_mul(0x9E3779B97F4A7C15)
-        at := usize(mixed >> 52)
-        known := self.recent[at]
-        if known.lo == lo && known.hi == hi && known.len == len:
-            return known.id
-        id := self.probe(s)
-        self.recent[at] = Recent { lo, hi, len, id }
+        key := Recent { lo: words.lane(0), hi: words.lane(1), len: u32(s.len()), id: NONE }
+        match self.met(&key):
+            .Some(id) => id
+            .None => self.meet(key, self.probe(s))
+
+    ## [`Symbols.intern`] of the bytes `from..to` of `text`, which start and
+    ## end characters. Only one not met lately makes a string.
+    pub fn intern_in(&mut self, text: string, from: usize, to: usize) -> u32:
+        let .Some(key) = key_in(text, from, to) else:
+            return self.intern(text.slice(from, to))
+        match self.met(&key):
+            .Some(id) => id
+            .None => self.meet(key, self.probe(text.slice(from, to)))
+
+    ## [`Symbols.find`] of the bytes `from..to` of `text`.
+    pub fn find_in(&mut self, text: string, from: usize, to: usize) -> u32?:
+        let .Some(key) = key_in(text, from, to) else:
+            return self.find(text.slice(from, to))
+        match self.met(&key):
+            .Some(id) => .Some(id)
+            .None => .Some(self.meet(key, self.find(text.slice(from, to))?))
+
+    # The symbol that the slot of `key` has, if it is that of the same bytes.
+    fn met(&self, key: &Recent) -> u32?:
+        known := self.recent[key.slot()]
+        same := known.lo == key.lo && known.hi == key.hi && known.len == key.len
+        if same: .Some(known.id) else: .None
+
+    # Notes that `id` is the symbol of `key`.
+    fn meet(&mut self, key: Recent, id: u32) -> u32:
+        self.recent[key.slot()] = Recent { ...key, id }
         id
 
     fn probe(&mut self, s: string) -> u32:
@@ -85,6 +134,8 @@ impl Symbols:
             .None =>
                 id := u32(self.text.len())
                 self.text.push(s)
+                self.bytes.extend(s.to_utf8())
+                self.ends.push(u32(self.bytes.len()))
                 self.index[s] = id
                 id
 
@@ -95,6 +146,14 @@ impl Symbols:
     ## The text of `symbol`.
     pub fn resolve(&self, symbol: u32) -> string:
         self.text[usize(symbol)]
+
+    ## Writes the length and the bytes of `symbol`'s text to `out`.
+    pub fn write(&self, symbol: u32, out: &mut BytesOut) -> void:
+        k := usize(symbol)
+        from := if k == 0: 0usize else: usize(self.ends[k - 1])
+        to := usize(self.ends[k])
+        out.u32(u32(to - from))
+        out.bytes(&self.bytes, from, to)
 
     pub fn len(&self) -> usize:
         self.text.len()
@@ -186,6 +245,10 @@ impl Paths:
     pub fn segment(&self, id: u32) -> string:
         self.symbols.resolve(self.seg[usize(id)])
 
+    ## Writes the length and the bytes of [`Paths.segment`] to `out`.
+    pub fn write_segment(&self, id: u32, out: &mut BytesOut) -> void:
+        self.symbols.write(self.seg[usize(id)], out)
+
     ## The module or package a node is declared in, itself for one;
     ## `NONE` for `NONE`.
     pub fn def_module(&self, id: u32) -> u32:
@@ -231,25 +294,24 @@ impl Paths:
 ## and the segment, length first. XXH3-128 over those bytes is what the
 ## streaming hasher computes.
 pub fn child_hash(parent: Hash128, kind: u8, seg: string) -> Hash128:
-    text := seg.to_utf8()
-    let mut bytes: List[u8] = List::with_capacity(33 + text.len())
-    put_str(&mut bytes, &"path".to_utf8())
+    let mut bytes: List[u8] = List::with_capacity(33 + seg.len())
+    put_str(&mut bytes, "path")
     put_u64(&mut bytes, parent.lo)
     put_u64(&mut bytes, parent.hi)
     bytes.push(kind)
-    put_str(&mut bytes, &text)
+    put_str(&mut bytes, seg)
     xxh3_128(&bytes)
 
 fn put_u64(bytes: &mut List[u8], value: u64) -> void:
     for k in 0..8:
         bytes.push(u8((value >> u64(8 * k)) & 0xFF))
 
-fn put_str(bytes: &mut List[u8], text: &List[u8]) -> void:
+fn put_str(bytes: &mut List[u8], text: string) -> void:
     n := u64(text.len())
     for k in 0..4:
         bytes.push(u8((n >> u64(8 * k)) & 0xFF))
-    for b in text:
-        bytes.push(*b)
+    for b in text.bytes():
+        bytes.push(b)
 
 tests:
     it("interns each path once, with the stable hash the Rust table gives"):

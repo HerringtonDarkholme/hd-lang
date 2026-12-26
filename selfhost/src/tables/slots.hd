@@ -10,7 +10,7 @@ use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts
 use pkg.emit.tables.table_form
 use pkg.mono.naming.{printed_type_name, type_name}
 use pkg.mono.program.{CallTarget, RUNTIME_TYPE}
-use pkg.mono.rows.{declared_row_keys, has_row_params, slot_methods}
+use pkg.mono.rows.{declared_row_keys, drivable, has_row_params, slot_methods}
 use pkg.tables.cx.{Cx, Made}
 use pkg.tables.host.uncalled
 
@@ -248,13 +248,7 @@ fn drives_at(cx: &Cx, trait_: u32, method: u32, blocking: bool) -> bool:
     if !cx.open:
         methods := if blocking: &cx.driven.blocking else: &cx.driven.awaited
         return methods.contains(&method)
-    # It has the method's own signature: no type argument, and only rows on
-    # its trait.
-    (
-        cx.env.generic_rows(trait_).all(fn(row): *row)
-        && cx.env.suspends(method)
-        && cx.env.bounded(method).unwrap_or([]).is_empty()
-    )
+    drivable(cx.env, trait_, method)
 
 fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper]:
     let (tys, ret) = cx.signature(method, .None)
@@ -304,7 +298,7 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
             own,
             given,
             ctx,
-        ) if (cx.ready.contains(&key)) =>
+        ) if (cx.driven.ready.contains(&key)) =>
             called = box(
                 with_parts(
                     .DynSlot(

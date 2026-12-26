@@ -96,7 +96,7 @@
       end
     end
   )
-  (func $held_for (param $xs i32) (param $idx i32) (result i32) (local $total i32) (local $n i32) (local $t0 i32) (local $t1 i32)
+  (func $held_for (param $xs i32) (param $idx i32) (result i32) (local $total i32) (local $n i32) (local $t0 i32) (local $front i32)
     ;; 22 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
@@ -104,10 +104,10 @@
     ;; 23 |     for i in idx:
     local.get $idx
     i32.load $heap
-    local.set $t0
     local.get $idx
     i32.load $heap offset=8
-    local.set $t1
+    local.set $idx
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -115,20 +115,20 @@
       loop
         block
           block
-            local.get $t1
+            local.get $idx
             i32.eqz
             br_if 3
             local.get $t0
-            local.tee $idx
+            local.tee $front
             i32.const 4
             i32.add
             local.set $t0
-            local.get $t1
+            local.get $idx
             i32.const 1
             i32.sub
-            local.set $t1
+            local.set $idx
     ;; 24 |         if *i < n:
-            local.get $idx
+            local.get $front
             i32.load $heap
             local.get $n
             i32.lt_u
@@ -136,7 +136,7 @@
     ;; 25 |             total += xs[*i]
               local.get $total
               local.get $xs
-              local.get $idx
+              local.get $front
               i32.load $heap
               i32.const 4
               i32.mul

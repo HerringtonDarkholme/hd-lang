@@ -5,16 +5,18 @@
 
 use std::sync::Arc;
 
-use hd_base::wire::Reader;
+use hd_base::wire::{Reader, Writer};
 use hd_base::{BuiltinOp, DefId, Hash128, HashMap, InstId, NodeIdx, PathId};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::ir::{Body, NONE, SourceAt};
-use hd_types::wire::{Tables, Told};
+use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::layout::Sub;
+use crate::layout::{InstanceTable, Sub};
 use crate::marks::Value;
-use crate::{CallTarget, Collected, DefIdOrd, Target, TargetKind, VTable, VTableId};
+use crate::{
+    CallTarget, Collected, DefIdOrd, Loans, Reached, Target, TargetKind, VTable, VTableId, Whole,
+};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -25,6 +27,7 @@ pub struct Stores<'a> {
 }
 
 struct Words<'a, 'r> {
+    pool: &'a InternPool,
     r: &'a mut Reader<'r>,
     t: Tables,
     targets: Vec<CallTarget>,
@@ -204,14 +207,160 @@ impl Words<'_, '_> {
         })
     }
 
+    fn whole(&mut self, table: &InstanceTable) -> Option<Whole> {
+        let pool = self.pool;
+        // A written type is looked up as the backend reads one: with no
+        // function type's dependency map.
+        let written = if self.flag() {
+            let types = self.all(Self::ty)?;
+            let read = types.into_iter().flat_map(|t| [t, pool.erase_fn_deps(t)]);
+            Some(Arc::new(read.collect()))
+        } else {
+            None
+        };
+        let mut keys = || {
+            let rows = self.all(|w| table.key.get(w.r.u32() as usize).copied())?;
+            Some(rows.into_iter().collect())
+        };
+        let (cyclic, ready) = (keys()?, keys()?);
+        let mut methods = || Some(self.all(Self::def)?.into_iter().collect());
+        Some(Whole {
+            written,
+            cyclic,
+            ready,
+            ready_slots: methods()?,
+            driven: methods()?,
+            blocking_driven: methods()?,
+            drive_only: methods()?,
+        })
+    }
+
+    fn loans(&mut self, table: &InstanceTable) -> Option<Loans> {
+        let pool = self.pool;
+        let mut out = Loans::default();
+        for (row, site, step) in self.all(|w| Some((w.r.u32(), w.r.u32(), w.r.u32())))? {
+            let of = out.kept.entry(InstId::from_raw(row)).or_default();
+            of.push((site, step));
+        }
+        out.returned = self.flag();
+        // Looked up as a written type is.
+        for (ty, exclusive) in self.all(|w| Some((w.ty()?, w.flag())))? {
+            out.types.insert(ty, exclusive);
+            out.types.insert(pool.erase_fn_deps(ty), exclusive);
+        }
+        for _ in &table.item {
+            out.reached.push(self.all(|w| {
+                Some(Reached {
+                    ty: w.ty()?,
+                    exclusive: w.flag(),
+                    dynamic: w.flag(),
+                })
+            })?);
+        }
+        out.written = self.all(Self::def)?.into_iter().collect();
+        for _ in &table.item {
+            out.addressed.push(self.all(|w| Some((w.def()?, w.ty()?)))?);
+        }
+        Some(out)
+    }
+
     fn root(&mut self) -> Option<(DefId, Hash128)> {
         Some((self.def()?, self.r.hash()))
     }
 }
 
+/// What collection's scan of one instance's sub-body asked for, in order,
+/// which the scan of a later build asks for in its place
+/// (`selfhost/src/mono/trace.hd`): only the stage reads the words.
+#[derive(Clone, Debug)]
+pub struct Trace {
+    reps: Hash128,
+    closed: u32,
+    derived: bool,
+    /// The items whose own bodies the scan read.
+    pub reads: Vec<DefId>,
+    defs: Vec<DefId>,
+    types: Vec<Ty>,
+    lists: Vec<TyList>,
+    words: Vec<u32>,
+    /// The syntax nodes a report names the requests by, as the scanned
+    /// body has them.
+    nodes: Vec<u32>,
+}
+
+impl Trace {
+    /// Whether both ask for the same. A body moved in its file has other
+    /// nodes, and its stored owned form keeps the old ones too, so they do
+    /// not count.
+    #[must_use]
+    pub fn asks_as(&self, other: &Self) -> bool {
+        self.reps == other.reps
+            && (self.closed, self.derived) == (other.closed, other.derived)
+            && (&self.reads, &self.defs) == (&other.reads, &other.defs)
+            && (&self.types, &self.lists) == (&other.types, &other.lists)
+            && self.words == other.words
+    }
+
+    /// The one [`Trace::write`] wrote with `t`'s rows; `None` when it does
+    /// not read.
+    pub fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        Some(Self {
+            reps: r.hash(),
+            closed: r.u32(),
+            derived: r.u8() != 0,
+            reads: column(r, |row| t.def(row))?,
+            defs: column(r, |row| t.def(row))?,
+            types: column(r, |row| t.ty(row))?,
+            lists: column(r, |row| t.list(row))?,
+            words: column(r, Some)?,
+            nodes: column(r, Some)?,
+        })
+    }
+
+    /// `None` when a type has no wire form.
+    pub fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+        w.hash(self.reps);
+        w.u32(self.closed);
+        w.u8(u8::from(self.derived));
+        for defs in [&self.reads, &self.defs] {
+            w.len_of(defs);
+            for &def in defs {
+                w.u32(t.def(def));
+            }
+        }
+        w.len_of(&self.types);
+        for &ty in &self.types {
+            w.u32(t.ty(ty).ok()?);
+        }
+        w.len_of(&self.lists);
+        for &list in &self.lists {
+            w.u32(t.list(list).ok()?);
+        }
+        for words in [&self.words, &self.nodes] {
+            w.len_of(words);
+            for &word in words {
+                w.u32(word);
+            }
+        }
+        Some(())
+    }
+}
+
+fn column<T>(r: &mut Reader<'_>, one: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> {
+    (0..r.count()).map(|_| one(r.u32())).collect()
+}
+
+/// What a collection gave.
+pub struct Given {
+    pub program: Collected,
+    /// How many bodies it made and owned itself.
+    pub made: usize,
+    /// What its scans asked for, for those a later build can ask for again.
+    pub traces: Vec<(InstId, Trace)>,
+}
+
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
-/// number, and how many bodies collection made and owned itself; `None`
-/// when the words do not read.
+/// number; `None` when the words do not read.
 #[must_use]
 pub fn read_collected(
     r: &mut Reader<'_>,
@@ -219,10 +368,11 @@ pub fn read_collected(
     told: &mut Told,
     held: &[Arc<Body>],
     all_slots: bool,
-) -> Option<(Collected, usize)> {
+) -> Option<Given> {
     let Stores { pool, paths, syms } = stores;
     let t = Tables::read_told(r, pool, paths, syms, told)?;
     let mut w = Words {
+        pool,
         r,
         t,
         targets: Vec::new(),
@@ -251,6 +401,9 @@ pub fn read_collected(
     w.maybe(&mut out.worker, Words::root)?;
     w.maybe(&mut out.step, Words::root)?;
     out.threads = w.flag();
+    let traces = w.all(|w| Some((InstId::from_raw(w.r.u32()), Trace::read(w.r, &w.t)?)))?;
+    out.whole = w.whole(&out.table)?;
+    out.loans = w.loans(&out.table)?;
     out.for_tables = w.r.blob().to_vec();
     let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
@@ -263,5 +416,9 @@ pub fn read_collected(
     for (id, body) in bodies {
         out.instance_bodies.insert(id, body.body(&made)?);
     }
-    Some((out, made.len()))
+    Some(Given {
+        program: out,
+        made: made.len(),
+        traces,
+    })
 }

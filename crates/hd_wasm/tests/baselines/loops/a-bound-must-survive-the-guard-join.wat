@@ -115,9 +115,6 @@
     local.get $total
   )
   (func $extended (param $xs i32) (param $stop i32) (param $later i32) (result i32) (local $cursor.at i32) (local $total i32) (local $t0 i32) (local $item i32)
-    ;; 36 |     let mut cursor = Position { at: 0, stop: stop }
-    i32.const 0
-    local.set $cursor.at
     ;; 38 |     while true:
     local.get $xs
     i32.load $heap offset=8

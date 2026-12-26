@@ -23,6 +23,7 @@ std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.cycle/keep#0
@@ -42,6 +43,7 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/fs/impl OpenOptions.read#0
 std/fs/impl OpenOptions.write#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
@@ -101,6 +103,7 @@ std/rt.bytes/string_from_buffer#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
+std/rt.alloc/crowded#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
@@ -129,11 +132,11 @@ rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync
 rt:dyn_trap#0
-rt:drive#0
-rt:dyn_trap#1
-rt:drive#1
-rt:dyn_trap#2
 rt:hd:FsWrite/open_options.drive
+rt:dyn_trap#1
+rt:drive#0
+rt:dyn_trap#2
+rt:drive#1
 rt:release_ref
 rt:poll_check
 rt:cancel_enter
@@ -163,45 +166,45 @@ rt:collect_poll
 rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
-rt:enc#0
-rt:enc#1
-rt:hd:FsWrite/open_options
-rt:wake_register
-rt:dec#0
+rt:handle_slot#0
 rt:release_drain
 rt:to_buf
 rt:panic#3
+rt:hd:FsRead/File.flush
+rt:new
+rt:hd:FsRead/File.flush.poll
+rt:wake_register
+rt:wake_take
+rt:dec#0
 rt:leb_get
 rt:panic#4
 rt:dec#1
 rt:dec#2
-rt:dec#3
-rt:new
 rt:collect
 rt:panic#5
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:wake_slot
-rt:drop#2
-rt:hd:FsWrite/open_options.poll
-rt:wake_take
 rt:wake_remove
-rt:enc#2
-rt:leb_put
-rt:fit
+rt:wake_slot
 rt:panic#6
 rt:panic#7
-rt:handle_slot#0
-rt:hd:FsRead/File.flush
-rt:hd:FsRead/File.flush.poll
-rt:dec#4
-rt:dec#5
 rt:handle_slot#1
 rt:hd:FsRead/File.read
 rt:hd:FsRead/File.read.poll
+rt:dec#3
+rt:dec#4
+rt:enc#0
+rt:enc#1
+rt:hd:FsWrite/open_options
+rt:dec#5
 rt:dec#6
 rt:dec#7
+rt:drop#2
+rt:hd:FsWrite/open_options.poll
+rt:enc#2
+rt:leb_put
+rt:fit
 rt:dec#8
 rt:dec#9
 rt:dec#10
@@ -240,6 +243,7 @@ std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
@@ -294,11 +298,11 @@ rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync
 rt:dyn_trap#0
-rt:drive#0
-rt:dyn_trap#1
-rt:drive#1
-rt:dyn_trap#2
 rt:hd:FsWrite/open_options.drive
+rt:dyn_trap#1
+rt:drive#0
+rt:dyn_trap#2
+rt:drive#1
 rt:release_ref
 rt:poll_check
 rt:cancel_enter
@@ -327,45 +331,45 @@ rt:collect_poll
 rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
-rt:enc#0
-rt:enc#1
-rt:hd:FsWrite/open_options
-rt:wake_register
-rt:dec#0
+rt:handle_slot#0
 rt:release_drain
 rt:to_buf
 rt:panic#2
+rt:hd:FsRead/File.flush
+rt:new
+rt:hd:FsRead/File.flush.poll
+rt:wake_register
+rt:wake_take
+rt:dec#0
 rt:leb_get
 rt:panic#3
 rt:dec#1
 rt:dec#2
-rt:dec#3
-rt:new
 rt:collect
 rt:panic#4
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:wake_slot
-rt:drop#2
-rt:hd:FsWrite/open_options.poll
-rt:wake_take
 rt:wake_remove
-rt:enc#2
-rt:leb_put
-rt:fit
+rt:wake_slot
 rt:panic#5
 rt:panic#6
-rt:handle_slot#0
-rt:hd:FsRead/File.flush
-rt:hd:FsRead/File.flush.poll
-rt:dec#4
-rt:dec#5
 rt:handle_slot#1
 rt:hd:FsRead/File.read
 rt:hd:FsRead/File.read.poll
+rt:dec#3
+rt:dec#4
+rt:enc#0
+rt:enc#1
+rt:hd:FsWrite/open_options
+rt:dec#5
 rt:dec#6
 rt:dec#7
+rt:drop#2
+rt:hd:FsWrite/open_options.poll
+rt:enc#2
+rt:leb_put
+rt:fit
 rt:dec#8
 rt:dec#9
 rt:dec#10

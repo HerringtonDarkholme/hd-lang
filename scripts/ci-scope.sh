@@ -41,13 +41,15 @@ if [ "$each" = true ]; then
   changed=$(cat)
 else
   changed=$(git diff --no-renames --name-only "$base" "$head")
-  # Unchanged from the inline step this replaces.
-  if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(tools/(tasks/publish-crates|src/publish_crates)\.hd$|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)'; then
+  # `grep -q` stops at its first match. Through a pipe that fails the
+  # writer of a long list, and `pipefail` then reads as no match, so grep
+  # reads the list from a here-string.
+  if grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(tools/(tasks/publish-crates|src/publish_crates)\.hd$|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)' <<< "$changed"; then
     echo "packages=true"
   else
     echo "packages=false"
   fi
-  if echo "$changed" | grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)'; then
+  if grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|crates/hd_stages_wasmtime/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)' <<< "$changed"; then
     echo "run=true"
   else
     echo "run=false"

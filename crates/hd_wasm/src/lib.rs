@@ -12,9 +12,6 @@
 mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod cycle;
-mod cycle_graph;
-mod drive;
 mod emission;
 mod emit;
 mod module;
@@ -22,7 +19,7 @@ mod origins;
 pub mod ported;
 #[cfg(feature = "testing")]
 pub mod testing;
-use hd_layout as layout;
+use hd_mono::held;
 use module::units;
 pub mod views;
 pub mod work;
@@ -31,7 +28,7 @@ use hd_base::{DefId, Hash128, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
 use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
-use hd_types::{InternPool, Ty};
+use hd_types::{InternPool, Prim, Ty, TyData};
 
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
@@ -48,23 +45,6 @@ pub enum DataRank {
     Toolchain,
     Dependency,
     Root,
-}
-
-/// An intrinsic's lowering crosses a runtime boundary instead of being
-/// ordinary local Wasm work. Shared by emission and inline costing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum IntrinsicBoundary {
-    Host,
-    Vm,
-}
-
-#[must_use]
-pub fn intrinsic_boundary(key: &str) -> Option<IntrinsicBoundary> {
-    match key {
-        "string_lower" | "string_upper" | "snapshot_update" => Some(IntrinsicBoundary::Host),
-        "mem_grow" => Some(IntrinsicBoundary::Vm),
-        _ => None,
-    }
 }
 
 /// The entry behavior of the program a module runs
@@ -247,11 +227,6 @@ impl WasmFeatures {
     }
 }
 
-/// [`Input::shim`].
-pub type ShimFn<'a> = dyn Fn(Ty, hd_layout::shims::Portion) -> StageResult<(hd_layout::shims::Count, Hash128)>
-    + Sync
-    + 'a;
-
 /// What emission and the link read of the build's gates, each by the
 /// step that reads it ([`hd_opt::steps`]).
 pub(crate) trait Reads {
@@ -322,9 +297,6 @@ impl Reads for Input<'_> {
 pub struct Input<'a> {
     pub pool: &'a InternPool,
     pub env: &'a (dyn ProgramEnv + Sync),
-    /// How a type counts, and the key of its count shims' shape
-    /// (`hd_layout::shims`), made once per run.
-    pub shim: &'a ShimFn<'a>,
     /// The lang items whose instances count shims are: the retain of a
     /// value and the release of one.
     pub shim_items: (DefId, DefId),
@@ -357,28 +329,9 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
-    /// What the calls of a body do ([`BodyCalls`]), asked once per body
-    /// whose units a link makes; the second word: the build names its counts.
-    pub body_calls: &'a (dyn Fn(&Body, bool) -> StageResult<BodyCalls> + Sync),
-    /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
-    /// body went through the passes (`hd_tir::own`), so emission lowers
-    /// their read modes, `Drop`s and exit sets and decides no count itself
-    /// (`docs/compiler/tir-v2.md`, "The ownership passes").
-    pub own_cx: &'a (dyn hd_tir::own::OwnCx + Sync),
-    /// The whole-program scan (`hd_opt::whole::mutation_targets`): concrete
-    /// types whose existing heap objects can be written, or `None` when any
-    /// may. Called only for closed-world optimized release links.
-    pub mutation_targets: &'a (dyn Fn() -> Option<hd_base::HashSet<Ty>> + Sync),
-    /// The flag methods on a call cycle (`hd_opt::whole::coinductive_flags`,
-    /// `annot.bound.recursive.flag`): each one's code answers a call made
-    /// while the same instance is evaluating with `true`.
-    pub coinductive_flags: &'a hd_base::HashSet<Hash128>,
-    /// The bang instances that complete at once
-    /// (`hd_opt::whole::completes_at_once`, #2419): a bang call of one is
-    /// a plain call of its body, not a suspension point.
-    pub ready: &'a hd_base::HashSet<Hash128>,
-    /// Closed-world drive methods for which every possible target completes at once.
-    pub ready_slots: &'a hd_base::HashSet<DefId>,
+    /// What the calls of each body of a list do, asked once per body whose
+    /// units a link makes.
+    pub body_calls: &'a AskCalls<'a>,
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
@@ -386,6 +339,14 @@ pub struct Input<'a> {
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
 }
+
+/// Asks what the calls of some bodies do ([`BodyCalls`]); the second word: the
+/// build names its counts. The last is given what makes each body's, in the
+/// bodies' order: running it reads what the body's answers did
+/// ([`UnitStore::record`]).
+pub type AskCalls<'a> = dyn Fn(&[&Body], bool, &mut dyn FnMut(&mut dyn FnMut() -> BodyCalls)) -> StageResult<()>
+    + Sync
+    + 'a;
 
 /// What a body's calls do with counts and memory, which their callees'
 /// declarations and summaries say. The emitter decides what each value and
@@ -451,18 +412,6 @@ pub trait UnitStore: Sync {
     /// What the link did: the item paths of the units it emitted, in
     /// emission order, and how many it took from the store.
     fn report(&self, emitted: Vec<String>, reused: usize);
-    /// The loan facts pack stored under `key` (`emit::loan_facts`): its
-    /// bytes, and the types they name by number, which the store keeps as
-    /// `hd_types::wire` tables, as a unit's.
-    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)>;
-    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]);
-    /// What the link's loan facts did: the item paths of the instances
-    /// whose facts it derived, and how many it took from the store.
-    fn report_loans(&self, derived: Vec<String>, reused: usize);
-    /// Which program the link makes, across runs: its root package's
-    /// identity and its entry. A link's loan facts pack is kept under it,
-    /// so two programs whose exports agree keep packs of their own.
-    fn program(&self) -> Hash128;
 }
 
 /// One stored unit ([`UnitStore`]).
@@ -904,12 +853,12 @@ impl Runtime {
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {
     // Every layout and walk the link asks for is computed once.
-    layout::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
+    held::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
 }
 
 /// Builds the same module bytes as [`build`], with instruction origins separately.
 pub fn build_with_origins(input: &Input<'_>) -> StageResult<MappedModule> {
-    layout::cached(|| link(input, true, None, None))
+    held::cached(|| link(input, true, None, None))
 }
 
 /// Builds a REPL base and records the symbols its later modules can import.
@@ -919,7 +868,7 @@ pub fn build_session_base(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = layout::cached(|| link(input, track_origins, Some(&mut session), None))?;
+    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), None))?;
     Ok((mapped, session))
 }
 
@@ -930,14 +879,11 @@ pub fn build_session_extension(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = layout::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
+    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link with the same layout cache. At its
-/// end, still inside the cache, the self-host harness's recording of
-/// what it laid out (`hd_layout::replay`): one relaxed load when off,
-/// nothing without that crate's `testing` feature.
+/// Every entry point runs this link with the same layout cache.
 fn link(
     input: &Input<'_>,
     track_origins: bool,
@@ -945,11 +891,9 @@ fn link(
     previous: Option<&Session>,
 ) -> StageResult<MappedModule> {
     #[cfg(not(feature = "testing"))]
-    let linked = link_prepared(input, track_origins, session, previous);
+    return link_prepared(input, track_origins, session, previous);
     #[cfg(feature = "testing")]
-    let linked = link_hooked(input, track_origins, session, previous);
-    hd_layout::replay::link_done(input.pool, input.env);
-    linked
+    link_hooked(input, track_origins, session, previous)
 }
 
 /// [`link`], with the testing hook's final TIR in place of the input's.
@@ -969,7 +913,6 @@ fn link_hooked(
     let test_input = Input {
         pool: input.pool,
         env: input.env,
-        shim: input.shim,
         shim_items: input.shim_items,
         path: input.path,
         data_rank: input.data_rank,
@@ -984,11 +927,6 @@ fn link_hooked(
         features: input.features,
         host_refs: input.host_refs,
         body_calls: input.body_calls,
-        own_cx: input.own_cx,
-        mutation_targets: input.mutation_targets,
-        coinductive_flags: input.coinductive_flags,
-        ready: input.ready,
-        ready_slots: input.ready_slots,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,
@@ -1058,7 +996,6 @@ fn link_prepared(
         facts.track_origins = track_origins;
     }
     facts.open_world = session.is_some() || matches!(input.entry, Entry::Inputs(_));
-    facts.ready.clone_from(input.ready);
     // ruled out: hd_driver collects every REPL input, the only open-world
     // link, with all slots (`pkg.mono.collect`'s `open_world`), so a later
     // input's call finds every slot it numbers.
@@ -1086,35 +1023,28 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    let targets = (input.release() && input.optimized() && !m.open_world)
-        .then(|| (input.mutation_targets)())
-        .flatten()
-        .map(std::sync::Arc::new);
-    let _acyclic = cycle::mutation_targets(targets.clone());
     // A pool thread keeps one layout cache for this link's maps, as the
-    // link's own thread has its own (`hd_layout::cached_for_run`).
+    // link's own thread has its own (`hd_mono::held::cached_for_run`).
     let layouts = {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
-    let written = address_globals(input, &mut m, session.is_some(), previous, layouts)?;
-    const_globals(input, &mut m, session.is_some(), previous, &written)?;
-    drive::collect(input, &mut m);
+    address_globals(input, &mut m, session.is_some(), previous)?;
+    const_globals(input, &mut m, session.is_some(), previous);
     let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
-    // §23.41); its loan facts start from the same instance bases.
+    // §23.41).
     let bases = input
         .units
         .filter(|_| session.is_none() && previous.is_none())
         .map(|store| units::Bases::new(input, store, &groups));
-    emit::collect_loans(input, &mut m, layouts, bases.as_ref(), &groups)?;
-    emit::prepare_indirect(input, &mut m);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
-    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));
-    let units = emission::instances(input, &m, &groups, keys.as_ref(), targets.as_ref(), layouts)?;
+    let written = input.collected.whole.written.as_deref();
+    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
+    let units = emission::instances(input, &m, &groups, keys.as_ref(), layouts)?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
@@ -1127,6 +1057,7 @@ fn link_prepared(
         input,
         &mut m,
         keys.as_ref(),
+        layouts,
         units,
         track_origins,
         epoch,
@@ -1237,153 +1168,70 @@ fn address_globals(
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
-    layouts: u64,
-) -> StageResult<hd_base::HashSet<Hash128>> {
-    // The bindings a place writes: a store, a change in place or a `&mut`,
-    // through the binding or a read of it. An init's store of a whole
-    // binding is no such write: it runs before any reference to the
-    // binding exists, which is the binding's own init or a later one
-    // (`ref.excl.alias.global`). So an immutable binding is never an
-    // object, and threads that lend it, as every `std.sync` global, take
-    // no loan on it (#2503): a loan's count is a plain add on the slot's
-    // header, which threads would race on.
-    //
-    // Each body's read roots, and each instance's writes and the bindings
-    // it addresses, are its own: they are found on the link's threads,
-    // each with the link's layout cache, and taken in instance order (as
-    // rustc maps its codegen units, then merges them in a fixed order),
-    // so the slots are the same at any thread count (#3342).
-    let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
-    let mut at = hd_base::HashMap::<*const hd_tir::ir::Body, usize>::default();
-    let mut distinct: Vec<&hd_tir::ir::Body> = Vec::new();
-    let mut instances: Vec<(InstId, &hd_tir::ir::Body, usize)> = Vec::new();
-    for &id in input.order {
-        let Some(b) = (input.body)(id) else {
-            continue;
-        };
-        let k = *at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
-            distinct.push(b);
-            distinct.len() - 1
-        });
-        instances.push((id, b, k));
-    }
-    let storage = hd_sched::par_map(&distinct, |b| {
-        crate::work::global_scans(b.len());
-        b.read_roots()
-    });
-    let writes = hd_sched::par_map(&instances, |&(id, b, k)| {
-        hd_layout::cached_for_run(layouts, || {
-            let roots = &storage[k];
-            let init = (input.collected.table.key.get(id.idx())).is_some_and(|k| inits.contains(k));
-            crate::work::global_scans(b.len());
-            let mut out = Vec::new();
-            for i in 0..b.len() {
-                let write = match b.tags[i] {
-                    hd_tir::ir::Tag::Store => true,
-                    hd_tir::ir::Tag::Ref => layout::ref_mutable(input.pool, input.env, b.ty[i]),
-                    _ => false,
-                };
-                if let Some(p) = write.then(|| b.decode_place(b.data[i][0])).flatten()
-                    && !(init
-                        && b.tags[i] == hd_tir::ir::Tag::Store
-                        && p.proj.is_empty()
-                        && matches!(p.root, hd_tir::ir::PlaceRoot::Global(..)))
-                    && let Some((def, _)) = emit::global_root(roots, &p)
-                {
-                    out.push(input.env.path_hash(def));
-                }
-            }
-            out
-        })
-    });
-    let written: hd_base::HashSet<Hash128> = writes.into_iter().flatten().collect();
-    let globals = hd_sched::par_map(&instances, |&(id, b, k)| {
-        hd_layout::cached_for_run(layouts, || {
-            addressed(input, session, &written, &storage[k], id, b)
-        })
-    });
-    for (def, ty) in globals.into_iter().flatten() {
-        let h = input.env.path_hash(def);
-        if m.addressed.contains_key(&h) {
-            continue;
-        }
+) -> StageResult<()> {
+    let loans = &input.collected.loans;
+    let mut seen = hd_base::HashSet::default();
+    let globals: Vec<(DefId, Hash128, Ty)> = (input.order.iter())
+        .filter_map(|id| loans.addressed.get(id.idx()))
+        .flatten()
+        .map(|&(def, ty)| (def, input.env.path_hash(def), ty))
+        .filter(|&(_, h, _)| seen.insert(h))
+        .collect();
+    // An earlier input's binding has its slot.
+    let held = |h: Hash128| previous.is_some_and(|p| p.has_binding(h));
+    let new: Vec<Ty> = (globals.iter())
+        .filter(|&&(_, h, _)| !held(h))
+        .map(|&(_, _, ty)| ty)
+        .collect();
+    let mut sizes = input.ported.sizes(&new)?.into_iter();
+    for (def, h, ty) in globals {
         if session && m.track_origins {
             m.storage_names.insert(h, (input.path)(def));
         }
         // An object's slot follows a zero header (`ref.excl.alias.global`).
         // A session's bindings all have one, as a later input may write
         // one that this one only reads.
-        let object = session || written.contains(&h);
+        let object = session || loans.written.contains(&def);
         let header = if object { module::HEADER } else { 0 };
-        let address = if session {
-            if !previous.is_some_and(|p| p.has_binding(h)) {
-                let lay = layout::mem(input.pool, input.env, ty).map_err(|error| {
-                    locate_layout_error(error, || global_source_span(input, def))
-                })?;
-                let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
-                m.facts_mut().binding_slots.insert(h, at);
-                m.label_static(at, &(input.path)(def));
-            }
-            module::Address::Binding(h)
-        } else {
-            let lay = layout::mem(input.pool, input.env, ty)
-                .map_err(|error| locate_layout_error(error, || global_source_span(input, def)))?;
-            let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
+        let mut address = module::Address::Binding(h);
+        if !held(h) {
+            let Some((size, align)) = sizes.next().flatten() else {
+                let error =
+                    hd_mono::held::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
+                return Err(locate_layout_error(error, || {
+                    global_source_span(input, def)
+                }));
+            };
+            let at = m.static_slot(header + size, align.max(4)) + header;
             m.label_static(at, &(input.path)(def));
-            module::Address::Static(at)
-        };
+            if session {
+                m.facts_mut().binding_slots.insert(h, at);
+            } else {
+                address = module::Address::Static(at);
+            }
+        }
         if object {
             m.facts_mut().objects.insert(h);
         }
         m.facts_mut().addressed.insert(h, address);
     }
-    Ok(written)
+    Ok(())
 }
 
-/// The bindings instance `id`, of body `b` with read roots `roots`,
-/// gives an address to, in its instruction order ([`address_globals`]).
-fn addressed(
-    input: &Input<'_>,
-    session: bool,
-    written: &hd_base::HashSet<Hash128>,
-    roots: &[hd_tir::ir::Root],
-    id: InstId,
-    b: &hd_tir::ir::Body,
-) -> Vec<(DefId, Ty)> {
-    let receivers = emit::lent_receiver_reads(input, id, b);
-    crate::work::global_scans(b.len());
-    let mut out = Vec::new();
-    for i in 0..b.len() {
-        // Every thread reads the program's bindings, so a program that
-        // starts threads keeps them on its shared heap; the runtime's
-        // are each instance's own (`fn.crossing.global.runtime`). One
-        // that no code reads is seen by no thread: it stays a global,
-        // which the init constant fold can take.
-        let global = if match b.tags[i] {
-            hd_tir::ir::Tag::Read => session || input.collected.threads,
-            hd_tir::ir::Tag::Store => session,
-            _ => false,
-        } {
-            b.decode_place(b.data[i][0]).and_then(|p| match p.root {
-                hd_tir::ir::PlaceRoot::Global(def, ty)
-                    if session || !runtime_item(&(input.path)(def)) =>
-                {
-                    Some((def, ty))
-                }
-                _ => None,
-            })
-        } else if receivers.contains(&i) {
-            // A receiver read lends the pointer it reads from a
-            // written binding, which its call loan then holds.
-            b.decode_place(b.data[i][0])
-                .and_then(|p| emit::global_root(roots, &p))
-                .filter(|(def, _)| written.contains(&input.env.path_hash(*def)))
-        } else {
-            referenced_global(input.env, b, roots, i, written)
-        };
-        out.extend(global);
-    }
-    out
+/// The Wasm value that a `ty` of one scalar is; `None` for any other type.
+fn scalar_val(input: &Input<'_>, ty: Ty) -> Option<module::Val> {
+    let stripped = hd_mono::layout::strip_newtype(input.pool, input.env, ty);
+    let TyData::Prim(p) = input.pool.get(stripped) else {
+        return None;
+    };
+    Some(match p {
+        Prim::I64 | Prim::U64 => module::Val::I64,
+        Prim::Usize if input.pool.target().memory64() => module::Val::I64,
+        Prim::F32 => module::Val::F32,
+        Prim::F64 => module::Val::F64,
+        Prim::String => return None,
+        _ => module::Val::I32,
+    })
 }
 
 /// The constant-initialized bindings (`module.init.constant`): one in a
@@ -1415,7 +1263,7 @@ fn addressed(
 /// A binding of several values, a list's, a box's or a struct's, takes
 /// its value where a slot's would, whether it has a slot or Wasm
 /// globals ([`module::Facts::init_values`]), with whether some code
-/// writes it (`written`, [`address_globals`]'s) and whether its init runs
+/// writes it ([`hd_mono::Loans::written`]) and whether its init runs
 /// again, as a test program's does.
 /// Cost: one look at each init's rows.
 fn const_globals(
@@ -1423,8 +1271,7 @@ fn const_globals(
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
-    written: &hd_base::HashSet<Hash128>,
-) -> StageResult<()> {
+) {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
     let first = match (&input.entry, session) {
         (Entry::Inputs(inputs), true) => {
@@ -1481,7 +1328,7 @@ fn const_globals(
             }
             // ruled out: the checker gives a constant initializer only to
             // an integer, a `bool` or a `char`, one Wasm value each.
-            let Ok([v]) = <[_; 1]>::try_from(layout::vals(input.pool, input.env, ty)?) else {
+            let Some(v) = scalar_val(input, ty) else {
                 continue;
             };
             m.const_inits.insert(h, (v, bits, reset));
@@ -1513,14 +1360,13 @@ fn const_globals(
                     binding: h,
                     ty,
                     words,
-                    written: written.contains(&h),
+                    written: input.collected.loans.written.contains(&def),
                     reruns: !unit_of.is_empty(),
                 });
         }
     }
     m.facts_mut().slot_consts = slots;
     m.facts_mut().init_values = values;
-    Ok(())
 }
 
 /// Whether the item at `path` is in a runtime module, `std.rt` or one
@@ -1529,26 +1375,4 @@ fn const_globals(
 #[must_use]
 pub fn runtime_item(path: &str) -> bool {
     ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
-}
-
-/// The top-level binding, with its type, that reference `i` of body `b`
-/// starts its place from: a `Ref` with a global root, or one rooted at a
-/// read of a binding some place writes (`written`), as a loop over
-/// `&mut G` makes, since an access from another function must then see
-/// its loans.
-fn referenced_global(
-    env: &dyn ProgramEnv,
-    b: &hd_tir::ir::Body,
-    roots: &[hd_tir::ir::Root],
-    i: usize,
-    written: &hd_base::HashSet<hd_base::Hash128>,
-) -> Option<(DefId, Ty)> {
-    if b.tags[i] != hd_tir::ir::Tag::Ref {
-        return None;
-    }
-    let p = b.decode_place(b.data[i][0])?;
-    match p.root {
-        hd_tir::ir::PlaceRoot::Global(def, ty) => Some((def, ty)),
-        _ => emit::global_root(roots, &p).filter(|(def, _)| written.contains(&env.path_hash(*def))),
-    }
 }

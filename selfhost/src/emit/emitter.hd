@@ -53,6 +53,7 @@ use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
+use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
 use pkg.emit.text.{IN_RANGE, Texts}
@@ -68,6 +69,7 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     CallKind,
+    GIVES,
     HELD,
     HELD_ACTIVE,
     INIT,
@@ -83,10 +85,12 @@ use pkg.emit.request.{
     THREADS,
     Target,
     WASM64,
-    Walks,
+    WORKER,
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
+use pkg.emit.taken
+use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{
@@ -122,6 +126,7 @@ use pkg.tir.tag.{
 }
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{NEVER, STRING, new_pool}
+use pkg.program.asker.Asker
 use pkg.types.wire.{table_writer, writer}
 
 ## The bit of a `Ref`'s word that says its object outlives the frame it is
@@ -206,8 +211,6 @@ pub struct Em:
     pub calls: *Map[u32, Target]
     ## The host leaf that each `task_step_frame` call makes.
     pub leaves: Map[u32, Sym]
-    ## The vtable walks its calls make beside those of the slots they reach.
-    pub paths: Walks
     ## Whether integer arithmetic wraps and shift counts are masked: in the
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
@@ -323,47 +326,82 @@ pub struct Em:
     ## visited, a unit apiece ([`answer`] gives them).
     pub steps: u64
 
+# What the answer says of a unit: it is refused, for a reason or for a type or
+# captures that break a limit of the language, or here it is.
+let REFUSED: u8 = 0
+let UNIT: u8 = 1
+let TOO_LARGE: u8 = 2
+let CAPTURES: u8 = 3
+let LANES: u8 = 4
+
 ## A link's request in, its answer out: the bytes `read_units` of
-## `crates/hd_wasm/src/ported.rs` reads. `.None` for bytes that are no
-## request, or a type with no stored form.
-pub fn answer(request: List[u8]) -> List[u8]?:
-    let mut units: List[Result[(List[u8], List[u32]), string]] = []
+## `crates/hd_wasm/src/ported.rs` reads, whose first says whether there are
+## units or a text of why not. `asker` answers what the emitter asks of types.
+pub fn answer(request: List[u8], asker: *mut dyn Asker) -> List[u8]:
+    let .Some(link) = read_link(asker, request) else:
+        return none("the request does not read")
+    let mut units: List[Stored] = []
     # A unit's code is several times its stored form, so each is kept stored.
-    let (link, steps) = emit_each(read_link(request)?, fn(unit):
+    let (link, steps) = emit_each(link, fn(unit):
         units.push(unit.map(fn(made): made.encode()))
     )
-    pool := link.cx.pool
+    unknown := match &link.asking:
+        .Some(asking) => asking.build.take_declined()
+        .None => ""
+    if !unknown.is_empty():
+        return none("no answer for $unknown")
+    written(&link, steps, units).unwrap_or(none("a type with no stored form"))
+
+# A unit's stored form and the types it names, or why there is none.
+type Stored = Result[(List[u8], List[u32]), string]
+
+fn written(link: &Link, steps: u64, units: List[Stored]) -> List[u8]?:
+    let (pool, paths) = (link.cx.pool, link.paths)
     let mut t = table_writer()
     let mut named: List[List[u32]] = List::with_capacity(units.len())
     let size: usize = 0
     for unit in &units:
         let mut at: List[u32] = []
         match unit:
-            .Err(why) => size += 8 + why.len()
+            .Err(why) => size += 12 + why.len()
             .Ok((bytes, tys)) =>
                 for ty in tys:
-                    at.push(t.ty(pool, &link.paths, *ty)?)
+                    at.push(t.ty(&*pool, &*paths, *ty)?)
                 size += 16 + 4 * at.len() + bytes.len()
         named.push(at)
+    let (refused, ty) = match link.cx.broken:
+        .None => (REFUSED, NONE)
+        .Some(.Captures) => (CAPTURES, NONE)
+        .Some(.Type(ty)) =>
+            limit := if link.cx.vector_shape(ty).is_some(): LANES else: TOO_LARGE
+            (limit, t.ty(&*pool, &*paths, ty)?)
     let mut w = writer()
+    w.u8(1)
     w.u64(steps)
-    t.write(&link.paths, &mut w)
+    t.write(&*paths, &mut w)
     w.bytes.reserve(size)
     w.len(units.len())
     let k: usize = 0
     for unit in units:
         match unit:
             .Err(why) =>
-                w.u8(0)
+                w.u8(refused)
+                w.u32(ty)
                 w.str(why)
             .Ok((bytes, _)) =>
-                w.u8(1)
+                w.u8(UNIT)
                 w.len(named[k].len())
                 for at in &named[k]:
                     w.u32(*at)
                 w.take_blob(bytes)
         k += 1
     .Some(replace(&mut w.bytes, []))
+
+fn none(why: string) -> List[u8]:
+    let mut w = writer()
+    w.u8(0)
+    w.str(why)
+    w.bytes
 
 ## Each instance's unit, then the count shims' ([`shim.units`]), or why this
 ## stage refuses it; the link, whose tables hold the units' types; and the
@@ -396,7 +434,8 @@ fn emit_each[F < FnMut(Result[Unit, string]) -> void](link: Link, mut take: F) -
                 em.drop_body(*at)
         k += 1
     shims := replace(&mut em.link.shims, [])
-    for unit in shim.units(&mut em, shims):
+    had := replace(&mut em.link.shims_had, .None)
+    for unit in shim.units(&mut em, shims, had):
         take(unit)
     (em.link, em.steps)
 
@@ -422,7 +461,7 @@ pub fn em_of_body(b: Body) -> Em:
     em
 
 pub fn new_em(link: Link) -> Em:
-    paths := link.paths.clone()
+    paths := link.paths
     Em {
         link,
         bodies: {},
@@ -433,14 +472,13 @@ pub fn new_em(link: Link) -> Em:
         code: new_code("", [], [], false),
         calls: box({}),
         leaves: {},
-        paths: {},
         wraps: false,
         retyped: new_dense(),
         vals: new_dense(),
         locals: new_dense(),
         facts_of: {},
         facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
-        counts: new_counts(box(paths)),
+        counts: new_counts(paths),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
         cells: {},
@@ -590,8 +628,12 @@ impl Em:
         # A closure's code takes its environment first, and one context
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
-        self.calls = box(inst.calls)
-        self.paths = inst.paths
+        let mut calls = inst.calls
+        for (i, target) in &mut calls:
+            match target:
+                .Dyn(_) => *target = .Dyn(self.dyn_call(*i))
+                _ => pass
+        self.calls = box(calls)
         self.leaves = inst.leaves
         root := self.b.sub_root[usize(self.sub)]
         let mut state = susp.plan(self, root)
@@ -634,10 +676,18 @@ impl Em:
         self.homes = Homes::new(&plocals)
         # A worker takes a large value, or the block of its result, by
         # address.
-        worker := !inst.by_address.is_empty()
+        let by_address: List[bool] = []
+        if self.sub == 0 && inst.flags & WORKER != 0:
+            signed := Signature {
+                params: [for l in &plocals => self.b.local_ty[usize(*l)]],
+                ret,
+                gives: inst.flags & GIVES != 0,
+            }
+            by_address = taken.by_address(&mut self.link.cx, &signed, &self.b.taken)
+        worker := !by_address.is_empty()
         for n in 0..plocals.len():
             l := &plocals[n]
-            if worker && inst.by_address[n]:
+            if worker && by_address[n]:
                 self.homes.param(*l, u32(params.len()))
                 params.push(address)
                 continue
@@ -660,7 +710,7 @@ impl Em:
             .None
         row := provider.open(self, made_by, context)?
         let mut results = (*self.classes_of(ret)?).clone()
-        if worker && inst.by_address[plocals.len()]:
+        if worker && by_address[plocals.len()]:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
             results = []
@@ -672,7 +722,7 @@ impl Em:
         self.code = new_code(inst.name, params, answers, self.link.on(WASM64))
         self.trace()
         if self.link.on(ORIGINS):
-            self.name_params(inst.shown_args.clone(), suspending, context)
+            self.name_params(&inst.args, suspending, context)
         self.wraps = (
             self.link.on(RELEASE)
             || inst.name.starts_with("std/rt/")
@@ -710,7 +760,7 @@ impl Em:
         self.ret = []
         if !suspending:
             indirect.frame_locals(self)?
-        loan.open(self, inst.kept, inst.crossed)?
+        loan.open(self, inst.kept)?
         cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None
@@ -832,7 +882,7 @@ impl Em:
         _ := specialize(&mut self.code)
         if worker:
             tys := [for l in &plocals => self.b.local_ty[usize(*l)]]
-            indirect.wrap(self, inst.key, &tys, ret, &inst.by_address)?
+            indirect.wrap(self, inst.key, &tys, ret, &by_address)?
         .Ok(())
 
     ## Notes for the function being written what development tools ask, and
@@ -864,11 +914,12 @@ impl Em:
 
     ## Names the parameters that are no local of the body, by what each
     ## holds, and the type arguments `args`.
-    fn name_params(&mut self, args: List[string], suspending: bool, context: u32?) -> void:
+    fn name_params(&mut self, args: &List[u32], suspending: bool, context: u32?) -> void:
+        shown := [for t in args => self.link.printed(*t)]
         f := &mut self.code.f
         f.local_names = .Some([])
         f.statics = .Some([])
-        f.origin_args = args
+        f.origin_args = shown
         if suspending:
             f.name_local(susp.FRAME, "frame")
         if self.sub != 0:
@@ -890,9 +941,7 @@ impl Em:
             if ls.len() == 1:
                 self.code.f.name_local(ls[0], "\$$l")
                 continue
-            paths := match self.link.shown.get(&self.b.local_ty[usize(l)]):
-                .Some(shown) => shown.paths.clone()
-                .None => []
+            paths := &self.link.shown(self.b.local_ty[usize(l)]).paths
             for k in 0..ls.len():
                 part := if paths.len() == ls.len(): paths[k] else: "$k"
                 self.code.f.name_local(ls[k], "\$$l.$part")
@@ -1885,6 +1934,11 @@ impl Em:
             .Value(_) => .Err("a store to a value")
 
     # Calls.
+
+    # The slot that call or await `i` reads; `.None` for a function value's.
+    fn dyn_call(&mut self, i: u32) -> *DynCall?:
+        let signed = self.link.signed.as_mut()?
+        .Some(box(signed.call(&mut self.link.cx, self.b, usize(i))?))
 
     fn call(&mut self, i: u32) -> Result[void, string]:
         args := self.b.call_args(usize(i))

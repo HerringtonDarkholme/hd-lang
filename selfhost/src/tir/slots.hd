@@ -4,6 +4,7 @@
 ## they agree on what a use is.
 use std.meta.inline
 use std.cmp.min
+use std.ops.Range
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -412,6 +413,10 @@ pub fn taken(b: &Body, i: usize) -> List[u32]:
 ## block.
 pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -> void:
     out.clear()
+    operands_onto(b, i, scratch, out)
+
+# [`operands`] after what `out` holds.
+fn operands_onto(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -> void:
     tag := usize(b.tags[i])
     first := WORD_A[tag]
     second := WORD_B[tag]
@@ -428,6 +433,30 @@ pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[
             value_of(b, i, b.a[i], 0, first, out)
         return
     found(b, i, scratch, out)
+
+## The [`operands`] of each instruction of a body, for the passes that read
+## them in turn while no pass changes what an instruction names.
+pub struct OperandTable:
+    ## Those of every instruction, one's after another's.
+    pub uses: List[Use]
+    # Where those of each instruction start, and at last their number.
+    from: List[u32]
+
+impl OperandTable:
+    ## Where those of instruction `i` lie in [`OperandTable.uses`].
+    pub fn at(&self, i: usize) -> Range[usize]:
+        usize(self.from[i])..usize(self.from[i + 1])
+
+## The operands of each instruction of `b`. Cost: one pass over them.
+pub fn operand_table(b: &Body) -> OperandTable:
+    let mut scratch: List[Operand] = []
+    let mut uses: List[Use] = List::with_capacity(b.len() + b.len() / 2)
+    let mut from: List[u32] = List::with_capacity(b.len() + 1)
+    for i in 0..b.len():
+        from.push(word(uses.len()))
+        operands_onto(b, i, &mut scratch, &mut uses)
+    from.push(word(uses.len()))
+    OperandTable { uses, from }
 
 # The uses among the slots of instruction `i`.
 fn found(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -> void:

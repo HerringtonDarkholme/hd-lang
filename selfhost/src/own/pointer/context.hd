@@ -1,14 +1,6 @@
-## What the pointer-loan decisions ask of the program
-## (`hd_tir::own::pointer::Context`). An instance is its row in the
-## program's order.
+## What the pointer loans ask: the facts of a body of its types, and the
+## decisions of the program.
 use pkg.tir.body.Body
-
-## An instance's body and sub-body, and the source it is a copy of:
-## instances of one item, type arguments and sub-body have one number.
-pub struct Instance:
-    pub body: u32
-    pub sub: u32
-    pub source: u32
 
 ## Resolved reference layout, with the declaration's mutability. `whole` is
 ## a `*T`, `fat` one that carries a vtable or a length.
@@ -19,11 +11,15 @@ pub struct Reference:
     pub fat: bool
     pub mutable: bool
 
-## The instances a call may enter. `unknown` when it may enter a body that
-## is no instance here.
-pub struct Edges:
-    pub callees: List[u32]
-    pub unknown: bool
+## What an instruction that the program resolved may enter.
+@derive(Eq)
+pub enum Enters:
+    ## Nothing that is an instance: the compiler lowers it.
+    Nothing
+    ## The instance of a row.
+    Row(row: u32)
+    ## A body that is no instance here.
+    Anything
 
 ## What a call lends under a loan.
 pub enum CallLoans:
@@ -40,23 +36,30 @@ pub struct Conversion:
     pub from: u32
     pub traits: List[u32]
 
+## What the facts of one body ask: its types, and the declarations of what
+## it calls.
 pub trait PointerCx:
     fn reference(&self, ty: u32) -> Reference?
-    ## `ty` without its newtypes.
-    fn strip(&self, ty: u32) -> u32
-    ## Whether top-level binding `def` is an object that a place can cross
-    ## at its root.
-    fn object(&self, def: u32) -> bool
     ## The `*T` dereferences among the steps `b.extra[from..to]` from a
     ## value of type `root`: each step's number and the object it reaches.
     fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]
-    ## What instruction `i` of instance `row` calls, `.None` if it is no
-    ## call the program resolved. A default argument's call may be an
-    ## instruction of any tag.
-    fn edges(&self, row: u32, i: u32) -> Edges?
-    ## What it lends, and the types of its parameters.
-    fn call_loans(&self, row: u32, i: u32) -> CallLoans
-    fn params(&self, row: u32, i: u32) -> List[u32]
-    ## The trait of the `*dyn` that value `v` reads or refers through.
-    fn dyn_receiver(&self, row: u32, v: u32) -> u32?
+    ## What instruction `i` lends, and the types of its parameters.
+    fn call_loans(&self, b: &Body, i: u32) -> CallLoans
+    fn params(&self, b: &Body, i: u32) -> List[u32]
+    ## The trait of the `*dyn` that value `v`, a `Read` or a `Ref` of a place
+    ## that ends at a dereference, reads or refers through.
+    fn dyn_receiver(&self, b: &Body, v: u32) -> u32?
+
+## What the decisions ask of the whole program. An instance is its row in
+## the program's order.
+pub trait ProgramCx:
+    ## Whether top-level binding `def` is an object that a place can cross
+    ## at its root.
+    fn object(&self, def: u32) -> bool
+    ## Each instruction of `row` that calls what the program resolved, in
+    ## order. A default argument's call may be an instruction of any tag.
+    fn calls(&self, row: u32) -> List[(u32, Enters)]
+    fn reference(&self, ty: u32) -> Reference?
+    ## `ty` without its newtypes.
+    fn strip(&self, ty: u32) -> u32
     fn conversions(&self) -> List[Conversion]

@@ -10,7 +10,7 @@ use hd_intern::PathKind;
 use hd_tir::ir::Body;
 use hd_types::Ty;
 
-use super::super::opt_stage::{Made, WRITE};
+use super::super::opt_stage::{Made, Notes, WRITE};
 use super::super::{Env, SuppliedFamily, lock};
 
 /// What a hidden method that the generator wrote holds, which its name alone
@@ -19,8 +19,6 @@ use super::super::{Env, SuppliedFamily, lock};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneratedBody {
     Build,
-    Describe,
-    Facts,
     Walk,
     /// The handle of a variant, or of a member of one.
     Handle,
@@ -36,8 +34,6 @@ impl Env<'_> {
         let mut words = name.strip_prefix("structure ")?.split(' ');
         Some(match words.next()? {
             "build" => GeneratedBody::Build,
-            "describe" => GeneratedBody::Describe,
-            "facts" => GeneratedBody::Facts,
             "walk" => GeneratedBody::Walk,
             "handle" => GeneratedBody::Handle,
             "choices" | "members" => GeneratedBody::Directory,
@@ -51,10 +47,6 @@ impl Env<'_> {
 
     pub(crate) fn generated_structure_build(&self, def: DefId) -> bool {
         self.generated_body(def) == Some(GeneratedBody::Build)
-    }
-
-    pub(crate) fn facts_factory(&self, def: DefId) -> bool {
-        self.generated_body(def) == Some(GeneratedBody::Facts)
     }
 
     /// The method of `Structure` whose family holds the supplied `method`:
@@ -142,12 +134,12 @@ impl Env<'_> {
             },
             // It asks of declarations alone, so an answer starts no job.
             &mut |request, notes, told| {
-                if !request.starts_with("record ") {
+                if !request.starts_with("item ") && !request.starts_with("docs ") {
                     asked = Err(failed("it asked of more than declarations"));
                 }
-                self.noted_answer(request, notes, told)
+                self.noted_answer(request, Notes::Kept, notes, told)
             },
-            |r, told| {
+            |r, told, _| {
                 if r.u8() == 0 {
                     return Some(None);
                 }

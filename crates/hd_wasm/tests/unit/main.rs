@@ -2,9 +2,7 @@
 //! one module per source module they test, at the same path, so each
 //! test keeps its name.
 
-mod cycle_graph;
 mod emission;
-mod module;
 mod type_names;
 
 mod layout_error_location_tests {

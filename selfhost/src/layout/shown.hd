@@ -1,0 +1,213 @@
+## What development tools show of types: what a count of a value counts, a
+## path to each of its values, and a struct's whole layout.
+##
+## Cost: linear in a type's values and their paths' text, and one question
+## for the names of each struct's fields.
+use pkg.emit.layout.{Cx, Discr, Mem, SUSPEND, TRACKED}
+use pkg.layout.answers.STRUCT
+use pkg.layout.facts.value_paths
+use pkg.mono.env.ProgramEnv
+use pkg.mono.naming.printed_type_name
+use pkg.program.build.Build
+use pkg.types.wire.Writer
+
+## What development tools call the counts of a type, and each of its values
+## by its path in the value.
+pub struct Shown:
+    ## Its printed name.
+    pub name: string = ""
+    ## What a count of one counts; empty when none does.
+    pub subject: string = ""
+    pub paths: List[string] = []
+
+# The variants that hold a value, outermost first: each one's discriminant,
+# its number and how many its enum has.
+type Guards = List[(Discr, usize, usize)]
+
+## The names of the fields of struct `def`.
+pub fn field_names(build: &Build, def: u32) -> List[string]:
+    let mut tables = build.tables()
+    row := tables.def(&*build.paths, def)
+    let (mut r, _) = build.ask("t_names", &tables, &[row])
+    # Its own name and its parameters' come first.
+    _ := r.str()
+    for _ in 0..r.count():
+        _ := r.str()
+    names := [for _ in 0..r.count() => r.str()]
+    if !r.ok():
+        build.decline("names the driver does not know")
+    names
+
+## What development tools call a value of type `t`, and its counts.
+pub fn shown(cx: &mut Cx, build: &Build, env: *dyn ProgramEnv, t: u32) -> Shown:
+    name := printed_type_name(cx.pool, env, t)
+    paths := value_paths(cx, t, fn(def: u32) -> List[string]?: .Some(field_names(build, def)))
+    let subject = ""
+    if cx.holds_drop(t) || cx.holds(t, TRACKED):
+        subject = name
+        if is_record(cx, t):
+            parts := [for (k, _) in held(cx, t) if usize(k) < paths.len() && !paths[
+                usize(k)
+            ].is_empty() => paths[usize(k)].clone()]
+            if !parts.is_empty():
+                subject = "$name [${parts.join(", ")}]"
+    Shown { name, subject, paths }
+
+# Whether `t` is a tuple, or a struct of the program's or std's.
+fn is_record(cx: &mut Cx, t: u32) -> bool:
+    s := cx.strip(t)
+    # Its layout asks what it is.
+    _ := cx.mem(s)
+    match cx.pool.get(s):
+        .Adt(.Product(_), _) => true
+        .Adt(.Declared(_), _) => cx.flag(s, STRUCT) && !cx.flag(s, SUSPEND)
+        _ => false
+
+# The references among the values of a `t`, in the order of their offsets,
+# and whether only some variants of its enums hold each.
+fn held(cx: &mut Cx, t: u32) -> List[(u32, bool)]:
+    let .Some(mem) = cx.mem(t) else:
+        return []
+    let mut by: Map[u32, List[Guards]] = {}
+    for leaf in cx.ref_leaves(t):
+        by.get_or_insert(leaf.value, []).push(leaf.guards)
+    let mut out = [for (value, under) in by => (value, !always(&under))]
+    out.sort_by_key(fn(one): (mem.leaves[usize(one._0)].offset, one._0))
+    out
+
+# Whether a value that is held under each of `under` is held always: under no
+# variant, or under every variant of one enum. The tests make a tree, whose
+# inner nodes are settled before the ones around them. O(the tests).
+fn always(under: &List[Guards]) -> bool:
+    let mut nodes: Map[(usize, Discr, usize), usize] = {}
+    let mut holds = [false]
+    # Of each node but the root, the node around it, and its test and how many
+    # variants that has.
+    let mut above: List[(usize, Discr, usize)] = []
+    for one in under:
+        let node: usize = 0
+        for (test, variant, count) in one:
+            next := holds.len()
+            at := *nodes.get_or_insert((node, test.clone(), variant), next)
+            if at == next:
+                holds.push(false)
+                above.push((node, test.clone(), count))
+            node = at
+        holds[node] = true
+    let mut arms: Map[(usize, Discr), usize] = {}
+    let mut k = holds.len()
+    while k > 1:
+        k -= 1
+        if !holds[k]:
+            continue
+        let (around, test, count) = above[k - 1].clone()
+        arm := arms.get_or_insert((around, test), 0)
+        *arm += 1
+        if *arm == count:
+            holds[around] = true
+    holds[0]
+
+## Writes the layout of `t`, whose answers `cx` holds, as
+## `hd_driver::TypeLayout` reads it: its name, size, alignment, references
+## and niche, then of each field, and of each field inside one, its path, its
+## type, and where it lies. The type is one that has a layout.
+pub fn write_layout(
+    cx: &mut Cx,
+    build: &Build,
+    env: *dyn ProgramEnv,
+    t: u32,
+    out: &mut Writer,
+) -> void:
+    let .Some(mem) = cx.mem(t) else:
+        return
+    out.str(printed_type_name(cx.pool, env, t))
+    place(cx, t, &*mem, 0, out)
+    # Each field, then the fields inside it, in declaration order.
+    let mut fields: List[(string, u32, u32, *Mem)] = []
+    let mut stack = inside(cx, build, t, "", 0)
+    while true:
+        let .Some((path, field, offset)) = stack.pop() else:
+            break
+        let .Some(m) = cx.mem(field) else:
+            continue
+        stack.extend(inside(cx, build, field, path, offset))
+        fields.push((path, field, offset, m))
+    out.len(fields.len())
+    for (path, field, offset, m) in fields:
+        out.str(path)
+        out.str(printed_type_name(cx.pool, env, field))
+        out.u32(offset)
+        place(cx, field, &*m, offset, out)
+
+# Writes the size, the references and the niche of a `t` that starts at `base`.
+fn place(cx: &mut Cx, t: u32, m: &Mem, base: u32, out: &mut Writer) -> void:
+    out.u32(m.size)
+    out.u32(m.align)
+    refs := held(cx, t)
+    out.len(refs.len())
+    for (value, conditional) in &refs:
+        out.u32(base + m.leaves[usize(value)].offset)
+        out.u8(if conditional: 1 else: 0)
+    match &m.niche:
+        .Some(n) =>
+            out.u8(1)
+            out.u32(base + n.offset)
+            out.u8(n.bytes)
+            out.u64(n.start)
+            out.u64(n.end)
+        .None => out.u8(0)
+
+# The fields of struct `t` at `base`, each with its path under `prefix`, the
+# last first; none for a type of another kind.
+fn inside(
+    cx: &mut Cx,
+    build: &Build,
+    t: u32,
+    prefix: string,
+    base: u32,
+) -> List[(string, u32, u32)]:
+    s := cx.strip(t)
+    let .Adt(.Declared(def), _) = cx.pool.get(s) else:
+        return []
+    if !cx.flag(s, STRUCT) || cx.flag(s, SUSPEND):
+        return []
+    tys := cx.product_fields(s)
+    let .Some((_, parts)) = cx.payload_mem(&tys) else:
+        return []
+    names := field_names(build, def)
+    let mut out: List[(string, u32, u32)] = []
+    let mut k = tys.len()
+    while k > 0:
+        k -= 1
+        name := names.get(k).unwrap_or("$k")
+        path := if prefix.is_empty(): name else: "$prefix.$name"
+        out.push((path, tys[k], base + parts[k].offset))
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{Enc, Leaf}
+
+    fn test_of(value: u32) -> Discr:
+        Discr { leaf: Leaf { offset: value, val: 0, bytes: 1, signed: false }, value, enc: .Direct }
+
+    it("a value is held always when every variant of some enum holds it"):
+        a := test_of(0)
+        b := test_of(1)
+        assert_equal(always(&[[]]), true)
+        assert_equal(always(&[[(a.clone(), 0, 2)]]), false)
+        assert_equal(always(&[[(a.clone(), 0, 2)], [(a.clone(), 1, 2)]]), true)
+        assert_equal(always(&[[(a.clone(), 0, 2)], [(b.clone(), 1, 2)]]), false)
+        # Both variants of the inner enum, and the outer one's other variant.
+        inner := [[(a.clone(), 0, 2), (b.clone(), 0, 2)], [(a.clone(), 0, 2), (b.clone(), 1, 2)]]
+        assert_equal(always(&inner), false)
+        let mut whole = inner.clone()
+        whole.push([(a, 1, 2)])
+        assert_equal(always(&whole), true)
+
+    it("an enum nested deep is no native depth"):
+        let n: usize = 20000
+        let mut one: Guards = []
+        for k in 0..n:
+            one.push((test_of(u32(k)), 0, 1))
+        assert_equal(always(&[one]), true)

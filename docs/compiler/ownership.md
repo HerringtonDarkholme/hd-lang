@@ -58,13 +58,13 @@ statements the checker places from its lifetime regions: a loan begins right aft
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
 result points into an object the callee reached through a pointer) and
 closes where the last value or local whose region holds it dies, on every
-path (`hd_tir/src/own/loans.rs`, a backward liveness walk over holders).
+path (`selfhost/src/tir/loans.hd`, a backward liveness walk over holders).
 A return transfers the guards the result holds. The caller consumes
 them at the call's result begin and releases them at last use, or passes
 them on at its own return. Inlining and mono preserve these statements.
 The guard carries the crossed headers, including intermediate pointers
 whose replacement would invalidate the reference.
-A whole-program link pass (`hd_tir/src/own/pointer.rs`) keeps the loans an
+A whole-program link pass (`selfhost/src/own/pointer`) keeps the loans an
 access in their statement range may meet. One exception (owner): a `Suspend` value holds no run-time loan, so a suspending
 call's argument loans end with the call that makes the task
 (`Gen::run_loans`, `task`). An awaited call's argument loans last the
@@ -163,7 +163,7 @@ and no write through another reference, in every build: the referent is
 frozen for the call (`ref.excl.shared`), a `*mut` write to it panics
 first (`ref.excl.alias.conflict`), and std's raw writes never reach it
 (`module.rt.ptr.write.shared`). A read there borrows across both
-(`own/derive.rs`, `frozen_params`), as a load there leaves a loop that
+(`selfhost/src/own/derive_source.hd`, `frozen`), as a load there leaves a loop that
 writes.
 
 **Elements of a room a local owns.** A buffer room owned by a local or
@@ -179,7 +179,7 @@ change the room while the copy lives:
 - a call that may write and is given an address made from a room
   pointer, or a value that holds one.
 
-`own/derive/rooms.rs` finds the last kind with one forward walk over
+`selfhost/src/own/rooms.hd` finds the last kind with one forward walk over
 def-use. An address can go where the walk cannot follow: stored through a
 reference, kept by a call, captured, or put in a context. Its owner is then
 exposed, and its room is heap memory as before. The verifier's invariant 23
@@ -270,10 +270,10 @@ an element changes in place through it and needs no move.
 
 - **Model A loans** ([Conflicts Through Aliases](../../spec/lang/13-values-and-references.md#conflicts-through-aliases)).
   A loan is live until the last use of every holder. The checker
-  gives each loan site and its holders; `hd_tir/src/own/loans.rs` places a
+  gives each loan site and its holders; `selfhost/src/tir/loans.hd` places a
   `LoanBegin` after the site and a `LoanClose` wherever its last holder
   dies, on every path; a `Drop` does not end it. A whole-program link
-  pass (`hd_tir/src/own/pointer.rs`) keeps only the loans that an access
+  pass (`selfhost/src/own/pointer`) keeps only the loans that an access
   in range may meet. Same-root conflicts stay compile errors in the
   checker.
 - **Views.** There are none. A local reference is a plain address that keeps nothing

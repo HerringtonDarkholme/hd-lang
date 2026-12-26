@@ -6,8 +6,6 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $replaced (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $self i32)
     ;; 12 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         block

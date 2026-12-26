@@ -7,6 +7,7 @@ std/rt.alloc/init_classes#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0

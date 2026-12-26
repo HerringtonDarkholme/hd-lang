@@ -83,9 +83,10 @@
     end
   )
   (func $twice (param $s.0 i32) (param $s.1 i32) (result i32)
+    ;; 13 |     t := id(s)
+    local.get $s.1
+    local.get $s.1
     ;; 14 |     t.len() + t.len()
-    local.get $s.1
-    local.get $s.1
     i32.add
   )
   (func $id (param $s.0 i32) (param $s.1 i32) (result i32 i32)

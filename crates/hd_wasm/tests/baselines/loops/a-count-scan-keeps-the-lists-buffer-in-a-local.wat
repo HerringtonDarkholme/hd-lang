@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $top (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $best i32) (local $min_tags i32)
+  (func $top (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $best i32) (local $min_tags i32) (local $t3 i32)
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
@@ -245,9 +245,7 @@
     i32.add
     i32.const 0
     call $"impl[T < Clone] List[T] #2.fill[u8]"
-    i32.const 0
     ;; 16 |     for x in 0..n:
-    local.set $capacity'1
     block
       local.get $t0
       i32.const 16 ;; &"heap-exhausted"
@@ -266,19 +264,19 @@
             loop
               block
                 block
-                  local.get $capacity'1
+                  local.get $t3
                   local.get $n
                   i32.ge_u
                   br_if 3
-                  local.get $capacity'1
-                  local.tee $t2
+                  local.get $t3
+                  local.tee $t1
                   i32.const 1
                   i32.add
-                  local.set $capacity'1
+                  local.set $t3
     ;; 17 |         if counts[x] > min_tags:
                   local.get $t0
                   i32.load $heap offset=8
-                  local.get $t2
+                  local.get $t1
                   i32.add
                   i32.load8_u $heap
                   local.get $min_tags
@@ -287,12 +285,12 @@
     ;; 18 |             min_tags = counts[x]
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t2
+                    local.get $t1
                     i32.add
                     i32.load8_u $heap
                     local.set $min_tags
     ;; 19 |             best = x
-                    local.get $t2
+                    local.get $t1
                     local.set $best
     ;; 17 |         if counts[x] > min_tags:
                   end
@@ -312,17 +310,17 @@
         loop
           block
             block
-              local.get $capacity'1
+              local.get $t3
               local.get $n
               i32.ge_u
               br_if 3
-              local.get $capacity'1
-              local.tee $t2
+              local.get $t3
+              local.tee $t1
               i32.const 1
               i32.add
-              local.set $capacity'1
+              local.set $t3
     ;; 17 |         if counts[x] > min_tags:
-              local.get $t2
+              local.get $t1
               local.get $t0
               i32.load $heap offset=16
               i32.ge_u
@@ -337,7 +335,7 @@
               end
               local.get $t0
               i32.load $heap offset=8
-              local.get $t2
+              local.get $t1
               i32.add
               i32.load8_u $heap
               local.get $min_tags
@@ -346,12 +344,12 @@
     ;; 18 |             min_tags = counts[x]
                 local.get $t0
                 i32.load $heap offset=8
-                local.get $t2
+                local.get $t1
                 i32.add
                 i32.load8_u $heap
                 local.set $min_tags
     ;; 19 |             best = x
-                local.get $t2
+                local.get $t1
                 local.set $best
     ;; 17 |         if counts[x] > min_tags:
               end

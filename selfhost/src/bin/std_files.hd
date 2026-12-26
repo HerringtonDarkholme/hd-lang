@@ -1,0 +1,229 @@
+# Writes what a compiler finds std by: the manifest of the files that ship as
+# they are, and the bundle that the playground takes instead of them. A build
+# script runs no stage, so `crates/hd_driver/build.rs` only reads this.
+#
+#     std-files OUT FILE...
+#
+# `scripts/build-stages.sh` runs it from the checkout. The files are those
+# below `lib/std`, in the order of their paths, and the compiler's entry
+# (`rt_entry.hd`). OUT holds the manifest, whose version is empty since the
+# compiler's build names itself, the bundle, and the entry's skim, each after
+# its length in bytes, a little-endian `u32`.
+#
+# The manifest and the bundle have one form, `hd_project::std_bundle`: eight
+# bytes that name it, an identity, the manifest's version, the number of
+# files, then for each its path, where its text starts among all, its text's
+# length, the hash of its text, and in a manifest its skim, which is empty
+# for a document that std's documentation includes (`cli.doc.include.std`).
+# The bundle's texts follow, without what a browser never needs
+# (`pkg.syntax.browser`). Like a compiler's sysroot archive, it is data that a
+# reader borrows from.
+#
+# Cost: one read, one lex and two skims of each source, and each text hashed
+# three times.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_text, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.syntax.browser.browser_text
+use pkg.syntax.columns.{text as put_text, word}
+use pkg.syntax.docs.below_root
+use pkg.syntax.file_skim.{file_skim, included}
+use pkg.syntax.lexer.{Lexed, lex}
+
+let ROOT: string = "lib/std/"
+let ENTRY: string = "crates/hd_driver/src/rt_entry.hd"
+let MANIFEST: string = "HDSTM\0\0\u{2}"
+let BUNDLE: string = "HDSTD\0\0\u{1}"
+# The checked runtime, whose re-exports std marks as native.
+let NATIVE: List[string] = ["rt/checked/mod.hd", "rt/checked_report/mod.hd"]
+
+# A file of std, by its path below the root.
+struct File:
+    path: string
+    text: string
+    # Its skim, empty for a document.
+    skim: List[u8]
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() < 2:
+        eprintln("usage: std-files OUT FILE...")
+        return ExitCode(2)
+    let mut texts: List[(string, string)] = []
+    for path in values.slice(1, values.len()):
+        match read_text!(Path(path)):
+            .Ok(text) => texts.push((path, text))
+            .Err(error) =>
+                eprintln("std-files: $path: $error")
+                return ExitCode(1)
+    out := match files_of(texts):
+        .Ok(out) => out
+        .Err(error) =>
+            eprintln("std-files: $error")
+            return ExitCode(1)
+    match write_bytes!(Path(values[0]), out):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("std-files: ${values[0]}: $error")
+            ExitCode(1)
+
+# What the program writes for `texts`, each a path in the checkout and its
+# text, or what is wrong with one.
+fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
+    let mut files: List[File] = []
+    let mut browser: List[File] = []
+    let mut entry: List[u8] = []
+    # Each file that documentation includes, with the line that does.
+    let mut wanted: Map[string, string] = {}
+    for (path, text) in &texts:
+        if !path.ends_with(".hd"):
+            continue
+        lexed := lex(text.to_utf8())
+        if !lexed.diagnostics.is_empty():
+            return .Err("$path: ${lexed.diagnostics[0].message}")
+        skim := file_skim(&lexed, text)
+        if path == ENTRY:
+            entry = skim
+            continue
+        below := path.strip_prefix(ROOT).ok_or("$path is no file of std")?
+        include_lines(&lexed, path, text, &mut wanted)?
+        if !NATIVE.contains(&below):
+            browser.push(File { path: below, text: browser_text(&lexed, text), skim: [] })
+        files.push(File { path: below, text: text, skim })
+    # The documents take their places among the sources.
+    let mut all: List[File] = []
+    let mut sources = files.into_iter()
+    for (path, text) in &texts:
+        if path == ENTRY:
+            continue
+        below := path.strip_prefix(ROOT).ok_or("$path is no file of std")?
+        asked := wanted.remove(&below).is_some()
+        if path.ends_with(".hd"):
+            all.push(sources.next().expect("a source per path"))
+        else if asked:
+            all.push(File { path: below, text: text, skim: [] })
+    for (path, line) in &wanted:
+        return .Err("$line: std has no file `$path`")
+    if entry.is_empty():
+        return .Err("$ENTRY is missing")
+    let mut out: List[u8] = []
+    for part in [
+        archive(MANIFEST, "native-std-manifest", &all),
+        archive(BUNDLE, "std-sources", &browser),
+        entry,
+    ]:
+        word(&mut out, u32(part.len()))
+        out.extend(part)
+    .Ok(out)
+
+# Adds the files that the documentation of `path` includes to `wanted`.
+fn include_lines(
+    lexed: &Lexed,
+    path: string,
+    text: string,
+    wanted: &mut Map[string, string],
+) -> Result[void, string]:
+    for comment in 0..lexed.tokens.com_kind.len():
+        let .Some(written) = included(lexed, text, comment) else:
+            continue
+        line := "$path:${lexed.tokens.line_of(lexed.tokens.com_start[comment]) + 1}"
+        below := below_root(written).ok_or("$line: `$written` leaves the std root")?
+        wanted[below] = line
+    .Ok(())
+
+# The manifest or the bundle of `files`, in the order of their paths, whose
+# identity is a hash of its own kind. A manifest's covers the skims: it is not
+# another's with the same sources.
+fn archive(magic: string, kind: string, files: &List[File]) -> List[u8]:
+    manifest := magic == MANIFEST
+    let mut hashed: List[u8] = []
+    put_text(&mut hashed, kind)
+    for file in files:
+        put_text(&mut hashed, file.path)
+        bytes(&mut hashed, file.text)
+    let mut directory: List[u8] = []
+    word(&mut directory, u32(files.len()))
+    let offset: u64 = 0
+    for file in files:
+        put_text(&mut directory, file.path)
+        long(&mut directory, offset)
+        long(&mut directory, u64(file.text.len()))
+        offset += u64(file.text.len())
+        let mut content: List[u8] = []
+        put_text(&mut content, "source-content-stamp")
+        bytes(&mut content, file.text)
+        put_hash(&mut directory, xxh3_128(&content))
+        if manifest:
+            for out in [&mut directory, &mut hashed]:
+                word(out, u32(file.skim.len()))
+                for byte in &file.skim:
+                    out.push(*byte)
+    let mut out = magic.to_utf8()
+    put_hash(&mut out, xxh3_128(&hashed))
+    if manifest:
+        put_text(&mut out, "")
+    out.extend(directory)
+    if !manifest:
+        for file in files:
+            bytes(&mut out, file.text)
+    out
+
+fn bytes(out: &mut List[u8], text: string) -> void:
+    out.extend(text.to_utf8())
+
+fn long(out: &mut List[u8], value: u64) -> void:
+    word(out, u32(value & 0xFFFFFFFF))
+    word(out, u32(value >> 32))
+
+fn put_hash(out: &mut List[u8], value: Hash128) -> void:
+    long(out, value.lo)
+    long(out, value.hi)
+
+tests:
+    fn made(more: List[(string, string)]) -> Result[List[u8], string]:
+        let mut texts = [
+            (ENTRY, "fn f() -> i32: 1\n"),
+            ("lib/std/a.hd", "## @include(\"./b/../guide.md\")\npub fn a() -> i32: 1 # one\n"),
+        ]
+        texts.extend(more)
+        files_of(texts)
+
+    # The parts of what the program writes.
+    fn parts(out: List[u8]) -> List[List[u8]]:
+        let mut found: List[List[u8]] = []
+        let at: usize = 0
+        while at < out.len():
+            size := usize(out[at]) + 256 * usize(out[at + 1])
+            found.push(out.slice(at + 4, at + 4 + size))
+            at += 4 + size
+        found
+
+    it("writes the manifest, the bundle and the entry's skim"):
+        found := parts(
+            made([("lib/std/guide.md", "Guide."), ("lib/std/other.md", "")]).expect("std"),
+        )
+        assert_equal(found.len(), 3)
+        text := [for part in &found => string::from_utf8_lossy(part.clone())]
+        assert(text[0].starts_with(MANIFEST) && text[1].starts_with(BUNDLE))
+        # The included document alone is in the manifest, and no text is.
+        assert_equal(found[0].slice(24, 32), [0, 0, 0, 0, 2, 0, 0, 0])
+        assert(text[0].contains("a.hd") && text[0].contains("guide.md"))
+        assert(!text[0].contains("other.md") && !text[0].contains("pub fn"))
+        assert_equal(found[1].slice(24, 28), [1, 0, 0, 0])
+        assert(text[1].ends_with("\npub fn a() -> i32: 1\n"))
+
+    it("changes a manifest's identity with a document"):
+        identity := fn(guide: string) -> List[u8]:
+            parts(made([("lib/std/guide.md", guide)]).expect("std"))[0].slice(8, 24)
+        assert(identity("Guide.") != identity("Guide!"))
+
+    it("refuses an include that std cannot resolve"):
+        assert_equal(made([]).err(), .Some("lib/std/a.hd:1: std has no file `guide.md`"))
+        outside := made([("lib/std/c.hd", "\n## @include(\"b/../../x.md\")\n")])
+        assert_equal(outside.err(), .Some("lib/std/c.hd:2: `b/../../x.md` leaves the std root"))
+
+    it("refuses a source that the lexer reports"):
+        assert(made([("lib/std/c.hd", "'")]).err().unwrap_or("").starts_with("lib/std/c.hd: "))

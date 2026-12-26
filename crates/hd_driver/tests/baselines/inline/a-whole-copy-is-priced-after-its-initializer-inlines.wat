@@ -5,14 +5,15 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $partial (param $seed i64) (param $value i64) (result i64)
-    ;; 47 |     state.update(value)
+    ;; 46 |     let mut state = fresh(seed, value)
     local.get $seed
+    ;; 47 |     state.update(value)
     i64.const 31
     i64.mul
     local.get $value
     i64.add
-    local.get $seed
     ;; 46 |     let mut state = fresh(seed, value)
+    local.get $seed
     local.get $value
     ;; 47 |     state.update(value)
     i64.add
@@ -177,10 +178,12 @@
     local.get $right
   )
   (func $constant (param $value i64) (result i64)
-    ;; 42 |     state.update(value)
+    ;; 41 |     let mut state = fresh(3, 4)
     i64.const 93
+    ;; 42 |     state.update(value)
     local.get $value
     i64.add
+    ;; 41 |     let mut state = fresh(3, 4)
     i64.const 7
     ;; 43 |     state.pair.left + state.pair.right
     i64.add

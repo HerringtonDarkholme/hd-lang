@@ -23,12 +23,12 @@ pub enum EntryKind {
     Owned,
     /// One instance's emitted unit, before the link's finish (#2423).
     Unit,
-    /// The loan facts of one program's instances, as its last link derived
-    /// them (#3342).
-    Loans,
     /// A module's uses index, beside its `check` entry under the same key:
     /// what each name it spells refers to, which references read.
     Uses,
+    /// What collection's scans of an instance asked for, beside its owned
+    /// form (#3384).
+    Scans,
 }
 
 impl EntryKind {
@@ -43,8 +43,8 @@ impl EntryKind {
         EntryKind::Lint,
         EntryKind::Owned,
         EntryKind::Unit,
-        EntryKind::Loans,
         EntryKind::Uses,
+        EntryKind::Scans,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -59,8 +59,8 @@ impl EntryKind {
             EntryKind::Lint => "lint",
             EntryKind::Owned => "owned",
             EntryKind::Unit => "unit",
-            EntryKind::Loans => "loans",
             EntryKind::Uses => "uses",
+            EntryKind::Scans => "scans",
         }
     }
 }
@@ -562,10 +562,6 @@ pub enum EntryError {
     Checksum,
     Section,
 }
-
-/// A per-program link cache, replaced wholesale on each update. This
-/// storage hint leaves the entry and index formats readable by older hd.
-pub const PROGRAM_PACK: u32 = 1;
 
 fn le<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], EntryError> {
     b.get(at..at + N)

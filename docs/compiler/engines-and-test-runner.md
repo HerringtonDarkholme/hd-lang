@@ -101,17 +101,13 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails
   is not used (`code_cache/windows.rs`).
-- **The inlining pipeline, inlining nothing.** Release uses wasmtime's
-  default pipeline, which translates and compiles one function after
-  another in one context; its keys are stable on any number of threads
-  (Cranelift 0.139 or later, wasmtime#15398). With the cache on, the dev
-  and test engines use `Inlining::Intrinsics` (no Wasm function is
-  inlined, so code and backtraces stay the same), whose pipeline
-  translates every function before it compiles any. Compiles running at
-  once on one engine share its context pool, so there a function can
-  have a few keys; a pack keeps each key a compile used within its last
-  eight writes. A process that compiles one module at a time (`hd run`,
-  `hd test`, the REPL) compiles no function on its second run.
+- **The default pipeline.** Every engine uses wasmtime's default
+  pipeline, which translates and compiles one function after another in
+  one context. Its keys are stable on any number of threads (Cranelift
+  0.139 or later, wasmtime#15398), so a second run of an unchanged program
+  compiles no function. `Inlining::Intrinsics`, which would inline nothing
+  in a core module, translates every function before it compiles any and
+  holds them all: past 11 GB for the compiler's own test program.
 
 ### 18.3 Instantiation
 
@@ -179,8 +175,8 @@ browser does not provide is refused before it starts.
 
 1. `hd check --tests`, then the test plan: **one test program per
    package**, holding every module's `tests:` cases and every integration
-   test file's (`hd_driver::test_programs`, joined by
-   `hd_command::test_cmd::one_program`), and one program per doc test,
+   test file's (`hd_driver::test_programs`, built by
+   `build_programs` in `crates/hd_command/src/test_cmd.rs`), and one program per doc test,
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
@@ -231,9 +227,13 @@ program. On Node, `WebAssembly.instantiate` allocates per-instance arrays
 sized by the program's defined function count, and the instance's garbage
 collection walks them. One program of K cases and F functions, with F
 growing with K, costs K × F: quadratic in the suite. wasmtime's
-`InstancePre` instantiate has no per-function cost. So `hd test` builds
-the package's test program as chunks: programs whose defined functions
-are close to what their own cases reach.
+`InstancePre` instantiate has no per-function cost. So on Node `hd test`
+builds the package's test program as chunks: programs whose defined
+functions are close to what their own cases reach. On wasmtime it builds one
+program: a chunk would save its cases nothing, and would collect, link and
+compile its own copy of the code that the chunks share. For the compiler's
+own package, a cold `hd test --release` takes 166 s as one program and 189 s
+as chunks (4 cores).
 
 - **The price.** A case costs b × F, for a cost b per defined function
   per instance (instantiation and garbage collection). One more chunk
@@ -267,7 +267,7 @@ are close to what their own cases reach.
 - **Running.** `hd test` makes each chunk its own program, and each case
   names its chunk. On Node, a batch's programs compile at once and each
   takes the share of the `--jobs` budget its cases have, at least one
-  worker. wasmtime makes one `InstancePre` per chunk. Results go through
+  worker. wasmtime makes one `InstancePre` per program. Results go through
   the one release cursor in content order. Output, case order and
   `repro:` lines are those of one program.
 - **Cost test.** Each instance's work is pinned by count:
@@ -288,7 +288,7 @@ are close to what their own cases reach.
 ### 19.2 Listing Cases
 
 - The `hd.runtime` section lists each case's export, name, kind (`it`,
-  `it_each`, `it_prop`, doc test), file and line (`hd_wasm::meta`). The
+  `it_each`, `it_prop`, doc test), file and line. The
   test plan (`hd_run::tests_model::TestPlan`) lists the cases in content
   order, after `--filter`.
 - **`it_each`** rows are evaluated at run time

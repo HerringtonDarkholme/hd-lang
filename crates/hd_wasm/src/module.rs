@@ -124,7 +124,40 @@ impl std::ops::Add<u32> for DataAddr {
     }
 }
 
-pub use hd_layout::Val;
+/// A scalar value class (rustc's `Primitive`). An address is an `i32` on
+/// Wasm32 and an `i64` on Wasm64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Val {
+    I32,
+    I64,
+    F32,
+    F64,
+    /// A Wasm `v128`: up to 16 bytes of a `std.simd` vector's lanes.
+    V128,
+}
+
+/// Which count a shim, the retain or the release of a value of one type,
+/// states (`selfhost/src/layout/shims.hd`, `selfhost/src/emit/count.hd`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shim {
+    Retain,
+    Release,
+    /// The release of a value in a cell, under the drop slots after it
+    /// (`selfhost/src/own/elaborate.hd`).
+    CellDrop,
+}
+
+/// Which of a value's counted parts a shim counts. A function value's
+/// input whose `Drop` ownership the callee takes splits them: the thin
+/// counted references, lent (`Thin`), and every other part, hooks included,
+/// transferred (`Rest`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Portion {
+    #[default]
+    All,
+    Thin,
+    Rest,
+}
 
 /// An explicit storage address. A binding keeps its original cell when a
 /// later input first takes a reference to it.
@@ -191,13 +224,7 @@ impl Session {
 
 /// A count shim emission request: its type, kind, portion, whether it
 /// takes its value by value, and its function key ([`Module::shim_key`]).
-pub type ShimRequest = (
-    hd_types::Ty,
-    hd_layout::shims::Shim,
-    hd_layout::shims::Portion,
-    bool,
-    Hash128,
-);
+pub type ShimRequest = (hd_types::Ty, Shim, Portion, bool, Hash128);
 
 /// The vtable instruction `at` of the unit's instance gives a value of type
 /// `from`. Collection's number for it is this link's, so the unit names the
@@ -265,25 +292,12 @@ pub struct Facts {
     pub init_values: BTreeMap<Hash128, Vec<InitValue>>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,
-    /// The bang methods that some call awaits at once through a trait
-    /// value, whose vtables carry a drive slot (§23.39).
-    pub driven: hd_base::HashSet<hd_base::DefId>,
-    /// Methods synchronously consumed by `block_on`, with caller-local host storage.
-    pub blocking_driven: hd_base::HashSet<hd_base::DefId>,
-    /// Closed-program methods whose dynamic calls all use drive slots.
-    /// Their vtables need no normal cold-constructor slot.
-    pub drive_only: hd_base::HashSet<hd_base::DefId>,
-    /// Ready bodies have no resume ABI; their cold frames only cancel before polling.
-    pub ready: hd_base::HashSet<Hash128>,
     /// The std runtime every linked program provides to its helpers.
     pub runtime: crate::Runtime,
     /// Each instance by its key, for a caller to read how its callee takes
     /// its parameters (`crates/hd_wasm/DESIGN.md` §23.25). Emission reads
     /// it through [`Module::inst`], which records the read.
     inst_of: hd_base::HashMap<Hash128, hd_base::InstId>,
-    /// Per instance, what its worker takes or gives by address, once
-    /// (`emit/indirect.rs`).
-    pub(crate) indirect_params: Vec<Option<crate::emit::IndirectParams>>,
     /// The top-level bindings some reference refers to, by path hash:
     /// each lives in a static slot at this address, not in Wasm globals
     /// (`crates/hd_wasm/DESIGN.md` §23.20).
@@ -313,27 +327,6 @@ pub struct Facts {
     /// A reachable `thread_spawn`, which exports `hd.thread`: the heap is
     /// then a shared memory the host gives (`module.rt.thread.heap`).
     pub threads: bool,
-    /// The types whose objects a pointer loan may hold (model A,
-    /// `emit/borrow.rs`), true where the loan may be exclusive; empty, no
-    /// access through a `*T` checks a borrow state.
-    pub lent: hd_base::HashMap<hd_types::Ty, bool>,
-    /// The pointer loans elision keeps (`hd_tir::own::pointer`): by instance,
-    /// the instruction that takes the loan, and the dereference it lies at.
-    pub kept: hd_base::HashSet<crate::emit::LoanSite>,
-    /// At least one retained loan can cross a return boundary.
-    pub returned_loans: bool,
-    /// The sites of [`Module::kept`], by instance: a `LoanBegin` whose
-    /// site keeps no loan lowers to nothing.
-    pub kept_sites: hd_base::HashSet<(hd_base::InstId, u32)>,
-    /// The objects each access crosses, by instance and instruction
-    /// (`hd_tir::own::pointer::Decisions::crossed`): the accesses the
-    /// emitter checks.
-    pub crossed: hd_base::HashMap<(hd_base::InstId, u32), hd_tir::own::pointer::Crossed>,
-    /// The types of the objects a trait value of each trait may hold:
-    /// those the program converts to it or to a trait below it
-    /// (`hd_tir::own::pointer`), so a loan on a `*mut dyn` receiver's object
-    /// holds one of them.
-    pub dyn_types: hd_base::HashMap<hd_base::DefId, Vec<hd_types::Ty>>,
 }
 
 /// The module under construction.
@@ -354,7 +347,7 @@ pub struct Module {
     /// Each count shim emission asked for (`emit::shims`), by shape and
     /// kind: its key. Types of one shape share it; each is queued once, the
     /// first type of its shape, so the drain ends.
-    pub shims: hd_base::HashMap<(Hash128, hd_layout::shims::Shim, bool), Hash128>,
+    pub shims: hd_base::HashMap<(Hash128, Shim, bool), Hash128>,
     pub shim_queue: Vec<ShimRequest>,
     /// With origins: what each static data address holds, for
     /// development tools ([`crate::StaticData`]).
@@ -379,13 +372,8 @@ impl Module {
                 slot_consts: BTreeMap::default(),
                 init_values: BTreeMap::default(),
                 open_world: Default::default(),
-                driven: hd_base::HashSet::default(),
-                blocking_driven: hd_base::HashSet::default(),
-                drive_only: hd_base::HashSet::default(),
-                ready: hd_base::HashSet::default(),
                 runtime: *runtime,
                 inst_of: hd_base::HashMap::default(),
-                indirect_params: Vec::new(),
                 addressed: hd_base::HashMap::default(),
                 objects: hd_base::HashSet::default(),
                 binding_slots: hd_base::HashMap::default(),
@@ -395,12 +383,6 @@ impl Module {
                 cold_insts: BTreeSet::default(),
                 never_insts: BTreeSet::default(),
                 threads: false,
-                lent: hd_base::HashMap::default(),
-                kept: hd_base::HashSet::default(),
-                returned_loans: false,
-                kept_sites: hd_base::HashSet::default(),
-                crossed: hd_base::HashMap::default(),
-                dyn_types: hd_base::HashMap::default(),
             }),
             slots: Vec::new(),
             const_inits: BTreeMap::default(),

@@ -154,9 +154,7 @@ pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[voi
             count.count_address(&mut em.code, em.link.retain, known, retain)
         _ => count_portion(em, lies, t, ALL, retain)?
     if em.code.f.origins.is_some():
-        subject := match em.link.shown.get(&t):
-            .Some(shown) => shown.subject
-            .None => ""
+        subject := em.link.shown(t).subject
         action := if retain: CountAction.Retain else: CountAction.Release
         why := em.code.f.reason.clone()
         em.code.f.note_count(from, action, subject, why.unwrap_or(.Conservative("drop")))

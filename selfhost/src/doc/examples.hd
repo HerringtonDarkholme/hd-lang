@@ -1,0 +1,657 @@
+## Doc tests (spec/lang/10-modules.md "Doc Tests",
+## `crates/hd_tir/DESIGN.md` §4.13.9): each fenced `hd` block in a
+## documentation comment of a module under the source root is a test of its
+## own. A file's comments give the blocks, with the lines of the files that
+## they include (`cli.doc.include`) in place, and its tokens the declaration
+## that each documents. A doc test becomes a program whose lines map back to
+## the lines they came from (`cli.test.doc.source`).
+use std.cmp.{max, min}
+use std.collections.Set
+use pkg.syntax.docs.{below_root, include_path, line_text}
+use pkg.syntax.file_skim.included as include_line
+use pkg.syntax.kind.{ENUM_DECL, FN_DECL, IMPL_DECL, STRUCT_DECL, TESTS_BLOCK, TRAIT_DECL, TYPE_DECL}
+use pkg.syntax.layout.{closes, opens}
+use pkg.syntax.lexer.{Lexed, MODULE_DOC, NONE, PLAIN, TokenBuf, lex}
+use pkg.syntax.names.top_level_names
+use pkg.syntax.parser.parse
+use pkg.syntax.token.{
+    AT,
+    COLON,
+    COLON_COLON,
+    DOT,
+    IDENT,
+    KW_ENUM,
+    KW_FN,
+    KW_FOR,
+    KW_IMPL,
+    KW_PUB,
+    KW_STRUCT,
+    KW_TRAIT,
+    KW_TYPE,
+    L_BRACKET,
+    L_PAREN,
+}
+
+## How far a doc test's program indents each line of its `it` body: a
+## column there is this much past the column of the block's code
+## (`cli.test.doc.update-prefix`).
+let BODY_INDENT: usize = 4
+let PAD: string = "    "
+
+## Where a line of a program comes from.
+@derive(Eq, Debug)
+pub struct Source:
+    ## 0 for the source, else 1 past the include line's place among the
+    ## file's.
+    pub file: usize
+    ## The 1-based line there.
+    pub line: usize
+    ## The 0-based line of the block.
+    pub at: usize
+    ## How many columns the program's text sits right of where it sits in
+    ## the block (`cli.test.doc.update-prefix`): the body's indentation in
+    ## the test case, 0 or less for a line moved out of it.
+    pub shift: i32
+
+## One doc test.
+pub struct DocTest:
+    ## `doc <module>.<item>[i]`, or `doc <module>[i]` for module
+    ## documentation (`cli.test.doc.name`).
+    pub name: string
+    ## The block as its documentation writes it.
+    pub code: string
+    ## The program's `use` lines, top-level declarations and the contents of
+    ## its `tests:` blocks (`module.test.doc.uses`,
+    ## `module.test.doc.declarations`, `module.test.doc.tests-block`).
+    pub head: string
+    ## The line that opens the test case, with its `pass` when it has no
+    ## code.
+    pub registration: string
+    ## The rest of the block, the test case's body
+    ## (`module.test.doc.body`).
+    pub body: string
+    ## Where each line of the program comes from.
+    pub lines: List[Source]
+    ## `CODE` of a `# error: CODE` line: a compile-fail doc test
+    ## (`module.test.doc.compile-fail`).
+    pub compile_fail: string?
+    # How many top-level statements the body has.
+    statements: usize
+
+## An include line whose file cannot be read (`cli.doc.include.span`).
+@derive(Eq, Debug)
+pub struct IncludeError:
+    ## The path as written.
+    pub path: string
+    pub message: string
+    ## The 1-based line, and the columns of its comment's start and end.
+    pub line: usize
+    pub column: usize
+    pub end_column: usize
+
+## What a file's documentation holds.
+pub struct Documentation:
+    ## The path of each include line below the root, in order.
+    pub includes: List[string] = []
+    pub examples: List[DocTest] = []
+
+# A line of documentation, without its markers.
+struct Line:
+    text: string
+    # As `Source`'s.
+    file: usize
+    line: usize
+
+# Consecutive documentation lines at one indentation.
+struct Block:
+    # The 0-based lines of the first and the last comment.
+    first: usize
+    last: usize
+    indent: usize
+    module: bool
+    lines: List[Line]
+
+## The documentation of `text`, whose module is `module` below the package
+## root. `read` gives a file by its path below `root`, "package" or "std",
+## or what is wrong with it, which ends the file at that line. An included
+## file's own include lines stay text (`cli.doc.include.nested`). Without
+## `examples` only the includes are read. Cost: one lex of `text`, one read per
+## include line, one parse per doc test, and the lines.
+pub fn documentation(
+    text: string,
+    module: string,
+    root: string,
+    examples: bool,
+    read: fn(string) -> Result[string, string],
+) -> Result[Documentation, IncludeError]:
+    let mut out = Documentation {}
+    includes := text.contains("@include(")
+    if !includes && !(examples && text.contains("```")):
+        return .Ok(out)
+    lexed := lex(text.to_utf8())
+    blocks := blocks_of(&lexed, text, root, read, &mut out.includes)?
+    if examples:
+        doc_tests(&lexed, text, module, &blocks, &mut out.examples)
+    .Ok(out)
+
+# The documentation blocks of a file, in order, their include lines expanded.
+fn blocks_of(
+    lexed: &Lexed,
+    text: string,
+    root: string,
+    read: fn(string) -> Result[string, string],
+    includes: &mut List[string],
+) -> Result[List[Block], IncludeError]:
+    tokens := &lexed.tokens
+    let mut out: List[Block] = []
+    for c in 0..tokens.com_kind.len():
+        if tokens.com_kind[c] == PLAIN:
+            continue
+        line := tokens.line_of(tokens.com_start[c])
+        start := usize(tokens.line_start[line])
+        before := text.slice(start, usize(tokens.com_start[c]))
+        if !before.trim().is_empty():
+            continue
+        indent := before.len()
+        module := tokens.com_kind[c] == MODULE_DOC
+        joins := match out.last():
+            .Some(b) => b.last + 1 == line && b.indent == indent
+            .None => false
+        if !joins:
+            out.push(Block { first: line, last: line, indent, module, lines: [] })
+        k := out.len() - 1
+        out[k].last = line
+        let .Some(written) = include_line(lexed, text, c) else:
+            own := line_text(text, tokens, c)
+            out[k].lines.push(Line { text: own, file: 0, line: line + 1 })
+            continue
+        below := below_root(written)
+        content := match below:
+            .Some(path) => read(path)
+            .None if written.starts_with("/") =>
+                .Err("the include path must be relative to the $root root")
+            .None => .Err("the include path leaves the $root root")
+        match content:
+            .Ok(content) =>
+                includes.push(below.unwrap_or(written))
+                file := includes.len()
+                let n: usize = 0
+                for each in content.lines():
+                    n += 1
+                    out[k].lines.push(Line { text: each, file, line: n })
+                if n == 0:
+                    out[k].lines.push(Line { text: "", file, line: 1 })
+            .Err(message) =>
+                end := text.slice(start, usize(tokens.com_end[c]))
+                return .Err(
+                    IncludeError {
+                        path: written,
+                        message,
+                        line: line + 1,
+                        column: before.chars().count() + 1,
+                        end_column: end.chars().count() + 1,
+                    },
+                )
+    .Ok(out)
+
+# Adds the doc tests of `blocks`.
+fn doc_tests(
+    lexed: &Lexed,
+    text: string,
+    module: string,
+    blocks: &List[Block],
+    out: &mut List[DocTest],
+) -> void:
+    let mut items = Items::new(lexed, text)
+    let mut counts: Map[string, usize] = {}
+    shown := if module == "": "pkg" else: module
+    for block in blocks:
+        name := if block.module:
+            "doc $shown"
+        else:
+            match items.documented(block):
+                .Some(item) => "doc $shown.$item"
+                .None => continue
+        # The code of the open fence, when it is an `hd` one
+        # (`module.test.doc.fence`).
+        let mut fence: List[Line]? = .None
+        let open = false
+        for line in &block.lines:
+            t := line.text.trim()
+            match t.strip_prefix("```"):
+                .Some(info) =>
+                    if !open:
+                        open = true
+                        if info.trim() == "hd":
+                            fence = .Some([])
+                        continue
+                    open = false
+                    match fence.take():
+                        .Some(code) =>
+                            index := counts.get(&name).copied().unwrap_or(0)
+                            counts[name] = index + 1
+                            out.push(program("$name[$index]", code))
+                        .None => pass
+                .None =>
+                    match &mut fence:
+                        .Some(code) =>
+                            code.push(Line { text: line.text, file: line.file, line: line.line })
+                        .None => pass
+
+# The declarations that a file's blocks document, found in the order of the
+# blocks: each walk over the tokens goes forward only.
+struct Items['a]:
+    lexed: &'a Lexed
+    text: string
+    # For each bracket that opens, the token that closes it.
+    closer: Map[usize, usize]
+    # The first token of the lines above, whose indentations rise: each is
+    # the nearest line above that is indented less than the next.
+    above: List[usize]
+    # The next line to put there.
+    line: usize = 0
+    token: usize = 0
+    # The tokens and lines looked at: the counted test's work.
+    steps: usize = 0
+
+impl['a] Items['a]:
+    fn new(lexed: &'a Lexed, text: string) -> Items['a]:
+        let mut closer: Map[usize, usize] = {}
+        let mut open: List[usize] = []
+        for i in 0..lexed.tokens.len():
+            if opens(lexed.tokens.kind[i]):
+                open.push(i)
+            else if closes(lexed.tokens.kind[i]):
+                match open.pop():
+                    .Some(at) => closer[at] = i
+                    .None => pass
+        Items { lexed, text, closer, above: [] }
+
+    # The item that `block` documents (`lex.doc.attach`), a member under its
+    # owner. Its attributes are part of it, so its name follows them.
+    fn documented(&mut self, block: &Block) -> string?:
+        lexed := self.lexed
+        tokens := &lexed.tokens
+        while self.token < tokens.len() && tokens.line_of(tokens.start[self.token]) <= block.last:
+            self.token += 1
+            self.steps += 1
+        let at = self.token
+        let below = block.last + 1
+        while at < tokens.len():
+            if tokens.line_of(tokens.start[at]) > below:
+                return .None
+            if tokens.kind[at] != AT:
+                break
+            self.steps += 1
+            # Past its name, as `@derive`, `@a.b` or `@annotate::[F]`, and
+            # its arguments.
+            at += 2
+            while self.has(at, DOT) || self.has(at, COLON_COLON):
+                at = self.past_group(at + 1)?
+            if self.has(at, L_PAREN):
+                at = self.past_group(at)?
+            below = tokens.line_of(tokens.start[min(at, tokens.len()) - 1]) + 1
+        name := self.declared(at, block.indent > 0)?
+        if block.indent == 0:
+            return .Some(name)
+        header := self.outer(block)?
+        owner := self.owner(header)?
+        .Some("$owner.$name")
+
+    # The token after token `at`, or after the bracket that it opens.
+    fn past_group(&self, at: usize) -> usize?:
+        if at < self.lexed.tokens.len() && opens(self.lexed.tokens.kind[at]):
+            .Some(self.closer.get(&at).copied()? + 1)
+        else:
+            .Some(at + 1)
+
+    # The first token of the nearest line above `block` that is indented
+    # less.
+    fn outer(&mut self, block: &Block) -> usize?:
+        while self.line < block.first:
+            first := self.lexed.tokens.line_tok[self.line]
+            self.line += 1
+            self.steps += 1
+            if first != NONE:
+                indent := self.column(usize(first))
+                self.within(indent)
+                self.above.push(usize(first))
+        self.within(block.indent)
+        match self.above.last():
+            .Some(token) => .Some(token)
+            .None => .None
+
+    # Drops the lines above that are not indented less than `indent`.
+    fn within(&mut self, indent: usize) -> void:
+        while !self.above.is_empty() && self.column(self.above[self.above.len() - 1]) >= indent:
+            _ := self.above.pop()
+            self.steps += 1
+
+    fn column(&self, token: usize) -> usize:
+        tokens := &self.lexed.tokens
+        start := tokens.start[token]
+        usize(start - tokens.line_start[tokens.line_of(start)])
+
+    fn has(&self, i: usize, kind: u8) -> bool:
+        i < self.lexed.tokens.len() && self.lexed.tokens.kind[i] == kind
+
+    # The name that token `i` starts with, if it is a word.
+    fn word(&self, i: usize) -> string?:
+        tokens := &self.lexed.tokens
+        if i >= tokens.len():
+            return .None
+        word := self.text.slice(usize(tokens.start[i]), usize(tokens.end[i]))
+        let end: usize = 0
+        for (at, c) in word.char_indices():
+            if !c.is_alphanumeric() && c != '_':
+                break
+            end = at + c.len_utf8()
+        if end == 0: .None else: .Some(word.slice(0, end))
+
+    # The name that the declaration at token `at` declares: a function's or
+    # a type's, and for a member also a field's or a variant's.
+    fn declared(&self, at: usize, member: bool) -> string?:
+        first := if self.has(at, KW_PUB): at + 1 else: at
+        for keyword in [KW_FN, KW_STRUCT, KW_ENUM, KW_TRAIT, KW_TYPE]:
+            if self.has(first, keyword):
+                return self.word(first + 1)
+        if member: self.word(first) else: .None
+
+    # The type that the header at token `at` is about.
+    fn owner(&self, at: usize) -> string?:
+        first := if self.has(at, KW_PUB): at + 1 else: at
+        for keyword in [KW_STRUCT, KW_ENUM, KW_TRAIT]:
+            if self.has(first, keyword):
+                return self.word(first + 1)
+        if !self.has(first, KW_IMPL):
+            return .None
+        let named = first + 1
+        # A generic block, `impl[T < Ord] List[T]:`, names its owner after
+        # its parameter list.
+        if self.has(named, L_BRACKET):
+            named = self.past_group(named)?
+        let i = named
+        while i < self.lexed.tokens.len() && !self.has(i, COLON):
+            if self.has(i, KW_FOR):
+                named = i + 1
+            i += 1
+        self.word(named)
+
+## The code of a hidden line of a doc test (`module.test.doc.hidden`): a
+## line whose first character is `\`, without that marker and one space
+## after it. `\` is no hd token, so no hd line can start with it, and `#`
+## and `~` already mean something in hd. `.None` for a shown line.
+pub fn hidden_line(line: string) -> string?:
+    rest := line.strip_prefix("\\")?
+    .Some(rest.strip_prefix(" ").unwrap_or(rest))
+
+# How many of the lines are the doc test's `use` header: its leading `use`
+# lines and blank lines (`module.test.doc.uses`). A grouped `use` may span
+# lines: its lines stay with the header until its braces close. One pass; a
+# `#` comment's braces do not count.
+fn header_len(lines: &List[string]) -> usize:
+    let open: usize = 0
+    let count: usize = 0
+    for l in lines:
+        t := l.trim()
+        header := open > 0 || t == "" || t.starts_with("use ") || t.starts_with("pub use ")
+        if !header:
+            break
+        code := match t.split_once("#"):
+            .Some((c, _)) => c
+            .None => t
+        let opened: usize = 0
+        let closed: usize = 0
+        for b in code.bytes():
+            if b == 0x7B:
+                opened += 1
+            else if b == 0x7D:
+                closed += 1
+        open = if open + opened > closed: open + opened - closed else: 0
+        count += 1
+    count
+
+## The lines of a doc test's code, each without its hidden-line marker, and
+## whether it is hidden (`cli.doc.example.hidden`). The `use` header is
+## hidden with the marked lines. One pass over the lines.
+pub fn example_lines(code: string) -> List[(bool, string)]:
+    let mut hidden: List[bool] = []
+    let mut texts: List[string] = []
+    for l in code.split("\n"):
+        marked := hidden_line(l)
+        hidden.push(marked.is_some())
+        texts.push(marked.unwrap_or(l))
+    header := header_len(&texts)
+    [for i in 0..texts.len() => (hidden[i] || i < header, texts[i])]
+
+# Where a line of a doc test's block goes in its program.
+@derive(Eq)
+enum Role:
+    # The test case's body, indented by [`BODY_INDENT`].
+    Body
+    # The program's top level, with this many columns of indentation
+    # removed: a declaration, or a line inside a `tests:` block.
+    Top(usize)
+    # A `tests:` block's own header line, which the program drops.
+    Dropped
+
+fn blank(line: string) -> bool:
+    line.trim().is_empty()
+
+fn indent_of(line: string) -> usize:
+    line.len() - line.trim_start().len()
+
+# `line` from its byte `at`, or nothing when no character starts there.
+fn past(line: string, at: usize) -> string:
+    if at > line.len(): "" else: line.get(at, line.len()).unwrap_or("")
+
+# The least indentation of the lines `lo..hi` that are not blank.
+fn least_indent(lines: &List[string], lo: usize, hi: usize) -> usize?:
+    let least: usize? = .None
+    for i in lo..hi:
+        if !blank(lines[i]):
+            indent := indent_of(lines[i])
+            least = .Some(min(indent, least.unwrap_or(indent)))
+    least
+
+# The role of each line of a doc test's block after its `use` lines
+# (`module.test.doc.declarations`, `module.test.doc.tests-block`), and how
+# many top-level statements stay in the body. The lines parse once as a
+# module, so a declaration is what the parser reads as one at top level,
+# decorated or not, whatever lines it spans.
+fn roles(lines: &List[string]) -> (List[Role], usize):
+    let mut out = [for _ in 0..lines.len() => Role.Body]
+    base := least_indent(lines, 0, lines.len()).unwrap_or(0)
+    parsed := parse(ended(&[for l in lines => past(*l, base)]).to_utf8())
+    tokens := &parsed.tokens
+    let statements: usize = 0
+    if lines.is_empty():
+        return (out, 0)
+    for node in parsed.tree.children(0):
+        let (first, last) = (parsed.tree.first_token[node], parsed.tree.last_token[node])
+        if first == NONE:
+            continue
+        kind := parsed.tree.kind[node]
+        moved := (
+            tokens.kind[usize(first)] == AT
+            || kind == FN_DECL
+            || kind == STRUCT_DECL
+            || kind == ENUM_DECL
+            || kind == TRAIT_DECL
+            || kind == IMPL_DECL
+            || kind == TYPE_DECL
+            || kind == TESTS_BLOCK
+        )
+        if !moved:
+            statements += 1
+            continue
+        lo := tokens.line_of(tokens.start[usize(first)])
+        hi := min(tokens.line_of(tokens.start[usize(last)]), lines.len() - 1)
+        if kind == TESTS_BLOCK && lo < hi:
+            # Its contents go to the top level, at the indentation of the
+            # block's own top level.
+            inner := least_indent(lines, lo + 1, hi + 1).unwrap_or(base)
+            out[lo] = Role.Dropped
+            for i in lo + 1..hi + 1:
+                out[i] = Role.Top(inner)
+        else:
+            for i in lo..hi + 1:
+                out[i] = Role.Top(base)
+    (out, statements)
+
+# The doc test `name` of the lines `block`: its leading `use` lines, its
+# top-level declarations and the contents of its top-level `tests:` blocks,
+# then the rest as the trailing body of `it(NAME)`, indented by
+# [`BODY_INDENT`]. Hidden lines are compiled without their marker
+# (`module.test.doc.hidden`), so a hidden declaration moves too. Cost: one
+# parse of the block and one pass per role.
+fn program(name: string, block: List[Line]) -> DocTest:
+    # A hidden line's text moves left by its marker's width.
+    let mut code: List[string] = []
+    let mut marks: List[i32] = []
+    let compile_fail: string? = .None
+    for line in &block:
+        shown := hidden_line(line.text).unwrap_or(line.text)
+        marks.push(i32(line.text.len() - shown.len()))
+        code.push(shown)
+        if compile_fail.is_none():
+            compile_fail = match shown.split_once("# error:"):
+                .Some((_, rest)) => .Some(rest.split_whitespace().next().unwrap_or(""))
+                .None => .None
+    split := header_len(&code)
+    let mut lines: List[Source] = []
+    source := fn(at: usize, shift: i32) -> Source:
+        Source { file: block[at].file, line: block[at].line, at, shift }
+    let mut head: List[string] = []
+    for at in 0..split:
+        head.push(code[at])
+        lines.push(source(at, -marks[at]))
+    let (places, statements) = roles(&code.slice(split, code.len()))
+    let mut case: List[usize] = []
+    for k in 0..places.len():
+        at := split + k
+        match places[k]:
+            .Top(by) =>
+                head.push(past(code[at], by))
+                lines.push(source(at, -i32(by) - marks[at]))
+            .Body => case.push(at)
+            .Dropped => pass
+    # The test case stands where its first line of text does.
+    opens := case.iter()
+        .copied()
+        .find(fn(at): !blank(code[*at]))
+        .unwrap_or(if split < code.len(): split else: max(split, 1) - 1)
+    let registration = "it(\"$name\"):\n"
+    let stands = if code.is_empty():
+        Source { file: 0, line: 1, at: 0, shift: 0 }
+    else:
+        source(opens, 0)
+    lines.push(stands.clone())
+    if !case.iter().copied().any(fn(at): !blank(code[*at]) && !code[*at].trim().starts_with("#")):
+        registration += "${PAD}pass\n"
+        lines.push(stands)
+    let mut body: List[string] = []
+    for at in case:
+        body.push(if blank(code[at]): code[at] else: PAD + code[at])
+        lines.push(source(at, i32(BODY_INDENT) - marks[at]))
+    DocTest {
+        name,
+        code: [for line in &block => line.text].join("\n"),
+        head: ended(&head),
+        registration,
+        body: ended(&body),
+        lines,
+        compile_fail,
+        statements,
+    }
+
+# `lines`, each with its line end.
+fn ended(lines: &List[string]) -> string:
+    if lines.is_empty(): "" else: lines.join("\n") + "\n"
+
+impl DocTest:
+    ## The program as one REPL input, in the compiler's declaration order:
+    ## the `use` lines and top-level declarations, then the test case's
+    ## body. A REPL input checks each top-level statement as its own body
+    ## (`cli.repl.input-types`), so a body of several statements becomes one
+    ## suspending function, called once, to keep its own inference
+    ## (`types.literal.local.class.open`). One statement stays at the top
+    ## level, which keeps an expression's shown value (`cli.repl.value`).
+    ## The session keeps the uses, the declarations and that function; the
+    ## body's bindings are its locals and end with the call. Cost: one pass
+    ## over the body, one lex of the head when the body is wrapped, and one
+    ## of the input when it asserts.
+    pub fn repl_input(&self) -> string:
+        let input = self.head
+        if self.statements > 1:
+            let taken: Set[string] = top_level_names(&lex(self.head.to_utf8()), self.head)
+                .into_iter()
+                .collect()
+            let name = "example"
+            let n: usize = 0
+            while taken.contains(&name):
+                n += 1
+                name = "example_$n"
+            # Without the blank lines around it, as the function's suite.
+            let from: usize = 0
+            for line in self.body.split("\n"):
+                if !blank(line):
+                    break
+                from += line.len() + 1
+            input += "fn $name!():\n${self.body.slice(from, self.body.len()).trim_end()}\n$name!()\n"
+        else:
+            for line in self.body.lines():
+                input += (if blank(line): line else: line.slice(BODY_INDENT, line.len())) + "\n"
+        testing_import(input) + input
+
+# The import of what `text` asserts with, since the REPL lacks the
+# assertions of a doc test's prelude: only for bare calls of names that the
+# text does not declare or import. Cost: one lex and two passes over the
+# tokens, however many calls there are.
+fn testing_import(text: string) -> string:
+    if !text.contains("assert"):
+        return ""
+    lexed := lex(text.to_utf8())
+    tokens := &lexed.tokens
+    let mut needed: List[string] = []
+    for i in 1..tokens.len():
+        if tokens.kind[i] != L_PAREN || tokens.kind[i - 1] != IDENT:
+            continue
+        if i > 1:
+            before := tokens.kind[i - 2]
+            if before == DOT || before == COLON_COLON || before == KW_FN:
+                continue
+        word := text.slice(usize(tokens.start[i - 1]), usize(tokens.end[i - 1]))
+        if (word == "assert" || word == "assert_equal") && !needed.contains(&word):
+            needed.push(word)
+    if needed.is_empty():
+        return ""
+    taken := top_level_names(&lexed, text)
+    needed.retain(fn(name): !taken.contains(name))
+    needed.sort()
+    match needed.len():
+        0 => ""
+        1 => "use std.testing.${needed[0]}\n"
+        _ => "use std.testing.{assert, assert_equal}\n"
+
+tests:
+    # `n` members far below their owner's header, then `n` blocks above an
+    # attribute whose bracket nothing closes.
+    it("finds what blocks document in work linear in the file"):
+        fn work(n: usize) -> usize:
+            text := (
+                "enum E:\n"
+                + "    ## Doc.\n    @a(1)\n    A\n".repeat(n)
+                + "## Doc.\n@a(\n".repeat(n)
+            )
+            lexed := lex(text.to_utf8())
+            let mut ignored: List[string] = []
+            blocks := blocks_of(&lexed, text, "", fn(_p): .Err(""), &mut ignored)
+            let mut items = Items.new(&lexed, text)
+            let named: usize = 0
+            for block in &blocks.unwrap_or_else(fn(_e): []):
+                named += if items.documented(block) == .Some("E.A"): 1 else: 0
+            assert_equal(named, n)
+            items.steps
+        small := work(100)
+        assert(small > 0 && work(1000) < 11 * small, "100 of each take $small")

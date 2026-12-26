@@ -55,7 +55,7 @@ pub fn member_lines(src: &Src, block: usize) -> List[MemberLine]:
     let mut out: List[MemberLine] = []
     let .Some(body) = src.child(block, BLOCK) else:
         return out
-    for line in src.children(body):
+    for line in src.each(body):
         if src.kind(line) != DERIVATION:
             continue
         words := src.tokens(line)
@@ -438,7 +438,7 @@ fn session_facts(
 fn member_nodes(src: &Src, decl: usize) -> List[usize]:
     let .Some(body) = src.child(decl, BLOCK) else:
         return []
-    [for c in src.children(body) if [DATA_FIELD, PARAMETER, EMBEDDED_FIELD, ENUM_VARIANT].contains(
+    [for c in src.each(body) if [DATA_FIELD, PARAMETER, EMBEDDED_FIELD, ENUM_VARIANT].contains(
         &src.kind(c),
     ) => c]
 

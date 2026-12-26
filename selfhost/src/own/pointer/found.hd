@@ -1,0 +1,136 @@
+## What a body's pointers access and lend, found from the body alone: one
+## `Found` a sub-body. The decisions (`pkg.own.pointer.decide`) read these
+## and no body, so the job that owns a body can find them beside others.
+use std.collections.Set
+use pkg.own.pointer.context.PointerCx
+use pkg.own.pointer.facts.{
+    Access,
+    Prepared,
+    accesses,
+    erased_at,
+    lent_receiver,
+    mutable,
+    pointer_locals,
+    prepare,
+}
+use pkg.own.pointer.loans.{Loan, loans}
+use pkg.tir.body.{Body, is_call, word}
+use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, DEFAULT_CALL, READ, REF, STORE}
+use pkg.tir.topo.view
+
+## How a body uses a top-level binding, a bit each. It writes it or a place in
+## it, through a store, a change in place or a `&mut`; a store of the whole
+## binding is another matter, since the binding's own init is no write
+## (`ref.excl.alias.global`).
+pub let WRITTEN: u32 = 1
+pub let STORED: u32 = 2
+## A reference names it.
+pub let REFERRED: u32 = 4
+## A reference, or a receiver that a call takes one of, reaches it through a
+## read, which matters where some body writes it.
+pub let REACHED: u32 = 8
+## A read names it, or a store does.
+pub let READ_AT: u32 = 16
+pub let PLACED: u32 = 32
+
+@derive(Eq, Debug)
+pub struct Global:
+    pub how: u32
+    pub def: u32
+    pub ty: u32
+
+@derive(Eq, Debug)
+pub struct Found:
+    pub accesses: List[Access] = []
+    pub loans: List[Loan] = []
+    ## The calls, of a declaration or a value, which may do anything unless
+    ## the program resolved them, and the suspensions, which always may.
+    pub calls: List[u32] = []
+    pub waits: List[u32] = []
+
+impl Found:
+    pub fn is_empty(&self) -> bool:
+        (
+            self.accesses.is_empty()
+            && self.loans.is_empty()
+            && self.calls.is_empty()
+            && self.waits.is_empty()
+        )
+
+## All that is found of a body.
+@derive(Eq, Debug)
+pub struct Facts:
+    ## One a sub-body.
+    pub subs: List[Found] = []
+    pub globals: List[Global] = []
+    ## The trait values it reads through a `*dyn`, each a trait and the type
+    ## read: a loan on one is on an object the program converted to the trait.
+    pub dyns: List[(u32, u32)] = []
+
+## Cost: linear in the body, but for sorts of its loans and of what its calls
+## lend. `work` counts the steps that the loans take through loops.
+pub fn find(cx: *dyn PointerCx, b: &Body, work: &mut usize) -> Facts:
+    pre := prepare(b)
+    let mut out: List[Found] = List::with_capacity(b.sub_root.len())
+    for sub in 0..b.sub_root.len():
+        rows := pre.instructions(u32(sub))
+        pointers := pointer_locals(cx, b, &rows)
+        let mut found = Found { accesses: accesses(cx, b, &pre, &pointers, &rows) }
+        for i in &rows:
+            tag := b.tags[usize(*i)]
+            if is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL:
+                found.calls.push(*i)
+            if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
+                found.waits.push(*i)
+        if pre.lends:
+            found.loans = loans(cx, b, &pre, &pointers, &rows, work)
+        out.push(found)
+    Facts { subs: out, globals: globals(cx, b, &pre), dyns: dyns(cx, b) }
+
+# Cost: one pass over the rows, and the steps of the places they end at a
+# dereference.
+fn dyns(cx: *dyn PointerCx, b: &Body) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut seen: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        match erased_at(cx, b, word(i)):
+            .Some(def) if seen.insert((def, b.ty[i])) => out.push((def, b.ty[i]))
+            _ => pass
+    out
+
+# The top-level bindings that `b` uses, by the first row of each use. Cost:
+# the rows, and the operands of the calls.
+fn globals(cx: *dyn PointerCx, b: &Body, pre: &Prepared) -> List[Global]:
+    let mut out: List[Global] = []
+    if !pre.globals:
+        return out
+    let mut receivers: Set[u32] = Set::new()
+    for i in 0..b.len():
+        match lent_receiver(cx, b, i):
+            .Some(v) => _ := receivers.insert(v)
+            .None => pass
+    let mut seen: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != STORE && tag != REF && tag != READ:
+            continue
+        p := view(b, b.a[i])
+        let (whole, def, ty) = match (p.root, pre.stored(&p.root)):
+            (.Global(def, ty), _) => (true, def, ty)
+            (_, .Global(def, ty)) => (false, def, ty)
+            _ => continue
+        let how: u32 = 0
+        if tag == READ:
+            how = if whole: READ_AT else: 0
+            if receivers.contains(&word(i)):
+                how = how | REACHED
+        else:
+            if tag == STORE && whole:
+                how = if p.whole(): STORED | PLACED else: PLACED
+            if tag == REF:
+                how = if whole: REFERRED else: REACHED
+            if tag == REF && mutable(cx, b.ty[i]) || tag == STORE && !(whole && p.whole()):
+                how = how | WRITTEN
+        if how != 0 && seen.insert((how, def)):
+            out.push(Global { how, def, ty })
+    out

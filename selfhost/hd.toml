@@ -69,11 +69,11 @@ module = "bin.packages_stage"
 name = "lex-stage"
 module = "bin.lex_stage"
 
-# Not a stage: writes the tokens of source files for a build script, which
-# `scripts/build-stages.sh` runs over std.
+# Not a stage: writes std's manifest and the playground's bundle for a build
+# script, which `scripts/build-stages.sh` runs over std.
 [[executable]]
-name = "columns"
-module = "bin.columns"
+name = "std-files"
+module = "bin.std_files"
 
 # The linter, which `hd lint` runs.
 [[executable]]
@@ -100,10 +100,6 @@ module = "bin.abi_model_stage"
 [[executable]]
 name = "check"
 module = "bin.check"
-
-[[executable]]
-name = "layout"
-module = "bin.layout"
 
 # Not a stage: replays recorded passes through their ports.
 [[executable]]

@@ -3,7 +3,8 @@
 ##
 ## Cost: the text written; a cut spelling stops at its limit, however
 ## large the type's tree. An explicit stack, so a type nested to any depth
-## takes no native recursion.
+## takes no native recursion. A row of several keys joins and sorts their
+## texts once, so a text is copied once for each such row around it.
 use pkg.mono.env.ProgramEnv
 use pkg.mono.rows.arg_is_open
 use pkg.types.pool.{PRIM_NAMES, Pool}
@@ -48,6 +49,10 @@ pub fn shown_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
 enum Piece:
     Text(text: string)
     Type(t: u32)
+    ## The start of a row of several keys, the end of each, and of the row.
+    Row
+    Key
+    EndRow
 
 struct Speller:
     env: *dyn ProgramEnv
@@ -56,9 +61,12 @@ struct Speller:
     todo: List[Piece]
     ## The pieces of the type being written, first first.
     now: List[Piece]
+    ## Of each row being written, outermost first, where each key's text
+    ## starts in the written pieces, and at last where the next one's would.
+    rows: List[List[usize]]
 
 fn spell(pool: *mut Pool, env: *dyn ProgramEnv, printed: bool, t: u32, limit: usize) -> string:
-    let mut s = Speller { env, printed, todo: [.Type(t)], now: [] }
+    let mut s = Speller { env, printed, todo: [.Type(t)], now: [], rows: [] }
     let mut out: List[string] = []
     let len: usize = 0
     while len <= limit:
@@ -74,6 +82,13 @@ fn spell(pool: *mut Pool, env: *dyn ProgramEnv, printed: bool, t: u32, limit: us
                     match s.now.pop():
                         .Some(p) => s.todo.push(p)
                         .None => break
+            .Row => s.rows.push([out.len()])
+            .Key => s.end_key(out.len())
+            .EndRow => s.end_row(&mut out)
+    # The rows that a cut left open.
+    while !s.rows.is_empty():
+        s.end_key(out.len())
+        s.end_row(&mut out)
     out.join("")
 
 # A declaration's last name segment.
@@ -95,6 +110,37 @@ impl Speller:
             if k > 0:
                 self.text(sep)
             self.part(ts[k])
+
+    # A row's keys, in the order of their texts (`req.row.set.order`): the
+    # pool lists them in this run's interning order, which no name may show.
+    fn row(&mut self, keys: &List[u32]) -> void:
+        if keys.len() < 2:
+            self.list(keys, "")
+            return
+        self.now.push(.Row)
+        for k in keys:
+            self.part(*k)
+            self.now.push(.Key)
+        self.now.push(.EndRow)
+
+    # Ends the key being written, whose text ends at `end`.
+    fn end_key(&mut self, end: usize) -> void:
+        let .Some(starts) = self.rows.last_mut() else:
+            return
+        starts.push(end)
+
+    # Puts the keys of the innermost row in order, in one piece.
+    fn end_row(&mut self, out: &mut List[string]) -> void:
+        let .Some(starts) = self.rows.pop() else:
+            return
+        let mut keys: List[string] = []
+        for k in 1..starts.len():
+            key := out.slice(starts[k - 1], starts[k]).join("")
+            if !key.is_empty():
+                keys.push(key)
+        keys.sort()
+        _ := out.split_off(starts[0])
+        out.push(keys.join(" + "))
 
     # Puts the pieces of `t` in `now`.
     fn name(&mut self, pool: &Pool, t: u32) -> void:
@@ -166,14 +212,14 @@ impl Speller:
                 keys := pool.row_data(row).keys
                 if !keys.is_empty():
                     self.text(" \$ ")
-                    self.list(&keys, " + ")
+                    self.row(&keys)
             .Row(r) =>
                 self.text("\$(")
-                self.list(&pool.row_data(r).keys, " + ")
+                self.row(&pool.row_data(r).keys)
                 self.text(")")
             .Context(r) =>
                 self.text("\$.Context[\$(")
-                self.list(&pool.row_data(r).keys, " + ")
+                self.row(&pool.row_data(r).keys)
                 self.text(")]")
             .Assoc(assoc, _, self_ty, _) =>
                 self.text("<")
@@ -195,7 +241,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.table_env.{Tables, table_env}
     use pkg.types.intern.{NONE, Paths}
-    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, new_pool}
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, RowData, STRING, new_pool}
 
     it("a type is spelled as its identity"):
         pool := box(new_pool())
@@ -226,4 +272,38 @@ tests:
             t = pool.product(l, NONE)
         name := shown_type(pool, env, t)
         assert(name.ends_with("..."))
+        assert_equal(name.len(), SHOWN_TYPE_MAX + 3)
+
+    # A function type whose row has the traits `defs`, interned in that order,
+    # and a function type of the same row as the result.
+    fn with_row(pool: &mut Pool, defs: &List[u32]) -> u32:
+        keys := [for d in defs => pool.intern_ty(&.TraitValue(*d, EMPTY_LIST, []))]
+        row := pool.row(&RowData { keys: keys.clone(), params: [] })
+        inner := pool.intern_ty(&.Row(row))
+        held := pool.intern_ty(&.TraitValue(9, pool.list(&[inner]), []))
+        let mut with_held = keys
+        with_held.push(held)
+        outer := pool.row(&RowData { keys: with_held, params: [] })
+        pool.intern_ty(&.Fn(EMPTY_LIST, u32(I32), outer, false, 0, 0))
+
+    it("a row's keys are in text order, whatever the order they are interned in"):
+        for defs in [[3u32, 5, 7], [7, 5, 3], [5, 7, 3]]:
+            pool := box(new_pool())
+            env := table_env(&Paths::new(), &[], Tables {})
+            t := with_row(&mut *pool, &defs)
+            assert_equal(
+                type_name(pool, env, t),
+                "fn() -> i32 \$ def3 + def5 + def7 + def9[\$(def3 + def5 + def7)]",
+            )
+
+    it("a row of one key is that key, and a cut one keeps its separators"):
+        pool := box(new_pool())
+        env := table_env(&Paths::new(), &[], Tables {})
+        one := pool.intern_ty(&.TraitValue(3, EMPTY_LIST, []))
+        row := pool.row(&RowData { keys: [one], params: [] })
+        assert_equal(type_name(pool, env, pool.intern_ty(&.Row(row))), "\$(def3)")
+        many := with_row(&mut *pool, &[for d in 10u32..60 => d])
+        name := shown_type(pool, env, many)
+        assert(name.starts_with("fn() -> i32 \$ def"))
+        assert(name.contains(" + def"))
         assert_equal(name.len(), SHOWN_TYPE_MAX + 3)

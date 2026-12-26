@@ -13,8 +13,8 @@ use pkg.mono.subst.{close, substitute_in}
 use pkg.own.cx.Pass
 use pkg.program.build.{Build, Worked, callee_key}
 use pkg.program.effects.{Effects, effects}
-use pkg.program.facts.{DECLARED, HAS_BODY, IN_SLOT, ItemFacts, SUSPENDS, no_intrinsic}
-use pkg.program.test_items.{Decl, build_over, items}
+use pkg.program.facts.{ItemFacts, no_intrinsic}
+use pkg.program.test_items.{Decl, Impl, build_over, items}
 use pkg.program.types.pass_of
 use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
 use pkg.tir.builder.builder
@@ -139,7 +139,7 @@ impl Calls:
         let of = value
         let on = self_ty
         if kind == CHOICE_BOUND:
-            if self.through_table(on, trait_):
+            if build.through_table(on, trait_):
                 kind = CHOICE_TRAIT_VALUE
                 of = 0
             else:
@@ -148,7 +148,7 @@ impl Calls:
                         kind = CHOICE_IMPL
                         of = def
                     _ => pass
-        while kind == CHOICE_IMPL && build.item(of).newtype_impl():
+        while kind == CHOICE_IMPL && build.newtype_impl(of):
             base := build.types().strip(on)
             if base == on:
                 break
@@ -158,10 +158,6 @@ impl Calls:
                     of = def
                 _ => break
         .TraitMethod(trait_, method, on, args, kind, of)
-
-    fn through_table(&self, on: u32, trait_: u32) -> bool:
-        build := self.build.clone()
-        dispatches_through(build.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
 
     # The parameter `k` of `item`, one of `n`, as the backend reads it: past
     # the written ones, the call's own place.
@@ -251,20 +247,10 @@ impl Calls:
             return .None
         .Some((def, params.get(k)?))
 
-    ## Whether the entry that a cold call of `def` starts owns a parameter of
-    ## type `t`: one it owns, but a value with a `Drop`, which its frame
-    ## takes over.
-    pub fn transfers(&self, def: u32, t: u32) -> bool:
-        item := self.build.item(def)
-        if t == POISON || !item.suspends() || item.intrinsic.is_some():
-            return false
-        let mut types = self.build.types()
-        types.mode(t) == .Owned && !types.holds_drop(t)
-
     ## Whether argument `k` of `n` of a call moves into a suspension's frame.
     pub fn cold_transfers(&self, c: &Callee, k: usize, n: usize) -> bool:
         match self.cold(&*self.of(c), k, n):
-            .Some((def, t)) => self.transfers(def, t)
+            .Some((def, t)) => self.build.transfers(def, t)
             .None => false
 
     ## How a call that makes a suspension passes argument `k` of `n`; `.None`
@@ -272,7 +258,7 @@ impl Calls:
     pub fn cold_passes(&self, c: &Callee, k: usize, n: usize) -> Pass?:
         let (def, t) = self.cold(&*self.of(c), k, n)?
         let mut types = self.build.types()
-        moves := self.transfers(def, t) || types.cold_moves(t)
+        moves := self.build.transfers(def, t) || types.cold_moves(t)
         .Some(if moves: pass_of(types.mode(t)) else: .Lent)
 
     ## How any other call passes argument `k` of `n`, where no summary lends
@@ -324,7 +310,7 @@ impl Calls:
             return .Lent
         let mut types = self.build.types()
         t := self.param(item, k)
-        if item.suspends() && !types.cold_moves(t) && !self.transfers(def, t):
+        if item.suspends() && !types.cold_moves(t) && !self.build.transfers(def, t):
             return .Lent
         match &item.intrinsic:
             # A host operation's leaf frame keeps its arguments until its
@@ -434,8 +420,7 @@ impl Calls:
         value := match build.pool.get(self_ty):
             .Ref(to, _, _) => to
             _ => self_ty
-        item := build.item(method)
-        (self.through_table(self_ty, trait_) || types.open(value)) && item.in_slot()
+        (build.through_table(self_ty, trait_) || types.open(value)) && build.in_slot(method)
 
     fn intrinsic(&self, c: &Callee) -> *ItemFacts:
         match c:
@@ -530,24 +515,21 @@ tests:
         let mut program = items()
         build := build_over(program)
         cx := calls(&build, &effects(build.clone()))
-        made := fn(name: string, kind: u8, of: u8) -> Callee:
-            def := program.declare(
-                name,
-                Decl { intrinsic: .Some((name, kind, of)), params: [u32(STRING)] },
-            )
+        made := fn(name: string) -> Callee:
+            def := program.declare(name, Decl { intrinsic: .Some(name), params: [u32(STRING)] })
             program.call(def, [])
-        plain := made("bytes_at", 0, 0)
+        plain := made("bytes_at")
         assert(cx.passes(&plain, 0, 1) == .Lent && cx.storage_only(&plain))
         assert(cx.is_named(&plain, "bytes_at") && !cx.may_own(&plain, 0, 1))
-        assert(cx.passes(&made("string_from_bytes", 0, 0), 0, 1) == .Owned)
-        body := made("wire_put", 1, 0)
+        assert(cx.passes(&made("string_from_bytes"), 0, 1) == .Owned)
+        body := made("wire_put")
         assert(cx.passes(&body, 0, 1) == .Owned && cx.may_own(&body, 0, 1))
-        assert(cx.passes(&made("host", 2, 0), 0, 1) == .Lent)
-        raw := made("load_u32", 3, 5)
-        assert(cx.raw_addresses(&raw) == 5 && !cx.plain_result(&raw))
-        refer := made("ptr_ref", 4, 1)
+        assert(cx.passes(&made("task_step_frame"), 0, 1) == .Lent)
+        raw := made("mem_copy")
+        assert(cx.raw_addresses(&raw) == 3 && !cx.plain_result(&raw))
+        refer := made("ptr_ref")
         assert(cx.raw_addresses(&refer) == 1 && cx.plain_result(&refer))
-        assert_equal(cx.view(&made("bytes_slice", 5, 2)), .Some(2))
+        assert_equal(cx.view(&made("bytes_slice")), .Some(0))
         assert_equal(cx.view(&plain), .None)
 
     it("only a bare type parameter that nothing else names leaves a call"):
@@ -556,20 +538,19 @@ tests:
         let mut pool = build.pool
         cx := calls(&build, &effects(build.clone()))
         nothing := u32(VOID)
-        plain := DECLARED | HAS_BODY
         # What the parameters and the result are, by the places of an item's
         # first parameter, its second, and a pair that holds the first.
-        let cases: List[(List[usize], usize?, bool, u32, bool)] = [
-            ([0], .None, false, plain, true),
-            ([0], .None, true, plain, false),
-            ([0], .Some(2), false, plain, false),
-            ([0, 2], .None, false, plain, false),
-            ([0, 1], .Some(1), false, plain, true),
-            ([2], .None, false, plain, false),
-            ([0], .None, false, plain | SUSPENDS, false),
+        let cases: List[(List[usize], usize?, bool, bool, bool)] = [
+            ([0], .None, false, false, true),
+            ([0], .None, true, false, false),
+            ([0], .Some(2), false, false, false),
+            ([0, 2], .None, false, false, false),
+            ([0, 1], .Some(1), false, false, true),
+            ([2], .None, false, false, false),
+            ([0], .None, false, true, false),
         ]
         let n = 0
-        for (params, result, bound, flags, goes) in &cases:
+        for (params, result, bound, suspends, goes) in &cases:
             n += 1
             f := program.declare("f$n", Decl {})
             hole := pool.generic_param(f, 0, false)
@@ -578,7 +559,7 @@ tests:
             _ := program.declare(
                 "f$n",
                 Decl {
-                    flags,
+                    suspends,
                     params: [for k in params => types[*k]],
                     result: result.map(fn(k: usize) -> u32: types[k]).unwrap_or(nothing),
                     bounded: [bound, false],
@@ -612,8 +593,9 @@ tests:
         let mut program = items()
         build := build_over(program)
         let mut pool = build.pool
-        trait_ := program.declare("T", Decl {})
-        held := program.declare("m", Decl { flags: DECLARED | IN_SLOT })
+        trait_ := program.declare_trait("T")
+        self_ref := pool.reference(pool.generic_param(trait_, 0, false), false, false)
+        held := program.declare("m", Decl { method_of: .Some(trait_), params: [self_ref] })
         apart := program.declare("n", Decl {})
         value := pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
         fat := pool.reference(value, false, false)
@@ -632,10 +614,7 @@ tests:
         build := build_over(program)
         let mut pool = build.pool
         near := pool.reference(u32(STRING), false, false)
-        f := program.declare(
-            "f",
-            Decl { flags: DECLARED | HAS_BODY | SUSPENDS, params: [u32(STRING), u32(I32), near] },
-        )
+        f := program.declare("f", Decl { suspends: true, params: [u32(STRING), u32(I32), near] })
         c := program.call(f, [])
         cx := calls(&build, &effects(build.clone()))
         let passes: List[Pass?] = [for k in 0..3 => cx.cold_passes(&c, k, 3)]
@@ -667,13 +646,12 @@ tests:
         f := program.declare("f", Decl {})
         g := program.declare("g", Decl { bounded: [false] })
         hole := pool.generic_param(g, 0, false)
-        key := program.declare("k", Decl { intrinsic: .Some(("bytes_at", 0, 0)) })
-        bare := program.declare("bare", Decl { flags: DECLARED })
-        trait_ := program.declare("T", Decl {})
-        made := program.declare("I", Decl { flags: 0 })
+        key := program.declare("k", Decl { intrinsic: .Some("bytes_at") })
+        bare := program.declare("bare", Decl { has_body: false })
+        trait_ := program.declare_trait("T")
+        made := program.declare("I", Decl { has_body: false })
         runs := program.declare("m", Decl {})
-        program.impls[trait_] = made
-        program.methods[made] = runs
+        program.implement(Impl { def: made, trait_, self_ty: u32(I32), methods: [(bare, runs)] })
         bound := Callee.TraitMethod(trait_, bare, u32(I32), EMPTY_LIST, CHOICE_BOUND, 0)
         let mut b = builder(1, 0)
         root := b.open_block()

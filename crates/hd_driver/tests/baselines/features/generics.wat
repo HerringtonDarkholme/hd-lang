@@ -124,6 +124,8 @@
       i32.const 16 ;; &""
       local.set $t2
     end
+    local.get $t0
+    local.get $t3
     local.get $t2
     global.get $heap_floor
     i32.ge_u
@@ -131,8 +133,6 @@
       local.get $t2
       call $rt:release_ref
     end
-    local.get $t0
-    local.get $t3
     i32.add
     local.get $s.0
     local.get $s.1

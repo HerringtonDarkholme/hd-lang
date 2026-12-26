@@ -20,6 +20,9 @@ pub use self.{
     keys,
     lanes,
     layout_hash,
+    loan_cases,
+    links,
+    loans,
     naming,
     origins,
     origins_cases,
@@ -28,6 +31,7 @@ pub use self.{
     told,
     recorded,
     replay,
+    remote,
     rows,
     scalar,
     scan,
@@ -42,4 +46,5 @@ pub use self.{
     useful_cases,
     value,
     vtables,
+    whole,
 }

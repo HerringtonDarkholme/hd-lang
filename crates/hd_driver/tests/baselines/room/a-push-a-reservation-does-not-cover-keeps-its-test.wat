@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $smaller (param $n i32) (param $m i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $size i32)
+  (func $smaller (param $n i32) (param $m i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32)
     ;; 12 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -55,31 +55,29 @@
     local.get $m
     call $"impl[T] List[T].reserve[usize]"
     ;; 14 |     for i in 0..n:
-    i32.const 0
-    local.set $m
     block
       loop
-        local.get $m
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $m
-        local.tee $alignment
+        local.get $t1
+        local.tee $m
         i32.const 1
         i32.add
-        local.set $m
+        local.set $t1
     ;; 15 |         out.push(i)
         local.get $t0
         i32.load $heap offset=16
-        local.set $size
+        local.set $alignment
         local.get $t0
         i32.load $heap offset=12
-        local.get $size
+        local.get $alignment
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $size
+          local.get $alignment
           i32.sub
           i32.gt_u
           if
@@ -94,21 +92,21 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
+          local.get $alignment
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[usize]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $size
+        local.get $alignment
         i32.const 4
         i32.mul
         i32.add
-        local.get $alignment
+        local.get $m
         i32.store $heap
         local.get $t0
-        local.get $size
+        local.get $alignment
         i32.const 1
         i32.add
         i32.store $heap offset=16
@@ -129,7 +127,7 @@
     i32.add
     global.set $stack
   )
-  (func $pushed_before (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $value i32) (local $size i32)
+  (func $pushed_before (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32) (local $size i32)
     ;; 19 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -215,19 +213,17 @@
     i32.add
     i32.store $heap offset=16
     ;; 22 |     for i in 0..n:
-    i32.const 0
-    local.set $alignment
     block
       loop
-        local.get $alignment
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $alignment
-        local.tee $value
+        local.get $t1
+        local.tee $alignment
         i32.const 1
         i32.add
-        local.set $alignment
+        local.set $t1
     ;; 23 |         out.push(i)
         local.get $t0
         i32.load $heap offset=16
@@ -265,7 +261,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -344,8 +340,6 @@
     local.set $snap.buffer.capacity
     local.set $snap.buffer.ptr
     ;; 30 |     for i in 0..n:
-    i32.const 0
-    local.set $t1
     block
       loop
         local.get $t1
@@ -555,7 +549,7 @@
     i32.add
     global.set $stack
   )
-  (func $captured (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $value i32) (local $size i32)
+  (func $captured (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $size i32)
     ;; 51 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -612,19 +606,17 @@
     local.get $n
     call $"impl[T] List[T].reserve[usize]"
     ;; 54 |     for i in 0..n:
-    i32.const 0
-    local.set $alignment
     block
       loop
-        local.get $alignment
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $alignment
-        local.tee $value
+        local.get $t1
+        local.tee $alignment
         i32.const 1
         i32.add
-        local.set $alignment
+        local.set $t1
     ;; 55 |         f(i)
         local.get $t0
         i32.load $heap offset=16
@@ -662,7 +654,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -706,7 +698,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -737,7 +729,7 @@
     i32.add
     global.set $stack
   )
-  (func $inserted (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $value i32) (local $size i32)
+  (func $inserted (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32) (local $size i32)
     ;; 43 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -779,19 +771,17 @@
     local.get $n
     call $"impl[T] List[T].reserve[usize]"
     ;; 45 |     for i in 0..n:
-    i32.const 0
-    local.set $alignment
     block
       loop
-        local.get $alignment
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $alignment
-        local.tee $value
+        local.get $t1
+        local.tee $alignment
         i32.const 1
         i32.add
-        local.set $alignment
+        local.set $t1
     ;; 46 |         out.push(i)
         local.get $t0
         i32.load $heap offset=16
@@ -829,7 +819,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -841,7 +831,7 @@
         i32.const 8
         i32.add
         i32.const 0
-        local.get $value
+        local.get $alignment
         call $"impl[T] List[T].insert[usize]"
     ;; 45 |     for i in 0..n:
         br 0
@@ -1020,7 +1010,7 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $value i32) (local $size i32)
+  (func $twice (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32) (local $size i32)
     ;; 35 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -1062,19 +1052,17 @@
     local.get $n
     call $"impl[T] List[T].reserve[usize]"
     ;; 37 |     for i in 0..n:
-    i32.const 0
-    local.set $alignment
     block
       loop
-        local.get $alignment
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $alignment
-        local.tee $value
+        local.get $t1
+        local.tee $alignment
         i32.const 1
         i32.add
-        local.set $alignment
+        local.set $t1
     ;; 38 |         out.push(i)
         local.get $t0
         i32.load $heap offset=16
@@ -1112,7 +1100,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -1156,7 +1144,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size

@@ -1,6 +1,7 @@
 ## The Markdown pages of `hd doc`: dense text that names
 ## each item in full, with no anchors, navigation or layout markup
 ## (`cli.doc.markdown.agents`).
+use pkg.doc.examples.hidden_line
 use pkg.doc.items.{ImplHead, Item, Lifecycle, Section, Signature, fact_note, write_marks}
 use pkg.doc.markdown.{Spanned, events}
 use pkg.doc.text.with_examples
@@ -18,12 +19,6 @@ pub fn lines_inclusive(text: string) -> List[string]:
         else if parts[i] != "":
             out.push(parts[i])
     out
-
-# The code of a hidden line of a doc test (`module.test.doc.hidden`): a
-# line whose first character is `\`, without that marker and one space.
-fn hidden_line(line: string) -> string?:
-    rest := line.strip_prefix("\\")?
-    .Some(rest.strip_prefix(" ").unwrap_or(rest))
 
 ## `md` with the hidden-line markers of its `hd` blocks removed: the
 ## Markdown pages show each example whole (`cli.doc.example.hidden`).

@@ -3,6 +3,7 @@
 //! bytes of the program that runs them, as the Node host is, so `cargo
 //! install`, a test binary and a shipped `hd` find them alike.
 //!
+//! `hd_stages_wasmtime` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
 //! Wasmtime use it, and tests, by `hd_testkit`.
 //!
@@ -10,6 +11,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod examples;
 pub mod fields;
 pub mod host_abi;
 #[cfg(feature = "node")]

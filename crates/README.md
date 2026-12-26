@@ -17,7 +17,7 @@ in each crate's `Cargo.toml`.
 | `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
-| `hd_syntax` | Lexer, layout, parser, green tree, and skeletons | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
+| `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
@@ -26,7 +26,6 @@ in each crate's `Cargo.toml`.
 | `hd_check` | What the hd checker (`selfhost/src/check`) gives: its errors, typed bodies and facts, as the Rust stages read them | [Body checking](hd_tir/DESIGN.md#413-body-checking), [trait solving](hd_check/DESIGN.md#the-trait-solver) |
 | `hd_mono` | Reachable-instance collection and monomorphization | [Monomorphization and merging](hd_mono/DESIGN.md#13-monomorphization-and-merging) |
 | `hd_opt` | Pass manager and pipelines keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
-| `hd_layout` | Target-independent type layout and the type facts the passes and backends read | [Lowered TIR](../docs/compiler/tir-v2.md#lowered-tir-what-a-backend-reads) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_deps` | Runs the package stage (`selfhost/src/project`, `selfhost/src/deps`): manifests, version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |
@@ -42,6 +41,7 @@ in each crate's `Cargo.toml`.
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
+| `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -77,8 +77,9 @@ with only the `wasmtime` feature and debug builds with all features.
 The optional in-process Wasmtime engine (`--engine wasmtime`,
 `HD_ENGINE=wasmtime`) is the `wasmtime` cargo feature of `hd_command`, off by default, because wasmtime and cranelift are most of a
 cold build (a dev `hd` build is about 8 s without them and 27 s with them).
-`hd_run_wasmtime` is also outside the workspace's `default-members`, so plain
-`cargo build`, `cargo test` and `cargo clippy` never compile it.
+`hd_run_wasmtime` and `hd_stages_wasmtime` are also outside the workspace's
+`default-members`, so plain `cargo build`, `cargo test` and `cargo clippy` never
+compile them.
 
 ```sh
 cargo build --bin hd                       # Node only
@@ -318,9 +319,9 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
   To add one, add its line; `hd_stages` then has a constant of its name.
-- The `std` line names no stage: that release also lexes `lib/std`, and
-  `hd_driver`'s build script takes std's skims, the documents it includes and
-  the browser's bundle from the tokens it wrote (`target/stages/std.columns`).
+- The `std` line names no stage: that release also lexes `lib/std`, and writes
+  std's manifest and the browser's bundle (`target/stages/std.files`), which
+  `hd_driver`'s build script only checks and copies.
 - [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set
@@ -361,6 +362,14 @@ builds the optimizer and the code stage from `selfhost/` (or
   test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
   a test that parses without the driver calls `hd_testkit::parse`, or
   `install_parser` before what it tests.
+- **The driver's tests with `--features wasmtime`**, as CI runs them, have the
+  front, optimizer and code stages as machine code in process
+  (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
+  run on Node, which takes a tenth longer for the stage cases and 1.6 times as
+  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  `target/stages/native`, with the machine code of each function. So the first
+  run after an edit of one function takes 3 s more, and the first of all 13 s
+  more.
 
 ## Stages As Machine Code
 

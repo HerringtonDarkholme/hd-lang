@@ -28,7 +28,7 @@
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
@@ -40,7 +40,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{Expanded, Node, note_reads, reuse, walk};
+use super::own::walk::{self, Order};
+use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -52,11 +53,12 @@ pub(super) const VERIFY: u8 = 3;
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
-const MEMORY: u8 = 7;
+const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
+pub(super) const LAYOUTS: u8 = 12;
 pub(super) const WRITE: u8 = 11;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
@@ -96,7 +98,7 @@ pub(crate) struct Instances {
 struct Instance {
     stage: Box<dyn Front>,
     /// What each noted answer read, by its number.
-    notes: Vec<Note>,
+    notes: Vec<Arc<Note>>,
     /// The types it was told or told of, as `Build.told` keeps them.
     told: Told,
 }
@@ -144,7 +146,7 @@ impl std::ops::DerefMut for Message<'_> {
 
 /// What answers a job's question, with the notes and the types its
 /// instance keeps.
-type Answer<'a> = dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8> + 'a;
+type Answer<'a> = dyn FnMut(&str, &mut Vec<Arc<Note>>, &mut Told) -> Vec<u8> + 'a;
 
 /// What an answer read of the program. A job that uses a kept answer reads
 /// it all again, as the one that asked did.
@@ -154,6 +156,23 @@ pub(super) struct Note {
     /// The items outside std whose bodies it looked up, which a dev build
     /// records by themselves (`super::own::reading`).
     bodies: Vec<hd_base::DefId>,
+}
+
+impl Note {
+    /// Has the recording that runs on this thread read what the answer did.
+    pub(super) fn read(&self) {
+        reuse::absorb(self.asks.as_deref());
+        note_reads(&self.bodies);
+    }
+}
+
+/// Which answers a job notes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Notes {
+    /// Those a later job may use. The frame around the job reads the others.
+    Kept,
+    /// All, since the job's result tells what each part of it read.
+    All,
 }
 
 thread_local! {
@@ -181,6 +200,17 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
     let first = hd_tir::ir::verify(body).into_iter().next();
     body.anchors = anchors;
     first.map(|e| (e.invariant, e.what))
+}
+
+/// What job `made` gave, which asked about `what` and no one body.
+fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
+    match made {
+        Ok(Made::Done(done)) => Ok(done),
+        Ok(Made::Refused(why)) | Err(why) => Err(NotImplemented::bug(
+            Stage::Collect,
+            format!("the `opt` stage failed on {what}: {why}"),
+        )),
+    }
 }
 
 impl Env<'_> {
@@ -265,19 +295,28 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What each of the bodies `equations` writes, a callee among them named
-    /// by its place, and any other by what is recorded of it. Cost: linear
-    /// in the calls (`pkg.program.memory`).
-    pub(super) fn solved_writes(
-        &self,
-        equations: &[(Node, &walk::Equation)],
-    ) -> StageResult<Vec<Writes>> {
+    /// What each body of a release walk writes, and the order to own them
+    /// in. A body is named by its place in `walked`; one there with no body
+    /// may write anything, and calls nothing. A callee that is not there was
+    /// owned before. Cost: linear in the calls (`pkg.program.walk`).
+    pub(super) fn ordered(&self, walked: &[(Node, super::own::Walked)]) -> StageResult<Order> {
         let place: hd_base::HashMap<Node, u32> =
-            (0..).zip(equations).map(|(k, (n, _))| (*n, k)).collect();
+            (0..).zip(walked).map(|(k, (n, _))| (*n, k)).collect();
+        let facts = || {
+            (walked.iter()).map(|(_, made)| match made {
+                Ok(Some((.., facts))) => Some(facts),
+                _ => None,
+            })
+        };
         let ask = |w: &mut Message<'_>| {
-            w.u8(MEMORY);
-            w.len_of(equations);
-            for (_, equation) in equations {
+            w.u8(WALK);
+            w.len_of(walked);
+            for facts in facts() {
+                let Some(equation) = facts.and_then(|facts| facts.equation.as_ref()) else {
+                    walk::put_writes(w, Writes::EXTERNAL);
+                    w.u32(0);
+                    continue;
+                };
                 walk::put_writes(w, equation.direct);
                 w.len_of(&equation.calls);
                 for (callee, transfer) in &equation.calls {
@@ -292,11 +331,20 @@ impl Env<'_> {
                     }
                 }
             }
+            for facts in facts() {
+                let callees = facts.map_or(&[][..], |facts| &facts.callees);
+                let among: Vec<u32> = callees
+                    .iter()
+                    .filter_map(|n| place.get(n).copied())
+                    .collect();
+                w.len_of(&among);
+                for k in among {
+                    w.u32(k);
+                }
+            }
             Ok(())
         };
-        let read =
-            |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
-        self.plain_job("the writes of a walk", ask, read)
+        self.plain_job("the order of a walk", ask, |r| Order::read(r, walked.len()))
     }
 
     /// The instances whose bodies the calls of `bodies` run.
@@ -313,17 +361,19 @@ impl Env<'_> {
         Ok(facts.callees)
     }
 
-    /// What each of a body's callees does (`super::own::sites`).
+    /// What each callee of some bodies does (`super::own::sites`). `read` has
+    /// the notes that the result names, since no frame reads them for it.
     pub(super) fn sites_job<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+        read: impl FnOnce(&mut Reader<'_>, &[Arc<Note>]) -> Option<T>,
     ) -> StageResult<T> {
         let ask = |w: &mut Message<'_>| {
             w.u8(SITES);
             write(w)
         };
-        self.plain_job("the calls of a body", ask, read)
+        let made = self.run_job(ask, Notes::All, |r, _, notes| read(r, notes));
+        plain("the calls of a body", made)
     }
 
     /// Runs a job that is about no one body, whose result names no type.
@@ -343,16 +393,10 @@ impl Env<'_> {
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<T> {
-        let failed = |why: String| {
-            NotImplemented::bug(
-                Stage::Collect,
-                format!("the `opt` stage failed on {what}: {why}"),
-            )
-        };
-        match self.run_job(write, read).map_err(failed)? {
-            Made::Done(done) => Ok(done),
-            Made::Refused(why) => Err(failed(why)),
-        }
+        plain(
+            what,
+            self.run_job(write, Notes::Kept, |r, told, _| read(r, told)),
+        )
     }
 
     /// Writes `body` into a message.
@@ -385,7 +429,7 @@ impl Env<'_> {
 
     /// The settings an instance starts with, and the types they tell; `None` when a type the stage
     /// must know has no wire form.
-    fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
+    pub(super) fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut told = Told::default();
@@ -415,14 +459,15 @@ impl Env<'_> {
         write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<Made<T>> {
-        self.run_job(|w| write(body, w), read)
+        self.run_job(|w| write(body, w), Notes::Kept, |r, told, _| read(r, told))
             .map_err(|why| self.failed(body, &why))
     }
 
     fn run_job<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
-        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
+        which: Notes,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, &[Arc<Note>]) -> Option<T>,
     ) -> Result<Made<T>, String> {
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
@@ -430,7 +475,7 @@ impl Env<'_> {
         RUNNING.set(true);
         let made = self.talk(
             write,
-            &mut |request, notes, told| self.noted_answer(request, notes, told),
+            &mut |request, notes, told| self.noted_answer(request, which, notes, told),
             read,
         );
         RUNNING.set(false);
@@ -447,7 +492,7 @@ impl Env<'_> {
         &self,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
         answer: &mut Answer<'_>,
-        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, &[Arc<Note>]) -> Option<T>,
     ) -> Result<Made<T>, String> {
         let runner = selfhost::opt()?;
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
@@ -481,8 +526,7 @@ impl Env<'_> {
         // The notes of the answers this job read, new and kept.
         for _ in 0..r.count() {
             let note = (notes.get(r.u32() as usize)).ok_or("it names a note no answer had")?;
-            reuse::absorb(note.asks.as_deref());
-            note_reads(&note.bodies);
+            note.read();
         }
         match r.u8() {
             // What an answer did not say, which no pass can go on without.
@@ -490,7 +534,7 @@ impl Env<'_> {
             1 => {}
             _ => return Ok(Made::Refused(r.str().to_owned())),
         }
-        let done = read(&mut r, told).ok_or("its result does not read")?;
+        let done = read(&mut r, told, notes).ok_or("its result does not read")?;
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
@@ -539,49 +583,59 @@ impl Env<'_> {
         open
     }
 
-    /// [`Self::opt_answer`] after the number of its note, or
-    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check.
-    /// The questions are of the program, of declarations or of a settled
-    /// callee, so what one body's answer read is what the next body's would;
-    /// an unsettled callee's answer is kept for its job only.
+    /// [`Self::opt_answer`] after its note ([`Self::noted`]). The questions
+    /// are of the program and of declarations, so what one body's answer read
+    /// is what the next body's would. Several summaries have a note each
+    /// ([`Self::summaries_answer`]).
     pub(super) fn noted_answer(
         &self,
         request: &str,
-        notes: &mut Vec<Note>,
+        which: Notes,
+        notes: &mut Vec<Arc<Note>>,
         told: &mut Told,
     ) -> Vec<u8> {
         crate::work::stage_ask();
-        reuse::open_frame();
+        if let Some(words) = request.strip_prefix("own_summaries ") {
+            let mut w = Writer::default();
+            w.u32(hd_tir::ir::NONE);
+            let answer = self.summaries_answer(words, which, notes, told);
+            w.bytes.extend(answer.unwrap_or_default());
+            return w.bytes;
+        }
         // A kept answer is the ownership view's, never a link's.
-        let answer = self.owning(|| self.opt_answer(request, told));
+        self.noted(notes, || {
+            let answer = self.owning(|| self.opt_answer(request, told));
+            (answer.unwrap_or_default(), true)
+        })
+    }
+
+    /// The answer `make` gives after the number of its note, or
+    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check, or
+    /// when `make` says that the stage does not keep it.
+    pub(super) fn noted(
+        &self,
+        notes: &mut Vec<Arc<Note>>,
+        make: impl FnOnce() -> (Vec<u8>, bool),
+    ) -> Vec<u8> {
+        reuse::open_frame();
+        let (answer, kept) = make();
         let mut bodies = super::own::peek_reads();
         bodies.retain(|&def| !self.run.is_std_def(def));
         bodies.sort_stable_by_key(|def| def.raw());
         bodies.dedup();
         let asks = self.run.close_frame(self.p).map(Into::into);
-        // What an unsettled summary decides holds for its job alone, so it
-        // needs no note: the job's own frame took its reads in.
-        let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
-        let once = self.run.summarizes()
-            && match kind {
-                "own_summary" | "own_fields" => {
-                    answer.as_ref().is_none_or(|a| a.first() != Some(&1))
-                }
-                _ => false,
-            };
-        let none = once
-            || (bodies.is_empty()
-                && (asks.as_deref()).is_some_and(|r| Reader::new(r).count() == 0));
+        let read = || {
+            let asked = |r: &[u8]| Reader::new(r).count() != 0;
+            !bodies.is_empty() || asks.as_deref().is_none_or(asked)
+        };
         let mut w = Writer::default();
-        w.u32(if none {
-            hd_tir::ir::NONE
+        if kept && read() {
+            w.u32(hd_tir::ir::u32_of(notes.len()));
+            notes.push(Arc::new(Note { asks, bodies }));
         } else {
-            hd_tir::ir::u32_of(notes.len())
-        });
-        if !none {
-            notes.push(Note { asks, bodies });
+            w.u32(hd_tir::ir::NONE);
         }
-        w.bytes.extend(answer.unwrap_or_default());
+        w.bytes.extend(answer);
         w.bytes
     }
 }

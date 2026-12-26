@@ -1,6 +1,7 @@
 ## Small programs the tests of collection run.
 use pkg.mono.collect.{Roots, collect}
 use pkg.mono.env.{Planner, ProgramEnv, Stop}
+use pkg.mono.links.{Links, links}
 use pkg.mono.program.{Collected, Target}
 use pkg.mono.table_env.{Sig, TableEnv, Tables, table_env}
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, L_PARAM, READ_COPY}
@@ -72,6 +73,22 @@ impl Program:
 
     ## What collection gives from `entry`.
     pub fn run(self, entry: u32) -> (Result[Collected, Stop], *mut Pool, *mut Paths):
+        let (out, pool, paths, _) = self.gathered(entry)
+        (out, pool, paths)
+
+    ## That, and the links of its instances.
+    pub fn linked(self, entry: u32) -> (*mut Collected, Links):
+        let (out, pool, _, env) = self.gathered(entry)
+        c := match out:
+            .Ok(c) => box(c)
+            .Err(e) => panic("${debug(&e)}")
+        found := links(pool, env, c, true).unwrap()
+        (c, found)
+
+    fn gathered(
+        self,
+        entry: u32,
+    ) -> (Result[Collected, Stop], *mut Pool, *mut Paths, *dyn ProgramEnv):
         pool := box(self.pool)
         paths := box(self.paths)
         made := table_env(paths, &self.defs, self.tables)
@@ -79,7 +96,7 @@ impl Program:
         let planner: *dyn Planner = made
         roots := Roots { entry: .Some(entry) }
         out := collect(pool, paths, env, planner, &roots, false)
-        (out.map_err(fn(why): why.stop), pool, paths)
+        (out.map_err(fn(why): why.stop), pool, paths, env)
 
 pub fn finished(b: TirBuilder, root: u32) -> Body:
     match b.finish(root, &[], &[]):

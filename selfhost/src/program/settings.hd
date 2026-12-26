@@ -1,0 +1,35 @@
+## What the driver says of a build when it starts a stage
+## (`crates/hd_driver/src/opt_stage.rs` writes it): its target, whether it
+## walks the whole program with summaries, its profile, overflow mode and
+## pipeline, then what the stage knows by name
+## (`pkg.program.facts.read_known`).
+use pkg.opt.pipeline.{Knobs, Pipeline}
+use pkg.opt.sroa.ColdSpill
+use pkg.types.wire.Reader
+
+pub struct Settings:
+    pub wasm64: bool
+    pub whole: bool
+    pub release: bool
+    pub checked: bool
+    pub verify: bool
+    pub pipeline: *Pipeline
+
+fn spill(w: u32) -> ColdSpill:
+    if w == 0:
+        return .Off
+    if w == 1: .On else: .LowPressure
+
+## The settings up to what the stage knows by name.
+pub fn read_settings(r: &mut Reader) -> Settings:
+    wasm64 := r.u8() != 0
+    whole := r.u8() != 0
+    release := r.u8() != 0
+    checked := r.u8() != 0
+    verify := r.u8() != 0
+    flags := r.u32()
+    max_insts := r.u32()
+    max_depth := r.u32()
+    knobs := Knobs { max_insts, max_depth, cold_spill: spill(r.u32()) }
+    pipeline := box(Pipeline { name: "stage", flags, knobs })
+    Settings { wasm64, whole, release, checked, verify, pipeline }

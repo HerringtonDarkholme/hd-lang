@@ -6,16 +6,16 @@
 //! Only std may implement `Drop` (`module.rt.std-only`), so these are not
 //! stage cases.
 //!
-//! Cost: two builds and two Node runs per file.
+//! Cost: two builds and two Node runs per file. The files share one store,
+//! so std as the root package is checked once.
 
 use hd_base::SliceSort as _;
-use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 
 fn run(name: &str, source: &str, release: bool) -> String {
     let mut sources = hd_testkit::std_sources();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = super::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let mut packages = Packages {
         checked: true,

@@ -10,6 +10,9 @@ use pkg.types.intern.NONE
 # The slots of the first table, a power of two.
 let FIRST: usize = 16
 
+# The words of a table that still grows fourfold.
+let FEW: usize = 1024
+
 ## A map whose keys are never [`NONE`], which marks a free slot.
 pub struct Ids:
     # By slot, its key and its value.
@@ -63,9 +66,16 @@ impl Ids:
             self.count += 1
         self.slots[2 * at + 1] = value
 
-    # Doubles the slots. Cost: O(1) amortized an entry.
+    # Makes room: four times the slots while they are few, so that a body's
+    # table places an entry again seldom, then twice. Cost: O(1) amortized an
+    # entry.
     fn grow(&mut self) -> void:
-        size := if self.slots.is_empty(): FIRST else: self.slots.len()
+        size := if self.slots.is_empty():
+            FIRST
+        else if self.slots.len() < FEW:
+            2 * self.slots.len()
+        else:
+            self.slots.len()
         let mut wider = Ids { slots: List::filled(2 * size, NONE), shift: 0, count: self.count }
         wider.shift = 32 - size.trailing_zeros()
         for k in 0..self.slots.len() / 2:

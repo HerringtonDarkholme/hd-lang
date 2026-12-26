@@ -159,8 +159,7 @@ fn prepare(cx: &mut Cx) -> void:
         item := cx.out.table.item[k]
         args := cx.out.table.args[k]
         has := cx.out.table.sub[k] == .Adapter || cx.out.bodies.contains_key(&id)
-        supplied := cx.out.supplied_body(cx.pool, item, args).is_some()
-        if has || (cx.lowered(item) && !supplied):
+        if has || (cx.lowered(item) && !cx.out.writes(cx.pool, item, args)):
             made.push((item, args))
         else:
             next.push((item, args))

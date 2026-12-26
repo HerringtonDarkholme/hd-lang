@@ -279,13 +279,13 @@
     i32.store $heap
     local.get $t2
     if (result i32)
-      i32.const 1
       local.get $t1
       local.get $t0
       call $"crossing_frame[(i32)]"
       local.set $t3
       local.set $t4
       local.set $env
+      i32.const 1
     else
       local.get $ctx
       local.get $t0
@@ -381,13 +381,13 @@
     i32.store $heap
     local.get $t2
     if (result i32)
-      i32.const 1
       local.get $t1
       local.get $t0
       call $"crossing_frame[(i32)]"
       local.set $t3
       local.set $t4
       local.set $env
+      i32.const 1
     else
       local.get $ctx
       local.get $t0

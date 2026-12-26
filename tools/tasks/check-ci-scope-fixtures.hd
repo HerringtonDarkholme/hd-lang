@@ -134,6 +134,15 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     assert_equal((docs.run, docs.packages), ("false", "false"))
     host := change!(script, root, "crates/hd_command/src/main.rs")
     assert_equal((host.run, host.conformance, host.driver_tests), ("true", "false", "false"))
+    # A list longer than a pipe holds (64 KiB), whose first path decides.
+    git!(root, ["checkout", "-q", "--detach", "base"])
+    long := "a".repeat(200)
+    for i in 0..400:
+        write!(root, "crates/hd_command/src/$long$i.rs", "changed\n")
+    _ := git!(root, ["add", "-A"])
+    _ := git!(root, ["commit", "-qm", "many files"])
+    many := scope!(script, root, "base")
+    assert_equal((many.run, many.packages), ("true", "false"))
     verdicts := each!(
         script,
         root,

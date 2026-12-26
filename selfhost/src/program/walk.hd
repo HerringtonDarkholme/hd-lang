@@ -1,0 +1,125 @@
+## What a release walk of the program does with the bodies it reached, each
+## already inlined: what each writes, and the order the passes own them in.
+##
+## A body's passes read what its callees' passes left, so a component of the
+## calls (`pkg.program.component`) is owned after every one it calls. As in
+## LLVM's CGSCC order, but a level at a time: a component's level is one above
+## the highest it calls, so those of one level read nothing of each other and
+## the driver owns them at once.
+##
+## The driver names a body by its place in the job, and gives them in an order
+## that is a function of the program, not of how the walk found them. The
+## members of a component, and the components of a level, keep it.
+##
+## Cost: linear in the bodies and their calls.
+use pkg.program.memory.solved
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.types.wire.{Reader, Writer}
+
+## Bodies that call each other, or one alone.
+struct Component:
+    members: List[usize]
+    ## Whether one calls itself, or they call each other.
+    recursive: bool
+
+# The components by level, where body `v` calls the bodies `runs[v]`. Adds the
+# bodies and the calls it reads to `work`.
+fn levels(runs: &List[List[usize]], work: &mut usize) -> List[List[Component]]:
+    let mut level: List[usize] = List::filled(runs.len(), 0)
+    let mut out: List[List[Component]] = []
+    # Of each body, the component it is in, counted from 1.
+    let mut owner: List[usize] = List::filled(runs.len(), 0)
+    for (k, members) in components(runs).into_iter().enumerate():
+        for m in &members:
+            owner[*m] = k + 1
+        let at: usize = 0
+        for m in &members:
+            *work += 1 + runs[*m].len()
+            for callee in &runs[*m]:
+                if owner[*callee] != k + 1 && level[*callee] >= at:
+                    at = level[*callee] + 1
+        for m in &members:
+            level[*m] = at
+        if at == out.len():
+            out.push([])
+        recursive := is_cycle(runs, &members)
+        out[at].push(Component { members, recursive })
+    # Tarjan's order is the calls', not the job's.
+    for row in out.iter_mut():
+        row.sort_by_key(fn(c): c.members[0])
+    out
+
+## A job's bodies: what `pkg.program.memory` reads of them, then for each a
+## count and the places of the bodies that its calls run. The result is what
+## each writes; then the levels: a count, and for each its components: a
+## count, and for each whether it is recursive and its members' places.
+pub fn walked(r: &mut Reader, out: &mut Writer) -> void:
+    n := solved(r, out)
+    runs := [for _ in 0..n => [for _ in 0..r.count() => usize(r.u32())]]
+    if !r.ok():
+        return
+    let mut work: usize = 0
+    order := levels(&runs, &mut work)
+    out.len(order.len())
+    for row in &order:
+        out.len(row.len())
+        for c in row:
+            out.u8(if c.recursive: 1 else: 0)
+            out.len(c.members.len())
+            for m in &c.members:
+                out.u32(u32(*m))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.wire.{reader, writer}
+
+    fn shown(runs: &List[List[usize]]) -> string:
+        let mut work: usize = 0
+        [for row in &levels(
+            runs,
+            &mut work,
+        ) => [for c in row => "${debug(&c.members)}${(if c.recursive: "*" else: "")}"].join(
+            " ",
+        )].join(" / ")
+
+    it("a component comes a level above the highest that it calls"):
+        # 0 calls 1 and 4; 1 and 2 call each other, and 2 calls 3; 4 calls
+        # itself.
+        assert_equal(shown(&[[1, 4], [2], [1, 3], [], [4]]), "[3] [4]* / [1, 2]* / [0]")
+
+    it("bodies that call nothing of the walk are one level, in the job's order"):
+        assert_equal(shown(&[[], [], []]), "[0] [1] [2]")
+
+    it("a chain and a ring of n bodies cost n each"):
+        for n in [1000usize, 4000]:
+            chain := [for i in 0..n => if i + 1 < n: [i + 1] else: []]
+            ring := [for i in 0..n => [(i + 1) % n]]
+            for (runs, calls, deep) in [(chain, n - 1, n), (ring, n, 1)]:
+                let mut work: usize = 0
+                assert_equal(levels(&runs, &mut work).len(), deep)
+                assert_equal(work, n + calls)
+
+    it("reads the calls after the equations"):
+        let mut w = writer()
+        w.len(2)
+        for _ in 0..2:
+            # It writes nothing, and calls nothing that may.
+            w.u8(0)
+            w.u64(0)
+            w.u64(0)
+            w.len(0)
+        w.len(1)
+        w.u32(1)
+        w.len(0)
+        let mut r = reader(w.bytes)
+        let mut out = writer()
+        walked(&mut r, &mut out)
+        assert(r.ok() && r.at_end())
+        let mut got = reader(out.bytes)
+        for _ in 0..2:
+            _ := (got.u8(), got.u64(), got.u64())
+        # Two levels of one component each, the callee's first.
+        assert_equal([for _ in 0..2 => got.count()], [2, 1])
+        assert_equal((got.u8(), got.count(), got.u32()), (0, 1, 1))
+        assert_equal((got.count(), got.u8(), got.count(), got.u32()), (1, 0, 1, 0))
+        assert(got.at_end())

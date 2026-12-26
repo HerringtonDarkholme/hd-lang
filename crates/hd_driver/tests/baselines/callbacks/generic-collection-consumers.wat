@@ -140,26 +140,20 @@
       end
     end
   )
-  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.buffer.ptr i32) (local $total i32) (local $item i32)
+  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32) (local $item i32)
     ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    i32.const 0
-    local.set $values.buffer.ptr
-    local.set $values.buffer.capacity
-    local.set $cursor.buffer.ptr
     block
       loop
-        local.get $values.buffer.ptr
+        local.get $cursor.at
         local.get $values.len
         i32.ge_u
         br_if 1
-        local.get $cursor.buffer.ptr
         local.get $values.buffer.ptr
-        local.get $values.buffer.ptr
+        local.get $cursor.at
+        local.get $cursor.at
         i32.const 1
         i32.add
-        local.set $values.buffer.ptr
+        local.set $cursor.at
         i32.const 4
         i32.mul
         i32.add
@@ -174,9 +168,9 @@
         br 0
       end
     end
-    local.get $cursor.buffer.ptr
-    local.get $values.buffer.capacity
     local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    local.get $cursor.at
     local.get $values.len
     call $rt:release_spilled
     local.get $total

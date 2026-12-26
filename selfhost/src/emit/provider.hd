@@ -12,7 +12,8 @@ use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{PART_OPERAND, again, because, operation, operation_reason, take}
-use pkg.emit.request.{ROW_PARAMS, Row}
+use pkg.emit.request.ROW_PARAMS
+use pkg.emit.signed.Row
 use pkg.emit.sym.{Helper, Reason}
 use pkg.tir.body.Providers as Footer
 use pkg.tir.tag
@@ -67,15 +68,13 @@ pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
     view := match em.link.cx.pool.get(t):
         .Closure(_, _, _, sig, _, _) => sig
         _ => t
-    match em.link.cx.pool.get(em.link.cx.strip(view)):
+    match em.link.cx.stripped(view):
         .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
         _ => .Err("a call of no function type")
 
 ## The row of function type `t`.
-pub fn row_of(em: &Em, t: u32) -> Result[Row, string]:
-    match em.link.fn_rows.get(&t):
-        .Some(r) => .Ok(r.copy())
-        .None => .Err("a function type of no row")
+pub fn row_of(em: &mut Em, t: u32) -> Result[Row, string]:
+    em.link.fn_row(t).ok_or("a row of no function type")
 
 ## Learns what the function's context holds: the row of the closure that
 ## `made_by` makes, or a function's open row.
@@ -97,13 +96,13 @@ pub fn enter(em: &mut Em, context: u32, row: &Row) -> void:
     em.scope.base = em.scope.known.len()
 
 ## The provider of key `k` in the context that local `c` holds
-## (`ctx::ctx_lookup`), lent by it: the locals of its data and its vtable.
+## lent by it: the locals of its data and its vtable.
 pub fn look_up(em: &mut Em, c: u32, k: u32) -> (u32, u32):
     at := em.code.local(em.code.ptr())
     d := em.code.local(em.code.ptr())
     v := em.code.local(em.code.ptr())
     em.code.get(c)
-    em.code.i64(em.link.key_ids[&k])
+    em.code.i64(em.link.key_id(k))
     em.code.helper(Helper.CtxFind)
     em.code.set(at)
     em.code.get(at)
@@ -251,7 +250,7 @@ fn fill(em: &mut Em, c: u32, j: u32, k: u32, at: (u32, u32), copy: Reason?) -> v
     off := DATA + (8 + 2 * word) * j
     let (d, v) = at
     em.code.get(c)
-    em.code.i64(em.link.key_ids[&k])
+    em.code.i64(em.link.key_id(k))
     em.code.put(mem(op.I64_STORE, u64(off - 8), 3, HEAP))
     em.code.get(c)
     em.code.get(d)
@@ -305,20 +304,13 @@ fn viewed(em: &Em, i: u32) -> bool:
                 return true
     false
 
-## The keys of context type `t` in order, `.None` for another type.
-fn spread(em: &Em, t: u32) -> List[u32]?:
-    match em.link.cx.pool.get(em.link.cx.strip(t)):
-        .Context(_) =>
-            em.link.fn_rows.get(&t).map(fn(r): r.keys.clone())
-        _ => .None
-
 ## Pushes the pairs of `With` `i` as providers in scope, each its value's
 ## locals: how many.
 pub fn open_scope(em: &mut Em, i: u32, pairs: &List[u32]) -> Result[usize, string]:
     let n: usize = 0
     for j in 0..pairs.len() / 2:
         let (k, v) = (pairs[2 * j], pairs[2 * j + 1])
-        match spread(em, k):
+        match em.link.context_keys(k):
             .Some(keys) =>
                 for at in 0..keys.len():
                     let ls = (em.code.local(em.code.ptr()), em.code.local(em.code.ptr()))
@@ -365,12 +357,12 @@ pub fn is_taken(em: &Em, v: u32) -> bool:
 ## `ContextNew` `i`: an entry for each key of its type's row, from the last
 ## pair that binds it.
 pub fn new_context(em: &mut Em, i: u32, pairs: &List[u32]) -> Result[void, string]:
-    let .Some(keys) = spread(em, em.ty_of(i)) else:
+    let .Some(keys) = em.link.context_keys(em.ty_of(i)) else:
         return .Err("a context of no row")
     # The pair that gives each key, and its place in a spread context.
     let mut from: Map[u32, (usize, u32?)] = {}
     for j in 0..pairs.len() / 2:
-        match spread(em, pairs[2 * j]):
+        match em.link.context_keys(pairs[2 * j]):
             .Some(inner) =>
                 for at in 0..inner.len():
                     from[inner[at]] = (j, .Some(u32(at)))

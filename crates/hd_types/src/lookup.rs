@@ -38,7 +38,7 @@ impl OwnerMap {
 
     /// The unit of the module that declares `d`.
     #[must_use]
-    pub(crate) fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
+    pub fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
         let mut p = PathId::from_raw(d.raw());
         while p.get().is_some() && !matches!(paths.kind(p), PathKind::Module | PathKind::Package) {
             p = paths.parent(p);

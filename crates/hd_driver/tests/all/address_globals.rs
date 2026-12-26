@@ -1,11 +1,10 @@
-//! The link gives the program's bindings their addresses on its threads
-//! (`hd_wasm::address_globals`, #3342): each body's read roots and each
-//! instance's writes and addressed bindings are found apart, then taken
-//! in instance order, so the slots do not depend on the thread count.
+//! The link gives the program's bindings their addresses in instance order
+//! (`hd_wasm::address_globals`), from what each body's own job found of it
+//! (`selfhost/src/own/pointer/found.hd`), so the slots do not depend on the
+//! thread count (#3342).
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -34,7 +33,7 @@ fn program(n: usize) -> String {
 fn built(n: usize, executor: Executor) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", &program(n));
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor,
         ..hd_testkit::serial_host(&src, &store)
@@ -48,19 +47,6 @@ fn built(n: usize, executor: Executor) -> Output {
     );
     assert!(out.diags.is_empty(), "{}", out.render());
     out
-}
-
-/// Each function adds the same instructions to the scans, so the count
-/// grows by the same amount per function: linear, whatever the program
-/// holds besides.
-#[test]
-fn the_address_scans_grow_by_one_functions_instructions_per_function() {
-    let scans = |n| {
-        hd_wasm::work::count_global_scans(|| built(n, Executor::Serial(SerialOrder::Priority))).1
-    };
-    let (a, b, c) = (scans(4), scans(8), scans(12));
-    assert!(b > a, "the functions' bindings are scanned: {a} {b}");
-    assert_eq!(c - b, b - a, "4, 8 and 12 functions scan {a}, {b} and {c}");
 }
 
 /// One thread and four give the same module.

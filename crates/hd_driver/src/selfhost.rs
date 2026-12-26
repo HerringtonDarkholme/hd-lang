@@ -147,8 +147,8 @@ fn installs(
 }
 
 /// The stages this process runs. A test build, whose tests call the driver
-/// with nothing selected, takes the embedded stages on Node processes:
-/// `node` on PATH, started by the first job.
+/// with nothing selected, takes the embedded stages, which the first job of
+/// each starts ([`embedded`]).
 fn installed() -> Option<&'static Installed> {
     if let Some(installed) = INSTALLED.get() {
         return Some(installed);
@@ -156,12 +156,36 @@ fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
-        let embedded = hd_stages::testing::embedded();
+        let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
         installs(runner, embedded.front, &stages)
     });
     FIRST.get()
+}
+
+/// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime
+/// when this crate has the `wasmtime` feature. Their images are then in
+/// `target/stages/native`, which every test process of the checkout shares
+/// (`hd_run_wasmtime::kept_stage`).
+///
+/// # Panics
+/// A stage's file cannot be written.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn embedded() -> &'static hd_stages::testing::Embedded {
+    #[cfg(feature = "wasmtime")]
+    {
+        use hd_stages::testing::Embedded;
+        static STAGES: OnceLock<Embedded> = OnceLock::new();
+        STAGES.get_or_init(|| {
+            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
+            let stages = hd_stages_wasmtime::Stages::kept_in(dir.as_ref());
+            Embedded::on(Arc::new(stages))
+        })
+    }
+    #[cfg(not(feature = "wasmtime"))]
+    hd_stages::testing::embedded()
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
@@ -758,13 +782,14 @@ fn answer(
     answer.ok_or_else(|| "it gave no answer".to_owned())
 }
 
-/// The units that `request` asks for, from an instance of the code stage.
+/// The units that `request` asks for, from an instance of the code stage,
+/// whose questions `serve` answers.
 ///
 /// cost: one copy of the request and one of the answer.
-fn units(request: Vec<u8>) -> Result<Vec<u8>, String> {
+fn units(request: Vec<u8>, serve: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<Vec<u8>, String> {
     let installed = installed().ok_or(NOT_INSTALLED)?;
     let mut stage = installed.runner.code()?;
-    let units = answer(&mut *stage, Asked::Units, request, &mut |_| Vec::new())?;
+    let units = answer(&mut *stage, Asked::Units, request, serve)?;
     hd_base::work::add(Counter::StageCalls, 1);
     Ok(units)
 }
@@ -889,6 +914,54 @@ pub fn crew_answers(
     lists.iter().map(|jobs| crew.run(jobs)).collect()
 }
 
+/// What the emitter was asked and what the compiler answered it, for the
+/// runner of the Wasm optimizer's passes (`selfhost/tests/wasm_opt/run.ts`):
+/// the request, then each answer, a blob apiece.
+#[cfg(feature = "testing")]
+pub mod recording {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    use hd_base::wire::Writer;
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    static TAKEN: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+    /// Whether requests are recorded from now on.
+    pub fn record(on: bool) {
+        ON.store(on, Ordering::Relaxed);
+    }
+
+    /// The recordings of the requests that ended since the last call.
+    #[must_use]
+    pub fn take() -> Vec<Vec<u8>> {
+        std::mem::take(&mut *TAKEN.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub(super) struct Recording(Option<Writer>);
+
+    pub(super) fn start(request: &[u8]) -> Recording {
+        Recording(ON.load(Ordering::Relaxed).then(|| {
+            let mut w = Writer::default();
+            w.blob(request);
+            w
+        }))
+    }
+
+    impl Recording {
+        pub(super) fn answered(&mut self, answer: &[u8]) {
+            if let Some(w) = &mut self.0 {
+                w.blob(answer);
+            }
+        }
+
+        pub(super) fn done(self) {
+            let mut taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
+            taken.extend(self.0.map(|w| w.bytes));
+        }
+    }
+}
+
 /// What a link of this run asks the code stage for its units and its module
 /// ([`hd_wasm::ported`]). It holds the
 /// run's tables, which write a request and read an answer.
@@ -907,17 +980,36 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
     fn emit(
         &self,
         link: &hd_wasm::ported::Link<'_>,
-    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, String>>> {
+    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, hd_wasm::ported::Refused>>> {
         let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
                 format!("the ported `code` stage failed: {why}"),
             )
         };
-        let mut request = link.encode(self.pool, self.paths, self.syms)?;
+        let (settings, mut told) = (self.env.opt_settings())
+            .ok_or_else(|| bug("its settings have no wire form".to_owned()))?;
+        let mut request = link.encode(&settings, self.pool, self.paths, self.syms)?;
         let bytes = std::mem::take(&mut request.bytes);
-        hd_layout::replay::requested(&bytes);
-        let answer = self::units(bytes).map_err(bug)?;
+        #[cfg(feature = "testing")]
+        let mut recording = recording::start(&bytes);
+        let of_link = super::table_stage::OfLink {
+            written: link.written(),
+            units: Some(link),
+            c: self.c_tables,
+            given: std::cell::RefCell::default(),
+        };
+        let mut notes = Vec::new();
+        let answer = self::units(bytes, &mut |request| {
+            let request = String::from_utf8_lossy(request);
+            let given = (self.env).link_answer(&request, &mut notes, &mut told, &of_link);
+            #[cfg(feature = "testing")]
+            recording.answered(&given);
+            given
+        })
+        .map_err(bug)?;
+        #[cfg(feature = "testing")]
+        recording.done();
         let mut units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         request.settle(&mut units);
@@ -930,6 +1022,10 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         asks: &hd_wasm::ported::TableAsks<'_>,
     ) -> hd_base::StageResult<hd_wasm::ported::Program> {
         self.env.program_tables(asks, self.c_tables)
+    }
+
+    fn sizes(&self, tys: &[hd_types::Ty]) -> hd_base::StageResult<Vec<Option<(u32, u32)>>> {
+        self.env.sizes(tys)
     }
 
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
