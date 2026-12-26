@@ -1,0 +1,127 @@
+## Bodies that break one invariant each, for `pkg.tir.verify`.
+use std.testing.assert_equal
+use pkg.tir.body.{BARE_LOCAL, READ_BORROW, READ_COPY, REF_MUT}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, DROP, READ, REF, RETURN, STORE, VECTOR, V_CONST, V_LANE, V_SPLAT}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+
+# What the verifier finds in a body whose local `$0`, an `i32`, `make` reads
+# and whose root block it fills: each invariant with its instruction.
+fn found(make: fn(&mut TirBuilder) -> void) -> List[string]:
+    let mut t = builder(4, 0)
+    block := t.open_block()
+    _ := t.local(u32(I32), 0, 0, 0)
+    make(&mut t)
+    root := t.close_block(block, NONE, VOID, 0)
+    b := t.close(root, &[])
+    [for e in &verify_checked(&b) => if e.inst == NONE:
+        "${e.invariant}"
+    else:
+        "${e.invariant} ${e.inst}"]
+
+# What it finds of one instruction `tag` over the place record `words`, after
+# a read of `$0`, `%0`, and before a read of it, `%2`. `%c0` is an `i32`.
+fn over(tag: u8, words: List[u32], w: u32) -> List[string]:
+    found(fn(t):
+        _ := t.const_value(u32(I32), 1)
+        _ := t.get(0, READ_COPY, u32(I32), 0)
+        at := t.record(&words)
+        _ := t.emit(tag, at, w, VOID, 0)
+        _ := t.get(0, READ_COPY, u32(I32), 0)
+    )
+
+let K: u32 = 0x80000000
+let DEREF: u32 = 1 << 30
+
+tests:
+    it("accepts reads, stores and loans of writable places"):
+        assert_equal(over(READ, [2, 0], READ_COPY), [])
+        # `[*%0 .0]`, `[$0 .1]`, and the target of the pointer `%0`.
+        assert_equal(over(STORE, [2, 0, DEREF, 0], K), [])
+        assert_equal(over(STORE, [0, 0, 1], K), [])
+        assert_equal(over(STORE, [4, 0], K), [])
+        # A loan of a value's field that writes nothing.
+        assert_equal(over(REF, [2, 0, 0], 0), [])
+
+    it("refuses a place that names nothing, or a value to come"):
+        assert_equal(over(READ, [0, 7, 0], READ_COPY), ["20 1"])
+        assert_equal(over(READ, [2, 2], READ_COPY), ["20 1"])
+        # A root of no kind, and a projection of a pointer's target.
+        assert_equal(over(READ, [5, 0], READ_COPY), ["20 1"])
+        assert_equal(over(READ, [4, 0, 0], READ_COPY), ["20 1"])
+
+    it("refuses to write a value's own field"):
+        assert_equal(over(STORE, [2, 0, 0], K), ["21 1"])
+        assert_equal(over(REF, [2, 0, 0], REF_MUT), ["21 1"])
+
+    it("refuses a value of another type than its local's"):
+        assert_equal(
+            found(fn(t):
+                flag := t.const_value(u32(BOOL), 1)
+                t.set(0, flag, 0)
+            ),
+            ["4 0"],
+        )
+
+    it("refuses a slot that nothing fills and a value used before it is made"):
+        assert_equal(found(fn(t): _ := t.reserve()), ["14 0"])
+        assert_equal(found(fn(t): _ := t.emit(RETURN, 5, NONE, NEVER, 0)), ["1 0"])
+
+    it("holds a vector operation to its operands"):
+        assert_equal(
+            found(fn(t):
+                one := t.const_value(u32(I32), 1)
+                x := t.get(0, READ_COPY, u32(I32), 0)
+                for (op, args) in [
+                    (V_SPLAT, [x]),
+                    (V_CONST, [one, one]),
+                    # A lane of no vector, no operation, and a lane of a
+                    # constant that is none.
+                    (V_LANE, [x]),
+                    (99, [x]),
+                    (V_CONST, [one, x]),
+                ]:
+                    _ := t.emit(VECTOR, op, t.record(&args), u32(I32), 0)
+            ),
+            ["9 3", "9 4", "9 5"],
+        )
+
+    it("refuses ownership before the passes that decide it"):
+        assert_equal(
+            found(fn(t):
+                _ := t.get(0, READ_BORROW, u32(I32), 0)
+                _ := t.emit(DROP, BARE_LOCAL, NONE, VOID, 0)
+            ),
+            ["22 1"],
+        )
+
+    it("refuses what leaves a cleanup suite, and not a closure in it"):
+        assert_equal(
+            found(fn(t):
+                outer := t.open_loop()
+                body := t.open_block()
+                scope := t.open_scope()
+                held := t.open_block()
+                suite := t.open_block()
+                # A loop in the suite may end there.
+                inner := t.open_loop()
+                within := t.open_block()
+                _ := t.emit(BREAK, inner, NONE, NEVER, 0)
+                ends := t.close_block(within, NONE, VOID, 0)
+                _ := t.close_loop(inner, ends, VOID, 0)
+                assert_equal(t.emit(BREAK, outer, NONE, NEVER, 0), 3)
+                m := t.open_sub(&[])
+                code := t.open_block()
+                _ := t.emit(RETURN, NONE, NONE, NEVER, 0)
+                made := t.close_block(code, NONE, NEVER, 0)
+                _ := t.close_sub(&m, made, u32(I32), 0)
+                assert_equal(t.emit(RETURN, NONE, NONE, NEVER, 0), 7)
+                t.defer(t.close_block(suite, NONE, VOID, 0), 0)
+                rest := t.close_block(held, NONE, VOID, 0)
+                _ := t.close_scope(scope, rest, VOID, 0)
+                _ := t.close_loop(outer, t.close_block(body, NONE, VOID, 0), VOID, 0)
+            ),
+            ["6 3", "6 7"],
+        )

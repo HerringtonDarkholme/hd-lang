@@ -180,7 +180,7 @@ pub fn settled(pool: &Pool, b: &Body, open: bool) -> bool:
     true
 
 ## Whether `b` records an opaque result or a projection, which
-## `close_body` opens. An O(1) flag test per type word.
+## `close_asking` opens. An O(1) flag test per type word.
 pub fn is_open(pool: &Pool, b: &Body) -> bool:
     for col in [&b.ty, &b.local_ty]:
         for t in col:

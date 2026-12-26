@@ -22,7 +22,7 @@ pub(crate) struct Nest {
 
 impl Nest {
     #[must_use]
-    pub fn new(b: &Body, topo: &Topology) -> Self {
+    pub(crate) fn new(b: &Body, topo: &Topology) -> Self {
         let n = b.len();
         let parent: Vec<u32> = (0..n)
             .map(|i| match (b.tags[i], topo.is_root[i]) {
@@ -70,14 +70,14 @@ impl Nest {
 
     /// Instruction `i`'s preorder number, `NONE` under no root.
     #[must_use]
-    pub fn entry(&self, i: u32) -> u32 {
+    pub(crate) fn entry(&self, i: u32) -> u32 {
         self.entry[i as usize]
     }
 
     /// The last preorder number in instruction `i`'s subtree, `NONE`
     /// under no root.
     #[must_use]
-    pub fn exit(&self, i: u32) -> u32 {
+    pub(crate) fn exit(&self, i: u32) -> u32 {
         self.exit[i as usize]
     }
 

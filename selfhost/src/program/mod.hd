@@ -4,6 +4,7 @@ pub use self.{
     calls,
     cleaning,
     component,
+    context_keys,
     cost,
     effects,
     env,

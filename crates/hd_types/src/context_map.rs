@@ -12,10 +12,11 @@ use std::sync::Arc;
 
 pub struct Map<V>(Option<Arc<Node<V>>>);
 
-pub(crate) enum Merged<V> {
+/// Which side's value a key of both keeps.
+#[derive(Clone, Copy)]
+enum Merged {
     Left,
     Right,
-    Value(V),
 }
 
 enum Node<V> {
@@ -67,7 +68,7 @@ fn branch<V>(p: u128, m: u128, left: Arc<Node<V>>, right: Arc<Node<V>>) -> Arc<N
 fn merge<V>(
     a: &Arc<Node<V>>,
     b: &Arc<Node<V>>,
-    combine: &dyn Fn(&V, &V) -> Merged<V>,
+    combine: &dyn Fn(&V, &V) -> Merged,
 ) -> Arc<Node<V>> {
     crate::work::context_map_step();
     if Arc::ptr_eq(a, b) {
@@ -75,10 +76,9 @@ fn merge<V>(
     }
     let (pa, ma, pb, mb) = (a.key(), a.mask(), b.key(), b.mask());
     match (a.as_ref(), b.as_ref()) {
-        (Node::Leaf(k, x), Node::Leaf(_, y)) if pa == pb => match combine(x, y) {
+        (Node::Leaf(_, x), Node::Leaf(_, y)) if pa == pb => match combine(x, y) {
             Merged::Left => Arc::clone(a),
             Merged::Right => Arc::clone(b),
-            Merged::Value(value) => Arc::new(Node::Leaf(*k, value)),
         },
         (Node::Branch(x), Node::Branch(y)) if ma == mb && pa == pb => {
             let left = merge(&x.left, &y.left, combine);
@@ -112,7 +112,6 @@ fn merge<V>(
             merge(b, a, &|y, x| match combine(x, y) {
                 Merged::Left => Merged::Right,
                 Merged::Right => Merged::Left,
-                Merged::Value(value) => Merged::Value(value),
             })
         }
         _ => {
@@ -130,29 +129,6 @@ fn merge<V>(
     }
 }
 impl<V> Map<V> {
-    /// Identity while a clone of this immutable root is retained.
-    #[must_use]
-    pub fn identity(&self) -> Option<usize> {
-        self.0.as_ref().map(|node| Arc::as_ptr(node).addr())
-    }
-    pub fn into_entries(self) -> impl Iterator<Item = (u128, V)>
-    where
-        V: Clone,
-    {
-        let mut stack: Vec<_> = self.0.into_iter().collect();
-        std::iter::from_fn(move || {
-            while let Some(node) = stack.pop() {
-                match node.as_ref() {
-                    Node::Leaf(k, value) => return Some((*k, value.clone())),
-                    Node::Branch(n) => {
-                        stack.push(Arc::clone(&n.right));
-                        stack.push(Arc::clone(&n.left));
-                    }
-                }
-            }
-            None
-        })
-    }
     #[must_use]
     pub fn get(&self, key: u128) -> Option<&V> {
         let mut node = self.0.as_deref()?;
@@ -181,7 +157,7 @@ impl<V> Map<V> {
         self.union_by(other, |_, _| Merged::Left)
     }
     #[must_use]
-    pub(crate) fn union_by(&self, other: &Self, combine: impl Fn(&V, &V) -> Merged<V>) -> Self {
+    fn union_by(&self, other: &Self, combine: impl Fn(&V, &V) -> Merged) -> Self {
         Self(match (&self.0, &other.0) {
             (Some(a), Some(b)) => Some(merge(a, b, &combine)),
             (a, None) | (None, a) => a.clone(),
@@ -191,24 +167,6 @@ impl<V> Map<V> {
         *self = self.union_by(&Self(Some(Arc::new(Node::Leaf(key, value)))), |_, _| {
             Merged::Right
         });
-    }
-    /// The subtree sharing `key` above its `low_bits` suffix.
-    #[must_use]
-    pub(crate) fn prefix(&self, key: u128, low_bits: u32) -> Iter<'_, V> {
-        let high = u128::MAX.checked_shl(low_bits).unwrap_or(0);
-        let mut node = self.0.as_deref();
-        while let Some(Node::Branch(n)) = node {
-            if n.mask & high == 0 {
-                break;
-            }
-            node = Some(if key & n.mask == 0 { &n.left } else { &n.right });
-        }
-        Iter {
-            stack: node
-                .filter(|n| n.key() & high == key & high)
-                .into_iter()
-                .collect(),
-        }
     }
     #[must_use]
     pub fn iter(&self) -> Iter<'_, V> {
@@ -233,23 +191,6 @@ impl<'a, V> Iterator for Iter<'a, V> {
             }
         }
         None
-    }
-}
-
-impl<V> Map<Map<V>> {
-    /// Union nested indexes while reusing the unchanged outer leaves.
-    #[must_use]
-    pub fn nested_union(&self, other: &Self) -> Self {
-        self.union_by(other, |a, b| {
-            let value = a.left_union(b);
-            if value.ptr_eq(a) {
-                Merged::Left
-            } else if value.ptr_eq(b) {
-                Merged::Right
-            } else {
-                Merged::Value(value)
-            }
-        })
     }
 }
 impl<V: std::fmt::Debug> std::fmt::Debug for Map<V> {

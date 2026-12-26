@@ -33,18 +33,17 @@ use pkg.mono.env.{
     unsent,
 }
 use pkg.mono.instances.SourceAt
-use pkg.mono.keys.canons
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
 use pkg.mono.remote.{interface, is_remote, served, type_number}
 use pkg.mono.rows.open_row
-use pkg.mono.subst.subst
 use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
+use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
 use pkg.program.written.{Says, dispatcher, written}
 use pkg.structure.remote.Served
@@ -77,6 +76,7 @@ struct Start:
     floats: (u32, u32, u32) = (NONE, NONE, NONE)
     facts: bool = false
     copies: bool = false
+    checked: bool = false
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -112,7 +112,6 @@ pub struct Asked:
     promoted: *mut Map[(u32, u32, bool, u64, u64), (u64, Held)?]
     rows: *mut Map[Item, List[u32]]
     names: *mut Map[u32, (string, string, string)]
-    lent: *mut Map[Item, u8?]
 
 # What the bodies of one answer name: declarations, and trait methods of
 # implementations chosen for them.
@@ -225,6 +224,7 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
     out.floats = (def_at(r, t), def_at(r, t), def_at(r, t))
     out.facts = r.u8() != 0
     out.copies = r.u8() != 0
+    out.checked = r.u8() != 0
     out
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
@@ -256,7 +256,6 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             promoted: box({}),
             rows: box({}),
             names: box({}),
-            lent: box({}),
         },
     )
 
@@ -337,32 +336,26 @@ impl Asked:
         at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
 
     # Asks for `next`'s bodies together, those no earlier question took, and
-    # when they are `scanned` next, what a scan starts with: the loan each
-    # one's result carries and the types its item's source body writes. An
-    # instance of `made`, whose body is not the driver's, needs only those;
-    # one whose scans the driver kept gives what they ask for and no body.
+    # when they are `scanned` next, what a scan starts with: the types that
+    # each one's item's source body writes. An instance of `made`, whose body
+    # is not the driver's, needs only those; one whose scans the driver kept
+    # gives what they ask for and no body.
     fn fetch(&self, next: &List[Item], made: &List[Item], scanned: bool) -> void:
         let mut seen: Set[Item] = Set::new()
         let mut wanted: List[Item] = []
         for at in next:
             if !self.took(at, scanned) && seen.insert(*at):
                 wanted.push(*at)
-        bodies := wanted.len()
-        if scanned:
-            for list in [next, made]:
-                for at in list:
-                    if !self.lent.contains_key(at) && seen.insert(*at):
-                        wanted.push(*at)
-        if wanted.is_empty():
-            return
         let mut items: List[u32] = []
         if scanned:
-            items = [for (def, _) in &wanted if !self.closed.contains_key(&def) => def]
+            for list in [next, made]:
+                items.extend([for (def, _) in list if !self.closed.contains_key(&def) => def])
             items.sort()
             items.dedup()
+        if wanted.is_empty() && items.is_empty():
+            return
         let mut q = self.question()
         q.flag(scanned)
-        q.word(u32(bodies))
         q.word(u32(wanted.len()))
         for (def, args) in &wanted:
             q.def(def)
@@ -377,10 +370,6 @@ impl Asked:
             let .Some(tables) = self.build.read(&mut r) else:
                 self.failed("what a scan starts with")
                 return
-            let mut lent = self.lent
-            for at in &wanted:
-                loan := r.u8()
-                lent[*at] = if loan == 0xFF: .None else: .Some(loan)
             let mut closed = self.closed
             # None for an item whose instances came with their scans.
             for def in &items:
@@ -395,7 +384,6 @@ impl Asked:
                     sub := r.u32()
                     traces[(def, args, sub)] = box(self.read_trace(&mut r, &tables, &mut called))
         let mut checked = self.checked
-        wanted.truncate(bodies)
         # Those that came with their scans have no body in the answer.
         wanted.retain(fn(at): !self.took(at, scanned))
         for (def, args) in &wanted:
@@ -519,9 +507,12 @@ impl Declarations for Asked:
         let mut q = self.question()
         q.ty(t)
         let mut r = q.ask("c_closure")
-        found := if r.u8() != 0: self.build.named(&mut r) else: NONE
+        given := if r.u8() != 0: self.build.named(&mut r) else: NONE
         if !r.ok():
             self.failed("a closure")
+        if given == NONE:
+            return .None
+        found := self.build.closed(given, false)
         if found == NONE:
             return .None
         let mut reprs = self.reprs
@@ -634,23 +625,11 @@ impl ProgramEnv for Asked:
     fn suspends(&self, def: u32) -> bool:
         self.of(def).suspends()
 
-    fn row_keys(&self, pool: *mut Pool, def: u32, args: u32) -> List[u32]:
-        d := self.of(def)
-        if d.row == NONE:
-            return self.build.raw(def).keys.clone()
+    fn row_keys(&self, _pool: *mut Pool, def: u32, args: u32) -> List[u32]:
         match self.rows.get(&(def, args)):
             .Some(known) => return known.clone()
             .None => pass
-        declared := match pool.get(d.row):
-            .Row(row) => row
-            _ => return []
-        at := subst(pool, box(self.clone()), def, args, d.row)
-        row := match pool.get(at):
-            .Row(row) => row
-            _ => declared
-        let mut open = pool
-        keys := [for k in open.row_data(row).keys => open.erase_fn_deps(k)]
-        found := canons().key_order(pool, self.build.paths, &keys)
+        found := context_keys(&self.build, def, args)
         let mut rows = self.rows
         rows[(def, args)] = found.clone()
         found
@@ -799,19 +778,7 @@ impl ProgramEnv for Asked:
             )
 
     fn return_loan_parameter(&self, item: u32, args: u32) -> u8?:
-        match self.lent.get(&(item, args)):
-            .Some(known) => return *known
-            .None => pass
-        let mut q = self.question()
-        q.def(item)
-        q.list(args)
-        let mut r = q.ask("c_loan")
-        let found: u8? = if r.u8() != 0: .Some(r.u8()) else: .None
-        if !r.ok():
-            self.failed("a result's loan")
-        let mut lent = self.lent
-        lent[(item, args)] = found
-        found
+        self.build.loan(item, args).map(fn(k): u8(k))
 
     fn source_is_std(&self, at: &SourceAt) -> bool:
         if at.derived && self.build.raw(at.item).std_template():
@@ -891,6 +858,9 @@ impl ProgramEnv for Asked:
 
     fn copies(&self) -> bool:
         self.start.copies
+
+    fn tears_down(&self) -> bool:
+        self.start.checked
 
     fn exclusive_relies(&self, _pool: *mut Pool, def: u32, args: u32) -> u64?:
         match self.relies.get(&(def, args)):

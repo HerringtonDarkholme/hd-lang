@@ -265,8 +265,8 @@ name. Producing it allocates nothing. See
   smaller of the size and 16. A `Mask` is laid out as a `Simd` of the
   same-width signed integer, each lane 0 or all ones.
 - **TIR.** A lane-wise operation is a `Prim` on vector operands; every
-  other operation is one `Vector` instruction naming a closed `VecOp`
-  ([ir.rs](../../crates/hd_tir/src/ir.rs)). `splat`, `lane` and
+  other operation is one `Vector` instruction naming one of a closed
+  set (`VEC_KEYS` in [tag.hd](../../selfhost/src/tir/tag.hd)). `splat`, `lane` and
   `with_lane` are the memory form and have no body; every other
   intrinsic has an hd reference body, a lane loop, in
   [simd.hd](../../lib/std/simd.hd). `from_fn` of the lane index and

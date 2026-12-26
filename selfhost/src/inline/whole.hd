@@ -3,19 +3,17 @@
 ## flag solver's half is `flags`.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
-use pkg.inline.flags.{coinductive_cycles, is_flag_method, propagate_waits}
+use pkg.inline.flags.{propagate_waits}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.instances.{FRESH}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{Collected, CallTarget, Target, VTable}
 use pkg.mono.rows.slot_methods
 use pkg.mono.stable.{stable}
-use pkg.mono.subst.subst
-use pkg.tir.body.{Body, L_MUTATED, L_PARAM, REF_LOCAL, word, Callee, KIND_FN, CHOICE_BOUND}
+use pkg.tir.body.{Body, word, Callee, KIND_FN, CHOICE_BOUND}
 use pkg.tir.builder.{builder}
-use pkg.tir.facts.stored_local
-use pkg.tir.tag.{AWAIT, CALL_VALUE, REF, STORE, AWAIT_VALUE}
-use pkg.tir.topo.{is_await, topology, view}
+use pkg.tir.tag.{AWAIT, CALL_VALUE, AWAIT_VALUE}
+use pkg.tir.topo.{is_await, topology}
 use pkg.types.intern.{NONE}
 use pkg.types.pool.{Pool, EMPTY_LIST, VOID}
 use std.cmp.{min}
@@ -33,103 +31,6 @@ pub struct Emitted:
     pub order: List[u32]
     pub bodies: List[(*Body)?]
 
-## The concrete types whose existing heap objects the program can write:
-## the targets of its mutable counted references, and the reassignable
-## locals whose cell a counted reference can keep. `.None` where a body is
-## unavailable, so every reference edge must stay cycle-capable.
-##
-## Cost: the bodies' rows, and each distinct type expanded once a program.
-pub fn mutation_targets(
-    pool: *mut Pool,
-    env: *dyn ProgramEnv,
-    layout: *dyn Layout,
-    all: &Collected,
-    code: &Emitted,
-) -> Set[u32]?:
-    let mut targets: Set[u32] = Set::new()
-    let mut seen: Set[u32] = Set::new()
-    for id in &code.order:
-        i := usize(*id)
-        if all.table.sub[i] == .Adapter:
-            continue
-        b := code.bodies[i]?
-        item := all.table.item[i]
-        args := all.table.args[i]
-        let mut closed: Map[u32, u32] = {}
-        let mut work: List[u32] = []
-        for list in [&b.ty, &b.local_ty]:
-            for t in list:
-                if !closed.contains_key(t):
-                    c := subst(pool, env, item, args, *t)
-                    closed[*t] = c
-                    work.push(c)
-        expand_types(pool, env, layout, work, &mut seen, &mut targets)
-        let mut writes: List[u32] = List::filled(b.local_ty.len(), 0)
-        for k in 0..b.len():
-            if b.tags[k] == STORE:
-                match stored_local(&*b, k):
-                    .Some((l, whole)) if whole => writes[usize(l)] += 1
-                    _ => pass
-        for k in 0..b.len():
-            if b.tags[k] != REF || b.b[k] & REF_LOCAL != 0:
-                continue
-            if layout.mutable_counted_target(closed[&b.ty[k]]).is_some():
-                continue
-            let .Some(l) = view(&*b, b.a[k]).local() else:
-                continue
-            # A parameter's cell holds the caller's value.
-            flags := b.local_flags[usize(l)]
-            if flags & L_PARAM == 0 && (flags & L_MUTATED != 0 || writes[usize(l)] > 1):
-                _ := targets.insert(layout.strip(closed[&b.local_ty[usize(l)]]))
-    .Some(targets)
-
-# Adds the mutable counted references nested anywhere in the concrete types
-# `work`. A worklist: a chain of field types as long as the program takes
-# no stack.
-fn expand_types(
-    pool: *mut Pool,
-    env: *dyn ProgramEnv,
-    layout: *dyn Layout,
-    work: List[u32],
-    seen: &mut Set[u32],
-    out: &mut Set[u32],
-) -> void:
-    let mut work = work
-    while true:
-        let .Some(t) = work.pop() else:
-            return
-        if !seen.insert(t):
-            continue
-        match layout.mutable_counted_target(t):
-            .Some(target) => _ := out.insert(target)
-            .None => pass
-        match pool.get(t):
-            .Adt(id, args) =>
-                push_all(pool, args, &mut work)
-                match id:
-                    .Declared(def) =>
-                        for field in env.data_fields(def).unwrap_or([]):
-                            work.push(subst(pool, env, def, args, field))
-                    _ => pass
-            .Ref(inner, _, _) => work.push(inner)
-            .Fn(own, result, _, _, _, _) =>
-                push_all(pool, own, &mut work)
-                work.push(result)
-            .Closure(_, _, _, sig, captures, _) =>
-                push_all(pool, captures, &mut work)
-                work.push(sig)
-            .TraitValue(_, args, bindings) =>
-                push_all(pool, args, &mut work)
-                for (_, ty) in &bindings:
-                    work.push(ty)
-            .Opaque(_, _, _, args, bound) =>
-                push_all(pool, args, &mut work)
-                work.push(bound)
-            .Assoc(_, _, self_ty, args) =>
-                work.push(self_ty)
-                push_all(pool, args, &mut work)
-            _ => pass
-
 fn push_all(pool: *mut Pool, list: u32, out: &mut List[u32]) -> void:
     for t in pool.list_items(list):
         out.push(t)
@@ -143,37 +44,6 @@ fn runs_instance(t: &CallTarget) -> bool:
     match t.kind:
         .Instance => true
         _ => false
-
-## The instances whose call can re-enter themselves and that the
-## coinductive flag rule covers (`annot.bound.recursive.flag`): a flag
-## method on a cycle of the call graph collection found. Every call it
-## cannot name, a trait value's or a function value's, may reach every
-## flag. Such a method's code answers a call made while the same instance
-## evaluates with `true`.
-##
-## Cost: one Tarjan walk, linear in instances, targets and flags.
-pub fn coinductive_flags(
-    pool: *mut Pool,
-    env: *dyn ProgramEnv,
-    all: &Collected,
-    code: &Emitted,
-) -> Set[Hash128]:
-    n := all.table.len()
-    let mut by_key: Map[Hash128, usize] = {}
-    let mut flag: List[bool] = []
-    for i in 0..n:
-        by_key[all.table.key[i]] = i
-        own := is_own_body(&all.table.sub[i])
-        flag.push(own && is_flag_method(pool, env, all.table.item[i], all.table.args[i]))
-    let mut edges: List[List[usize]] = []
-    for i in 0..n:
-        edges.push(call_edges(all, code, &by_key, i, n))
-    cyclic := coinductive_cycles(&flag, &edges)
-    let mut out: Set[Hash128] = Set::new()
-    for i in 0..n:
-        if cyclic[i]:
-            _ := out.insert(all.table.key[i])
-    out
 
 # The instances `i`'s code may call, and `n` for a call it cannot name.
 fn call_edges(

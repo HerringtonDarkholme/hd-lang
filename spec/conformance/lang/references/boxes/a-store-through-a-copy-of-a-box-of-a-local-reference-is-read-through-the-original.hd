@@ -1,0 +1,22 @@
+# test: a store through a copy of a box of a local reference is read through the original, in a list too
+# Spec 13 Boxes: ref.box.local, ref.box.new; Local References: ref.local.holding.counted.
+# expect-stdout: carol
+# expect-stdout: carol
+# expect-stdout: alice
+struct User:
+    name: string
+
+fn user(first: string, rest: string) -> User:
+    User { name: first + rest }
+
+pub fn main() -> void $ Console:
+    a := user("al", "ice")
+    c := user("ca", "rol")
+    b := box(&a)
+    d := b
+    *d = &c
+    println((*b).name)
+    kept := box(&a)
+    let seen: List[*(&User)] = [b, kept]
+    println(seen[0].name)
+    println(seen[1].name)

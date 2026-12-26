@@ -172,8 +172,8 @@ fn nested_parts(pool: Types<'_>, written: &HashMap<u32, u32>, t: Ty, out: &mut V
 /// Type-row tags.
 pub(crate) mod tag {
     pub(crate) const PRIM: u8 = 0;
-    pub const NEVER: u8 = 1;
-    pub const POISON: u8 = 2;
+    pub(crate) const NEVER: u8 = 1;
+    pub(crate) const POISON: u8 = 2;
     // 3 was the declaration/absence-only ADT row.
     pub(crate) const ADT: u8 = 28;
     pub(crate) const PARAM: u8 = 6;

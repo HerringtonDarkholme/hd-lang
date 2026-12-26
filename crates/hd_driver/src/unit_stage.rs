@@ -24,7 +24,7 @@ use hd_check::ported::{
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
-use hd_types::solver::{MemberOn, MemberStep};
+use hd_types::impls::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
 use hd_stages::UnitColumns as Columns;
@@ -229,6 +229,9 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             for (module, name) in &check.binds {
                 let _ = writeln!(head, "binds {module} {name}");
             }
+            if check.verify {
+                head.push_str("verify\n");
+            }
         }
         roots(m.roots, &mut head);
         if let Some(outer) = m.session {
@@ -403,6 +406,9 @@ pub(crate) struct Checking {
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
     pub binds: Vec<(String, String)>,
+    /// Whether the stage holds each checked body to the verifier
+    /// (`pkg.tir.verify`).
+    pub verify: bool,
 }
 
 /// What a check stage gave of a unit of `modules`
@@ -472,6 +478,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
                 })
             }
             2 => Given::Declined(r.str().to_owned()),
+            3 => Given::Broken(r.str().to_owned()),
             _ => return None,
         };
         if !r.ok() {
@@ -592,6 +599,7 @@ mod tests {
             file: FileId::from_raw(raw),
             notes: Notes::None,
             binds: Vec::new(),
+            verify: false,
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
@@ -608,6 +616,12 @@ mod tests {
             w.u8(2);
             w.str("type-mismatch: two references");
         };
+        // One that the stage's verifier refuses says which invariant it breaks.
+        let broken: End = |w, _| {
+            w.u8(3);
+            w.str("it breaks invariant 5: label 0 never written (1 findings)");
+        };
+        assert!(bodies(&names, &frame_of(&[(0, 0, broken)]), &both).is_some());
         // A name declared twice is declined twice.
         let twice = [(0, 0, declined), (0, 0, declined)];
         assert!(bodies(&names, &frame_of(&twice), &both).is_some());

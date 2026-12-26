@@ -251,6 +251,65 @@ fn emptied_nested(this: Stamped) -> usize:
     held.stamp.id = 0
     id + held.n
 
+# A hook writes no place that its caller can still read, so each entry of
+# `log` is a call of its own.
+@inline(.Never)
+fn note(entry: string) -> void:
+    log = log + entry
+
+fn boxes_in_a_list() -> void:
+    let mut all: List[*mut Inner] = []
+    all.push(box(Inner { name: "a," }))
+    all.push(box(Inner { name: "b," }))
+    note("${all.len()},")
+
+fn box_beside_its_list() -> void:
+    kept := box(Inner { name: "a," })
+    let mut all: List[*mut Inner] = []
+    all.push(kept)
+    all.push(box(Inner { name: "b," }))
+    all.clear()
+    note("cleared,")
+    note(kept.name)
+
+fn box_out_of_a_list() -> void:
+    let mut all: List[*mut Inner] = []
+    all.push(box(Inner { name: "a," }))
+    all.push(box(Inner { name: "b," }))
+    match all.pop():
+        .Some(last) => note(last.name)
+        .None => pass
+    note("${all.len()},")
+
+fn boxed_local_in_a_list() -> void:
+    first := box(Inner { name: "a," })
+    let mut all: List[*mut Inner] = []
+    all.push(first)
+    all.push(box(Inner { name: "b," }))
+    first.name = "c,"
+    note("${all.len()},")
+
+@inline(.Never)
+fn given(name: string) -> (*mut Inner)?:
+    .Some(box(Inner { name }))
+
+fn fresh() -> string:
+    note("fresh,")
+    "n,"
+
+# The match takes `o`, whose payload the failed guard leaves to be dropped.
+@inline(.Never)
+fn kept_or_fresh(name: string, keep: bool) -> *mut Inner:
+    o := given(name)
+    match o:
+        .Some(p) if keep => p
+        _ => box(Inner { name: fresh() })
+
+fn chosen(keep: bool) -> void:
+    r := kept_or_fresh("o,", keep)
+    note("chosen,")
+    note(r.name)
+
 tests:
     use std.testing.{assert, it}
 
@@ -339,16 +398,41 @@ tests:
         assert(stored == 7, "moved, then stored: $stored")
         assert(slot_drops == 5, "each stored value drops once: $slot_drops")
         slot_drops = 0
-        assert(slot_parameter(Held { id: 1 }, true) + slot_parameter(Held { id: 1 }, false) == 4, "a moved parameter")
+        assert(
+            slot_parameter(Held { id: 1 }, true) + slot_parameter(Held { id: 1 }, false) == 4,
+            "a moved parameter",
+        )
         assert(slot_drops == 2, "each parameter drops once: $slot_drops")
 
     it("a let mut copy of a moved parameter drops with the fields written into it"):
         stamp_drops = 0
         assert(emptied(Stamp { id: 5 }) == 5, "the field as read before the write")
         assert(stamp_drops == 0, "the hook saw the written field: $stamp_drops")
-        assert(emptied_nested(Stamped { stamp: Stamp { id: 7 }, n: 1 }) == 8, "the nested field and n")
+        assert(
+            emptied_nested(Stamped { stamp: Stamp { id: 7 }, n: 1 }) == 8,
+            "the nested field and n",
+        )
         assert(stamp_drops == 0, "the hook saw the written nested field: $stamp_drops")
         match Arc::try_unwrap(Arc::new(Stamp { id: 3 })):
             .Ok(stamp) => assert(stamp.id == 3, "the unwrapped value")
             .Err(_) => assert(false, "a unique Arc unwraps")
         assert(stamp_drops == 3, "the unwrapped value drops once: $stamp_drops")
+
+    it("a box in a list drops with the list, or after its own last use"):
+        for (run, want) in [
+            (boxes_in_a_list, "a,b,2,"),
+            (box_beside_its_list, "b,cleared,a,a,"),
+            (box_out_of_a_list, "b,b,a,1,"),
+            (boxed_local_in_a_list, "c,b,2,"),
+        ]:
+            log = ""
+            run()
+            assert(log == want, "$log where $want is due")
+
+    it("what a match leaves of its value drops in the arm that leaves it"):
+        log = ""
+        chosen(false)
+        assert(log == "fresh,o,chosen,n,n,", "the fresh box: $log")
+        log = ""
+        chosen(true)
+        assert(log == "chosen,o,o,", "the kept box: $log")

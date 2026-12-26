@@ -38,6 +38,7 @@ use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
 use pkg.program.memory.read_writes
 use pkg.program.calls.item_of
+use pkg.program.context_keys.context_keys
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.answer_sites
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
@@ -66,6 +67,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
+use pkg.tir.verify.{VerifyError, verify_checked}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.declaring
@@ -121,6 +123,7 @@ let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
+let TYPES: u8 = 13
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -228,6 +231,8 @@ impl Stage:
             self.sites(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
+        else if kind == TYPES:
+            self.type_answers(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -506,6 +511,12 @@ impl Stage:
                 shapes := box(Shaping { build: build.clone() })
                 let mut settled = all
                 find_missing(&mut settled, shapes)
+                # The driver adds what the whole program's pass decides.
+                lending := self.build.clone()
+                settled.decide_lending(fn(def: u32, args: u32) -> u64: lending.lends(def, args))
+                settled.find_loans(
+                    fn(def: u32, args: u32) -> bool: lending.loan(def, args).is_some()
+                )
                 program := box(settled)
                 linked := match links(build.pool, env, program, closed):
                     .Ok(found) => box(found)
@@ -697,6 +708,44 @@ impl Stage:
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
+    # For each of a count of items, the keys of the context it takes, a count
+    # and rows; then for each of a count of types, the row of the type with
+    # its opaque results opened and its projections normalized, `NONE` where
+    # that cannot be.
+    fn type_answers(&self, r: &mut Reader) -> List[u8]:
+        build := &self.build
+        let .Some(t) = build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        defs := [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
+        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
+        if !r.ok() || defs.contains(&NONE) || tys.contains(&NONE):
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        let mut tables = build.tables()
+        let mut words: List[u32] = []
+        for def in &defs:
+            keys := context_keys(build, *def, EMPTY_LIST)
+            words.push(u32(keys.len()))
+            for key in keys:
+                words.push(tables.ty(&*build.pool, &*build.paths, key).unwrap_or(NONE))
+        for ty in &tys:
+            shown := build.closed(*ty, false)
+            let named: u32? = if shown == NONE:
+                .None
+            else:
+                tables.ty(&*build.pool, &*build.paths, shown)
+            words.push(named.unwrap_or(NONE))
+        unknown := build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        let mut told = build.told
+        tables.tell(&*build.paths, &mut *told, &mut out)
+        for word in words:
+            out.u32(word)
+        out.bytes
+
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.
     fn verify(&self, r: &mut Reader) -> List[u8]:
@@ -820,7 +869,9 @@ impl Stage:
             out.u8(if u.copies == .No: 1 else: 0)
             out.u32(rows[k])
 
-    # The result: the body with its hash, or why there is none.
+    # The result: the body with its hash, or why there is none. In a build
+    # that verifies, the body is held to a checked body's invariants, which
+    # the ownership passes read it by.
     fn made(&self, body: &Body, made: Result[Hash128, string]) -> List[u8]:
         # A pass that went on past an answer it did not get proves nothing.
         why := self.build.take_declined()
@@ -829,6 +880,10 @@ impl Stage:
         match made:
             .Err(why) => flagged(FAILED, why)
             .Ok(hash) =>
+                if verifies() && self.folds.cleaner.gates.runs(VERIFY_OWNED):
+                    match finding("the inliner's output", &broken(body)):
+                        .Some(why) => return flagged(FAILED, why)
+                        .None => pass
                 pool := &*self.build.pool
                 paths := &*self.build.paths
                 let mut out = writer()
@@ -838,6 +893,20 @@ impl Stage:
                     what := unwritable(body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
+
+# What the verifier finds in `body`, which has no ownership yet. Its anchors,
+# which an inlined copy has and a checked body does not, are one per
+# instruction, and stand aside for it.
+fn broken(body: &Body) -> List[VerifyError]:
+    if body.anchors.is_empty():
+        return verify_checked(body)
+    let mut bare = body.clone()
+    bare.anchors = []
+    let mut errs = verify_checked(&bare)
+    if body.anchors.len() != body.len():
+        what := "its anchors are not one per instruction"
+        errs.push(VerifyError { invariant: 22, inst: NONE, what })
+    errs
 
 impl Passes for Stage:
     fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:
@@ -849,11 +918,11 @@ impl Passes for Stage:
             .None => pass
         .Ok(())
 
-    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]:
+    fn own(&self, b: Body, args: u32, how: &mut Reader) -> Result[Body, string]:
         let (job, settling) = owned_job(how)
         if !how.ok():
             return .Err("what an ownership job says does not read")
-        node := (b.item, EMPTY_LIST)
+        node := (b.item, args)
         input := Input { job, how: settling, told: false, glue: true, node, body: b }
         let mut outputs = self.passing().component([input], false)
         let .Some(output) = outputs.pop() else:
@@ -1232,20 +1301,34 @@ tests:
             talk := talk()
             let mut pool = talk.pool
             let mut paths = talk.paths
+            let mut told = talk.told
             list := paths.item("std", "list", "List")
-            table := box(Table { talk: talk.clone(), answers: { "lends": no_mask } })
-            stage := new_stage(table, plain_settings(&talk))
-            let mut theirs = stage.build.paths
-            let mut types = stage.build.pool
-            their_list := theirs.item("std", "list", "List")
+            stage := new_stage(box(Table { talk: talk.clone() }), plain_settings(&talk))
             let t = u32(I32)
+            let bytes: usize = 0
             for _ in 0..depth:
-                args := types.list(&[t])
-                t = types.intern_ty(&.Adt(.Declared(their_list), args))
-                assert_equal(stage.build.lends(their_list, types.list(&[t])), 0)
-            assert_equal(table.asked.get(&"lends").copied(), .Some(depth))
+                args := pool.list(&[t])
+                t = pool.intern_ty(&.Adt(.Declared(list), args))
+                let mut w = writer()
+                w.u8(TYPES)
+                let mut tables = table_telling(talk.told)
+                row := tables.ty(&*pool, &*paths, t).unwrap()
+                talk.tell(&tables, &mut w)
+                # No item, and one type.
+                w.len(0)
+                w.len(1)
+                w.u32(row)
+                bytes += w.bytes.len()
+                made := stage.run(w.bytes)
+                bytes += made.len()
+                let (mut r, _) = result(made)
+                assert_equal(r.u8(), MADE)
+                named := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+                # It has nothing to open.
+                assert_equal(named.ty(r.u32()), .Some(t))
+            # The leaf, then a level each.
             assert_equal(talk.told.len(), depth + 1)
-            sent.push(table.sent)
+            sent.push(bytes)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
 
     it("cleans a body and asks about each callee once for all its jobs"):

@@ -181,11 +181,11 @@ mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
-    fn body(extra_use: bool) -> Result<Body, String> {
+    fn body(extra_use: bool) -> Body {
         body_mode(extra_use, false)
     }
 
-    fn body_mode(extra_use: bool, explicit: bool) -> Result<Body, String> {
+    fn body_mode(extra_use: bool, explicit: bool) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let node = NodeIdx::from_raw(1);
         let block = b.open_block();
@@ -210,14 +210,13 @@ mod tests {
         } else {
             b.close_block(block, Some(value), Ty::STRING, node)
         };
-        b.finish(root, &[]).map_err(|e| format!("{e:?}"))
+        b.finish(root)
     }
 
     #[test]
-    fn a_pass_through_does_not_also_give_its_count_to_another_use() -> Result<(), String> {
-        assert_eq!(parameter(&body(false)?), Some(0));
-        assert_eq!(parameter(&body(true)?), None);
-        Ok(())
+    fn a_pass_through_does_not_also_give_its_count_to_another_use() {
+        assert_eq!(parameter(&body(false)), Some(0));
+        assert_eq!(parameter(&body(true)), None);
     }
 
     #[test]

@@ -14,8 +14,7 @@ use hd_diag::{Code, DiagBuf, FixSafety};
 use hd_iface::lower::cfg_profile;
 use hd_iface::{Item, Names, Src};
 use hd_syntax::SyntaxKind;
-use hd_tir::ir::{BodyKind, NONE, Tag, VerifyError};
-use hd_tir::{Body, TirBuilder};
+use hd_tir::ir::{Body, BodyKind};
 use hd_types::wire::Tables;
 use hd_types::{RowId, Ty};
 
@@ -346,10 +345,6 @@ impl Written {
         };
         if verify {
             let body = written.read(names).ok_or_else(torn)?;
-            let errs = hd_tir::ir::verify_checked(&body);
-            if !errs.is_empty() {
-                return Err(VerifyError::bug(Stage::Body, "ported TIR verifier", &errs));
-            }
             let again = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
             if again != *written.bytes || body.kind != written.kind {
                 return Err(bug(names, item, "its bytes are not its body's"));
@@ -460,6 +455,8 @@ pub enum Given {
     Refused(Refusal),
     /// The form of the body that the checker does not support.
     Declined(String),
+    /// The invariant that the body breaks, a bug of the checker.
+    Broken(String),
 }
 
 /// What a refused body reported (`selfhost/src/check/report.hd`).
@@ -575,7 +572,7 @@ impl Ported {
         let refused = || {
             self.bodies.iter().filter_map(|(key, given)| match given {
                 Given::Refused(refusal) => Some((key.def, refusal)),
-                Given::Checked { .. } | Given::Declined(_) => None,
+                Given::Checked { .. } | Given::Declined(_) | Given::Broken(_) => None,
             })
         };
         let erring: HashSet<DefId> = refused()
@@ -602,7 +599,7 @@ impl Ported {
                 };
                 Some((node, format!("{why}, in `{item}`")))
             }
-            Given::Checked { .. } | Given::Refused(_) => None,
+            Given::Checked { .. } | Given::Refused(_) | Given::Broken(_) => None,
         });
         let derived = match &self.head.derived {
             Derivations::Left(why) => Some(why),
@@ -626,7 +623,7 @@ impl Ported {
     }
 
     /// The module as the stage checked it. Its name is `path` and its text
-    /// `src`. `verify` checks the invariants of each body. The errors are
+    /// `src`. `verify` holds the bytes of each body to its body. The errors are
     /// added to `diags`, whatever this returns.
     ///
     /// A refused body is one poison value. Cost: one look at each body's tables and tags, and
@@ -701,7 +698,8 @@ impl Ported {
                     let kind = fact.then_some(BodyKind::Fact);
                     Written::new(names, key.def, tir, kind, verify)?
                 }
-                Given::Refused(_) | Given::Declined(_) => refused(names, *key, verify)?,
+                Given::Refused(_) | Given::Declined(_) => refused(names, *key)?,
+                Given::Broken(why) => return Err(bug(names, key.def, why)),
             };
             let of = match key.part {
                 Part::Function | Part::Facts if !configured.is_empty() => {
@@ -784,7 +782,7 @@ fn torn(of: &str, what: &str) -> NotImplemented {
 
 /// What stands for the body of `key`, whose errors are reported: one poison
 /// value.
-fn refused(names: &Names<'_>, key: Key, verify: bool) -> StageResult<Written> {
+fn refused(names: &Names<'_>, key: Key) -> StageResult<Written> {
     let kind = match key.part {
         Part::Default
         | Part::Facts
@@ -795,12 +793,7 @@ fn refused(names: &Names<'_>, key: Key, verify: bool) -> StageResult<Written> {
         Part::TestCase => BodyKind::TestCase,
         Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => BodyKind::Fn,
     };
-    let mut b = TirBuilder::new(key.def, kind).with_verification(verify);
-    let blk = b.open_block();
-    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, key.node);
-    let root = b.close_block(blk, Some(p), Ty::POISON, key.node);
-    let body =
-        (b.finish(root, &[])).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
+    let body = Body::poison(key.def, kind, key.node);
     let bytes = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
     Written::new(names, key.def, &Arc::new(bytes), None, false)
 }

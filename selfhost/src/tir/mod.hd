@@ -21,7 +21,6 @@ pub use self.{
     path_bits,
     paths,
     rechoose,
-    recording,
     render,
     repeat,
     retype,
@@ -34,6 +33,7 @@ pub use self.{
     tag_map,
     topo,
     verify,
+    verify_cases,
     view,
     wire,
 }

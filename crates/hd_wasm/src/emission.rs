@@ -45,14 +45,12 @@ struct Part {
 ///
 /// Cost: one lookup for each instance, and one emission of each that the
 /// store does not hold; the emission ([`batches`]) and a part's reading and
-/// its locals run on the task's threads. `layouts` is the link's key for a
-/// thread's layout cache.
+/// its locals run on the task's threads.
 pub(crate) fn instances<'a>(
     input: &Input<'a>,
     m: &Module,
     groups: &emit::BodyGroups<'a>,
     keys: Option<&Keys<'_, '_>>,
-    layouts: u64,
 ) -> StageResult<Vec<Made>> {
     let facts = &*m.shared_facts();
     let table = &input.collected.table;
@@ -93,9 +91,7 @@ pub(crate) fn instances<'a>(
     let answered = hd_sched::par_map(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        let link = hd_mono::held::cached_for_run(layouts, || {
-            Link::new(input, m, groups, &ids[ids_of.clone()])
-        })?;
+        let link = Link::new(input, m, groups, &ids[ids_of.clone()])?;
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });
@@ -181,22 +177,14 @@ pub fn batches(weights: impl Iterator<Item = usize>, threads: usize) -> Vec<Rang
 /// values (`Sym` of `selfhost/src/emit/sym.hd`): its shape's key, and for one
 /// that is not a cell's glue its kind and whether it runs a `Drop` hook, so
 /// that releasing nothing counted is not doing nothing.
-pub(crate) fn put_shim_sym(
-    input: &Input<'_>,
-    &(t, kind, portion, _, key): &ShimRequest,
-    width: u32,
-    o: &mut Out,
-) {
-    use crate::module::{Portion, Shim};
-    if kind == Shim::CellDrop {
+pub(crate) fn put_shim_sym(ask: &ShimRequest, width: u32, o: &mut Out) {
+    use crate::module::Shim;
+    if ask.kind == Shim::CellDrop {
         o.w.u8(2);
-        return key.put(o);
+        return ask.key.put(o);
     }
-    let hooked = kind == Shim::Release
-        && portion != Portion::Thin
-        && hd_mono::held::holds_drop(input.pool, input.env, t);
     o.w.u8(1);
-    (key, kind == Shim::Retain, width, hooked).put(o);
+    (ask.key, ask.kind == Shim::Retain, width, ask.hooked).put(o);
 }
 
 /// The unit of each count shim that `m` waits for (`Module::shim_key`), and
@@ -215,7 +203,6 @@ pub(crate) fn shim_units(
     input: &Input<'_>,
     m: &Module,
     keys: Option<&Keys<'_, '_>>,
-    layouts: u64,
 ) -> StageResult<HashMap<Hash128, Emitted>> {
     let mut shims = Shims {
         input,
@@ -236,7 +223,7 @@ pub(crate) fn shim_units(
                 asked: missing[of.clone()].to_vec(),
                 had: None,
             };
-            let link = hd_mono::held::cached_for_run(layouts, || Link::of_shims(input, m, ask));
+            let link = Link::of_shims(input, m, ask);
             let answers = input.ported.emit(&link)?;
             Ok((link, answers))
         });
@@ -268,11 +255,11 @@ pub(crate) fn shim_units(
     let mut order = Vec::new();
     let mut next = missing;
     for (at, answer) in input.ported.emit(&link)?.into_iter().enumerate() {
-        order.extend(next.drain(..).filter(|ask| asked.insert(ask.4)));
+        order.extend(next.drain(..).filter(|ask| asked.insert(ask.key)));
         let ask = *(order.get(at)).ok_or_else(another_form)?;
         next.extend(shims.take(&link, ask, answer)?);
     }
-    if next.iter().any(|ask| !asked.contains(&ask.4)) {
+    if next.iter().any(|ask| !asked.contains(&ask.key)) {
         return Err(another_form());
     }
     shims.done()
@@ -298,7 +285,7 @@ impl Shims<'_, '_, '_, '_> {
     /// parts by position: a nest's shims write a row per part, not their
     /// whole types (#3342).
     fn known(&self, ask: &ShimRequest) -> Vec<Ty> {
-        hd_types::wire::with_parts(self.input.pool, ask.0)
+        hd_types::wire::with_parts(self.input.pool, ask.ty)
     }
 
     /// Takes the stored ones of `queue`, and of what those ask for. Returns
@@ -306,11 +293,11 @@ impl Shims<'_, '_, '_, '_> {
     fn look(&mut self, mut queue: Vec<ShimRequest>) -> Vec<ShimRequest> {
         let mut missing = Vec::new();
         while let Some(ask) = queue.pop() {
-            if !self.seen.insert(ask.4) {
+            if !self.seen.insert(ask.key) {
                 continue;
             }
             let found = self.keys.and_then(|keys| {
-                let key = keys.shim_key(ask.4, ask.0)?;
+                let key = keys.shim_key(ask.key, ask.ty)?;
                 stored(&self.facts, keys, key, &self.known(&ask))
             });
             let Some((unit, again)) = found else {
@@ -318,9 +305,9 @@ impl Shims<'_, '_, '_, '_> {
                 continue;
             };
             queue.extend(unit.shims());
-            self.made.insert(ask.4, unit);
+            self.made.insert(ask.key, unit);
             if let Some(again) = again {
-                self.checked.insert(ask.4, again);
+                self.checked.insert(ask.key, again);
                 missing.push(ask);
             }
         }
@@ -342,19 +329,19 @@ impl Shims<'_, '_, '_, '_> {
         })?;
         let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         let asked = unit.shims().collect();
-        if let Some(stored) = self.checked.remove(&ask.4) {
+        if let Some(stored) = self.checked.remove(&ask.key) {
             assert_same(&unit, &stored, || "a count shim".to_owned());
             return Ok(asked);
         }
         crate::work::shim_emitted();
         if let Some(keys) = self.keys
-            && let Some(key) = keys.shim_key(ask.4, ask.0)
+            && let Some(key) = keys.shim_key(ask.key, ask.ty)
         {
             let read = link.shim_reads(self.input, &ask);
             let known = self.known(&ask);
-            unit = store(&self.facts, keys, (ask.4, key), unit, &read, &known);
+            unit = store(&self.facts, keys, (ask.key, key), unit, &read, &known);
         }
-        self.made.insert(ask.4, unit);
+        self.made.insert(ask.key, unit);
         Ok(asked)
     }
 
@@ -440,9 +427,9 @@ fn refused(input: &Input<'_>, id: InstId, why: &Refused) -> NotImplemented {
 fn broken(input: &Input<'_>, limit: Broken) -> Option<NotImplemented> {
     let (pool, env) = (input.pool, input.env);
     match limit {
-        Broken::TooLarge(t) => Some(hd_mono::held::too_large(&hd_mono::shown_type(pool, env, t))),
-        Broken::Captures => Some(hd_mono::held::too_large("a closure's captures")),
-        Broken::Lanes(t) => hd_mono::held::lane_count_error(pool, env, t),
+        Broken::TooLarge(t) => Some(hd_mono::too_large(&hd_mono::shown_type(pool, env, t))),
+        Broken::Captures => Some(hd_mono::too_large("a closure's captures")),
+        Broken::Lanes(t) => hd_mono::lane_count_error(pool, env, t),
     }
 }
 

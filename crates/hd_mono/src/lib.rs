@@ -8,15 +8,12 @@
 //! interfaces only, never syntax.
 
 use hd_types::AdtId;
-pub mod held;
 pub mod layout;
 pub mod marks;
-pub use hd_tir::opaque;
 pub mod rows;
 pub mod told;
 pub mod work;
 
-use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
 use std::collections::BTreeSet;
@@ -25,18 +22,14 @@ use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
 use hd_tir::ir::{Body, SourceAt};
-use hd_types::solver::{
-    BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplUniverseId, Impls, ParamEnv,
-    Selection, SolveCx, Solver, TraitRef,
-};
-use hd_types::{InternPool, ParamRef, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyData, TyList};
 
 mod type_depth;
 
 pub use type_depth::type_argument_depth;
 
+use crate::layout::LayoutEnv;
 pub use crate::layout::Sub;
-use crate::layout::{CanonMemo, LayoutEnv, canon};
 
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
@@ -45,16 +38,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
     fn has_body(&self, def: DefId) -> bool;
-    /// Codegen-only result facts. The driver decodes the raw checked body,
-    /// without recursively entering its ownership once-cell.
-    fn opaque_result(
-        &self,
-        _pool: &InternPool,
-        _owner: DefId,
-        _site: u32,
-    ) -> Option<opaque::HiddenResult>;
-    /// The declaring trait when an opaque result belongs to a trait method.
-    fn opaque_trait(&self, _method: DefId) -> Option<DefId>;
     /// Per type parameter of the item itself: has a bound (A1, `crates/hd_mono/DESIGN.md`
     /// §13.2: exact).
     fn bounded(&self, def: DefId) -> Option<Vec<bool>>;
@@ -73,9 +56,6 @@ pub trait ProgramEnv: LayoutEnv {
 
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool;
-    /// A selected convention needs a normal owned call body to perform
-    /// ownership cleanup that a raw argument-count bridge cannot express.
-    fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -83,12 +63,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// build copies its body into a caller (`annot.inline.never`), the
     /// link's leaf and forwarder folds included.
     fn never_inline(&self, def: DefId) -> bool;
-    /// The requirement keys of an instance's row, each the whole trait
-    /// value type with its substituted arguments and bindings (`crates/hd_mono/DESIGN.md`
-    /// §13.18), in key order (`key_order`, §12.4): the declared keys, and
-    /// the keys of each row parameter's argument, so providers are passed
-    /// per instance.
-    fn row_keys(&self, def: DefId, args: TyList) -> Vec<Ty>;
     /// A method's owner (impl, trait, or the data type or enum that owns
     /// its declaration `Structure`'s generated methods) and how many of
     /// the instance's arguments are the owner's: an impl's or a type's
@@ -144,37 +118,44 @@ pub trait ProgramEnv: LayoutEnv {
     fn source_span(&self, at: SourceAt) -> Option<hd_base::Span>;
     /// The text of a string const argument (`hd_types::ConstValue::Str`).
     fn const_text(&self, p: hd_base::PathId) -> String;
-    /// Where selection reads impls: owner lookup over the whole program's
-    /// units (`crates/hd_check/DESIGN.md` (trait solver) §3.2, §8.3), the program being the impl
-    /// universe.
-    fn impls(&self) -> Impls<'_>;
-    /// The program's impl universe and the run's proof memo, which
-    /// selection shares with checking (`crates/hd_check/DESIGN.md` (trait solver) §7.1).
-    fn solving(&self) -> (ImplUniverseId, &GlobalMemo);
-    /// The declarations the solver's compiler-supplied rows read
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9), so selection answers sealed traits as
-    /// checking does.
-    fn decls(&self) -> &dyn Declarations;
-    /// Bit k: `item`'s instance at `args` receives its value parameter k
-    /// (the receiver first) lent, as its release summary said when its
-    /// component finished, which the inliner reads before collection.
-    /// Only the optimized pipeline's release summaries set one
-    /// (`crates/hd_opt/DESIGN.md` §9).
-    fn lends(&self, _item: DefId, _args: TyList) -> u64;
-    /// That pass-through's concrete layout can support a borrowed result:
-    /// count-bearing Copy data with no Drop and a materialized body.
-    /// This fact alone does not change a call's result convention.
-    fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8>;
 }
 
-/// The A1 class `REF` as a type argument: a reserved canonical
-/// placeholder (`hd_types::CANON_MARKERS`), which never occurs in a
-/// concrete instance otherwise.
-const CLASS_REF: u32 = hd_types::CANON_MARKERS;
+/// Why `Simd[T, N]` or `Mask[T, N]` `t` has no layout: a lane count outside
+/// 1, 2, 4, ..., 64, which an instance of generic code can make
+/// (`types.simd.lane-count.instance`). `None` for any other type.
+pub fn lane_count_error(
+    pool: &InternPool,
+    env: &dyn ProgramEnv,
+    t: Ty,
+) -> Option<hd_base::NotImplemented> {
+    let (def, args) = pool.adt(t)?;
+    env.vector(def)?;
+    let count = *pool.list_items(args).get(1)?;
+    let TyData::Const(hd_types::ConstValue::Int { bits, .. }) = pool.get(count) else {
+        return None;
+    };
+    (!hd_base::limits::simd_lanes(bits)).then(|| {
+        hd_base::NotImplemented::limit(
+            hd_base::Stage::Emit,
+            hd_base::Limit::LaneCount,
+            hd_base::limits::simd_lane_count_message(&shown_type(pool, env, t), bits),
+        )
+    })
+}
 
+/// The `type-too-large` stop for the values of `what`
+/// (`types.limit.value-size.error`); rustc's `LayoutError::SizeOverflow`
+/// message.
 #[must_use]
-pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
-    pool.get(t) == TyData::Canon(CLASS_REF)
+pub fn too_large(what: &str) -> hd_base::NotImplemented {
+    hd_base::NotImplemented::limit(
+        hd_base::Stage::Emit,
+        hd_base::Limit::ValueSize,
+        format!(
+            "values of `{what}` are too big for the target: one value may take at most {} bytes",
+            hd_base::limits::VALUE_SIZE
+        ),
+    )
 }
 
 /// How a call is lowered.
@@ -208,27 +189,6 @@ pub struct CallTarget {
     /// as Swift SIL's `@guaranteed` apply operand. Decided once, after the
     /// whole-program pass ([`Collected::decide_lending`]); zero until then.
     pub lends: u64,
-}
-
-/// A row's requirement keys in key order (`crates/hd_mono/DESIGN.md` §12.4, §13.18): the
-/// trait value types among `keys`, sorted by their content hash
-/// (`layout::canon`) and each once, so a caller and its callee agree on
-/// the order without comparing run-local type numbers. `Repo[User]` and
-/// `Repo[Post]` are two keys.
-pub fn key_order(
-    pool: &InternPool,
-    path_hash: &dyn Fn(DefId) -> Hash128,
-    keys: impl IntoIterator<Item = Ty>,
-) -> Vec<Ty> {
-    let mut memo = CanonMemo::default();
-    let mut keyed: Vec<(Hash128, Ty)> = keys
-        .into_iter()
-        .filter(|k| matches!(pool.get(*k), TyData::TraitValue { .. }))
-        .map(|k| (canon(pool, path_hash, &mut memo, k), k))
-        .collect();
-    keyed.sort_stable_by_key(|p| p.0);
-    keyed.dedup_by_key(|p| p.0);
-    keyed.into_iter().map(|p| p.1).collect()
 }
 
 /// What collection recorded for one instruction.
@@ -367,6 +327,9 @@ pub struct Collected {
     /// kept slots of each trait whose table layout it may read, and the
     /// final digest of each table it builds. Zero for one that reads none.
     pub slot_facts: Vec<Hash128>,
+    /// The function references' adapters whose one call gives a parameter's
+    /// loan, which the adapter counts.
+    pub borrowing: HashSet<InstId>,
     /// Concrete data types whose release glue first calls their
     /// `std.rt.Drop.drop` implementation, by type and instance key.
     pub drop_glue: HashMap<Ty, Hash128>,
@@ -464,10 +427,10 @@ impl Collected {
     /// and per recorded target.
     pub fn decide_lending(&mut self, lent: &dyn Fn(DefId, TyList) -> u64) {
         let t = &mut self.table;
-        t.lent = (0..t.item.len())
-            .map(|k| lent(t.item[k], t.args[k]))
-            .collect();
-        self.each_target(&mut |ct| ct.lends = lent(ct.item, ct.args));
+        for k in 0..t.item.len() {
+            t.lent[k] |= lent(t.item[k], t.args[k]);
+        }
+        self.each_target(&mut |ct| ct.lends |= lent(ct.item, ct.args));
     }
 
     /// Runs `f` on every call target collection recorded.
@@ -500,171 +463,9 @@ pub use rows::{has_row_params, open_row, rowless};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DefIdOrd(pub Hash128, pub u32);
 
-/// Substitutes an instance's arguments for its item's parameters: the
-/// owner's (impl or trait) first, then the item's own. A projection whose
-/// base becomes concrete resolves to the impl's binding (`crates/hd_mono/DESIGN.md` §13).
-#[must_use]
-pub fn subst(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList, t: Ty) -> Ty {
-    // Most types of an instance's own body name none of these.
-    if !pool.has_param(t) && !pool.has_opaque(t) && !pool.has_assoc(t) {
-        return t;
-    }
-    close(pool, env, substitute(pool, env, item, args, t))
-}
-
-/// A substituted type `s` with its opaque results opened and its
-/// projections normalized, as [`subst`] leaves them.
-#[must_use]
-pub fn close(pool: &InternPool, env: &dyn ProgramEnv, s: Ty) -> Ty {
-    let s = reveal(pool, env, s).unwrap_or(Ty::POISON);
-    if pool.has_assoc(s) {
-        // An impl's binding may name a function type with a dependency map.
-        let types = pool.types();
-        // Checked instances have proven the bounds that declare every
-        // projection (`trait.assoc.projection`), including their binding
-        // depth. Invalid TIR stays poison, as for a failed opaque reveal;
-        // never pass an unnormalized projection on as a concrete type.
-        let n = hd_types::solver::normalize_concrete(types, env.impls(), s).unwrap_or(Ty::POISON);
-        types.erase_fn_deps(n)
-    } else {
-        s
-    }
-}
-
-/// `t` with every opaque result in it replaced by its hidden type, as
-/// [`subst`] opens them; `None` when one cannot be opened (a trait
-/// method's result at a receiver that selects no impl, a cycle).
-#[must_use]
-pub fn reveal(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Ty> {
-    if !pool.has_opaque(t) {
-        return Some(t);
-    }
-    opaque::reveal_with(
-        pool,
-        t,
-        &|owner, site, args| opaque_result(pool, env, owner, site, args),
-        &|owner, site| {
-            env.opaque_trait(owner)
-                .filter(|_| {
-                    env.ret(owner)
-                        .is_some_and(|ret| opaque::result_at(pool, ret, ret, site).is_some())
-                })
-                .map_or(0, |trait_| 1 + env.trait_arity(trait_))
-        },
-    )
-    .ok()
-}
-
-/// Substitute parameters without opening another hidden-result equation.
-/// A trait member's `Self::Out` names the trait's own arguments
-/// implicitly; they are filled in from the instance's, as the checker's
-/// member instantiation fills them (`with_assoc_args`), so its projection
-/// selects the impl of that instantiation, not the first impl at `Self`.
-fn substitute(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList, t: Ty) -> Ty {
-    let item = env.generics_owner(item);
-    let a = pool.list_items(args);
-    let parent = env.parent(item);
-    let n = parent.map_or(0, |p| p.1);
-    let t = pool.subst(t, &|p: ParamRef| {
-        if p.owner == item {
-            a.get(n + p.index as usize).copied()
-        } else if parent.is_some_and(|(o, _)| o == p.owner) {
-            a.get(p.index as usize).copied()
-        } else {
-            None
-        }
-    });
-    match parent {
-        Some((trait_, _)) if env.impl_head(trait_).is_none() => {
-            let arity = env.trait_arity(trait_);
-            let trait_args = a.get(1..=arity).unwrap_or_default();
-            hd_types::with_assoc_args(pool.types(), t, trait_, pool.list(trait_args))
-        }
-        _ => t,
-    }
-}
-
-/// Open the selected implementation's result while keeping checking head-only.
-fn opaque_result(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    method: DefId,
-    site: u32,
-    args: TyList,
-) -> Option<opaque::HiddenResult> {
-    let Some(trait_) = env.opaque_trait(method) else {
-        return env.opaque_result(pool, method, site);
-    };
-    let declared_result = env.ret(method)?;
-    if opaque::result_at(pool, declared_result, declared_result, site).is_none() {
-        // Nested named functions in a trait default keep their own occurrence
-        // sites; those are body facts, not the trait method's return contract.
-        return env.opaque_result(pool, method, site);
-    }
-    let actual = pool.list_items(args);
-    let (&self_ty, rest) = actual.split_first()?;
-    let n = env.trait_arity(trait_);
-    let trait_args = pool.list(rest.get(..n)?);
-    let types = pool.types();
-    let (universe, global) = env.solving();
-    let penv = ParamEnv::default();
-    let mut memo = BodyMemo::default();
-    let mut cx = SolveCx {
-        pool: types,
-        env: &penv,
-        universe,
-        impls: env.impls(),
-        decls: env.decls(),
-        body_memo: &mut memo,
-        global,
-    };
-    let Selection::Impl {
-        impl_row,
-        args: impl_args,
-    } = hd_types::solver::TableSolver
-        .select(
-            &mut cx,
-            ConcreteTraitRef(TraitRef {
-                trait_,
-                self_ty,
-                args: trait_args,
-            }),
-        )
-        .ok()?
-    else {
-        return None;
-    };
-    let table = env.impls().table(impl_row.module)?;
-    let row = impl_row.row as usize;
-    let imp = table.def[row];
-    let Some(selected) = env.impl_method(imp, method) else {
-        // The trait's default body shares its Self/trait/method arguments.
-        return env.opaque_result(pool, method, site);
-    };
-    // Selection's arguments, every impl parameter's; a parameter neither
-    // the head nor a `Bind` step fixes is poison.
-    let mut selected_args = pool.list_items(impl_args).to_vec();
-    if selected_args.contains(&Ty::POISON) {
-        return None;
-    }
-    selected_args.extend_from_slice(&rest[n..]);
-    let selected_result = substitute(
-        pool,
-        env,
-        selected,
-        pool.list(&selected_args),
-        env.ret(selected)?,
-    );
-    let declared = substitute(pool, env, method, args, env.ret(method)?);
-    // The selected signature can use either a concrete return or its own opaque
-    // declaration. The latter stays lazy so reveal's cycle guard still applies.
-    let result = opaque::result_at(pool, declared, selected_result, site)?;
-    Some((args, result))
-}
-
 /// The printable name of `t`'s runtime identity (trait.typeid.name.*),
-/// which a `TypeId` holds as its key (its printable name is
-/// [`printed_type_name`]). Equality of `TypeId`s compares keys
+/// which a `TypeId` holds as its key (hd writes its printable name,
+/// `printed_type_name` in `selfhost/src/mono/naming.hd`). Equality of `TypeId`s compares keys
 /// (`lib/std/meta.hd`), so the name spells exactly what runtime
 /// identity compares (trait.identity.*): each declaration by its qualified
 /// name, applied to its arguments; an inner `mut`, never the outer one;
@@ -672,27 +473,8 @@ fn opaque_result(
 #[must_use]
 pub fn type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, usize::MAX);
+    name_into(pool, env, t, &mut out, usize::MAX);
     out
-}
-
-/// The printable name of `t` (trait.typeid.name.*): what `Display` for a
-/// `TypeId` prints. It spells `t` as `type_name` does, but each
-/// declaration by its printable name, so two types of different identity
-/// can print alike.
-#[must_use]
-pub fn printed_type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
-    let mut out = String::new();
-    name_into(pool, env, true, t, &mut out, usize::MAX);
-    out
-}
-
-fn def_name(env: &dyn ProgramEnv, printed: bool, def: DefId) -> String {
-    if printed {
-        env.printed_name(def)
-    } else {
-        env.type_name(def)
-    }
 }
 
 /// The longest type a diagnostic prints in full, in bytes; a longer one is
@@ -705,7 +487,7 @@ pub const SHOWN_TYPE_MAX: usize = 120;
 #[must_use]
 pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, SHOWN_TYPE_MAX);
+    name_into(pool, env, t, &mut out, SHOWN_TYPE_MAX);
     if out.len() > SHOWN_TYPE_MAX {
         let mut cut = SHOWN_TYPE_MAX;
         while !out.is_char_boundary(cut) {
@@ -718,14 +500,7 @@ pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
 }
 
 /// Spells `t` into `out`, and stops once `out` is longer than `limit`.
-fn name_into(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    printed: bool,
-    t: Ty,
-    out: &mut String,
-    limit: usize,
-) {
+fn name_into(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, out: &mut String, limit: usize) {
     if out.len() > limit {
         return;
     }
@@ -737,17 +512,17 @@ fn name_into(
             if k > 0 {
                 out.push_str(sep);
             }
-            name_into(pool, env, printed, *x, out, limit);
+            name_into(pool, env, *x, out, limit);
         }
     };
     match pool.get(t) {
         TyData::Opaque { bound, .. } => {
             out.push_str("impl ");
-            name_into(pool, env, printed, bound, out, limit);
+            name_into(pool, env, bound, out, limit);
         }
         // A closure's type is named by its item and sub-body.
         TyData::Closure { item, sub, .. } => {
-            out.push_str(&def_name(env, printed, item));
+            out.push_str(&env.type_name(item));
             out.push_str("#closure");
             out.push_str(&sub.to_string());
         }
@@ -756,7 +531,7 @@ fn name_into(
         // `Option[T]` is spelled `T?` (`types.option.sugar`).
         TyData::Adt(AdtId::Declared(def), args) if def == env.option() => {
             for &inner in pool.list_items(args) {
-                name_into(pool, env, printed, inner, out, limit);
+                name_into(pool, env, inner, out, limit);
             }
             out.push('?');
         }
@@ -769,7 +544,7 @@ fn name_into(
                 if nested {
                     out.push('(');
                 }
-                name_into(pool, env, printed, member, out, limit);
+                name_into(pool, env, member, out, limit);
                 if nested {
                     out.push(')');
                 }
@@ -782,7 +557,7 @@ fn name_into(
                 if i > 0 {
                     out.push_str(", ");
                 }
-                name_into(pool, env, printed, t, out, limit);
+                name_into(pool, env, t, out, limit);
                 if rest && i + 1 == elems.len() {
                     out.push_str("...");
                 }
@@ -790,7 +565,7 @@ fn name_into(
             out.push(')');
         }
         TyData::Adt(AdtId::Declared(def), args) => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             if !pool.list_items(args).is_empty() {
                 out.push('[');
                 list(pool.list_items(args), ", ", out);
@@ -804,7 +579,7 @@ fn name_into(
             args,
             bindings,
         } => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             let args = pool.list_items(args);
             if !args.is_empty() || !bindings.is_empty() {
                 out.push('[');
@@ -813,10 +588,10 @@ fn name_into(
                     if k > 0 || !args.is_empty() {
                         out.push_str(", ");
                     }
-                    let n = def_name(env, printed, *a);
+                    let n = env.type_name(*a);
                     out.push_str(n.rsplit('.').next().unwrap_or(&n));
                     out.push_str(" = ");
-                    name_into(pool, env, printed, *b, out, limit);
+                    name_into(pool, env, *b, out, limit);
                 }
                 out.push(']');
             }
@@ -829,7 +604,7 @@ fn name_into(
         } => {
             out.push(if counted { '*' } else { '&' });
             out.push_str(if mutable { "mut " } else { "" });
-            name_into(pool, env, printed, inner, out, limit);
+            name_into(pool, env, inner, out, limit);
         }
         // Not inspectable (trait.inspectable.not.*), but a diagnostic
         // spells them, and a typed fact's identity names its pattern's
@@ -844,7 +619,7 @@ fn name_into(
             out.push_str(if suspends { "fn!(" } else { "fn(" });
             list(pool.list_items(params), ", ", out);
             out.push_str(") -> ");
-            name_into(pool, env, printed, result, out, limit);
+            name_into(pool, env, result, out, limit);
             let keys = pool.row_data(row).keys;
             if !keys.is_empty() {
                 out.push_str(" $ ");
@@ -863,8 +638,8 @@ fn name_into(
         }
         TyData::Assoc { assoc, self_ty, .. } => {
             out.push('<');
-            name_into(pool, env, printed, self_ty, out, limit);
-            let n = def_name(env, printed, assoc);
+            name_into(pool, env, self_ty, out, limit);
+            let n = env.type_name(assoc);
             out.push_str(">.");
             out.push_str(n.rsplit('.').next().unwrap_or(&n));
         }
@@ -875,12 +650,11 @@ fn name_into(
         // function's instance keeps a sibling's parameter
         // (`pkg.mono.program.lifted_args`), and a stored unit names it (#2423).
         TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
+            let _ = write!(out, "T{}@{}", p.index, env.type_name(p.owner));
         }
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
         }
-        TyData::Canon(_) if printed && rows::is_open_key(pool, t) => out.push_str("{open row}"),
         TyData::Canon(i) => {
             let _ = write!(out, "^{i}");
         }
@@ -920,6 +694,7 @@ mod lending_tests {
         let mut c = Collected::default();
         c.table.item = vec![DefId::from_raw(1), DefId::from_raw(2)];
         c.table.args = vec![TyList::EMPTY; 2];
+        c.table.lent = vec![0; 2];
         c.calls = vec![HashMap::from_iter([
             (0, Target::Call(target(3))),
             (

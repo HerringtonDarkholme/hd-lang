@@ -58,6 +58,9 @@ pub enum Program {
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
+    /// The program that prints a body for the tests' `tir` and `own` views
+    /// ([`testing`]).
+    TirView,
 }
 
 impl Program {
@@ -77,6 +80,7 @@ impl Program {
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
+            Program::TirView => "tir_view",
         }
     }
 
@@ -96,7 +100,7 @@ impl Program {
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
             Program::HostAbi => Some(HOST_ABI),
-            Program::AbiModel => None,
+            Program::AbiModel | Program::TirView => None,
         }
     }
 }

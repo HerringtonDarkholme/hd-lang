@@ -289,7 +289,6 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
         ItemData::Builtin(TypeAttrs::default()),
     );
     assert!(builtin.call().is_none());
-    assert_eq!(builtin.type_decl(), hd_types::sealed::TypeDecl::Builtin);
     let mut bytes =
         encode_items(&names, std::slice::from_ref(&builtin), &[], &[]).expect("encode builtin");
     assert_eq!(

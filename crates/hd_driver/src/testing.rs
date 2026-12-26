@@ -12,7 +12,6 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
-pub use crate::own::TypeTable;
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
@@ -225,8 +224,7 @@ mod context_graphs;
 pub use context_graphs::unit_contexts;
 
 pub use crate::own::test_hooks::{
-    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, take_call_effects,
-    take_link_layouts, take_prices,
+    CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,
 };
 
 /// The actual per-program prelude-name cache, over an export provider.

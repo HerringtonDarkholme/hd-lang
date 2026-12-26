@@ -97,14 +97,19 @@ module = "bin.host_abi_stage"
 name = "abi_model-stage"
 module = "bin.abi_model_stage"
 
+# Prints a body for the tests' `tir` and `own` views (`crates/hd_stages/src/testing.rs`).
+[[executable]]
+name = "tir_view-stage"
+module = "bin.tir_view_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"
 
-# Not a stage: replays recorded passes through their ports.
+# Not a stage: checks the ownership passes on generated programs.
 [[executable]]
-name = "passes"
-module = "bin.passes"
+name = "own_sweep"
+module = "bin.own_sweep"
 
 # The optimizer's stage: inlining, cleanup, the ownership passes and the
 # proofs.

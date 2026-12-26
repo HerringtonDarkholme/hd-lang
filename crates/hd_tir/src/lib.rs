@@ -5,10 +5,7 @@
 
 pub mod inline;
 pub mod ir;
-pub mod opaque;
-/// The instantiation chain limit shared by opaque results and layout (§13.4).
-pub(crate) const MAX_CHAIN: u32 = 256;
 pub mod own;
 pub mod wire;
 
-pub use ir::{Body, BodyKind, Callee, ChoiceKind, PrimOp, Ref, Tag, TirBuilder};
+pub use ir::{Body, BodyKind, Callee, ChoiceKind, Ref, Tag};

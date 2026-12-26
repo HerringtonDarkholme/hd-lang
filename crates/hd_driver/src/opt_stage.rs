@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
-use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
+use hd_base::{DefId, Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
 use hd_tir::own::Writes;
@@ -58,8 +58,13 @@ const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
-pub(super) const LAYOUTS: u8 = 12;
 pub(super) const WRITE: u8 = 11;
+pub(super) const LAYOUTS: u8 = 12;
+const TYPES: u8 = 13;
+
+/// Of each declaration asked about, the keys that its row requires; and each
+/// type asked about, closed ([`Env::told_types`]).
+type TypeAnswers = (Vec<Vec<Ty>>, Vec<Option<Ty>>);
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -188,20 +193,6 @@ pub(super) enum Made<T> {
     Refused(String),
 }
 
-/// The first invariant a body between the inliner and the ownership passes
-/// breaks. Its anchors, which an inlined copy has and a checked body does
-/// not, are one per instruction, and stand aside for the verifier, whose
-/// rule is a checked body's.
-fn broken(body: &mut Body) -> Option<(u8, String)> {
-    if !body.anchors.is_empty() && body.anchors.len() != body.len() {
-        return Some((22, "its anchors are not one per instruction".to_owned()));
-    }
-    let anchors = std::mem::take(&mut body.anchors);
-    let first = hd_tir::ir::verify(body).into_iter().next();
-    body.anchors = anchors;
-    first.map(|e| (e.invariant, e.what))
-}
-
 /// What job `made` gave, which asked about `what` and no one body.
 fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
     match made {
@@ -223,8 +214,7 @@ impl Env<'_> {
     /// carries. With it, what the walk reads of the result.
     ///
     /// # Errors
-    /// A pass refused the body, the stage failed, or it gave a body that
-    /// breaks an invariant its input held: each is a compiler bug.
+    /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(
         &self,
         (def, args): Node,
@@ -264,8 +254,7 @@ impl Env<'_> {
             Made::Done(done) => done,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let body =
-            (self.checked_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        let body = (self.closed_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
         hd_base::stage_log::made();
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert((def, args), lifted);
@@ -374,6 +363,32 @@ impl Env<'_> {
         };
         let made = self.run_job(ask, Notes::All, |r, _, notes| read(r, notes));
         plain("the calls of a body", made)
+    }
+
+    /// The keys that `defs`' rows require, and each of `types` with its
+    /// projections and hidden types replaced; `None` for one the program does
+    /// not settle (`pkg.program.job.Stage.type_answers`).
+    pub(super) fn told_types(&self, defs: &[DefId], types: &[Ty]) -> StageResult<TypeAnswers> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(TYPES);
+            let named = self.rows(w, |rows| {
+                rows.count(defs.len());
+                for &def in defs {
+                    rows.def(def);
+                }
+                rows.count(types.len());
+                types.iter().try_for_each(|&t| rows.ty(t))
+            });
+            named.ok_or_else(|| "a type has no wire form".to_owned())
+        };
+        self.told_job("the types of a program", ask, |r, told| {
+            let t = self.read_told(r, told)?;
+            let keys = defs
+                .iter()
+                .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
+                .collect::<Option<_>>()?;
+            Some((keys, types.iter().map(|_| t.ty(r.u32())).collect()))
+        })
     }
 
     /// Runs a job that is about no one body, whose result names no type.
@@ -542,17 +557,9 @@ impl Env<'_> {
         Ok(Made::Done(done))
     }
 
-    /// `made`, which a job made of `body`, once it holds as a body.
-    pub(super) fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
-        // The ownership passes' output is held to its own rules after them.
-        let checked = made.phase == hd_tir::ir::Phase::Checked;
-        if checked && let Some((invariant, what)) = broken(&mut made) {
-            // A body that came in broken is not the stage's doing.
-            let before = broken(&mut body.clone()).is_some_and(|(first, _)| first == invariant);
-            if !before {
-                return Err(format!("invariant {invariant}: {what}"));
-            }
-        }
+    /// `made`, which a job made of `body`, once it records no open type that
+    /// `body` does not. The stage verifies the rest (`pkg.program.job`).
+    pub(super) fn closed_made(&self, body: &Body, made: Body) -> Result<Body, String> {
         // A type the inliner missed to substitute has no layout, so it would
         // fail far from here. One pass over each body, in a debug build.
         if cfg!(debug_assertions)
@@ -602,9 +609,8 @@ impl Env<'_> {
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }
-        // A kept answer is the ownership view's, never a link's.
         self.noted(notes, || {
-            let answer = self.owning(|| self.opt_answer(request, told));
+            let answer = self.opt_answer(request, told);
             (answer.unwrap_or_default(), true)
         })
     }
