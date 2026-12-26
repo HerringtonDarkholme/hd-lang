@@ -16,9 +16,7 @@ test = false
 [dependencies]
 hd_base = { workspace = true }
 hd_diag = { workspace = true }
-hd_host_abi = { workspace = true }
 hd_intern = { workspace = true }
-hd_project = { workspace = true }
 hd_iface = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }

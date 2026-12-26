@@ -102,10 +102,6 @@ pub trait ProgramEnv: LayoutEnv {
     fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
     /// The method of `impl_` that implements the trait method `method`.
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId>;
-    /// A trait's own methods, in declaration order (the vtable shape),
-    /// without compiler-intrinsic members and the associated functions,
-    /// which a trait value cannot dispatch (trait.dyn.member.assoc-function).
-    fn trait_methods(&self, trait_: DefId) -> Vec<DefId>;
     /// A trait's own parameter count, `Self` excluded.
     fn trait_arity(&self, trait_: DefId) -> usize;
     /// The compiler's lowering key of a body-less std function
@@ -117,12 +113,6 @@ pub trait ProgramEnv: LayoutEnv {
         None
     }
 
-    /// The sequences the parameters of C-bound method `def` lend through
-    /// `AsSpan`, by parameter index with their element types, as the
-    /// checker resolved them (`module.host.package.c-references`).
-    fn c_spans(&self, _def: DefId) -> Vec<(u16, Ty)> {
-        Vec::new()
-    }
     /// Public HD capability -> internal wire trait and ordinary generic
     /// library adapter. Rich message state never crosses a host boundary.
     fn host_bridge(&self, _key: Ty) -> Option<HostBridge>;

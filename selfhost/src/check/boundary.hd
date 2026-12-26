@@ -14,14 +14,16 @@
 ## Cost: each trait the walk reaches once, and each distinct type of a
 ## signature once.
 use std.collections.Set
+use pkg.check.c_types.{c_handle, c_param, c_result}
 use pkg.check.header.{Fault, Heads}
 use pkg.check.written.{fails, normal}
+use pkg.host_abi.c.{Method, Param, Table}
 use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.resolve.item.{FnSig, Item, TraitData}
 use pkg.resolve.names.Names
 use pkg.resolve.world.UnitIn
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, EMPTY_LIST, F64, I32, NEVER, STRING, TyData, U8, VOID}
+use pkg.types.pool.{EMPTY_LIST, NEVER, TyData}
 
 ## The traits that a host binds, by the job's rows: `bounds MODULE NAME`, a host
 ## capability trait of the run's profile, and `provides MODULE NAME LIBRARY`,
@@ -55,15 +57,6 @@ pub fn hosts_of(names: *mut Names, unit: &UnitIn) -> Hosts:
         out.provide(&*names, def, if library == "-": .None else: .Some(library))
     out
 
-## A parameter that lends its provider the numbers of a sequence
-## (`module.host.package.native-references`): its method, its place in the
-## signature and the type of the sequence's items.
-@derive(Eq, Debug)
-pub struct Lent:
-    pub method: u32
-    pub param: u16
-    pub item: u32
-
 # What a trait is to its host, in a message.
 let CAPABILITY: string = "host capability"
 let HANDLE: string = "host handle"
@@ -71,13 +64,15 @@ let HANDLE: string = "host handle"
 # The walk over the traits that the roots reach.
 struct Walk:
     hosts: *Hosts
-    lent: List[Lent] = []
+    # The C table of each trait that a C library provides, with the library.
+    tables: List[(string, Table)] = []
 
 ## Checks what crosses to the host in the host capability traits among `items`,
-## the declarations of the module that `h` checks, and gives what their
-## methods lend. An error of a trait that another module declares is at that
+## the declarations of the module that `h` checks, and gives the C table of each
+## that a C library provides, with that library, and of each handle trait that
+## one returns. An error of a trait that another module declares is at that
 ## trait too.
-pub fn boundary(h: &mut Heads, items: &List[*Item], hosts: *Hosts) -> List[Lent]:
+pub fn boundary(h: &mut Heads, items: &List[*Item], hosts: *Hosts) -> List[(string, Table)]:
     let mut plain: List[u32] = []
     let mut bound: List[(u32, string)] = []
     let mut met: Set[u32] = Set::new()
@@ -90,7 +85,7 @@ pub fn boundary(h: &mut Heads, items: &List[*Item], hosts: *Hosts) -> List[Lent]
     let mut w = Walk { hosts }
     c_bound(h, &mut w, bound)
     crossing(h, &mut w, plain)
-    w.lent
+    w.tables
 
 # The methods of the trait `def` and the traits right above it.
 fn trait_of(h: &Heads, def: u32) -> TraitData?:
@@ -187,13 +182,12 @@ fn method_crosses(h: &mut Heads, w: &mut Walk, method: u32, lends: bool) -> List
     let .Some(sig) = item.sig() else:
         return returned
     h.enter(item)
-    let mut lent: List[Lent] = []
     let first = if sig.receiver: 1usize else: 0
     for k in first..sig.params.len() + 1:
         out := k < sig.params.len()
         t := if out: sig.params[k]._1 else: sig.ret
         if out && lends:
-            let (is_lent, span) = lent_param(h, t)
+            is_lent := lent_param(h, t)
             if is_lent && sig.suspends:
                 # `module.host.package.native-references-suspend`
                 refuse(
@@ -204,8 +198,6 @@ fn method_crosses(h: &mut Heads, w: &mut Walk, method: u32, lends: bool) -> List
                 )
                 break
             if is_lent:
-                for of in span:
-                    lent.push(Lent { method, param: u16(k), item: of })
                 continue
         let .Some((bad, why)) = crossing_fault(h, t, out, &mut returned) else:
             continue
@@ -217,7 +209,6 @@ fn method_crosses(h: &mut Heads, w: &mut Walk, method: u32, lends: bool) -> List
                 message := "${h.show(bad)} has a private field and does not implement $needs, so it cannot cross $way hd here"
                 h.report(0, "boundary-private-field", message)
         break
-    w.lent.extend(lent)
     returned
 
 # The trait by which a type with a private field crosses out of hd, or into it
@@ -227,14 +218,13 @@ fn codec(h: &Heads, out: bool) -> u32:
 
 # Whether a parameter of type `t` is a local reference that a package's
 # method lends its provider (`module.host.package.native-references`): to a
-# number, to a list of numbers or to an `AsSpan` of numbers. With it, the item
-# type of an `AsSpan` one.
-fn lent_param(h: &mut Heads, t: u32) -> (bool, u32?):
+# number, to a list of numbers or to an `AsSpan` of numbers.
+fn lent_param(h: &mut Heads, t: u32) -> bool:
     match h.names.pool.get(t):
         .Ref(_, _, false) =>
             span := span_item(h, t)
-            (c_param(h, t, false, span).is_none(), span)
-        _ => (false, .None)
+            c_param(h.names, t, false, span).is_ok()
+        _ => false
 
 # The item of the sequence that a parameter of type `t`, a local reference,
 # lends through `std.rt.AsSpan` (`module.host.package.c-references`).
@@ -476,7 +466,7 @@ fn c_bound(h: &mut Heads, w: &mut Walk, roots: List[(u32, string)]) -> void:
         if what == HANDLE:
             not_generic(h, def, what)
         one_shape(h, def, what)
-        for (handle, method) in c_trait(h, w, def):
+        for (handle, method) in c_trait(h, w, def, of, what == HANDLE):
             shown := relative(h.names, handle)
             # `cli.host.c.handle-library`
             match library.get(&handle).copied():
@@ -514,10 +504,11 @@ fn relative(names: &Names, def: u32) -> string:
         .Some((_, rest)) => rest
         .None => path
 
-# Holds each method of the trait `def`, which a C library provides, to the C
-# value table (`module.host.package.c-types`), with one error at most each,
-# and gives the handle traits that they return, each with its method.
-fn c_trait(h: &mut Heads, w: &mut Walk, def: u32) -> List[(u32, u32)]:
+# Holds each method of the trait `def`, which the C library `of` provides, to
+# the C value table (`module.host.package.c-types`), with one error at most each,
+# and gives the handle traits that they return, each with its method. The table
+# of a trait without an error joins those of `w`.
+fn c_trait(h: &mut Heads, w: &mut Walk, def: u32, of: string, handle: bool) -> List[(u32, u32)]:
     let mut handles: List[(u32, u32)] = []
     let .Some(data) = trait_of(h, def) else:
         return handles
@@ -529,102 +520,44 @@ fn c_trait(h: &mut Heads, w: &mut Walk, def: u32) -> List[(u32, u32)]:
             0,
             "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order",
         )
-    for (_, method) in &data.methods:
+    let mut methods: List[Method] = []
+    for (name, method) in &data.methods:
         let .Some(item) = h.u.item(method) else:
             continue
         let .Some(sig) = item.sig() else:
             continue
         h.enter(item)
         if !sig.suspends:
-            for handle in c_handle(h, sig.ret):
-                handles.push((handle, method))
-        c_method(h, w, method, sig)
+            for returned in c_handle(h.names, sig.ret):
+                handles.push((returned, method))
+        match c_method(h, h.names.text(name), sig):
+            .Ok(row) => methods.push(row)
+            .Err(why) => refuse(h, method, 0, why)
+    if methods.len() == data.methods.len():
+        module := h.names.module_of(def)
+        w.tables.push(
+            (of, Table { module, trait_name: h.names.display_name(def), handle, methods }),
+        )
     handles
 
-fn c_method(h: &mut Heads, w: &mut Walk, method: u32, sig: &FnSig) -> void:
-    let mut spans: List[u32?] = []
-    for k in 0..sig.params.len():
-        span := span_item(h, sig.params[k]._1)
-        spans.push(span)
-        for item in span:
-            w.lent.push(Lent { method, param: u16(k), item })
+# The rows of a method, or why it has none.
+fn c_method(h: &mut Heads, name: string, sig: &FnSig) -> Result[Method, string]:
+    let mut params: List[(string, Param)] = []
     let first = if sig.receiver: 1usize else: 0
     for k in first..sig.params.len():
-        t := sig.params[k]._1
-        for why in c_param(h, t, sig.suspends, spans[k]):
-            refuse(h, method, 0, "${h.show(t)} cannot cross to a C provider here: $why")
-            return
-    for why in c_result(h, sig.ret, sig.suspends):
-        refuse(h, method, 0, "${h.show(sig.ret)} cannot cross from a C provider here: $why")
-
-# The trait of a returned host handle that a C function may give: a program's
-# own, not std's.
-fn c_handle(h: &Heads, t: u32) -> u32?:
-    let .Ref(inner, _, _) = h.names.pool.get(t) else:
-        return .None
-    let (def, _) = h.names.pool.trait_value(inner)?
-    if h.names.module_of(def).starts_with("std."): .None else: .Some(def)
-
-fn is_number(h: &Heads, t: u32) -> bool:
-    t <= u32(F64)
-
-# The item of a `List`.
-fn list_item(h: &Heads, t: u32) -> u32?:
-    let (def, args) = h.names.pool.adt(t)?
-    if def == h.names.known.list: h.names.pool.list_items(args).first() else: .None
-
-# Why a parameter of type `t` has no row in the C value table
-# (`module.host.package.c-types`, `module.host.package.c-references`). `span`
-# is the item of the sequence that a reference lends.
-fn c_param(h: &Heads, t: u32, suspends: bool, span: u32?) -> string?:
-    if t == u32(BOOL) || is_number(h, t):
-        return .None
-    # `module.host.package.c-suspend`
-    if suspends:
-        return .Some(
-            "a suspending method of a C-bound trait takes only numbers and `bool`, since the instance runs on while C works",
-        )
-    if t == u32(STRING):
-        return .None
-    match h.names.pool.get(t):
-        .Ref(inner, _, false) =>
-            item := list_item(h, inner).or(span)
-            if is_number(h, inner) || item.is_some_and(fn(i): is_number(h, i)):
-                return .None
-            .Some(
-                "a local reference crosses to C only to a number, or to a list or an `AsSpan` sequence of numbers",
-            )
-        _ =>
-            .Some(
-                "a C function takes `bool`, numbers, `string`, and local references to numbers and to lists of numbers",
-            )
-
-# Why a result of type `t` has no row in the C value table.
-fn c_result(h: &Heads, t: u32, suspends: bool) -> string?:
-    if suspends:
-        let value = t
-        for (def, args) in h.names.pool.adt(t):
-            given := h.names.pool.list_items(args)
-            if def == h.names.known.result && given.len() == 2 && given[1] == u32(I32):
-                value = given[0]
-        if is_number(h, value) || list_item(h, value) == .Some(u32(U8)):
-            return .None
-        return .Some(
-            "a C completion is a number, `List[u8]`, or a `Result` of one of them with an `i32` error",
-        )
-    if t == VOID || t == u32(BOOL) || is_number(h, t) || c_handle(h, t).is_some():
-        return .None
-    match h.names.pool.get(t):
-        .Ref(inner, _, _) if h.names.pool.trait_value(inner).is_some() =>
-            .Some("a C provider returns a handle of a program's own trait, not of std's")
-        _ =>
-            .Some(
-                "a C function returns `void`, `bool` or a number; a string or a list comes back from a suspending method's completion",
-            )
+        let (symbol, t) = sig.params[k]
+        span := span_item(h, t)
+        match c_param(h.names, t, sig.suspends, span):
+            .Ok(row) => params.push((h.names.text(symbol), row))
+            .Err(why) => return .Err("${h.show(t)} cannot cross to a C provider here: $why")
+    match c_result(h.names, sig.ret, sig.suspends):
+        .Ok(result) => .Ok(Method { name, params, result, suspends: sig.suspends })
+        .Err(why) => .Err("${h.show(sig.ret)} cannot cross from a C provider here: $why")
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{judge_hosts, lent_by, walked_by}
+    use pkg.check.alone.{c_tables_of, judge_hosts, walked_by}
+    use pkg.host_abi.c.{Outcome, Ret}
 
     # The errors of the method `keep` of a host capability trait.
     fn keep(sig: string, line: usize, why: string) -> (string, List[string]):
@@ -989,11 +922,36 @@ tests:
             bound=[("Vault", "disk"), ("app.other.Node", "disk")],
         )
 
-    it("notes the sequences that a method lends (module.host.package.c-span)"):
-        source := "use std.collections.List\n\npub trait Vault:\n    fn a(&self, n: &i32, all: &List[u8]) -> void\n"
-        assert_equal(lent_by(source, [("Vault", "disk")]), ["a 2 u8"])
-        assert_equal(lent_by(source, [("Vault", "-")]), ["a 2 u8"])
-        assert_equal(lent_by(source, []), [])
+    it("gives each C-bound trait and handle trait one table (module.host.package.c-handles)"):
+        source := "use std.collections.List\n\npub trait Row:\n    fn next(&self) -> *dyn Row\n    fn id(&self) -> i64\n\npub trait Vault:\n    fn a(&self, n: &i32, all: &List[u8]) -> *dyn Row\n    fn b!(&self, ms: u32) -> Result[f32, i32]\n\npub trait Log:\n    fn all(&self) -> string\n"
+        row := fn(name: string, params: List[(string, Param)], ret: Ret):
+            Method { name, params, result: Outcome { ret, fallible: false }, suspends: false }
+        waits := Method {
+            name: "b",
+            params: [("ms", .Num(.U32))],
+            result: Outcome { ret: .Num(.F32), fallible: true },
+            suspends: true,
+        }
+        let lends: List[(string, Param)] = [("n", .Ref(.I32, false)), ("all", .List(.U8, false))]
+        vault := Table {
+            module: "app",
+            trait_name: "Vault",
+            handle: false,
+            methods: [row("a", lends, .Handle("Row")), waits],
+        }
+        handle := Table {
+            module: "app",
+            trait_name: "Row",
+            handle: true,
+            methods: [row("next", [], .Handle("Row")), row("id", [], .Num(.I64))],
+        }
+        # `Log` has a method without a row.
+        assert_equal(
+            c_tables_of(source, [("Vault", "disk"), ("Log", "disk")]),
+            [("disk", vault), ("disk", handle)],
+        )
+        assert_equal(c_tables_of(source, [("Vault", "-")]), [])
+        assert_equal(c_tables_of(source, []), [])
 
     it("reads each type of a signature once"):
         # Each struct holds the next one twice.

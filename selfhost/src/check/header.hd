@@ -20,7 +20,7 @@
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
-use pkg.check.boundary.{Lent, boundary}
+use pkg.check.boundary.boundary
 use pkg.check.bounds.{Bounds, bounds}
 use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
@@ -44,6 +44,7 @@ use pkg.check.written.{
     check_type,
     settled,
 }
+use pkg.host_abi.c.Table
 use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
 use pkg.resolve.heads.{FN, Head, IMPL, TRAIT}
@@ -174,8 +175,9 @@ pub struct Declared:
     ## Its errors that are at a declaration of another module, and those of two
     ## implementations that conflict.
     pub elsewhere: List[Apart] = []
-    ## What the methods of its host capability traits lend.
-    pub lent: List[Lent] = []
+    ## The C tables of its traits that a C library provides, and of the handle
+    ## traits that they return, each with its library.
+    pub c_tables: List[(string, Table)] = []
     ## The types walked, for cost tests.
     pub work: usize
 
@@ -315,7 +317,7 @@ fn module_errors(
                 scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
                 let mut l = Lower::new(u, src, path, scope, locals)
                 check_marked(&mut h, &mut l, node, *it)
-    lent := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
+    c_tables := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
     let mut at = places(src, anchors)
     let mut elsewhere: List[Apart] = []
     for f in replace(&mut h.found, []):
@@ -330,7 +332,7 @@ fn module_errors(
     in_order(&mut rows)
     let mut left = [for why in &h.left => *why]
     left.sort()
-    Declared { rows, left, elsewhere, lent, work: h.work + h.bounds.contained().work }
+    Declared { rows, left, elsewhere, c_tables, work: h.work + h.bounds.contained().work }
 
 # The diagnostic of a fault, with its fix-its.
 fn placed(at: &mut Places, src: &Src, f: &Fault) -> Diag:

@@ -4,10 +4,8 @@
 //! checked bodies, errors and facts ([`ported`]), and the few questions about
 //! types and declarations that later passes ask in Rust.
 
-mod c_types;
 pub mod comparison;
 mod copy;
-pub mod host;
 pub mod init;
 pub mod ported;
 mod render;
@@ -15,7 +13,6 @@ pub mod tests;
 
 use hd_base::Span;
 
-pub use c_types::{c_handle, c_param, c_result};
 pub use copy::{CopyAnswer, copy_answer};
 pub use render::render;
 

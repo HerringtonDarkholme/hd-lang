@@ -66,6 +66,7 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.report.{encode_rows, in_order}
+use pkg.host_abi.c.encode
 use pkg.resolve.diag.Diags
 use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
@@ -251,9 +252,8 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
 # Writes the errors that the check of the module's declarations has at another
 # module's, or beside another implementation, each its definition, its slot,
 # its span, its code, its message, that implementation or `NONE`, and its
-# span; and what
-# the methods of its host capability traits lend a provider (`FnSig.spans`),
-# each the method, the parameter's place and the type of an item.
+# span; and a blob of its C tables, empty without one: a count, each table's C
+# library, and the tables (`pkg.host_abi.c.encode`).
 fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) -> List[u8]:
     let mut out = writer()
     out.len(found.elsewhere.len())
@@ -269,17 +269,14 @@ fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) ->
         else:
             out.u32(tables.def(&names.paths, f.beside))
             write_span(e.beside, &mut out)
-    let mut lent = writer()
-    let count = 0usize
-    for l in &found.lent:
-        # An item with no form is no number, and its method has an error.
-        for item in tables.ty(&names.pool, &names.paths, l.item):
-            count += 1
-            lent.u32(tables.def(&names.paths, l.method))
-            lent.u32(u32(l.param))
-            lent.u32(item)
-    out.len(count)
-    out.bytes.append(&mut lent.bytes)
+    # For the program and the header of `hd build`, which the driver gives them.
+    let mut tables = writer()
+    if !found.c_tables.is_empty():
+        tables.len(found.c_tables.len())
+        for (library, _) in &found.c_tables:
+            tables.str(library)
+        tables.blob(&encode(&[for (_, t) in &found.c_tables => t.clone()]))
+    out.take_blob(tables.bytes)
     out.bytes
 
 # Writes a span of the module's source, with 1 before it, or 0 for none.

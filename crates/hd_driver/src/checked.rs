@@ -4,7 +4,7 @@
 
 use hd_base::{FileId, Span, StageResult};
 use hd_check::init::InputBinding;
-use hd_check::ported::{Hosts, Inferred, Ported, Written};
+use hd_check::ported::{Hosts, Ported, Written};
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Lookup, ModOut, Src};
 use hd_project::{Role, Root};
@@ -32,8 +32,7 @@ impl Run<'_> {
         diags.append(&lowered.test_diags);
         self.tests_blocks(m, &src, &mut diags);
         let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
-        let mut inferred = given.summary().inferred.clone();
-        inferred.extend(self.host_findings(src.file, given.hosts(), &mut diags));
+        self.host_findings(src.file, given.hosts(), &mut diags);
         if self.probing(m)
             && let Some(facts) = given.noted()
         {
@@ -92,7 +91,7 @@ impl Run<'_> {
             configured: whole.configured,
             diags,
             derived: whole.derived.items,
-            inferred,
+            inferred: summary.inferred.clone(),
             constants: (summary.bindings.iter())
                 .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
                 .map(|b| b.def)
@@ -117,18 +116,14 @@ impl Run<'_> {
                 Vec::new()
             },
             joint: given.joint().clone(),
+            c_tables: given.hosts().c_tables.clone(),
         })
     }
 
     /// What the stage's check of the module's host capability traits found
     /// beside the module's own errors: reports what is wrong with another
-    /// module's traits, and gives what the methods lend.
-    pub(crate) fn host_findings(
-        &self,
-        file: FileId,
-        hosts: &Hosts,
-        diags: &mut DiagBuf,
-    ) -> Vec<Inferred> {
+    /// module's traits.
+    fn host_findings(&self, file: FileId, hosts: &Hosts, diags: &mut DiagBuf) {
         let span = |at: Option<(u32, u32)>, item, slot| match at {
             Some((lo, hi)) => Span { file, lo, hi },
             None => self.item_span(item, slot),
@@ -139,7 +134,6 @@ impl Run<'_> {
                 diags.add_label(span(at, other, 0), "conflicting implementation");
             }
         }
-        hosts.lent.clone()
     }
 
     /// The errors of the `tests:` blocks of module `m`, each block at most

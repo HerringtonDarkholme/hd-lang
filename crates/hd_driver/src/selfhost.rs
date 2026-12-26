@@ -41,7 +41,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{Hash128, HashMap, UnitId};
+use hd_base::{FileId, Hash128, HashMap, UnitId};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
@@ -510,6 +510,19 @@ impl Held<'_> {
             };
             Some(Ok((0..r.count()).map(|_| run(r)).collect()))
         })
+    }
+
+    /// Where the packages' `[host]` tables and their traits marked `@host`
+    /// disagree: `answer` of `selfhost/src/check/hosts.hd`, which says what
+    /// `asked` holds.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn hosts(
+        &mut self,
+        asked: &[u8],
+    ) -> Result<Vec<(FileId, (u32, u32), String)>, NotImplemented> {
+        self.ask("hosts", &[asked], super::host_declarations::read_told)
     }
 
     /// The implementations that overlap in `units`, each a path and whether

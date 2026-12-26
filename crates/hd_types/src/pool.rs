@@ -2379,45 +2379,6 @@ impl<'a> Types<'a> {
         self.intern_ty(&data)
     }
 
-    /// Whether a type names `Self` of `trait_` (parameter 0 of the trait),
-    /// outside the base of an associated-type projection. Each distinct
-    /// parameter-holding node and its child edges are visited once; the
-    /// explicit stack keeps native stack use constant at any type depth.
-    #[must_use]
-    pub fn names_trait_self(self, t: Ty, trait_: DefId) -> bool {
-        if !self.has_param(t) {
-            return false;
-        }
-        let mut seen = hd_base::HashSet::default();
-        let is_self = |p: ParamRef| p.owner == trait_ && p.index == 0;
-        !hd_base::stack::all(t, |t, stack| {
-            if !self.has_param(t) || !seen.insert(t) {
-                return true;
-            }
-            crate::work::type_node();
-            if let TyData::Param(p) = self.get(t) {
-                return !is_self(p);
-            }
-            let start = stack.len();
-            match self.get(t) {
-                TyData::Assoc { self_ty, args, .. } if matches!(self.get(self_ty), TyData::Param(p) if is_self(p)) =>
-                {
-                    stack.extend_from_slice(self.list_items(args));
-                }
-                _ => self.children(t, stack),
-            }
-            stack[start..].reverse();
-            true
-        })
-    }
-    /// [`Self::names_trait_self`] over a row's keys.
-    #[must_use]
-    pub fn row_names_trait_self(self, r: RowId, trait_: DefId) -> bool {
-        self.row_data(r)
-            .keys
-            .iter()
-            .any(|k| self.names_trait_self(*k, trait_))
-    }
     #[must_use]
     pub fn has_assoc(self, t: Ty) -> bool {
         self.meta_of(t) & meta::HAS_ASSOC != 0
@@ -3821,50 +3782,6 @@ mod tests {
                         t,
                         "existing substitution boundary"
                     );
-                }
-            })
-            .expect("thread")
-            .join()
-            .expect("no stack overflow");
-    }
-
-    #[test]
-    fn trait_self_queries_at_depth_1000_fit_a_small_stack() {
-        std::thread::Builder::new()
-            // cost: one 96 KiB thread for this test.
-            .stack_size(96 << 10)
-            .spawn(|| {
-                let pool = InternPool::new();
-                let types = pool.types();
-                let owner = DefId::from_raw(1);
-                let param = |owner| pool.intern_ty(&TyData::Param(ParamRef { owner, index: 0 }));
-                let this = param(owner);
-                let other = param(DefId::from_raw(2));
-                let projection = |args| {
-                    pool.intern_ty(&TyData::Assoc {
-                        assoc: DefId::from_raw(3),
-                        trait_: owner,
-                        self_ty: this,
-                        args,
-                    })
-                };
-                let hidden = projection(TyList::EMPTY);
-                let named = projection(pool.list(&[this]));
-                for depth in [100, 1_000] {
-                    for (leaf, expected) in
-                        [(this, true), (other, false), (hidden, false), (named, true)]
-                    {
-                        let mut t = leaf;
-                        for _ in 0..depth {
-                            // Doubling the same child checks graph sharing too:
-                            // the recursive search took 2^depth false paths.
-                            t = pool.product(pool.list(&[t, t]), None);
-                        }
-                        let (found, work) =
-                            crate::work::count_type_nodes(|| types.names_trait_self(t, owner));
-                        assert_eq!(found, expected);
-                        assert_eq!(work, depth + if leaf == named { 2 } else { 1 });
-                    }
                 }
             })
             .expect("thread")
