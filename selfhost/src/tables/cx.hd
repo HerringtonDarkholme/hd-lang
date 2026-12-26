@@ -116,6 +116,8 @@ pub struct Cx:
     pub named_at: Map[(u32, (bool, bool)?), u64] = {}
     ## The vtable of each trait of host handles, and whether a package's.
     pub handles: Map[(u32, bool), u64] = {}
+    ## Of those, the ones whose slots are not made, each with its number.
+    pub unmade_handles: List[(u32, bool, u64)] = []
     pub contract: Contract = Contract {}
     pub interfaces: Set[string] = Set::new()
     pub c_tables: Map[string, *CTable] = {}

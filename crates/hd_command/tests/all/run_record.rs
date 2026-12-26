@@ -34,7 +34,7 @@ fn package(name: &str, inner: &str, main: &str) -> Scratch {
 fn build(root: &Path, cache: &Path, trace: Option<&Path>) -> Vec<u8> {
     let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
     command
-        .env("HD_CACHE", cache)
+        .env("HD_CACHE", crate::shared_images(cache))
         .env_remove("HD_JOBS")
         .env_remove("HD_ENGINE")
         .env_remove("HD_TRACE")

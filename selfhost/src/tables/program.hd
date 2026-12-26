@@ -18,7 +18,7 @@ use pkg.mono.whole.Driven
 use pkg.program.build.Build
 use pkg.tables.contract.sections
 use pkg.tables.cx.{Cx, Made, Stop, new_cx}
-use pkg.tables.host.{provider, step_leaf}
+use pkg.tables.host.{handle_tables, provider, step_leaf}
 use pkg.tables.slots.coercions
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, VOID}
@@ -165,6 +165,7 @@ fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]
                     row.push(at)
         results := cx.vals(cx.env.ret(*def).unwrap_or(VOID))?
         cx.made.roots.push(Root { row, results })
+    handle_tables(cx)?
     if cx.steps:
         cx.made.names = .Some(key_names(cx))
     let mut named: List[LTy] = []

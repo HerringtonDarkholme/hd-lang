@@ -436,10 +436,9 @@ impl Scan:
                 if *target != .Dyn:
                     continue
                 x := usize(*row)
-                let (true, .Some(.TraitMethod(tr, m, _, _, _, _))) = (
-                    is_call(b.tags[x]),
-                    b.callee(x),
-                ) else:
+                # An adapter's target is told at row 0, whatever that row is.
+                callee := if is_call(b.tags[x]): b.callee(x) else: .None
+                let .Some(.TraitMethod(tr, m, _, _, _, _)) = callee else:
                     known = false
                     continue
                 if !drives_trait(self.env, tr) || !drives_method(self.env, m):
@@ -511,7 +510,7 @@ tests:
     use pkg.mono.program.VTable
     use pkg.mono.stable.ZERO
     use pkg.mono.table_env.{Sig, Tables, table_env}
-    use pkg.tir.body.{CHOICE_TRAIT_VALUE, local_place}
+    use pkg.tir.body.{CHOICE_TRAIT_VALUE, READ_COPY, local_place}
     use pkg.tir.builder.{TirBuilder, builder}
     use pkg.tir.tag.CALL
     use pkg.types.intern.Paths
@@ -654,6 +653,18 @@ tests:
         dispatched(&mut w, CALL)
         found := w.answers(false)
         assert_equal((found.driven.len(), found.drive_only.len()), (0, 0))
+
+    it("a dynamic target at a row that calls nothing keeps every slot"):
+        # As an adapter's: its body reads the arguments before it calls.
+        let mut w = world()
+        waiter(&mut w, [])
+        dispatched(&mut w, AWAIT)
+        _ := w.item(sig(VOID, false), [.Dyn], fn(b: &mut TirBuilder) -> List[u32]:
+            l := b.local(u32(I32), 0, L_PARAM, 0)
+            [b.get(l, READ_COPY, u32(I32), 0)]
+        )
+        found := w.answers(false)
+        assert_equal((found.driven, found.drive_only.len()), ([51u32], 0))
 
     it("a mutable reference or a reassigned local's cell writes its type"):
         let mut w = world()
