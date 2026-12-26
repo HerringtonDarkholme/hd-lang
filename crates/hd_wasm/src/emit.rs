@@ -12,20 +12,13 @@ use crate::Input;
 use crate::module::Module;
 
 mod bodies;
-pub(crate) mod borrow;
 pub(crate) use bodies::BodyGroups;
 pub(crate) use indirect::prepare as prepare_indirect;
-mod loan_facts;
-pub(crate) use borrow::lent_receiver_reads;
-pub(crate) use hd_tir::own::pointer::LoanSite;
-pub(crate) use hd_tir::own::pointer::global_root;
 pub(crate) mod ctx;
 pub(crate) use ctx::key_id;
 pub(crate) use ctx::slot_ctx;
 pub(crate) mod dyn_value;
 pub(crate) use dyn_value::slot_call;
-mod excl;
-pub(crate) use excl::collect_loans;
 mod indirect;
 pub(crate) use indirect::Params as IndirectParams;
 

@@ -13,7 +13,7 @@
 use std::sync::{Arc, OnceLock};
 
 use hd_base::sharded::Memo;
-use hd_base::{DefId, Hash128, HashMap, InstId, SliceSort as _, StableHasher};
+use hd_base::{DefId, Hash128, InstId, SliceSort as _, StableHasher};
 use hd_mono::Target;
 use hd_mono::layout::CanonMemo;
 use hd_types::Ty;
@@ -26,9 +26,8 @@ use crate::{Entry, Input, UnitStore};
 /// wire form.
 type BodyNames = Option<(Hash128, Box<[DefId]>)>;
 
-/// What each instance's unit key holds of the instance itself, before the
-/// link decides its loans ([`Bases::base`]): the loan facts' store keys
-/// on it (`emit::loan_facts`), and the unit's key adds the loans.
+/// What each instance's unit key holds of the instance itself, but not of
+/// the pointer loans the program keeps ([`Bases::base`]).
 pub(crate) struct Bases<'i, 'a> {
     input: &'i Input<'a>,
     store: &'a dyn UnitStore,
@@ -67,14 +66,10 @@ pub(crate) struct Keys<'i, 'a> {
     /// Each instance's content, by id, made on first use; `None` for an
     /// instance whose body has no wire form, whose unit is not stored.
     contents: Vec<OnceLock<Option<Hash128>>>,
-    /// Each instance's kept loans and crossed objects (`Facts::kept`,
-    /// `Facts::crossed`), hashed, with the types the crossed steps name.
-    loans: HashMap<InstId, (Hash128, Vec<Ty>)>,
-    /// Each trait's hash of the types the program converts to a `*dyn`
-    /// of it (`Facts::dyn_types`): an instance reads it only through the
-    /// traits its body receives through, so a conversion of another trait
-    /// leaves its unit's key as it was (#2618).
-    dyn_lends: HashMap<DefId, Hash128>,
+    /// Each instance's kept loans and what its accesses reach of the types a
+    /// loan may hold, hashed, with those types ([`hd_mono::Loans`]); none for
+    /// an instance with neither.
+    loans: Vec<Option<(Hash128, Vec<Ty>)>>,
 }
 
 impl<'i, 'a> Bases<'i, 'a> {
@@ -108,11 +103,6 @@ impl<'i, 'a> Bases<'i, 'a> {
             canons: Memo::new(hd_sched::map_width()),
             reprs: Memo::new(hd_sched::map_width()),
         }
-    }
-
-    /// The store the bases are made for.
-    pub(crate) fn store(&self) -> &'a dyn UnitStore {
-        self.store
     }
 
     /// Type `t`'s `canon` digest, from the link's memo.
@@ -277,16 +267,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             // ruled out: only the linker reads it, when it replaces calls.
             never_insts: _,
             threads,
-            lent,
-            kept,
-            // ruled out: collect_loans projects these sites from the per-instance hashed kept triples.
-            kept_sites: _,
-            returned_loans,
-            crossed,
-            // ruled out: only `lent_dyn` reads it, for a body's `*dyn` receivers; each
-            // instance's content hashes the lists of the traits its body receives
-            // through (`Keys::dyn_lends`).
-            dyn_types,
         } = facts;
         let mut memo = CanonMemo::default();
         let env = input.env;
@@ -300,7 +280,8 @@ impl<'i, 'a> Keys<'i, 'a> {
             h.u8(u8::from(*count_audit));
             h.u8(u8::from(*allocation_kind_reporting));
         }
-        for flag in [*track_origins, *returned_loans, *open_world, *threads] {
+        let loans = &input.collected.loans;
+        for flag in [*track_origins, loans.returned, *open_world, *threads] {
             h.u8(u8::from(flag));
         }
         h.hash(gates.key());
@@ -351,7 +332,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         );
         sorted(
             &mut h,
-            lent.iter()
+            (loans.types.iter())
                 .map(|(&t, &excl)| pair(canon(&mut memo, t), Hash128(u128::from(excl)))),
         );
         h.u8(u8::from(targets.is_some()));
@@ -363,57 +344,26 @@ impl<'i, 'a> Keys<'i, 'a> {
         sorted(&mut h, whole.ready_slots.iter().map(|&d| env.path_hash(d)));
         let link = h.finish();
 
-        // Each trait's convertible types, hashed once.
-        let dyn_lends = dyn_types
-            .iter()
-            .map(|(&d, tys)| {
-                let mut k = StableHasher::new("dyn-types");
-                k.hash(env.path_hash(d));
-                for &t in tys {
-                    k.hash(canon(&mut memo, t));
+        // A body's own facts say what its accesses cross, and its hash holds
+        // them.
+        let loans = (loans.reached.iter().enumerate())
+            .map(|(at, reached)| {
+                let kept = loans.kept.get(&InstId::from_raw(hd_tir::ir::u32_of(at)));
+                if kept.is_none() && reached.is_empty() {
+                    return None;
                 }
-                (d, k.finish())
-            })
-            .collect();
-
-        // Each instance's loan rows, in a stable order.
-        let mut rows: HashMap<InstId, (Vec<Hash128>, Vec<Ty>)> = HashMap::default();
-        for &(id, site, step) in kept {
-            let mut k = StableHasher::new("kept");
-            k.u32(site);
-            k.u32(step);
-            rows.entry(id).or_default().0.push(k.finish());
-        }
-        for (&(id, at), crossed) in crossed {
-            let mut k = StableHasher::new("crossed");
-            k.u32(at);
-            let row = rows.entry(id).or_default();
-            match crossed.root {
-                None => k.u8(0),
-                Some(root) => {
-                    place_root(&mut k, root, |t| canon(&mut memo, t), |d| env.path_hash(d));
-                    if let hd_tir::ir::PlaceRoot::Global(_, t) = root {
-                        row.1.push(t);
-                    }
-                }
-            }
-            k.len(crossed.steps.len());
-            for &(step, t) in &crossed.steps {
-                k.len(step);
-                k.hash(canon(&mut memo, t));
-                row.1.push(t);
-            }
-            row.0.push(k.finish());
-        }
-        let loans = rows
-            .into_iter()
-            .map(|(id, (mut rows, tys))| {
-                rows.sort_stable();
                 let mut k = StableHasher::new("loans");
-                for &r in &rows {
-                    k.hash(r);
+                let kept = kept.map_or(&[][..], Vec::as_slice);
+                k.len(kept.len());
+                for &(site, step) in kept {
+                    k.u32(site);
+                    k.u32(step);
                 }
-                (id, (k.finish(), tys))
+                for t in reached {
+                    k.hash(canon(&mut memo, t.ty));
+                    k.u8(u8::from(t.exclusive) | u8::from(t.dynamic) << 1);
+                }
+                Some((k.finish(), reached.iter().map(|t| t.ty).collect()))
             })
             .collect();
         Keys {
@@ -425,43 +375,23 @@ impl<'i, 'a> Keys<'i, 'a> {
             store,
             link,
             loans,
-            dyn_lends,
         }
     }
 
     /// Instance `id`'s content: its base ([`Bases::base`]); its loan
     /// rows, with the declarations and closure representations of the
-    /// types they name; and the conversions to each `*dyn` trait its body
-    /// receives through.
-    /// Cost: its base, on first use, and one pass over its body.
+    /// types they name.
+    /// Cost: its base, on first use, and its loan rows.
     pub(crate) fn content(&self, id: InstId) -> Option<Hash128> {
         *self.contents[id.idx()].get_or_init(|| {
-            let input = self.input;
-            let env = input.env;
-            let mut h = StableHasher::new("emit-unit-content-v3");
+            let mut h = StableHasher::new("emit-unit-content-v4");
             h.hash(self.bases.base(id)?);
-            if let Some((loans, crossed)) = self.loans.get(&id) {
+            if let Some(Some((loans, reached))) = self.loans.get(id.idx()) {
                 h.hash(*loans);
-                h.hash(self.bases.reprs(crossed));
-                h.hash(self.store.decls(&[], crossed)?);
+                h.hash(self.bases.reprs(reached));
+                h.hash(self.store.decls(&[], reached)?);
             } else {
                 h.hash(Hash128::default());
-            }
-            // The conversions to each `*dyn` trait the body receives through.
-            let mut traits: Vec<DefId> = Vec::new();
-            if let Some(b) = (input.body)(id) {
-                for v in 0..b.tags.len() {
-                    if let Some(tr) = crate::emit::borrow::dyn_receiver(input.pool, env, b, v) {
-                        traits.push(tr);
-                    }
-                }
-            }
-            traits.sort_stable_by_key(|&d| env.path_hash(d));
-            traits.dedup();
-            h.len(traits.len());
-            for tr in traits {
-                h.hash(env.path_hash(tr));
-                h.hash(self.dyn_lends.get(&tr).copied().unwrap_or_default());
             }
             Some(h.finish())
         })
@@ -584,34 +514,6 @@ fn sorted(h: &mut StableHasher, items: impl Iterator<Item = Hash128>) {
     h.len(items.len());
     for k in items {
         h.hash(k);
-    }
-}
-
-pub fn place_root(
-    h: &mut StableHasher,
-    root: hd_tir::ir::PlaceRoot,
-    mut canon: impl FnMut(Ty) -> Hash128,
-    path_hash: impl Fn(hd_base::DefId) -> Hash128,
-) {
-    use hd_tir::ir::PlaceRoot;
-    match root {
-        PlaceRoot::Local(l) => {
-            h.u8(1);
-            h.u32(l.raw());
-        }
-        PlaceRoot::Global(d, t) => {
-            h.u8(2);
-            h.hash(path_hash(d));
-            h.hash(canon(t));
-        }
-        PlaceRoot::Value(r) => {
-            h.u8(3);
-            h.u32(r.0);
-        }
-        PlaceRoot::Ptr(r) => {
-            h.u8(5);
-            h.u32(r.0);
-        }
     }
 }
 

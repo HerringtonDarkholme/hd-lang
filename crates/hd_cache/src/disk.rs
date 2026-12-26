@@ -994,10 +994,9 @@ mod packed {
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
-    /// | `loans` | its reader checks every answer an entry read |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 10] = [
+    const RECORDED: [EntryKind; 9] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -1007,7 +1006,6 @@ mod packed {
         EntryKind::Depfiles,
         EntryKind::Owned,
         EntryKind::Unit,
-        EntryKind::Loans,
     ];
 
     fn recorded(kind: u16) -> bool {
@@ -1079,8 +1077,7 @@ mod packed {
     /// after, so records of commands no longer run do not pile up.
     const RECORD_AGE: std::time::Duration = std::time::Duration::from_hours(7 * 24);
 
-    /// A month without a hit expires a toolchain, or one program's
-    /// replaceable data even when its compiler is still in use.
+    /// A month without a hit expires a toolchain.
     pub(super) const RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
 
     /// A run record's length for `count` rows.
@@ -1514,9 +1511,7 @@ mod packed {
     /// Unix milliseconds of its creation in the next 44, as a `UUIDv7` or a
     /// ULID leads with its time, then 80 unique bits. So a table lists a
     /// shard's packs oldest first, and the packs a group of runs made are
-    /// known by their IDs alone ([`born`]). Zero is reserved for a
-    /// single replaceable program frame: neither merge combines it with
-    /// other keys. IDs stay storage addresses.
+    /// known by their IDs alone ([`born`]). IDs stay storage addresses.
     fn pack_id(home: u8) -> u128 {
         let ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -3777,16 +3772,9 @@ mod packed {
         /// GC never sees an unlocked live marker. The payload stays readable
         /// when it becomes `.pack`, while the lease spans all shard commits.
         fn lease(&self, home: u8) -> io::Result<Lease> {
-            self.lease_pack(home, false)
-        }
-
-        fn lease_pack(&self, home: u8, program: bool) -> io::Result<Lease> {
             self.ensure_root()?;
             loop {
-                let mut id = pack_id(home);
-                if program {
-                    id &= !(BORN_MASK << 80);
-                }
+                let id = pack_id(home);
                 if self.path(id).try_exists()? {
                     continue;
                 }
@@ -4215,31 +4203,11 @@ mod packed {
             }) {
                 return Err(invalid("cache entry exceeds its size limit or is private"));
             }
-            // Publish each replaceable frame separately. All adjoining
-            // ordinary frames keep their existing batch and claim order.
-            let mut start = 0;
-            for (i, (kind, _, bytes)) in batch.iter().enumerate() {
-                if *kind == EntryKind::Loans
-                    && crate::store::decode_header(bytes)
-                        .is_ok_and(|h| h.flags & crate::store::PROGRAM_PACK != 0)
-                {
-                    self.publish_pack(&batch[start..i], false)?;
-                    self.publish_pack(&batch[i..=i], true)?;
-                    start = i + 1;
-                }
-            }
-            self.publish_pack(&batch[start..], false)
-        }
-
-        fn publish_pack(&self, batch: &Batch, program: bool) -> io::Result<()> {
-            if batch.is_empty() {
-                return Ok(());
-            }
-            if !program && self.crowded.load(Ordering::Relaxed) {
+            if self.crowded.load(Ordering::Relaxed) {
                 return self.append(batch);
             }
             let home = shard_of(batch[0].1.0);
-            let mut lease = self.lease_pack(home, program)?;
+            let mut lease = self.lease(home)?;
             let mut frames = Frames::with_capacity(batch.len());
             let (rows, offset) = Self::write_frames(&mut lease, batch, 0, &mut frames)?;
             let foot = footer(&frames);
@@ -4306,22 +4274,12 @@ mod packed {
                 None => Vec::new(),
             };
             let home_rows = rows.remove(&home).unwrap_or_default();
-            let mut replaced = None;
             self.commit_shard(
                 home,
                 added,
                 || if new { self.finish(lease) } else { Ok(()) },
                 |shard| {
                     for (key, loc) in home_rows {
-                        // Read under the publishing lock. A concurrent
-                        // publisher can supersede us after this commit,
-                        // but no writer can point back to the old pack.
-                        if born(id) == 0
-                            && let Some(old) = shard.get(key)?
-                            && born(old.pack) == 0
-                        {
-                            replaced = Some((key, old.pack));
-                        }
                         shard.set(key, loc);
                     }
                     if let Some(len) = len {
@@ -4330,13 +4288,6 @@ mod packed {
                     Ok(())
                 },
             )?;
-            if let Some((key, old)) = replaced
-                && !self.leased(old)
-                && self.footer_keys(old).as_deref() == Some(&[key])
-            {
-                // A failed removal leaves garbage for the next full GC.
-                let _ = self.drop_packs(&[old]);
-            }
             for (shard, rows) in rows {
                 self.commit_shard(
                     shard,
@@ -5479,7 +5430,7 @@ mod packed {
                     };
                 }
                 for (id, len) in table {
-                    if len < FULL && born(id) != 0 {
+                    if len < FULL {
                         classes.entry(len.max(1).ilog2()).or_default().push(id);
                     }
                 }
@@ -5553,7 +5504,7 @@ mod packed {
             let mut snapshot = Snapshot::default();
             let mut sources = Vec::new();
             for (id, len) in self.tables()? {
-                if born(id) == 0 || born(id) < start || len >= FULL || self.leased(id) {
+                if born(id) < start || len >= FULL || self.leased(id) {
                     continue;
                 }
                 // A pack merged or evicted since, or a crashed run's that
@@ -5937,7 +5888,7 @@ mod packed {
             }
             old.into_iter()
                 .filter_map(|(id, key, loc)| {
-                    (born(loc.pack) == 0 || !live.contains(&id)).then_some((key, loc))
+                    (!live.contains(&id)).then_some((key, loc))
                 })
                 .collect()
         }
@@ -10056,58 +10007,6 @@ mod packed {
                 assert_eq!(shard.txn()?.head.buckets(), u64::from(n) / LOAD);
                 assert_eq!(shard.all()?.len(), n as usize);
             }
-            Ok(())
-        }
-
-        #[test]
-        fn replaceable_packs_leave_only_the_latest_frame_and_age_independently() -> io::Result<()> {
-            let store = DiskStore::new(scratch("program-age"));
-            let kind = EntryKind::Loans;
-            let (objects, loans, other) = (Hash128(1), Hash128(2), Hash128(3));
-            let frame = |k, byte, flags| {
-                (
-                    kind,
-                    k,
-                    Arc::from(crate::encode_entry(
-                        kind,
-                        crate::LAYOUT_VERSION,
-                        k,
-                        Hash128(9),
-                        flags,
-                        &[(0, 0, &[byte; 64])],
-                    )),
-                )
-            };
-            let program = crate::store::PROGRAM_PACK;
-            store.put_many(&[
-                frame(objects, 1, program),
-                frame(other, 2, 0),
-                frame(loans, 3, program),
-            ]);
-            for i in 1..=16 {
-                let old = store
-                    .index_entries()
-                    .into_iter()
-                    .find(|e| e.key == objects)
-                    .unwrap()
-                    .pack;
-                store.put_many(&[frame(objects, i, program)]);
-                assert!(!old.exists());
-                assert_eq!(store.packed.walk()?.packs.len(), 3);
-                assert_eq!(
-                    store.get(kind, &objects),
-                    Some(frame(objects, i, program).2)
-                );
-            }
-            let stale = unix_now() - RETENTION.as_secs() - 1;
-            for k in [objects, loans] {
-                assert!(store.set_last_use(kind, &k, stale));
-            }
-            store.touch(kind, &loans);
-            store.collect()?;
-            assert!(store.get(kind, &objects).is_none());
-            assert!(store.get(kind, &loans).is_some());
-            assert!(store.get(kind, &other).is_some());
             Ok(())
         }
 

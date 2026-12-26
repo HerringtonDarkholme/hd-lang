@@ -593,6 +593,38 @@ pub struct Collected {
     /// (`module.rt.thread.heap`).
     pub threads: bool,
     pub whole: Whole,
+    pub loans: Loans,
+}
+
+/// What the program's pointer loans are, decided once it is collected
+/// (`selfhost/src/mono/loans.hd`); an instance by its row.
+#[derive(Debug, Default)]
+pub struct Loans {
+    /// The loans elision keeps: the instruction that takes one, and the
+    /// step of its place it lies at.
+    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
+    /// Whether a kept loan can cross a return.
+    pub returned: bool,
+    /// The types whose objects a loan may hold, true where one may be
+    /// exclusive. Empty, no access checks a borrow state.
+    pub types: HashMap<Ty, bool>,
+    /// What each instance's accesses reach of them.
+    pub reached: Vec<Vec<Reached>>,
+    /// The top-level bindings that a place writes, which an init's store of
+    /// a whole one does not (`ref.excl.alias.global`).
+    pub written: HashSet<DefId>,
+    /// The bindings that each instance gives an address to, in its
+    /// instruction order.
+    pub addressed: Vec<Vec<(DefId, Ty)>>,
+}
+
+/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
+/// receiver call lends one of the objects the program converts to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    pub ty: Ty,
+    pub exclusive: bool,
+    pub dynamic: bool,
 }
 
 /// What the link reads of a whole program, found once it is collected

@@ -312,6 +312,15 @@ impl Inlined:
             && self.captures.is_empty()
         )
 
+## What an owned body accesses and lends through its counted pointers, as
+## `pkg.own.pointer.packed` writes it: words, and the types and definitions
+## they name by row.
+@derive(Eq, Debug)
+pub struct Pointers:
+    pub words: List[u32] = []
+    pub types: List[u32] = []
+    pub defs: List[u32] = []
+
 ## One body. The columns are `hd_tir::ir::Body`'s, which documents each;
 ## its data words are the two columns `a` and `b`.
 pub struct Body:
@@ -364,6 +373,7 @@ pub struct Body:
     pub exit_tree: List[(u32, u32, u32)] = []
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
+    pub pointers: Pointers = Pointers {}
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT

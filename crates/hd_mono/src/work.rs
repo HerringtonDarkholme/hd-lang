@@ -5,14 +5,13 @@
 
 use std::cell::Cell;
 
-/// Work in emission, conversion enumeration and path queries of
+/// Work in emission and path queries of
 /// instantiated dyn supertrait DAGs. Count real requests/edges, not only
 /// successfully interned final tables: duplicate traversal must be visible.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DynWork {
     pub emitted: u64,
     pub paths: u64,
-    pub conversions: u64,
 }
 
 thread_local! {
@@ -47,9 +46,6 @@ pub fn dyn_emit(n: usize) {
 }
 pub fn dyn_path(n: usize) {
     dyn_add(n, |w| &mut w.paths);
-}
-pub fn dyn_conversion(n: usize) {
-    dyn_add(n, |w| &mut w.conversions);
 }
 
 thread_local! {

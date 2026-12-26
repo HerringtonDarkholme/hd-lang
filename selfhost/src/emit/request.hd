@@ -6,6 +6,7 @@
 ##
 ## Cost: linear in the blob, plus one intern per type row. A body is read
 ## when an instance first asks for it.
+use std.collections.Set
 use std.mem.replace
 
 use pkg.emit.codec.{In, new_in, read}
@@ -13,14 +14,14 @@ use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
-use pkg.tir.body.{Body, PlaceRoot}
+use pkg.tir.body.Body
 use pkg.tir.wire.read_body_in
 use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 11
+pub let VERSION: u32 = 12
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -171,13 +172,6 @@ pub enum Target:
     KnownClosure(key: Hash128)
     Dead
 
-## The objects an access's place crosses (`own::pointer::Crossed`): each
-## crossed step with the object's type, and the binding whose own object the
-## place starts in.
-pub struct Crossed:
-    pub root: PlaceRoot?
-    pub steps: List[(u32, u32)]
-
 ## One instance to emit.
 pub struct Inst:
     pub key: Hash128
@@ -199,7 +193,6 @@ pub struct Inst:
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
     pub kept: List[(u32, u32)]
-    pub crossed: Map[u32, Crossed]
     ## The constant bindings in memory that an initializer starts, with
     ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
@@ -235,6 +228,8 @@ pub struct Link:
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
+    ## Those of them that hold a loan state (`ref.excl.alias.global`).
+    pub objects: Set[Hash128] = Set::new()
     ## The instances of `std.rt.loan` that keep shared loans past the inline
     ## count: one more, one less, and how many there are.
     pub loan_share: Hash128
@@ -289,7 +284,6 @@ impl Inst:
             calls: {},
             paths: {},
             kept: [],
-            crossed: {},
             consts: [],
             aggregates: [],
             leaves: {},
@@ -448,20 +442,6 @@ impl Asked:
             keys.push(self.i.ty()?)
         .Some(Row { keys, open: self.i.r.u8() != 0 })
 
-    fn crossed(&mut self) -> Crossed?:
-        let root: PlaceRoot? = match self.i.r.u8():
-            0 => .None
-            1 => .Some(.Local(self.i.r.u32()))
-            2 =>
-                d := self.def()?
-                .Some(.Global(d, self.i.ty()?))
-            _ => return .None
-        let mut steps: List[(u32, u32)] = []
-        for _ in 0..self.i.r.count():
-            at := self.i.r.u32()
-            steps.push((at, self.i.ty()?))
-        .Some(Crossed { root, steps })
-
     fn inst(&mut self) -> Inst?:
         let key: Hash128 = read(&mut self.i)?
         name := self.i.r.str()
@@ -481,10 +461,6 @@ impl Asked:
             calls[at] = self.target()?
         paths := self.paths()?
         let kept: List[(u32, u32)] = read(&mut self.i)?
-        let mut crossed: Map[u32, Crossed] = {}
-        for _ in 0..self.i.r.count():
-            at := self.i.r.u32()
-            crossed[at] = self.crossed()?
         let mut consts: List[(Hash128, u32, u64)] = []
         for _ in 0..self.i.r.count():
             h := self.i.r.hash()
@@ -520,7 +496,6 @@ impl Asked:
                 calls,
                 paths,
                 kept,
-                crossed,
                 consts,
                 aggregates,
                 leaves,
@@ -589,9 +564,12 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     for _ in 0..a.i.r.count():
         callees.push(a.callee()?)
     let mut addressed: Map[Hash128, Address] = {}
+    let mut objects: Set[Hash128] = Set::new()
     for _ in 0..a.i.r.count():
         h := a.i.r.hash()
         addressed[h] = read(&mut a.i)?
+        if a.i.r.u8() != 0:
+            _ := objects.insert(h)
     loan_share := a.i.r.hash()
     loan_unshare := a.i.r.hash()
     loan_shared := a.i.r.hash()
@@ -662,6 +640,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             body_calls,
             callees,
             addressed,
+            objects,
             loan_share,
             loan_unshare,
             loan_shared,

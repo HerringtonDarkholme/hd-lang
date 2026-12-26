@@ -5,9 +5,9 @@
 ## crosses, a `LoanClose` ends them, and an access compares the state with
 ## the loans the function took itself through the same pointer.
 ##
-## Which loans are kept, which objects a place crosses and which types a
-## loan may hold are answers of the link pass (`hd_tir::own::pointer`), and
-## the request gives them.
+## Which loans are kept and which types a loan may hold are answers of the
+## program (`pkg.mono.loans`), and the request gives them. The objects a place
+## crosses are the body's own facts (`pkg.own.pointer`).
 ##
 ## Cost: one pass over the body to find the sites, then a constant number
 ## of map reads for each step an access crosses.
@@ -19,9 +19,11 @@ use pkg.emit.facts.whole_local
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.place
-use pkg.emit.request.{Crossed, LENDS, RETURNED_LOANS}
+use pkg.emit.request.{LENDS, RETURNED_LOANS}
 use pkg.emit.sym.{Helper, Reason, Sym}
 use pkg.emit.value.HEADER
+use pkg.own.pointer.facts.{Crossed, Origin, READ_STEP, ROOT_STEP}
+use pkg.own.pointer.packed.unpacked
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -53,10 +55,7 @@ let DESCRIPTOR: u32 = HEADER - 4
 ## the own loans of a pointer a closure shares (`loan_word::COUNTER_SHIFT`).
 let COUNTER_SHIFT: u32 = 8
 
-## A crossed step that is the place's root object, or a step of the read its
-## root value is (`own::pointer::{ROOT, READ}`), and a lend's whole object.
-let ROOT: u32 = 0xFFFF_FFFD
-let READ_STEP: u32 = 0x4000_0000
+## A lend's step for the whole object.
 let WHOLE: u32 = 0xFFFF_FFFF
 
 ## The frame of a pointer's key, and of an instruction no copy brought.
@@ -129,7 +128,6 @@ pub struct Borrows:
     ## The request's answers for the instance.
     kept: Map[(u32, u32), bool] = {}
     kept_sites: Map[u32, bool] = {}
-    crossed: Map[u32, Crossed] = {}
     ## The step up to which a check walked an instruction's place, and the
     ## local that holds the pointer there.
     pub walked: Map[u32, (usize, u32)] = {}
@@ -144,6 +142,8 @@ pub struct Shared:
     frames: List[u32]
     lent_params: List[(u32, Pointer)]
     borrowed: Map[u32, bool]
+    ## What the place of each access crosses.
+    crossed: Map[u32, Crossed]
     counters: List[(u32, u32)]
 
 impl Borrows:
@@ -350,12 +350,8 @@ fn through(p: &Place) -> u32:
 
 ## Finds the function's loan sites and the pointers its loans go through, then
 ## makes the locals of its loans.
-pub fn open(
-    em: &mut Em,
-    kept: List[(u32, u32)],
-    crossed: Map[u32, Crossed],
-) -> Result[void, string]:
-    em.borrows = Borrows { crossed }
+pub fn open(em: &mut Em, kept: List[(u32, u32)]) -> Result[void, string]:
+    em.borrows = Borrows {}
     for (site, step) in &kept:
         em.borrows.kept[(site, step)] = true
         em.borrows.kept_sites[site] = true
@@ -438,6 +434,7 @@ fn shared(em: &mut Em) -> *Shared:
             frames: frames_of(&*em.b),
             lent_params: lent_params(em),
             borrowed,
+            crossed: crossed_of(em.b),
             counters: counters_of(&*em.b),
         },
     )
@@ -445,6 +442,14 @@ fn shared(em: &mut Em) -> *Shared:
     # The scans of the body above, three of them.
     em.steps += u64(3 * em.b.len())
     made
+
+fn crossed_of(b: *Body) -> Map[u32, Crossed]:
+    let mut out: Map[u32, Crossed] = {}
+    for found in unpacked(b).subs:
+        for access in found.accesses:
+            if !access.crossed.steps.is_empty():
+                out[access.at] = access.crossed
+    out
 
 ## The pointer locals whose own loans a counter counts, each with its
 ## counter, from the `LoanBegin`s of every sub-body.
@@ -525,7 +530,7 @@ struct Crossings:
     read: (u32, Place)?
 
 ## The read whose value `p` starts at, and that read's place
-## (`own::pointer::root_read`).
+## (as `pkg.own.pointer.facts` finds it).
 fn root_read(b: &Body, p: &Place) -> (u32, Place)?:
     let .Value(v) = p.root else:
         return .None
@@ -541,12 +546,20 @@ fn root_read(b: &Body, p: &Place) -> (u32, Place)?:
 fn crossings(em: &mut Em, i: u32, p: &Place) -> Crossings:
     let mut root: PlaceRoot? = .None
     let mut listed: List[(u32, u32)] = []
-    match em.borrows.crossed.get(&i):
+    match shared(em).crossed.get(&i):
         .Some(c) =>
             listed = c.steps.clone()
-            root = c.root
+            root = match c.root:
+                .None => .None
+                .Local(l) => .Some(.Local(l))
+                # Only a binding that is an object has a loan state.
+                .Global(def, ty) =>
+                    if em.link.objects.contains(&em.link.paths.hash(def)):
+                        .Some(.Global(def, ty))
+                    else:
+                        .None
         .None => pass
-    if listed.first().map(fn(s): s._0) != .Some(ROOT):
+    if listed.first().map(fn(s): s._0) != .Some(ROOT_STEP):
         root = .None
     match root:
         # No reference reaches a cell at the store that makes it.
@@ -558,7 +571,7 @@ fn crossings(em: &mut Em, i: u32, p: &Place) -> Crossings:
     let mut steps: List[Step] = []
     for (at, object) in &listed:
         let k = NONE
-        if at == ROOT:
+        if at == ROOT_STEP:
             let .Some(r) = root else:
                 continue
             frame := shared(em).frames[usize(i)]
@@ -686,7 +699,7 @@ pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
 ## A local that holds the address of the object that step `s` of `i`'s
 ## place `p` crosses.
 fn object(em: &mut Em, i: u32, p: &Place, s: &Step, found: &Crossings) -> Result[u32, string]:
-    if s.at == ROOT:
+    if s.at == ROOT_STEP:
         match found.root:
             .Some(.Local(l)) => return cell.cell_of(em, l)
             .Some(.Global(def, _)) =>

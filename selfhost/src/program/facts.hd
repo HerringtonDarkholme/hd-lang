@@ -155,6 +155,8 @@ let NOT_COPY: u32 = 1048576
 let HAS_DROP: u32 = 2097152
 let FACT_LOOKUP: u32 = 4194304
 let READS: u32 = 8388608
+let RECEIVER: u32 = 16777216
+let RUNTIME: u32 = 33554432
 
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
 
@@ -268,6 +270,15 @@ impl ItemFacts:
     ## Whether it finds a fact of a type.
     pub fn fact_lookup(&self) -> bool:
         self.flags & FACT_LOOKUP != 0
+
+    ## Whether its first parameter is a method's `self`.
+    pub fn method(&self) -> bool:
+        self.flags & RECEIVER != 0
+
+    ## Whether it is a top-level binding of the runtime's own modules, whose
+    ## value each thread has for itself.
+    pub fn runtime(&self) -> bool:
+        self.flags & RUNTIME != 0
 
     ## Whether a parameter in scope is a row.
     pub fn row_params(&self) -> bool:

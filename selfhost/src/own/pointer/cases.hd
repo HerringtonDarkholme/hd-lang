@@ -145,7 +145,7 @@ pub fn found(bodies: &List[Body], facts: &Facts) -> (List[*Found], usize):
     facts := box(facts.clone())
     for k in 0..bodies.len():
         cx := box(RowCx { facts, row: u32(k) })
-        let mut subs = find(cx, &bodies[k], &mut work)
+        let mut subs = find(cx, &bodies[k], &mut work).subs
         subs.truncate(1)
         out.push(box(subs.pop().unwrap()))
     (out, work)

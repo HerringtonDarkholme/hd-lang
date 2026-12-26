@@ -1443,6 +1443,21 @@ pub struct Body {
     /// The inliner's provenance rows ([`Inlined`]); the wire's owned
     /// section.
     pub inlined: Inlined,
+    /// What the owned body accesses and lends through counted pointers
+    /// ([`Pointers`]); the wire's owned section.
+    pub pointers: Pointers,
+}
+
+/// What an instance's body accesses and lends through its `*T`s, which the
+/// program's pointer loans are decided from. The ownership job writes it
+/// (`selfhost/src/own/pointer/packed.hd`), and collection and the emitter
+/// read it; here it only travels with its body. `words` names a type or a
+/// definition by its row.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pointers {
+    pub words: Vec<u32>,
+    pub types: Vec<Ty>,
+    pub defs: Vec<DefId>,
 }
 
 /// Where a body's inlined copies came from (`crate::inline`): pass
@@ -1818,21 +1833,6 @@ impl Body {
             .local()
             .filter(|_| v.steps(self).all(|p| matches!(p, Proj::Field(_))))?;
         Some((LocalId::from_raw(l), v.whole()))
-    }
-
-    /// The local whose own storage the place at `word` lies in: a place
-    /// rooted at a local whose steps are all fields and variants (`[$l]`,
-    /// `[$l .x as .1 .0]`). A place through a dereference or an element
-    /// lies in a referent or a list's buffer, which the local only names
-    /// (`[*$l .x]`, `[$l [%i]]`): a `Store` there does not change the
-    /// local, and a `Ref` there does not address it. `None` for any other
-    /// place.
-    #[must_use]
-    pub fn local_in_place(&self, word: u32) -> Option<LocalId> {
-        let v = self.view(word);
-        v.local()
-            .filter(|_| v.in_place(self))
-            .map(LocalId::from_raw)
     }
 
     /// The local a plain local read `i` reads: a `Read` of a bare local,
@@ -2829,12 +2829,13 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
         || !b.exit_tree.is_empty()
         || !b.exits.is_empty()
         || !b.exit_empty.is_empty()
+        || !b.pointers.words.is_empty()
     {
         errs.push(VerifyError {
             invariant: 22,
             inst: NONE,
             what:
-                "forwarded reads, tail calls, exit chains or end notes before the ownership passes"
+                "forwarded reads, tail calls, exit chains, end notes or pointer facts before the ownership passes"
                     .into(),
         });
     }

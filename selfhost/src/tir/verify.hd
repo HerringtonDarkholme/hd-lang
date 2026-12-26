@@ -165,11 +165,12 @@ impl['a] Verifier['a]:
             || !b.exit_tree.is_empty()
             || !b.exits.is_empty()
             || !b.exit_empty.is_empty()
+            || !b.pointers.words.is_empty()
         ):
             self.err(
                 22,
                 NONE,
-                "forwarded reads, tail calls, exit chains or end notes before the ownership passes",
+                "forwarded reads, tail calls, exit chains, end notes or pointer facts before the ownership passes",
             )
         if (
             !b.exit_drops.is_empty()

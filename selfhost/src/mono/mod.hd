@@ -20,6 +20,8 @@ pub use self.{
     keys,
     lanes,
     layout_hash,
+    loan_cases,
+    loans,
     naming,
     origins,
     origins_cases,

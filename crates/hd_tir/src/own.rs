@@ -15,7 +15,6 @@ pub mod full_copy;
 
 pub mod loans;
 
-pub mod pointer;
 pub mod promote;
 mod reason;
 pub(crate) mod splice;

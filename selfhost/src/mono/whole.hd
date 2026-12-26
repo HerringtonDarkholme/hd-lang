@@ -66,10 +66,11 @@ pub fn whole(
     pool: *mut Pool,
     env: *dyn ProgramEnv,
     c: *Collected,
+    bodies: &Bodies,
     closed: bool,
     held: u32,
 ) -> Outcome[Whole]:
-    let mut s = scan(pool, env, c)
+    let mut s = scan(pool, env, c, bodies)
     let mut out = Whole {}
     if closed:
         out.written = s.written()
@@ -78,15 +79,20 @@ pub fn whole(
     s.drives(&mut out)
     .Ok(out)
 
-fn scan(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected) -> Scan:
+## The bodies of a program's instances.
+pub struct Bodies:
+    ## Per instance, its body and the number of that body, `.None` for an
+    ## adapter and a body the driver has not. The instances of one number
+    ## share a body.
+    pub of: List[(u32, *Body)?] = []
+
+## Cost: one lookup or two an instance.
+pub fn bodies(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected) -> Bodies:
     t := &c.table
     # A body is an item's own, or one collection holds by number.
     let mut numbers: Map[(bool, u32), u32] = {}
-    let mut bodies: List[(u32, *Body)?] = []
-    let mut shared: List[Shared] = []
-    let mut at: Map[Hash128, u32] = {}
+    let mut out = Bodies {}
     for i in 0..t.len():
-        at[t.key[i]] = word(i)
         let id: (bool, u32) = (false, t.item[i])
         let body: *Body? = .None
         let own: BodyRef? = match c.bodies.get(&word(i)):
@@ -100,16 +106,21 @@ fn scan(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected) -> Scan:
                 if t.sub[i] != .Adapter:
                     body = env.body(t.item[i])
         let .Some(b) = body else:
-            bodies.push(.None)
+            out.of.push(.None)
             continue
-        let n = word(shared.len())
-        match numbers.get(&id):
-            .Some(known) => n = *known
-            .None =>
-                numbers[id] = n
-                shared.push(shared_of(&*b))
-        bodies.push(.Some((n, b)))
-    Scan { pool, env, c, bodies, shared, at }
+        n := *numbers.get_or_insert(id, word(numbers.len()))
+        out.of.push(.Some((n, b)))
+    out
+
+fn scan(pool: *mut Pool, env: *dyn ProgramEnv, c: *Collected, bodies: &Bodies) -> Scan:
+    let mut shared: List[Shared] = []
+    let mut at: Map[Hash128, u32] = {}
+    for i in 0..c.table.len():
+        at[c.table.key[i]] = word(i)
+        match bodies.of[i]:
+            .Some((n, b)) if usize(n) == shared.len() => shared.push(shared_of(&*b))
+            _ => pass
+    Scan { pool, env, c, bodies: bodies.of.clone(), shared, at }
 
 fn shared_of(b: &Body) -> Shared:
     let mut out = Shared {}
@@ -532,7 +543,9 @@ tests:
 
         fn answers(self, closed: bool) -> Whole:
             env := table_env(&Paths::new(), &[], self.tables)
-            whole(self.pool, env, box(self.c), closed, NONE).unwrap()
+            c := box(self.c)
+            held := bodies(self.pool, env, c)
+            whole(self.pool, env, c, &held, closed, NONE).unwrap()
 
     fn key(i: u32) -> Hash128:
         Hash128 { lo: u64(i) + 1, hi: 0 }

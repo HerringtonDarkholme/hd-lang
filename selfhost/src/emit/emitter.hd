@@ -708,7 +708,7 @@ impl Em:
         self.ret = []
         if !suspending:
             indirect.frame_locals(self)?
-        loan.open(self, inst.kept, inst.crossed)?
+        loan.open(self, inst.kept)?
         cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None

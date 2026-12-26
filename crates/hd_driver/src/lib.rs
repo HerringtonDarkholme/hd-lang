@@ -2003,9 +2003,6 @@ struct Run<'a> {
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
     package_key: Hash128,
-    /// Which program this is across runs ([`hd_wasm::UnitStore::program`]):
-    /// its root source set's identity and its goal's entry.
-    program_identity: Hash128,
     root_settings: Hash128,
     check_package: Hash128,
     host_reads: HostReads,
@@ -3715,7 +3712,6 @@ fn run_setup<'r>(
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
-    let identity = program_identity(identities[0].0, goal);
     let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
         let mut key = hd_base::StableHasher::new("package-host-profile-v1");
@@ -3776,7 +3772,6 @@ fn run_setup<'r>(
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
         package_key,
-        program_identity: identity,
         root_settings,
         check_package,
         host_reads,
@@ -3916,46 +3911,6 @@ fn run_setup<'r>(
     }
     drop(setup);
     run
-}
-
-/// Which program a build makes, across runs: its root source set's
-/// identity (`SourceSet::identity`; an unnamed set's is its package
-/// name, as its rows' is) and its goal's entry. Two programs whose
-/// exports agree, as every `main` program's do, keep their objects apart
-/// (#3342), as rustc keeps an incremental directory per crate.
-fn program_identity(root: Hash128, goal: &Goal) -> Hash128 {
-    let mut h = hd_base::StableHasher::new("program-identity-v1");
-    h.hash(root);
-    match goal {
-        Goal::Program { entry } => {
-            h.u8(0);
-            h.str(entry);
-        }
-        Goal::Tests { module, filter } => {
-            h.u8(1);
-            h.str(module.as_deref().unwrap_or(""));
-            h.str(filter.as_deref().unwrap_or(""));
-        }
-        Goal::Scenario { entry, .. } => {
-            h.u8(2);
-            h.str(entry);
-        }
-        Goal::Fixture { modules } => {
-            h.u8(3);
-            h.u32(u32_of(modules.len()));
-            for module in modules {
-                h.str(module);
-            }
-        }
-        Goal::ReplInput { input } => {
-            h.u8(4);
-            h.u32(*input);
-        }
-        Goal::Analyze => h.u8(5),
-        Goal::CheckTests => h.u8(6),
-        Goal::Engine => h.u8(7),
-    }
-    h.finish()
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -5199,16 +5154,12 @@ impl Run<'_> {
     }
 
     fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
-        self.put_flagged(kind, key, sections, 0);
-    }
-
-    fn put_flagged(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]], flags: u32) {
         if self.host.std.has_read_errors() {
             self.host.store.abandon(kind, &key);
             return;
         }
         let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
-        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, flags, &s);
+        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
         self.host.store.put(kind, &key, &bytes);
     }
 
@@ -14644,29 +14595,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
-        let sections = self.run.lookup(EntryKind::Loans, key)?;
-        let [tys, bytes] = &sections[..] else {
-            return None;
-        };
-        Some((bytes.to_vec(), self.read_tys(tys, &[])?))
-    }
-    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]) {
-        let Some(tys) = self.write_tys(tys, &[]) else {
-            return;
-        };
-        self.run.put_flagged(
-            EntryKind::Loans,
-            key,
-            &[&tys, bytes],
-            hd_cache::store::PROGRAM_PACK,
-        );
-    }
-    fn report_loans(&self, derived: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.loans_derived.extend(derived);
-        c.loans_reused += reused;
-    }
     fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
         self.run.record_link(self.p, f).map(Into::into)
     }
@@ -14678,9 +14606,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()
-    }
-    fn program(&self) -> Hash128 {
-        self.run.program_identity
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
@@ -16385,8 +16310,8 @@ impl Env<'_> {
     /// `&T` parameters in its nonzero mask by value (`hd_tir::own::promote`).
     /// With `exclusive`, the promoted copy of `def`'s exclusive copy
     /// ([`ProgramEnv::exclusive_body`]). Only the parameters in `want.0`
-    /// may be taken by value (`hd_tir::own::promote::promotable_args_in`), and one whose referent
-    /// is counted only in `want.1` (`held_args`).
+    /// may be taken by value, and one whose referent is counted only in
+    /// `want.1` (`held_args`).
     pub(crate) fn promoted_body(
         &self,
         def: DefId,

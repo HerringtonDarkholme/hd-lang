@@ -7,9 +7,7 @@ use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, READ, REF}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
-## The crossing number of a whole pointer's object.
-pub let WHOLE_STEP: u32 = NONE
-
+@derive(Eq, Debug)
 pub struct Loan:
     ## The value lent.
     pub at: u32

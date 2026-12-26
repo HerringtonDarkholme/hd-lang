@@ -41,7 +41,6 @@ use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
 use hd_tir::own::Pass;
-use hd_tir::own::pointer::Crossed;
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
@@ -51,7 +50,7 @@ use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -224,7 +223,8 @@ struct Inst {
     dyns: Vec<Option<DynCall>>,
     /// The vtable walks its calls make beside those ([`Paths`]).
     paths: Paths,
-    loans: Loans,
+    /// The loans it keeps ([`hd_mono::Loans::kept`]).
+    kept: Vec<(u32, u32)>,
     /// The constant bindings in memory that an initializer starts
     /// ([`crate::module::Facts::slot_consts`]), and those of several values
     /// ([`crate::module::Facts::init_values`]).
@@ -273,17 +273,6 @@ struct DynCall {
 /// By instruction, the parent pointers it follows from one vtable to
 /// another; for a row adaptation, one walk for each key it supplies.
 type Paths = Vec<(u32, Vec<Vec<u32>>)>;
-
-/// What the link pass decided of one instance's pointer loans
-/// (`hd_tir::own::pointer::Decisions`), in instruction order.
-#[derive(Clone, Default)]
-struct Loans {
-    /// Each kept loan: the instruction that takes it, and the step it lies
-    /// at.
-    kept: Vec<(u32, u32)>,
-    /// The objects each access crosses.
-    crossed: Vec<(u32, Crossed)>,
-}
 
 /// A type whose objects a pointer loan may hold.
 struct Lent {
@@ -334,8 +323,8 @@ pub struct Link<'a> {
     /// The operands each builtin declaration takes by reference, by bit.
     reads: HashMap<DefId, u64>,
     /// The top-level bindings a reference refers to, by path hash, and
-    /// where each lies.
-    addressed: Vec<(Hash128, Address)>,
+    /// where each lies, and whether it is an object.
+    addressed: Vec<(Hash128, Address, bool)>,
     /// The instances of `std.rt.loan`.
     loan: crate::Loan,
     lent: Vec<Lent>,
@@ -376,8 +365,6 @@ struct Making<'i, 'a> {
     input: &'i Input<'a>,
     m: &'i Module,
     groups: &'i crate::emit::BodyGroups<'a>,
-    /// The loans of each instance that keeps one or checks an access.
-    loans: HashMap<InstId, Loans>,
     /// Each body's number, by its group.
     bodies: HashMap<usize, u32>,
     /// The vtable walks from each trait value type.
@@ -579,7 +566,6 @@ impl<'a> Link<'a> {
             input,
             m,
             groups,
-            loans: loans(m),
             bodies: HashMap::default(),
             walks: HashMap::default(),
         };
@@ -592,7 +578,7 @@ impl<'a> Link<'a> {
             link.insts.push(inst);
             link.reads_of.push(Reads { insts, summaries });
         }
-        link.lent = lent(input, m, &link.bodies, &link.insts);
+        link.lent = lent(input, ids, &link.bodies);
         link.fn_rows = fn_rows(input, &link.bodies);
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
@@ -672,6 +658,7 @@ impl<'a> Link<'a> {
 
     /// A link that asks for nothing.
     fn empty(input: &Input<'a>, m: &Module) -> Self {
+        let loans = &input.collected.loans;
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         let options = bit(m.target.memory64(), options::WASM64)
             | bit(input.release(), options::RELEASE)
@@ -682,11 +669,12 @@ impl<'a> Link<'a> {
             | bit(input.mul_divide(), options::MUL_DIVIDE)
             | bit(m.open_world, options::OPEN_WORLD)
             | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC)
-            | bit(!m.lent.is_empty(), options::LENDS)
-            | bit(m.returned_loans, options::RETURNED_LOANS)
+            | bit(!loans.types.is_empty(), options::LENDS)
+            | bit(loans.returned, options::RETURNED_LOANS)
             | bit(m.track_origins, options::ORIGINS);
-        let mut addressed: Vec<(Hash128, Address)> =
-            m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
+        let mut addressed: Vec<(Hash128, Address, bool)> = (m.addressed.iter())
+            .map(|(&h, &at)| (h, at, m.objects.contains(&h)))
+            .collect();
         addressed.sort_stable_by_key(|a| a.0);
         Link {
             options,
@@ -801,7 +789,7 @@ impl<'a> Link<'a> {
             calls: Vec::new(),
             dyns: Vec::new(),
             paths: Vec::new(),
-            loans: making.loans.remove(&id).unwrap_or_default(),
+            kept: input.collected.loans.kept.get(&id).cloned().unwrap_or_default(),
             consts: m.slot_consts.get(&key).cloned().unwrap_or_default(),
             aggregates: m.init_values.get(&key).cloned().unwrap_or_default(),
             leaves: Vec::new(),
@@ -874,7 +862,7 @@ impl<'a> Link<'a> {
             calls: vec![(call.at, target.clone())],
             dyns: Vec::new(),
             paths: Vec::new(),
-            loans: Loans::default(),
+            kept: Vec::new(),
             consts: Vec::new(),
             aggregates: Vec::new(),
             leaves: Vec::new(),
@@ -1169,12 +1157,13 @@ impl<'a> Link<'a> {
             })
             .collect();
         let addressed: Vec<_> = (self.addressed.iter())
-            .filter(|(h, _)| named.contains(h) || started.contains(h))
+            .filter(|(h, ..)| named.contains(h) || started.contains(h))
             .collect();
         o.w.len_of(&addressed);
-        for (h, at) in addressed {
+        for (h, at, object) in addressed {
             h.put(&mut o);
             at.put(&mut o);
+            object.put(&mut o);
         }
         for key in [self.loan.share, self.loan.unshare, self.loan.shared] {
             key.put(&mut o);
@@ -1294,12 +1283,7 @@ impl<'a> Link<'a> {
             }
         }
         i.paths.put(o);
-        i.loans.kept.put(o);
-        o.w.len_of(&i.loans.crossed);
-        for (at, crossed) in &i.loans.crossed {
-            o.w.u32(*at);
-            put_crossed(crossed, o, def);
-        }
+        i.kept.put(o);
         o.w.len_of(&i.consts);
         for (binding, t, bits) in &i.consts {
             binding.put(o);
@@ -1405,38 +1389,20 @@ impl<'a> Link<'a> {
     }
 }
 
-/// The link pass's loan tables by instance. Cost: O(their rows), sorted
-/// within an instance.
-fn loans(m: &Module) -> HashMap<InstId, Loans> {
-    let mut all: HashMap<InstId, Loans> = HashMap::default();
-    for &(id, site, step) in &m.kept {
-        all.entry(id).or_default().kept.push((site, step));
-    }
-    for (&(id, at), crossed) in &m.crossed {
-        (all.entry(id).or_default().crossed).push((at, crossed.clone()));
-    }
-    for of in all.values_mut() {
-        of.kept.sort_stable();
-        of.crossed.sort_stable_by_key(|c| c.0);
-    }
-    all
-}
-
-/// The types among those the asked bodies' accesses reach whose objects a
-/// loan may hold. They are the link's (`Facts::lent`, `Facts::dyn_types`),
-/// which every unit's key holds. Cost: one pass over the bodies, and each
-/// type named once.
-fn lent(input: &Input<'_>, m: &Module, bodies: &[&Body], insts: &[Inst]) -> Vec<Lent> {
-    if m.lent.is_empty() {
+/// The types among those the asked instances' accesses and the values of
+/// their bodies reach whose objects a loan may hold. They are the program's
+/// ([`hd_mono::Loans`]), which every unit's key holds. Cost: one pass over the
+/// bodies' types, and each type named once.
+fn lent(input: &Input<'_>, ids: &[InstId], bodies: &[&Body]) -> Vec<Lent> {
+    let loans = &input.collected.loans;
+    if loans.types.is_empty() {
         return Vec::new();
     }
     let (pool, env) = (input.pool, input.env);
     let mut seen = hd_base::HashSet::default();
     let mut out = Vec::new();
-    let mut add = |ty: Ty, dynamic: bool, exclusive: Option<bool>| {
-        if let Some(exclusive) = exclusive
-            && seen.insert((ty, dynamic))
-        {
+    let mut add = |ty: Ty, dynamic: bool, exclusive: bool| {
+        if seen.insert((ty, dynamic)) {
             out.push(Lent {
                 ty,
                 exclusive,
@@ -1447,20 +1413,15 @@ fn lent(input: &Input<'_>, m: &Module, bodies: &[&Body], insts: &[Inst]) -> Vec<
     };
     for b in bodies {
         for &t in b.ty.iter().chain(&b.local_ty) {
-            if let hd_layout::Kind::Ref { target, .. } = hd_layout::kind(pool, env, t) {
-                add(target, false, m.lent.get(&target).copied());
-            }
-        }
-        for v in 0..b.len() {
-            if let Some(tr) = crate::emit::borrow::dyn_receiver(pool, env, b, v) {
-                let of = crate::emit::borrow::lent_dyn(m, tr);
-                add(hd_layout::strip_newtype(pool, env, b.ty[v]), true, of);
+            if let hd_layout::Kind::Ref { target, .. } = hd_layout::kind(pool, env, t)
+                && let Some(&exclusive) = loans.types.get(&target)
+            {
+                add(target, false, exclusive);
             }
         }
     }
-    let steps = (insts.iter()).flat_map(|i| i.loans.crossed.iter().flat_map(|c| &c.1.steps));
-    for &(_, object) in steps {
-        add(object, false, m.lent.get(&object).copied());
+    for t in ids.iter().filter_map(|id| loans.reached.get(id.idx())).flatten() {
+        add(t.ty, t.dynamic, t.exclusive);
     }
     out
 }
@@ -1647,28 +1608,6 @@ fn signature(input: &Input<'_>, t: Ty) -> Vec<Ty> {
 fn put_row((keys, open): &Keys, o: &mut Out) {
     keys.put(o);
     open.put(o);
-}
-
-/// An access's crossed objects.
-fn put_crossed(c: &Crossed, o: &mut Out, def: &mut dyn FnMut(&mut Out, DefId)) {
-    match c.root {
-        Some(PlaceRoot::Local(l)) => {
-            o.w.u8(1);
-            o.w.u32(l.raw());
-        }
-        Some(PlaceRoot::Global(d, t)) => {
-            o.w.u8(2);
-            def(o, d);
-            t.put(o);
-        }
-        // A root object is a binding's (`hd_tir::own::pointer::Crossed`).
-        _ => o.w.u8(0),
-    }
-    o.w.len_of(&c.steps);
-    for &(step, object) in &c.steps {
-        o.w.u32(hd_tir::ir::u32_of(step));
-        object.put(o);
-    }
 }
 
 /// The types of the bindings that the places of `b` start at, and those

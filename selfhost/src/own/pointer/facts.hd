@@ -29,17 +29,19 @@ pub enum Origin:
 
 ## The objects an access's place crosses: each crossed step with the type
 ## of the object it reaches.
+@derive(Eq, Debug)
 pub struct Crossed:
     pub root: Origin = .None
     pub steps: List[(u32, u32)] = []
 
 ## The objects of one type, or of each type converted to a trait.
-@derive(Eq)
+@derive(Eq, Debug)
 pub enum Object:
     Of(ty: u32)
     Behind(def: u32)
 
 ## One instruction's own accesses through a counted pointer.
+@derive(Eq, Debug)
 pub struct Access:
     pub at: u32
     ## Its syntax node.
@@ -95,6 +97,14 @@ pub fn prepare(b: &Body) -> Prepared:
 impl Prepared:
     pub fn instructions(&self, sub: u32) -> List[u32]:
         self.rows.slice(usize(self.from[usize(sub)]), usize(self.from[usize(sub) + 1]))
+
+    ## Where the storage of a place with root `root` comes from. A stored
+    ## counted copy does not take on the identity of the binding it was read
+    ## from.
+    pub fn stored(&self, root: &Root) -> Root:
+        match root:
+            .Value(v) => self.storage[usize(v)]
+            _ => *root
 
 # Where each read's value is stored: the root of its chain of reads. A move
 # takes the value out, and the local may then be dropped, so a place at a
@@ -173,12 +183,7 @@ pub fn place_crossings(
     let mut out = Crossed {}
     let .Some(ty) = root_ty(b, &p.root) else:
         return out
-    # The binding the place takes its storage from. A stored counted copy
-    # does not take on the identity of the binding it was read from.
-    storage := match p.root:
-        .Value(v) => pre.storage[usize(v)]
-        root => root
-    match storage:
+    match pre.stored(&p.root):
         .Local(l) =>
             if pre.shared[usize(l)]:
                 out.root = .Local(l)
@@ -315,6 +320,18 @@ fn lent_arguments(
                             .Some(def) => lends.push((word(v), m, .Behind(def)))
                             .None => pass
                     .None => pass
+
+## The read of a whole pointer that call `i` takes `&self` or `&mut self`
+## of.
+pub fn lent_receiver(cx: *dyn PointerCx, b: &Body, i: usize) -> u32?:
+    match cx.call_loans(b, word(i)):
+        .Receiver(_) => pass
+        _ => return .None
+    v := direct_value(b, b.call_args(i).first()?)?
+    if b.tags[v] != READ:
+        return .None
+    lent := whole_pointer(cx, b.ty[v]).is_some() || cx.dyn_receiver(b, word(v)).is_some()
+    if lent: .Some(word(v)) else: .None
 
 fn lend_order(lend: &(u32, bool, Object)) -> (u32, u32, u32, u32):
     let (kind, id) = match lend._2:

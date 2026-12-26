@@ -15,8 +15,8 @@ use hd_types::{InternPool, Ty, TyList};
 use crate::layout::{InstanceTable, Sub};
 use crate::marks::Value;
 use crate::{
-    BoundaryCodecs, CallTarget, Collected, DefIdOrd, SeqCodec, SlotRecv, TableCodec, Target,
-    TargetKind, VTable, VTableId, Whole,
+    BoundaryCodecs, CallTarget, Collected, DefIdOrd, Loans, Reached, SeqCodec, SlotRecv,
+    TableCodec, Target, TargetKind, VTable, VTableId, Whole,
 };
 
 /// The stores the words name things in.
@@ -286,6 +286,36 @@ impl Words<'_, '_> {
         })
     }
 
+    fn loans(&mut self, table: &InstanceTable) -> Option<Loans> {
+        let pool = self.pool;
+        let mut out = Loans::default();
+        for (row, site, step) in self.all(|w| Some((w.r.u32(), w.r.u32(), w.r.u32())))? {
+            let of = out.kept.entry(InstId::from_raw(row)).or_default();
+            of.push((site, step));
+        }
+        out.returned = self.flag();
+        // Looked up as a written type is.
+        for (ty, exclusive) in self.all(|w| Some((w.ty()?, w.flag())))? {
+            out.types.insert(ty, exclusive);
+            out.types.insert(pool.erase_fn_deps(ty), exclusive);
+        }
+        for _ in &table.item {
+            out.reached.push(self.all(|w| {
+                Some(Reached {
+                    ty: w.ty()?,
+                    exclusive: w.flag(),
+                    dynamic: w.flag(),
+                })
+            })?);
+        }
+        out.written = self.all(Self::def)?.into_iter().collect();
+        for _ in &table.item {
+            out.addressed
+                .push(self.all(|w| Some((w.def()?, w.ty()?)))?);
+        }
+        Some(out)
+    }
+
     fn root(&mut self) -> Option<(DefId, Hash128)> {
         Some((self.def()?, self.r.hash()))
     }
@@ -344,6 +374,7 @@ pub fn read_collected(
     }
     out.threads = w.flag();
     out.whole = w.whole(&out.table)?;
+    out.loans = w.loans(&out.table)?;
     let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
         .collect::<Option<_>>()?;

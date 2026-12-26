@@ -334,6 +334,10 @@ impl Env<'_> {
             hd_mono::layout::LayoutEnv::has_drop(self, def),
             self.run.known.is_fact_lookup(def),
             reads.is_some(),
+            self.sig(def).is_some_and(|s| s.receiver),
+            // A private binding is no item.
+            item.is_none_or(|i| matches!(i.data, ItemData::Binding(_)))
+                && hd_wasm::runtime_item(&self.run.names().path(def)),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);

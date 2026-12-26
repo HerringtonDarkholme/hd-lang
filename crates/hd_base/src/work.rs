@@ -54,7 +54,6 @@ counters! {
     EnumSteps = "enum_steps",
     TypeSteps = "type_steps",
     Control = "control",
-    UseFacts = "use_facts",
     TraitLookup = "trait_lookup",
     TypeNodes = "type_nodes",
     DeriveWork = "derive_work",

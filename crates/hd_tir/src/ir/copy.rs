@@ -182,6 +182,8 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     }
     b.exit_empty.retain(|&(at, _)| at != NONE);
     b.exit_empty.sort_stable_by_key(|r| (r.0, r.1.raw()));
+    // Its words name rows by distance; the ownership job finds them.
+    b.pointers = Default::default();
     SideRows::take(b).copy(b, map)?;
     empty_rootless_subs(b);
     Ok(())

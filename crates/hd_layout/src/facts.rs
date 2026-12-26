@@ -25,26 +25,6 @@ pub fn counted_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
     crate::holds_drop(pool, env, ty) || crate::tracked(pool, env, ty)
 }
 
-/// Whether the value's representation is one counted address at word zero.
-#[must_use]
-pub fn single_counted_address_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
-    crate::vals(pool, env, ty).is_ok_and(|vs| vs == [crate::Val::pointer(pool.target())])
-        && crate::one_ref_first(pool, env, ty)
-}
-
-/// Whether the concrete type is a thin counted reference to a whole object.
-#[must_use]
-pub fn thin_counted_reference_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
-    matches!(
-        kind(pool, env, ty),
-        Kind::Ref {
-            whole: true,
-            fat: false,
-            ..
-        }
-    )
-}
-
 /// A reference's concrete target type, including counted and trait references.
 #[must_use]
 pub fn reference_target_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> Option<Ty> {
@@ -159,32 +139,6 @@ pub fn in_place_parts(
     }
 }
 
-/// Classifies all variants of an in-place enum in one layout query.
-/// Each flag says that the variant has no counted field. As with
-/// `in_place_parts(_, Some(_), _)`, newtypes and references do not
-/// expose variants. The caller excludes open types and runtime Drop hooks.
-pub fn in_place_empty_variants(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    ty: Ty,
-    out: &mut Vec<bool>,
-    mut counted: impl FnMut(Ty) -> bool,
-) {
-    out.clear();
-    if matches!(pool.get(ty), TyData::Adt(AdtId::Declared(def), _) if env.newtype_base(def).is_some())
-        || !matches!(kind(pool, env, ty), Kind::Value)
-    {
-        return;
-    }
-    if let Some(variants) = crate::variants(pool, env, ty) {
-        out.extend(
-            variants
-                .iter()
-                .map(|fields| !fields.iter().copied().any(&mut counted)),
-        );
-    }
-}
-
 /// The referent of `t` when a reference of type `t` may be passed by
 /// value (§23.40): a thin, read-only reference to a value held in
 /// locals with no counted leaf and at most four scalar values, such as a
@@ -200,15 +154,6 @@ pub fn promotable_referent(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Op
 #[must_use]
 pub fn lent_referent(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Ty> {
     small_referent(pool, env, t).filter(|&r| !crate::holds_drop(pool, env, r))
-}
-
-/// The small referent of `t`, as [`lent_referent`] gives it, that holds
-/// a value with a `std.rt.Drop` (a `Buffer`, a `List`): a value no
-/// copy may take but where nothing can drop it while the copy reads it,
-/// through its caller's reference parameter (`hd_opt::inline`).
-#[must_use]
-pub fn rooted_referent(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Ty> {
-    small_referent(pool, env, t).filter(|&r| crate::holds_drop(pool, env, r))
 }
 
 fn small_referent(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Ty> {

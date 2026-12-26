@@ -3558,46 +3558,6 @@ fn string_temporary_coalescing_work_is_near_linear() {
     });
 }
 
-/// One body of `n` calls, each lending a part of one local to a callee
-/// that only reads it: `n` argument promotion sites.
-fn promoted_calls(n: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\nstruct Wrap:\n    name: string\n\n@inline(.Never)\nfn label(w: &Wrap) -> usize:\n    w.name.len() + 1\n\npub fn main() -> void $ Console:\n    let w = Wrap { name: \"x\" }\n    let t = +0\n",
-    );
-    for _ in 0..n {
-        s.push_str("    t = t + label(&w)\n");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-// Mono: #1914, argument promotion scanned the whole caller body for each
-// call site (`promotable_args`), so `n` calls cost `n²`; the body's
-// census is made once now and each argument is one lookup.
-#[test]
-fn promotion_census_work_is_linear_in_call_sites() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |source: String| {
-            let ((out, work), outer) = hd_tir::own::promote::count_census(|| {
-                hd_tir::own::promote::count_census(|| compile(&source, &goal))
-            });
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            assert_eq!(outer, work, "nested censuses propagate the same work");
-            work
-        };
-        // The census reads each instruction once and each argument is one
-        // lookup: 5,102 and 21,302 measured, the std bodies a constant.
-        let (a, b) = (build(promoted_calls(200)), build(promoted_calls(2_000)));
-        assert!(
-            a > 0 && b <= a * 10,
-            "census work for 200 and 2,000 calls: {a} and {b}"
-        );
-    });
-}
-
 /// One function whose row names `n` traits, each declaring a method of
 /// one name, and uses each with `$.use`: the scale check's `row-traits`
 /// shape, plus a caller under the same keys in reverse order.
@@ -5269,46 +5229,6 @@ fn generic_nest_fingerprints_visit_each_type_once() {
                 "{name}: types visited at depth 7 and 28 over 4: {small} and {large}"
             );
         }
-    });
-}
-
-/// `n` functions `bump0` .. that `main` calls, none inlined, each writing
-/// a field through a `*mut` it is given.
-fn pointer_writers(n: usize) -> String {
-    let mut s = String::from("use std.meta.inline\n\nstruct Count:\n    v: i64\n\n");
-    for i in 0..n {
-        let _ = write!(
-            s,
-            "@inline(.Never)\nfn bump{i}(c: *mut Count) -> void:\n    c.v = c.v + {i}\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void $ Console:\n    c := box(Count { v: 0 })\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    bump{i}(c)");
-    }
-    s.push_str("    println(\"${c.v}\")\n");
-    s
-}
-
-// Link: #3342, the link's loan decision put every access of every
-// instance through one set of counted sources, to count an access once
-// across a body's copies. Only a source body with another instance has
-// copies: a lone instance's accesses are counted without the set.
-#[test]
-fn loan_counts_probe_the_source_set_only_for_copied_bodies() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, probes) =
-                hd_tir::work::count_loan_source_probes(|| compile(&pointer_writers(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            probes
-        };
-        work(1);
-        let (small, large) = (work(8), work(32));
-        assert_eq!(small, large, "source-set probes at 8 and 32 writers");
     });
 }
 
