@@ -1,0 +1,185 @@
+## What a program's host runs: collection works it out (`pkg.mono.starts`), and
+## the link makes the module's exports from it (`pkg.emit.rt.start`).
+##
+## Cost: linear in the inits and the cases.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.hash.xxh3.Hash128
+
+## Inits in the order they run, each with whether it may not suspend.
+pub type Inits = List[(Hash128, bool)]
+
+## A test: its instance and what reports its result.
+@derive(Eq, Debug)
+pub struct Case:
+    pub key: Hash128
+    pub report: Hash128?
+
+## An input of a REPL session.
+@derive(Eq, Debug)
+pub struct Input:
+    pub number: u32
+    pub key: Hash128
+    pub before: Inits
+    pub after: Inits
+
+## A test program's units: each one's inits, in run order, and the graph of
+## what each module's tests need.
+@derive(Eq, Debug)
+pub struct Tests:
+    pub cases: List[Case]
+    pub step: Hash128?
+    pub units: List[List[Hash128]]
+    pub graph: List[u32]
+    pub unit_offsets: u32
+    ## The inits that a checked run never runs again after a case.
+    pub runtime_inits: List[Hash128]
+
+@derive(Eq, Debug)
+pub enum Entry:
+    ## Instances to keep, with nothing to run.
+    Fixture(List[Hash128])
+    Main(key: Hash128, inits: Inits, report: Hash128?, worker: Hash128?, step: Hash128?)
+    Scenario(key: Hash128, inits: Inits, report: Hash128?, cleanup: Hash128?)
+    Script(key: Hash128, before: Inits, after: Inits, report: Hash128?)
+    Tests(*Tests)
+    Inputs(List[Input])
+
+impl Coded for Case:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.report.put(o)
+
+    fn get(i: &mut In) -> Case?:
+        let key: Hash128 = read(i)?
+        let report: Hash128? = read(i)?
+        .Some(Case { key, report })
+
+impl Coded for Input:
+    fn put(&self, o: &mut Out) -> void:
+        self.number.put(o)
+        self.key.put(o)
+        self.before.put(o)
+        self.after.put(o)
+
+    fn get(i: &mut In) -> Input?:
+        let number: u32 = read(i)?
+        let key: Hash128 = read(i)?
+        let before: Inits = read(i)?
+        let after: Inits = read(i)?
+        .Some(Input { number, key, before, after })
+
+impl Coded for Tests:
+    fn put(&self, o: &mut Out) -> void:
+        self.cases.put(o)
+        self.step.put(o)
+        self.units.put(o)
+        self.graph.put(o)
+        self.unit_offsets.put(o)
+        self.runtime_inits.put(o)
+
+    fn get(i: &mut In) -> Tests?:
+        let cases: List[Case] = read(i)?
+        let step: Hash128? = read(i)?
+        let units: List[List[Hash128]] = read(i)?
+        let graph: List[u32] = read(i)?
+        let unit_offsets: u32 = read(i)?
+        let runtime_inits: List[Hash128] = read(i)?
+        .Some(Tests { cases, step, units, graph, unit_offsets, runtime_inits })
+
+impl Coded for Entry:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Fixture(roots) =>
+                o.w.u8(0)
+                roots.put(o)
+            .Main(key, inits, report, worker, step) =>
+                o.w.u8(1)
+                key.put(o)
+                inits.put(o)
+                report.put(o)
+                worker.put(o)
+                step.put(o)
+            .Scenario(key, inits, report, cleanup) =>
+                o.w.u8(2)
+                key.put(o)
+                inits.put(o)
+                report.put(o)
+                cleanup.put(o)
+            .Script(key, before, after, report) =>
+                o.w.u8(3)
+                key.put(o)
+                before.put(o)
+                after.put(o)
+                report.put(o)
+            .Tests(suite) =>
+                o.w.u8(4)
+                suite.put(o)
+            .Inputs(inputs) =>
+                o.w.u8(5)
+                inputs.put(o)
+
+    fn get(i: &mut In) -> Entry?:
+        match i.r.u8():
+            0 => .Some(.Fixture(read(i)?))
+            1 => .Some(.Main(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            2 => .Some(.Scenario(read(i)?, read(i)?, read(i)?, read(i)?))
+            3 => .Some(.Script(read(i)?, read(i)?, read(i)?, read(i)?))
+            4 => .Some(.Tests(read(i)?))
+            5 => .Some(.Inputs(read(i)?))
+            _ => .None
+
+impl Entry:
+    ## How many functions the entry polls (`ProgramTables.roots`).
+    pub fn roots(&self) -> usize:
+        match self:
+            .Fixture(_) => 0
+            .Main(_, _, _, worker, step) =>
+                1 + (if worker.is_some(): 1 else: 0) + (if step.is_some(): 1 else: 0)
+            .Tests(t) =>
+                t.cases.len() + (if t.step.is_some(): 1 else: 0)
+            .Inputs(inputs) => inputs.len()
+            _ => 1
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use std.testing.{assert, assert_equal}
+
+    fn key(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    fn bytes_of(entry: &Entry) -> List[u8]:
+        let mut o = new_out()
+        entry.put(&mut o)
+        o.w.bytes
+
+    fn suite() -> Tests:
+        Tests {
+            cases: [
+                Case { key: key(50), report: .None },
+                Case { key: key(55), report: .Some(key(56)) },
+            ],
+            step: .Some(key(54)),
+            units: [[key(60), key(61)], [key(62)]],
+            graph: [3, 4, 5, 0, 1, 8, 9, 9, 0],
+            unit_offsets: 5,
+            runtime_inits: [key(60)],
+        }
+
+    it("reads each entry as it was written, and no part of one"):
+        let entries: List[(Entry, usize)] = [
+            (.Fixture([key(1)]), 0),
+            (.Main(key(1), [(key(2), true)], .Some(key(3)), .Some(key(4)), .Some(key(5))), 3),
+            (.Scenario(key(50), [], .None, .Some(key(57))), 1),
+            (.Script(key(50), [(key(51), false)], [(key(52), true)], .None), 1),
+            (.Tests(box(suite())), 3),
+            (.Inputs([Input { number: 4, key: key(50), before: [], after: [] }]), 1),
+        ]
+        for (entry, roots) in &entries:
+            assert_equal(entry.roots(), roots)
+            bytes := bytes_of(entry)
+            let again: Entry? = Entry::get(&mut new_in(bytes.clone(), []))
+            assert_equal(again, .Some(entry.clone()))
+            for n in 0..bytes.len():
+                let mut i = new_in(bytes.slice(0, n), [])
+                let part: Entry? = Entry::get(&mut i)
+                assert(part.is_none() || !i.r.ok())

@@ -1,7 +1,7 @@
 //! `hd check --fix` on real packages: a safe fix-it applied and
 //! reported, one that would add a diagnostic left alone, the exit status,
 //! and no write when nothing changes. Overlap and rounds need fix-its the
-//! compiler does not offer today; the unit tests of `fix.rs` cover them
+//! compiler does not offer today; the tests of `selfhost/src/diag/fix_cases.hd` cover them
 //! with a stand-in check.
 
 use std::path::Path;

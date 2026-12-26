@@ -10,9 +10,13 @@ the driver and the tools share. It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
-`hd_project` maps the file list to modules from paths only:
+The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
+paths only. `hd_driver`'s `src/modules.rs` lists the files, answers what the
+stage asks, and keeps its answers under their jobs; `hd_project` holds the
+tables as data. The stage's work:
 
-1. Walk the source root, the test root and `tasks` through `SourceSet`.
+1. Take the files under the source root, the test root and `tasks`, which
+   the driver listed through `SourceSet`.
 2. Apply the module rules: `mod.hd`, `lib.hd`, `main.hd`, `_test.hd`,
    `tests/` programs and shared modules
    ([Path-Inferred Modules](../../spec/lang/10-modules.md#path-inferred-modules),
@@ -22,8 +26,9 @@ the driver and the tools share. It goes when those stages run in hd (#3384).
 4. Start each module as its own compile unit; the module graph groups
    them (§4.8).
 
-**Use roots.** `hd_project` owns one mapping, `module_path` (with
-`module_below` for the path below the root): the package identifier
+**Use roots.** One mapping, `module_path` (with `module_below` for the path
+below the root; `modules/paths.hd`, and the same in `hd_project` for a
+command that names one file): the package identifier
 (each `-` as `_`, e.g. `acme-shop` → `acme_shop`), then the path below
 the source root. `src/lib.hd` is the root module itself, `src/x/mod.hd`
 is `x`, and a flat `main.hd` is `main`. Integration test programs,
@@ -48,12 +53,11 @@ package, and a manifest loop is `package-cycle`. A package with `src/`
 takes files only from `src`, `tests` and `tasks`.
 
 Module privacy (`module.vis.parent`) is a fact of the module table:
-`ModuleGraph::build` marks each module whose parent writes
+the module graph (`modules/graph.hd`) marks each module whose parent writes
 `pub use PARENT.{child}`, and the resolver asks the world `published(path)`
-for each segment of a use path past the second (`hd_project::hidden_prefix`),
+for each segment of a use path past the second (`resolve/visible.hd`),
 O(segments) per use. That fact lives in the parent's text, which the user's
-unit may not depend on, so a unit's reads key hashes the facts its uses read
-(`Run::hash_publication`), and a lowering's read answers hash them too. A
+unit may not depend on, so a unit's reads key hashes the facts its uses read, and a lowering's read answers hash them too. A
 refused use still binds its names; the diagnostic is reported with the
 interface, as `std-only-use` is.
 
@@ -62,8 +66,10 @@ deleted file is never served from the cache (Gleam #4320).
 
 ### 4.8 Module Graph And Units
 
-`ModuleGraph::build` (`crates/hd_project/src/lib.rs`) runs before the task
-graph, on every module's skim (`hd_driver`'s `module_graph`). Each `use`
+`selfhost/src/modules/graph.hd` runs in the `lex` stage before the task
+graph, on every module's skim (`hd_driver`'s `module_graph`). Its answer is
+kept under the modules and their uses, so an edit that changes no use starts
+no stage. Each `use`
 line names a module: the module of a grouped path, the module a single
 path names, or the module holding the declaration it names. The graph has
 module dependencies, interface prerequisites, and cycle-policy edges:
@@ -294,12 +300,14 @@ Interfaces carry no template bodies or their hidden-helper closure;
 template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
-(`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
+(`template_hashes`, `crates/hd_driver/src/front/checks.rs`). That hash
 (`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
-private function's omitted row. A check key takes a derivation
+private function's omitted row. A module where no implementation has a
+`by` has no template, so its skim gives the source's hash there and saves
+the walk. A check key takes a derivation
 template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is
@@ -487,7 +495,7 @@ the directory of its own closure. The `check` key's closure part, each
 unit's `visible_hash` (every item but a free function or a public
 binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
 (§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
-`ImplUniverseId`.
+impl universe.
 
 Every unit consulted declares something the goal mentions, or is in
 the asking module's dependency closure. Trait lookup therefore reads
@@ -615,7 +623,7 @@ The driver's jobs, each the answer to `next`:
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
-| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
 path, file key and use roots, and what a REPL input's session is made of
@@ -657,7 +665,8 @@ module's own scope holds its private names. A module in the test role
 always takes the second way, since a unit's build leaves its `tests:`
 block out. So a run builds a unit at most once, however many of its
 modules are asked for, and none for an edit that leaves the interface.
-`HD_WORK`'s `stage_ifaces` and `stage_modules` count both. The first module
+`HD_WORK`'s `stage_ifaces` counts the builds, and `stage_modules` the jobs
+that only read a module's names; a check makes none. The first module
 read from a build groups the build's records by module once, so a cycle's
 modules cost their own size each.
 

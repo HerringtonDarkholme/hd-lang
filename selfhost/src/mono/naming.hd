@@ -1,5 +1,4 @@
-## Spelling types at run time and in a diagnostic: a port of
-## `hd_mono::name_into`.
+## Spelling types at run time and in a diagnostic.
 ##
 ## Cost: the text written; a cut spelling stops at its limit, however
 ## large the type's tree. An explicit stack, so a type nested to any depth
@@ -8,6 +7,7 @@
 use pkg.mono.env.ProgramEnv
 use pkg.mono.rows.arg_is_open
 use pkg.types.pool.{PRIM_NAMES, Pool}
+use pkg.types.vectors.{lane_count_message, lanes_allowed}
 
 ## The longest type a diagnostic prints in full, in bytes; a longer one is
 ## cut there and ends in `...`. A type that nests 33 deep can have 2^33
@@ -45,6 +45,19 @@ pub fn shown_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
             break
         kept.push(text)
     "${kept.join("")}..."
+
+## Why vector type `t` has no layout: a lane count that no vector has, which
+## an instance of generic code can make (`types.simd.lane-count.instance`);
+## `.None` for another type.
+pub fn refused_lanes(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string?:
+    let .Adt(_, args) = pool.get(t) else:
+        return .None
+    if pool.list_len(args) < 2:
+        return .None
+    match pool.get(pool.list_at(args, 1)):
+        .Const(.Int(_, lanes)) if !lanes_allowed(lanes) =>
+            .Some(lane_count_message(shown_type(pool, env, t), lanes))
+        _ => .None
 
 enum Piece:
     Text(text: string)
@@ -241,7 +254,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.table_env.{Tables, table_env}
     use pkg.types.intern.{NONE, Paths}
-    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, RowData, STRING, new_pool}
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, RowData, STRING, USIZE, new_pool}
 
     it("a type is spelled as its identity"):
         pool := box(new_pool())
@@ -259,9 +272,23 @@ tests:
             (pool.reference(i, false, true), "*i32"),
             (pool.intern_ty(&.TraitValue(9, EMPTY_LIST, [(4, i)])), "def9[def4 = i32]"),
             (pool.intern_ty(&.Param(9, 1)), "T1@def9"),
+            (pool.reference(pool.intern_ty(&.Poison), false, false), "&{poison}"),
         ]
         for (t, name) in cases:
             assert_equal(type_name(pool, env, t), name)
+
+    it("a vector type says which lane count it may not have"):
+        pool := box(new_pool())
+        env := table_env(&Paths::new(), &[], Tables {})
+        vector := fn(lanes: u64) -> u32:
+            count := pool.intern_ty(&.Const(.Int(USIZE, lanes)))
+            pool.intern_ty(&.Adt(.Declared(9), pool.list(&[u32(I32), count])))
+        assert_equal(refused_lanes(pool, env, vector(4)), .None)
+        assert_equal(
+            refused_lanes(pool, env, vector(3)),
+            .Some("`def9[i32, const]` has 3 lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64"),
+        )
+        assert_equal(refused_lanes(pool, env, u32(I32)), .None)
 
     it("a type of 2^40 leaves is cut at the limit"):
         pool := box(new_pool())

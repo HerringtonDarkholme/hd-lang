@@ -273,7 +273,7 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
     let mut keep: List[bool]? = .None
     match &options.epoch:
         .Some(epoch) if epoch.previous.is_some() =>
-            keep = .Some(l.data.reached(&own_data(l, &defined, &globals, own, epoch)))
+            keep = .Some(l.data.reached(&own_data(l, &defined, &globals, own)))
         _ => pass
     layout := lay_out(l, &mut w, &objects_named, &defined, keep.as_ref(), &mut words)
     for id in &defined:
@@ -377,19 +377,13 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
         let mut starts: Map[Hash128, u64] = {}
         for c in &l.p.const_inits:
             starts[c.key] = c.bits
-        let mut bindings: Map[Hash128, u32] = {}
-        match &options.epoch:
-            .Some(epoch) =>
-                for (key, at) in &epoch.bindings:
-                    if layout.holds(&at):
-                        bindings[key] = layout.resolve(&at)
-            .None => pass
         for g in globals.slice(own, globals.len()):
             match &l.m.globals[g]:
                 .Binding(key) =>
-                    let .Some(at) = bindings.get(&key).copied() else:
-                        return .Err("ruled out: a binding with no place")
-                    binding_entry(&mut bytes, &w, l, at)
+                    match l.places.get(&key):
+                        .Some(at) if layout.holds(at) =>
+                            binding_entry(&mut bytes, &w, l, layout.resolve(at))
+                        _ => return .Err("ruled out: a binding with no place")
                 g => global_entry(&mut bytes, l.p.memory64, g, &memory, &starts)?
         w.counted(GLOBALS, globals.len() - own, bytes)
     added := exports(&mut w, l, options, &globals, own, &defined, &imports)?
@@ -431,7 +425,7 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
 # Whether a checked build reports what it did not free.
 fn reports(p: &Program) -> bool:
     match &p.runtime.checked:
-        .Some(c) => c.collected.is_some()
+        .Some(c) => c.report.is_some()
         .None => false
 
 fn name_global(w: &mut Writer, globals: &mut List[u32], g: u32) -> void:
@@ -526,13 +520,7 @@ fn named_data(l: &Linker, defined: &List[u32]) -> List[DataAddr]:
 
 # The addresses that a later module of a session has data for: what its
 # functions name, and its own bindings.
-fn own_data(
-    l: &Linker,
-    defined: &List[u32],
-    globals: &List[u32],
-    own: usize,
-    epoch: &Epoch,
-) -> List[DataAddr]:
+fn own_data(l: &Linker, defined: &List[u32], globals: &List[u32], own: usize) -> List[DataAddr]:
     let mut out = named_data(l, defined)
     for id in defined:
         match &l.m.funcs[*id]:
@@ -542,13 +530,10 @@ fn own_data(
                     if !is_pending(at):
                         out.push(*at)
             .None => pass
-    let mut places: Map[Hash128, DataAddr] = {}
-    for (key, at) in &epoch.bindings:
-        places[key] = at
     for g in globals.slice(own, globals.len()):
         match &l.m.globals[g]:
             .Binding(key) =>
-                match places.get(&key).copied():
+                match l.places.get(&key).copied():
                     .Some(at) => out.push(at)
                     .None => pass
             _ => pass

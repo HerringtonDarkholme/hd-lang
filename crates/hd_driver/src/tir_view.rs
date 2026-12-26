@@ -13,10 +13,24 @@ pub(crate) const PRINTS: bool = cfg!(all(feature = "fixtures", feature = "testin
 /// fields.
 pub(crate) type FieldNames<'a> = dyn Fn(Ty, u32) -> Option<(String, Ty)> + 'a;
 
-/// The text of the body whose wire form is `body`, or why there is none.
+/// The text of the body whose wire form is `body`, or why there is none, with
+/// each function value that a call may keep past itself: `kept` has the call
+/// and the value.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
-pub(crate) fn text(names: &Names<'_>, body: Vec<u8>, fields: &FieldNames<'_>) -> String {
-    hd_stages::testing::tir_view(body, &mut |asked| {
+pub(crate) fn text(
+    names: &Names<'_>,
+    body: &[u8],
+    kept: &[(u32, u32)],
+    fields: &FieldNames<'_>,
+) -> String {
+    let mut job = hd_base::wire::Writer::default();
+    job.len_of(kept);
+    for &(call, value) in kept {
+        job.u32(call);
+        job.u32(value);
+    }
+    job.bytes.extend_from_slice(body);
+    hd_stages::testing::tir_view(job.bytes, &mut |asked| {
         answered(names, asked, fields).unwrap_or_default()
     })
     .unwrap_or_else(|why| format!("no view of this body: {why}\n"))
@@ -24,7 +38,7 @@ pub(crate) fn text(names: &Names<'_>, body: Vec<u8>, fields: &FieldNames<'_>) ->
 
 /// The text of a body in a build that prints none ([`PRINTS`]).
 #[cfg(not(all(feature = "fixtures", feature = "testing")))]
-pub(crate) fn text(_: &Names<'_>, _: Vec<u8>, _: &FieldNames<'_>) -> String {
+pub(crate) fn text(_: &Names<'_>, _: &[u8], _: &[(u32, u32)], _: &FieldNames<'_>) -> String {
     String::new()
 }
 

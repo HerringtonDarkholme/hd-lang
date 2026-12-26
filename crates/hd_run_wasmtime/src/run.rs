@@ -134,6 +134,13 @@ pub struct RunOptions<'a> {
     /// The durable engine that wraps the host (`engine.wrap(host)`): it
     /// sees every import call before the guest starts, and the run's end.
     pub engine: Option<&'a crate::host::Wrapped>,
+    /// Makes the native providers of the module's other root traits, on the
+    /// run's own thread (`cli.host.package.native-registration`).
+    pub bindings: Option<&'a (dyn Fn() -> crate::native::Bindings + Sync)>,
+    /// Whether the image is a program of hd itself, as a stage's is
+    /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
+    /// program, so this one runs without that profiler.
+    pub of_hd: bool,
 }
 
 /// How a run ended, and the global it was asked to read.
@@ -215,7 +222,13 @@ fn run_image(
                     hd_run::artifact::Image::Native(native) => {
                         // SAFETY: Native reaches this private function only
                         // through the native entry points, whose callers guarantee the image.
-                        unsafe { crate::precompiled::load(native)? }
+                        unsafe {
+                            if options.of_hd {
+                                crate::precompiled::load_stage(native)?
+                            } else {
+                                crate::precompiled::load(native)?
+                            }
+                        }
                     }
                 };
                 let sampling = options

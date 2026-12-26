@@ -1,4 +1,4 @@
-## The only writer of TIR: a port of `hd_tir::ir::TirBuilder`
+## The only writer of TIR: a port of `hd_tir::TirBuilder`
 ## (`crates/hd_tir/DESIGN.md` §4.13.11 "The Builder API"). An instruction
 ## is appended to the columns, and the open block's list lives on a
 ## scratch stack until the block closes, as rustc's MIR builder and LLVM's
@@ -604,8 +604,8 @@ impl TirBuilder:
                 .None => pass
 
     ## Ends the body: its root block and the capture modes (a missing one is
-    ## `Shared`). Nothing verifies it: the driver verifies what the checker
-    ## made when it is asked to (`verify_checked`).
+    ## `Shared`). Nothing verifies it: the check job does, for a module that
+    ## asks for it (`pkg.check.give`).
     pub fn close(self, root: u32, capture_modes: &List[u8]) -> Body:
         let mut body = self.body
         body.sub_root[0] = root

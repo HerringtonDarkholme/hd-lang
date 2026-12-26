@@ -1,0 +1,402 @@
+## The modules of a build's packages (`crates/hd_iface/DESIGN.md` §4.7):
+## every file in a package's scope is one, named by its path. A package's
+## name does not tell it from another (`module.dep.identity`), so its modules
+## start with a root of its own.
+use std.collections.Set
+use std.convert.TryFrom
+use std.mem.replace
+use std.ops.FnMut
+use pkg.modules.paths.{
+    Role,
+    Root,
+    is_entry,
+    is_root_file,
+    module_below,
+    module_path,
+    package_ident,
+    role_of,
+    root_of,
+    written_segments,
+}
+use pkg.modules.refs.Ref
+use pkg.project.names.is_module_ident
+use pkg.resolve.use_roots.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
+use pkg.unicode.{nfc, scalars}
+
+## One package as a build gives it: the root package first, std last.
+pub struct Package:
+    ## The manifest name.
+    pub name: string
+    ## What tells it from another package of the same name.
+    pub identity: string
+    ## Whether only its library under the source root is built: a dependency.
+    pub library: bool = false
+    ## Each dependency by its key as `hd.toml` spells it, with the place of
+    ## its package.
+    pub requires: List[(string, usize)] = []
+    ## The modules its `[[executable]]` tables name, by their path below the
+    ## source root (`cli.exe.entry-program`); `src/main.hd` is one whatever
+    ## they say (`module.path.main-file`).
+    pub entries: List[string] = []
+    ## Its dev dependencies, as `requires` (`module.test.dev-dependency`):
+    ## only the root's are read (`module.select.dev-dependencies`).
+    pub dev_requires: List[(string, usize)] = []
+    ## The path of each of its files, in any order; for a library, of those
+    ## that are library code.
+    pub files: List[string] = []
+
+## One module: a file.
+pub struct Module:
+    ## Its package, and its file's place in `Package.files`.
+    pub package: usize
+    pub listed: usize
+    pub file: string
+    ## The name user text gives the file: a dependency's follows its
+    ## package's name, or its identity when another package has that name.
+    pub shown: string
+    pub path: string
+    ## The module path that relative lookup starts at, which `self` names:
+    ## the module itself, or for a root file its root.
+    pub base: string
+    ## The root that `super` must not move above: the package root module, or
+    ## the test or task root.
+    pub floor: string
+    pub role: Role
+    ## Its own program, which no `use` reaches.
+    pub entry: bool
+    ## What its uses may name of the dev dependencies (`ACCESS_NONE` ..).
+    pub access: u8
+
+## What is wrong with a file's place in its package.
+pub struct Problem:
+    ## Its module.
+    pub module: usize
+    pub code: string
+    pub message: string
+
+## The modules, by package and then by path.
+pub struct Table:
+    pub packages: List[Package]
+    ## Per package: its module root, which its module paths start with.
+    pub roots: List[string]
+    pub modules: List[Module] = []
+    pub problems: List[Problem] = []
+    ## The files listed outside their package's roots that no module under its
+    ## source root reads where they are: a library's flat files, which are no
+    ## modules, and a flat `lib.hd`, which is module `ROOT.lib`, not the
+    ## package root module. Each is a package and a place in its files, by
+    ## path.
+    pub outside: List[(usize, usize)] = []
+    # The module at each path: the first, when two files name one.
+    at: Map[string, usize] = {}
+
+## The module table of `packages`. `cased` gives each part of a path
+## lowercased, uppercased and lowercased again: the compiler's own case
+## conversion, at the Unicode version of the toolchain it is built with
+## (`module.path.unicode-version`). It is asked once, for the parts that are
+## not ASCII. Cost: a sort of the files and a few map lookups for each.
+pub fn discover[F < FnMut(&List[string]) -> List[string]](
+    packages: List[Package],
+    cased: F,
+) -> Table:
+    roots := module_roots(&packages)
+    let mut kept: List[List[usize]] = [for p in &packages => kept_files(p)]
+    folds := folded(&packages, &kept, cased)
+    let mut t = Table { packages: [], roots }
+    let mut names: Map[string, usize] = {}
+    for p in &packages:
+        *names.get_or_insert(package_ident(p.name), 0) += 1
+    let mut seen: Map[string, usize] = {}
+    let mut flagged: Set[usize] = Set::new()
+    for pi in 0..packages.len():
+        p := &packages[pi]
+        places := replace(&mut kept[pi], [])
+        let mut entries: Set[string] = Set::new()
+        entries.extend(p.entries.clone())
+        dirs := directories(p, &places)
+        let shown = if names[&package_ident(p.name)] > 1: p.identity else: p.name
+        shown = if pi == 0: "" else: "<$shown>/"
+        for listed in by_path(p):
+            flat := root_of(p.files[listed])._0 == .Flat
+            if flat && (p.library || p.files[listed] == "lib.hd"):
+                t.outside.push((pi, listed))
+        for listed in places:
+            file := p.files[listed]
+            m := t.modules.len()
+            t.add_module((pi, listed), file, shown + file, entries.contains(&module_below(file)))
+            match place_problem(file, pi == 0, &dirs):
+                .Some((code, message)) =>
+                    t.problems.push(Problem { module: m, code, message })
+                    _ := flagged.insert(m)
+                .None => pass
+            path := t.modules[m].path
+            key := match folds.get(&path):
+                .Some(folded) => *folded
+                .None => path.to_ascii_lowercase()
+            t.collision(m, path, *seen.get_or_insert(key, m), &mut flagged)
+    t.packages = packages
+    t
+
+# Each package's module root: the identifier form of its name, unique among
+# the packages. Packages are told apart by identity, not by name
+# (`module.dep.identity`, `module.package.no-sharing`), so the second and
+# later packages of one identifier get `IDENT$N`, the `N`th of them, a segment
+# no source spells. The root package claims its identifier first, then the
+# last package (std, in a build), then the others in order.
+fn module_roots(packages: &List[Package]) -> List[string]:
+    n := packages.len()
+    let mut roots: List[string] = [for _ in 0..n => ""]
+    let mut seen: Map[string, usize] = {}
+    let mut claims: List[usize] = if n == 0: [] else: [0]
+    if n > 1:
+        claims.push(n - 1)
+        claims.extend(1..n - 1)
+    for i in claims:
+        ident := package_ident(packages[i].name)
+        count := seen.get_or_insert(ident, 0)
+        *count += 1
+        roots[i] = if *count == 1: ident else: "$ident\$${*count}"
+    roots
+
+# The places of a package's files in path order.
+fn by_path(p: &Package) -> List[usize]:
+    let mut places: List[usize] = [for k in 0..p.files.len() => k]
+    places.sort_by(fn(a, b): p.files[*a].cmp(&p.files[*b]))
+    places
+
+# The files of a package that are its modules, in path order.
+fn kept_files(p: &Package) -> List[usize]:
+    let mut places = by_path(p)
+    if p.library:
+        places.retain(fn(k): root_of(p.files[*k])._0 == .Source)
+    places
+
+# Every directory that holds one of the files at `places`, at any depth. Cost:
+# one step past each new directory.
+fn directories(p: &Package, places: &List[usize]) -> Set[string]:
+    let mut dirs: Set[string] = Set::new()
+    for k in places:
+        let path = p.files[*k]
+        while true:
+            let .Some(end) = path.rfind("/") else:
+                break
+            path = path.slice(0, end)
+            if !dirs.insert(path):
+                break
+    dirs
+
+# The folded form of each module path that is not ASCII: each part with its
+# case folded and then in NFC (`module.path.case-collision`). The round trip
+# through uppercase joins what one case mapping alone leaves apart, such as
+# `ß` and `ss`, or `ſ` and `s`.
+fn folded[F < FnMut(&List[string]) -> List[string]](
+    packages: &List[Package],
+    kept: &List[List[usize]],
+    mut cased: F,
+) -> Map[string, string]:
+    let mut out: Map[string, string] = {}
+    let mut parts: List[string] = []
+    let mut paths: List[(usize, string, usize)] = []
+    roots := module_roots(packages)
+    for pi in 0..packages.len():
+        for k in &kept[pi]:
+            file := packages[pi].files[*k]
+            if file.to_utf8().all(fn(b): b < 0x80):
+                continue
+            path := module_path(roots[pi], file)
+            from := parts.len()
+            parts.extend([for part in path.split(".") => part])
+            paths.push((from, path, parts.len()))
+    if parts.is_empty():
+        return out
+    answered := cased(&parts)
+    for (from, path, to) in paths:
+        out[path] = [for k in from..to => normal(answered[k])].join(".")
+    out
+
+fn normal(text: string) -> string:
+    bytes := text.to_utf8()
+    let mut out = ""
+    for c in nfc(&scalars(&bytes, 0, bytes.len())):
+        out += "${char::try_from(c).unwrap()}"
+    out
+
+# What is wrong with where `file` lies, whatever the other files are named.
+# Only the root package's own reserved names are reported.
+fn place_problem(file: string, root_package: bool, dirs: &Set[string]) -> (string, string)?:
+    if root_package && file == "src/mod.hd":
+        # `module.path.no-root-mod`.
+        return .Some(
+            (
+                "reserved-module-name",
+                "`src/mod.hd` is reserved: the package root module is `src/lib.hd`; rename it `src/lib.hd`",
+            ),
+        )
+    if root_package && (file == "src/pkg.hd" || file == "src/pkg/mod.hd"):
+        # `module.path.reserved-pkg`.
+        return .Some(
+            (
+                "reserved-module-name",
+                "`$file` is reserved: `pkg` names the package root module `src/lib.hd`",
+            ),
+        )
+    let (root, below) = root_of(file)
+    stem := file.strip_suffix(".hd").unwrap_or(file)
+    if (root == .Test || root == .Task) && !below.contains("/") && dirs.contains(&stem):
+        # `module.test.integration.beside-directory`,
+        # `cli.task.beside-directory`.
+        return .Some(
+            (
+                "duplicate-module-name",
+                "`$file` lies beside the directory `$stem/`, and both are one module; move it to `$stem/mod.hd`",
+            ),
+        )
+    if role_of(file) != .Lib:
+        return .None
+    # `module.path.identifier`: test code keeps its file names (integration
+    # programs have no module path), so only library modules are checked.
+    for part in written_segments(file):
+        if !is_module_ident(part):
+            return .Some(
+                (
+                    "invalid-module-path",
+                    "`$file` is not a module path: `$part` is not an identifier",
+                ),
+            )
+    .None
+
+impl Table:
+    fn add_module(&mut self, at: (usize, usize), file: string, shown: string, named: bool) -> void:
+        let (package, listed) = at
+        root := self.roots[package]
+        path := module_path(root, file)
+        placed := root_of(file)._0
+        floor := match placed.segment():
+            .Some(segment) => "$root.$segment"
+            .None => root
+        executable := named && placed == .Source
+        role := if executable: Role.Exe else: role_of(file)
+        # An integration test, a shared test module or a task may use every
+        # dev dependency, a unit test module those that do not depend back on
+        # the package, other code none (`module.test.dev-dependency`,
+        # `module.test.cyclic-dev-unit`, `cli.task.dev-dependencies`). A REPL
+        # session may use them too (`cli.repl.package.dependencies`).
+        access := if placed == .Repl || role == .Task:
+            ACCESS_ALL
+        else if role != .Test:
+            ACCESS_NONE
+        else if placed == .Source:
+            ACCESS_UNIT
+        else:
+            ACCESS_ALL
+        base := if is_root_file(file): floor else: path
+        entry := executable || is_entry(file)
+        self.modules.push(
+            Module { package, listed, file, shown, path, base, floor, role, entry, access },
+        )
+
+    # Reports module `m` when an earlier file has its path, or one that
+    # `module.path.case-collision` takes for it: module `folded` is the first
+    # whose folded path is `m`'s.
+    fn collision(
+        &mut self,
+        m: usize,
+        path: string,
+        folded: usize,
+        flagged: &mut Set[usize],
+    ) -> void:
+        first := *self.at.get_or_insert(path, m)
+        file := self.modules[m].file
+        let message = ""
+        if first != m:
+            # `module.path.unique`; a file reported as beside its directory
+            # is not reported twice.
+            if flagged.contains(&first) || flagged.contains(&m):
+                return
+            message = "`${self.modules[first].file}` and `$file` are both module `$path`"
+        else if folded != m:
+            other := self.modules[folded].file
+            message = "`$other` and `$file` collide after case folding and NFC normalization, so both name one module"
+        else:
+            return
+        _ := flagged.insert(m)
+        self.problems.push(Problem { module: m, code: "duplicate-module-name", message })
+
+    ## The module at `path`.
+    pub fn module(&self, path: string) -> usize?:
+        match self.at.get(&path):
+            .Some(m) => .Some(*m)
+            .None => .None
+
+    ## The module whose child `path` names.
+    pub fn parent(&self, path: string) -> usize?:
+        self.module(path.slice(0, path.rfind(".")?))
+
+    ## The module that a use path names: its longest prefix that is one.
+    pub fn module_of_use(&self, path: string) -> usize?:
+        let path = path
+        while true:
+            m := self.module(path)
+            if m.is_some():
+                return m
+            path = path.slice(0, path.rfind(".")?)
+        .None
+
+    ## The nearest module above module `m`, whose `pub use` lines decide
+    ## whether `m` is visible (`module.vis.parent`,
+    ## `module.vis.parent.root`): a walk that reads `m` reads it too. A
+    ## directory without `mod.hd` is passed over. Cost: O(depth) lookups.
+    pub fn above(&self, m: usize) -> usize?:
+        path := self.modules[m].path
+        self.module_of_use(path.slice(0, path.rfind(".")?))
+
+    ## Whether the written use `r` names a module that does not exist. A
+    ## single use of a name with no parent does not: only its interface can
+    ## judge it.
+    pub fn names_nothing(&self, r: &Ref) -> bool:
+        if r.line.is_none() || self.module(r.path).is_some():
+            return false
+        r.grouped || (r.path.contains(".") && self.parent(r.path).is_none())
+
+    ## Per package: the modules right below its root, in path order.
+    pub fn top_level(&self) -> List[List[usize]]:
+        let mut out: List[List[usize]] = [for _ in &self.packages => []]
+        for m in 0..self.modules.len():
+            path := self.modules[m].path
+            if path.contains(".") && path.find(".") == path.rfind("."):
+                out[self.modules[m].package].push(m)
+        out
+
+    ## What the roots of a use in package `p` name. A module's own `self`,
+    ## `super` and access are for the caller to set.
+    pub fn package_uses(&self, p: usize) -> UseRoots:
+        package := &self.packages[p]
+        let mut dev: List[DevDep] = []
+        if !package.dev_requires.is_empty():
+            back := self.reaching(p)
+            for (key, d) in &package.dev_requires:
+                dev.push(DevDep { name: package_ident(key), root: self.roots[d], cyclic: back[d] })
+        UseRoots {
+            pkg: self.roots[p],
+            base: self.roots[p],
+            floor: self.roots[p],
+            deps: [for (key, d) in &package.requires => (package_ident(key), self.roots[d])],
+            dev,
+        }
+
+    # Per package: whether it reaches package `to` through requirements.
+    # Cost: the packages and their requirements.
+    fn reaching(&self, to: usize) -> List[bool]:
+        let mut users: List[List[usize]] = [for _ in &self.packages => []]
+        for p in 0..self.packages.len():
+            for (_, d) in &self.packages[p].requires:
+                users[d].push(p)
+        let mut found = List.filled(self.packages.len(), false)
+        let mut stack = [to]
+        while true:
+            let .Some(p) = stack.pop() else:
+                return found
+            if !found[p]:
+                found[p] = true
+                stack.extend(users[p].clone())
+        found

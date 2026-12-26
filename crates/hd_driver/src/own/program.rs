@@ -7,7 +7,6 @@
 //! all the passes and the inliner read.
 
 use hd_base::StageResult;
-use hd_mono::ProgramEnv as _;
 use hd_tir::BodyKind;
 
 use super::super::Env;

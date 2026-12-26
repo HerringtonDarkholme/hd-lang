@@ -4,7 +4,4 @@
 use std.testing
 
 fn f(x: testing.arbitrary.With) -> i32: 0
-> app/main/f
->   %0 = Poison  : _
->   %1 = Block %0 : _
 > error: main.hd:120..142: unknown-import: `testing` does not bring in the child modules of `std.testing`

@@ -149,7 +149,7 @@ fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
 tests:
     use pkg.emit.rt.probe.key
     use pkg.emit.sym.Global
-    use pkg.link.data.ROOT
+    use pkg.emit.tables.ROOT
     use pkg.link.probe.{body, made}
     use pkg.wasm_opt.inits.Inits
     use std.testing.{assert, assert_equal}

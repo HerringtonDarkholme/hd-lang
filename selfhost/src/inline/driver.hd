@@ -36,6 +36,7 @@ use pkg.inline.calls.{
     forwarder,
     inline_sites,
     known_call,
+    may_inline,
     plain_args,
     plain_call,
 }
@@ -104,7 +105,8 @@ struct Round:
     facts: Facts
     # A refused site may depend on a call visited later in the round.
     pending: Set[usize]
-    # Per local, its one stored value, where the body makes closures.
+    # Per local, its one stored value, where the body makes closures and
+    # calls function values.
     sets: List[u32]
     sites: List[Site]
     hashes: List[(Hash128, bool)]
@@ -117,7 +119,7 @@ struct Into:
     rounds: usize = 0
     done: bool = false
     loops_only: bool = false
-    # The rows a round judges, `.None` for every row: first every one, then
+    # The rows a round judges, `.None` for every call: first every one, then
     # only the calls the last round's copies added and those changed in
     # place since, as LLVM's `InlinerPass::run` queues an inlined body's
     # call sites. A change that may expose a call elsewhere, or a round
@@ -170,8 +172,9 @@ pub struct Inliner[C]:
 pub fn inliner[C < RowCost](policy: Policy[C]) -> Inliner[C]:
     Inliner { policy, memo: memo(), work: Work {} }
 
-fn every_row(b: &Body) -> List[u32]:
-    [for i in 0..b.len() => word(i)]
+# The rows of `b` a round may judge, ascending.
+fn every_call(b: &Body) -> List[u32]:
+    [for i in 0..b.len() if may_inline(b.tags[i]) => word(i)]
 
 # Whether a copy of a small literal takes call `c` of `caller`'s arguments.
 fn literal_fits[C < RowCost](
@@ -368,8 +371,9 @@ impl[C < RowCost] Inliner[C]:
             _ := self.call_forwarded(pool, t, .None)
         rows := match replace(&mut t.visit, .None):
             .Some(rows) => rows
-            .None => every_row(&t.body)
-        sets := if release && t.body.tags.contains(&CLOSURE): value_sets(&t.body) else: []
+            .None => every_call(&t.body)
+        lifts := release && t.body.tags.contains(&CLOSURE) && t.body.tags.contains(&CALL_VALUE)
+        sets := if lifts: value_sets(&t.body) else: []
         left := rows.len()
         Round { rows, left, facts: facts(), pending: Set::new(), sets, sites: [], hashes: [] }
 
@@ -1005,7 +1009,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Forwarders and function references.
 
-    # Makes each plain call of a forwarder among `among`, or every row,
+    # Makes each plain call of a forwarder among `among`, or every call,
     # call the item its chain of forwarders ends at. LLVM's bottom-up
     # inliner finds a forwarder already collapsed to its callee; here its
     # copy keeps its bindings and blocks, and a chain would be copied and
@@ -1018,7 +1022,7 @@ impl[C < RowCost] Inliner[C]:
         k.hash(t.hash)
         asked := match among:
             .Some(list) => list
-            .None => every_row(&t.body)
+            .None => every_call(&t.body)
         for row in &asked:
             c := usize(*row)
             tag := t.body.tags[c]
@@ -1114,7 +1118,7 @@ impl[C < RowCost] Inliner[C]:
     # providers. The rows rewritten.
     fn direct_item_calls(&self, pool: *mut Pool, b: &mut Body) -> List[u32]:
         let mut changed: List[u32] = []
-        if !b.tags.contains(&ITEM_REF):
+        if !b.tags.contains(&ITEM_REF) || !b.tags.contains(&CALL_VALUE):
             return changed
         env := self.policy.env
         sets := value_sets(b)
@@ -1172,7 +1176,7 @@ fn spreads_inputs(pool: *mut Pool, b: &Body, i: usize) -> bool:
     tuple := pool.inputs_tuple(own, inputs)
     b.value_ty(args[0]) == .Some(tuple) && pool.list_items(own) != [tuple]
 
-# `rows` with `more`, ascending and once each; `.None`, every row, stays.
+# `rows` with `more`, ascending and once each; `.None`, every call, stays.
 fn joined(rows: List[u32]?, more: &List[u32]) -> List[u32]?:
     let .Some(rows) = rows else:
         return .None

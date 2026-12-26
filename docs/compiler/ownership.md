@@ -200,7 +200,7 @@ would move it. Dev is not a performance target.
 
 **Defaults.** A default expression reads the earlier arguments as shared
 borrows (`fn.default.earlier-borrows`). Its call lends each argument that
-does not copy, in every build (`Env::default_borrows`), and the default
+does not copy, in every build, and the default
 body leaves those parameters unowned. The call consumes its arguments as
 any call does: a default takes no count of an earlier argument.
 
@@ -574,7 +574,7 @@ impl[T] Drop for List[T]:               # std.rt.Drop: only std implements it
   fields. Only std may implement it; user code keeps `Disposable` and
   `using` for resources.
 - **The rule.** The ownership pass decides each read's mode
-  (`ReadMode` in `crates/hd_tir/src/ir.rs`). A read of a `!Copy` value starts as the checker's decision: a
+  (`READ_NAMES` in `selfhost/src/tir/body.hd`). A read of a `!Copy` value starts as the checker's decision: a
   move at a move site ([`ref.move.sites`](../../spec/lang/13-values-and-references.md#r-ref.move.sites)),
   else a borrow. A use the checker accepted but that needs a copy is a
   compiler bug, reported as an internal error, never emitted.

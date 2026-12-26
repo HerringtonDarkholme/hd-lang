@@ -46,6 +46,7 @@ use pkg.resolve.uses.{
     test_use_decls,
     use_decls,
 }
+use pkg.resolve.visible.{hidden_prefix, is_root_path}
 use pkg.resolve.world.{Answers, Iface, Library, ModIn, Questions, Session, Store, UnitIn, read_job}
 use pkg.syntax.kind.IMPL_DECL
 use pkg.types.intern.NONE
@@ -107,9 +108,9 @@ pub struct ModScopes:
     pub scope: *ModuleScope
     pub test_scope: (*ModuleScope)?
 
-# The codes a `use` that names nothing reports while scopes are built.
-# `re-export-loop` is none of them: it depends only on the unit's source.
-let USE_CODES: List[string] = [
+## The codes a `use` that names nothing reports while scopes are built.
+## `re-export-loop` is none of them: it depends only on the unit's source.
+pub let USE_CODES: List[string] = [
     "unknown-import",
     "private-import",
     "unknown-module",
@@ -579,39 +580,6 @@ fn written_prefix(u: &UseDecl, k: usize) -> string:
             return written.slice(0, keep).join(".")
     u.path.slice(0, k).join(".")
 
-## Whether module `importer` is `parent` or one of its descendants.
-fn within(importer: string, parent: string) -> bool:
-    importer == parent || importer.starts_with(parent + ".")
-
-## Whether a module path is a package root, or a root of tests or tasks.
-fn is_root_path(parent: string) -> bool:
-    match parent.rfind("."):
-        .Some(i) => parent.slice(i + 1, parent.len()).starts_with("\$")
-        .None => true
-
-# The subtree a child of `parent` is visible in without a re-export.
-fn private_scope(parent: string) -> string:
-    if is_root_path(parent):
-        return match parent.find("."):
-            .Some(i) => parent.slice(0, i)
-            .None => parent
-    parent
-
-## The number of segments of the shortest prefix of `path` that names a
-## module `importer` may not name (`hd_project::hidden_prefix`).
-pub fn hidden_prefix(r: &mut Resolver, importer: string, path: &List[string]) -> usize?:
-    let prefix = ""
-    for k in 0..path.len():
-        parent := prefix
-        if k > 0:
-            prefix += "."
-        prefix += path[k]
-        if k == 0 || within(importer, private_scope(parent)):
-            continue
-        if r.world.published(prefix) == .Some(false):
-            return .Some(k + 1)
-    .None
-
 # Reports `u` when its path names a module `importer` may not name
 # (`module.vis.parent`), with a fix-it through the parent when the parent
 # re-exports each declaration the use names.
@@ -622,7 +590,7 @@ fn report_private(
     u: &UseDecl,
     diags: &mut Diags,
 ) -> void:
-    let .Some(k) = hidden_prefix(r, importer, &u.path) else:
+    let .Some(k) = hidden_prefix(importer, &u.path, fn(p): r.world.published(p)) else:
         return
     hidden := written_prefix(u, k)
     parent := written_prefix(u, k - 1)

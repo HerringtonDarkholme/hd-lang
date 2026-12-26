@@ -25,10 +25,11 @@ use pkg.resolve.hints.numeric_type_hint
 use pkg.resolve.item.{AliasUse, Generic, ResultPath}
 use pkg.resolve.known.PRELUDE
 use pkg.resolve.names.Names
-use pkg.resolve.resolver.{Written, export_failure, hidden_prefix}
+use pkg.resolve.resolver.{Written, export_failure}
 use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
+use pkg.resolve.visible.hidden_prefix
 use pkg.resolve.state.{
     HOLES,
     AliasBody,
@@ -114,6 +115,7 @@ use pkg.types.pool.{
     is_float,
     sum,
 }
+use pkg.types.vectors.{lane_count_message, lanes_allowed}
 use std.mem.replace
 
 let ONLY_THROUGH: string = "a local impl names an enclosing parameter only through its local target or trait"
@@ -253,7 +255,7 @@ fn path_target(l: &mut Lower, segs: &Segs, span: Span) -> Found:
     # A root's name leads to its nested modules only where a use could
     # name them (`module.vis.parent`).
     if segs.len() > 2:
-        match hidden_prefix(l.u.r, l.module, &path):
+        match hidden_prefix(l.module, &path, fn(p): l.u.r.world.published(p)):
             .Some(k) =>
                 let mut written: List[string] = []
                 for i in 0..segs.len():
@@ -562,13 +564,9 @@ pub fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
         return
     match l.names.pool.get(t):
         .Const(.Int(_, lanes)) =>
-            if lanes == 0 || lanes > 64 || (lanes & (lanes - 1)) != 0:
-                shown := l.src.node_text(n)
-                l.error(
-                    "simd-lane-count",
-                    l.src.span(a),
-                    "`$shown` has $lanes lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64",
-                )
+            if !lanes_allowed(lanes):
+                message := lane_count_message(l.src.node_text(n), lanes)
+                l.error("simd-lane-count", l.src.span(a), message)
         _ => pass
 
 ## An argument in a const slot of declared type `want`

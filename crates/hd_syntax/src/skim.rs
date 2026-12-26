@@ -59,7 +59,8 @@ impl UseShape {
 pub struct FileSkim {
     pub source_hash: Hash128,
     pub api_text_hash: Hash128,
-    /// The hash of what checking one of the file's templates reads of it.
+    /// The hash of what checking one of the file's templates reads of it;
+    /// the source's hash in a file without one.
     pub template_text_hash: Hash128,
     /// The hash of the code lines' contents: the source without plain
     /// comments, blank lines and trailing whitespace, so a comment edit keeps

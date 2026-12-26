@@ -117,7 +117,7 @@ that reached them changes.
   cache entries. It writes no `.wasm` file.
 - **A script**: an entry module with top-level statements and no `main`
   runs its module initialization as the whole entry behavior
-  (`Roots::Script`, emitted as `hd_wasm`'s `Entry::Script`).
+  (`Goal.Script` of `selfhost/src/mono/starts.hd`).
 - **A FILE with no `hd.toml` above it is a one-file program**
   ([`cli.file.run`](../../spec/cli/command-line.md#r-cli.file.run)):
   only FILE is its source, not its siblings.
@@ -126,21 +126,21 @@ that reached them changes.
 
 ### 7.6 `hd fmt`, `hd check --fix`, `hd lint --fix`
 
-**`hd fmt`** (`fmt_cmd.rs`). Per file, one after another (`--jobs` is
+**`hd fmt`** (`selfhost/src/command/fmt.hd`). Per file, one after another (`--jobs` is
 accepted and ignored):
 
 1. Full parse. A file with a syntax error is not formatted; its first
    syntax error is printed.
 2. Lower the green tree to a Wadler-style document and print it within
-   the line width (`selfhost/src/fmt`, an hd program, one instance per
-   command). Comments are trivia in gaps and are kept.
+   the line width (`selfhost/src/fmt`). Comments are trivia in gaps and are
+   kept.
 3. Write changed files. `--check` lists files that would change.
 
 No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**`hd lint`** (`lint_cmd.rs`, `check_cmd.rs`, `linter.rs`). The linter is
+**`hd lint`** (`selfhost/src/command/check.hd`, `check_cmd.rs`, `linter.rs`). The linter is
 an hd program (`selfhost/src/lint`), one instance per command, and its
 jobs are in `selfhost/src/lint/jobs.hd`. The package is checked first; a
 package with an error is not linted. Then:
@@ -176,18 +176,76 @@ program and version. A cache changes no command's result
 (`cli.cache.obj.derived`), so when it takes no file, the command warns once,
 keeps its images in a new folder of the system's temporary directory that
 only its user can open, and removes that folder when it ends. A folder
-serves both engines: Node reads a module only from a file.
+serves both engines: Node reads a module only from a file. A use marks an
+image with its time, at most once an hour, and a command that makes an image
+removes those that nothing has used for five days, as Go's build cache does:
+each version of `hd` makes images of its own. `hd clean --cache` runs from that
+temporary folder too: its image would else be the one entry of the cache that
+it empties, and Windows removes no file that runs.
 
-**Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
-program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).
-It asks `fix.rs` for each check, sending only the texts that changed, and
-for each write, so the package, the disk and the compiler stay on this
-side. `hd check --fix` and `hd lint --fix` are package mode only; they take
+**The program `hd`** (`launcher.rs`, #3384). The commands that are written in
+hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
+`selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
+Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
+processes, clock and terminal are std's traits. What std has no name for is the
+one host trait `host.Launcher`: this toolchain's version, lock files that an
+`hd` of another version sees too, and, until the compiler is one program with
+them, its compiles and the C libraries that an application grants (`native_fetch.rs`), which
+`hd add`, `update`, `remove` and `fetch` ask for only when one is missing. The
+launcher answers it and decides nothing. A wait for a lock takes a thread, so it
+stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
+that answers `host/launcher.ts` one JSON line a call and gives every lock back
+when the program ends. Go's `go` command and Zig's `zig` are one program in
+their own language too, but need no launcher, since they compile to native
+code; this one goes when `hd` does (piece 21 of #3384).
+
+**Its workers** (`launcher/native/crew.rs`, `selfhost/src/command/crew.hd`). A
+command that computes on several cores (`cli.jobs`) has more instances of the
+program do it, each on a thread and with a memory of its own. The command's
+instance alone reads, writes and prints: `Crew.run!` sends a worker a value and
+the name of a function, `Work`, and gets the function's value back. A worker
+starts with its first job and runs the program with the command line
+`--worker`, so it may keep what it made for the jobs after. A crew of one calls
+the function in the command's instance, and no value is encoded. A worker that
+ends reports why, and its job's caller gets an error. Go compiles packages in
+separate processes that read each other's export data; these are the same idea
+in one process. Threads on one heap would copy nothing, but no closure that
+crosses to a thread or a worker of std may read a top-level `let`, which every
+public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.crossing.global)).
+`hd fmt` was the first to have workers. On the 14 MB of `selfhost/` it takes
+1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
+
+**What it asks of the compiler** (`asked.rs`, `asked/`,
+`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
+17 of #3384 are done, so a command that compiles sends it a job through
+`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
+that `hd check` checks, and never one part of it: each kind of job needs a
+form of its own on both sides, and all of them go with the Rust driver. The
+program reads the command line, words the report and picks the exit status.
+The compiler runs on a thread with a pool worker's stack, and the program's
+other tasks run on. Its new cache entries reach the disk when the program has
+ended, so after the report (`publish_last`). A check with nothing to do takes
+5 ms longer than when the command was in Rust, the start of the program: 26 ms
+in place of 21 for a package of one file, in a development build.
+
+**Running and installing** (`selfhost/src/command/{build,run,resume,install}.hd`).
+These read the command line, choose the package, the program, the engine, the
+grants and the time limit, and refuse what cannot run. They word every message
+and pick the status. What Rust keeps is a job each: a module's compile, its
+image, its write, a run on an engine, the C libraries that a module needs, the
+hash of a file, and a durable run's record. A module stays in Rust under a
+number from its compile to its run, so no program byte crosses twice. `hd install`
+reads and writes its registry, launchers and payloads through std's traits.
+
+**Fixing** (`selfhost/src/command/check.hd`, `cli.check.fix.*`,
+`cli.lint.fix.*`). `selfhost/src/diag/fix.hd` picks the fix-its and runs the
+rounds. Each check is one job for the compiler, with only the texts that
+changed. `hd check --fix` and `hd lint --fix` are package mode only; they take
 no FILE, no `-p` and no `--format`, as the Commands table and
 `cli.json.commands` leave them out.
 
 1. Read every source file and the package manifest once. Checks run in memory: a
-   tried state's texts reach the driver through `DiskSources::set_text`,
+   tried state's texts reach the driver through `disk::load_package_with`,
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven
@@ -239,7 +297,9 @@ asks for it.
 
 `hd` with no arguments on a terminal opens the REPL (`repl.rs`). The
 terminal REPL runs on wasmtime; a scripted session (`hd --repl FILE`)
-takes `--engine` and also runs on Node (`cli.repl.script.engine`).
+takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
+rules are an hd program in the editor's stage (`selfhost/src/lsp/repl.hd`),
+which says what to read, build and run next; `repl.rs` does it.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -323,18 +383,18 @@ release does, so the compiler needs no spec decision. The full table:
 
 ### 7.11 `hd lsp`
 
-`lsp_cmd.rs` is the stdio transport of `hd_lsp`'s server
-([`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
+`lsp_cmd.rs` passes standard input to the editor's stage, an hd program,
+and writes what it answers
+([language-server.md](../../docs/compiler/language-server.md),
+[`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
 
-1. tower-lsp-server reads and writes the framed messages on a
-   current-thread tokio runtime, with its concurrency level 1, so each
-   message reaches the core in the order it came. A request that runs the
-   analysis runs on a blocking thread.
+1. One thread reads and serves the messages, so each is handled in the
+   order it came.
 2. A document's project is chosen as `hd check FILE` chooses it: the
    package that holds it under a root, else the file alone.
 3. A request loads the project from the disk, as `hd check` does, and
    runs `Goal::CheckTests` over an overlay of the open documents' text
-   (`hd_lsp::overlay`) with the open documents as check roots and the
+   (`hd_project::Overlay`) with the open documents as check roots and the
    request's position as the driver's query. Its store is the disk store
    behind a `DeferredStore`, published on a thread after the run. The
    project's `Reuse` lives across runs, so a request decodes no interface
@@ -383,7 +443,7 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`durable_cmd.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`hd_run::runs`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of

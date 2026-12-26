@@ -10,7 +10,7 @@ use std::path::Path;
 use hd_deps::grant_problem;
 use hd_diag::Code;
 use hd_host_abi::schema::Contract;
-use hd_project::{Grant, GrantEntry, SourceSet as _};
+use hd_project::{Grant, SourceSet as _};
 use hd_run::{GrantValue, Grants};
 
 use crate::report::{Diag, Edit, Fix};
@@ -105,27 +105,16 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Vec::new();
     };
-    let manifest = match crate::disk::parse_manifest(text) {
-        Ok(read) => read.manifest,
-        Err(error) => {
-            return vec![
-                Diag::error(Some(Code::InvalidManifest), &error.message)
-                    .at("hd.toml", Some(error.line as usize)),
-            ];
-        }
-    };
-    let listed = |table: &[GrantEntry], selectors: &[String]| {
-        table
-            .iter()
-            .any(|e| e.grant.is_some() && selectors.contains(&e.key))
+    let listed = |table: &[(String, Grant)], selectors: &[String]| {
+        table.iter().any(|(key, _)| selectors.contains(key))
     };
     let missing: Vec<_> = out
         .entry_capabilities
         .iter()
         .filter(|need| {
-            !listed(&manifest.capabilities, &need.selectors)
+            !listed(&program.capabilities, &need.selectors)
                 && (need.entry == hd_driver::CapabilityEntry::Main
-                    || !listed(&manifest.dev_capabilities, &need.selectors))
+                    || !listed(&program.dev_capabilities, &need.selectors))
         })
         .collect();
     let production: Vec<_> = missing
@@ -206,25 +195,12 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
         .collect()
 }
 
-/// The refusal of a module whose needs include a totally denied trait
-/// (`cli.cap.total.refuse`): a `denied-capability` diagnostic with no
-/// position that names the trait and the setting that denied it, the
-/// `hd.toml` key or the `--cap` flag (`cli.cap.total.message`). A deny
-/// always wins (`cli.cap.order.deny`).
-pub(crate) fn refusal(
-    wasm: &[u8],
-    contract: Option<&Contract>,
-    table: &[(String, Grant)],
-    flags: &[CapFlag],
-) -> Option<Diag> {
-    denied(wasm, contract, table, "hd.toml", flags, &|_| {
-        "the program".to_owned()
-    })
-}
-
-/// The same refusal of an integration test program or a doc test under the
-/// test grant (`cli.cap.total.test`); `file` names the test file whose
-/// case needs the capability.
+/// The refusal of an integration test program or a doc test whose needs
+/// include a totally denied trait (`cli.cap.total.test`): a
+/// `denied-capability` diagnostic with no position that names the trait and
+/// the setting that denied it (`cli.cap.total.message`). A deny always wins
+/// (`cli.cap.order.deny`). `file` names the test file whose case needs the
+/// capability.
 pub(crate) fn test_refusal(
     wasm: &[u8],
     table: &[(String, Grant)],
@@ -298,9 +274,13 @@ fn denied(
 /// The table's and the flags' values, as `Grants` reads them.
 type Values = Vec<(String, GrantValue)>;
 
+fn valued(grants: &[(String, Grant)]) -> Values {
+    grants.iter().map(|(k, g)| (k.clone(), value(g))).collect()
+}
+
 fn values(table: &[(String, Grant)], flags: &[CapFlag]) -> (Values, Values) {
     (
-        table.iter().map(|(k, g)| (k.clone(), value(g))).collect(),
+        valued(table),
         flags
             .iter()
             .map(|f| (f.key.clone(), value(&f.grant)))
@@ -320,10 +300,13 @@ fn value(g: &Grant) -> GrantValue {
 /// path entries are relative to `table_dir`, and the flags, whose path
 /// entries are relative to the working directory
 /// (`cli.cap.scope.path.relative`).
-pub(crate) fn grants(table: &[(String, Grant)], table_dir: &Path, flags: &[CapFlag]) -> Grants {
+pub(crate) fn grants(
+    table: &[(String, Grant)],
+    table_dir: &Path,
+    flags: &[(String, Grant)],
+) -> Grants {
     let cwd = std::env::current_dir().unwrap_or_else(|_| table_dir.to_path_buf());
-    let (table, flags) = values(table, flags);
-    Grants::resolve(&table, table_dir, &flags, &cwd)
+    Grants::resolve(&valued(table), table_dir, &valued(flags), &cwd)
 }
 
 /// A test case's grant (`cli.test.env.grant.combined`): the package's

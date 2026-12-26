@@ -15,6 +15,7 @@ use pkg.inline.args.{
 }
 use pkg.inline.calls.{Site, loan_sites}
 use pkg.inline.callee.is_scalar
+use pkg.inline.judged.{Judged, judged}
 use pkg.inline.policy.{CALL_PENALTY, Key, Policy}
 use pkg.inline.price.{RowCost, SlotArgs, cold_rows, slot_params}
 use pkg.inline.program.{Hashed, Hint}
@@ -29,7 +30,7 @@ use pkg.inline.substitute.{
     substitute_fields,
 }
 use pkg.mono.folds.{collapse, fold}
-use pkg.opt.known_variant.arguments.{Arguments, arguments}
+use pkg.opt.known_variant.arguments.{Arguments, Holders, arguments, holders}
 use pkg.opt.known_variant.run.run_given
 use pkg.opt.known_variant.walk.Given
 use pkg.opt.static_data.statics.{Statics, statics}
@@ -38,7 +39,7 @@ use pkg.own.writes.Writes
 use pkg.tir.body.{Body, KIND_INIT, Callee}
 use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.topo.topology
-use pkg.tir.tag.NEW_VARIANT
+use pkg.tir.tag.LOOP
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool}
 
@@ -58,7 +59,8 @@ pub struct Facts:
     origins: List[Origin?]? = .None
     uses: List[u32]? = .None
     lends: FieldStores? = .None
-    # The variants the caller's arguments give.
+    # Which arguments may give a variant, and the variants they give.
+    variants: Holders? = .None
     arguments: Arguments? = .None
     # Built-once data the caller reads, for forwarders' loans.
     statics: Statics? = .None
@@ -71,10 +73,28 @@ pub fn facts() -> Facts:
 
 impl Facts:
     pub fn need_loops(&mut self, b: &Body) -> void:
-        if self.loop_of.is_empty():
+        if !self.loop_of.is_empty():
+            return
+        if !b.tags.contains(&LOOP):
+            self.loop_of = List::filled(b.len(), NONE)
+        else:
             t := topology(b)
             self.loop_of = t.loop_of.clone()
             self.sub = t.sub.clone()
+
+    # The variants call `c`'s arguments give, resolved for the whole body
+    # once an argument may be one.
+    fn given(&mut self, b: &Body, c: usize) -> List[Given]:
+        if self.variants.is_none():
+            self.variants = .Some(holders(b))
+        match &self.variants:
+            .Some(known) if known.may_give(b, c) => pass
+            _ => return []
+        if self.arguments.is_none():
+            self.arguments = .Some(arguments(b))
+        match &self.arguments:
+            .Some(known) => known.given(b, c)
+            .None => []
 
     fn need_effects[C < RowCost](&mut self, p: &Policy[C], b: &Body) -> void:
         if self.effects.is_none():
@@ -155,9 +175,11 @@ fn bind_references[C < RowCost](
     facts: &mut Facts,
     a: &Asking,
     copy: &Body,
+    known: *mut Judged,
     writer_refs: u64?,
     borrowed_writer: bool,
 ) -> Binding?:
+    let mut known = known
     c := a.call
     release := optimizes() && p.env.release()
     promote := p.by_value(pool, copy)
@@ -194,7 +216,7 @@ fn bind_references[C < RowCost](
     # `fits` took each argument for one that lends a place no counted
     # pointer leads to; this site's own arguments decide.
     lends := p.site_lends(pool, b, c)
-    reads := release && p.read_only_refs(pool, copy, lends)
+    reads := release && known.takes(p, pool, copy, lends)
     let references: u64 = 0
     let bindings: u64 = 0
     if reads:
@@ -213,7 +235,7 @@ fn bind_references[C < RowCost](
             for (k, _) in p.reference_params(pool, copy, true).unwrap_or([]):
                 by_ref |= 1u64 << u64(k)
             return .Some(Binding { by_value: 0, by_ref })
-        if p.read_only_refs(pool, copy, p.assumed_lends()):
+        if known.takes(p, pool, copy, p.assumed_lends()):
             # It fit only as such a reader.
             return .None
         match writer_refs:
@@ -275,15 +297,22 @@ pub fn choose[C < RowCost](
     loops_only: bool,
 ) -> Chosen?:
     c := a.call
-    let mut copy = made.body.clone()
+    whole := &made.body
+    let mut known = made.judged
+    let mut copy = whole.clone()
     single := match a.hint:
         .Single(_) => true
         _ => false
     always := a.hint == .Always
     release := optimizes() && p.env.release()
-    borrowed_writer := release && p.borrowed_writer(pool, &copy)
+    borrowed_writer := release && known.writer(p, pool, whole)
     if !p.bind_call(pool, b, c, &mut copy, true):
         return .None
+    # A parameter that took its argument's reference kind makes another
+    # copy of it, which has its own answers.
+    let changed = copy.local_ty != whole.local_ty
+    if changed:
+        known = judged()
     let mut writer_refs = p.scalar_writer_refs(pool, &copy)
     match writer_refs:
         .Some(mask) =>
@@ -297,16 +326,11 @@ pub fn choose[C < RowCost](
         return .None
     result := p.declared(&a.key, &copy)
     bound := if a.hint == .Default && p.takes_reference(pool, result, &copy):
-        bind_references(p, pool, b, facts, a, &copy, writer_refs, borrowed_writer)?
+        bind_references(p, pool, b, facts, a, &copy, known, writer_refs, borrowed_writer)?
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:
-        # An argument's variant is known only from a constructor.
-        if facts.arguments.is_none() && b.tags.contains(&NEW_VARIANT):
-            facts.arguments = .Some(arguments(b))
-        given := match &facts.arguments:
-            .Some(known) => known.given(b, c)
-            .None => []
+        given := facts.given(b, c)
         constants := site_constants(b, c)
         lent := slot_arguments(b, c)
         let mut fields: List[SlotField] = []
@@ -319,6 +343,7 @@ pub fn choose[C < RowCost](
         if !given.is_empty() || !constants.is_empty() || !fields.is_empty():
             if !simplify_given(p, pool, &mut copy, &given, &constants, &fields, lent):
                 return .None
+            changed = true
         slots := slot_params(&copy, lent)
         facts.need_loops(b)
         if facts.cold.is_empty():
@@ -328,7 +353,10 @@ pub fn choose[C < RowCost](
         # penalty. The shared bindings still compute their addresses.
         if a.hint == .Shared && p.rows.lowers_to_call(b, c):
             threshold += 1 + CALL_PENALTY
-        small := p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
+        small := if changed || slots.contains(&true):
+            p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
+        else:
+            known.fits(p, pool, whole, threshold)
         # A copy that is one known value costs nothing.
         if (
             !small

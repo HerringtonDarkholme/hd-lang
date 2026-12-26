@@ -1,0 +1,78 @@
+## Which modules a module may name (`module.vis.parent`,
+## `module.vis.parent.root`), read from their paths and from which of them
+## their parents re-export.
+use std.ops.FnMut
+
+## Whether module `importer` is `parent` or one of its descendants.
+pub fn within(importer: string, parent: string) -> bool:
+    if !importer.starts_with(parent):
+        return false
+    importer.len() == parent.len() || importer.slice(parent.len(), parent.len() + 1) == "."
+
+## Whether a module path is a root, whose children are top-level modules: a
+## package root module, or the test, task or REPL root below one, whose last
+## segment is the compiler's own `$` segment.
+pub fn is_root_path(parent: string) -> bool:
+    match parent.rfind("."):
+        .Some(i) => parent.slice(i + 1, parent.len()).starts_with("\$")
+        .None => true
+
+## The subtree a child of `parent` is visible in without a re-export: the
+## parent's own, or for a child of a root, its whole package, whose root
+## module is the path's first segment.
+pub fn private_scope(parent: string) -> string:
+    if is_root_path(parent):
+        return match parent.find("."):
+            .Some(i) => parent.slice(0, i)
+            .None => parent
+    parent
+
+## The number of segments of the shortest prefix of `path` that names a
+## module `importer` may not name: one outside whose [`private_scope`]
+## `importer` is, and which its parent does not re-export. `published` is
+## `.None` for a path that names no module, else whether its parent
+## re-exports it. A prefix that names no module, such as a directory without
+## `mod.hd`, is skipped; its children's parent is still that path, so no
+## module can re-export them. Cost: one `published` per segment past the
+## first.
+pub fn hidden_prefix[F < FnMut(string) -> bool?](
+    importer: string,
+    path: &List[string],
+    mut published: F,
+) -> usize?:
+    let prefix = ""
+    for k in 0..path.len():
+        parent := prefix
+        prefix = if k == 0: path[0] else: "$parent.${path[k]}"
+        if k == 0 || within(importer, private_scope(parent)):
+            continue
+        if published(prefix) == .Some(false):
+            return .Some(k + 1)
+    .None
+
+tests:
+    use std.testing.it_each
+
+    it_each("the first private module of a path is found", [
+        # A package's own top-level module, and another package's.
+        ("app.x", "app.shop.item", 0),
+        ("other", "app.shop.item", 2),
+        # Published by the root, and its child by no one.
+        ("other", "app.tax.item", 0),
+        ("other", "app.tax.rates.item", 3),
+        ("app", "app.tax.rates.item", 3),
+        ("app.tax", "app.tax.rates.item", 0),
+        ("app.tax.sub", "app.tax.rates.item", 0),
+        ("app.taxes", "app.tax.rates.item", 3),
+        # A prefix that names no module hides nothing itself.
+        ("app.x", "app.dir.item", 0),
+        ("app.x", "app.dir.deep.item", 3),
+        # The test root's children are top-level modules.
+        ("app.\$tests.flow", "app.\$tests.common.item", 0),
+    ], body=fn!(row: (string, string, usize)):
+        path := [for s in row._1.split(".") => s]
+        private := ["app.shop", "app.tax.rates", "app.dir.deep", "app.\$tests.common"]
+        published := fn(p: string) -> bool?:
+            if p == "app.tax": .Some(true) else if private.contains(&p): .Some(false) else: .None
+        assert_equal(hidden_prefix(row._0, &path, published).unwrap_or(0), row._2)
+    )

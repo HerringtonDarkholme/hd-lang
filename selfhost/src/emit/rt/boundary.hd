@@ -16,12 +16,12 @@
 use pkg.emit.code.{EMPTY_STRING, F32, F64, HEAP, I32, I64}
 use pkg.emit.count.{Lies, emit}
 use pkg.emit.discr
-use pkg.emit.layout.{Flat, Is, Leaf}
+use pkg.emit.layout.{Flat, HEADER, Is, Leaf}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.rt.glue.counts
 use pkg.emit.rt.object.{new_helper, push_desc}
-use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.rt.program.Program
 use pkg.emit.rt.text.{no_buffer, room}
 use pkg.emit.rt.write.{Asm, BUF}
 use pkg.emit.sym.{

@@ -1,0 +1,265 @@
+## The answers to an editor's questions as bytes: the front stage gives them
+## (`pkg.ide.answer`, `pkg.ide.complete`), the driver passes them on unread, and
+## the server reads them (`pkg.lsp`). A file is the path of its module, which
+## the driver knows the text of.
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# --- What a name refers to ---
+
+## A parameter or a local binding.
+pub let LOCAL: u8 = 0
+## A function, a type, a trait, a constant or a variant.
+pub let ITEM: u8 = 1
+## A method or an associated type.
+pub let METHOD: u8 = 2
+pub let FIELD: u8 = 3
+pub let MODULE: u8 = 4
+
+# --- The answers ---
+
+## Bytes of a module.
+@derive(Eq, Clone, Debug)
+pub struct At:
+    pub module: string
+    pub lo: u32
+    pub hi: u32
+
+## What the name at a place refers to.
+@derive(Eq, Clone, Debug)
+pub struct Reference:
+    ## The name as written, and its bytes.
+    pub name: string
+    pub lo: u32
+    pub hi: u32
+    ## One of the kinds above.
+    pub kind: u8
+    ## A local's type, as errors print it, or that of a value with no source.
+    pub ty: string = ""
+    ## An item's module and its name below that, a member's after its type's
+    ## (`Path.first`). A module's path alone. Both empty for a local.
+    pub module: string = ""
+    pub path: string = ""
+    ## Its name where it is declared: a module's is the start of its file.
+    pub declared: At? = .None
+
+## A place that names what a search asks for.
+@derive(Eq, Clone, Debug)
+pub struct Use:
+    pub at: At
+    ## Whether it is the declared name.
+    pub declares: bool
+
+## Where the documentation of an offered name is: the anchor of a declaration
+## (`pkg.resolve.anchor`), which declares the name itself or as a field.
+@derive(Eq, Clone, Debug)
+pub struct Source:
+    pub module: string
+    pub anchor: (u32, u32, u32, u32)
+    pub field: bool
+
+## A name that a completion offers.
+@derive(Eq, Clone, Debug)
+pub struct Candidate:
+    pub name: string
+    pub kind: u8
+    pub deprecated: bool = false
+    ## A field's type.
+    pub detail: string = ""
+    pub source: Source? = .None
+
+## What an identifier of an example refers to (`hd doc`).
+@derive(Eq, Clone, Debug)
+pub struct Fact:
+    pub of: Reference
+    ## A local's name where it is declared, in the same module.
+    pub binding: (u32, u32)? = .None
+    ## For that name itself, the one place that the local borrows from.
+    pub borrows: (u32, u32)? = .None
+
+## The facts of one module.
+@derive(Eq, Clone, Debug)
+pub struct Facts:
+    pub module: string
+    ## The capabilities that its test cases use, when they are known.
+    pub needs: List[string]? = .None
+    pub facts: List[Fact] = []
+
+fn put_at(w: &mut Writer, at: &At) -> void:
+    w.str(at.module)
+    w.u32(at.lo)
+    w.u32(at.hi)
+
+fn get_at(r: &mut Reader) -> At:
+    At { module: r.str(), lo: r.u32(), hi: r.u32() }
+
+fn put_span(w: &mut Writer, span: (u32, u32)?) -> void:
+    w.u8(if span.is_some(): 1 else: 0)
+    for (lo, hi) in span:
+        w.u32(lo)
+        w.u32(hi)
+
+fn get_span(r: &mut Reader) -> (u32, u32)?:
+    if r.u8() == 0: .None else: .Some((r.u32(), r.u32()))
+
+fn put_reference(w: &mut Writer, of: &Reference) -> void:
+    w.str(of.name)
+    w.u32(of.lo)
+    w.u32(of.hi)
+    w.u8(of.kind)
+    w.str(of.ty)
+    w.str(of.module)
+    w.str(of.path)
+    w.u8(if of.declared.is_some(): 1 else: 0)
+    for at in of.declared.as_ref():
+        put_at(w, at)
+
+fn get_reference(r: &mut Reader) -> Reference:
+    Reference {
+        name: r.str(),
+        lo: r.u32(),
+        hi: r.u32(),
+        kind: r.u8(),
+        ty: r.str(),
+        module: r.str(),
+        path: r.str(),
+        declared: if r.u8() == 0: .None else: .Some(get_at(r))
+    }
+
+# `value` when the bytes were what their writer gives.
+fn whole[T](r: &Reader, value: T) -> T?:
+    if r.ok() && r.at_end(): .Some(value) else: .None
+
+## The answer to a hover or a definition, and to a search with its `uses`:
+## `.None` at no name.
+pub fn write_reference(of: Reference?, uses: &List[Use]) -> List[u8]:
+    let mut w = writer()
+    w.u8(if of.is_some(): 1 else: 0)
+    for x in of.as_ref():
+        put_reference(&mut w, x)
+    w.len(uses.len())
+    for use_ in uses:
+        put_at(&mut w, &use_.at)
+        w.u8(if use_.declares: 1 else: 0)
+    w.bytes
+
+pub fn read_reference(bytes: List[u8]) -> (Reference?, List[Use])?:
+    let mut r = reader(bytes)
+    let mut of: Reference? = .None
+    if r.u8() == 1:
+        of = .Some(get_reference(&mut r))
+    uses := [for _ in 0..r.count() => Use { at: get_at(&mut r), declares: r.u8() == 1 }]
+    whole(&r, (of, uses))
+
+pub fn write_candidates(offered: &List[Candidate]) -> List[u8]:
+    let mut w = writer()
+    w.len(offered.len())
+    for c in offered:
+        w.str(c.name)
+        w.u8(c.kind)
+        w.u8(if c.deprecated: 1 else: 0)
+        w.str(c.detail)
+        w.u8(if c.source.is_some(): 1 else: 0)
+        for s in c.source.as_ref():
+            w.str(s.module)
+            let (decl, member, token, count) = s.anchor
+            for word in [decl, member, token, count]:
+                w.u32(word)
+            w.u8(if s.field: 1 else: 0)
+    w.bytes
+
+pub fn read_candidates(bytes: List[u8]) -> List[Candidate]?:
+    let mut r = reader(bytes)
+    let mut out: List[Candidate] = []
+    for _ in 0..r.count():
+        let mut c = Candidate {
+            name: r.str(),
+            kind: r.u8(),
+            deprecated: r.u8() == 1,
+            detail: r.str(),
+        }
+        if r.u8() == 1:
+            c.source = .Some(
+                Source {
+                    module: r.str(),
+                    anchor: (r.u32(), r.u32(), r.u32(), r.u32()),
+                    field: r.u8() == 1,
+                },
+            )
+        out.push(c)
+    whole(&r, out)
+
+pub fn write_facts(of: &List[Facts]) -> List[u8]:
+    let mut w = writer()
+    w.len(of.len())
+    for m in of:
+        w.str(m.module)
+        w.u8(if m.needs.is_some(): 1 else: 0)
+        for needs in m.needs.as_ref():
+            w.len(needs.len())
+            for key in needs:
+                w.str(*key)
+        w.len(m.facts.len())
+        for f in &m.facts:
+            put_reference(&mut w, &f.of)
+            put_span(&mut w, f.binding)
+            put_span(&mut w, f.borrows)
+    w.bytes
+
+pub fn read_facts(bytes: List[u8]) -> List[Facts]?:
+    let mut r = reader(bytes)
+    let mut out: List[Facts] = []
+    for _ in 0..r.count():
+        let mut m = Facts { module: r.str() }
+        if r.u8() == 1:
+            m.needs = .Some([for _ in 0..r.count() => r.str()])
+        for _ in 0..r.count():
+            m.facts.push(
+                Fact {
+                    of: get_reference(&mut r),
+                    binding: get_span(&mut r),
+                    borrows: get_span(&mut r),
+                },
+            )
+        out.push(m)
+    whole(&r, out)
+
+tests:
+    use std.testing.assert_equal
+
+    fn named() -> Reference:
+        Reference {
+            name: "x",
+            lo: 3,
+            hi: 4,
+            kind: 1,
+            ty: "i32",
+            module: "app",
+            path: "P.x",
+            declared: .Some(At { module: "app.b", lo: 1, hi: 2 }),
+        }
+
+    it("reads each answer as it was written"):
+        uses := [Use { at: At { module: "app", lo: 9, hi: 10 }, declares: true }]
+        assert_equal(
+            read_reference(write_reference(.Some(named()), &uses)),
+            .Some((.Some(named()), uses)),
+        )
+        assert_equal(read_reference(write_reference(.None, &[])), .Some((.None, [])))
+        offered := [
+            Candidate { name: "a", kind: 2, deprecated: true, detail: "i32" },
+            Candidate {
+                name: "b",
+                kind: 3,
+                source: .Some(Source { module: "app", anchor: (1, 2, 3, 4), field: true }),
+            },
+        ]
+        assert_equal(read_candidates(write_candidates(&offered)), .Some(offered))
+        facts := [
+            Facts { module: "app", needs: .Some(["Clock"]) },
+            Facts { module: "b", facts: [Fact { of: named(), binding: .Some((1, 2)) }] },
+        ]
+        assert_equal(read_facts(write_facts(&facts)), .Some(facts))
+
+    it("reads no bytes that end early"):
+        bytes := write_reference(.Some(named()), &[])
+        assert_equal(read_reference(bytes.slice(0, bytes.len() - 1)), .None)

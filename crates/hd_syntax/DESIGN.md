@@ -85,9 +85,9 @@ open same-line suites.
    from `line_first` and `line_indent`, including leading-dot and
    leading-`|>` continuation lines. Inside brackets a new line produces
    no layout.
-2. `open_suite` returns `SameLine` when the next token is on the same
-   line, `Indented` when the next line is deeper than the header, and
-   `Missing` otherwise. It records the references that the nested rules
+2. `open_suite` returns `SAME_LINE` when the next token is on the same
+   line, `INDENTED` when the next line is deeper than the header, and
+   `MISSING` otherwise. It records the references that the nested rules
    need ([Suites Inside Delimiters](../../spec/lang/01-lexical-structure.md#suites-inside-delimiters)).
 3. A same-line suite ends where the parser's inline statement ends. The
    parser calls `close_inline` there, since it is the one that knows
@@ -126,10 +126,11 @@ holds the skim of each file, and the browser's bundle.
 
 **Parser.** The parser is an hd program (`selfhost/src/syntax/parser.hd`):
 hand-written recursive descent. `parse` runs it (§4.7).
-It emits events (`Start { kind, forward_parent }`, `Token`, `Finish`,
-`Tombstone`) into one vector and builds the flat tree from it in one
-pass. `precede` wraps a finished node through `forward_parent`;
-`abandon` turns a start into a tombstone.
+It emits an event for each node's start and end into one vector and
+builds the flat tree from it in one pass. Tokens are taken in order, so
+an event holds only how many came before it, and no token has an event
+of its own. `precede` wraps a finished node through its start's distance
+to the new one; a start that is never completed (`abandon`) makes no node.
 
 - **Recovery sets.** A `Newline` or `Dedent` ends a statement. A token at
   column 0 always starts a new top-level item, so one broken item never
@@ -329,9 +330,8 @@ every subtree inside the tree, every column of a table the same length.
 Columns that fail are a stage bug, reported as an internal error. Cost:
 O(column bytes), one copy per column (`work::count_column_copies`).
 
-A text that no file's parse covers, as a signature or a line of the REPL,
-is lexed or highlighted by the `lex` stage
-(`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
+A text that no file's parse covers, as a signature, is lexed by the `lex`
+stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
 (`Columns::finish_tokens`). The same stage reads the include lines and
 the doc tests of source files (`hd_stages::examples`), one job for all of

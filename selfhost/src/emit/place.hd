@@ -35,7 +35,7 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
 
-## A `Ref` that takes its local's count (`hd_tir::ir::ref_word::TAKES`).
+## A `Ref` that takes its local's count (`hd_tir::ref_word::TAKES`).
 let TAKES: u32 = 2
 
 ## Where a step of a place lies: in Wasm locals, or in memory `off` bytes

@@ -132,7 +132,15 @@ fn count_locals(
     retain: bool,
 ) -> Result[void, string]:
     lies := Lies.Locals(ls.clone())
-    em.counts.emit_count(&mut em.link.cx, &mut em.code, em.link.retain, t, portion, &lies, retain)
+    em.counts.emit_count(
+        &mut em.link.cx,
+        &mut em.code,
+        em.link.runtime.retain,
+        t,
+        portion,
+        &lies,
+        retain,
+    )
 
 ## New locals holding the results on the stack.
 fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:

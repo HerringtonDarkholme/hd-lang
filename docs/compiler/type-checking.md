@@ -99,7 +99,7 @@ compiler does not carry yet returns a structured "not implemented".
 builds a place one step at a time, a read of the base and a projection
 rooted at its value (`%h = Read [$0]`, `Read [%h .x]`): its own
 walkers read those values while it checks (the writable check, the
-conflicting-access paths). `finish_with` then roots every such chain at its
+conflicting-access paths). The end of the body then roots every such chain at its
 local before the verifier runs (`selfhost/src/tir/root.hd`;
 crates/hd_tir/DESIGN.md, "Places rooted at the local"), so the ownership
 passes and the backend see `Read [*$0 .pos .x]`. The checker leaves the
@@ -204,7 +204,7 @@ the body. A join reserves a slot after each arm's value and fills it once the
 joined type is known (section 4.3).
 
 **Constants have no span in TIR, and the checker needs none.** The
-checker keeps each literal's node itself (`lit_nodes`), so literal
+checker keeps each literal's node itself, so literal
 diagnostics never read TIR. A literal's constant carries an open type
 until the end of the body, when the checker resolves it.
 
@@ -224,8 +224,7 @@ seen from the caller's side.
    an `open_scope`/`close_scope` pair, and every exit names its target.
 4. **Types resolve once.** Instructions may carry types with inference
    variables while the body is checked. At the end of the body the
-   checker resolves the constants and the `ty` column in one sweep
-   (`finish_with`), then calls `finish`.
+   checker resolves the constants and the `ty` column in one sweep, then calls `finish`.
 5. **Matches emit their arms first.** The checker emits each arm's block
    while it checks the arm, then the decision block (section 7.2).
 6. **Checks read the checker's own tables.** Diagnostics never come from
@@ -315,21 +314,21 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 
 - `Holds` with `learned` bindings: the checker applies each binding
   through its own unifier, on its own trail (section 3.5).
-- `Stalled`: the checker keeps the goal as a `PendingGoal` and asks again
+- `Stalled`: the checker keeps the goal and asks again
   at the end of the statement, and at the end of the body (section 2.7).
 - `Fails`: the checker reports the error with `FailInfo` for the
   message.
 - `Overflow`: `trait-resolution-depth`, and the expression is poisoned.
 - `OutOfFuel`: see section 11.2.
 - Associated-type bindings in an `Implements` goal are checked by the
-  checker against the normalized projection (`check_bindings`); the
+  checker against the normalized projection; the
   solver ignores them, and a goal with bindings skips the memo.
 
 **What the checker sees of caching and budgets.**
 
 - **Memo.** The solver canonicalizes a goal: variables numbered by first
   occurrence. The key holds the canonical goal, the `EnvKey` when the
-  goal names a parameter, and the context's `ImplUniverseId` for a goal
+  goal names a parameter, and the context's impl universe for a goal
   that may read the candidate directory (trait solver §7.1). The
   checker never reads or writes memo entries itself.
 - **Fuel.** The checker passes its body's `Fuel`. The first time a body
@@ -492,7 +491,7 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    omitted slots stay variables
    ([Generic Arguments](../../spec/lang/04-type-system.md#generic-arguments)).
    A member's list (`s.f::[3]`, `S.f::[i32]`) names no path, so each
-   written slot waits as a variable (`written_targs`) until the call's
+   written slot waits as a variable until the call's
    member lookup finds `f`; instantiation then checks it against `f`'s
    own slots, so a const slot takes a const argument and a row slot a
    `$` row.
@@ -507,7 +506,7 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    parameter's default body, with the callee's type arguments and the
    values of the earlier parameters. A data literal fills an omitted
    field the same way, with no earlier fields.
-4. **Closure arguments.** `check_args` can obtain a closure's expected
+4. **Closure arguments.** The check of a call's arguments can obtain a closure's expected
    input types from later positional or named arguments
    (`args.hd`). It then checks and emits every
    argument in source order. Contextual variants and collections are not
@@ -526,8 +525,8 @@ For a call `f(args)` whose callee resolves to a generic declaration:
 8. **Defaults.** A parameter still unbound takes its declared default,
    in declaration order, with earlier arguments substituted
    ([`types.generic.default.fill`](../../spec/lang/04-type-system.md#r-types.generic.default.fill)).
-9. **Leftovers** wait until the end of the statement (`Deferred::BoundParam`), and
-   a call's other variables until the end of the body (`Deferred::CallParam`).
+9. **Leftovers** wait until the end of the statement, and
+   a call's other variables until the end of the body.
    Then a parameter with no solution is `cannot-infer-type`, and one with
    several is `ambiguous-type`
    ([`types.infer.ambiguous.code`](../../spec/lang/04-type-system.md#r-types.infer.ambiguous.code)).
@@ -542,9 +541,8 @@ module, an impl, or a trait with `Self`, its arguments and its choice).
 `call_member` then runs the steps above for every such form: a function,
 an associated function through its type, an inherent method, and a trait
 member through a bound, a trait value or a path. This follows rustc's
-split, where `confirm_method` instantiates and `check_argument_types`
-checks the arguments of every call. Each form's extras are small hooks
-(`CallForm`). Examples are a test registration's runner, the typed fact
+split, where rustc's `confirm_method` instantiates and `check_argument_types`
+checks the arguments of every call. Each form's extras are small hooks. Examples are a test registration's runner, the typed fact
 of a structure handle, dyn availability, and the impl bounds an inherent
 lookup has not proved.
 
@@ -647,7 +645,7 @@ signature is checked against its trait's; a mismatch is
 
 A local `fn` declaration is a closure bound to its name. One with its
 own type parameters is checked once over them, and each use instantiates
-it (`sub_flags::GENERIC`).
+it.
 
 ### 2.7 When Variables Are Resolved
 
@@ -737,7 +735,7 @@ use, as a call is.
 **Permission join.** Several arguments solving one bare parameter convert
 only by permission weakening
 ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
-This is not unification, so the call checks it (`call::join_arg`), and
+This is not unification, so the call checks it, and
 reports any other conflict between the arguments' types.
 
 ### 3.5 The Trail And The One Rollback Contract
@@ -769,12 +767,12 @@ This follows [Open Literal Width](../../spec/lang/04-type-system.md#open-literal
 **Variables.** A literal with an expected numeric type of its kind takes
 it on the spot and range-checks (`integer-literal-range`,
 `float-literal-range`). A literal with no such type gets a fresh
-variable of kind `IntLit`, `SignedIntLit` or `FloatLit`. An integer
+variable of kind `INT_LIT`, `SIGNED_INT_LIT` or `FLOAT_LIT`. An integer
 literal never takes a float type, and the reverse
 ([`types.literal.int-not-float`](../../spec/lang/04-type-system.md#r-types.literal.int-not-float)).
 
 **Classes.** Unifying two literal variables merges them; a class with a
-signed member is `SignedIntLit`. So all literals that meet each other
+signed member is `SIGNED_INT_LIT`. So all literals that meet each other
 form one **class**. Unifying a class with a concrete type binds the whole
 class. Range checks run on the literal constants once their types are
 resolved, at the end of the body.
@@ -794,7 +792,7 @@ So `return 0` early in a closure whose last value is an `i64` gives `0`
 the type `i64`. A class whose root is an open result variable is skipped
 by statement defaulting, and a `break` statement closes no literal; the
 join binds them, and one still open after the join takes its default.
-`close_literals_but` compares each open literal's shallow root with the
+The end of a statement compares each open literal's shallow root with the
 return and loop result roots. It does not walk nested result types.
 
 **Where a literal meets a type without unifying.**
@@ -803,7 +801,7 @@ return and loop result roots. It does not walk nested result types.
 | --- | --- | --- |
 | converted to `Any` or a trait value, `let x: Any = 42` | the group default ([`types.literal.local.erased.reference-values`](../../spec/lang/04-type-system.md#r-types.literal.local.erased.reference-values)) | the coercion defaults the class first, then wraps |
 | several instantiations fit only by width, `price.add(5)` | the default ([`types.literal.local.instantiation`](../../spec/lang/04-type-system.md#r-types.literal.local.instantiation)) | the instantiation choice defaults and re-chooses (section 2.5) |
-| a waiting call's result, `x.pick() + 1` | the class waits for the call's impl | the statement's other classes default first, then the waiting goal settles (`close_literals_but`) |
+| a waiting call's result, `x.pick() + 1` | the class waits for the call's impl | the statement's other classes default first, then the waiting goal settles |
 | a method on an open literal receiver, `5.max(n)` | a type only an impl names is not met | the receiver takes its defaults before the goal is solved again |
 
 **No statement retry.** A literal's width is decided once per connected
@@ -908,7 +906,7 @@ its values are checked in order:
    under these conversions, so a join has no other failure.
 6. **Coerce.** Each value then gets the coercion to the joined type. A
    slot is reserved after each value, and the site fills it once the type
-   is final (`Ck::fill_join`): `WrapSome` for a value one optional layer
+   is final: `WrapSome` for a value one optional layer
    short, else `Weaken`, `RowSubsume` or `Variance` for a value whose type
    still differs, else `Identity`. An optional value after plain ones
    widens the site in place, so each value is checked once, and a
@@ -968,8 +966,8 @@ are their union
 
 ### 5.3 Call Checking
 
-A callee whose type is a reference to a function is read through with
-`emit_deref` before its arguments are checked (`expr.call.ref-read`).
+A callee whose type is a reference to a function is read through
+before its arguments are checked (`expr.call.ref-read`).
 Local and counted references use the same path. Other referent types
 keep the existing callable checks.
 
@@ -1065,7 +1063,7 @@ closure) in one of these contexts, is `suspension-forbidden-context`:
 - the initialization of a module that is not an entry module, for
   `block_on`; a `println` there is `missing-requirement` instead.
 
-The check reads the resolved callee at the call (`check_forbidden_call`).
+The check reads the resolved callee at the call.
 It never looks into another body, so it needs no summary. An indirect
 call reaches the run-time check codegen emits.
 
@@ -1228,8 +1226,7 @@ Nested permissions convert only by declared variance, else
 ### 8.3 Local Flags
 
 Each local has a `u16` of flags in the builder's local table
-(`hd_tir::ir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`,
-`CAPTURED_ASSIGNED`, plus `PARAM`, `SHORT` (a `:=` binding), `NOT_YET` (a later parameter seen from a default), `VIEW`, `COPY_CAPTURE` and `UNREAD_SLOT`. With no extra pass
+(`hd_tir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`, plus `PARAM`, `SHORT` (a `:=` binding), `NOT_YET` (a later parameter seen from a default), `VIEW`, `COPY_CAPTURE` and `UNREAD_SLOT`. With no extra pass
 they give:
 
 - `unused-local-binding` at the end of the body;
@@ -1281,8 +1278,8 @@ Definite initialization of top-level bindings combines them over the call
 graph and reports `top-level-read-before-initialization`
 ([`module.init.definite`](../../spec/lang/10-modules.md#r-module.init.definite)).
 Across a module cycle, `InitOrder(F)` orders statements from the
-summaries (`stages::cycle_order`;
-[§4.13.10](../../crates/hd_tir/DESIGN.md#41310-module-initialization)).
+summaries
+([§4.13.10](../../crates/hd_tir/DESIGN.md#41310-module-initialization)).
 
 ## 9. Omitted Result Types
 
@@ -1363,7 +1360,7 @@ Propagation rules:
    arguments are still checked, so errors inside them still report.
 5. At the end of the body, an unsolved variable is not reported when the
    body read a poisoned name or the expression was checked against a
-   poisoned expected type (`read_poison_name`, `absorbed`).
+   poisoned expected type (`absorbed`).
 6. TIR gets a poison value or `Hole`. Both occur only in a module with
    errors, whose TIR is not kept.
 
@@ -1442,10 +1439,10 @@ turns it into `item-too-complex` (`too_complex`) on its item:
 
 | Body | Entry | Reported on |
 | --- | --- | --- |
-| a function body | `check_fn_body` | the function's header |
-| a default | `check_default` | the default expression |
+| a function body | `check_fn` | the function's header |
+| a default | `check_defaults` | the default expression |
 | a module's `Init` | `check_init` | the module; an unsettled or unreached top-level binding is poison |
-| a test case or registration | `check_tests` | its registration call; the error fails the test run |
+| a test case or registration | the case's body | its registration call; the error fails the test run |
 | a fact list | `check_fact_list`, `check_decl_facts` | the decorated item, once |
 
 A header goal (stage B, `header::ItemCheck::fails`) that runs out of
@@ -1523,7 +1520,7 @@ All per-body state lives in `Ck` (`body.hd`), created per body. The main parts:
 | `scopes`, `loops`, `subs`, `suspends`, `rets`, `rows` | the context stacks |
 | `deferred` | obligations, parameters, TIR edits and row checks (section 2.7) |
 | `joins` | LCT sites and their reserved slots (section 4.3) |
-| `lit_nodes`, `overflow_lits`, `neg_nodes`, `fell_back` | literal bookkeeping (section 3.6) |
+| `fell_back` | literal bookkeeping (section 3.6) |
 | `edges`, `facts` | definite initialization and init facts (section 8.4) |
 
 - **No expectation stack.** The expected type is an argument of `expr`.
@@ -1730,7 +1727,7 @@ signatures below show its shape.
 | Component | Owns | Does not own |
 | --- | --- | --- |
 | Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
-| **Trait solver (`pkg.types.solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
+| **Trait solver (`pkg.types.solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
 | Candidate lookup (`pkg.types.impls`) | owner units, unowned rows, the candidate directory, impl universes | answers |
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../../crates/hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`selfhost/src/check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
@@ -1781,7 +1778,7 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty;
 
 The checker builds a `ParamEnv` itself: `body::add_bound` pushes each
 declared bound and walks its supertraits (section 4.2), and
-`body::add_projection_bounds` adds a projection's associated-type bounds
+`projection_bounds` adds a projection's associated-type bounds
 the first time a body names it.
 
 Not in scope: implied bounds
@@ -1848,7 +1845,7 @@ key.
 | `Body` | any placeholder | the body's memo | the canonical goal |
 
 A goal that may read the candidate directory adds the context's
-`ImplUniverseId` (section 3.2). `Methods` is not memoized; its
+impl universe (section 3.2). `Methods` is not memoized; its
 `Instantiations` goals are.
 
 Canonical replay carries only the variable map. Variable kinds stay in
@@ -1890,7 +1887,7 @@ type and the duplicate check are each one hash probe.
 An associated type's declared bounds (`trait.assoc.bound-use`) are not
 elaborated with the bound. A goal, a method lookup or a written
 projection that names `P::A` first adds the clauses of each projection
-inside it, its self type first (`add_projection_bounds`), once per
+inside it, its self type first, once per
 projection per environment, and renews the key. So `I::Next::Next < Walk`
 holds at any depth under `type Next < Walk`, and building an environment
 costs its declared bounds and their supertraits only. A trial that rolls
@@ -1971,7 +1968,7 @@ units the asking context sees. Two units may both ask
 `Instantiations { Receiver, Pick }` while only one's closure holds
 `impl Pick[Product] for Receiver`. So:
 
-- Every solving context carries an **`ImplUniverseId`** in `SolveCx`: the
+- Every solving context carries an **impl universe**: the
   interned, sorted list of the units in its closure that have
   `arg_impls` or unowned rows (`ImplUniverses::intern`). Contexts with
   equal lists share one id.
@@ -1980,7 +1977,7 @@ units the asking context sees. Two units may both ask
   A module's bodies in the test role use `test_closure(m)`, which adds
   the units its `tests:` block uses (crates/hd_sched/DESIGN.md §6.1).
 - **The id is part of the key of every goal that may read the
-  directory** (`MemoKey::universe_for`): `Instantiations`, including those
+  directory**: `Instantiations`, including those
   asked by `Methods`, and an `Implements` goal with an open argument.
 - **Scoped answers.** A memo record notes whether its subtree read the
   directory or unowned rows (`scoped`). A global entry that did is
@@ -2017,7 +2014,7 @@ A probe for `S: Tr[A..]` in one table:
 3. Match the survivors' heads (section 3.4).
 
 Rows from several tables merge in table order, own table first, and an
-impl seen in two tables is one head (`one_row_per_impl`).
+impl seen in two tables is one head.
 
 **Fast path (after MoonBit).** A non-generic trait (`Display`, `Eq`,
 `Hash`, `Debug`) with a known self constructor usually has one row per
@@ -2027,8 +2024,7 @@ makes the second probe free.
 
 ### 3.4 Matching A Head
 
-Matching is one-way unification of the impl head against the goal
-(`match_ty`). Impl parameters are pattern variables. Goal types are
+Matching is one-way unification of the impl head against the goal. Impl parameters are pattern variables. Goal types are
 rigid, except placeholders and variables, which the solver may not bind.
 
 | Goal position holds | Head position holds | Result |
@@ -2192,7 +2188,7 @@ as ordinary rows with special head keys:
   bodies ([`annot.limit.interfaces`](../../spec/lang/14-annotations.md#r-annot.limit.interfaces)),
   so the driver computes the plan from the template body at first use: it
   checks the template's methods in their own module
-  (`check_tuple_template_method`) and reads the `member` and `rest`
+  and reads the `member` and `rest`
   bounds of each walker, describer or source the body passes. The plan
   is cached per template for the run; a template whose body has an error
   has no plan. The solver reads it through `ImplView::plans`. The
@@ -2215,7 +2211,7 @@ The solver never reads a template body. It sees only heads.
 | a derivation block with a header | the header as written | the header's bounds | same |
 | `@derive(X)` on a newtype | `impl X for Mile` | none at the head; the base type's impl is a header-check goal | the header check |
 | `impl Tr for C by E` | as written | as written | generated forwarders (`delegate.hd`; [Generated Methods](../../spec/lang/09-traits.md#generated-methods)) |
-| `@error`, `@from`, `@source` | `Display`, `Error`, `From[P]` heads | the generated bounds of [Generated Error Bounds](../../spec/lang/14-annotations.md#generated-error-bounds) | the generated bodies (`error.rs`) |
+| `@error`, `@from`, `@source` | `Display`, `Error`, `From[P]` heads | the generated bounds of [Generated Error Bounds](../../spec/lang/14-annotations.md#generated-error-bounds) | the generated bodies |
 
 - **Delegated associated types.** Each associated type of `impl Tr for C
   by E` is bound to the projection `<E's type as Tr>::Name`, with `C`'s
@@ -2331,7 +2327,7 @@ For `<S as Tr[A]>::Name`:
 **Normalization proves applicability.** A head match alone does not make
 an impl apply: its bounds must hold too. So a source-level normalization
 on a known base rests on a proof of the `Implements` goal, which is
-memoized. Codegen's `normalize_concrete` is a separate mode: at an
+memoized. Codegen's `normalize` is a separate mode: at an
 instance the checker has already proven the goal, so it reads the binding
 after a head match.
 
@@ -2354,8 +2350,7 @@ memoized `Project` goal.
   meets an alias.
 - **Bound bindings at the impl.** An implementation that binds an
   associated type with a bound that binds, as `type Next = Leaf` under
-  `type Next < Walk[Out = i32]`, is checked in the header stage
-  (`ItemCheck::assoc_bound_bindings`): `Leaf::Out` is normalized under the
+  `type Next < Walk[Out = i32]`, is checked in the header stage: `Leaf::Out` is normalized under the
   impl's environment by the same table and compared with `i32`
   ([`trait.assoc.bound-impl`](../../spec/lang/09-traits.md#r-trait.assoc.bound-impl)).
   A side that does not settle is left to the uses that normalize it.
@@ -2559,7 +2554,7 @@ pub struct Candidate {
 **`Methods { receiver, traits }`** asks one `Instantiations` goal per
 trait in `traits`, in order, and returns every candidate; a trait the
 receiver does not implement adds nothing. The trait list comes from the
-module's method index (`resolve/method_index.hd`), which maps a name to the
+module's method index, which maps a name to the
 available traits that declare it, so one goal is asked per trait with
 that name, not per available trait. A module's own items reach the index
 twice, as its own and again through its unit's interface; each
@@ -2611,7 +2606,7 @@ An answer may be reused only where every input that decided it is equal:
 | declared bounds and supertrait bindings | `EnvKey`, when the goal names a parameter; `EMPTY` otherwise |
 | the asking module's own impl rows, block-local impls included | each record keeps the `(trait, head key)` probes of its subtree; a global entry serves a module only when its own table has no row for any of them (`own_free`), and an answer that read own rows stays in the body memo. This replaces a visible-local-impls key: no key part is needed, and most goals still go global |
 | block-local impls not visible at the asking point | a probe that meets a hidden impl drops it, and the own-table rule keeps such answers out of the global memo |
-| which argument-owned impls the context sees | the `ImplUniverseId` for goals that may read the directory (section 3.2) |
+| which argument-owned impls the context sees | the impl universe for goals that may read the directory (section 3.2) |
 | unowned rows read | a scoped record is published with the universe filled in; an unscoped entry serves only a universe whose unowned rows add nothing to its probes |
 | trait availability (`Methods` only) | not keyed: `Methods` goals are not memoized |
 | associated-type bindings in the goal | not keyed: a goal with bindings skips the memo |
@@ -2625,7 +2620,7 @@ globally.** An entry goes to the global memo only when it has no
 placeholder, it completed (rule TS-7), it never met the depth cut, and
 it read no own-table row. Every other entry goes to the body memo.
 
-**Remapping.** Answers are stored as `CanonAnswer`, over placeholders and
+**Remapping.** Answers are stored over placeholders and
 global types, and mapped back through the caller's `CanonVars`. No entry
 holds a body-local `Ty` or `InferVar`, so a rollback cannot leave a
 dangling entry.
@@ -2780,7 +2775,7 @@ nested proof only in the memo, for `FailInfo`.
 | Use | TIR | Evidence recorded |
 | --- | --- | --- |
 | a trait method call with a known self type or a bound | `Call` with a `TraitMethod` callee | the choice: `Impl`, `Bound`, `TraitValue` or `Builtin` (`ChoiceKind`) |
-| a conversion to a trait value reference | `Coerce` of kind `RefToTraitValue` (or `Supertrait` from a child trait value) inside the new reference's `get` (`dynref.rs`) | the source and trait value types; the record holds no evidence word |
+| a conversion to a trait value reference | `Coerce` of kind `RefToTraitValue` (or `Supertrait` from a child trait value) inside the new reference's `get` | the source and trait value types; the record holds no evidence word |
 | a call through a trait value | `Call` or `Await`, with a trait-method callee | none: its method-level bounds are proven at the call and reach the erased body through the type witness (section 9.2) |
 
 A tuple template instance is an `Impl` choice and needs none of its own.
@@ -2951,7 +2946,7 @@ and environments are frozen and read through `&`.
 | `UnitImpls` (`arg_impls`, `unowned`) | per unit, built on first use | the run |
 | `UniverseImpls` (unowned rows, directory) | per impl universe | the run |
 | `ParamEnv` | per item, interned by `EnvKey` | the body; keys for the run |
-| `MemoEntry` (8 B) and `MemoRecord` | global or body memo | global: the run; body: the body |
+| `MemoRecord` | global or body memo | global: the run; body: the body |
 | tuple-template plans | per template, cached by the driver | the run |
 
 ## 13. Pathological Cases

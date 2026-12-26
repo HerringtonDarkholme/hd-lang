@@ -1,0 +1,279 @@
+## `hd check` and `hd lint` (`cli.check.*`, `cli.lint.*`, `cli.file.check-test`,
+## `cli.package.whole`): the compiler checks what the command line names
+## ([`pkg.command.compile`]), and this prints what it found. With `--fix` it
+## applies the safe fix-its first ([`pkg.diag.fix`]).
+##
+## Cost: the compiler's check and the reports. A fix also reads each file of
+## the package once, and each of its checks sends the texts that changed.
+use pkg.command.compile.{Check, Fixable, Level, check, files, fixed}
+use pkg.command.report.{HD_FAILURE, fail}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.diag.fix.{Names, Package, run as fix_package}
+use pkg.diag.record.{Report, error}
+use pkg.diag.render.{Summary, check_report, lines, summary_line}
+use pkg.host.Launcher
+use std.console.{eprint, print}
+use std.fs.{FsRead, FsWrite, read_text, write_atomic}
+use std.path.Path
+
+struct Options:
+    json: bool = false
+    ## Counts by file and code in place of the reports.
+    summary: bool = false
+    max_errors: u64? = .None
+    fix: bool = false
+    check: Check
+
+## The flags of `hd lint` that give a lint a level.
+fn level(word: string) -> Level?:
+    match word:
+        "--allow" => .Some(.Allow)
+        "--warn" => .Some(.Warn)
+        "--deny" => .Some(.Deny)
+        _ => .None
+
+fn at_least_one(value: string) -> Result[u64, string]:
+    match value.parse::[u64]():
+        .Ok(n) if n >= 1 => .Ok(n)
+        _ => .Err("`--max-errors` takes a whole number of at least 1, not `$value`")
+
+fn options(command: string, args: List[string]) -> Result[Options, string]:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut out = Options { check: Check {} }
+    let mut levels: List[(string, Level)] = []
+    lint := command == "lint"
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if flags.take(&mut words, word, &[.Format, .Jobs, .Package, .Target])?:
+            continue
+        flag := word.split("=").next().unwrap_or(word)
+        match level(flag):
+            .Some(level) if lint =>
+                name := words.value(word, flag, "`$flag` needs a lint name")?
+                levels.push((name.unwrap_or(""), level))
+                continue
+            _ => ()
+        match words.value(word, "--max-errors", "`--max-errors` needs a value")?:
+            .Some(value) =>
+                out.max_errors = .Some(at_least_one(value)?)
+                continue
+            .None => ()
+        match word:
+            "--fix" => out.fix = true
+            "--summary" => out.summary = true
+            "--tests" => out.check.test_code = true
+            "--all" => out.check.all = true
+            _ if word.starts_with("-") => return .Err("`hd $command` has no option `$word`")
+            _ if out.check.file.is_some() => return .Err("`hd $command` takes at most one FILE")
+            _ => out.check.file = .Some(word)
+    out.json = flags.json
+    out.check.packages = flags.packages
+    out.check.jobs = flags.jobs
+    out.check.target = flags.target
+    if lint:
+        out.check.levels = .Some(levels)
+    some := out.check.file.is_some() || !out.check.packages.is_empty()
+    if (
+        out.fix
+        && (some || out.check.test_code || out.summary || out.max_errors.is_some() || out.json)
+    ):
+        return .Err(
+            "`hd $command --fix` works on one whole package and takes no FILE, -p, --tests, --summary, --max-errors, or --format json",
+        )
+    if out.check.file.is_some() && !out.check.packages.is_empty():
+        return .Err("`hd $command` takes a FILE or `-p NAME`, not both")
+    .Ok(out)
+
+## `hd check`, or with the command `lint` `hd lint`.
+pub fn run!(command: string, args: List[string]) -> u8 $ Console + FsRead + FsWrite + Launcher:
+    options := match options(command, args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    if options.fix:
+        return fix!(command, options.check.levels)
+    let (modules_checked, reports) = match check!(&options.check):
+        .Ok(found) => found
+        .Err(why) => return fail(why)
+    let errors: u64 = 0
+    for report in &reports:
+        if report.is_error():
+            errors += 1
+    status := if errors > 0: HD_FAILURE else: 0
+    if options.json:
+        warnings := u64(reports.len()) - errors
+        summary := Summary { errors, warnings, status, modules_checked: .Some(modules_checked) }
+        print("${lines(&reports, true)}${summary_line(&summary)}")
+    else if reports.is_empty():
+        eprint("check result: ok.\n")
+    else:
+        eprint(check_report(&reports, options.summary, options.max_errors))
+    status
+
+## The package here, whose files a fix may change.
+struct Here:
+    files: List[Fixable]
+    # What each file held at first.
+    before: List[string]
+    levels: List[(string, Level)]?
+    launcher: *mut dyn Launcher
+    read: *dyn FsRead
+    write: *mut dyn FsWrite
+
+impl Package for Here:
+    fn check!(&mut self, texts: &List[string]) -> List[Report]:
+        let mut changed: List[(string, string)] = []
+        for i in 0..texts.len():
+            if texts[i] != self.before[i]:
+                changed.push((self.files[i].listed, texts[i]))
+        found := $.with(Launcher=self.launcher):
+            fixed!(self.levels.clone(), &changed)
+        match found:
+            .Ok(reports) => reports
+            .Err(why) => [error(why)]
+
+    ## A file edited while fixing ran is left as it is.
+    fn write!(&mut self, file: usize, text: string) -> Result[void, string]:
+        path := Path(self.files[file].path)
+        $.with(FsRead=self.read, FsWrite=self.write):
+            now := read_text!(path).map_err(fn(e): "$e")?
+            if now != self.before[file]:
+                return .Err("the file changed while fixes ran, so it is left as it is")
+            write_atomic!(path, text.to_utf8()).map_err(fn(e): "$e")
+
+fn fix!(
+    command: string,
+    levels: List[(string, Level)]?,
+) -> u8 $ Console + FsRead + FsWrite + Launcher:
+    listed := match files!(command):
+        .Ok(files) => files
+        .Err(why) => return fail(why)
+    let mut files: List[Fixable] = []
+    let mut before: List[string] = []
+    for file in listed:
+        match read_text!(Path(file.path)):
+            .Ok(text) =>
+                files.push(file)
+                before.push(text)
+            # The check says what is wrong with it.
+            .Err(_) => ()
+    names := Names::new([for file in &files => file.shown])
+    let mut here = Here {
+        files,
+        before: before.clone(),
+        levels,
+        launcher: $.use(Launcher),
+        read: $.use(FsRead),
+        write: $.use(FsWrite),
+    }
+    done := fix_package!(&mut here, command, &names, before, command == "lint")
+    eprint(done.text)
+    if done.failed: HD_FAILURE else: 0
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.diag.record.{Edit, Fix, Place, write_reports}
+    use pkg.types.wire.{Writer, reader, writer}
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, write_text}
+    use std.testing.it_each
+
+    ## An error in `src/a.hd` whose fix-it puts an `a` first.
+    fn found() -> Report:
+        edit := Edit { file: "src/a.hd", start: 0, end: 0, text: "a" }
+        Report {
+            code: .Some("unknown-name"),
+            message: "no `a`",
+            place: Place { file: .Some("src/a.hd"), line: .Some(1), column: .Some(1) },
+            fixes: [Fix { message: "insert a", exact: true, edits: [edit] }],
+        }
+
+    ## A compiler that finds no fault with a text that a job sends it.
+    fn compiler(job: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(job)
+        let mut w = writer()
+        match r.str():
+            "check" =>
+                w.u64(3)
+                write_reports(&mut w, &(if r.u8() == 0: [] else: [found()]))
+            "files" =>
+                w.len(2)
+                for text in ["gone.hd", "gone.hd", "/w/gone.hd", "src/a.hd", "a.hd", "/w/src/a.hd"]:
+                    w.str(text)
+            _ =>
+                let mut report = found()
+                # No level is given.
+                if r.u8() == 1 && r.count() == 0:
+                    report.code = .Some("redundant-let-mut")
+                changed := r.count() == 1
+                if changed && (r.str(), r.str()) != ("a.hd", "ab\n"):
+                    return .Err("another text")
+                write_reports(&mut w, &(if changed: [] else: [report]))
+        .Ok(w.bytes)
+
+    ## A command's status, what it wrote, and `src/a.hd` after it.
+    fn ran!(line: string) -> string:
+        console := MemoryConsole::new()
+        disk := MemoryFs::new()
+        let words: List[string] = line.split(" ").collect()
+        $.with(
+            Console=console,
+            FsRead=disk,
+            FsWrite=disk,
+            Launcher=box(FakeLauncher { compiled: compiler }),
+        ):
+            $.use(FsWrite).create_dir_all!(Path("/w/src")).unwrap()
+            write_text!(Path("/w/src/a.hd"), "b\n").unwrap()
+            status := run!(words[0], words.slice(1, words.len()))
+            text := read_text!(Path("/w/src/a.hd")).unwrap().trim_end()
+            "$status $text ${console.output().join("")}|${console.error_output().join("")}"
+
+    it_each("a command prints what the compiler found", [
+        ("check --all", "0 b |check result: ok.\n"),
+        ("lint --jobs 2", "0 b |check result: ok.\n"),
+        (
+            "check --format json",
+            "0 b {\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"status\":0,\"modules_checked\":3}\n|",
+        ),
+        ("check --summary a.hd", "101 b |error: src/a.hd: unknown-name: 1\n"),
+        ("check a.hd", "101 b |error: src/a.hd:1:1: unknown-name: no `a`\n"),
+        ("check --fix", "0 ab |fixed: src/a.hd:1:1: unknown-name: insert a\n"),
+        ("lint --fix", "0 ab |fixed: src/a.hd:1:1: redundant-let-mut: insert a\n"),
+        ("check --max-errors 0", "101 b |error: `--max-errors` takes a whole number"),
+        ("check --max-errors", "101 b |error: `--max-errors` needs a value"),
+        ("check --deny x", "101 b |error: `hd check` has no option `--deny`"),
+        ("lint --deny", "101 b |error: `--deny` needs a lint name"),
+        ("check a.hd b.hd", "101 b |error: `hd check` takes at most one FILE"),
+        ("check a.hd -p x", "101 b |error: `hd check` takes a FILE or `-p NAME`, not both"),
+        ("lint --fix --tests", "101 b |error: `hd lint --fix` works on one whole package"),
+    ], body=fn!(row: (string, string)):
+        said := ran!(row._0)
+        assert(said.starts_with(row._1), said)
+    )
+
+    it("a job holds each part of the command line"):
+        let mut w: Writer = writer()
+        w.str("check")
+        w.u8(0)
+        w.len(1)
+        w.str("ui")
+        w.u8(1)
+        w.u8(0)
+        w.u8(1)
+        w.str("wasm64")
+        w.u64(2)
+        w.u8(1)
+        w.len(1)
+        w.str("style")
+        w.u8(3)
+        expected := w.bytes
+        asked := fn(job: List[u8]) -> Result[List[u8], string]:
+            .Err(if job == expected: "as it is" else: debug(job))
+        console := MemoryConsole::new()
+        disk := MemoryFs::new()
+        launcher := box(FakeLauncher { compiled: asked })
+        args := ["--deny=style", "-p", "ui", "--tests", "--target=wasm64", "--jobs", "2"]
+        $.with(Console=console, FsRead=disk, FsWrite=disk, Launcher=launcher):
+            assert_equal(run!("lint", args), 101)
+        assert_equal(console.error_output().join(""), "error: as it is\n")

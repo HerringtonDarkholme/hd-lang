@@ -493,48 +493,19 @@ fn builtin_operations_survive_eager_and_lazy_interfaces() -> Result<(), &'static
         BuiltinOp::Copysign,
         BuiltinOp::RuntimeType,
     ];
-    let value = run.pool.intern_ty(&TyData::Prim(Prim::I32));
-    let reference = |mutable| {
-        run.pool.intern_ty(&TyData::Ref {
-            inner: value,
-            mutable,
-            counted: false,
-        })
-    };
-    let shared = reference(false);
-    // Vary positions independently of the opcode. This tests the declaration
-    // contract in the codec, independently of which signatures std supplies.
     for op in operations {
         assert_eq!(BuiltinOp::from_byte(op as u8), Some(op));
-        for (params, expected) in [
-            ([value, value], Some(0)),
-            ([shared, value], Some(1)),
-            ([value, shared], Some(2)),
-            ([shared, shared], Some(3)),
-            ([shared, reference(true)], None),
-        ] {
-            let mut items = run.items();
-            let ItemData::Fn(sig, _) = &mut items[1].data else {
-                return Err("function signature");
-            };
-            sig.params = vec![
-                (run.syms.intern("lhs"), params[0]),
-                (run.syms.intern("rhs"), params[1]),
-            ];
-            assert_eq!(items[1].builtin_reads(&run.pool), None);
-            let ItemData::Fn(_, attrs) = &mut items[1].data else {
-                return Err("function attributes");
-            };
-            attrs.call.builtin = Some(op);
-            let bytes =
-                encode_items(&names, &items, &[], &[]).map_err(|_| "encode intrinsic operation")?;
-            let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
-            let (lazy, _) =
-                decode_lazy(&fresh.names(), Arc::from(bytes)).ok_or("lazy operation")?;
-            for item in [&decoded[1], lazy.get(1).ok_or("lazy declaration")?] {
-                assert_eq!(item.builtin(), Some(op));
-                assert_eq!(item.builtin_reads(&fresh.pool), expected);
-            }
+        let mut items = run.items();
+        let ItemData::Fn(_, attrs) = &mut items[1].data else {
+            return Err("function attributes");
+        };
+        attrs.call.builtin = Some(op);
+        let bytes =
+            encode_items(&names, &items, &[], &[]).map_err(|_| "encode intrinsic operation")?;
+        let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
+        let (lazy, _) = decode_lazy(&fresh.names(), Arc::from(bytes)).ok_or("lazy operation")?;
+        for item in [&decoded[1], lazy.get(1).ok_or("lazy declaration")?] {
+            assert_eq!(item.builtin(), Some(op));
         }
     }
     for invalid in (BuiltinOp::RuntimeType as u8 + 1)..=u8::MAX {

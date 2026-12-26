@@ -25,7 +25,7 @@ use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, PathId, SliceSort as _};
 use hd_cache::EntryKind;
 use hd_mono::layout::Sub;
 use hd_mono::told::Trace;
-use hd_tir::ir::{Body, u32_of};
+use hd_tir::{Body, u32_of};
 use hd_types::wire::{TableWriter, Tables, with_parts};
 use hd_types::{Ty, TyData, TyList};
 
@@ -52,10 +52,10 @@ pub(crate) struct Scans {
 
 impl Run<'_> {
     /// Where the scans of the instance whose owned form has the store key
-    /// `owned` and the sections `form` are kept: its hash, and the rows of
-    /// what it was made from.
-    pub(super) fn scans_at(owned: Hash128, form: [&[u8]; 4]) -> Scans {
-        let mut key = StableHasher::new("scans-v3");
+    /// `owned` and the sections `form` are kept: itself or its hash, and what
+    /// it was made from.
+    pub(super) fn scans_at(owned: Hash128, form: [&[u8]; 2]) -> Scans {
+        let mut key = StableHasher::new("scans-v4");
         key.hash(owned);
         let mut of = StableHasher::new("scans-of-v1");
         for section in form {
@@ -71,7 +71,7 @@ impl Run<'_> {
     }
 
     /// [`Run::scans_at`] with what the store holds there.
-    pub(super) fn stored_scans(&self, owned: Hash128, form: [&[u8]; 4]) -> Scans {
+    pub(super) fn stored_scans(&self, owned: Hash128, form: [&[u8]; 2]) -> Scans {
         let mut scans = Self::scans_at(owned, form);
         let sections = self.fetch(EntryKind::Scans, scans.key);
         scans.kept = sections.and_then(|sections| self.read_scans(&sections, scans.of));
@@ -88,7 +88,7 @@ impl Run<'_> {
         p: &ProgramTables,
         n: Node,
         owned: Hash128,
-        form: [&[u8]; 4],
+        form: [&[u8]; 2],
         body: &Body,
     ) {
         if n.1 != TyList::EMPTY && !self.hides(body) {
@@ -222,7 +222,7 @@ impl Run<'_> {
     /// hides (`types.opaque`): that function's body, which no declaration
     /// holds, says what it is.
     fn hides(&self, body: &Body) -> bool {
-        let mut types: Vec<Ty> = body.ty.iter().chain(&body.local_ty).copied().collect();
+        let mut types: Vec<Ty> = body.values().to_vec();
         let mut seen = HashSet::default();
         while let Some(t) = types.pop() {
             if !self.pool.has_opaque(t) || !seen.insert(t) {

@@ -1,0 +1,392 @@
+## A machine for the tests of the commands, and a compiler that says what it is
+## asked.
+use pkg.command.machine.FakeLauncher
+use pkg.deps.machine.Machine
+use pkg.deps.testing.{FakeMachine, json_repository}
+use pkg.diag.record.{Report, write_reports}
+use pkg.host.Launcher
+use pkg.host_abi.c.{Table, encode}
+use pkg.host_abi.schema.{Contract, Identity, Interface}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
+use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
+use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
+use std.path.Path
+use std.process.{Process, ScriptedProcess}
+use std.testing.assert
+use std.time.{Clock, ManualClock, Timestamp}
+
+## The manifest of the package `shop`.
+pub let SHOP: string = "[package]\nname = \"shop\"\n"
+
+## A disk, git with the repository github.com/acme/json, a compiler, and what a
+## command prints.
+pub struct World:
+    files: *mut MemoryFs
+    # Each question that commands asked about the files.
+    asked: *mut List[string] = box([])
+    git: *mut FakeMachine
+    ## The environment variables that a command sees beside `HOME`.
+    pub env: List[(string, string)] = []
+    ## How many commands have run, a millisecond apart.
+    ran: *mut List[i64] = box([])
+    ## The lines of standard input.
+    pub input: List[string] = []
+    pub compiler: *mut Compiler = box(Compiler {})
+
+impl World:
+    ## A world with `files` on its disk, whose working directory is `/work`.
+    pub fn new!(files: List[(string, string)]) -> World:
+        git := json_repository()
+        $.with(FsWrite=git.files):
+            create_dir_all!(Path("/work")).unwrap()
+            for (path, text) in files:
+                create_dir_all!(Path(path).parent().unwrap()).unwrap()
+                write_text!(Path(path), text).unwrap()
+        World { files: git.files, git }
+
+    ## Runs a command with the words of `line`: its status, its output and
+    ## its error output.
+    pub fn run!(
+        &self,
+        command: fn!(List[
+            string,
+        ]) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys,
+        line: string,
+    ) -> (u8, string, string):
+        console := MemoryConsole::new()
+        let args: List[string] = line.split(" ").filter(fn(word): word != "").collect()
+        let mut env: Map[string, string] = { "HOME": "/home/a" }
+        for (name, value) in &self.env:
+            env[name] = value
+        self.ran.push(1)
+        compiler := self.compiler
+        launcher := box(FakeLauncher { compiled: fn(job): compiler.answer(job) })
+        $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4 + i64(self.ran.len()))),
+            Console=console,
+            ConsoleInput=ScriptedInput::new(self.input.clone()),
+            Env=ScriptedEnv::new(env),
+            FsRead=box(Counted { files: self.files, asked: self.asked }),
+            FsWrite=self.files,
+            Launcher=launcher,
+            Machine=self.git,
+            Process=ScriptedProcess::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/work", "os": "linux" }),
+        ):
+            status := command!(args)
+            (status, console.output().join(""), console.error_output().join(""))
+
+    ## Each version that a fetch started for.
+    pub fn fetched(&self) -> List[string]:
+        self.git.fetched.clone()
+
+    ## How often commands asked about the files so far.
+    pub fn questions(&self) -> usize:
+        self.asked.len()
+
+    pub fn text!(&self, path: string) -> string:
+        $.with(FsRead=self.files):
+            read_text!(Path(path)).unwrap_or("no $path")
+
+    pub fn write!(&self, path: string, text: string) -> void:
+        $.with(FsWrite=self.files):
+            create_dir_all!(Path(path).parent().unwrap()).unwrap()
+            write_text!(Path(path), text).unwrap()
+
+    ## The path of each file below `directory`.
+    pub fn files!(&self, directory: string) -> string:
+        $.with(FsRead=self.files):
+            entries := walk!(Path(directory)).unwrap()
+            let paths: List[string] = entries.iter()
+                .filter(fn(e): e.kind != .Directory)
+                .map(fn(e): "${e.path}")
+                .collect()
+            paths.join(" ")
+
+## The files of `files`, which writes down each question about them.
+struct Counted:
+    files: *mut MemoryFs
+    asked: *mut List[string]
+
+impl FsRead for Counted:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        self.asked.push("read $path")
+        self.files.read_bytes!(path)
+
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        self.asked.push("read $path")
+        self.files.read_text!(path)
+
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        self.asked.push("list $path")
+        self.files.list_dir!(path)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.asked.push("stat $path")
+        self.files.stat!(path)
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        self.asked.push("canonicalize $path")
+        self.files.canonicalize!(path)
+
+## A compiler that writes down each job that a command gives it, and makes the
+## same module of every program.
+pub struct Compiler:
+    ## A line for each job.
+    pub said: List[string] = []
+    ## The reports of each build. One with an error has no module.
+    pub reports: List[Report] = []
+    pub contract: Contract = Contract {}
+    pub tables: List[Table] = []
+    pub needs: List[string] = []
+    pub text: string? = .None
+    ## Whether an image that a job names is there, of the same inputs.
+    pub there: bool = false
+    ## The kind of answer to `prebuilt`, and its text.
+    pub prebuilt: (u8, string) = (0, "")
+    ## The status of each durable run, with what is written of it.
+    pub runs: List[(u8, KeptAs)] = []
+    ## Why a durable run is refused: 0 for one that is not, 1 for one that is
+    ## missing, 2 for the text.
+    pub refusal: (u8, string) = (0, "")
+    ## The C libraries that a module needs, each its name and its path, and the
+    ## refusal of one that is missing.
+    pub libraries: List[(string, string)] = []
+    pub missing: List[Report] = []
+    ## The files whose hash is another one, by their ends.
+    pub changed: List[string] = []
+    ## The program that has a run's host providers.
+    pub providers: (string?, string)? = .None
+
+## What is said of a durable run's status.
+pub enum KeptAs:
+    Nothing
+    Count(number: u64)
+    Why(text: string)
+
+fn text(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+## The next byte's bit, as ` name` or nothing.
+fn flag(r: &mut Reader, name: string) -> string:
+    if r.u8() == 0: "" else: " $name"
+
+fn shown(value: string?, name: string) -> string:
+    match value:
+        .Some(value) => " $name=$value"
+        .None => ""
+
+fn grants(r: &mut Reader) -> string:
+    let said = ""
+    for _ in 0..r.count():
+        said += " ${r.str()}:"
+        match r.u8():
+            0 => said += "all"
+            1 => said += "deny"
+            _ =>
+                entries := [for _ in 0..r.count() => r.str()]
+                said += entries.join(",")
+    said
+
+fn engine(r: &mut Reader) -> string:
+    if r.u8() == 0: " node" else: " wasmtime"
+
+impl Compiler:
+    ## Gives the module the package host trait `disk.Disk`.
+    pub fn with_trait(*mut self) -> void:
+        identity := Identity { package: "shop", version: "1.0.0", trait_path: "disk.Disk" }
+        disk := Interface {
+            identity,
+            module: "hd:pkg:disk",
+            selectors: ["pkg.disk.Disk"],
+            handle: false,
+            methods: [],
+        }
+        self.contract = Contract { interfaces: [disk] }
+
+    ## The lines since the last call.
+    pub fn lines(*mut self) -> List[string]:
+        said := self.said.clone()
+        self.said = []
+        said
+
+    fn answer(*mut self, job: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(job)
+        let mut w = writer()
+        kind := r.str()
+        said := match kind:
+            "programs" =>
+                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()} now=${r.u64()}"
+                directories := [for _ in 0..r.count() => r.str()]
+                assert(r.str().contains("\"programs\""))
+                w.len(directories.len())
+                for k in 0..directories.len():
+                    w.u8(0)
+                    w.u64(u64(k))
+                "$builds ${directories.join(" ")}"
+            "single" =>
+                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
+                w.u64(0)
+                "$builds ${r.str()}${shown(text(&mut r), "text")}"
+            "module" => self.module(&mut r, &mut w)
+            "package" =>
+                write_reports(&mut w, &self.reports)
+                number := r.u64()
+                c_tables := r.u8() == 1
+                self.put_c_tables(&mut w, c_tables && self.reports.is_empty())
+                " $number${(if c_tables: " c-tables" else: "")}"
+            "write" => " ${r.u64()} ${r.str()}"
+            "native" => " ${r.u64()}${flag(&mut r, "epochs")} ${r.str()}"
+            "prebuilt" =>
+                path := r.str()
+                image := r.u8() == 1
+                let (kind, why) = self.prebuilt
+                w.u8(kind)
+                if kind == 0:
+                    w.u8(1)
+                    self.put_module(&mut w, image, false)
+                else:
+                    w.str(why)
+                " $path${(if image: " image" else: "")}"
+            "libraries" =>
+                write_reports(&mut w, &self.missing)
+                w.len(self.libraries.len())
+                for (name, path) in &self.libraries:
+                    for text in ["hd:pkg:$name", name, "shop", "x86_64-unknown-linux-gnu", path]:
+                        w.str(text)
+                w.len(2)
+                w.str("Clock")
+                w.u8(0)
+                w.str("FsRead")
+                w.u8(2)
+                w.len(1)
+                w.str("/work/data")
+                " ${r.u64()} ${r.u64()}"
+            "digest" =>
+                path := r.str()
+                w.str(
+                    (if self.changed.any(fn(end): path.ends_with(*end)): "1" else: "0").repeat(64)
+                )
+                " $path"
+            "runs" =>
+                w.len(self.runs.len())
+                for (id, (status, detail)) in self.runs.iter().enumerate():
+                    w.str("$id".repeat(32))
+                    w.str("p$id")
+                    w.u64(951786123000000009)
+                    w.u64(3)
+                    w.u8(status)
+                    match detail:
+                        .Nothing => ()
+                        .Count(number) => w.u64(number)
+                        .Why(text) => w.str(text)
+                " ${r.str()}"
+            "cancel" =>
+                w.u8(self.refusal._0)
+                if self.refusal._0 == 2:
+                    w.str(self.refusal._1)
+                " ${r.str()} ${r.str()}"
+            "providers" =>
+                match self.providers:
+                    .None => w.u8(0)
+                    .Some((package, file)) =>
+                        w.u8(1)
+                        w.u8(if package.is_some(): 1 else: 0)
+                        for package in package:
+                            w.str(package)
+                        w.str(file)
+                " ${r.str()} ${r.str()}"
+            "resume" =>
+                run := " ${r.str()} ${r.str()}"
+                let limit = ""
+                if r.u8() == 1:
+                    limit = " limit=${r.u64()}"
+                json := flag(&mut r, "json")
+                program := match r.u8():
+                    0 => ""
+                    1 => " program=${r.u64()}"
+                    _ => " unloaded=${r.str()}"
+                w.u8(self.refusal._0)
+                if self.refusal._0 == 2:
+                    w.str(self.refusal._1)
+                "$run$limit$json$program"
+            _ =>
+                let mut setup = reader(r.blob())
+                let (said, durable) = exec(&mut setup, &mut r)
+                write_reports(&mut w, &[])
+                w.u8(if durable: 1 else: 0)
+                if durable:
+                    w.str("abc")
+                said
+        self.said.push("$kind$said")
+        .Ok(w.bytes)
+
+    fn module(*mut self, r: &mut Reader, w: &mut Writer) -> string:
+        program := " ${r.u64()}${shown(text(r), "entry")}${flag(r, "release")}${engine(r)}"
+        features := match r.u8():
+            0 => " own"
+            1 => " portable"
+            _ => " chosen"
+        c_tables := r.u8() == 1
+        image := flag(r, "image")
+        epochs := flag(r, "epochs")
+        there := text(r)
+        write_reports(w, &self.reports)
+        if !self.reports.is_empty():
+            w.u8(0)
+        else:
+            w.u8(1)
+            taken := self.there && there.is_some()
+            self.put_module(w, taken, c_tables && !taken)
+        "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
+
+    fn put_module(*mut self, w: &mut Writer, image: bool, c_tables: bool) -> void:
+        w.u8(if image: 1 else: 0)
+        w.len(self.needs.len())
+        for need in &self.needs:
+            w.str(*need)
+        w.blob(&(if self.contract.interfaces.is_empty(): [] else: self.contract.encode()))
+        w.blob(&encode(&self.tables))
+        match self.text:
+            .Some(text) =>
+                w.u8(1)
+                w.str(text)
+            .None => w.u8(0)
+        self.put_c_tables(w, c_tables)
+        w.u64(7)
+
+    fn put_c_tables(*mut self, w: &mut Writer, there: bool) -> void:
+        w.u8(if there: 1 else: 0)
+        if there:
+            w.len(self.tables.len())
+            for _ in &self.tables:
+                w.str("disk.Disk")
+                w.str("disk")
+            w.blob(&encode(&self.tables))
+
+## The job, and whether it starts a durable run.
+fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
+    name := setup.str()
+    args := [for _ in 0..setup.count() => setup.str()]
+    how := "${engine(setup)}${flag(setup, "optimized")}"
+    table := grants(setup)
+    directory := text(setup)
+    flags := grants(setup)
+    let limit = ""
+    if setup.u8() == 1:
+        limit = " limit=${setup.u64()}"
+    ends := "${shown(text(setup), "profile")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
+    module := r.u64()
+    program := match r.u8():
+        0 => ""
+        1 => " program=${r.u64()}"
+        _ =>
+            libraries := [for _ in 0..r.count() => [for _ in 0..5 => r.str()].join(",")]
+            " copied=${libraries.join(";")}"
+    here := shown(text(r), "here")
+    let durable = ""
+    if r.u8() == 1:
+        durable = " durable=${r.str()}${shown(text(r), "of")}:${r.str()}"
+    said := " $module $name(${args.join(",")})$how$program$here$durable${shown(directory, "in")} table:$table caps:$flags$limit$ends"
+    (said, durable != "")

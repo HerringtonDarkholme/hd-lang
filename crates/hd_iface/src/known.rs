@@ -8,7 +8,6 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::BoundaryItems;
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -24,8 +23,13 @@ pub const TESTING_MODULE: &str = "std.testing";
 /// (`std-testing.runner.engine`).
 pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
-pub(crate) const CHECKED_MODULE: &str = "std.rt.checked";
+pub const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
+/// The runtime allocator's module.
+pub const ALLOC_MODULE: &str = "std.rt.alloc";
+/// The hooks of the checked runtime's report, which only a build that asks
+/// for the report links (#2308).
+pub const REPORT_MODULE: &str = "std.rt.checked_report";
 pub(crate) const FORMAT_MODULE: &str = "std.format";
 pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
 /// The modules of the collections whose raw buffers std walks, each with
@@ -36,7 +40,7 @@ pub(crate) const MAP_MODULE: &str = "std.collections.map";
 pub(crate) const OPTION_MODULE: &str = "std.option";
 pub(crate) const RESULT_MODULE: &str = "std.result";
 pub(crate) const TEXT_MODULE: &str = "std.text";
-pub(crate) const NUM_MODULE: &str = "std.num";
+pub const NUM_MODULE: &str = "std.num";
 
 /// `std.simd`, whose `Simd` and `Mask` are compiler-known types
 /// (`types.simd.known`). No language rule needs it, so it is no
@@ -254,11 +258,14 @@ pub struct KnownItems {
     /// map literal build through (`expr.list.builder`, `expr.map.builder`).
     pub from_list_literal: DefId,
     pub from_map_literal: DefId,
-    /// The trait items a sequence or a map crosses a host boundary
-    /// through (`module.boundary.sequence`, `module.boundary.map-traits`):
-    /// `std.rt.AsSpan` and `run_of_room`, and the literal builders' and
-    /// the cursors' methods.
-    pub boundary: BoundaryItems,
+    /// The list protocol that a list built in generated code uses
+    /// (`std-iter.literal.traits`): `FromListLiteral.literal_with_capacity`
+    /// and `literal_push`.
+    pub list_with_capacity: DefId,
+    pub list_push: DefId,
+    /// `Iterable.into_iter` and `Iterator.next`.
+    pub into_iter: DefId,
+    pub next: DefId,
     pub from: DefId,
     pub error: DefId,
     // std.ops: cleanup protocols and the auto-registration marker
@@ -286,9 +293,6 @@ pub struct KnownItems {
     /// The built-ins `std.remote.remote` and `std.remote.handle_call`
     /// (`module.remote.builtin.remote`, `module.remote.handle-call`).
     pub remote_fn: DefId,
-    /// `std.remote.Stub`, the type whose generated methods are every
-    /// remote trait's stub (`module.remote.stub`).
-    pub stub: DefId,
     pub handle_call: DefId,
     // std.task
     pub suspend: DefId,
@@ -332,7 +336,7 @@ pub struct KnownItems {
     pub hold_room: DefId,
     pub checked_free_acyclic: DefId,
     /// The `std.host` functions a host boundary calls
-    /// (`hd_mono::HostItems`).
+    /// (`pkg.mono.env.HostItems`).
     pub host_encode: DefId,
     pub host_decode: DefId,
     pub package_encode: DefId,
@@ -379,32 +383,6 @@ pub struct KnownItems {
 }
 
 impl KnownItems {
-    /// A `Wire` crossing parameter of type `fn(..) -> T` as its callee holds
-    /// it (`fn.crossing.lift`): `fn(bool, ..) -> Result[C, List[u8]]`, where
-    /// `C` is the call's value, `T` or its cold `Suspend[T]`. For `false` it
-    /// runs the literal here; for `true` it gives the literal's frame.
-    #[must_use]
-    pub fn crossing_code(&self, pool: hd_types::Types<'_>, f: hd_types::Ty) -> hd_types::Ty {
-        use hd_types::{AdtId, Ty, TyData};
-        let TyData::Fn {
-            result, suspends, ..
-        } = pool.get(f)
-        else {
-            return f;
-        };
-        let value = if suspends {
-            pool.applied(self.suspend, result)
-        } else {
-            result
-        };
-        let bytes = pool.applied(self.list, Ty::prim(hd_types::Prim::U8));
-        let result = pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(self.result),
-            pool.list(&[value, bytes]),
-        ));
-        pool.fn_led(f, Ty::BOOL, Some((result, false))).unwrap_or(f)
-    }
-
     /// Every known item, by its path. The ids exist whether or not the run
     /// declares the item; comparing against an absent one never matches.
     #[must_use]
@@ -583,34 +561,13 @@ impl KnownItems {
             iterable: item("std.iter", "Iterable"),
             from_list_literal: item("std.iter", "FromListLiteral"),
             from_map_literal: item("std.iter", "FromMapLiteral"),
-            boundary: {
-                let as_span = item("std.rt.memory", "AsSpan");
-                let list = item("std.iter", "FromListLiteral");
-                let map = item("std.iter", "FromMapLiteral");
-                let iterable = item("std.iter", "Iterable");
-                let iterator = item("std.iter", "Iterator");
-                let exact = item("std.iter", "ExactSizeIterator");
-                BoundaryItems {
-                    as_span,
-                    from_list: list,
-                    from_map: map,
-                    span_base: trait_method(as_span, "span_base"),
-                    span_len: trait_method(as_span, "span_len"),
-                    room: item("std.rt.memory", "room"),
-                    run_of_room: item("std.rt.memory", "run_of_room"),
-                    list_with_capacity: trait_method(list, "literal_with_capacity"),
-                    push: trait_method(list, "literal_push"),
-                    extend_run: trait_method(list, "literal_extend_run"),
-                    map_with_capacity: trait_method(map, "literal_with_capacity"),
-                    insert: trait_method(map, "literal_insert"),
-                    iterable,
-                    into_iter: trait_method(iterable, "into_iter"),
-                    iterator,
-                    next: trait_method(iterator, "next"),
-                    exact,
-                    len: trait_method(exact, "len"),
-                }
-            },
+            list_with_capacity: trait_method(
+                item("std.iter", "FromListLiteral"),
+                "literal_with_capacity",
+            ),
+            list_push: trait_method(item("std.iter", "FromListLiteral"), "literal_push"),
+            into_iter: trait_method(item("std.iter", "Iterable"), "into_iter"),
+            next: trait_method(item("std.iter", "Iterator"), "next"),
             from: item("std.convert", "From"),
             error: item("std.error", "Error"),
             suspend,
@@ -640,7 +597,6 @@ impl KnownItems {
             remote,
             cross_error: item(REMOTE_MODULE, "CrossError"),
             remote_fn: item(REMOTE_MODULE, "remote"),
-            stub: item(REMOTE_MODULE, "Stub"),
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
     }

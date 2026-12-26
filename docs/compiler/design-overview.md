@@ -67,7 +67,7 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 | Coherence | impl heads of units that do not name each other | `overlapping-impl` | one task | `coh` part of `graph` | every built interface |
 | Init order | init summaries of a unit's modules | statement order, `top-level-read-before-initialization` | unit | `init` part of `graph` | `init_key` |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
-| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
+| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `pkg.program.stored` |
 
 A unit's own check finds its overlaps with the impls its heads can name.
 `Coherence` (`hd_driver::Run::coherence`) runs when any interface changes
@@ -93,7 +93,7 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
   check waits for it; `PackageResult` does.
 - A `ModulePrep(m)` task waits for the interfaces of its unit's
   closure, then checks and publishes the module on a cache miss.
-- The driver interns one `ImplUniverseId` per solving context: the
+- The driver interns one impl universe per solving context: the
   module's bodies, its test overlay, each `HeaderCheck(F)` and each
   derive instance ([crates/hd_sched/DESIGN.md §6.1](../../crates/hd_sched/DESIGN.md)).
   It adds no edge to the graph.
@@ -158,6 +158,6 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
    derive `serde` just for the package stage's messages;
-   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run`, `hd_run_wasmtime` and `hd_lsp`, whose protocol types are `ls-types`'s serde structs; no compiler crate depends on `hd_lsp`.
+   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

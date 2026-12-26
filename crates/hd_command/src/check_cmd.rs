@@ -1,12 +1,13 @@
-//! `hd check [FILE] [--tests | --all] [--format json]` (`cli.package.whole`, `cli.check.*`,
-//! `cli.file.check-test`, `cli.json.*`): the pipeline through checking and
-//! coherence, with no collection or emission.
+//! The checks of `hd check [FILE] [--tests | --all]` and `hd lint`
+//! (`cli.package.whole`, `cli.check.*`, `cli.file.check-test`): the pipeline
+//! through checking and coherence, with no collection or emission. The
+//! program `hd` reads the command line and prints the report
+//! (`selfhost/src/command/check.hd`).
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,80 +15,24 @@ use hd_cache::{CacheStore, DeferredStore};
 use hd_diag::Code;
 use hd_driver::{Goal, Host, Output};
 
-use hd_project::{ModuleTable, Role, SourceSet, role_of};
+use hd_project::{Role, SourceSet, role_of};
 
 use crate::linter::{Linter, Policy, Refused};
-use crate::report::{self, Diag, Summary};
-use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail, package_of_cwd};
+use crate::report::{self, Diag};
+use crate::{Wall, disk, executor};
 
 /// What `hd check` was asked for.
 #[derive(Default)]
-struct Options {
-    file: Option<OsString>,
-    json: bool,
-    summary: bool,
-    max_errors: Option<usize>,
+pub(crate) struct Options {
+    pub(crate) file: Option<OsString>,
     /// `--tests`: also the test code (`cli.check.tests`).
-    tests: bool,
+    pub(crate) tests: bool,
     /// `--all`: also the test code and the tasks (`cli.check.all`).
-    all: bool,
+    pub(crate) all: bool,
     /// The members `-p NAME` selects (`cli.workspace.select.anywhere`).
-    packages: Vec<String>,
-    lint: Option<Arc<Linter>>,
-    /// Apply the safe fix-its of this command before reporting what remains.
-    fix: bool,
-}
-
-fn options(args: &[OsString], command: &str) -> Result<Options, String> {
-    let mut o = Options::default();
-    let mut flags = Flags::default();
-    let mut i = 0;
-    while i < args.len() {
-        if flags.take(
-            args,
-            &mut i,
-            &[Flag::Format, Flag::Jobs, Flag::Package, Flag::Target],
-        )? {
-            continue;
-        }
-        let a = &args[i];
-        i += 1;
-        let text = a.to_string_lossy();
-        let switch = match text.as_ref() {
-            "--fix" => Some(&mut o.fix),
-            "--summary" => Some(&mut o.summary),
-            "--tests" => Some(&mut o.tests),
-            "--all" => Some(&mut o.all),
-            _ => None,
-        };
-        if let Some(on) = switch {
-            *on = true;
-            continue;
-        }
-        let max = if text == "--max-errors" {
-            let value = args.get(i).ok_or("`--max-errors` needs a value")?;
-            i += 1;
-            Some(value.to_string_lossy().into_owned())
-        } else {
-            text.strip_prefix("--max-errors=").map(str::to_owned)
-        };
-        if let Some(value) = max {
-            match value.parse::<usize>() {
-                Ok(n) if n >= 1 => o.max_errors = Some(n),
-                _ => {
-                    return Err(format!(
-                        "`--max-errors` takes a whole number of at least 1, not `{value}`"
-                    ));
-                }
-            }
-        } else if text.starts_with('-') {
-            return Err(format!("`hd {command}` has no option `{text}`"));
-        } else if o.file.replace(a.clone()).is_some() {
-            return Err(format!("`hd {command}` takes at most one FILE"));
-        }
-    }
-    (o.json, o.packages) = (flags.json, flags.packages);
-    Ok(o)
+    pub(crate) packages: Vec<String>,
+    /// `hd lint`'s, with the levels of its flags.
+    pub(crate) lint: Option<Arc<Linter>>,
 }
 
 /// A program to check.
@@ -109,24 +54,25 @@ fn targets(
     command: &str,
 ) -> Result<Vec<Target>, String> {
     let Some(file) = file else {
-        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if let Some(members) = disk::scope(&cwd, packages)? {
-            let mut selection = disk::WorkspaceSelection::default();
-            return members
-                .into_iter()
-                .map(|(dir, rel)| {
+        let found = disk::targets(packages)?;
+        if let Some(members) = found.members {
+            let programs = disk::load_members(&members)?;
+            return (programs.into_iter().zip(members))
+                .map(|(program, member)| {
                     Ok(Target {
-                        program: selection.load(&dir)?,
+                        program: program?,
                         only: None,
-                        member: Some(rel),
+                        member: Some(member.shown),
                     })
                 })
                 .collect();
         }
-        let root = package_of_cwd(command)
-            .map_err(|e| format!("{e}; or pass a FILE to check it as a single-file program"))?;
+        let root = found.package.ok_or_else(|| {
+            let why = crate::no_package(command);
+            format!("{why}; or pass a FILE to check it as a single-file program")
+        })?;
         return Ok(vec![Target {
-            program: disk::load_package(&root, "main")?,
+            program: disk::load_package(&root)?,
             only: None,
             member: None,
         }]);
@@ -138,30 +84,17 @@ fn targets(
             path.display()
         ));
     }
-    let full = hd_run::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = full.parent().unwrap_or(Path::new("."));
-    match disk::package_root(dir).filter(|root| disk::under_root(root, &full)) {
-        Some(root) => {
-            let only = full.strip_prefix(&root).ok().map(|rel| {
-                let rel = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                disk::listed_path(&root, &rel)
-            });
-            Ok(vec![Target {
-                program: disk::load_package(&root, "main")?,
-                only,
-                member: None,
-            }])
-        }
-        None => Ok(vec![Target {
-            program: disk::load_file(path)?,
-            only: None,
-            member: None,
-        }]),
-    }
+    hd_run::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let found = disk::file_in(path)?;
+    let (program, only) = match &found.package {
+        Some(root) if !found.alone => (disk::load_package(root)?, Some(found.listed)),
+        _ => (disk::load_alone(path, found)?, None),
+    };
+    Ok(vec![Target {
+        program,
+        only,
+        member: None,
+    }])
 }
 
 /// Checks one target: its manifest's diagnostics and, unless one is an
@@ -178,7 +111,7 @@ fn check_one(
     }
 }
 
-type Checked = (Vec<Diag>, usize);
+pub(crate) type Checked = (Vec<Diag>, usize);
 
 /// A stored report miss, with the discovery needed to finish it once.
 struct Work {
@@ -195,7 +128,7 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
         return Err((t.program.problems, 0));
     }
     let lint = o.lint.clone();
-    let (tests, left_out) = scope(&mut t, o);
+    let (tests, left_out) = scope(&mut t, o, store);
     // A warm run whose inputs are unchanged replays the report a run over
     // them stored (#1510), before the doc tests' skims or any build. A
     // plain check's build takes the table its key discovered.
@@ -565,14 +498,6 @@ pub(crate) fn fix_package(program: disk::Program, lint: Option<Arc<Linter>>) -> 
     .0
 }
 
-pub(crate) fn command(args: &[OsString]) -> ExitCode {
-    command_with(args, None)
-}
-
-pub(crate) fn lint_command(args: &[OsString], linter: Linter) -> ExitCode {
-    command_with(args, Some(&Arc::new(linter)))
-}
-
 /// One snapshot for the command. The first miss fills it. Subsequent
 /// members validate their own keys. Keep the first compilation on its
 /// normal pool so a cold standard library can use the entire job budget.
@@ -714,48 +639,26 @@ fn schedule_members(
     }
 }
 
-fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
-    let command = if lint.is_some() { "lint" } else { "check" };
-    let mut o = match options(args, command) {
-        Ok(o) => o,
-        Err(e) => return fail(&e),
-    };
-    o.lint = lint.cloned();
-    if o.fix {
-        if o.file.is_some()
-            || !o.packages.is_empty()
-            || o.tests
-            || o.summary
-            || o.max_errors.is_some()
-            || o.json
-        {
-            return fail(&format!(
-                "`hd {command} --fix` works on one whole package and takes no FILE, -p, --tests, --summary, --max-errors, or --format json"
-            ));
-        }
-        return crate::fix::command(command, lint);
-    }
+/// Checks what `o` names: the diagnostics, and how many modules had their
+/// bodies checked.
+pub(crate) fn checked(o: &Options) -> Checked {
+    let command = if o.lint.is_some() { "lint" } else { "check" };
     let (mut diags, mut modules_checked) = (Vec::new(), 0);
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the entries
-    // reach the disk when the store drops, after the report.
     let store = DeferredStore::new(crate::disk_store());
-    if o.file.is_some() && !o.packages.is_empty() {
-        return fail(&format!(
-            "`hd {command}` takes a FILE or `-p NAME`, not both"
-        ));
-    }
     match targets(o.file.as_ref(), &o.packages, command) {
         Ok(ts) => {
-            let jobs = if ts.len() >= 3 && lint.is_none() {
+            let jobs = if ts.len() >= 3 && o.lint.is_none() {
                 crate::default_jobs()
             } else {
                 1
             };
-            (diags, modules_checked) = check_targets(ts, &o, &store, jobs);
+            (diags, modules_checked) = check_targets(ts, o, &store, jobs);
         }
         Err(e) => diags.push(Diag::error(None, &e)),
     }
-    if lint.is_some() {
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+    crate::publish_last(store);
+    if o.lint.is_some() {
         diags.sort_stable_by(|a, b| {
             (&a.file, a.line, a.column, a.code.map(Code::as_str)).cmp(&(
                 &b.file,
@@ -765,19 +668,7 @@ fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
             ))
         });
     }
-    let failed = diags.iter().any(Diag::is_error);
-    let status = if failed { HD_FAILURE } else { 0 };
-    if o.json {
-        let summary = Summary {
-            status,
-            modules_checked: Some(modules_checked),
-            ..Summary::of(&diags)
-        };
-        print!("{}{}", report::lines(&diags, true), summary.line());
-    } else {
-        eprint!("{}", report::check(&diags, o.summary, o.max_errors));
-    }
-    ExitCode::from(status)
+    (diags, modules_checked)
 }
 
 /// Narrows a package's sources to what this check covers, and says whether
@@ -788,7 +679,7 @@ fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
 /// FILE of test code or a task brings in its kind. A single-file program is
 /// its one file. The layout errors of the files left out, such as
 /// `cli.task.beside-directory`, hold whatever the scope, so they are returned.
-fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
+fn scope(t: &mut Target, o: &Options, store: &dyn CacheStore) -> (bool, Vec<Diag>) {
     let only = t.only.as_deref().map(role_of);
     let tests = o.tests || o.all || only == Some(Role::Test);
     let tasks = o.all || only == Some(Role::Task);
@@ -806,12 +697,12 @@ fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
     let root = |path: &str| hd_project::Root::of(path).0;
     let left = t.program.sources.only(|path| !keep(path));
     let roots: Vec<_> = left.list().iter().map(|e| root(&e.path)).collect();
+    if roots.is_empty() {
+        return (tests, Vec::new());
+    }
     let listed = t.program.sources.only(|path| roots.contains(&root(path)));
-    let layout = ModuleTable::discover(&t.program.package, &listed);
-    let left_out = layout
-        .problems
+    let left_out = hd_driver::layout_problems(&t.program.package, &listed, store)
         .iter()
-        .map(|(file, code, message)| (&layout.files[file.idx()], code, message))
         .filter(|(path, _, _)| !keep(path))
         .map(|(path, code, message)| Diag::error(Some(*code), message).at(path, Some(1)))
         .collect();
@@ -906,7 +797,7 @@ mod stored_report_tests {
         only: Option<&str>,
     ) -> (Vec<Diag>, usize) {
         let t = Target {
-            program: disk::load_package(root, "main").expect("package"),
+            program: disk::load_package(root).expect("package"),
             only: only.map(str::to_owned),
             member: None,
         };
@@ -956,7 +847,7 @@ mod stored_report_tests {
                 let targets = names
                     .iter()
                     .map(|name| Target {
-                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        program: disk::load_package(&dir.join(name)).expect("package"),
                         member: Some((*name).to_owned()),
                         only: None,
                     })
@@ -982,6 +873,8 @@ mod stored_report_tests {
             assert!(!entries.is_empty());
             (cold, entries)
         };
+        // The process keeps std's import index, so only its first run stores it.
+        let _ = run(1);
         let (reference, entries) = run(1);
         for jobs in [2, 8] {
             let (output, actual) = run(jobs);
@@ -1031,7 +924,7 @@ mod stored_report_tests {
                 .enumerate()
                 .map(|(i, name)| {
                     let t = Target {
-                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        program: disk::load_package(&dir.join(name)).expect("package"),
                         member: Some((*name).to_owned()),
                         only: None,
                     };

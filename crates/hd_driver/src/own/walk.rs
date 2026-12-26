@@ -16,7 +16,7 @@
 //! one other fact the walk reads before the component's key decides.
 
 use hd_base::wire::{Reader, Writer};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::wire::{TableWriter, Tables};
 
 use super::super::{CacheSection, Run, lock};
@@ -98,6 +98,6 @@ impl Run<'_> {
                 .inlined_decoded
                 .push(self.names().path(n.0));
         }
-        hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms).map(|(b, _)| b)
+        Body::read(wire, self.tables(), &[]).map(|(b, _)| b)
     }
 }

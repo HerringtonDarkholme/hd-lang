@@ -1,4 +1,4 @@
-## A value mapping over an enum's logical tag (`hd_tir::ir::tag_map`). Its
+## A value mapping over an enum's logical tag (`hd_tir::tag_map`). Its
 ## record is ordinary value words, the enum value and then typed `u64`
 ## constants of the plan, so every remap of value slots handles both.
 ##

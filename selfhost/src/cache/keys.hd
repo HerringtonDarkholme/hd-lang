@@ -1,0 +1,201 @@
+## The keys of the compile cache: the hash of all that the entry is computed
+## from, after a tag for its kind of input. So an entry is never stale, and
+## nothing removes one but a collection (`crates/hd_cache/DESIGN.md` §5).
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.{Stable, stable}
+
+## The version of the entries' layout (`docs/compiler/data-structures.md`
+## §3.20). It is a part of every toolchain key, so a change of the layout
+## misses and never misreads.
+pub let LAYOUT_VERSION: u16 = 52
+
+# All but the top byte of a hash, in its high half.
+let REST: u64 = 0x00FF_FFFF_FFFF_FFFF
+
+## A path or a name with the hash of what it stands for.
+pub type Named = (string, Hash128)
+
+## A file's part of a unit's key.
+pub struct FileApi:
+    pub module: string
+    pub role: string
+    pub api: Hash128
+
+fn named(k: &mut Stable, pairs: &List[Named]) -> void:
+    for (name, hash) in pairs:
+        k.str(name)
+        k.hash(hash)
+
+## The compiler, its target, and each option that changes what a stage
+## writes.
+pub fn toolchain_key(compiler: string, target: string, options: string) -> Hash128:
+    let mut k = stable("tc")
+    k.str(compiler)
+    k.str(target)
+    k.u16(LAYOUT_VERSION)
+    k.str("xxh3-128")
+    k.str(options)
+    k.finish()
+
+## A package, by the name in its manifest.
+pub fn package_key(name: string) -> Hash128:
+    let mut k = stable("pkg")
+    k.str(name)
+    k.finish()
+
+## The entry that lists what the header lowering of `unit` last read: what
+## the unit's own source decides, with `roots` the hash of its modules' use
+## roots. [`iface_key`] starts from it.
+pub fn reads_key(
+    toolchain: Hash128,
+    package: Hash128,
+    unit: string,
+    files: &List[FileApi],
+    roots: Hash128,
+) -> Hash128:
+    let mut k = stable("iface-reads")
+    k.hash(toolchain)
+    k.hash(package)
+    k.str(unit)
+    for file in files:
+        k.str(file.module)
+        k.str(file.role)
+        k.hash(file.api)
+    k.hash(roots)
+    k.finish()
+
+## The interface of a unit: each module path that its header lowering asked
+## about, with the answer of this run. The answer has the deep hash of an
+## interface that the lowering opened.
+pub fn iface_key(reads: Hash128, answers: &List[Named]) -> Hash128:
+    let mut k = stable("iface")
+    k.hash(reads)
+    named(&mut k, answers)
+    k.finish()
+
+## The check of a module: its tokens, and what it reads of each unit in
+## `closure`. An edit of a unit that keeps what this one reads of it stops
+## there. The token hash leaves out plain comments and blank lines, so
+## [`parse_key`] proves that the file's bytes parse.
+pub fn check_key(
+    toolchain: Hash128,
+    package: Hash128,
+    module: string,
+    role: string,
+    tokens: Hash128,
+    closure: &List[Named],
+) -> Hash128:
+    let mut k = stable("check")
+    k.hash(toolchain)
+    k.hash(package)
+    k.str(module)
+    k.str(role)
+    k.hash(tokens)
+    named(&mut k, closure)
+    k.finish()
+
+## An empty entry: that it is there says that the source parses with no
+## diagnostic.
+pub fn parse_key(toolchain: Hash128, source: Hash128) -> Hash128:
+    let mut k = stable("parse")
+    k.hash(toolchain)
+    k.hash(source)
+    k.finish()
+
+## The skims of a package whose files never change under one `identity`.
+pub fn depfiles_key(toolchain: Hash128, identity: string) -> Hash128:
+    let mut k = stable("depfiles")
+    k.hash(toolchain)
+    k.str(identity)
+    k.finish()
+
+## The key that a command claims while it computes the unit rows of a source
+## set for `content`. It has the first byte of `record`, the key of the
+## entry that holds those rows, so both lie in one shard: a reader that finds
+## this key, which is put after the record, finds the record too.
+pub fn rows_claim_key(record: Hash128, content: Hash128) -> Hash128:
+    Hash128 { lo: content.lo, hi: record.hi >> 56 << 56 | content.hi & REST }
+
+## The findings in the headers of `unit`: `own` hashes what the unit itself
+## has, and `closure` is as in [`check_key`].
+pub fn hdr_key(
+    toolchain: Hash128,
+    package: Hash128,
+    unit: string,
+    own: Hash128,
+    closure: &List[Named],
+) -> Hash128:
+    let mut k = stable("hdr")
+    k.hash(toolchain)
+    k.hash(package)
+    k.str(unit)
+    k.hash(own)
+    named(&mut k, closure)
+    k.finish()
+
+## The order of a unit's initialization, from its `modules`, sorted by path,
+## with the hash of what each initializes.
+pub fn init_key(toolchain: Hash128, unit: string, modules: &List[Named]) -> Hash128:
+    let mut k = stable("init")
+    k.hash(toolchain)
+    k.str(unit)
+    named(&mut k, modules)
+    k.finish()
+
+## The linked program of the module `entry`, of `profile` `checked` or
+## `release` (`crates/hd_mono/DESIGN.md` §11.3).
+pub fn prog_key(
+    toolchain: Hash128,
+    pipeline: Hash128,
+    profile: string,
+    entry: string,
+    modules: &List[Named],
+) -> Hash128:
+    let mut k = stable("prog")
+    k.hash(toolchain)
+    k.hash(pipeline)
+    k.str(profile)
+    k.str(entry)
+    named(&mut k, modules)
+    k.finish()
+
+tests:
+    fn small(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    # The keys are those of v0.0.14, from `crates/hd_cache/src/lib.rs`: a
+    # cache stays warm over the change of the compiler's language.
+    it("names an entry as the files do"):
+        tc := toolchain_key("hd 0", "wasm32", "o")
+        two := [("pkg.a", small(1)), ("pkg.b", small(2))]
+        files := [
+            FileApi { module: "pkg.main", role: "lib", api: small(1) },
+            FileApi { module: "pkg.x", role: "test", api: small(2) },
+        ]
+        keys := [
+            tc,
+            package_key("a"),
+            reads_key(tc, small(9), "pkg", &files, small(3)),
+            iface_key(small(4), &two),
+            check_key(tc, small(9), "pkg.main", "lib", small(5), &two),
+            parse_key(tc, small(6)),
+            depfiles_key(tc, "std"),
+            rows_claim_key(Hash128 { lo: 1, hi: 0xFFFF_FFFF_FFFF_FFFF }, Hash128 { lo: 2, hi: 3 }),
+            hdr_key(tc, small(9), "pkg", small(7), &two),
+            init_key(tc, "pkg", &two),
+            prog_key(tc, small(10), "release", "pkg.main", &two),
+        ]
+        expect := [
+            "fd09597380b204bf09f275f4750c1126",
+            "13b9b6ce5d33f873f43977969f0ca558",
+            "3ba47f68e738e98770b4c29bc7ed3fa9",
+            "c77789a2d947839d1a13322e353f798e",
+            "cdcc90ac04de709f0b9a195992a8ddb9",
+            "ee9c8b7de2779d59caf02a3378ba5fa8",
+            "9d0dae256c4a603bae5cbbbd357bb2ca",
+            "ff000000000000030000000000000002",
+            "0160e65993a62bdc61d25e4e0a112df9",
+            "c3cb603b616f49369b7b2e554999cd6b",
+            "13c9711d985006bcf310a09e69c69886",
+        ]
+        assert_equal([for key in keys => key.hex()], expect)

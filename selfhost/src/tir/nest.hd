@@ -1,5 +1,5 @@
 ## A body's dominance and loop nesting from its structured blocks: a port
-## of `hd_tir::ir::nest`. A block is entered only at its start, so a
+## of `hd_tir::nest`. A block is entered only at its start, so a
 ## statement dominates its block's later statements, and the dominator
 ## tree is the block tree in statement order: one preorder numbering, each
 ## subtree an interval, as Go's `SparseTree` entry and exit numbers. The

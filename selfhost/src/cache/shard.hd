@@ -1,0 +1,743 @@
+## Writing the index of the compile cache: a shard under its writer lock.
+##
+## A commit appends one batch to the shard's log. A log past [`FOLD_AT`]
+## spills into a segment, or, once its changes pay for a write of the pages,
+## folds into them. No reader takes the lock, so each write leaves every key
+## in the place that the log and the head name at that moment, wherever a
+## crash stops it.
+use pkg.cache.files.{
+    CacheError,
+    Disk,
+    Done,
+    create_new,
+    exists,
+    file_len,
+    make_directory,
+    read_range,
+    read_small,
+    remove,
+    replace_file,
+    unique,
+    write_at,
+}
+use pkg.cache.format.{
+    Change,
+    Changes,
+    Entries,
+    HEAD_LEN,
+    Head,
+    LOAD,
+    LOG_HEADER,
+    Location,
+    LogHeader,
+    MAX_INDEX,
+    MAX_LEVEL,
+    Op,
+    Packs,
+    Rows,
+    Segment,
+    head_decode,
+    log_decode,
+    log_frame,
+    page_encode,
+    page_name,
+    segment_decode,
+    segment_encode,
+    segment_name,
+    table_decode,
+    table_encode,
+}
+use pkg.cache.key.Key
+use pkg.cache.locks.{Lock, hold}
+use pkg.cache.view.{Overlay, Places, Reader, SHARDS, View, overlay_of, read_page}
+use pkg.hash.xxh3.Hash128
+use std.cmp.{max, min}
+use std.collections.Set
+use std.fs.{EntryKind, File, FsRead, OpenOptions, lstat}
+use std.mem
+use std.num.Integer
+use std.ops.AsyncDisposable
+use std.path.Path
+
+## A log is folded or spilled once its changes pass this many bytes, about
+## one page: a reader reads at most that much more than the log's header.
+pub let FOLD_AT: u64 = 4096
+
+# A fold writes up to one page for each bucket, so it waits until its rows
+# reach this many for each: then it writes at most one page for that many
+# changed rows, at any size of the index. The later shards wait for up to
+# twice as many, so that shards which grow together do not all fold in one
+# publication.
+let SPILL_RATIO: u64 = 35
+
+# A bucket as a writer holds it.
+struct Page:
+    rows: Entries
+    # As its file holds it: a bucket that splits first keeps these rows.
+    stored: Rows?
+    # The file's length; 0 when there is none.
+    len: u64
+    dirty: bool
+    split: bool = false
+
+## The pages of a shard, its head and its pack table, as a writer changes
+## them. It reads only the pages that it touches.
+pub struct Pages:
+    directory: string
+    pub head: Head
+    # The head on disk.
+    stored: Head?
+    pages: Map[u64, *mut Page] = {}
+    # The buckets that a merge emptied.
+    doomed: Set[u64] = Set::new()
+    table: Packs? = .None
+    table_len: u64 = 0
+    table_dirty: bool = false
+
+# What a fold writes.
+struct Plan:
+    epoch: u32
+    pages: List[(u64, List[u8])] = []
+    # The buckets that split, which are written twice.
+    again: List[u64] = []
+    table: List[u8]? = .None
+    head: List[u8]? = .None
+    # The index has no rows left, so it has no files either.
+    erase: bool = false
+    # The bytes that the writes add, those that shrink a file left out.
+    growth: u64 = 0
+    # The exact change.
+    delta: i64 = 0
+
+impl Plan:
+    fn change(&mut self, new: u64, old: u64) -> void:
+        self.delta += i64(new) - i64(old)
+        self.growth += new.saturating_sub(old)
+
+## The pages in the shard directory `directory`. When the head is damaged,
+## the index starts again empty; a collection removes its old pages.
+pub fn open_pages!(directory: string) -> Result[*mut Pages, CacheError] $ FsRead:
+    match lstat!(Path(directory))?:
+        .Some(entry) if entry.kind != .Directory =>
+            return .Err(.Invalid("the shard of a cache index is not a directory: $directory"))
+        _ => pass
+    stored := match read_small!("$directory/head", HEAD_LEN):
+        .Ok(.Some(bytes)) => head_decode(&bytes)
+        .Ok(.None) => .None
+        .Err(.Invalid(_)) => .None
+        .Err(e) => return .Err(e)
+    .Ok(box(Pages { directory, head: stored.unwrap_or(Head {}), stored }))
+
+impl Pages:
+    fn path(&self, bucket: u64) -> string:
+        "${self.directory}/${page_name(bucket)}"
+
+    fn page!(*mut self, bucket: u64) -> Result[*mut Page, CacheError] $ FsRead:
+        match self.pages.get(&bucket).copied():
+            .Some(page) => return .Ok(page)
+            .None => pass
+        page := box(Page { rows: {}, stored: .None, len: 0, dirty: false })
+        match read_page!(self.directory, bucket):
+            .Ok(.Some(rows)) =>
+                page.len = rows.size()
+                match rows.entries():
+                    .Some(entries) =>
+                        page.rows = entries
+                        page.stored = .Some(rows)
+                    .None => page.dirty = true
+            .Ok(.None) => pass
+            # Its keys are misses, and the next fold replaces it.
+            .Err(.Invalid(_)) =>
+                page.len = file_len!(self.path(bucket))
+                page.dirty = true
+            .Err(e) => return .Err(e)
+        # Rows that a split moved on before a crash are no longer in this
+        # bucket.
+        head := self.head
+        page.rows.retain(fn(key, _place): head.bucket(key.hash) == bucket)
+        self.pages[bucket] = page
+        .Ok(page)
+
+    pub fn get!(*mut self, key: Key) -> Result[Location?, CacheError] $ FsRead:
+        page := self.page!(self.head.bucket(key.hash))?
+        .Ok(page.rows.get(&key).copied())
+
+    fn set!(*mut self, key: Key, place: Location) -> Done $ FsRead:
+        page := self.page!(self.head.bucket(key.hash))?
+        page.dirty = true
+        if page.rows.insert(key, place).is_none():
+            self.head.rows += 1
+            while self.head.rows > LOAD * self.head.buckets() && self.head.level < MAX_LEVEL:
+                self.split!()?
+        .Ok(())
+
+    fn remove!(*mut self, key: Key) -> Done $ FsRead:
+        page := self.page!(self.head.bucket(key.hash))?
+        if page.rows.remove(&key).is_some():
+            page.dirty = true
+            self.head.rows = self.head.rows.saturating_sub(1)
+        .Ok(())
+
+    # Splits the next bucket `s` in two: `s` and `s + 2^level`.
+    fn split!(*mut self) -> Done $ FsRead:
+        from := self.head.split
+        to := from + (1u64 << self.head.level)
+        page := self.page!(from)?
+        next := self.head.next()
+        let mut stay: Entries = {}
+        let mut moved: Entries = {}
+        for (key, place) in &page.rows:
+            if next.bucket(key.hash) == from:
+                stay[*key] = *place
+            else:
+                moved[*key] = *place
+        page.rows = stay
+        page.dirty = true
+        page.split = true
+        _ := self.doomed.remove(&to)
+        # A page past the buckets is that of a writer that crashed.
+        len := match self.pages.get(&to).copied():
+            .Some(old) => old.len
+            .None => file_len!(self.path(to))
+        self.pages[to] = box(Page { rows: moved, stored: .None, len, dirty: true })
+        self.head = next
+        .Ok(())
+
+    # Merges buckets while the rows fill under half of them; when `compact`,
+    # down to as many as a new index of the same rows would have. Cost: the
+    # rows of each bucket that it merges.
+    fn shrink!(*mut self, compact: bool) -> Done $ FsRead:
+        keep := if compact:
+            max(self.head.rows.div_ceil(LOAD), 1)
+        else:
+            self.head.rows * 2 / LOAD + 1
+        while self.head.buckets() > keep:
+            previous := self.head.previous()
+            last := self.head.buckets() - 1
+            from := self.page!(last)?
+            into := self.page!(previous.split)?
+            into.rows.extend(mem.take(&mut from.rows))
+            into.dirty = true
+            from.dirty = false
+            self.doomed.insert(last)
+            self.head = previous
+        if self.head.rows == 0 && self.head.buckets() == 1:
+            page := self.page!(0)?
+            page.dirty = false
+            self.doomed.insert(0)
+        .Ok(())
+
+    # Every row. Cost: every page.
+    fn all!(*mut self) -> Result[Entries, CacheError] $ FsRead:
+        let mut all: Entries = Map::with_capacity(usize(self.head.rows))
+        for bucket in 0..self.head.buckets():
+            page := self.page!(bucket)?
+            for (key, place) in &page.rows:
+                all[*key] = *place
+        # A crash can leave the head's count behind the pages.
+        self.head.rows = u64(all.len())
+        .Ok(all)
+
+    ## Reads the pack table, once.
+    pub fn table!(*mut self) -> Result[Packs, CacheError] $ FsRead:
+        match &self.table:
+            .Some(table) => return .Ok(table.clone())
+            .None => pass
+        let (table, len) = match read_small!("${self.directory}/packs"):
+            .Ok(.Some(bytes)) => (table_decode(&bytes).unwrap_or({}), u64(bytes.len()))
+            .Ok(.None) => ({}, 0)
+            .Err(.Invalid(_)) => ({}, 0)
+            .Err(e) => return .Err(e)
+        self.table_len = len
+        self.table = .Some(table.clone())
+        .Ok(table)
+
+    # Applies what a log tracks to the pack table.
+    fn track!(*mut self, packs: &Map[Hash128, u64?]) -> Done $ FsRead:
+        if packs.is_empty():
+            return .Ok(())
+        let mut table = self.table!()?
+        if track_in(&mut table, packs):
+            self.table_dirty = true
+        self.table = .Some(table)
+        .Ok(())
+
+    # The rows of `bucket` with those that it gave away in a split, each at
+    # its place of now. A reader under the old head still looks for them
+    # here. A stored row that its new bucket lacks was removed, or was moved
+    # by an older fold.
+    fn superset(&self, bucket: u64, page: &Page) -> Entries:
+        let mut rows = page.rows.clone()
+        let .Some(stored) = page.stored.as_ref().and_then(fn(s): s.entries()) else:
+            return rows
+        for key in stored.keys():
+            home := self.head.bucket(key.hash)
+            if home == bucket:
+                continue
+            let .Some(target) = self.pages.get(&home).copied() else:
+                continue
+            match target.rows.get(key).copied():
+                .Some(place) => rows[*key] = place
+                .None => pass
+        rows
+
+    # What the fold `epoch` writes: each changed page whole, the pack table
+    # and the head.
+    fn plan(&self, epoch: u32) -> Plan:
+        let mut plan = Plan { epoch }
+        let mut changed: List[(u64, *mut Page)] = [for (
+            bucket,
+            page,
+        ) in &self.pages if page.dirty && !self.doomed.contains(bucket) => (*bucket, *page)]
+        changed.sort_by_key(fn(c): c._0)
+        for (bucket, page) in changed:
+            bytes := if page.split:
+                page_encode(&self.superset(bucket, &*page), epoch)
+            else:
+                page_encode(&page.rows, epoch)
+            plan.change(u64(bytes.len()), page.len)
+            plan.pages.push((bucket, bytes))
+        self.plan_table(&mut plan)
+        stored := if self.stored.is_some(): u64(HEAD_LEN) else: 0
+        plan.erase = self.head.rows == 0 && self.doomed.contains(&0)
+        if plan.erase:
+            if self.stored.is_some():
+                plan.change(0, stored)
+                plan.head = .Some([])
+        else if self.stored.is_some() || self.head.rows > 0:
+            # Also a fold that only moves entries writes the head: a log with
+            # a torn header has its epoch from there.
+            head := Head { ...self.head, epoch }
+            if self.stored != .Some(head):
+                plan.change(u64(HEAD_LEN), stored)
+                plan.head = .Some(head.encode())
+        plan
+
+    fn plan_table(&self, plan: &mut Plan) -> void:
+        if self.table_dirty:
+            bytes := match &self.table:
+                .Some(table) if !table.is_empty() => table_encode(table)
+                _ => []
+            plan.change(u64(bytes.len()), self.table_len)
+            plan.table = .Some(bytes)
+
+    # What a spill writes of the pages: the pack table alone.
+    fn table_plan(&self, epoch: u32) -> Plan:
+        let mut plan = Plan { epoch }
+        self.plan_table(&mut plan)
+        plan
+
+    # Writes the first half of `plan`: the pages, then the table, then the
+    # head. A crash at any point leaves each key in the bucket that the head
+    # on disk names, or, if this fold brought it, in the log alone.
+    fn write!(*mut self, plan: &mut Plan) -> Done $ Disk:
+        if !plan.pages.is_empty() || plan.table.is_some() || plan.head.is_some():
+            make_directory!(self.directory)?
+        for (bucket, bytes) in mem.take(&mut plan.pages):
+            page := self.pages[&bucket]
+            page.len = u64(bytes.len())
+            page.stored = .None
+            page.dirty = false
+            if page.split:
+                plan.again.push(bucket)
+            replace_file!(self.directory, page_name(bucket), bytes)?.dispose!()
+        match plan.table.take():
+            .Some(bytes) =>
+                self.table_len = u64(bytes.len())
+                if bytes.is_empty():
+                    remove!("${self.directory}/packs")?
+                else:
+                    replace_file!(self.directory, "packs", bytes)?.dispose!()
+                self.table_dirty = false
+            .None => pass
+        if plan.erase:
+            # The pages first: a head that a crash leaves finds no old rows.
+            self.remove_doomed!(plan)
+            self.head = Head {}
+        match plan.head.take():
+            .Some(bytes) if bytes.is_empty() =>
+                remove!("${self.directory}/head")?
+                self.stored = .None
+            .Some(bytes) =>
+                replace_file!(self.directory, "head", bytes)?.dispose!()
+                self.head.epoch = plan.epoch
+                self.stored = .Some(self.head)
+            .None => pass
+        .Ok(())
+
+    # Writes the second half, once a log names the new head: the buckets that
+    # split, without the rows that they gave away. Removes the pages that
+    # merged. Gives the exact change in bytes.
+    fn finish!(*mut self, plan: &mut Plan) -> Result[i64, CacheError] $ Disk:
+        for bucket in mem.take(&mut plan.again):
+            page := self.pages[&bucket]
+            exact := page_encode(&page.rows, plan.epoch)
+            plan.change(u64(exact.len()), page.len)
+            page.len = u64(exact.len())
+            page.split = false
+            replace_file!(self.directory, page_name(bucket), exact)?.dispose!()
+        self.remove_doomed!(plan)
+        .Ok(plan.delta)
+
+    fn remove_doomed!(*mut self, plan: &mut Plan) -> void $ Disk:
+        for bucket in mem.replace(&mut self.doomed, Set::new()):
+            len := match self.pages.remove(&bucket):
+                .Some(page) => page.len
+                .None => 0
+            if remove!(self.path(bucket)).is_ok():
+                plan.change(0, len)
+
+# Applies what a log tracks to `table`, and tells whether that changes it.
+pub fn track_in(table: &mut Packs, packs: &Map[Hash128, u64?]) -> bool:
+    let changed = false
+    for (pack, len) in packs:
+        match *len:
+            .Some(len) =>
+                table[*pack] = len
+                changed = true
+            .None =>
+                if table.remove(pack).is_some():
+                    changed = true
+    changed
+
+## A shard under its writer lock, from [`open_shard`] until it is disposed.
+pub struct Shard:
+    pub id: usize
+    directory: string
+    index: string
+    reader: *mut Reader
+    # The log and its lock.
+    file: *mut dyn File
+    lock: *mut dyn Lock
+    # The shard as this writer has it: a reader's view, once it is committed.
+    view: *mut View
+    ## The bytes that the shard counts for: its index, the packs whose home it
+    ## is, and its records. `.None` when a crash lost the number.
+    pub total: u64?
+    ## Where the log ends.
+    pub end: u64
+    pending: List[Op] = []
+    pages: (*mut Pages)? = .None
+
+impl AsyncDisposable for Shard:
+    fn dispose!(&mut self) -> void:
+        self.file.dispose!()
+        self.lock.dispose!()
+
+## Opens shard `id` under its lock. A new shard gets a log. The torn end of a
+## log is cut off, and a torn header is made again from the head file.
+pub fn open_shard!(reader: *mut Reader, id: usize) -> Result[*mut Shard, CacheError] $ Disk:
+    places := reader.places
+    regular!(places.lock(id))?
+    lock := hold!(places.index(), "${id:x}.lock")?
+    match open_log!(reader, id, lock):
+        .Ok(shard) => .Ok(shard)
+        .Err(e) =>
+            lock.dispose!()
+            .Err(e)
+
+fn regular!(path: string) -> Done $ FsRead:
+    match lstat!(Path(path))?:
+        .Some(entry) if entry.kind != .File => .Err(.Invalid("not a regular file: $path"))
+        _ => .Ok(())
+
+fn open_log!(
+    reader: *mut Reader,
+    id: usize,
+    lock: *mut dyn Lock,
+) -> Result[*mut Shard, CacheError] $ Disk:
+    places := reader.places
+    path := places.log(id)
+    regular!(path)?
+    file := OpenOptions::new().read(true).write(true).create(true).open!(Path(path))?
+    match load_log!(reader, id, lock, file):
+        .Ok(shard) => .Ok(shard)
+        .Err(e) =>
+            file.dispose!()
+            .Err(e)
+
+fn load_log!(
+    reader: *mut Reader,
+    id: usize,
+    lock: *mut dyn Lock,
+    file: *mut dyn File,
+) -> Result[*mut Shard, CacheError] $ Disk:
+    places := reader.places
+    directory := places.shard(id)
+    size := file.metadata!()?.size
+    bytes := read_range!(&*file, 0, usize(min(size, u64(MAX_INDEX))))?
+    log := log_decode(&bytes)
+    shard := box(
+        Shard {
+            id,
+            directory,
+            index: places.index(),
+            reader,
+            file,
+            lock,
+            view: box(View { overlay: overlay_of(log.ops) }),
+            total: .None,
+            end: u64(max(log.end, LOG_HEADER)),
+        },
+    )
+    match log.header:
+        .Some(header) =>
+            shard.view.epoch = header.epoch
+            shard.view.head = header.head
+            shard.total = header.total
+        .None =>
+            fresh := bytes.is_empty() && !exists!(directory)?
+            stored := shard.stored!()?.stored
+            shard.view.epoch = stored.map(fn(h): h.epoch).unwrap_or(0)
+            shard.view.head = stored
+            shard.total = if fresh: .Some(0) else: .None
+            shard.write_header!()?
+    match reader.known(id):
+        .Some(old) => shard.view.inherit(&*old)
+        .None => pass
+    if size > shard.end:
+        file.set_len!(shard.end)?
+    .Ok(shard)
+
+fn plus(total: u64, delta: i64) -> u64:
+    if delta < 0: total.saturating_sub(u64(-delta)) else: total.saturating_add(u64(delta))
+
+impl Shard:
+    pub fn epoch(&self) -> u32:
+        self.view.epoch
+
+    # The folded pages, opened when they are first needed: a commit that only
+    # appends reads none of them.
+    fn stored!(*mut self) -> Result[*mut Pages, CacheError] $ FsRead:
+        match self.pages:
+            .Some(pages) => .Ok(pages)
+            .None =>
+                pages := open_pages!(self.directory)?
+                self.pages = .Some(pages)
+                .Ok(pages)
+
+    ## How many buckets the pages have.
+    pub fn buckets!(*mut self) -> Result[u64, CacheError] $ FsRead:
+        .Ok(self.stored!()?.head.buckets())
+
+    ## Whether the log names the segment `id`.
+    pub fn names(&self, id: Hash128) -> bool:
+        self.view.overlay.segments.iter().any(fn(s): s.id == id)
+
+    ## Where the entry of `key` lies. Nobody removes a segment under the lock,
+    ## so one that cannot be read is damaged: its keys are misses, never at an
+    ## older place.
+    pub fn get!(*mut self, key: Key) -> Result[Location?, CacheError] $ FsRead:
+        let change = self.view.overlay.rows.get(&key).copied()
+        if change.is_none():
+            change = match self.reader.spilled!(self.id, self.view, key):
+                .Ok(found) => found
+                .Err(e) if e.missing() || e.invalid() => .Some(.Removed)
+                .Err(e) => return .Err(e)
+        match change:
+            .Some(.Set(place)) => .Ok(.Some(place))
+            .Some(.Removed) => .Ok(.None)
+            .None => self.stored!()?.get!(key)
+
+    fn push(*mut self, op: Op) -> void:
+        self.view.overlay.apply(op)
+        self.pending.push(op)
+
+    pub fn set(*mut self, key: Key, place: Location) -> void:
+        self.push(.Set(key, place))
+
+    pub fn remove!(*mut self, key: Key) -> Done $ FsRead:
+        if self.get!(key)?.is_some():
+            self.push(.Remove(key))
+        .Ok(())
+
+    ## Names `pack` in the table of its home shard, this one.
+    pub fn track(*mut self, pack: Hash128, len: u64) -> void:
+        self.push(.Track(pack, len))
+
+    ## Takes `pack` out of the table, if it is there.
+    pub fn untrack(*mut self, pack: Hash128) -> void:
+        self.push(.Untrack(pack))
+
+    ## The packs whose home this shard is.
+    pub fn table!(*mut self) -> Result[Packs, CacheError] $ FsRead:
+        let mut table = self.stored!()?.table!()?
+        _ := track_in(&mut table, &self.view.overlay.packs)
+        .Ok(table)
+
+    ## Every row. Cost: every page.
+    pub fn all!(*mut self) -> Result[Entries, CacheError] $ Disk:
+        let mut rows = self.stored!()?.all!()?
+        for (key, change) in &self.changes!()?:
+            match change:
+                .Set(place) => rows[*key] = place
+                .Removed => _ := rows.remove(key)
+        .Ok(rows)
+
+    pub fn dirty(&self) -> bool:
+        !self.pending.is_empty()
+
+    # Every change that the pages lack: those of the segments, the oldest
+    # first, then the log's.
+    fn changes!(*mut self) -> Result[Changes, CacheError] $ FsRead:
+        let mut all: Changes = {}
+        for segment in self.view.overlay.segments.clone():
+            all.extend(read_segment!(self.directory, segment)?)
+        all.extend(self.view.overlay.rows.clone())
+        .Ok(all)
+
+    fn header(&self) -> LogHeader:
+        LogHeader { epoch: self.view.epoch, head: self.view.head, total: self.total }
+
+    fn write_header!(*mut self) -> Done:
+        write_at!(self.file, 0, self.header().encode())
+
+    ## Sets the total to what a collection counted.
+    pub fn count!(*mut self, total: u64) -> Done:
+        self.total = .Some(total)
+        self.write_header!()
+
+    ## Counts `bytes` more, before the file that has them gets its name: a
+    ## crash between the two leaves the total too high, never too low.
+    pub fn grow!(*mut self, bytes: u64) -> Done:
+        self.total = self.total.map(fn(t): t.saturating_add(bytes))
+        self.write_header!()
+
+    ## Counts `bytes` less, once they are gone.
+    pub fn removed!(*mut self, bytes: u64) -> Done:
+        self.total = self.total.map(fn(t): t.saturating_sub(bytes))
+        self.write_header!()
+
+    ## Appends this writer's changes to the log in one write, then spills or
+    ## folds a log that grew past [`FOLD_AT`]. Cost: the changes, and for each
+    ## [`FOLD_AT`] bytes of them one spill or fold.
+    pub fn commit!(*mut self) -> Done $ Disk:
+        if !self.pending.is_empty():
+            frame := log_frame(&self.pending)
+            len := u64(frame.len())
+            write_at!(self.file, self.end, frame)?
+            self.end += len
+            self.pending = []
+        if self.end <= u64(LOG_HEADER) + FOLD_AT:
+            return .Ok(())
+        buckets := self.view.head.map(fn(h): h.buckets()).unwrap_or(0)
+        ratio := SPILL_RATIO + SPILL_RATIO * u64(self.id) / u64(SHARDS)
+        if buckets.saturating_mul(ratio) <= self.view.overlay.pending():
+            self.fold!()
+        else:
+            self.spill!()
+
+    # Puts a new log of `bytes` in the place of the old one. A reader that
+    # opened the old one keeps it whole.
+    fn replace_log!(*mut self, bytes: List[u8]) -> Done $ Disk:
+        len := u64(bytes.len())
+        file := replace_file!(self.index, "${self.id:x}.log", bytes)?
+        self.file.dispose!()
+        self.file = file
+        self.end = len
+        .Ok(())
+
+    # Spills the log's changes into a new segment. The newest segments up to
+    # twice its size merge into it first, as a binary counter carries (Bentley
+    # and Saxe's logarithmic method), so each segment is over twice the next,
+    # and there are at most log2 of the rows. The pages and their epoch stay.
+    # Cost: the rows of the log, and each row copied once for each size that
+    # it climbs.
+    fn spill!(*mut self) -> Done $ Disk:
+        base := self.total
+        let delta: i64 = 0
+        overlay := mem.replace(&mut self.view.overlay, Overlay {})
+        if !overlay.packs.is_empty():
+            pages := self.stored!()?
+            pages.track!(&overlay.packs)?
+            let mut plan = pages.table_plan(self.view.epoch)
+            pages.write!(&mut plan)?
+            delta += plan.delta
+        let mut segments = overlay.segments.clone()
+        let mut merged: List[Segment] = []
+        let mut fresh = overlay.rows.clone()
+        while true:
+            let .Some(older) = segments.last() else:
+                break
+            if older.rows > 2 * u64(fresh.len()):
+                break
+            _ := segments.pop()
+            let mut both = read_segment!(self.directory, older)?
+            both.extend(fresh)
+            fresh = both
+            merged.push(older)
+        if !fresh.is_empty():
+            let (segment, bytes) = segment_encode(unique(), &fresh)
+            delta += i64(segment.len)
+            # Counted before they are there.
+            self.total = base.map(fn(t): plus(t, delta))
+            write_at!(self.file, 0, self.header().encode())?
+            file := create_new!("${self.directory}/${segment_name(segment.id)}")?
+            let written: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
+            file.dispose!()
+            written?
+            segments.push(segment)
+        self.total = base.map(fn(t): plus(t, delta))
+        let mut bytes = self.header().encode()
+        if !segments.is_empty():
+            bytes.append(&mut log_frame(&[for s in &segments => Op.Spilled(*s)]))
+        self.replace_log!(bytes)?
+        self.view.overlay.segments = segments
+        self.remove_segments!(&merged)
+
+    # Removes segments that the log no longer names. A reader of the old log
+    # finds one gone and reads the log again.
+    fn remove_segments!(*mut self, segments: &List[Segment]) -> Done $ Disk:
+        let gone: u64 = 0
+        for segment in segments:
+            self.reader.close_segment!(self.id, self.view, segment.id)
+            if remove!("${self.directory}/${segment_name(segment.id)}").is_ok():
+                gone += segment.len
+        if gone > 0: self.removed!(gone) else: .Ok(())
+
+    ## Folds the log and its segments into the pages: the changed pages, the
+    ## table and the head, each with the next epoch, then a new log that names
+    ## the head, then the pages again without what splits and merges left. When
+    ## `compact`, merges the buckets down to as many as the rows need.
+    ## Cost: the pages that the changes fall in.
+    pub fn fold!(*mut self, compact: bool = false) -> Done $ Disk:
+        pages := self.stored!()?
+        for (key, change) in &self.changes!()?:
+            match change:
+                .Set(place) => pages.set!(*key, place)?
+                .Removed => pages.remove!(*key)?
+        pages.track!(&self.view.overlay.packs)?
+        pages.shrink!(compact)?
+        segments := self.view.overlay.segments.clone()
+        base := self.total
+        let mut plan = pages.plan(self.view.epoch.wrapping_add(1))
+        # Counted before they are there.
+        self.total = base.map(fn(t): t.saturating_add(plan.growth))
+        self.write_header!()?
+        pages.write!(&mut plan)?
+        # The new log is one rename: a header written in place and then a cut
+        # could show a reader the new epoch with only some of the old changes.
+        view := self.view
+        view.epoch = plan.epoch
+        view.head = pages.stored
+        view.overlay = Overlay {}
+        view.pages = box({})
+        self.replace_log!(self.header().encode())?
+        delta := pages.finish!(&mut plan)?
+        self.total = base.map(fn(t): plus(t, delta))
+        self.write_header!()?
+        self.remove_segments!(&segments)
+
+    ## Makes what this writer committed the view of the store's reads.
+    pub fn publish!(*mut self) -> void:
+        self.view.committed = .Some(self.total)
+        self.reader.set!(self.id, self.view)
+
+## Every change of `segment`. A damaged one has none: its keys are misses
+## already.
+pub fn read_segment!(directory: string, segment: Segment) -> Result[Changes, CacheError] $ FsRead:
+    match read_small!("$directory/${segment_name(segment.id)}"):
+        .Ok(.Some(bytes)) => .Ok(segment_decode(segment, &bytes).unwrap_or({}))
+        .Ok(.None) => .Ok({})
+        .Err(.Invalid(_)) => .Ok({})
+        .Err(e) => .Err(e)

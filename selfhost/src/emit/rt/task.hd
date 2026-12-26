@@ -10,7 +10,7 @@
 ## still waits is one table lookup.
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.count.{Lies, emit, emit_at}
-use pkg.emit.layout.Leaf
+use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.rt.boundary.{arg_classes, classes, push_args, release_arguments}
@@ -46,7 +46,7 @@ use pkg.emit.rt.frame.{
     set_cancel,
     set_slot,
 }
-use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.rt.program.Program
 use pkg.emit.rt.wake.{
     WAKE_LIST,
     blocking_ready,

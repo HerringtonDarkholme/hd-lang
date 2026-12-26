@@ -97,6 +97,10 @@ use pkg.types.room.make_room
 use pkg.types.pool.{NEVER, STRING, VOID, BOOL, I32}
 use std.testing.{assert_equal}
 
+## Whether a row of tag `tag` may take a copy of what it calls.
+pub fn may_inline(tag: u8) -> bool:
+    is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL
+
 ## The statically known callee of call `i` when its requirement context
 ## needs no copying: a call with no providers. An argument may still be an
 ## omitted one's `DefaultCall`.
@@ -341,9 +345,11 @@ pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result
             x := usize(b.extra[k])
             if x < outer.len() && outer[x] == NONE:
                 outer[x] = word(i)
+    # A body of one sub-body has every call in it.
     sub_of := match subs:
         .Some(s) => s
-        .None => topology(b).sub
+        .None =>
+            if b.sub_root.len() == 1: [] else: topology(b).sub
     let mut ready: List[Ready] = []
     let mut by_value_reads: List[(u32, u32)] = []
     let s: usize = 0
@@ -351,7 +357,7 @@ pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result
         c := site.call
         by_value := site.by_value
         callee := site.callee
-        match prepare(b, site, &outer, sub_of[c]):
+        match prepare(b, site, &outer, if sub_of.is_empty(): 0 else: sub_of[c]):
             .Some(r) =>
                 if callee:
                     pass_callee(b, c)?
@@ -448,7 +454,7 @@ pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result
     let mut fresh: List[u32] = []
     for i in 0..order.len():
         tag := b.tags[i]
-        if usize(order[i]) >= n && (is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL):
+        if usize(order[i]) >= n && may_inline(tag):
             fresh.push(word(i))
     .Ok(Copied { sites: copied, fresh })
 

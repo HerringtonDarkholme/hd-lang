@@ -31,6 +31,11 @@ pub type Frame = (String, String, u32);
 /// then each frame before the row's own, innermost first.
 pub type Inlined = ((u32, u32), Vec<Frame>);
 
+/// A written module's row, (function index, row), of an operation whose
+/// integer type is a literal's `usize` default
+/// (`flow.panic.report.fallback`), and the name of the local it reads.
+pub type Fallback = ((u32, u32), Option<String>);
+
 /// A frame that lands on an anchored call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchored {
@@ -65,10 +70,12 @@ pub struct LineTable {
     /// the frames before the row's own, innermost first, as file, printed
     /// name and line.
     resolved_inlined: HashMap<(u32, u32), Vec<Frame>>,
+    /// A written module's rows of [`Fallback`]s.
+    fallback: HashMap<(u32, u32), Option<String>>,
 }
 
 /// The bit of an `hd.lines` anchor that names an inlined frame
-/// (`hd_tir::ir::INLINED`).
+/// (`pkg.tir.body.INLINED`).
 const INLINED: u32 = 1 << 31;
 
 /// Property-test frame classes use canonical item paths, shared by both engines.
@@ -182,6 +189,14 @@ impl LineTable {
                                 }
                                 t.resolved_inlined.insert(key, frames);
                             }
+                            for _ in 0..if r.at < r.b.len() { r.len()? } else { 0 } {
+                                let key = (num(&mut r)?, num(&mut r)?);
+                                let local = match num(&mut r)? {
+                                    0 => None,
+                                    i => Some(string(i - 1)?),
+                                };
+                                t.fallback.insert(key, local);
+                            }
                         }
                         _ => {}
                     }
@@ -284,6 +299,15 @@ impl LineTable {
             })
             .map(|(file, name, line)| format!("{file}:{line} {name}"))
             .collect()
+    }
+
+    /// What a written module's `hd.positions` says of the operation that
+    /// panicked, if it is a [`Fallback`]: the name of the local it reads.
+    #[must_use]
+    pub fn fallback(&self, frames: &[RawFrame]) -> Option<Option<&str>> {
+        let &(f, k) = self.rows_of(frames).first()?;
+        let local = self.fallback.get(&(f, u32::try_from(k).ok()?))?;
+        Some(local.as_deref())
     }
 
     /// The function names of a `name` section (subsection 1).
@@ -396,11 +420,14 @@ fn zigzag(v: u32) -> i64 {
 /// row the build could not resolve). Each entry is (function index, file,
 /// printed name, lines). Then, when a row stands for inlined frames, per
 /// such row (function index, row) the frames before its own, innermost
-/// first, as file, name and line (each a [`Inlined`] entry).
+/// first, as file, name and line (each a [`Inlined`] entry). Then, when
+/// there is one, the [`Fallback`] rows: function index, row, and the local's
+/// name as a table index plus 1, or 0.
 #[must_use]
 pub fn positions_section(
     funcs: &[(u32, String, String, Vec<u32>)],
     inlined: &[Inlined],
+    fallback: &[Fallback],
 ) -> Vec<u8> {
     fn leb(out: &mut Vec<u8>, v: usize) {
         hd_base::leb::put(out, v as u64);
@@ -443,6 +470,14 @@ pub fn positions_section(
             .collect();
         frames.push((*f, *k, list));
     }
+    let fallback: Vec<_> = fallback
+        .iter()
+        .map(|((f, k), local)| {
+            let local = local.as_deref();
+            let local = local.map_or(0, |l| index(l, &mut strings, &mut seen) + 1);
+            (*f, *k, local)
+        })
+        .collect();
     let mut body = Vec::new();
     name(&mut body, "hd.positions");
     leb(&mut body, strings.len());
@@ -463,7 +498,7 @@ pub fn positions_section(
             leb(&mut body, usize::try_from(z).unwrap_or(0));
         }
     }
-    if !frames.is_empty() {
+    if !frames.is_empty() || !fallback.is_empty() {
         leb(&mut body, frames.len());
     }
     for (f, k, list) in frames {
@@ -475,6 +510,14 @@ pub fn positions_section(
             leb(&mut body, ni);
             leb(&mut body, line as usize);
         }
+    }
+    if !fallback.is_empty() {
+        leb(&mut body, fallback.len());
+    }
+    for (f, k, local) in fallback {
+        leb(&mut body, f as usize);
+        leb(&mut body, k as usize);
+        leb(&mut body, local);
     }
     let mut out = vec![0];
     leb(&mut out, body.len());
@@ -589,6 +632,7 @@ mod tests {
         wasm.extend(super::positions_section(
             &[(2, "main.hd".into(), "hot_vm_loop".into(), vec![1, 2])],
             &[],
+            &[],
         ));
         let metadata = crate::metadata_projection(&wasm)?;
         let table = LineTable::parse(&metadata)?;
@@ -665,12 +709,15 @@ mod tests {
         m.extend(super::positions_section(
             &[(2, "src/main.hd".into(), "app.main.f".into(), vec![4, 7])],
             &[],
+            &[((2, 0), Some("i".into())), ((2, 1), None)],
         ));
         let t = LineTable::parse(&m).expect("parses with positions");
         assert_eq!(
             t.resolved_lines(&[(2, start + 8), (2, start + 3)]),
             ["src/main.hd:7 app.main.f", "src/main.hd:4 app.main.f"]
         );
+        assert_eq!(t.fallback(&[(2, start + 3)]), Some(Some("i")));
+        assert_eq!(t.fallback(&[(2, start + 8), (2, start + 3)]), Some(None));
     }
 
     /// A row in an inlined copy stands for the callee's frame, then the
@@ -708,12 +755,14 @@ mod tests {
         m.extend(super::positions_section(
             &[(2, "src/main.hd".into(), "app.main.f".into(), vec![4, 4])],
             &[((2, 1), frames)],
+            &[],
         ));
         let t = LineTable::parse(&m).expect("parses with positions");
         assert_eq!(
             t.resolved_lines(&[(2, start + 8)]),
             ["<std>/t.hd:12 std.t.g", "src/main.hd:4 app.main.f"]
         );
+        assert_eq!(t.fallback(&[(2, start + 8)]), None);
     }
 
     /// Each path and name is in the string table once, in first-seen
@@ -723,7 +772,7 @@ mod tests {
         let funcs: Vec<_> = (0..300)
             .map(|f| (f, format!("src/m{}.hd", f % 3), "app.f".to_owned(), vec![1]))
             .collect();
-        let section = super::positions_section(&funcs, &[]);
+        let section = super::positions_section(&funcs, &[], &[]);
         // id 0, the size (two LEB bytes here), the name, then the table.
         let body = &section[3..];
         let tag = b"hd.positions";

@@ -7,30 +7,25 @@
 //! What the members of the job's own component decide of each other, the
 //! stage works out as well (`pkg.program.component`).
 
-use std::sync::Arc;
-
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_mono::ProgramEnv as _;
-use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{Tri, Uncopied};
+use hd_tir::{Body, NONE};
+use hd_types::TyList;
 use hd_types::wire::Told;
-use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_answers::unhex;
-use super::opt_stage::{self, Made, Message, Note, Notes};
-use super::own::reuse::Summary;
-use super::own::{Marking, Node, Settling};
+use super::opt_stage::{self, Made, Message};
+use super::own::reads::Reads;
+use super::own::recorded::Summary;
+use super::own::{Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
 pub(super) struct Member {
     pub(super) body: Body,
     pub(super) args: TyList,
     pub(super) settling: Settling,
-    /// Whether callers read what the passes tell of it: no call names a body
-    /// that collection makes.
-    pub(super) told: bool,
 }
 
 /// The body the stage's passes made, and what they tell of it.
@@ -42,18 +37,18 @@ pub(super) struct Decided {
 }
 
 /// What a job's result says of one body, before the driver checks it.
-struct Owned {
+pub(super) struct Owned {
     decided: Decided,
     uncopied: Vec<Uncopied>,
     lowered: Result<(), Unlowered>,
 }
 
-/// Why an owned body did not lower: the instruction or the vector type at
-/// fault.
+/// Why an owned body did not lower: a vector type that has a lane count none
+/// may have, or the instruction at fault.
 struct Unlowered {
     what: String,
+    lanes: bool,
     at: Option<u32>,
-    ty: Option<Ty>,
 }
 
 impl Env<'_> {
@@ -61,7 +56,7 @@ impl Env<'_> {
     /// `recursive` when they call each other or one calls itself: the
     /// proofs, the conditional moves, the exits as statements, the vectors'
     /// legal forms and the tail calls are part of them. Gives each one's
-    /// result, or why the passes refused it.
+    /// result, or why the passes refused it. `reads` takes in what they read.
     ///
     /// # Errors
     /// The stage failed, or its result does not read.
@@ -69,6 +64,7 @@ impl Env<'_> {
         &self,
         members: &[Member],
         recursive: bool,
+        reads: &mut Reads,
     ) -> StageResult<Vec<StageResult<Decided>>> {
         let Some(first) = members.first() else {
             return Ok(Vec::new());
@@ -79,7 +75,6 @@ impl Env<'_> {
             w.len_of(members);
             for m in members {
                 self.own_words(m.body.item, m.settling, w);
-                w.u8(u8::from(m.told));
                 w.u8(u8::from(self.called_by_glue(m.body.item)));
                 self.tell_body(&m.body, w)?;
                 (self.write_list(m.args, w))
@@ -87,7 +82,8 @@ impl Env<'_> {
             }
             Ok(())
         };
-        let read = |r: &mut Reader<'_>, told: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told, read| {
+            reads.extend(&read);
             let owned = members.iter().map(|_| self.read_owned(r, told));
             owned.collect::<Option<Vec<_>>>()
         };
@@ -95,20 +91,16 @@ impl Env<'_> {
             Made::Done(made) => made,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let checked = made.into_iter().map(|made| {
-            let owned = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
-            self.held(owned)
-        });
-        Ok(checked.collect())
+        Ok(made.into_iter().map(|made| self.decided(made)).collect())
     }
 
     /// What the stage made of a body, or why no instance has it.
-    fn held(&self, owned: Owned) -> StageResult<Decided> {
+    pub(super) fn decided(&self, made: Result<Owned, String>) -> StageResult<Decided> {
         let Owned {
             decided,
             uncopied,
             lowered,
-        } = owned;
+        } = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
         if !uncopied.is_empty() {
             self.uncopied(&decided.body, &uncopied)?;
         }
@@ -122,12 +114,12 @@ impl Env<'_> {
     /// its first finding.
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
         let job = self.own_job(opt_stage::VERIFY, body, settled);
-        Ok(match self.staged(body, job, |_, _| Some(()))? {
+        Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
             Made::Refused(why) => Some(why),
         })
@@ -138,12 +130,12 @@ impl Env<'_> {
     #[cfg(feature = "testing")]
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
         let job = self.own_job(opt_stage::PRICE, body, settled);
-        Ok(match self.staged(body, job, |r, _| Some(r.u64()))? {
+        Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
             Made::Refused(_) => None,
         })
@@ -159,15 +151,14 @@ impl Env<'_> {
         body: &Body,
     ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
-        let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
-        let n = calls.count();
         let job = self.own_job(opt_stage::CALLS, body, settled);
-        let read = |r: &mut Reader<'_>, told: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;
+            let n = r.count();
             let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
             Some(
                 (items?.into_iter())
@@ -182,33 +173,28 @@ impl Env<'_> {
     }
 
     /// Whether the body lowered.
-    fn read_unlowered(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<(), Unlowered>> {
+    fn read_unlowered(r: &mut Reader<'_>) -> Result<(), Unlowered> {
+        let lanes = r.u8() != 0;
         let what = r.str().to_owned();
         let at = Some(r.u32()).filter(|&at| at != NONE);
-        let tables = self.read_told(r, told)?;
-        let ty = match r.u32() {
-            NONE => None,
-            row => Some(tables.ty(row)?),
-        };
-        Some(if what.is_empty() {
+        if what.is_empty() {
             Ok(())
         } else {
-            Err(Unlowered { what, at, ty })
-        })
+            Err(Unlowered { what, lanes, at })
+        }
     }
 
     /// The error of a vector the target has no form for, which only an
     /// instance's types show: the program's, or the compiler's own.
     fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
-        let lanes = |ty| hd_mono::lane_count_error(&self.run.pool, self, ty);
-        if let Some(e) = why.ty.and_then(lanes) {
-            return e;
+        if why.lanes {
+            return NotImplemented::limit(Stage::Emit, hd_base::Limit::LaneCount, why.what);
         }
         let Some(at) = why.at else {
             return NotImplemented::bug(Stage::Emit, why.what);
         };
         let e = NotImplemented::limit(Stage::Emit, hd_base::Limit::BitcastSize, why.what);
-        let at = hd_tir::ir::SourceAt::of(body.item, body, at as usize);
+        let at = hd_tir::SourceAt::of(body.item, body, at as usize);
         match self.source_span(at) {
             Some(span) => e.at(span),
             None => e,
@@ -239,18 +225,22 @@ impl Env<'_> {
         ] {
             w.u8(u8::from(on));
         }
-        w.u8(settling.marking as u8);
+        w.u8(u8::from(settling.instance));
         w.u8(u8::from(settling.declared));
         w.u8(u8::from(settling.silent));
     }
 
     /// What the job made of one body, or why a pass refused it.
-    fn read_owned(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<Owned, String>> {
+    pub(super) fn read_owned(
+        &self,
+        r: &mut Reader<'_>,
+        told: &mut Told,
+    ) -> Option<Result<Owned, String>> {
         if r.u8() != 1 {
             return Some(Err(r.str().to_owned()));
         }
         let (pool, paths, syms) = self.tables();
-        let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+        let body = Body::read_told(r, (pool, paths, syms), told)?;
         let mut summary = Summary {
             fields: r.blob().into(),
             view: r.blob().into(),
@@ -268,12 +258,12 @@ impl Env<'_> {
             })
         });
         let uncopied = uncopied.collect::<Option<Vec<_>>>()?;
-        let lowered = self.read_unlowered(r, told)?;
+        let lowered = Self::read_unlowered(r);
         summary.relies = r.u64();
         let exclusive = if summary.relies == 0 {
             None
         } else {
-            Some(hd_tir::wire::read_told_body(r, pool, paths, syms, told)?)
+            Some(Body::read_told(r, (pool, paths, syms), told)?)
         };
         Some(Ok(Owned {
             decided: Decided {
@@ -287,49 +277,43 @@ impl Env<'_> {
     }
 
     /// What the summary of instance `node` says of a call that runs it: all
-    /// of it once the instance is owned; before, what holds for one job.
-    fn summary_words(&self, node: Node, w: &mut Writer) {
+    /// of it once the instance is owned; before, what holds for one job. A
+    /// job asks before of its own component's members alone, whose own passes
+    /// write the rest, so only what the walk found is a read.
+    fn summary_words(&self, node: Node, w: &mut Writer, reads: &mut Reads) {
         let settled = self.settled(node);
         w.u8(u8::from(settled));
         // The construction of a suspension does not do what its poll does.
-        if !self.run.summarizes() || hd_mono::ProgramEnv::suspends(self, node.0) {
+        if !self.run.summarizes() || self.suspends(node.0) {
             w.u8(0);
         } else {
-            self.write_memory(node, w);
+            self.write_memory(node, w, reads);
         }
-        w.blob(&self.param_fields(node));
         if settled {
-            let (lends, relies) = self.summary_masks(node);
+            w.blob(&self.param_fields(node, reads));
+            let (lends, relies) = self.summary_masks(node, reads);
             w.u64(lends);
             w.u64(relies);
+        } else {
+            w.blob(&[]);
         }
     }
 
     /// The answer to a question about the summaries of several callees, a
-    /// count and their rows: each after the number of a note of its own, so
-    /// a job that reads one depends on no other. An unsettled one holds for
-    /// its job alone, whose own frame took its reads in: it needs no note.
-    pub(super) fn summaries_answer(
-        &self,
-        words: &str,
-        which: Notes,
-        notes: &mut Vec<Arc<Note>>,
-        told: &mut Told,
-    ) -> Option<Vec<u8>> {
+    /// count and their rows: each after what it read, so a job that reads one
+    /// depends on no other.
+    pub(super) fn summaries_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         let t = self.read_told(r, told)?;
-        let mut w = Writer::default();
+        let mut w = Message::new(told);
         for _ in 0..r.count() {
             let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-            let answer = self.noted(notes, || {
-                let mut w = Writer::default();
-                self.summary_words(node, &mut w);
-                let settled = w.bytes.first() == Some(&1);
-                (w.bytes, settled || which == Notes::All)
-            });
-            w.bytes.extend(answer);
+            let (mut words, mut reads) = (Writer::default(), Reads::default());
+            self.summary_words(node, &mut words, &mut reads);
+            w.blob(reads.rows());
+            w.bytes.extend(words.bytes);
         }
-        r.ok().then_some(w.bytes)
+        r.ok().then(|| w.stated())
     }
 }

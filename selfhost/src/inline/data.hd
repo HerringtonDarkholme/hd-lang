@@ -18,28 +18,54 @@ use pkg.inline.policy.{COPY_METADATA_BUDGET, INLINE_THRESHOLD, Policy}
 use pkg.inline.price.{RowCost, sized}
 use pkg.inline.unused.drop_unused
 use pkg.mono.stable.stable
+use pkg.opt.static_data.env.Environment
 use pkg.opt.static_data.statics.{Leaf, Statics, statics}
-use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, KIND_FN, READ_MOVE, ROOT_GLOBAL, is_const, word}
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, KIND_FN, L_PARAM, READ_MOVE, is_const, word}
 use pkg.tir.facts.params
 use pkg.tir.rechoose.rechoose
 use pkg.tir.splice.push_record
-use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE, COERCE, C_IDENTITY, ITEM_REF, READ, SWITCH_INT}
+use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE, COERCE, C_IDENTITY, ITEM_REF, READ, REF, SWITCH_INT}
+use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool, STRING, VOID}
 
-# Whether read `i` starts at a top-level binding.
-fn global_read(b: &Body, i: usize) -> bool:
-    w := b.a[i]
-    b.tags[i] == READ && w & BARE_LOCAL == 0 && b.extra.get(usize(w) + 1) == .Some(ROOT_GLOBAL)
+# Whether a read of `b` may start in built-once data ([`Statics.leaf`]): at
+# a top-level binding, or through a reference a local or a value holds, in
+# a body that lends a binding or calls what makes such data. A parameter's
+# reference is the caller's.
+fn reads_static(env: &Cells, b: &Body) -> bool:
+    let through = false
+    let lent = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        read := tag == READ && b.b[i] != READ_MOVE
+        if !read && tag != REF || b.a[i] & BARE_LOCAL != 0:
+            continue
+        p := view(b, b.a[i])
+        match p.root:
+            .Global(_, _) =>
+                if read:
+                    return true
+                lent = true
+            .Local(l) =>
+                if b.local_flags[usize(l)] & L_PARAM == 0:
+                    through = through || (read && p.first_is_deref(b))
+            .Value(_) => through = through || (read && p.first_is_deref(b))
+            _ => pass
+    if !through || lent:
+        return through
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        match b.callee(i):
+            .Some(.Item(def, args)) if env.once_body(def, args).is_some() => return true
+            _ => pass
+    false
 
 ## Folds what `b` reads of built-once data: a hash per datum used, none when
 ## nothing changed.
 pub fn fold_static[C < RowCost](p: &Policy[C], pool: *mut Pool, b: &mut Body) -> List[Hash128]:
-    # Built-once data is a handle call's or a top-level binding's.
-    let any = b.tags.contains(&CALL)
-    for i in 0..b.len():
-        any = any || global_read(b, i)
-    if !any:
+    if !reads_static(&Cells { pool, env: p.env, sources: true }, b):
         return []
     fold_from(p, pool, b, statics(b), true)
 

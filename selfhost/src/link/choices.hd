@@ -235,7 +235,7 @@ tests:
     use pkg.emit.rt.probe.key
     use pkg.link.probe.{body, empty, made}
     use pkg.wasm_opt.case.case
-    use pkg.link.data.TOOLCHAIN
+    use pkg.emit.tables.TOOLCHAIN
     use std.testing.{assert, assert_equal}
 
     fn plain() -> (Hash128, Hash128):

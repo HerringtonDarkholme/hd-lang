@@ -377,6 +377,24 @@ pub fn drop_rows(f: &mut Func, gone: &List[bool]) -> void:
     b.truncate(kept)
     origins.finish(f)
 
+## Leaves out of `f` the instructions at `gone`, in order.
+pub fn drop_at(f: &mut Func, gone: &List[usize]) -> void:
+    if gone.is_empty():
+        return
+    let mut origins = remap(f)
+    b := &mut f.body
+    origins.copy(0, gone[0])
+    let kept = gone[0]
+    for k in 0..gone.len():
+        from := gone[k] + 1
+        to := if k + 1 < gone.len(): gone[k + 1] else: b.len()
+        for at in from..to:
+            b[kept] = b[at]
+            kept += 1
+        origins.copy(from, to)
+    b.truncate(kept)
+    origins.finish(f)
+
 ## Each local's reads and writes ([`counts`]).
 pub type Uses = (List[u32], List[u32])
 

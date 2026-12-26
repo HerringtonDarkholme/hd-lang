@@ -10,7 +10,7 @@ use std.mem.swap
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Plain
 use pkg.opt.prove.facts.facts
-use pkg.opt.prove.trips.{Trip, exact}
+use pkg.opt.prove.trips.{Trip, exact, may_count}
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_call, is_const, word}
 use pkg.tir.builder.builder
 use pkg.tir.facts.{anchor, scope_forwarders}
@@ -52,7 +52,7 @@ use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
 ## Expands `b`'s proven loops. Whether there was one; an error is a region
 ## that could not be copied, a malformed body.
 pub fn run(b: &mut Body, usize_bits: u32) -> Result[bool, string]:
-    if !b.tags.contains(&LOOP):
+    if !may_count(b):
         return .Ok(false)
     let mut p = facts(b, box(Plain { bits: usize_bits }), box(0))
     p.count()
@@ -501,6 +501,30 @@ fn dispatch(width: u32, depth: usize, aliases: usize) -> (Body, Trip):
     }
     (b.finish(last, &[], &[22]).unwrap(), trip)
 
+# A loop that compares a local, 0 before it, with 4 or, when `called`, what
+# a call gives, through a local of its own when `stored`.
+fn bounded(called: bool, stored: bool) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    index := b.local(us, 0, 0, 0)
+    limit := b.local(us, 0, 0, 0)
+    zero := b.const_value(us, 0)
+    b.set(index, zero, 0)
+    let end = if called: b.call(&.Item(9, 16), &[], &.None, us, 0) else: b.const_value(us, 4)
+    if stored:
+        b.set(limit, end, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    current := b.get(index, READ_COPY, us, 0)
+    if stored:
+        end = b.get(limit, READ_COPY, us, 0)
+    _ := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+    done := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, done, VOID, 0)
+    last := b.close_block(root, NONE, VOID, 0)
+    b.finish(last, &[], &[]).unwrap()
+
 # [`expand`] with `trip` alone.
 fn expanded(b: &mut Body, trip: &Trip) -> bool:
     topo := topology(b)
@@ -524,6 +548,12 @@ tests:
                     assert_equal(b.const_of(b.a[usize(arg)]), .Some((u32(USIZE), 0)))
                     calls += 1
             assert_equal(calls, 1)
+
+    it("looks closer only at a loop that may count to a literal"):
+        assert(may_count(&counted_loop(1)))
+        assert(may_count(&dispatch(3, 0, 5)._0))
+        for (called, stored) in [(false, false), (false, true), (true, false), (true, true)]:
+            assert_equal(may_count(&bounded(called, stored)), !called)
 
     it("leaves a loop past the body's own size"):
         let mut b = counted_loop(1000)

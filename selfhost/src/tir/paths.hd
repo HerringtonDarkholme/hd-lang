@@ -1,4 +1,4 @@
-## Projections below a root, interned: a port of `hd_tir::ir::paths`. As
+## Projections below a root, interned: a port of `hd_tir::paths`. As
 ## in rustc's `MovePathLookup`, one edge per (parent, projection), so
 ## extending a chain never copies its prefix. The caller keeps the roots:
 ## a loan and an owned value have different notions of the same root.

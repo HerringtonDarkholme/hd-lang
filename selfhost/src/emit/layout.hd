@@ -41,6 +41,10 @@ use pkg.types.pool.{
     is_integer,
 }
 
+## An object's header, before its payload: its count and its descriptor, 4
+## bytes each.
+pub let HEADER: u32 = 8
+
 ## The scalar value classes.
 pub let VAL_I32: u8 = 0
 pub let VAL_I64: u8 = 1
@@ -1357,6 +1361,11 @@ fn next_multiple(x: u32, align: u32) -> u32:
 
 fn next_multiple64(x: u64, align: u64) -> u64:
     (x + align - 1) / align * align
+
+## The message for a value of `what`, which takes more
+## (`types.limit.value-size.error`).
+pub fn too_large(what: string) -> string:
+    "values of `$what` are too big for the target: one value may take at most $VALUE_SIZE bytes"
 
 ## `bytes` as a value size, or `.None` past [`VALUE_SIZE`].
 fn fits(bytes: u64) -> u32?:

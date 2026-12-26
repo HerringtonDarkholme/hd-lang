@@ -1,7 +1,8 @@
-//! The checker's cost grows in step with the program (#1531): each shape is
-//! checked at two sizes, and the instructions the stages ran (`stage_fuel`)
-//! may grow by a quarter more than the size does. The fuel of the shape at
-//! size 2 is taken off first: it is what a stage costs to start.
+//! The checker's cost grows in step with the program (#1531), and that of a
+//! test program's build with its modules (#2063): each shape runs at two sizes,
+//! and the instructions the stages ran (`stage_fuel`) may grow by a quarter
+//! more than the size does. The fuel of the shape at size 2 is taken off first:
+//! it is what a stage costs to start.
 //!
 //! The count belongs to the process, so one thread checks the shapes in turn.
 //! These checks run the shapes whose names hold a `NAME`, or all of them:
@@ -12,7 +13,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Goal, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::{MemorySources, SourceSet};
 use hd_testkit::programs::{self as p, Holds};
 
@@ -39,6 +40,8 @@ struct Shape {
     says: Says,
     /// The power of the size that the cost may grow with.
     power: i32,
+    /// Whether its test program is built too.
+    builds: bool,
 }
 
 /// The size whose cost is taken off the others.
@@ -54,6 +57,7 @@ macro_rules! shapes {
             large: $large,
             says: $says,
             power: 1,
+            builds: false,
         }),*]
     };
 }
@@ -234,6 +238,7 @@ fn shapes() -> Vec<Shape> {
             large: 200,
             says: Nothing,
             power: 1,
+            builds: false,
         },
         modules("modules_that_call_one_type", p::modules_in_many_units_call_one_type),
         modules("chain_of_modules", |n| p::module_chain(n, Holds::Nothing)),
@@ -254,6 +259,14 @@ fn shapes() -> Vec<Shape> {
             large: 20,
             says: Any("unreachable-match-arm"),
             power: 3,
+            builds: false,
+        },
+        // Every test module reaches the initializers of all before it.
+        Shape {
+            builds: true,
+            small: 200,
+            large: 800,
+            ..modules("tests_of_a_chain_of_modules", p::tested_module_chain)
         },
     ]);
     all
@@ -267,6 +280,7 @@ fn modules(name: &'static str, source: fn(usize) -> MemorySources) -> Shape {
         large: 200,
         says: NoError,
         power: 1,
+        builds: false,
     }
 }
 
@@ -306,12 +320,24 @@ struct Cost {
 }
 
 impl Shape {
+    fn run(&self, warm: &Warm, src: &MemorySources) -> Output {
+        let goal = if self.builds {
+            Goal::Tests {
+                module: None,
+                filter: None,
+            }
+        } else {
+            Goal::Analyze
+        };
+        build(&hd_testkit::serial_host(src, warm), "app", &goal)
+    }
+
     /// The cost at size `n`, or why its diagnostics are not the expected ones.
     fn cost(&self, warm: &Warm, n: usize) -> Result<Cost, String> {
         let src = (self.source)(n);
         let text = src.list().iter().map(|file| file.size).sum();
         let before = stage_fuel();
-        let out = build(&hd_testkit::serial_host(&src, warm), "app", &Goal::Analyze);
+        let out = self.run(warm, &src);
         let fuel = stage_fuel() - before;
         let codes: Vec<&str> = out.diags.code.iter().map(|code| code.as_str()).collect();
         let expected = match self.says {
@@ -342,7 +368,7 @@ impl Shape {
             src.insert(&file.path, &format!("{text}\nfn warm_up() -> void: pass\n"));
         }
         warm.keeps.store(true, Ordering::Relaxed);
-        let _ = build(&hd_testkit::serial_host(&src, warm), "app", &Goal::Analyze);
+        let _ = self.run(warm, &src);
         warm.keeps.store(false, Ordering::Relaxed);
     }
 

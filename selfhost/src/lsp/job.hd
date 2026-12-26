@@ -1,0 +1,182 @@
+## The jobs of the editor's stage (`src/bin/lsp_stage.hd`): the bytes that a
+## language client sends, and the lines typed at the REPL's prompt.
+## `crates/hd_command/src/editor.rs` is the other side.
+##
+## A job, an answer, and what the stage asks for during a job are each a list
+## of fields (`pkg.doc.fields`), the first of a job or a question its kind.
+use pkg.doc.fields.{Answer, Fields}
+use pkg.host.Compiler
+use pkg.lsp.ask.{Asker, new_asker, question}
+use pkg.lsp.page.answer_page
+use pkg.lsp.repl.{End, Found, Next, Ran, Repl, Session, new_repl, painted}
+use pkg.lsp.server.{Ask, File, Host, Query, Server, new_server}
+
+fn put_numbers(q: &mut Answer, list: &List[usize]) -> void:
+    q.texts(&[for n in list => "$n"])
+
+fn name_of(ask: Ask) -> string:
+    match ask:
+        .Refers => "refers"
+        .Uses => "uses"
+        .Complete => "complete"
+
+# An answer or why there is none: a list of none or one error, then the value.
+fn failure(f: &mut Fields) -> Result[void, string]:
+    match f.maybe():
+        .Some(why) => .Err(why)
+        .None => .Ok(())
+
+fn file(f: &mut Fields) -> File:
+    File { file: f.text(), path: f.maybe(), text: f.text() }
+
+# The host of the server and of the REPL.
+struct Client:
+    asker: *mut Asker
+
+impl Host for Client:
+    fn version(&mut self) -> string:
+        self.asker.ask(question("version", &[])).text()
+
+    fn write(&mut self, bytes: List[u8]) -> void:
+        let mut q = question("write", &[])
+        q.field(bytes)
+        _ := self.asker.ask(q)
+
+    fn locate(&mut self, path: string) -> (string, string)?:
+        self.asker.ask(question("locate", &[path])).pairs().pop()
+
+    fn run(&mut self, asked: &Query) -> Result[List[u8], string]:
+        at := "${asked.offset}"
+        let mut q = question("analyze", &[asked.root, name_of(asked.ask.clone()), asked.file, at])
+        q.pairs(&asked.open)
+        let mut f = self.asker.ask(q)
+        failure(&mut f)?
+        .Ok(f.field())
+
+    fn source(&mut self, root: string, module: string, completed: bool) -> File?:
+        run := if completed: "complete" else: "refers"
+        self.asker.ask(question("source", &[root, run, module])).list(fn(f): file(f)).pop()
+
+    fn close(&mut self, root: string) -> void:
+        _ := self.asker.ask(question("close", &[root]))
+
+impl Session for Client:
+    fn keep(&mut self, number: usize, text: string) -> void:
+        _ := self.asker.ask(question("keep", &["$number", text]))
+
+    fn drop(&mut self, numbers: &List[usize]) -> void:
+        let mut q = question("drop", &[])
+        put_numbers(&mut q, numbers)
+        _ := self.asker.ask(q)
+
+    fn build(&mut self, number: usize, failed: &List[usize], afresh: bool) -> (bool, List[Found]):
+        let mut q = question("build", &["$number", if afresh: "1" else: "0"])
+        put_numbers(&mut q, failed)
+        let mut f = self.asker.ask(q)
+        (f.flag(), f.list(fn(f): Found { file: f.text(), error: f.flag(), shown: f.text() }))
+
+    fn run(&mut self, live: usize?, before: usize?) -> Result[Ran, string]:
+        let mut q = question("run", &[])
+        for n in [live, before]:
+            q.texts(&[for x in n => "$x"])
+        let mut f = self.asker.ask(q)
+        failure(&mut f)?
+        .Ok(
+            Ran {
+                kept: f.number(),
+                skipped: f.list(fn(f): f.number()),
+                dropped: f.list(fn(f): f.number()),
+                reason: f.text(),
+                live: f.list(fn(f): (end(f.text()), f.text())).pop()
+            }
+        )
+
+    fn clear(&mut self) -> Result[void, string]:
+        failure(&mut self.asker.ask(question("clear", &[])))
+
+    fn commit(&mut self, afresh: bool) -> void:
+        _ := self.asker.ask(question("commit", &[if afresh: "1" else: "0"]))
+
+    fn recording(&mut self) -> bool:
+        self.asker.ask(question("recording", &[])).flag()
+
+    fn filled(&mut self) -> bool:
+        self.asker.ask(question("filled", &[])).flag()
+
+    fn load(&mut self) -> Result[(string, bool), string]:
+        let mut f = self.asker.ask(question("load", &[]))
+        failure(&mut f)?
+        .Ok((f.text(), f.flag()))
+
+    fn ask(
+        &mut self,
+        number: usize,
+        failed: &List[usize],
+        line: string,
+        ask: Ask,
+        offset: usize,
+    ) -> Result[List[u8], string]:
+        let mut q = question("line", &["$number", name_of(ask), line, "$offset"])
+        put_numbers(&mut q, failed)
+        let mut f = self.asker.ask(q)
+        failure(&mut f)?
+        .Ok(f.field())
+
+    fn source(&mut self, module: string) -> string?:
+        self.asker.text_of(module)
+
+    fn print(&mut self, text: string) -> void:
+        _ := self.asker.ask(question("print", &[text]))
+
+    fn report(&mut self, text: string) -> void:
+        if !text.is_empty():
+            _ := self.asker.ask(question("report", &[text]))
+
+fn end(name: string) -> End:
+    match name:
+        "joined" => .Joined
+        "stopped" => .Stopped
+        "cancelled" => .Cancelled
+        _ => .Failed
+
+pub struct Editor:
+    asker: *mut Asker
+    server: Server
+    repl: Repl
+
+pub fn new_editor(compiler: *mut dyn Compiler) -> Editor:
+    asker := box(new_asker(compiler))
+    client := box(Client { asker })
+    Editor { asker, server: new_server(client), repl: new_repl(client) }
+
+fn put_next(out: &mut Answer, next: Next) -> void:
+    match next:
+        .Read(prompt, typed) =>
+            for t in ["read", prompt, typed]:
+                out.text(t)
+        .Run => out.text("run")
+        .Quit => out.text("quit")
+
+impl Editor:
+    ## The answer to one job.
+    pub fn answer(&mut self, job: List[u8]) -> List[u8]:
+        let mut f = Fields.new(job)
+        let mut out = Answer {}
+        match f.text():
+            # The client's bytes: the exit status once the server ends.
+            "bytes" => out.texts(&[for s in self.server.take(f.field()) => "$s"])
+            # The end of the client's bytes: the exit status.
+            "end" => out.text("${self.server.status()}")
+            "start" => put_next(&mut out, self.repl.start())
+            "typed" => put_next(&mut out, self.repl.line(f.text()))
+            "run" => self.repl.run()
+            "tab" =>
+                line := f.text()
+                let (start, found) = self.repl.complete(line, f.number())
+                out.text("$start")
+                out.texts(&found)
+            "paint" => out.text(painted(f.text()))
+            kind =>
+                if !answer_page(kind, &mut f, self.asker, &mut out):
+                    panic("the job asks for `$kind`")
+        out.bytes

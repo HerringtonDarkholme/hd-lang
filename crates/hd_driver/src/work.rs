@@ -7,7 +7,6 @@ use std::cell::Cell;
 
 thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
     static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
@@ -26,30 +25,17 @@ pub(crate) fn type_def_visits(n: u64) {
     tally(&TYPE_DEF_VISITS, usize::try_from(n).unwrap_or(usize::MAX));
 }
 
-/// Counts the collect step's root lookups on this thread: each extra root
-/// added or found, each init's instance looked up, and each host-ref key
-/// probed. Each is one hash probe, so the count is the step's work.
+/// Counts a fixture's visits of its instances and definitions on this thread,
+/// each one probe.
 pub fn count_root_lookups<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&ROOT_LOOKUPS, run)
 }
 
-/// One root lookup of the collect step.
+/// One such visit.
+#[cfg(feature = "fixtures")]
 pub(crate) fn root_lookup() {
     hd_base::work::add(hd_base::work::Counter::RootLookups, 1);
     tally(&ROOT_LOOKUPS, 1);
-}
-
-/// Counts the steps of the init order on this thread: each module, cycle
-/// and cycle edge the global order visits, and each cycle and edge a
-/// root's restriction of it visits.
-pub fn count_init_order_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&INIT_ORDER_STEPS, run)
-}
-
-/// `n` steps of the init order.
-pub(crate) fn init_order_steps(n: usize) {
-    hd_base::work::add(hd_base::work::Counter::InitOrderSteps, n as u64);
-    tally(&INIT_ORDER_STEPS, n);
 }
 
 /// Counts backend module emissions, including provider selection.

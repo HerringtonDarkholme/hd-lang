@@ -26,6 +26,7 @@ use pkg.program.facts.{
     Known,
     LIST_EMPTY,
     NEEDS_ROW,
+    NEVER_INLINE,
     NOT_CLONE,
     NOT_COPY,
     READS_FACT,
@@ -39,10 +40,12 @@ use pkg.program.facts.{
     no_intrinsic,
 }
 use pkg.program.intrinsics.lowering
+use pkg.program.reads.Reads
 use pkg.resolve.item.{
     ALLOC_FREE,
     ALLOC_FRESH,
     COLD,
+    INLINE_NEVER,
     CallAttrs,
     DERIVATION,
     DERIVED,
@@ -80,8 +83,8 @@ pub struct Raw:
     pub flags: u8 = 0
     ## Whose parameters its types use: itself, or the item around a default.
     pub owner: u32 = NONE
-    ## What a body with no signature takes and gives. A function that the
-    ## compiler supplied has a result alone.
+    ## What a body with no signature takes and gives. A factory of the
+    ## families that the compiler writes has a result alone.
     pub params: List[u32] = []
     pub result: u32 = NONE
 
@@ -107,21 +110,21 @@ impl Raw:
 
 ## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
 ## the declaration's record, else the row of the item whose parameters its
-## types use, and that of its result for a function that the compiler
-## supplied. For `TYPED` follow the rows of its result and of its parameters.
-## Before each is the number of the note of what its answer read: whoever uses
-## one item depends on no other that was asked for with it.
+## types use. For `TYPED` follow the rows of its result and of its parameters.
+## Before each is what its answer read: whoever uses one item depends on no
+## other that was asked for with it.
 pub fn read_raws(
     r: &mut Reader,
     pool: &mut Pool,
     paths: &mut Paths,
     told: &mut Told,
+    reads: &mut Reads,
     defs: &List[u32],
 ) -> List[(u32, Raw)]?:
     t := read_told(r, pool, paths, told)?
     let mut out: List[(u32, Raw)] = []
     for def in defs:
-        note := r.u32()
+        note := reads.learn(r)
         out.push((note, read_raw(r, &t, *def)?))
     if r.ok(): .Some(out) else: .None
 
@@ -134,7 +137,6 @@ fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
         out.item = .Some(box(get_item(r, t)?))
     else:
         out.owner = t.def(r.u32())?
-        out.result = t.ty(r.u32()).unwrap_or(NONE)
     if out.typed():
         out.result = t.ty(r.u32()).unwrap_or(NONE)
         out.params = types(r, t)
@@ -161,9 +163,9 @@ fn value_attrs(item: &Item) -> TypeAttrs?:
         .Newtype(_, _, attrs) => .Some(attrs)
         _ => .None
 
-# Which hidden body the generator of `Structure` made, which its name alone
-# says (`pkg.structure.methods`): no program writes one.
-fn generated(paths: &Paths, def: u32) -> u32:
+## Which hidden body the generator of `Structure` made, which its name alone
+## says (`pkg.structure.methods`): no program writes one.
+pub fn generated(paths: &Paths, def: u32) -> u32:
     if paths.kind(def) != HIDDEN:
         return 0
     name := paths.segment(def)
@@ -291,6 +293,7 @@ pub fn item_facts(
             out.mark(
                 &[
                     (call.inline == COLD, COLD_ITEM),
+                    (call.inline == COLD || call.inline == INLINE_NEVER, NEVER_INLINE),
                     (call.alloc == ALLOC_FRESH, FRESH),
                     (call.alloc == ALLOC_FREE, FREES),
                 ],

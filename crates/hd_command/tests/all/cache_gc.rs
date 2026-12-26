@@ -156,7 +156,7 @@ fn gc_lines(r: &Ran) -> (String, String) {
 }
 
 #[test]
-fn gc_outside_a_package_prints_both_sizes_and_creates_nothing() {
+fn gc_outside_a_package_prints_both_sizes_and_makes_no_entries() {
     let dir = scratch("gc-outside");
     let cache = dir.join("cache");
     let r = hd(&dir, &cache, None, &["cache", "gc"]);
@@ -164,12 +164,44 @@ fn gc_outside_a_package_prints_both_sizes_and_creates_nothing() {
     let (before, after) = gc_lines(&r);
     assert_eq!(before, "compiled cache before: 0 B");
     assert_eq!(after, "compiled cache after: 0 B (cap 10.0 GiB)");
-    assert!(!cache.exists());
+    // `native` holds the image of the program `hd` itself.
+    assert!(!cache.join("obj").exists());
     // `cli.cache.gc.anywhere`: it reads no manifest, so a broken one is fine.
     std::fs::write(dir.join("hd.toml"), "[package\nname = ").expect("write");
     let r = hd(&dir, &cache, Some("2G"), &["cache", "gc"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     assert_eq!(gc_lines(&r).1, "compiled cache after: 0 B (cap 2.0 GiB)");
+}
+
+#[cfg(unix)]
+/// The collection, which is hd's, knows every kind of entry that is stored:
+/// it takes a page with an unknown one for damaged.
+#[test]
+fn a_collection_keeps_an_entry_of_every_kind() {
+    let dir = scratch("cache-gc-kinds");
+    let cache = dir.join("cache");
+    let store = DiskStore::new(cache.join("obj"));
+    let kinds = EntryKind::ALL
+        .into_iter()
+        .filter(|&kind| kind != EntryKind::Clpack);
+    let entries: Vec<_> = kinds
+        .flat_map(|kind| (0..40u128).map(move |n| (kind, Hash128(n << 120 | n))))
+        .map(|(kind, key)| {
+            let bytes = hd_cache::encode_entry(kind, 1, key, Hash128(7), 0, &[]);
+            (kind, key, std::sync::Arc::from(bytes))
+        })
+        .collect();
+    store.put_many(&entries);
+    drop(store);
+    let r = hd(&dir, &cache, None, &["cache", "gc"]);
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    let store = DiskStore::new(cache.join("obj"));
+    for (kind, key, bytes) in &entries {
+        assert!(
+            store.get(*kind, key).as_ref() == Some(bytes),
+            "{kind:?} {key:?}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -713,6 +745,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
+    // The first command starts a collection.
     files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
     want.dedup_by(|a, b| a == b && a.ends_with("*.pack"));

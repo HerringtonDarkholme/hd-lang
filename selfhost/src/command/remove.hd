@@ -1,0 +1,55 @@
+## `hd remove NAME` (`cli.dep.remove`, `cli.dep.edit.*`).
+use pkg.command.packages.Target
+use pkg.command.report.{Reporter, fail}
+use pkg.command.words.with_format
+use pkg.deps.commands.remove
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let (json, words) = match with_format(args):
+        .Ok(read) => read
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(json)
+    match changed!(&words, &mut reporter):
+        .Ok(status) => status
+        .Err(why) => reporter.command_fail("remove", why)
+
+fn changed!(
+    words: &List[string],
+    reporter: &mut Reporter,
+) -> Result[u8, string] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    name := match words.first():
+        .Some(word) if word.starts_with("-") => return .Err("`hd remove` has no option `$word`")
+        .Some(word) if words.len() == 1 => word
+        _ => return .Err("`hd remove` takes one NAME")
+    target := Target::open!("remove")?
+    .Ok(target.change!(reporter, fn!(package, _remote): remove(package, name)))
+
+tests:
+    use pkg.command.testing.World
+
+    it("a requirement goes, with its lines of hd.sum"):
+        manifest := "[package]\nname = \"a\"\n\n[dependencies]\njson = \"github.com/acme/json@1.0.0\"\n"
+        hash := "h1:${"A".repeat(43)}="
+        world := World::new!(
+            [("/work/hd.toml", manifest), ("/work/hd.sum", "github.com/acme/json@1.0.0 $hash\n")],
+        )
+        assert_equal(world.run!(run, "json"), (0, "", ""))
+        assert(!world.text!("/work/hd.toml").contains("json"))
+        assert_equal(world.text!("/work/hd.sum"), "")
+
+    it("a command line it cannot read is an error"):
+        world := World::new!([("/work/hd.toml", "[package]\nname = \"a\"\n")])
+        for (line, why) in [
+            ("--all", "`hd remove` has no option `--all`"),
+            ("a b", "`hd remove` takes one NAME"),
+            ("", "`hd remove` takes one NAME"),
+            ("nope", "`nope` is no key of `[dependencies]` or `[dev-dependencies]` in hd.toml"),
+        ]:
+            assert_equal(world.run!(run, line), (101, "", "hd remove: $why\n"))
