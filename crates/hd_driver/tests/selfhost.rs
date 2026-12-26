@@ -821,6 +821,11 @@ impl Tally {
         let mut rest = Vec::new();
         // Whether the lines are both forms of a body that differs.
         let mut forms = false;
+        // Whether it reports an error: one of a declaration refuses the
+        // file, though the Rust checker reported it of the body.
+        let told = text
+            .split(|b| *b == b'\n')
+            .any(|l| l.starts_with(b"header ") || l.starts_with(b"report "));
         for line in text.split_inclusive(|b| *b == b'\n') {
             let shown = lossy(line);
             let mut words = shown.trim_end().splitn(3, ' ');
@@ -829,6 +834,12 @@ impl Tally {
                 words.next().and_then(|n| n.parse::<usize>().ok()),
                 words.next(),
             );
+            // What the hd checker says of the errors it found, which the Rust
+            // checker's record does not hold.
+            if let Some("header" | "report" | "spoiled" | "partial" | "caused" | "left") = row.0 {
+                forms = false;
+                continue;
+            }
             match row {
                 (Some("same"), Some(n), None) => of.same += n,
                 (Some("refused"), Some(n), None) => of.refused += n,
@@ -843,6 +854,14 @@ impl Tally {
                         forms = true;
                         continue;
                     }
+                    // It refuses a body that the Rust checker accepts.
+                    if shown.starts_with("refuses ") {
+                        of.differs += 1;
+                        self.differences
+                            .push(format!("{file}: {}", shown.trim_end()));
+                        forms = false;
+                        continue;
+                    }
                     forms &= !matches!(
                         word,
                         Some("accepts" | "invalid" | "unwritten" | "unvisited" | "unreached")
@@ -855,6 +874,10 @@ impl Tally {
                         && (self.partial || UNREACHED.iter().any(|m| name.starts_with(m)))
                     {
                         of.unreached += 1;
+                        continue;
+                    }
+                    if told && word == Some("accepts") {
+                        of.refused += 1;
                         continue;
                     }
                     of.accepted += usize::from(word == Some("accepts"));
