@@ -93,8 +93,10 @@ enum Gives:
 # The parameters of a call, or the fields of a constructor, that its
 # arguments are matched to.
 struct Slots:
-    names: List[u32]
-    defaults: List[bool] = []
+    count: usize
+    # The function, or the names of the fields.
+    sig: (*FnSig)? = .None
+    names: List[u32] = []
     # How many a receiver has filled.
     skip: usize = 0
     variadic: bool = false
@@ -104,6 +106,17 @@ struct Slots:
     name: string
     # What a named argument for no parameter is.
     unknown: string = "unknown-named-argument"
+
+impl Slots:
+    fn name_of(&self, k: usize) -> u32:
+        match &self.sig:
+            .Some(sig) => sig.params[k]._0
+            .None => self.names[k]
+
+    fn has_default(&self, k: usize) -> bool:
+        match &self.sig:
+            .Some(sig) => sig.defaults.get(k).unwrap_or(false)
+            .None => false
 
 # How the arguments match the parameters.
 struct Matched:
@@ -122,7 +135,7 @@ struct Matched:
 # (`expr.call.spread.position`), and a trailing block that the callee does
 # not take (`grammar.call.trailing-block.eligible`).
 fn matched(ck: &mut Ck, to: &Slots, args: &List[usize], n: usize) -> Matched:
-    count := to.names.len()
+    count := to.count
     let mut m = Matched { filled: List::filled(count, false) }
     for k in 0..to.skip:
         m.filled[k] = true
@@ -163,7 +176,7 @@ fn matched(ck: &mut Ck, to: &Slots, args: &List[usize], n: usize) -> Matched:
                 m.wrong = true
                 m.gives.push(.Nothing(.None))
             else if m.filled[count - 1]:
-                called := ck.names.text(to.names[count - 1])
+                called := ck.names.text(to.name_of(count - 1))
                 report(ck, "duplicate-argument", e, "`$called` is given twice")
                 named_wrong = true
                 m.gives.push(.Unread)
@@ -209,11 +222,11 @@ fn matched(ck: &mut Ck, to: &Slots, args: &List[usize], n: usize) -> Matched:
         m.filled[fixed] = true
     # A bad named argument was meant for some parameter.
     for k in 0..count:
-        if !m.filled[k] && !to.defaults.get(k).unwrap_or(false):
+        if !m.filled[k] && !to.has_default(k):
             m.short = true
             if !named_wrong:
-                says := if to.defaults.iter().skip(to.skip).any(fn(d): *(*d)):
-                    "`${to.name}` needs an argument for `${ck.names.text(to.names[k])}`"
+                says := if (to.skip..count).into_iter().any(fn(k): to.has_default(*k)):
+                    "`${to.name}` needs an argument for `${ck.names.text(to.name_of(k))}`"
                 else:
                     takes(to.name, count - to.skip)
                 report(ck, "argument-count", n, says)
@@ -229,21 +242,21 @@ fn is_positional(ck: &Ck, e: usize) -> bool:
 # The parameter that the named argument `e` supplies.
 fn named(ck: &Ck, to: &Slots, e: usize) -> usize?:
     name := ck.sym(ck.first(e))
-    for k in to.skip..to.names.len():
-        if to.names[k] == name:
+    for k in to.skip..to.count:
+        if to.name_of(k) == name:
             return .Some(k)
     .None
 
 # The parameters from `at` that no named argument supplies, which a spread
 # fills (`expr.call.spread.fills`).
 fn unnamed(ck: &Ck, to: &Slots, at: usize, args: &List[usize]) -> List[usize]:
-    let mut given = List::filled(to.names.len(), false)
+    let mut given = List::filled(to.count, false)
     for e in args:
         if ck.src.kind(*e) == NAMED_ARGUMENT:
             match named(ck, to, *e):
                 .Some(k) => given[k] = true
                 .None => pass
-    [for k in at..to.names.len() if !given[k] => k]
+    [for k in at..to.count if !given[k] => k]
 
 # Checks an argument that no parameter takes.
 fn alone(ck: &mut Ck, e: usize) -> Result[void, Declined]:
@@ -300,8 +313,8 @@ fn given_values(
     fixed := last - (if sig.variadic: 1usize else: 0usize)
     block := args.last().is_some_and(fn(e): ck.src.kind(e) == BLOCK)
     to := Slots {
-        names: [for p in &sig.params => p._0],
-        defaults: sig.defaults.clone(),
+        count: sig.params.len(),
+        sig: .Some(*sig),
         skip,
         variadic: sig.variadic,
         takes: block && !sig.variadic && last > skip && takes_block(ck, c, f, last - 1)?,
@@ -915,6 +928,7 @@ pub fn payload(
 ) -> Result[List[u32]?, Declined]:
     takes := [for f in fields => held(ck, of, f.ty)?]
     to := Slots {
+        count: fields.len(),
         names: [for f in fields => f.name],
         takes: block_fits(ck, args, wants, &takes),
         name,
@@ -963,7 +977,7 @@ pub fn wrapped(
     n: usize,
     wrap: fn(&mut Ck, Value, usize) -> Result[u32, Declined],
 ) -> Result[u32?, Declined]:
-    to := Slots { names: [NONE], takes: block_fits(ck, args, &[want], &[*takes]), name }
+    to := Slots { count: 1, names: [NONE], takes: block_fits(ck, args, &[want], &[*takes]), name }
     m := matched(ck, &to, args, n)
     let value: u32? = .None
     for i in 0..args.len():

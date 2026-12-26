@@ -306,19 +306,20 @@ pub fn outcome[T](
     body: Result[T, Declined],
     taken: &mut Taken,
 ) -> (Result[T, Declined], Refusal):
-    let (ended, refusal) = ended(m, of, body)
-    taken.facts = end_notes(m, ended.is_ok())
-    (ended, refusal)
-
-fn ended[T](
-    m: *Module,
-    of: (u32, usize),
-    body: Result[T, Declined],
-) -> (Result[T, Declined], Refusal):
-    let (def, node) = of
-    let why = match &body:
+    why := match &body:
         .Err(why) => why
         .Ok(_) => ""
+    refused := refusal(m, of, why)
+    taken.facts = end_notes(m, refused.is_none() && body.is_ok())
+    match refused:
+        .Some(refusal) => (.Err(REFUSED), refusal)
+        .None => (body, Refusal {})
+
+# The refusal of a body that has an error, whose check ended with `why`; "" for
+# one checked to its end.
+fn refusal(m: *Module, of: (u32, usize), why: Declined) -> Refusal?:
+    let (def, node) = of
+    let why = why
     # `fn.limit.complexity.error`: the errors before that stay.
     past := why == PAST_FUEL || (why != "" && m.bounds.spent)
     m.bounds.spent = false
@@ -352,14 +353,14 @@ fn ended[T](
         )
         why = REFUSED
     if rows.is_empty() && cause.is_none():
-        return (body, Refusal {})
+        return .None
     in_order(&mut rows)
     let partial: Declined? = if why == "" || why == REFUSED || past: .None else: .Some(why)
     let cause = if rows.is_empty(): cause else: .None
     match cause:
         .Some(root) => m.roots[def] = root
         .None => pass
-    (.Err(REFUSED), Refusal { rows, partial, cause })
+    .Some(Refusal { rows, partial, cause })
 
 ## The wire form of a body's errors in the check stage's frame: each with its
 ## code, its span in the body's module, its message and its fix-its.

@@ -180,7 +180,11 @@ fn unnamed(pool: &Pool, s: &Slot, elided: &Elided) -> u32:
 ## The map of an item's signature, its result paths and crossing parameters
 ## taken in.
 pub fn dep_of(ls: &mut Layouts, sig: &FnSig) -> DepSig:
-    let mut out = dep_sig(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
+    dep_to(ls, sig, sig.ret)
+
+## [`dep_of`], where the item gives `ret`.
+pub fn dep_to(ls: &mut Layouts, sig: &FnSig, ret: u32) -> DepSig:
+    let mut out = dep_sig(ls, &sig.params, sig.receiver, ret, &sig.lifetimes)
     out.take_paths(ls, &sig.paths)
     out.take_crossing(ls, &sig.crossing)
     out

@@ -51,6 +51,7 @@ use pkg.tir.tag.{
     IF,
     LOAN_BEGIN,
     LOAN_CLOSE,
+    LOOP,
     READ,
     REF,
     RETURN,
@@ -111,6 +112,9 @@ struct Walk['t]:
     # The site each instruction is, or `NONE`, and for one of a loan that is
     # placed already.
     site_of: List[u32]
+    # How many of the instructions before each one, and at last of all, the
+    # walk has to go through; empty where it goes through every one.
+    met: List[u32] = []
     record: bool = false
     # The holders the instruction being walked uses, and the state after it.
     used: List[u32] = []
@@ -297,16 +301,23 @@ fn walk_of['t](
 
 ## The edits that place `loans` in `b`, whose block structure is `topo`.
 pub fn place(b: &Body, topo: &Topology, loans: &Loans) -> Edits:
-    place_by(b, topo, loans, true)
+    place_by(b, topo, loans, .Uses)
 
-# [`place`], with the walk for every loan unless `by_uses`.
-fn place_by(b: &Body, topo: &Topology, loans: &Loans, by_uses: bool) -> Edits:
+# What places the loans: their uses where they can, the walk alone, or the walk
+# through every instruction. All three place the same.
+@derive(Eq)
+enum By:
+    Uses
+    Walk
+    Every
+
+fn place_by(b: &Body, topo: &Topology, loans: &Loans, by: By) -> Edits:
     let mut batch = edits()
     if loans.sites.is_empty():
         return batch
     let mut placed: List[bool] = List::filled(loans.sites.len(), false)
     let mut near: Straight? = .None
-    if by_uses:
+    if by == .Uses:
         near = straight(b, topo, loans)
         match &near:
             .Some(of) =>
@@ -316,6 +327,8 @@ fn place_by(b: &Body, topo: &Topology, loans: &Loans, by_uses: bool) -> Edits:
     let (mut walk, bits) = walk_of(b, topo, loans, &placed)
     if placed.any(fn(p): !*p):
         let mut s = flow(bits)
+        if by != .Every:
+            walk.note(b)
         backward(b, &mut s, &mut walk)
         # Nothing is live after a sub-body's end: the loans its root's tail
         # holds end there.
@@ -350,6 +363,38 @@ fn whole_store(b: &Body, x: usize) -> u32?:
     if p.whole(): p.local() else: .None
 
 impl['t] Walk['t]:
+    # Finds the instructions that the walk has to go through: those that make,
+    # use or replace a holder, the sites, and those that do not hand on to the
+    # next one. Cost: one pass over the operands.
+    fn note(&mut self, b: &Body) -> void:
+        let mut met: List[u32] = List::with_capacity(b.len() + 1)
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        let count: u32 = 0
+        for i in 0..b.len():
+            met.push(count)
+            tag := b.tags[i]
+            let goes = self.site_of[i] != NONE || self.vbit[i] != NONE
+            # Only a jump ends a loop.
+            if tag == LOOP:
+                goes = true
+            else if !goes && tag != BLOCK && !runs_blocks(tag):
+                goes = !plain(b, word(i))
+            if !goes && (tag == READ || tag == REF || tag == STORE):
+                goes = match view(b, b.a[i]).local():
+                    .Some(l) => self.lbit[usize(l)] != NONE
+                    .None => false
+            if !goes && tag == CLOSURE:
+                goes = b.captures(i).any(fn(l): self.lbit[usize(*l)] != NONE)
+            if !goes:
+                operands(b, i, &mut scratch, &mut ops)
+                for op in &ops:
+                    goes = goes || self.vbit[usize(op.value)] != NONE
+            if goes:
+                count += 1
+        met.push(count)
+        self.met = met
+
     # Whether a holder of loan `s` is live in the set `row`.
     fn held(&mut self, sets: &BitArena, s: u32, row: u32) -> bool:
         let (from, to) = (self.holders_at[usize(s)], self.holders_at[usize(s) + 1])
@@ -504,6 +549,10 @@ impl['t] Backward for Walk['t]:
         self.record = record
         self.afters = {}
         self.starts = {}
+
+    fn passes(&self, x: u32) -> bool:
+        i := usize(x)
+        !self.met.is_empty() && self.met[usize(self.topo.first[i])] == self.met[i + 1]
 
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         i := usize(x)
@@ -723,7 +772,95 @@ pub fn mixed(seed: u32) -> (Body, Loans):
     end := t.close_block(root, tail, if tail == NONE: VOID else: u32(I32), 1)
     (t.finish(end, &[], &[22]).unwrap(), Loans { sites, rows, transfers: Set::new() })
 
+# A body made from `seed` with locals that hold loans, read, replaced and
+# captured among statements that no loan meets, in nested branches and loops
+# that some paths leave.
+fn branchy(seed: u32) -> (Body, Loans):
+    let mut state = seed
+    next := fn(state: &mut u32, n: usize) -> usize:
+        *state = state.wrapping_mul(1664525).wrapping_add(1013904223)
+        usize(*state >> 16) % n
+    let mut t = builder(1, 0)
+    root := t.open_block()
+    p := t.local(u32(I32), 0, L_PARAM, 1)
+    c := t.local(u32(BOOL), 0, L_PARAM, 1)
+    deref := t.record(&[ROOT_LOCAL, p, PROJ_DEREF])
+    let mut sites: List[Site] = []
+    let mut rows: List[(Holder, u32)] = []
+    let mut locals: List[u32] = []
+    # Each open block, the label of the loop that it is or `NONE`, and the
+    # values made in it.
+    let mut open: List[(usize, u32, List[u32])] = [(root, NONE, [])]
+    for step in 0..30u32:
+        syn := step + 2
+        top := open.len() - 1
+        match next(&mut state, 10):
+            0 =>
+                l := if next(&mut state, 3) == 0 && !locals.is_empty():
+                    locals[next(&mut state, locals.len())]
+                else:
+                    locals.push(t.local(u32(I32), 0, 0, syn))
+                    locals[locals.len() - 1]
+                v := t.emit(REF, deref, 0, u32(I32), syn)
+                rows.push((.Value(v), word(sites.len())))
+                rows.push((.Local(l), word(sites.len())))
+                sites.push(Site { at: v, word: 0, activate: NONE })
+                open[top]._2.push(v)
+                if next(&mut state, 3) != 0:
+                    t.set(l, v, syn)
+            1 if !locals.is_empty() =>
+                _ := t.get(locals[next(&mut state, locals.len())], 0, u32(I32), syn)
+            2 if !open[top]._2.is_empty() =>
+                v := open[top]._2[next(&mut state, open[top]._2.len())]
+                _ := t.prim(0, &[v, v], u32(I32), syn)
+            3 =>
+                mark := t.open_block()
+                open.push((mark, NONE, []))
+            4 =>
+                label := t.open_loop()
+                mark := t.open_block()
+                open.push((mark, label, []))
+            5 if open.len() > 1 => shut(&mut t, &mut open, c)
+            6 =>
+                loops := [for (_, label, _) in &open if label != NONE => label]
+                if loops.is_empty() || next(&mut state, 3) == 0:
+                    _ := t.emit(RETURN, NONE, 0, NEVER, syn)
+                else:
+                    _ := t.emit(BREAK, loops[next(&mut state, loops.len())], NONE, NEVER, syn)
+                if open.len() > 1:
+                    shut(&mut t, &mut open, c)
+            7 if !locals.is_empty() =>
+                m := t.open_sub(&[])
+                t.capture(&m, locals[next(&mut state, locals.len())])
+                mark := t.open_block()
+                body := t.close_block(mark, NONE, VOID, syn)
+                _ := t.close_sub(&m, body, u32(I32), syn)
+            _ => _ := t.get(c, 1, u32(BOOL), syn)
+    while open.len() > 1:
+        shut(&mut t, &mut open, c)
+    end := t.close_block(root, NONE, VOID, 1)
+    b := t.finish(end, &[for _ in 0..40 => u8(0)], &[22]).unwrap()
+    (b, Loans { sites, rows, transfers: Set::new() })
+
+# Closes the innermost block that [`branchy`] has open: a loop's, or the arm
+# of a branch on local `c`.
+fn shut(t: &mut TirBuilder, open: &mut List[(usize, u32, List[u32])], c: u32) -> void:
+    let .Some((mark, label, _)) = open.pop() else:
+        return
+    body := t.close_block(mark, NONE, VOID, 1)
+    if label != NONE:
+        _ := t.close_loop(label, body, VOID, 1)
+        return
+    cond := t.get(c, 1, u32(BOOL), 1)
+    arms := t.record(&[body, NONE])
+    _ := t.emit(IF, cond, arms, VOID, 1)
+
 tests:
+    fn is_value(h: &Holder) -> bool:
+        match h:
+            .Value(_) => true
+            .Local(_) => false
+
     it("places a block's own loans from their uses as the walk does"):
         let taken: usize = 0
         for seed in 0..400u32:
@@ -736,8 +873,8 @@ tests:
                         if of.takes(k, given.sites[k].at):
                             taken += 1
                 .None => pass
-            near := place_by(&by_uses, &topo, &given, true)
-            far := place_by(&by_walk, &topo, &given, false)
+            near := place_by(&by_uses, &topo, &given, .Uses)
+            far := place_by(&by_walk, &topo, &given, .Walk)
             _ := near.apply(&mut by_uses, &topo).unwrap()
             _ := far.apply(&mut by_walk, &topo).unwrap()
             assert_equal(by_uses.tags, by_walk.tags, reason="seed $seed")
@@ -747,6 +884,30 @@ tests:
             assert_equal(by_uses.extra, by_walk.extra, reason="seed $seed")
         # Both ways place many.
         assert(taken > 500 && taken < 2000, reason="$taken")
+
+    it("walks past the statements that no loan meets, and places the same"):
+        for seed in 0..400u32:
+            let (b, given) = branchy(seed)
+            topo := topology(&b)
+            let (mut some, mut all) = (b.clone(), b)
+            near := place_by(&some, &topo, &given, .Walk)
+            far := place_by(&all, &topo, &given, .Every)
+            _ := near.apply(&mut some, &topo).unwrap()
+            _ := far.apply(&mut all, &topo).unwrap()
+            assert_equal((some.tags, some.a, some.b), (all.tags, all.a, all.b), reason="seed $seed")
+        # One loan in a local, and branches that read no such local.
+        for ifs in [10, 100]:
+            let (b, given) = shape(1, ifs, 0)
+            topo := topology(&b)
+            held := Loans {
+                sites: given.sites,
+                rows: [for (h, k) in given.rows if is_value(&h) => (h, k)],
+                transfers: given.transfers,
+            }
+            let (mut walk, _) = walk_of(&b, &topo, &held, &[false])
+            walk.note(&b)
+            met := walk.met[b.len()]
+            assert(met < 8, reason="$met of ${b.len()}")
 
     it("begins a loan after its site and closes it after its last read"):
         let (mut b, given) = shape(1, 0, 0)
