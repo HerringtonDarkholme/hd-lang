@@ -1,0 +1,462 @@
+## `hd test --update` for snapshots in code (`cli.test.snapshot.update`): the
+## `expect` literal of a `snapshot(text, expect="...")` call that fails is
+## rewritten in its source file to the text that the call saw. In a doc test
+## (`cli.test.doc.update-prefix`) it is rewritten inside its `##` lines.
+##
+## The call says where its `expect` is: `std.testing.snapshot` takes the span
+## from `Location::caller_args()` (`module.testing.snapshot.site`) and gives
+## it to the host with the text. So an update looks for no call in a source;
+## it reads only the files that it rewrites, as Rust's `expect-test` does.
+##
+## Cost: one step for each snapshot; for each file its text once, whatever its
+## count of calls.
+use pkg.command.test_jobs.{DocLine, Origin, source}
+use pkg.host.Launcher
+use pkg.syntax.lexer.lex
+use pkg.syntax.token.STRING
+use std.fs.{FsRead, FsWrite, read_text, write_atomic}
+use std.path.Path
+use std.text.StringBuilder
+
+@derive(Eq, Debug)
+enum Kind:
+    ## The span of the `expect` argument, which must be a string literal.
+    Expect
+    ## There is none: `, expect=` and the literal go at the span's end, the
+    ## end of the last argument (`cli.test.snapshot.update.omitted`).
+    Add
+
+## Where an update rewrites a call: its file, the line where it begins, which
+## messages name, and the 1-based line and column, in characters, of the ends
+## of the span. In a doc test (`doc`) the span is in the block's code, which
+## is the `##` lines without their prefix.
+@derive(Eq, Debug)
+struct Site:
+    kind: Kind
+    file: string
+    line: u32
+    start: (u32, u32)
+    end: (u32, u32)
+    doc: bool = false
+
+## The site and the text that `std.testing.snapshot_site` wrote, its fields
+## between U+001F. No site is a call that no update can rewrite, one from
+## outside the user's own code; no answer is a text that no std writes.
+fn parsed(record: string) -> (Site?, string)?:
+    fields := record.splitn("\u{1f}", 8)
+    if fields.len() != 8:
+        return .None
+    number := fn(at: usize) -> u32?: fields[at].parse::[u32]().ok()
+    line := number(2)?
+    start := (number(3)?, number(4)?)
+    end := (number(5)?, number(6)?)
+    kind := match fields[0]:
+        "expect" => Kind.Expect
+        "add" => Kind.Add
+        "" => return .Some((.None, fields[7]))
+        _ => return .None
+    .Some((.Some(Site { kind, file: fields[1], line, start, end }), fields[7]))
+
+## Where `site`, which a program of `origin` wrote, is in a file of the
+## package: a doc test's lines are those of its block's source.
+fn placed(site: Site, origin: &Origin) -> Site?:
+    match origin:
+        .Unknown => .None
+        .Package => .Some(site)
+        .Doc(path, lines) =>
+            if site.file != path:
+                return .Some(site)
+            first := line_of(lines, site.start._0)?
+            last := line_of(lines, site.end._0)?
+            if first.file != last.file || first.comment != last.comment:
+                return .None
+            .Some(
+                Site {
+                    kind: site.kind,
+                    file: first.file,
+                    line: line_of(lines, site.line)?.line,
+                    start: (first.line, shifted(site.start._1, first.shift)?),
+                    end: (last.line, shifted(site.end._1, last.shift)?),
+                    doc: first.comment,
+                },
+            )
+
+fn line_of(lines: &List[DocLine], line: u32) -> DocLine?:
+    lines.get(usize(line.checked_sub(1)?))
+
+fn shifted(column: u32, shift: i32) -> u32?:
+    moved := i64(column) - i64(shift)
+    if moved < 0: .None else: .Some(u32(moved))
+
+## What the runs of one call want: the text, or none when they want different
+## ones, and how many runs there were.
+struct Want:
+    site: Site
+    text: string?
+    runs: usize = 0
+
+## The rewrites of a package's run.
+pub struct Updates:
+    # Each call, by its file and where its span starts.
+    wanted: Map[(string, u32, u32), Want] = {}
+
+## What an update did.
+@derive(Eq, Debug)
+pub struct Applied:
+    ## A line for each call that it rewrote.
+    pub notes: List[string] = []
+    ## Why each other call is as it was, and how many runs of it there were:
+    ## they passed, but their snapshot is not recorded, so they count as
+    ## failures.
+    pub unwritten: List[(string, usize)] = []
+
+impl Updates:
+    pub fn new() -> Updates:
+        Updates {}
+
+    ## Takes the `snapshots` that a finished case recorded: why the case
+    ## fails, if no update can rewrite one of them.
+    pub fn record(&mut self, snapshots: &List[string], origin: &Origin) -> Result[string?, string]:
+        let lost: string? = .None
+        for record in snapshots:
+            let .Some((site, text)) = parsed(*record) else:
+                return .Err("internal: a snapshot update without its site")
+            let place: Site? = .None
+            for site in site:
+                place = placed(site, origin)
+            match place:
+                .Some(site) => self.want(site, text)
+                .None =>
+                    if lost.is_none():
+                        lost = .Some(
+                            "an update run cannot rewrite a snapshot here (a call from a library); the text is ${literal(text)}",
+                        )
+        .Ok(lost)
+
+    fn want(&mut self, site: Site, text: string) -> void:
+        key := (site.file, site.start._0, site.start._1)
+        let mut want = self.wanted.get_or_insert(key, Want { site, text: .Some(text) })
+        want.runs += 1
+        if want.text != .Some(text):
+            want.text = .None
+
+    ## Rewrites the files. One that changed on disk since the run is left as
+    ## it is.
+    pub fn apply!(self) -> Result[Applied, string] $ FsRead + FsWrite + Launcher:
+        let mut files: Map[string, List[Want]] = {}
+        for (key, want) in self.wanted:
+            files.get_or_insert(key._0, []).push(want)
+        let mut names = files.keys().copied().collect::[List[string]]()
+        names.sort()
+        let mut done = Applied {}
+        for file in names:
+            for wants in files.remove(&file):
+                let (text, path) = source!(file)?
+                rewrite!(file, wants, text, Path(path), &mut done)
+        .Ok(done)
+
+let NESTED: string = "it is inside a call that is updated"
+
+let NOT_FOUND: string = "its call was not found"
+
+## The change of one call: the bytes that it replaces, and by what.
+struct Edit:
+    from: usize
+    to: usize
+    text: string
+    line: u32
+    runs: usize
+
+fn rewrite!(
+    file: string,
+    wants: List[Want],
+    text: string?,
+    path: Path,
+    done: &mut Applied,
+) -> void $ FsRead + FsWrite:
+    lines := line_starts(text.unwrap_or(""))
+    let mut edits: List[Edit] = []
+    for want in &wants:
+        line := want.site.line
+        let found: Result[(usize, usize, string), string] = match (want.text, text):
+            (.None, _) => .Err("failing cases want different texts")
+            (_, .None) => .Err("its file was not found")
+            (.Some(wanted), .Some(text)) => located(text, &lines, &want.site, literal(wanted))
+        match found:
+            .Ok((from, to, new)) => edits.push(Edit { from, to, text: new, line, runs: want.runs })
+            .Err(why) => done.unwritten.push(("not updated $file:$line: $why", want.runs))
+    let .Some(text) = text else:
+        return
+    edits.sort_by_key(fn(e): e.from)
+    out := StringBuilder::new()
+    let at: usize = 0
+    let mut kept: List[Edit] = []
+    for edit in edits:
+        # A call in another's argument.
+        if edit.from < at:
+            done.unwritten.push(("not updated $file:${edit.line}: $NESTED", edit.runs))
+            continue
+        out.push(text.slice(at, edit.from))
+        out.push(edit.text)
+        at = edit.to
+        kept.push(edit)
+    if kept.is_empty():
+        return
+    out.push(text.slice(at, text.len()))
+    match replaced!(path, text, out.build()):
+        .Ok(()) =>
+            kept.sort_by_key(fn(e): e.line)
+            for edit in &kept:
+                done.notes.push("updated $file:${edit.line}")
+        .Err(why) =>
+            for edit in &kept:
+                done.unwritten.push(("not updated $file:${edit.line}: $why", edit.runs))
+
+fn replaced!(path: Path, before: string, text: string) -> Result[void, string] $ FsRead + FsWrite:
+    if read_text!(path).map_err(fn(e): "$e")? != before:
+        return .Err("the file changed while the tests ran, so it is left as it is")
+    write_atomic!(path, text.to_utf8()).map_err(fn(e): "$e")
+
+## `text` as source writes it, the literal that `debug` gives
+## (`std-format.debug.source.string`).
+fn literal(text: string) -> string:
+    "\"${text.escape_debug()}\""
+
+fn line_starts(text: string) -> List[usize]:
+    let mut starts: List[usize] = [0]
+    let at: usize = 0
+    for byte in text.bytes():
+        at += 1
+        if byte == 10:
+            starts.push(at)
+    starts
+
+## The length of a doc line's prefix: its indentation, `##`, and one space
+## after it, as a doc test's code cuts it ([`pkg.doc.examples`]).
+fn doc_prefix(line: string) -> usize:
+    rest := line.trim_start()
+    match rest.strip_prefix("##"):
+        .Some(code) =>
+            line.len() - rest.len() + (if code.starts_with(" "): 3 else: 2)
+        .None => 0
+
+## The byte in `text` of a 1-based line and column, a column in characters
+## after the line's doc prefix when `doc`.
+fn offset(text: string, lines: &List[usize], at: (u32, u32), doc: bool) -> usize?:
+    let (line, column) = at
+    from := lines.get(usize(line.checked_sub(1)?))?
+    end := match lines.get(usize(line)):
+        .Some(next) => next - 1
+        .None => text.len()
+    row := text.slice(from, end)
+    cut := if doc: doc_prefix(row) else: 0
+    code := row.slice(cut, row.len())
+    before := usize(column.checked_sub(1)?)
+    let seen: usize = 0
+    for (byte, _) in code.char_indices():
+        if seen == before:
+            return .Some(from + cut + byte)
+        seen += 1
+    if seen == before: .Some(end) else: .None
+
+## The edit that sets the `expect` of the call at `site` to `new`, or why
+## there is none (`cli.test.snapshot.update.unfixable`).
+fn located(
+    text: string,
+    lines: &List[usize],
+    site: &Site,
+    new: string,
+) -> Result[(usize, usize, string), string]:
+    from := offset(text, lines, site.start, site.doc).ok_or(NOT_FOUND)?
+    to := offset(text, lines, site.end, site.doc).ok_or(NOT_FOUND)?
+    if from > to:
+        return .Err(NOT_FOUND)
+    if site.kind == .Add:
+        return .Ok((to, to, ", expect=$new"))
+    # The span's code: the later lines of a doc test without their prefix.
+    let mut code: List[string] = []
+    for row in text.slice(from, to).split("\n"):
+        cut := if site.doc && !code.is_empty(): doc_prefix(row) else: 0
+        code.push(row.slice(cut, row.len()))
+    # `cli.test.snapshot.update.non-literal`
+    if !is_literal(code.join("\n")):
+        return .Err("its `expect` is not a string literal")
+    .Ok((from, to, new))
+
+fn is_literal(code: string) -> bool:
+    lexed := lex(code.to_utf8())
+    lexed.diagnostics.is_empty() && lexed.tokens.len() == 1 && lexed.tokens.kind[0] == STRING
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.types.wire.writer
+    use std.fs.{MemoryFs, write_text}
+    use std.testing.it_each
+
+    fn site(kind: Kind, start: (u32, u32), end: (u32, u32), doc: bool = false) -> Site:
+        Site { kind, file: "f.hd", line: start._0, start, end, doc }
+
+    fn rewritten(text: string, site: Site, new: string) -> string:
+        match located(text, &line_starts(text), &site, new):
+            .Ok((from, to, new)) => text.slice(0, from) + new + text.slice(to, text.len())
+            .Err(why) => why
+
+    it("a text is written as debug writes it"):
+        text := "a\"\$\\\n\t\0\u{1}\u{7f}é"
+        assert_equal(literal(text), debug(text))
+        assert_equal(literal("a\"\$\\\n\0\u{1}"), "\"a\\\"\\\$\\\\\\n\\0\\u{01}\"")
+
+    it("a record is read back, and its text keeps a separator"):
+        fields := fn(words: string) -> string: words.replace(" ", "\u{1f}")
+        let .Some((.Some(found), text)) = parsed(fields("expect src/a.hd 3 3 20 4 7 a b")) else:
+            panic("no site")
+        assert_equal(found, Site { ...site(.Expect, (3, 20), (4, 7)), file: "src/a.hd" })
+        assert_equal(text, fields("a b"))
+        assert_equal(parsed(fields(" <std>/x.hd 1 1 1 1 1 t")), .Some((.None, "t")))
+        assert_equal(parsed(fields("other f 1 1 1 1 1 t")), .None)
+        assert_equal(parsed(fields("expect f x")), .None)
+
+    fn replacements() -> List[(string, (Kind, (u32, u32), (u32, u32)), string)]:
+        [
+            (
+                "    snapshot(f(), expect=\"old\")\n",
+                (.Expect, (1, 26), (1, 31)),
+                "    snapshot(f(), expect=\"new\")\n",
+            ),
+            (
+                "snapshot(g(\n    1), \n  expect=\"\"\"\n  a\n  \"\"\")\n",
+                (.Expect, (3, 10), (5, 6)),
+                "snapshot(g(\n    1), \n  expect=\"new\")\n",
+            ),
+            # Columns count characters, not bytes.
+            (
+                "é(\"é\", expect=\"old\")\n",
+                (.Expect, (1, 15), (1, 20)),
+                "é(\"é\", expect=\"new\")\n",
+            ),
+            ("snapshot(f())", (.Add, (1, 10), (1, 13)), "snapshot(f(), expect=\"new\")"),
+            (
+                "    snapshot(f(), expect=g())\n",
+                (.Expect, (1, 26), (1, 29)),
+                "its `expect` is not a string literal",
+            ),
+            (
+                "    snapshot(f(), \"a\" + b)\n",
+                (.Expect, (1, 19), (1, 26)),
+                "its `expect` is not a string literal",
+            ),
+            ("x\n", (.Expect, (7, 1), (7, 2)), NOT_FOUND),
+            ("x\n", (.Expect, (1, 9), (1, 2)), NOT_FOUND),
+        ]
+
+    it_each("a literal is replaced on one line or across lines", replacements(), body=fn!(row):
+        let (text, (kind, start, end), new) = row
+        assert_equal(rewritten(text, site(kind, start, end), "\"new\""), new)
+    )
+
+    it("a doc test's literal is replaced inside its comment lines"):
+        old := "\"\"\"\n##     a\n##     \"\"\""
+        text := "## Doc.\n##\n## snapshot(f(),\n##     expect=$old)\nfn f(): 1\n    ## snapshot(g())\n"
+        assert_equal(
+            rewritten(text, site(.Expect, (4, 12), (6, 8), doc=true), "\"new\""),
+            text.replace(old, "\"new\""),
+        )
+        assert_equal(
+            rewritten(text, site(.Add, (8, 10), (8, 13), doc=true), "\"x\""),
+            text.replace("snapshot(g())", "snapshot(g(), expect=\"x\")"),
+        )
+
+    it("a doc test's site is in the lines that its program comes from"):
+        let lines: List[DocLine] = [
+            DocLine { file: "a.hd", line: 4, comment: true, shift: 0 },
+            DocLine { file: "a.hd", line: 5, comment: true, shift: 4 },
+            DocLine { file: "inc.hd", line: 1, comment: false, shift: 0 },
+        ]
+        origin := Origin.Doc("f.hd", lines)
+        assert_equal(
+            placed(site(.Add, (2, 14), (2, 17)), &origin),
+            .Some(Site { ...site(.Add, (5, 10), (5, 13), doc=true), file: "a.hd" }),
+        )
+        assert_equal(placed(site(.Add, (2, 14), (3, 1)), &origin), .None)
+        assert_equal(placed(site(.Add, (9, 1), (9, 2)), &origin), .None)
+        assert_equal(placed(site(.Add, (2, 1), (2, 2)), &.Unknown), .None)
+
+    ## A record of a call without `expect` in `f.hd`.
+    fn added(line: usize, text: string) -> string:
+        "add|f.hd|$line|$line|3|$line|4|$text".replace("|", "\u{1f}")
+
+    ## What an update of `records` does to a file of `n` calls that a run
+    ## compiled as `compiled`.
+    fn updated!(records: List[string], compiled: string, disk: string) -> (Applied, string):
+        files := MemoryFs::new()
+        launcher := box(
+            FakeLauncher {
+                compiled: fn(_job):
+                    let mut w = writer()
+                    w.u8(1)
+                    w.str(compiled)
+                    w.str("/w/f.hd")
+                    .Ok(w.bytes)
+            }
+        )
+        $.with(FsRead=files, FsWrite=files, Launcher=launcher):
+            files.create_dir_all!(Path("/w")).unwrap()
+            write_text!(Path("/w/f.hd"), disk).unwrap()
+            let mut updates = Updates::new()
+            assert_equal(updates.record(&records, &.Package), .Ok(.None))
+            done := updates.apply!().unwrap()
+            (done, read_text!(Path("/w/f.hd")).unwrap())
+
+    it("each call of a file is rewritten in one write"):
+        let (done, text) = updated!([added(2, "b"), added(1, "a")], "f(1)\nf(2)\n", "f(1)\nf(2)\n")
+        assert_equal(done.notes, ["updated f.hd:1", "updated f.hd:2"])
+        assert_equal(text, "f(1, expect=\"a\")\nf(2, expect=\"b\")\n")
+
+    it("a call that cannot be rewritten counts its runs"):
+        let (done, text) = updated!(
+            [added(1, "a"), added(1, "b"), added(3, "c")],
+            "f(1)\n",
+            "f(1)\n",
+        )
+        assert_equal(
+            done.unwritten,
+            [
+                ("not updated f.hd:1: failing cases want different texts", 2),
+                ("not updated f.hd:3: its call was not found", 1),
+            ],
+        )
+        assert_equal(text, "f(1)\n")
+        let (done, text) = updated!([added(1, "a")], "f(1)\n", "f(2)\n")
+        assert_equal(
+            done.unwritten,
+            [
+                (
+                    "not updated f.hd:1: the file changed while the tests ran, so it is left as it is",
+                    1,
+                ),
+            ],
+        )
+        assert_equal(text, "f(2)\n")
+
+    it("a call inside a literal that is replaced waits for the next run"):
+        outer := "expect|f.hd|1|1|3|1|6|new".replace("|", "\u{1f}")
+        inner := "add|f.hd|1|1|4|1|5|x".replace("|", "\u{1f}")
+        let (done, text) = updated!([inner, outer], "f(\"a\")\n", "f(\"a\")\n")
+        assert_equal(done.unwritten, [("not updated f.hd:1: $NESTED", 1)])
+        assert_equal(text, "f(\"new\")\n")
+
+    it("a call in a library fails its case"):
+        let mut updates = Updates::new()
+        record := "|<std>/x.hd|1|1|1|1|1|t".replace("|", "\u{1f}")
+        assert_equal(
+            updates.record(&[record], &.Package),
+            .Ok(
+                .Some(
+                    "an update run cannot rewrite a snapshot here (a call from a library); the text is \"t\"",
+                ),
+            ),
+        )
+        assert_equal(
+            updates.record(&["x"], &.Package),
+            .Err("internal: a snapshot update without its site"),
+        )

@@ -189,6 +189,12 @@ fn grants(r: &mut Reader) -> string:
                 said += entries.join(",")
     said
 
+fn levels(r: &mut Reader) -> string:
+    if r.u8() == 0:
+        return ""
+    all := [for _ in 0..r.count() => "${r.str()}=${r.u8()}"]
+    " levels(${all.join(",")})"
+
 fn engine(r: &mut Reader) -> string:
     if r.u8() == 0: " node" else: " wasmtime"
 
@@ -219,12 +225,13 @@ impl Compiler:
             "programs" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()} now=${r.u64()}"
                 directories := [for _ in 0..r.count() => r.str()]
+                edited := if r.u8() == 0: "" else: " edited ${r.str()}: ${r.str()}"
                 assert(r.str().contains("\"programs\""))
                 w.len(directories.len())
                 for k in 0..directories.len():
                     w.u8(0)
                     w.u64(u64(k))
-                "$builds ${directories.join(" ")}"
+                "$builds ${directories.join(" ")}$edited"
             "single" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
                 w.u64(0)
@@ -249,6 +256,20 @@ impl Compiler:
                 else:
                     w.str(why)
                 " $path${(if image: " image" else: "")}"
+            "levels" =>
+                named := levels(&mut r)
+                if named.contains("unknown"):
+                    return .Err("no such lint")
+                named
+            "check" =>
+                targets := [for _ in 0..r.count(
+                ) => " ${r.u64()}${shown(text(&mut r), "only")}${shown(text(&mut r), "member")}"]
+                scope := "${flag(&mut r, "tests")}${flag(&mut r, "all")}${levels(&mut r)}"
+                texts := [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
+                w.u64(3)
+                # A text that a job holds has no fault.
+                write_reports(&mut w, &(if texts.is_empty(): self.reports.clone() else: []))
+                "${targets.join("")}$scope${texts.join("")}"
             "libraries" =>
                 write_reports(&mut w, &self.missing)
                 w.len(self.libraries.len())

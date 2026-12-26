@@ -1,3 +1,0 @@
-# fixture-target: wasm16
-pub fn main() -> void:
-    pass

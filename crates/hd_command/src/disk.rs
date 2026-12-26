@@ -22,7 +22,7 @@ pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
 #[derive(Clone, Default)]
 pub struct DiskSources {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     files: Vec<SourceEntry>,
     /// The source root on disk, when it is not `src`.
     src: Option<String>,
@@ -286,37 +286,6 @@ fn entry_of(path: &Path, listed: String, now: std::time::SystemTime) -> SourceEn
     }
 }
 
-/// What a directory entry is for a walk: a directory, a regular file, or
-/// neither. A symbolic link is judged by its target, through `stat`, which
-/// never opens it. FIFOs, sockets and devices are neither, so a walk never
-/// opens one: opening a FIFO with no writer blocks forever.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Dir,
-    File,
-    Other,
-}
-
-pub(crate) fn kind_of(entry: &std::fs::DirEntry) -> Kind {
-    entry_kind(entry).unwrap_or(Kind::Other)
-}
-
-fn entry_kind(entry: &std::fs::DirEntry) -> std::io::Result<Kind> {
-    let t = entry.file_type()?;
-    let t = if t.is_symlink() {
-        std::fs::metadata(entry.path())?.file_type()
-    } else {
-        t
-    };
-    Ok(if t.is_dir() {
-        Kind::Dir
-    } else if t.is_file() {
-        Kind::File
-    } else {
-        Kind::Other
-    })
-}
-
 /// The bytes of `path` if it is a regular file (after links), else `None`
 /// without opening it.
 pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {
@@ -529,6 +498,7 @@ impl Program {
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
             doc_scopes: false,
+            lints: false,
             resolve_trace: false,
             check_roots: None,
             query: None,
@@ -548,34 +518,27 @@ impl Program {
 /// entry is why its package has no program; a manifest's own problems are
 /// the program's.
 pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
-    load_edited(directories, None)
-}
-
-/// The same, with `edited` read in place of its package's `hd.toml`.
-fn load_edited(
-    directories: &[&Path],
-    edited: Option<hd_deps::Edits<'_>>,
-) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     // Taken before any file is listed, so a write after it is never trusted
     // as settled (`stamp`).
     let now = std::time::SystemTime::now();
     install();
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let loaded = remote.load(directories, edited, hd_deps::Mode::Verify)?;
-    with_libraries(&mut remote, directories, edited, loaded, now)
+    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
+    with_libraries(&mut remote, directories, None, loaded, now)
 }
 
 /// The programs of `loaded`, the packages in `directories` that the program
-/// `hd` listed from the time `now` on.
+/// `hd` listed from the time `now` on, with `edited` in place of a manifest.
 pub(crate) fn with_missing_libraries(
     directories: &[&Path],
+    edited: Option<hd_deps::Edits<'_>>,
     loaded: hd_deps::Loaded,
     now: std::time::SystemTime,
 ) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    with_libraries(&mut remote, directories, None, loaded, now)
+    with_libraries(&mut remote, directories, edited, loaded, now)
 }
 
 /// The programs of `loaded`, once the C libraries they need are fetched.
@@ -604,27 +567,9 @@ fn with_libraries(
     programs(loaded, now)
 }
 
-/// The members of a workspace that a command works on.
-pub(crate) fn load_members(
-    members: &[hd_deps::Member],
-) -> Result<Vec<Result<Program, String>>, String> {
-    load_packages(&members.iter().map(|m| &*m.directory).collect::<Vec<_>>())
-}
-
 /// The package in `root` ([`load_packages`]).
 pub fn load_package(root: &Path) -> Result<Program, String> {
-    load_package_with(root, None)
-}
-
-/// The package in the canonical directory `root`, with `manifest` read in
-/// place of its `hd.toml`.
-pub(crate) fn load_package_with(root: &Path, manifest: Option<&str>) -> Result<Program, String> {
-    let directory = root.to_string_lossy();
-    let edited = manifest.map(|text| hd_deps::Edits {
-        directory: &directory,
-        text,
-    });
-    let [program] = <[_; 1]>::try_from(load_edited(&[root], edited)?)
+    let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
         .map_err(|_| "one package has one program".to_owned())?;
     program
 }

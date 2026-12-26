@@ -3,6 +3,6 @@
 
 #[test]
 fn stage_fixtures_match() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
 }

@@ -21,7 +21,7 @@ use hd_driver::{EngineTarget, OptLevel};
 use hd_run::journal::End;
 use hd_run::{HostSetup, Limits, RunEnd};
 
-pub(crate) use crate::node::{CaseRun, HostCase, PanicInfo, Snapshot};
+pub(crate) use crate::node::{CaseRun, HostCase, Snapshot};
 
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;
@@ -170,66 +170,28 @@ impl From<ProgramLimits> for Limits {
     }
 }
 
-fn scaled(value: &str, suffixes: &[(&str, u64)]) -> Option<u64> {
+/// Whole bytes, or a whole number with a binary K/M/G suffix.
+pub(crate) fn parse_size(value: &str) -> Result<u64, String> {
     let end = value
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(value.len());
     let (digits, suffix) = value.split_at(end);
-    let number = digits.parse::<u64>().ok()?;
-    let factor = suffixes.iter().find(|(s, _)| *s == suffix)?.1;
-    number.checked_mul(factor)
-}
-
-/// Whole bytes, or a whole number with a binary K/M/G suffix.
-pub(crate) fn parse_size(value: &str) -> Result<u64, String> {
-    scaled(
-        value,
-        &[
-            ("", 1),
-            ("K", 1024),
-            ("M", 1024 * 1024),
-            ("G", 1024 * 1024 * 1024),
-        ],
-    )
-    .ok_or_else(|| {
-        format!("`{value}` is not a SIZE; use whole bytes or a whole number followed by K, M or G")
-    })
-}
-
-/// Whole milliseconds, seconds, minutes or hours (`cli.limit.forms`).
-pub(crate) fn parse_duration(value: &str) -> Result<u64, String> {
-    scaled(
-        value,
-        &[("ms", 1), ("s", 1000), ("min", 60_000), ("h", 3_600_000)],
-    )
-    .ok_or_else(|| {
-        format!("`{value}` is not a DURATION; use a whole number followed by ms, s, min or h")
-    })
-}
-
-/// `--time-limit DURATION` at `args[i]` (`cli.limit.time`): the limit in
-/// milliseconds, and the number of words it used.
-pub(crate) fn time_limit_flag(args: &[OsString], i: usize) -> Option<Result<(u64, usize), String>> {
-    duration_flag(args, i, "--time-limit")
-}
-
-/// The flag `flag DURATION`, or `flag=DURATION`, at `args[i]`: the
-/// duration in milliseconds, and the number of words it used.
-fn duration_flag(args: &[OsString], i: usize, flag: &str) -> Option<Result<(u64, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (value, used) = if text == flag {
-        let Some(value) = args.get(i + 1) else {
-            return Some(Err(format!("`{flag}` needs a value")));
-        };
-        (value.to_string_lossy().into_owned(), 2)
-    } else {
-        (text.strip_prefix(flag)?.strip_prefix('=')?.to_owned(), 1)
+    let factor = match suffix {
+        "" => Some(1),
+        "K" => Some(1024),
+        "M" => Some(1024 * 1024),
+        "G" => Some(1024 * 1024 * 1024),
+        _ => None,
     };
-    Some(
-        parse_duration(&value)
-            .map(|ms| (ms, used))
-            .map_err(|e| format!("{flag}: {e}")),
-    )
+    let number = digits.parse::<u64>().ok();
+    number
+        .zip(factor)
+        .and_then(|(number, factor)| number.checked_mul(factor))
+        .ok_or_else(|| {
+            format!(
+                "`{value}` is not a SIZE; use whole bytes or a whole number followed by K, M or G"
+            )
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1045,9 +1007,8 @@ pub(crate) fn precompile_reusing(
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineKind, ProgramLimits, parse_duration, parse_size, time_limit_flag};
+    use super::{EngineKind, ProgramLimits, parse_size};
     use hd_run::Limits;
-    use std::ffi::OsString;
 
     /// A session's Node that never exits after `close` is killed once the
     /// close bound passes, so dropping the session returns (#2486).
@@ -1286,103 +1247,6 @@ mod tests {
         ] {
             assert!(parse_size(input).is_err(), "accepted {input:?}");
         }
-    }
-
-    #[test]
-    fn durations_use_exact_units_and_allow_zero() {
-        for (input, expected) in [
-            ("0ms", 0),
-            ("0h", 0),
-            ("0001s", 1000),
-            ("500ms", 500),
-            ("30s", 30_000),
-            ("2min", 120_000),
-            ("1h", 3_600_000),
-            ("18446744073709551615ms", u64::MAX),
-            ("18446744073709551s", 18_446_744_073_709_551_000),
-        ] {
-            assert_eq!(parse_duration(input), Ok(expected), "{input}");
-        }
-    }
-
-    #[test]
-    fn durations_reject_non_forms_and_overflow() {
-        for input in [
-            "",
-            "0",
-            "1",
-            "ms",
-            "+1s",
-            "-1s",
-            " 1s",
-            "1s ",
-            "1 s",
-            "1.0s",
-            "1MS",
-            "1S",
-            "1m",
-            "1d",
-            "1mins",
-            "1sec",
-            "1K",
-            "１s",
-            "18446744073709551616ms",
-            "18446744073709552s",
-            "307445734561826min",
-            "5124095576031h",
-        ] {
-            assert!(parse_duration(input).is_err(), "accepted {input:?}");
-        }
-    }
-
-    #[test]
-    fn time_limit_flag_accepts_both_value_forms_and_returns_words_used() {
-        let separate = [
-            OsString::from("other"),
-            OsString::from("--time-limit"),
-            OsString::from("2min"),
-        ];
-        assert_eq!(time_limit_flag(&separate, 1), Some(Ok((120_000, 2))));
-        let joined = [OsString::from("--time-limit=2min")];
-        assert_eq!(time_limit_flag(&joined, 0), Some(Ok((120_000, 1))));
-    }
-
-    #[test]
-    fn time_limit_flag_reports_missing_and_invalid_values() {
-        let args = [OsString::from("--time-limit")];
-        assert_eq!(
-            time_limit_flag(&args, 0),
-            Some(Err("`--time-limit` needs a value".to_owned()))
-        );
-        for value in ["", "+1", "1.5s", "18446744073709551616ms"] {
-            let joined = [OsString::from(format!("--time-limit={value}"))];
-            let error = time_limit_flag(&joined, 0)
-                .expect("recognized flag")
-                .expect_err("invalid value");
-            assert!(error.starts_with("--time-limit: "), "{error}");
-            let separate = [OsString::from("--time-limit"), OsString::from(value)];
-            assert_eq!(time_limit_flag(&separate, 0), Some(Err(error)));
-        }
-    }
-
-    /// `--max-heap` and `--max-memory` are no flags of `hd`.
-    #[test]
-    fn time_limit_flag_leaves_other_arguments_to_the_caller() {
-        for arg in [
-            "--",
-            "--engine=wasmtime",
-            "main.hd",
-            "--max-heap=1M",
-            "--max-memory=4G",
-            "--time-limits=1s",
-        ] {
-            assert_eq!(time_limit_flag(&[OsString::from(arg)], 0), None, "{arg}");
-        }
-        assert_eq!(time_limit_flag(&[], 0), None);
-        assert_eq!(
-            time_limit_flag(&[OsString::from("--time-limit=1s")], 1),
-            None
-        );
     }
 
     #[test]

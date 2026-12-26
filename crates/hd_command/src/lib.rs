@@ -55,7 +55,6 @@ mod jobs_tests {
 mod process_job;
 mod repl;
 mod report;
-mod snapshot_update;
 mod test_cmd;
 mod wat;
 mod work;
@@ -246,7 +245,6 @@ fn dispatch_command() -> ExitCode {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("test", rest) => test_cmd::command(rest),
         ("--repl", rest) => repl_script_command(rest),
         ("doc", rest) => doc_cmd::command(rest),
         #[cfg(any(unix, windows))]
@@ -275,13 +273,17 @@ fn repl_command() -> ExitCode {
 /// inputs are the lines of FILE, run on the selected engine.
 fn repl_script_command(args: &[OsString]) -> ExitCode {
     let mut script: Option<PathBuf> = None;
-    let mut flags = Flags::default();
+    let mut named = None;
     let mut i = 0;
     while i < args.len() {
-        match flags.take(args, &mut i, &[Flag::Engine]) {
-            Ok(true) => continue,
-            Ok(false) => {}
-            Err(error) => return fail(&error),
+        match engine::engine_flag(args, i) {
+            Some(Ok((kind, used))) => {
+                named = Some(kind);
+                i += used;
+                continue;
+            }
+            Some(Err(error)) => return fail(&error),
+            None => {}
         }
         if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
             script = Some(PathBuf::from(&args[i]));
@@ -292,7 +294,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
     }
     // The REPL's own engine is wasmtime, so it is the default when neither
     // `--engine` nor HD_ENGINE names one (`cli.repl.script.engine`).
-    let engine = match flags.engine {
+    let engine = match named {
         Some(kind) => kind,
         None if std::env::var_os("HD_ENGINE").is_none_or(|v| v.is_empty()) => {
             engine::EngineKind::Wasmtime
@@ -310,7 +312,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
 
 /// Whether a command that is still in Rust compiles.
 fn compiles(command: &str) -> bool {
-    matches!(command, "test" | "doc" | "lsp" | "--repl")
+    matches!(command, "doc" | "lsp" | "--repl")
 }
 
 /// `--format` is a global flag (`hd help`): written before a command's
@@ -551,117 +553,6 @@ pub(crate) fn set_target(target: hd_driver::WasmTarget) {
 pub(crate) fn parse_target(name: &str) -> Result<hd_driver::WasmTarget, String> {
     hd_driver::WasmTarget::parse(name)
         .ok_or_else(|| format!("`--target {name}`: the Wasm target is wasm32 or wasm64"))
-}
-
-/// `--target NAME` or `--target=NAME` at `args[i]`: the target and the
-/// words used. Any other NAME is a usage error (`cli.target.unknown`).
-fn parse_target_flag(
-    args: &[OsString],
-    i: usize,
-) -> Option<Result<(hd_driver::WasmTarget, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (value, used) = if text == "--target" {
-        match args.get(i + 1) {
-            Some(v) => (v.to_string_lossy().into_owned(), 2),
-            None => return Some(Err("`--target` needs a value: wasm32 or wasm64".to_owned())),
-        }
-    } else {
-        (text.strip_prefix("--target=")?.to_owned(), 1)
-    };
-    Some(parse_target(&value).map(|t| (t, used)))
-}
-
-/// A flag that several commands share, read by [`Flags::take`].
-#[derive(Clone, Copy)]
-pub(crate) enum Flag {
-    Format,
-    Package,
-    Engine,
-    Jobs,
-    Cap,
-    TimeLimit,
-    Target,
-}
-
-/// What the shared flags of a command line set. Each is read by one
-/// parser, so every command gives the same errors.
-#[derive(Default)]
-pub(crate) struct Flags {
-    /// `--format json` (`cli.json.commands`).
-    pub(crate) json: bool,
-    /// `-p NAME` (`cli.workspace.select.anywhere`).
-    pub(crate) packages: Vec<String>,
-    /// `--engine NAME` (`cli.engine.select`).
-    pub(crate) engine: Option<engine::EngineKind>,
-    /// `--jobs N` (`cli.jobs`), already made the thread count.
-    pub(crate) jobs: Option<usize>,
-    /// `--cap NAME=VALUE` (`cli.cap.flag.commands`).
-    pub(crate) caps: Vec<caps::CapFlag>,
-    /// `--time-limit`.
-    pub(crate) limits: engine::ProgramLimits,
-}
-
-impl Flags {
-    /// Reads the flag of `allowed` that `args[*i]` starts, if any, and
-    /// moves `i` past its words: whether there was one.
-    pub(crate) fn take(
-        &mut self,
-        args: &[OsString],
-        i: &mut usize,
-        allowed: &[Flag],
-    ) -> Result<bool, String> {
-        // Runs `$set` on the value of a flag `$parsed` found, then moves
-        // `i` past the flag's words.
-        macro_rules! read {
-            ($parsed:expr, |$v:pat_param| $set:expr) => {
-                if let Some(parsed) = $parsed {
-                    let ($v, used) = parsed?;
-                    $set;
-                    *i += used;
-                    return Ok(true);
-                }
-            };
-        }
-        let at = *i;
-        for flag in allowed {
-            match flag {
-                Flag::Format => read!(report::format_flag(args, at), |json| self.json = json),
-                Flag::Package => read!(disk::package_flag(args, at), |p| self.packages.push(p)),
-                Flag::Engine => read!(engine::engine_flag(args, at), |e| self.engine = Some(e)),
-                Flag::Jobs => read!(jobs_flag(args, at), |n| {
-                    set_jobs(n);
-                    self.jobs = Some(n);
-                }),
-                Flag::Cap => read!(caps::cap_flag(args, at), |cap| self.caps.push(cap)),
-                Flag::TimeLimit => read!(engine::time_limit_flag(args, at), |ms| {
-                    self.limits.wall_ms = Some(ms);
-                }),
-                Flag::Target => read!(parse_target_flag(args, at), |t| set_target(t)),
-            }
-        }
-        Ok(false)
-    }
-}
-
-/// `--jobs N` or `--jobs=N` at `args[i]` (`cli.jobs`): N, at least 1, and the
-/// words used. Every command that compiles or tests reads it here, so they
-/// all give the same error. [`set_jobs`] makes it the thread count.
-pub(crate) fn jobs_flag(args: &[OsString], i: usize) -> Option<Result<(usize, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (value, used) = if text == "--jobs" {
-        match args.get(i + 1) {
-            Some(v) => (v.to_string_lossy().into_owned(), 2),
-            None => return Some(Err("`--jobs` needs a value".to_owned())),
-        }
-    } else {
-        (text.strip_prefix("--jobs=")?.to_owned(), 1)
-    };
-    Some(match value.parse::<usize>() {
-        Ok(n) if n >= 1 => Ok((n, used)),
-        _ => Err(format!(
-            "`--jobs {value}`: N is a whole number of at least 1"
-        )),
-    })
 }
 
 /// Makes `n` the thread count of this run, over `HD_JOBS` and the cores.
@@ -1272,7 +1163,7 @@ mod limit_tests {
 
     #[test]
     fn a_command_of_the_program_compiles_nothing_here() {
-        for command in ["test", "doc", "lsp", "--repl"] {
+        for command in ["doc", "lsp", "--repl"] {
             assert!(compiles(command));
         }
         for command in ["check", "run", "main.wasm", "--version", "unknown"] {

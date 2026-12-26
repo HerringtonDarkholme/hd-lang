@@ -1634,13 +1634,14 @@ impl Bounds:
         view := &mut *self.view
         for m in &found.modules:
             view.owners.insert(*m, id)
-        names := &self.u.names
-        table := match found.table:
-            .Some(table) => table
-            .None => box(table_of(&*self.u, &found.impls))
-        found.table = .Some(table)
-        rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
-        view.extra.add(id, &rows)
+        rows := match found.rows:
+            .Some(rows) => rows
+            .None =>
+                names := &self.u.names
+                table := box(table_of(&*self.u, &found.impls))
+                box(unit_impls(id, table, &names.pool, &names.paths, &view.owners))
+        found.rows = .Some(rows)
+        view.extra.add(id, rows)
         view.units[id] = rows
         true
 

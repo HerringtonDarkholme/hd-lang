@@ -12,13 +12,6 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
-# The conformance suite with the ported stages of `HD_SELFHOST`: built only
-# when `stage-conformance` asks, since it holds the driver's whole suite.
-[[test]]
-name = "stage_conformance"
-harness = false
-required-features = ["stage-conformance"]
-
 # Counts the fuel of the stages, which only the wasmtime runner meters, on
 # one thread.
 [[test]]
@@ -48,7 +41,7 @@ hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
 hd_deps = { workspace = true }
 hd_diag = { workspace = true }
-hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
+hd_driver = { workspace = true, features = ["threads", "checked-report"] }
 hd_host_abi = { workspace = true }
 hd_project = { workspace = true }
 hd_run = { workspace = true }

@@ -1,294 +1,34 @@
 //! The checks of a module: its key, its bodies, its `check` entry, and the
 //! package's result over all of them.
 
-use super::*;
+use super::{
+    Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
+    ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
+    OwnerMap, Plans, Reader, Reads, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId,
+    UnitImpls, decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of,
+    unit_stage,
+};
 use hd_types::wire::Tables;
 
 impl Run<'_> {
-    fn check_key(&self, m: usize) -> Option<Hash128> {
-        let module = &self.table.modules[m];
-        let templates = self.template_sources(m)?;
-        // The units the check reads directly, each with what a check reads
-        // of its closure: O(those units), not O(their closures).
-        let mut units = self.module_units(m);
-        units.sort_stable_by_key(|u| u.raw());
-        units.dedup();
-        let mut closure = Vec::new();
-        for c in units {
-            closure.push((
-                self.table.units[c.idx()].path.as_str(),
-                self.check_reads(c)?,
-            ));
-        }
-        closure.push(("$language", self.language_key()?));
-        closure.extend(templates.iter().map(|(p, h)| (p.as_str(), *h)));
-        // A REPL input sees `src/lib.hd`'s private declarations, which no
-        // interface carries (`cli.repl.package.lib`).
-        if let Some(lib) = self.session_lib(m) {
-            closure.push(("$lib", self.skim_of(lib).file.token_hash));
-        }
-        // Nor does one carry an earlier input's bindings, whose types come
-        // from its statements (`cli.repl.declarations.bindings`).
-        for &(_, k) in self.earlier_inputs(m) {
-            closure.push(("$input", self.skim_of(k).file.token_hash));
-        }
-        // A dependency's module is checked against the root's profile, so its
-        // key holds that and its own package.
-        let package = if module.package == 0 {
-            self.check_package
-        } else {
-            let mut k = hd_base::StableHasher::new("pkg-dep");
-            k.hash(self.root_settings);
-            k.hash(self.package_key_of(module.package));
-            k.finish()
-        };
-        // An entry module's check holds its entry-point findings, and a
-        // module's check holds whether its top level ran as entry
-        // behavior, which the goal decides.
-        // Outside test files the only extra input in the test role is
-        // the module's tests block. Without one, either command can use
-        // the other's Check entry. Entry behavior stays keyed separately.
-        let mut role = if module.role == Role::Test || self.skim_of(m).file.has_tests_block {
-            self.role(m)
-        } else {
-            ROLE
-        }
-        .to_owned();
-        if matches!(self.goal, Goal::Fixture { .. }) {
-            role.push_str("+fixture");
-        }
-        if self.entry_module(m) {
-            role.push_str("+entry");
-        }
-        if self.runs_entry_behavior(m) {
-            role.push_str("+entry-behavior");
-        }
-        if let Some(fuel) = self.body_fuel.filter(|_| module.package == 0) {
-            role.push_str("+fuel=");
-            role.push_str(&fuel.to_string());
-        }
-        // Keep fixed-callee summaries and invalidate serialized main and
-        // derivation advice. Ephemeral lint facts remain off-band.
-        let mut key = hd_base::StableHasher::new("check-main-derivation-facts-v1");
-        // CI must not reuse an unchecked result from an ordinary compiler run.
-        key.u8(u8::from(self.verify_tir));
-        // A body path may name a module another module's text publishes.
-        key.hash(self.skim_of(m).names.publication);
-        if let Some(read) = self
-            .host_reads
-            .boundaries
-            .get(&ModuleId::from_raw(u32_of(m)))
-        {
-            key.str("boundary");
-            key.hash(*read);
-        }
-        if self.entry_module(m)
-            && module.role != Role::Test
-            && let Some(read) = self.host_reads.entry
-        {
-            key.str("entry");
-            key.hash(read);
-        }
-        key.hash(check_key(
-            self.toolchain,
-            package,
-            &module.path,
-            &role,
-            self.skim_of(m).file.token_hash,
-            &closure,
-        ));
-        Some(key.finish())
-    }
-
-    /// What a check of a module of unit `c` reads of the units' interfaces
-    /// (#2986), in two parts. The named part is [`Run::named_reads`] of
-    /// `c` and of each unit it uses: whatever its modules can name. A
-    /// namespace root gives its closure's whole digest instead, since a
-    /// qualified path through it reaches every library module of its
-    /// package. The unnamed part is the closure's [`Digest::visible`]: the
-    /// types, traits and impls that method lookup, the solver, the
-    /// trait-`use` hint, and a named signature's types read from any unit.
-    /// A free function's signature edit in a unit that `c` does not use
-    /// changes neither part, so the check is reused: early cutoff at the
-    /// unchanged interface of the unit between, as rustc's red-green
-    /// marking stops at a re-run query whose fingerprint is unchanged.
-    /// Cost: O(uses(c)) once per unit, over the digests.
-    pub(crate) fn check_reads(&self, c: UnitId) -> Option<Hash128> {
-        *self.check_reads[c.idx()].get_or_init(|| {
-            // Once the digest is set, every interface of the closure is.
-            let digest = self.digest(c)?;
-            let uses = &self.graph.uses[c.idx()];
-            lock(&self.counters).key_steps += 1 + uses.len();
-            let mut k = hd_base::StableHasher::new("check-reads");
-            k.hash(self.named_reads(c)?);
-            k.hash(digest.visible);
-            for &v in uses.iter().filter(|v| **v != c) {
-                k.str(&self.table.units[v.idx()].path);
-                if self.graph.namespaces.get(v.idx()).copied().unwrap_or(false) {
-                    k.hash(self.digest(v)?.deep);
-                } else {
-                    k.hash(self.named_reads(v)?);
-                }
-            }
-            Some(k.finish())
-        })
-    }
-
-    /// What a check reads of unit `u`'s interface by naming it (#2986):
-    /// its `api_hash`, and the `deep_hash` of each unit whose function or
-    /// binding it names ([`UnitIface::value_units`]). The types and traits
-    /// it names are in the reader's [`Digest::visible`], since the unit
-    /// that declares one is in the reader's closure. This is `deep_hash`
-    /// with each type-only mention left to that part: GHC's per-entity
-    /// fingerprints, where a user of `b` that reads `a.Item` through `b`
-    /// is not rebuilt when `a.shape` changes. Cost: O(u's value units),
-    /// once per unit.
-    fn named_reads(&self, u: UnitId) -> Option<Hash128> {
-        *self.named_reads[u.idx()].get_or_init(|| {
-            let iface = self.iface_of(u)?;
-            lock(&self.counters).key_steps += 1 + iface.value_units.len();
-            let mut k = hd_base::StableHasher::new("named-reads");
-            k.hash(iface.api_hash);
-            for path in &iface.value_units {
-                k.str(path);
-                k.hash(self.iface_of(self.table.unit_at(path)?)?.deep_hash);
-            }
-            Some(k.finish())
-        })
-    }
-
-    /// The template text hashes of the template modules a module's
-    /// opt-ins may instantiate. An opt-in checks its template's body, which
-    /// no interface carries yet (spec 14 `annot.limit.interfaces`), so an
-    /// edit to that body, or to a header or inferred signature it reads,
-    /// must reach the key of every module that opts in to it. A module opts
-    /// in to a derivation template only when its text names `derive` or
-    /// `Structure` and a name its trait goes by. Any module may use a
-    /// tuple template, whose member steps come from its body
-    /// (`docs/compiler/type-checking.md` (trait solver) §3.9). std's sources
-    /// are in the toolchain key already.
-    fn template_sources(&self, m: usize) -> Option<Vec<(String, Hash128)>> {
-        // The text is read only for a module that may opt in and a
-        // closure with a user template to opt in to.
-        let opts_in = self.skim_of(m).file.derives;
-        // The closure is walked only to find a trait's `pub use` names,
-        // for a module that opts in to a derivation template.
-        let closure = std::cell::OnceCell::new();
-        self.template_hashes(&self.module_units(m), &|trait_| {
-            opts_in
-                && self.names_trait(
-                    closure.get_or_init(|| {
-                        self.contexts
-                            .closure(&self.graph, self.module_units(m))
-                            .union(self.language_context())
-                    }),
-                    &self.texts[m],
-                    trait_,
-                )
-        })
-    }
-
-    /// Whether `text` holds a name the trait `trait_` goes by in
-    /// `closure`: its declared name, or the name of a `pub use` of it.
-    fn names_trait(&self, closure: &contexts::UnitSet, text: &str, trait_: DefId) -> bool {
-        let names = self.names();
-        text.contains(names.display_name(trait_))
-            || closure
-                .iter()
-                .filter_map(|c| self.iface_of(UnitId::from_raw(c)))
-                .any(|i| {
-                    i.exports
-                        .iter()
-                        .any(|e| e.def == trait_ && text.contains(names.text(e.name)))
-                })
-    }
-
-    /// The template text hashes (`FileSkim::template_text_hash`) of
-    /// the user template modules in the closures of `units`, from their
-    /// digests: every module with a tuple
-    /// template, and every module with a derivation template whose trait
-    /// `wanted` takes. A body edit outside the template and outside every
-    /// function whose signature it infers keeps the hash.
-    fn template_hashes(
-        &self,
-        units: &[UnitId],
-        wanted: &dyn Fn(DefId) -> bool,
-    ) -> Option<Vec<(String, Hash128)>> {
-        let mut out = std::collections::BTreeMap::new();
-        for &c in units {
-            let digest = self.digest(c)?;
-            for (p, trait_) in digest.templates.iter() {
-                if trait_.is_some_and(|t| !wanted(t)) {
-                    continue;
-                }
-                if let Some(tm) = self.table.module(p) {
-                    out.insert(
-                        format!("template {p}"),
-                        self.skim_of(tm.idx()).file.template_text_hash,
-                    );
-                }
-            }
-        }
-        Some(out.into_iter().collect())
-    }
-
-    /// The user template modules unit `c`'s own interface declares, read
-    /// from its item index (only a template's record is read, #213).
-    pub(crate) fn own_templates(&self, c: UnitId, iface: &UnitIface) -> &[UnitTemplate] {
-        self.unit_templates[c.idx()].get_or_init(|| {
-            let items = &iface.items;
-            let mut ts: Vec<UnitTemplate> = (0..items.len())
-                .filter_map(|i| {
-                    let (kind, _) = items.impl_kind(i)?;
-                    let template = match kind {
-                        hd_iface::ImplKind::Template => true,
-                        hd_iface::ImplKind::TupleTemplate | hd_iface::ImplKind::UnionTemplate => {
-                            false
-                        }
-                        _ => return None,
-                    };
-                    let p = self.item_module_text(*items.defs().get(i)?).into_owned();
-                    if p.starts_with("std.") {
-                        return None;
-                    }
-                    let trait_ = match items.get(i)?.data {
-                        ItemData::Impl { trait_, .. } if template => Some(trait_),
-                        _ => None,
-                    };
-                    Some((p, trait_))
-                })
-                .collect();
-            ts.sort_stable_by(|a, b| (&a.0, a.1.map(DefId::raw)).cmp(&(&b.0, b.1.map(DefId::raw))));
-            ts.dedup();
-            ts
-        })
-    }
-
     /// A module's cache claim covers its complete check and put on this
     /// worker. Yielding between preparation, bodies and that put lets it
     /// wait for another module while holding this one's claim (#1981).
     /// Modules still run in parallel, as do independent bodies within one.
-    /// Returns Body/Finish time to exclude from Prep's stage attribution.
-    pub(crate) fn module_prep(&self, mi: usize) -> u64 {
-        let Some(key) = self.check_key(mi) else {
-            for s in [Stage::ModulePrep, Stage::Body, Stage::ModuleFinish] {
-                self.blocked(s);
-            }
-            let _ = self.check[mi].set(None);
-            return 0;
+    /// Returns Body/Finish time to exclude from Prep's stage attribution, and
+    /// the length of the row that the run holds now, if it made one.
+    pub(crate) fn module_prep(&self, mi: usize) -> (u64, Option<usize>) {
+        // ruled out: the loop gives the key with the job.
+        let Some((key, row)) = self.looping.checks[mi].get().cloned() else {
+            return (0, None);
         };
         lock(&self.counters)
             .check_keys
             .insert(self.table.modules[mi].path.clone(), key);
         // A module whose key and text match its row takes the row and reads
         // no entry ([`Self::record_row`]).
-        let source = self.skim_of(mi).file.source_hash;
-        // Analysis rows omit TIR; executable/session builds need the complete
-        // Check entry even when they share the canonical interface record.
-        let row = self
-            .analyze()
-            .then(|| self.rows.get(&self.table, mi, key, source))
-            .flatten();
+        let set = usize::from(self.table.modules[mi].package) * 2;
+        let row = row.and_then(|at| self.rows.check(set, &at));
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -296,17 +36,11 @@ impl Run<'_> {
         // warm run reports what a clean one does (#310).
         let parses = self.parses(mi);
         if self.stop_source_error() {
-            return 0;
+            return (0, None);
         }
-        // Typed analysis facts are deliberately off-band, not persisted in Check
-        // entries. Recheck selected root bodies on a Lint miss; dependencies keep
-        // ordinary cache hits, and a Lint hit skips the analysis walk entirely.
-        let cached_analysis = if parses {
-            self.lint_cached(mi, key)
-        } else {
-            None
-        };
-        let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
+        // The findings have an entry of their own, and the linter runs in the
+        // check. So one that lints has no use of a stored check without them.
+        let unlinted = self.lints(mi) && !(parses && self.lints_stored(mi, key));
         // The map of a module's names is independent of the check entry.
         // Parse errors can depend on trivia that the check key omits, so
         // never cache them.
@@ -318,33 +52,22 @@ impl Run<'_> {
             let _ = self.told[mi].set(map.to_vec());
         }
         let asked = self.asked_of(mi).is_some();
-        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) || asked {
+        let (cached, _owed) = if !parses || unlinted || self.renders_module(mi) || asked {
             (None, None)
         } else if let Some(sections) = row {
             (Some((sections, CheckInput::Row)), None)
         } else {
             match self.lookup_owed(EntryKind::Check, key) {
-                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                Ok(sections) => (Some((sections, CheckInput::Fetched)), None),
                 Err(owed) => (None, Some(owed)),
             }
         };
         if let Some((sections, entry)) = cached {
-            if let Some(findings) = cached_analysis {
-                self.lint_keep(mi, findings);
-            }
             self.report_lock().ok(Stage::ModulePrep);
-            self.read_check(mi, &sections, entry);
-            return 0;
+            return (0, self.read_check(mi, &sections, entry));
         }
         if self.stop_source_error() {
-            return 0;
-        }
-        let unit = self.table.modules[mi].unit;
-        if self.iface_of(unit).is_none() || self.check_view(self.module_units(mi)).is_none() {
-            self.blocked(Stage::Body);
-            self.blocked(Stage::ModuleFinish);
-            let _ = self.check[mi].set(None);
-            return 0;
+            return (0, None);
         }
         self.report_lock().ok(Stage::ModulePrep);
         // Preserve stage attribution although these stages no longer
@@ -360,43 +83,41 @@ impl Run<'_> {
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
         // before ModulePrep, so avoid walking the module's uses twice.
-        if let Some(given) = given {
-            self.module_finish(mi, key, given);
+        let len = if let Some(given) = given {
+            self.module_finish(mi, key, given)
         } else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[mi].set(None);
-        }
+            None
+        };
         let t2 = self.host.clock.now_ns();
         let body_ns = t1.saturating_sub(t0);
         let finish_ns = t2.saturating_sub(t1);
         let mut counters = lock(&self.counters);
         *counters.stage_ns.entry("Body").or_default() += body_ns;
         *counters.stage_ns.entry("ModuleFinish").or_default() += finish_ns;
-        body_ns.saturating_add(finish_ns)
-    }
-
-    /// Whether every module of unit `fi` parses ([`Self::parses`]).
-    pub(crate) fn unit_parses(&self, fi: usize) -> bool {
-        self.table.units[fi]
-            .modules
-            .iter()
-            .all(|m| self.parses(m.idx()))
+        (body_ns.saturating_add(finish_ns), len)
     }
 
     /// Whether the module's bytes parse without a diagnostic: its row or a
     /// `parse` entry says so, else the parse runs and a clean one is
     /// recorded.
     pub(crate) fn parses(&self, m: usize) -> bool {
-        // A rejected parse has no disk marker. Reuse its existing AST
-        // result rather than reclaiming and cancelling the same key.
-        if self.parse[m].get().is_some_and(|parsed| !parsed.is_ok()) {
-            return false;
+        if let Some(clean) = self.clean[m].get() {
+            return *clean;
         }
-        let source = self.skim_of(m).file.source_hash;
-        if self.rows.parsed(&self.table, m, source) {
-            return true;
-        }
-        let key = parse_key(self.toolchain, source);
+        let vouched = (self.looping.about.get()).is_some_and(|about| about.parsed[m]);
+        // A rejected parse has no entry.
+        let rejected = self.parse[m].get().is_some_and(|parsed| !parsed.is_ok());
+        let clean = vouched || !rejected && self.stored_parse(m);
+        let _ = self.clean[m].set(clean);
+        clean
+    }
+
+    /// Whether a `parse` entry, or else the parse, says that module `m`'s file
+    /// parses. The entry of a clean one is there afterwards.
+    fn stored_parse(&self, m: usize) -> bool {
+        let key = parse_key(self.toolchain, self.skim_of(m).file.source_hash);
         if self.lookup(EntryKind::Parse, key).is_some() {
             return true;
         }
@@ -447,61 +168,6 @@ impl Run<'_> {
             .as_deref()
     }
 
-    fn own_context_metadata(&self, unit: UnitId) -> Option<contexts::Metadata> {
-        if self.iface[unit.idx()].get()?.is_none() {
-            return Some(contexts::Metadata {
-                missing: true,
-                reach: contexts::UnitSet::singleton(unit.raw()),
-                ..contexts::Metadata::default()
-            });
-        }
-        // One actual interface registration, not a closure-sized copy.
-        work::context_item_step();
-        let impls = self.unit_impls(unit)?;
-        Some(contexts::Metadata {
-            missing: false,
-            providers: false,
-            reach: contexts::UnitSet::singleton(unit.raw()),
-            universe: if impls.in_universe() {
-                contexts::UnitSet::singleton(unit.raw())
-            } else {
-                contexts::UnitSet::default()
-            },
-        })
-    }
-
-    fn context_metadata(
-        &self,
-        starts: &[UnitId],
-        providers: Option<&contexts::Metadata>,
-    ) -> Option<contexts::Metadata> {
-        self.metadata_contexts
-            .closure(&self.graph, starts, providers, |u| {
-                self.own_context_metadata(u)
-            })
-    }
-
-    pub(crate) fn check_view(
-        &self,
-        starts: impl IntoIterator<Item = UnitId>,
-    ) -> Option<contexts::View<'_, '_>> {
-        let starts: Vec<_> = starts.into_iter().collect();
-        let language = self
-            .language_metadata
-            .get_or_init(|| {
-                let mut metadata = self.context_metadata(self.language_units(), None)?;
-                metadata.providers = true;
-                Some(metadata)
-            })
-            .as_ref()?;
-        let metadata = self.context_metadata(&starts, Some(language))?;
-        Some(contexts::View {
-            run: self,
-            units: metadata.reach.clone(),
-            metadata,
-        })
-    }
-
     /// What the check stage gave of module `m`. Each module has its own call,
     /// so a unit of many is checked by as many threads as are free; those
     /// that must be checked together ([`Self::checked_together`]) have one,
@@ -526,7 +192,7 @@ impl Run<'_> {
             let goal = unit_stage::UnitGoal::Bodies;
             let job = self.modules_job(fi, modules, goal, with_tests, &asks);
             self.checking((fi, m), |instance, serve| {
-                instance.check(&self.names(), (unit.path.as_str(), &asks), job, serve)
+                instance.check((unit.path.as_str(), &asks), job, serve)
             })
             .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
         });
@@ -628,7 +294,6 @@ impl Run<'_> {
             Vec::new()
         };
         unit_stage::Checking {
-            file: FileId::from_raw(u32_of(m)),
             notes: self.stage_notes(m),
             binds,
             verify: self.verify_tir,
@@ -639,24 +304,24 @@ impl Run<'_> {
         }
     }
 
-    /// The units of a question about a closure of `units`, `universe` or
-    /// `closure` ([`Self::unit_answer`]).
+    /// The units of a question about what `units` reach
+    /// ([`Self::unit_answer`]): those whose implementations neither their trait
+    /// nor their type leads to (`universe`), or all (`closure`).
     pub(crate) fn closure_answer(
         &self,
         question: &str,
         units: impl IntoIterator<Item = UnitId>,
     ) -> String {
-        self.check_view(units).map_or_default(|c| {
-            let found = if question == "universe" {
-                &c.metadata.universe
-            } else {
-                &c.metadata.reach
-            };
-            let paths: Vec<_> = (found.iter())
-                .map(|u| self.table.units[u as usize].path.as_str())
-                .collect();
-            paths.join(",")
-        })
+        let reach = self.units_from(units);
+        let found = if question == "universe" {
+            &reach.loose
+        } else {
+            &reach.all
+        };
+        let paths: Vec<_> = (found.iter())
+            .map(|u| self.table.units[u as usize].path.as_str())
+            .collect();
+        paths.join(",")
     }
 
     /// The facts of module `m` that its check stage notes.
@@ -664,18 +329,19 @@ impl Run<'_> {
         use unit_stage::Notes;
         if let Some(asked) = self.asked_of(m) {
             asked
-        } else if self.collect_checked_facts(m) {
-            Notes::Lints
+        } else if self.lints(m) {
+            Notes::Lints {
+                main: self.main_line(m),
+            }
         } else {
             Notes::None
         }
     }
 
     /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
-    /// (`selfhost/src/check/kept.hd` has its sections) and, for an analysis
-    /// run, the module's separate policy-free `lint` entry; and reads the
-    /// entry as a warm run does.
-    fn module_finish(&self, m: usize, key: Hash128, given: CheckedModule) {
+    /// (`selfhost/src/check/kept.hd` has its sections) and what the linter
+    /// found, when it ran; and reads the entry as a warm run does.
+    fn module_finish(&self, m: usize, key: Hash128, given: CheckedModule) -> Option<usize> {
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. The error may
         // be another unit's, whose `HeaderCheck` can finish after this
@@ -690,18 +356,24 @@ impl Run<'_> {
         if parses {
             let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
             self.put(EntryKind::Check, key, &parts);
-            self.lint_store(m, key, &self.lines(m));
+        }
+        if let Some(rows) = &given.findings
+            && self.lints_found(m, parses.then_some(key), rows).is_none()
+        {
+            let why = "the linter's findings do not read";
+            let bug = selfhost::resolve_bug(&self.table.modules[m].path, why);
+            self.stage::<()>(Stage::ModuleFinish, Err(bug));
         }
         lock(&self.counters)
             .modules_checked
             .push(self.table.modules[m].path.clone());
         self.report_lock().ok(Stage::ModuleFinish);
         let input = if parses {
-            CheckInput::Fresh(key)
+            CheckInput::Fresh
         } else {
             CheckInput::Full
         };
-        self.read_check(m, &given.sections, input);
+        self.read_check(m, &given.sections, input)
     }
 
     /// The diagnostics of module `m`'s `check` entry (`Rows` of
@@ -718,7 +390,7 @@ impl Run<'_> {
             Some(self.item_span(tables.def(r.u32())?, slot))
         };
         let mut r = Reader::new(bytes);
-        diag_rows::read_rows(&mut r, &lines, file, Code::from_name, |r, buf| {
+        diag_rows::read_rows(&mut r, &lines, file, |r, buf| {
             if r.u8() == 1 {
                 *buf.primary.last_mut()? = declaration(r)?;
             }
@@ -807,7 +479,13 @@ impl Run<'_> {
     }
 
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
-    pub(crate) fn read_check(&self, m: usize, sections: &[impl AsRef<[u8]>], input: CheckInput) {
+    /// The length of the row that it makes of them, if any.
+    pub(crate) fn read_check(
+        &self,
+        m: usize,
+        sections: &[impl AsRef<[u8]>],
+        input: CheckInput,
+    ) -> Option<usize> {
         self.keep_input(
             m,
             |e| &mut e.check,
@@ -820,13 +498,13 @@ impl Run<'_> {
         );
         let (Some(d), Some(meta)) = (sections.first(), sections.get(1)) else {
             let _ = self.check[m].set(None);
-            return;
+            return None;
         };
         let lines = self.lines(m);
         let file = FileId::from_raw(u32_of(m));
         let Some(buf) = self.check_rows(m, d.as_ref()) else {
             let _ = self.check[m].set(None);
-            return;
+            return None;
         };
         // A module that does not parse has its parse errors besides.
         let has_errors = buf.has_errors() || !self.parses(m);
@@ -856,7 +534,7 @@ impl Run<'_> {
             .and_then(|b| joint::decode_joint(b.as_ref(), &lines))
         else {
             let _ = self.check[m].set(None);
-            return;
+            return None;
         };
         let mut meta_reader = Reader::new(meta.as_ref());
         let content = meta_reader.hash();
@@ -865,13 +543,15 @@ impl Run<'_> {
         // Fresh bodies recorded closure origins during checking. A fetched
         // entry still supplies those locations to other modules' diagnostics.
         // Cost: skip joining and retaining all section bytes for a fresh row.
-        let retain = match input {
-            CheckInput::Row => false,
-            CheckInput::Full => true,
-            CheckInput::Fresh(key) | CheckInput::Fetched(key) => {
-                let row = self.record_row(m, key, sections);
-                !row || matches!(input, CheckInput::Fetched(_))
-                    || self.check_output == CheckOutput::DiagnosticsAndPositions
+        let (retain, row) = match input {
+            CheckInput::Row => (false, None),
+            CheckInput::Full => (true, None),
+            CheckInput::Fresh | CheckInput::Fetched => {
+                let row = self.record_row(m, sections);
+                let retain = row.is_none()
+                    || matches!(input, CheckInput::Fetched)
+                    || self.check_output == CheckOutput::DiagnosticsAndPositions;
+                (retain, row)
             }
         };
         let _ = self.check[m].set(Some(CheckOut {
@@ -883,21 +563,18 @@ impl Run<'_> {
             joint,
             has_init,
         }));
+        row
     }
 
-    /// Records module `m`'s row from its stored entry's `sections`, unless
-    /// a step after the module checks reads the whole entry: the
-    /// entry capabilities read an entry or test module's items. These facts are functions of the check key, so a module
-    /// whose key matches a row needs no entry; a check run collects no
-    /// program.
-    fn record_row(&self, m: usize, key: Hash128, sections: &[impl AsRef<[u8]>]) -> bool {
+    /// Holds module `m`'s row of its stored entry's `sections`, unless a step
+    /// after the module checks reads the whole entry: the entry capabilities
+    /// read an entry or test module's items. These facts are functions of the
+    /// check key, so a module whose key matches a row needs no entry; a check
+    /// run collects no program. The length of the row.
+    fn record_row(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> Option<usize> {
         let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-        if !self.analyze() || self.capabilities_read(m, regs) {
-            return false;
-        }
-        let source = self.skim_of(m).file.source_hash;
-        self.rows.record(m, key, source, sections);
-        true
+        (self.analyze() && !self.capabilities_read(m, regs))
+            .then(|| self.rows.make_check(m, sections))
     }
 
     /// Whether the entry capabilities read module `m`'s items: an entry
@@ -944,7 +621,7 @@ impl Run<'_> {
             t
         };
         self.dbg_in_release();
-        self.lint_dbg_in_dependencies();
+        self.dbg_in_dependencies();
         match &self.goal {
             Goal::Program { .. }
             | Goal::ReplInput { .. }

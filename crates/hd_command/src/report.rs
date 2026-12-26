@@ -131,9 +131,24 @@ pub(crate) struct Reporter {
     to_stderr: bool,
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
+    /// The diagnostics so far, for the program `hd` to print.
+    kept: Option<Vec<Diag>>,
 }
 
 impl Reporter {
+    /// A reporter that prints nothing, for a job of the program `hd`.
+    pub(crate) fn keeping() -> Reporter {
+        Reporter {
+            kept: Some(Vec::new()),
+            ..Reporter::stdout(false)
+        }
+    }
+
+    /// What a reporter made by [`Reporter::keeping`] was told.
+    pub(crate) fn kept(self) -> Vec<Diag> {
+        self.kept.unwrap_or_default()
+    }
+
     /// A reporter for `hd build`, `hd check` and `hd test`.
     pub(crate) fn stdout(json: bool) -> Reporter {
         Reporter {
@@ -141,6 +156,7 @@ impl Reporter {
             to_stderr: false,
             errors: 0,
             warnings: 0,
+            kept: None,
         }
     }
 
@@ -172,7 +188,10 @@ impl Reporter {
         let errors = ds.iter().filter(|d| d.is_error()).count();
         self.errors += errors;
         self.warnings += ds.len() - errors;
-        self.write(&lines(ds, self.json));
+        match &mut self.kept {
+            Some(kept) => kept.extend_from_slice(ds),
+            None => self.write(&lines(ds, self.json)),
+        }
         errors > 0
     }
 

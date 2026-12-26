@@ -1528,8 +1528,8 @@ tests:
         table.index()
         let mut owners = owner_map()
         owners.insert(paths.def_module(1), 0)
-        let mut units: Map[u32, UnitImpls] = {}
-        units[0] = UnitImpls { table: box(table), arg_impls: [], unowned: [] }
+        let mut units: Map[u32, *UnitImpls] = {}
+        units[0] = box(UnitImpls { table: box(table), arg_impls: [], unowned: [] })
         view := ImplView {
             module_of: fn(d: u32) -> u32: paths.def_module(d),
             owners,

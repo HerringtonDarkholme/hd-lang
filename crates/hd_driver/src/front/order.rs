@@ -1,126 +1,8 @@
-//! `HeaderCheck(F)`, `InitOrder(F)` and `Coherence`, and the package's `graph`
-//! entry.
+//! `InitOrder(F)` and `Coherence`, and the package's `graph` entry.
 
 use super::*;
 
 impl Run<'_> {
-    /// `HeaderCheck(F)`: stage B (§4.10.1) over F's interface, its goals
-    /// asked through the solver with the impls of `closure(F)` and its
-    /// impl universe, taken when the task starts (`docs/compiler/type-checking.md` (trait solver) §3.2).
-    pub(crate) fn header_check(&self, fi: usize) {
-        let fid = self.table.units[fi].id;
-        // The digest is `None` while a unit of the closure has no interface.
-        let (Some(own), Some(digest)) = (self.iface_of(fid), self.digest(fid)) else {
-            self.blocked(Stage::HeaderCheck);
-            return;
-        };
-        let unit = &self.table.units[fi];
-        let Some(language_key) = self.language_key() else {
-            self.blocked(Stage::HeaderCheck);
-            return;
-        };
-        // What the unit reads of its closure's interfaces, as a module
-        // check reads it ([`Self::check_reads`]): a signature edit two
-        // uses away stops at the unchanged interface between (#2986).
-        let Some(reads) = self.check_reads(fid) else {
-            self.blocked(Stage::HeaderCheck);
-            return;
-        };
-        let reach: Vec<(&str, Hash128)> = std::iter::once(("$reads", reads))
-            .chain(std::iter::once(("$language", language_key)))
-            .collect();
-        // Its uses' diagnostics read its own uses, which a body-only use
-        // edit changes and no interface hash sees (`reads_key`), and the
-        // private names of the units they reach.
-        let identity = self.reads_key(fi);
-        let own_hash = {
-            let mut k = hd_base::StableHasher::new("hdr-own");
-            k.hash(own.deep_hash);
-            k.hash(own.heads_hash);
-            k.hash(identity);
-            k.hash(digest.names);
-            k.finish()
-        };
-        let key = hdr_key(
-            self.toolchain,
-            self.package_key_of(unit.package),
-            &unit.path,
-            own_hash,
-            &reach,
-        );
-        // A unit with a module that does not parse is checked every
-        // run and never stored (`unit_iface`, #310).
-        let parses = self.unit_parses(fi);
-        // A different root or test role can have no disk row yet. Replay
-        // only under the full header key, with the current item's anchors.
-        if parses
-            && let Some(kept) = self.reused.and_then(|r| r.get(&identity))
-            && Arc::ptr_eq(&own, &kept.iface)
-            && let Some((saved, uses)) = &kept.header
-            && *saved == key
-            && self.header_hit(fi, uses)
-        {
-            self.rows.record_header(fi, key, uses);
-            return;
-        }
-        if parses
-            && let Some(uses) = self.rows.header(&self.table, fi, key)
-            && self.header_hit(fi, uses.as_ref())
-        {
-            self.leave_header(identity, key, uses.as_ref());
-            return;
-        }
-        self.computed(Stage::HeaderCheck);
-        if (self.check_view([fid])).is_none_or(|c| c.metadata.missing) {
-            self.blocked(Stage::HeaderCheck);
-            return;
-        }
-        // The uses' diagnostics (#248): the interface build's when it ran this run, else built here.
-        let found = lock(&self.use_found[fi]).take();
-        let found_uses =
-            match found.map_or_else(|| self.unit_use_diags(fi, unit_stage::UnitGoal::Uses), Ok) {
-                Ok(found) => found,
-                Err(e) => {
-                    self.stage::<()>(Stage::HeaderCheck, Err(e));
-                    return;
-                }
-            };
-        let uses = encode_iface_diags(&self.anchored_diags(fi, &found_uses));
-        lock(&self.diags).append(&found_uses);
-        self.report_lock().ok(Stage::HeaderCheck);
-        if parses {
-            self.rows.record_header(fi, key, &uses);
-            self.leave_header(identity, key, &uses);
-        }
-        self.keep_input(unit.modules[0].idx(), |e| &mut e.header, || vec![uses]);
-    }
-
-    /// Only the first run fills the snapshot. Copies the validated bytes,
-    /// without pinning their entire source-set record.
-    fn leave_header(&self, identity: Hash128, key: Hash128, uses: &[u8]) {
-        if let Some(left) = &self.reusing
-            && let Some(kept) = lock(left).get_mut(&identity)
-        {
-            kept.header = Some((key, uses.to_vec()));
-        }
-    }
-
-    /// Replays what the uses of unit `fi` reported, stored in its `graph`
-    /// entry or its row. Whether it decoded.
-    fn header_hit(&self, fi: usize, bytes: &[u8]) -> bool {
-        let Some(uses) = decode_iface_diags(bytes) else {
-            return false;
-        };
-        self.report_lock().ok(Stage::HeaderCheck);
-        self.emit_iface_diags(fi, &uses);
-        self.keep_input(
-            self.table.units[fi].modules[0].idx(),
-            |e| &mut e.header,
-            || vec![bytes.to_vec()],
-        );
-        true
-    }
-
     /// The init summaries `InitOrder(F)` reads: one list per module cycle
     /// of unit `fi` whose statements sit in several modules, and their
     /// part key, `init_key` over the summaries. `None` until every module
@@ -245,7 +127,7 @@ impl Run<'_> {
     }
 
     /// Counts a `graph` part this run computed instead of reading.
-    fn computed(&self, s: Stage) {
+    pub(crate) fn computed(&self, s: Stage) {
         *lock(&self.counters)
             .parts_computed
             .entry(s.name())
@@ -269,20 +151,24 @@ impl Run<'_> {
             .collect()
     }
 
-    /// The interfaces of [`Self::coherence_units`] and the key of
-    /// `Coherence`'s part of the `graph` entry; `None` while one is not built.
-    fn coherence_inputs(&self) -> Option<(Vec<Arc<UnitIface>>, Hash128)> {
-        let mut all = Vec::new();
+    /// The key of `Coherence`'s part of the `graph` entry; `None` while a unit
+    /// has no interface.
+    fn coherence_key(&self) -> Option<Hash128> {
         let mut k = hd_base::StableHasher::new("coh");
         k.hash(self.toolchain);
         for f in self.coherence_units() {
-            let i = self.iface_of(f)?;
+            let held = self.held(f)?;
             k.str(&self.table.units[f.idx()].path);
-            k.hash(i.deep_hash);
-            k.hash(i.heads_hash);
-            all.push(i);
+            k.hash(held.deep);
+            k.hash(held.heads());
         }
-        Some((all, k.finish()))
+        Some(k.finish())
+    }
+
+    /// The interfaces of [`Self::coherence_units`], where an overlap is.
+    fn coherence_ifaces(&self) -> Option<Vec<&UnitIface>> {
+        let units = self.coherence_units().into_iter();
+        units.map(|f| Some(&**self.iface_of(f)?)).collect()
     }
 
     /// `Coherence`: the overlaps that no unit's own check finds
@@ -298,15 +184,18 @@ impl Run<'_> {
     /// [`Self::coherence`]'s findings as the part's bytes; `None` when it
     /// is blocked or its findings cannot be cached.
     fn coherence_part(&self) -> Option<Vec<u8>> {
-        let inputs = self.coherence_inputs().zip(self.apart_units());
-        let Some(((all, _), units)) = inputs else {
+        let Some(units) = self.apart_units() else {
             self.blocked(Stage::Coherence);
             return None;
         };
         self.computed(Stage::Coherence);
         let found = self.stage(Stage::Coherence, self.apart(&units))?;
+        if found.is_empty() {
+            return Some(Vec::new());
+        }
+        let all = self.coherence_ifaces()?;
         let by_unit: HashMap<&str, &UnitIface> =
-            all.iter().map(|i| (i.unit.as_str(), i.as_ref())).collect();
+            all.iter().map(|i| (i.unit.as_str(), *i)).collect();
         let names = self.names();
         // Cost: one scan of the implementations of a unit per finding, each
         // an error.
@@ -324,11 +213,7 @@ impl Run<'_> {
             return None;
         };
         self.say_overlaps(&found);
-        if found.is_empty() {
-            Some(Vec::new())
-        } else {
-            encode_overlaps(&found, &all)
-        }
+        encode_overlaps(&found, &all)
     }
 
     /// The units whose implementations no check of a unit compares with
@@ -342,7 +227,6 @@ impl Run<'_> {
     /// later implementation is the one at fault.
     fn apart_units(&self) -> Option<Vec<(UnitId, bool)>> {
         let std = self.table.packages.len() - 1;
-        let prepared = self.prepared.get();
         let module = |u: UnitId| self.table.units[u.idx()].modules.first();
         let of_std = |u: UnitId| {
             let package = module(u).map(|m| usize::from(self.table.modules[m.idx()].package));
@@ -353,7 +237,7 @@ impl Run<'_> {
             let modules = &self.table.units[u.idx()].modules;
             of_std(u)
                 || kept.is_some_and(|k| k[u.idx()])
-                || prepared.is_some_and(|p| modules.iter().any(|m| p[m.idx()]))
+                || modules.iter().any(|m| self.checks_module(m.idx()))
         };
         let mut wanted: HashSet<UnitId> = HashSet::default();
         // By trait: the units with such a row, each once.
@@ -456,7 +340,7 @@ impl Run<'_> {
     /// unit's init order's. On a hit, applies every part and returns
     /// `true`; on a miss, starts the entry the part tasks fill.
     pub(crate) fn graph_hit(&self, units: &[usize]) -> bool {
-        let Some((all, coh)) = self.coherence_inputs() else {
+        let Some(coh) = self.coherence_key() else {
             return false;
         };
         let mut keys = vec![coh];
@@ -483,7 +367,7 @@ impl Run<'_> {
                 let found = if parts[0].is_empty() {
                     Vec::new()
                 } else {
-                    decode_overlaps(&parts[0], &all)?
+                    decode_overlaps(&parts[0], &self.coherence_ifaces()?)?
                 };
                 let runs = parts[1..]
                     .iter()

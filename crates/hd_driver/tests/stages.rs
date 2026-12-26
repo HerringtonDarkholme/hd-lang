@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[test]
 fn stage_fixtures_match() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
     // Every `stdout` case of the target shares one Node host; another
     // starts only after one crashed or overran. A run narrowed by

@@ -33,7 +33,8 @@ Design record:
 
 The crate is the stage whose view the case uses: `hd_syntax` (tokens,
 tree), `hd_wasm` (wat), `hd_driver` (tir, diagnostics, spans, fixed, own,
-counts, layout, stdout, tests). The harness is `crates/hd_testkit/src/stages.rs`; every crate
+counts, layout, stdout, tests). The runner is `selfhost/src/cases`, which
+`crates/hd_testkit/src/stages.rs` starts and gives the views; every crate
 runs its cases with `cargo test -p <crate> --test stages` (`hd_syntax`:
 `cargo test -p hd_syntax --test all stages::`). Cases are discovered
 recursively; no generated output belongs in a source case. A baseline
@@ -171,7 +172,9 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   hd_driver --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected
   snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
-  and `cargo test -j 2 -p hd_command --test cli_conformance`. Review every diff;
+  and `HD_CONFORMANCE_ONLY=<parts of the cases' names> bash scripts/hd-tools.sh
+  cli-conformance --hd target/debug/hd`, after `cargo build -p hd_command
+  --features wasmtime,testing`. Review every diff;
   keep `RUST_TEST_THREADS=2`, `HD_TEST_JOBS=2`, and a scratch `HD_CACHE`.
 - Bench byte-identity only when codegen could change.
 - No workspace-wide `cargo test`, no `--all-features`, no unfocused
