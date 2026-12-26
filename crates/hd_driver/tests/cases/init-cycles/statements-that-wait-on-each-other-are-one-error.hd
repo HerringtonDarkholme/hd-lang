@@ -1,0 +1,27 @@
+# @dump: diagnostics
+# @build: dev
+# Two bindings that wait on each other are reported once, at the first
+# statement (`module.init.cycle.stuck`).
+use pkg.shop.a.{read_a}
+
+pub fn main() -> void $ Console:
+    println(read_a())
+
+# @file: shop/mod.hd
+pub use pkg.shop.{a}
+
+# @file: shop/a.hd
+use pkg.shop.b.{read_b}
+
+let a = read_b()
+
+pub fn read_a() -> i32:
+    a
+
+# @file: shop/b.hd
+use pkg.shop.a.{read_a}
+
+let b = read_a()
+
+pub fn read_b() -> i32:
+    b

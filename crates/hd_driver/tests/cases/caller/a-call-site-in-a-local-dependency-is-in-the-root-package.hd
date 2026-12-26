@@ -1,0 +1,27 @@
+# @dump: stdout
+# @main: src/main.hd
+# @build: dev | release
+# `Location::in_root_package()` is true at a call site in the user's own code,
+# a path dependency included (`fn.caller.root-package`).
+use dep.yard.{report, from_inside, shown}
+
+pub fn main() -> void $ Console:
+    println(report())
+    println(from_inside())
+    show := report
+    println(show())
+    println(shown()())
+
+# @dependency: yard
+# @file: src/lib.hd
+use std.meta.Location
+
+@track_caller
+pub fn report() -> string:
+    if Location::caller().in_root_package(): "root" else: "fetched"
+
+pub fn from_inside() -> string:
+    report()
+
+pub fn shown() -> fn() -> string:
+    report

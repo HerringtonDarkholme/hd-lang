@@ -1,0 +1,20 @@
+# @dump: functions
+# @profile: disposed-file
+# A method of a handle returns the handle's own trait (#1551): it is imported
+# beside the others.
+pub enum IoError:
+    Failed(message: string)
+    Closed
+
+pub trait FileHandle:
+    fn read!(&mut self) -> Result[string, IoError]
+    fn close(&mut self) -> Result[void, IoError]
+    fn again(&mut self) -> *mut dyn FileHandle
+pub trait Files:
+    fn open!(&self) -> *mut dyn FileHandle
+
+pub fn main!() -> void $ Files:
+    let handle: &mut dyn FileHandle = $.use(Files).open!()
+    let _ = handle.close()
+    let _ = handle.read!()
+    let _ = handle.again()

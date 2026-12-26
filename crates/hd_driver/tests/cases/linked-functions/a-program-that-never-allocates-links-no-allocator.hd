@@ -1,0 +1,7 @@
+# @dump: functions
+# @build: release | release checked
+# A program that never allocates links no function of `std.rt.alloc`, and its
+# checked build, whose audit reads the allocator's bindings, calls no init of
+# it: they start with their values (`module.init.constant`, #1423).
+fn helper() -> i32:
+    1

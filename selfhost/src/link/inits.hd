@@ -188,3 +188,10 @@ tests:
         settle(&mut l, &Settings { open: true })
         assert_equal(body(&l, 1), "i32 7; global.set 0")
         assert_equal(l.data.len(), 1)
+
+    it("a closed program places no literal that no code reads"):
+        let mut l = program("i32 7; global.set 0", "call 0")
+        l.data.rank = ROOT
+        _ := l.data.literal([1, 2], 0)
+        settle(&mut l, &Settings {})
+        assert_equal(l.data.len(), 0)

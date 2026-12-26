@@ -1,0 +1,11 @@
+# @dump: functions
+# @profile: serde-vault
+# A profile's own method takes the `FileTimes` of std, whose fields are
+# private: `std/host/host_encode` is linked, and `host_decode` is not.
+use std.fs.FileTimes
+
+pub trait Vault:
+    fn save(&self, times: FileTimes) -> void
+
+pub fn main() -> void $ Vault:
+    $.use(Vault).save(FileTimes::new())

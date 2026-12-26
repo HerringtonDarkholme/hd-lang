@@ -1,0 +1,8 @@
+# @dump: functions
+# @build: release
+# A program imports only the host methods that it calls: `write_error_sync`,
+# and not `write_sync`.
+use std.console.eprintln
+
+pub fn main() -> void $ Console:
+    eprintln("oops")
