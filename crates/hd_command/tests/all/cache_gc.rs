@@ -455,7 +455,7 @@ fn eviction_running_beside_a_check_never_breaks_it() {
 /// `HD_WORK` on one thread (`HD_JOBS=1`, as counted runs need).
 fn counted_check(dir: &Path, cache: &Path, file: &str, n: usize) -> Command {
     let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    c.env("HD_CACHE", cache)
+    c.env("HD_CACHE", crate::shared_images(cache))
         .env_remove("HD_CACHE_MAX_SIZE")
         .env("HD_JOBS", "1")
         .env("HD_WORK", dir.join(format!("work-{n}.json")))
