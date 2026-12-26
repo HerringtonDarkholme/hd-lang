@@ -107,6 +107,8 @@ struct Task:
     cx: *Owning
     # The parameter every result is, or why its passes refuse the body.
     returns: Result[u32, string]
+    # The instances whose bodies its calls run, where the job has summaries.
+    runs: List[(u32, u32)]
 
 ## The ownership passes of one stage.
 pub struct Passing:
@@ -226,8 +228,10 @@ impl Passing:
     fn task(&self, input: Input, members: &Component) -> Task:
         let mut input = input
         cx := box(owning_member(&self.build, &self.types, members, input.job.clone()))
+        runs := if input.job.summarizes: self.types.calls.runs(&input.body) else: []
+        cx.read_callees(runs.clone())
         returns := self.settle(&mut input.body, &input.how, cx)
-        Task { input, cx, returns }
+        Task { input, cx, returns, runs }
 
     # Makes of `b` what the ownership passes take, and gives the parameter
     # every result of it is, where the job has summaries. Its rows name
@@ -258,8 +262,8 @@ impl Passing:
             place[t.input.node] = k
         let mut callers: List[List[usize]] = [for _ in tasks => []]
         for (k, t) in tasks.iter().enumerate():
-            for node in self.types.calls.runs(&t.input.body):
-                match place.get(&node):
+            for node in &t.runs:
+                match place.get(node):
                     .Some(at) => callers[*at].push(k)
                     .None => pass
         let mut halves: List[Result[Half, string]?] = [for _ in tasks => .None]
@@ -328,7 +332,7 @@ impl Passing:
     # Member `t` owned, from `half` where the passes ran already, with what
     # its callers read of it.
     fn finished(&self, t: Task, half: Result[Half, string]?) -> Result[Output, string]:
-        let Task { input, cx, returns: settled } = t
+        let Task { input, cx, returns: settled, runs: _ } = t
         returns := settled?
         told := input.told && input.job.summarizes
         # A body that takes a reference is kept as it is before the passes,

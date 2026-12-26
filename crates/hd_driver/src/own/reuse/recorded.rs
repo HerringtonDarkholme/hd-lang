@@ -46,20 +46,16 @@ pub(in crate::own) struct Recorded {
     program: Mutex<HashMap<Node, u64>>,
 }
 
-/// A parameter row of [`Recorded::fields`]: absent, unknown, or the fields.
-type FieldsRow = Option<Option<Vec<u32>>>;
-
-fn fields_answer(row: &FieldsRow) -> Hash128 {
-    let mut h = StableHasher::new("summary-fields");
-    match row {
-        None => h.u8(0),
-        Some(None) => h.u8(1),
-        Some(Some(fields)) => {
-            h.u8(2);
-            h.len(fields.len());
-            for &f in fields {
-                h.u32(f);
-            }
+fn fields_answer(rows: Option<&ParamFields>) -> Hash128 {
+    let mut h = StableHasher::new("summary-fields-v2");
+    h.u8(u8::from(rows.is_some()));
+    for (k, fields) in rows.into_iter().flatten() {
+        h.u32(*k);
+        h.u8(u8::from(fields.is_some()));
+        let fields = fields.as_deref().unwrap_or_default();
+        h.len(fields.len());
+        for &f in fields {
+            h.u32(f);
         }
     }
     h.finish()
@@ -69,20 +65,18 @@ impl Recorded {
     /// `node`'s memory effects ([`Kind::Memory`]).
     pub(in crate::own) fn memory(&self, run: &Run<'_>, node: Node) -> Option<Writes> {
         let w = lock(&self.memory).get(&node).copied();
-        record(Kind::Memory, node, run.stable_id(node), 0, || {
-            memory_answer(w)
-        });
+        record(Kind::Memory, node, run.stable_id(node), || memory_answer(w));
         w
     }
 
-    /// The fields of `node`'s reference parameter `k`'s referent it may
-    /// touch, when known ([`Kind::Fields`]).
-    pub(in crate::own) fn fields(&self, run: &Run<'_>, node: Node, k: u32) -> Option<Vec<u32>> {
-        let row = self.fields_row(node, k);
-        record(Kind::Fields, node, run.stable_id(node), k, || {
-            fields_answer(&row)
+    /// The fields of each reference parameter's referent that `node` may
+    /// touch ([`Kind::Fields`]).
+    pub(in crate::own) fn fields(&self, run: &Run<'_>, node: Node) -> ParamFields {
+        let rows = lock(&self.fields).get(&node).cloned();
+        record(Kind::Fields, node, run.stable_id(node), || {
+            fields_answer(rows.as_ref())
         });
-        row.flatten()
+        rows.unwrap_or_default()
     }
 
     /// `node`'s exclusive copy and the parameters it relies on
@@ -90,7 +84,7 @@ impl Recorded {
     pub(in crate::own) fn exclusive(&self, run: &Run<'_>, node: Node) -> Option<Exclusive> {
         let e = lock(&self.exclusive).get(&node).cloned();
         let relies = e.as_ref().map(|e| e.0);
-        record(Kind::Exclusive, node, run.stable_id(node), 0, || {
+        record(Kind::Exclusive, node, run.stable_id(node), || {
             optional(relies)
         });
         e
@@ -99,7 +93,7 @@ impl Recorded {
     /// The value parameters `node`'s summary lends ([`Kind::Lent`]).
     pub(in crate::own) fn lent(&self, run: &Run<'_>, node: Node) -> Option<u64> {
         let m = lock(&self.lent).get(&node).copied();
-        record(Kind::Lent, node, run.stable_id(node), 0, || optional(m));
+        record(Kind::Lent, node, run.stable_id(node), || optional(m));
         m
     }
 
@@ -169,12 +163,6 @@ impl Recorded {
         lock(&self.exclusive).get(&node).map(|e| e.0)
     }
 
-    fn fields_row(&self, node: Node, k: u32) -> FieldsRow {
-        let rows = lock(&self.fields);
-        let row = rows.get(&node)?.iter().find(|r| r.0 == k)?;
-        Some(row.1.clone())
-    }
-
     /// What member `m`'s passes wrote: its fields, exclusive copy and
     /// lent mask, which the component's entry stores. Unrecorded: the
     /// component's own work.
@@ -186,13 +174,15 @@ impl Recorded {
         )
     }
 
-    /// The answer of query `kind` of `node` and parameter `k`, as
-    /// the maps hold it now, inserting nothing: what a stored ask is
-    /// compared with.
-    pub(super) fn answer(&self, kind: Kind, node: Option<Node>, k: u32) -> Hash128 {
+    /// The answer of query `kind` of `node`, as the maps hold it now,
+    /// inserting nothing: what a stored ask is compared with.
+    pub(super) fn answer(&self, kind: Kind, node: Option<Node>) -> Hash128 {
         match kind {
             Kind::Memory => memory_answer(node.and_then(|n| lock(&self.memory).get(&n).copied())),
-            Kind::Fields => fields_answer(&node.and_then(|n| self.fields_row(n, k))),
+            Kind::Fields => fields_answer(
+                node.and_then(|n| lock(&self.fields).get(&n).cloned())
+                    .as_ref(),
+            ),
             Kind::Exclusive => {
                 optional(node.and_then(|n| lock(&self.exclusive).get(&n).map(|e| e.0)))
             }

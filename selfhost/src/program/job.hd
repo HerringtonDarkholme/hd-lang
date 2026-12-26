@@ -903,22 +903,12 @@ fn writing(_talk: &Talk) -> List[u8]:
         w.u32(0)
     w.bytes
 
-# A word or two of no bit.
-fn none(_talk: &Talk) -> List[u8]:
-    List::filled(4, 0u8)
-
 fn no_mask(_talk: &Talk) -> List[u8]:
     List::filled(8, 0u8)
 
 # What a driver says of a function that nothing copies.
 fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
-    {
-        "guards": unguarded,
-        "item": plain_item,
-        "lends": no_mask,
-        "retained": none,
-        "summaries": writing,
-    }
+    { "guards": unguarded, "item": plain_item, "lends": no_mask, "summaries": writing }
 
 # `n` calls of one function, each result's loan closed after it.
 fn guarded(talk: &Talk, n: usize) -> List[u8]:
@@ -1019,7 +1009,6 @@ tests:
                     "item": copied_item,
                     "body": fn(t): coded(t, &copied),
                     "lends": no_mask,
-                    "retained": none,
                     "summaries": writing,
                 },
                 noted: "body",

@@ -879,52 +879,6 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn retained_call_cost(&self, callee: &Callee) -> usize {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod {
-                trait_,
-                method,
-                self_ty,
-                choice: (ChoiceKind::Impl, owner),
-                ..
-            } => {
-                if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
-                    return 0;
-                }
-                let Some(item) = self.p.items.get(method) else {
-                    return 0;
-                };
-                let names = self.run.names();
-                // Use the existing member-path index, not impl_target's
-                // method scan and generic-argument unification. A missing
-                // member uses the trait's default declaration.
-                names
-                    .paths
-                    .find(
-                        hd_base::PathId::from_raw(owner),
-                        hd_intern::PathKind::Member,
-                        names.text(item.name),
-                    )
-                    .map(|path| DefId::from_raw(path.raw()))
-                    .filter(|&def| self.p.items.get(def).is_some())
-                    .unwrap_or(method)
-            }
-            Callee::TraitMethod { .. } => return 0,
-        };
-        // A retained runtime/cold boundary dominates a small automatic
-        // copy's budget. Explicit Always still overrides this price.
-        if self.inline_hint(def) == InlineHint::Never
-            || self
-                .intrinsic(def)
-                .is_some_and(|key| hd_wasm::intrinsic_boundary(&key).is_some())
-        {
-            hd_opt::inline::LOCALLY_HOT_THRESHOLD
-        } else {
-            0
-        }
-    }
-
     pub(super) fn derived_method(&self, def: DefId) -> bool {
         use hd_iface::ImplKind;
         let items = &self.p.items;
@@ -1635,11 +1589,10 @@ impl Env<'_> {
         all.recorded.memory(self.run, node)
     }
 
-    /// The first fields of the referent of reference parameter `k` that `node`
-    /// or its callees may touch, sorted; `None` for any part.
-    pub(super) fn param_fields(&self, node: Node, k: u32) -> Option<Vec<u32>> {
-        let all = self.run.summaries.as_ref()?;
-        all.recorded.fields(self.run, node, k)
+    /// The fields of each reference parameter's referent that instance `node`
+    /// may touch, as its summary has them.
+    pub(super) fn param_fields(&self, node: Node) -> hd_tir::own::ParamFields {
+        (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self.run, node))
     }
 
     /// What a call of instance `node` writes, as far as is recorded.

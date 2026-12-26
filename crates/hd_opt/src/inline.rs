@@ -5,12 +5,6 @@
 use hd_base::{DefId, Hash128, HashMap};
 use hd_tir::ir::Body;
 
-/// The most any site allows a copy to cost, in Wasm instructions: LLVM's
-/// `-locally-hot-callsite-threshold` 525 (`InlineCost.cpp`) at 5 units an
-/// IR instruction, each two Wasm instructions
-/// (`selfhost/src/inline/policy.hd`).
-pub const LOCALLY_HOT_THRESHOLD: usize = 525 * 2 / 5;
-
 /// What one copy may add to its caller's metadata (records, locals,
 /// constants and strings), whatever its price, so that many literal
 /// rows cannot multiply by sites.

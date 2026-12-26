@@ -556,11 +556,10 @@ impl Env<'_> {
         open
     }
 
-    /// [`Self::opt_answer`] after the number of its note, or
-    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check.
-    /// The questions are of the program, of declarations or of a settled
-    /// callee, so what one body's answer read is what the next body's would;
-    /// an unsettled callee's answer is kept for its job only.
+    /// [`Self::opt_answer`] after its note ([`Self::noted`]). The questions
+    /// are of the program and of declarations, so what one body's answer read
+    /// is what the next body's would. Several summaries have a note each
+    /// ([`Self::summaries_answer`]).
     pub(super) fn noted_answer(
         &self,
         request: &str,
@@ -568,37 +567,47 @@ impl Env<'_> {
         told: &mut Told,
     ) -> Vec<u8> {
         crate::work::stage_ask();
-        reuse::open_frame();
+        if let Some(words) = request.strip_prefix("own_summaries ") {
+            let mut w = Writer::default();
+            w.u32(hd_tir::ir::NONE);
+            let answer = self.summaries_answer(words, notes, told);
+            w.bytes.extend(answer.unwrap_or_default());
+            return w.bytes;
+        }
         // A kept answer is the ownership view's, never a link's.
-        let answer = self.owning(|| self.opt_answer(request, told));
+        self.noted(notes, || {
+            let answer = self.owning(|| self.opt_answer(request, told));
+            (answer.unwrap_or_default(), true)
+        })
+    }
+
+    /// The answer `make` gives after the number of its note, or
+    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check, or
+    /// when `make` says that the stage does not keep it.
+    pub(super) fn noted(
+        &self,
+        notes: &mut Vec<Note>,
+        make: impl FnOnce() -> (Vec<u8>, bool),
+    ) -> Vec<u8> {
+        reuse::open_frame();
+        let (answer, kept) = make();
         let mut bodies = super::own::peek_reads();
         bodies.retain(|&def| !self.run.is_std_def(def));
         bodies.sort_stable_by_key(|def| def.raw());
         bodies.dedup();
         let asks = self.run.close_frame(self.p).map(Into::into);
-        // What an unsettled summary decides holds for its job alone, so it
-        // needs no note: the job's own frame took its reads in.
-        let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
-        let once = self.run.summarizes()
-            && match kind {
-                "own_summary" | "own_fields" => {
-                    answer.as_ref().is_none_or(|a| a.first() != Some(&1))
-                }
-                _ => false,
-            };
-        let none = once
-            || (bodies.is_empty()
-                && (asks.as_deref()).is_some_and(|r| Reader::new(r).count() == 0));
+        let read = || {
+            let asked = |r: &[u8]| Reader::new(r).count() != 0;
+            !bodies.is_empty() || asks.as_deref().is_none_or(asked)
+        };
         let mut w = Writer::default();
-        w.u32(if none {
-            hd_tir::ir::NONE
-        } else {
-            hd_tir::ir::u32_of(notes.len())
-        });
-        if !none {
+        if kept && read() {
+            w.u32(hd_tir::ir::u32_of(notes.len()));
             notes.push(Note { asks, bodies });
+        } else {
+            w.u32(hd_tir::ir::NONE);
         }
-        w.bytes.extend(answer.unwrap_or_default());
+        w.bytes.extend(answer);
         w.bytes
     }
 }
