@@ -248,7 +248,9 @@ pub fn with_dev(base: &List[(string, Grant)], dev: &List[(string, Grant)]) -> Li
     merged.into_iter().collect()
 
 ## `hd FILE`, or the usage for a command line that names none.
-pub fn file!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+pub fn file!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     let mut kinds: List[string] = []
     for word in args.iter().take_while(fn(word): *word != "--"):
         for kind in runnable_file(*word):

@@ -135,9 +135,8 @@ pub fn libraries!(
             .Err(why) => return .Ok(.Err([error(why)]))
     assets := Assets { cache: remote.cache.clone(), target }
     .Ok(
-        assets.fetch!(&wanted, &pins).map_err(fn(why):
-            [Report { code: why.code, message: why.message }]
-        )
+        assets.fetch!(&wanted, &pins)
+            .map_err(fn(why): [Report { code: why.code, message: why.message }])
     )
 
 ## Adds `lines` to the `hd.sum` in `directory`.
@@ -174,27 +173,21 @@ pub fn installed!(
     windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
     toolchain := $.use(Launcher).version()
     source := install_source!(word, windows, toolchain, &mut remote)?
-    let (directory, fetched): (string, Fetched?) = match source:
+    let fetched: Fetched? = match source:
         .Path(text) =>
             found := here()?.join(text)
             directory := "${canonicalize!(found).map_err(fn(e): "$e")?}"
             if !Manifests::new().declares_package!(directory)?:
                 return .Err("installation source needs an hd.toml declaring a package")
             loader.add!(directory, &mut remote)
-            (directory, .None)
+            .None
         .Fetched(source) =>
-            directory := source.selection.packages[source.first].directory
             loader.add_selected!(source.selection, source.first)
-            fetched := Fetched { host: source.host, version: source.version, key: source.key }
-            (directory, .Some(fetched))
+            .Some(Fetched { host: source.host, version: source.version, key: source.key })
     .Ok(Installed { package: one(taken!(loader.finish(), listed, builds)?)?, fetched })
 
 ## Has the compiler take what a loader found, listed from the time `listed` on.
-fn taken!(
-    loaded: Loaded,
-    listed: i64,
-    builds: &Builds,
-) -> Result[List[Package], string] $ Launcher:
+fn taken!(loaded: Loaded, listed: i64, builds: &Builds) -> Result[List[Package], string] $ Launcher:
     numbers := programs!(builds, listed, json(&loaded))?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
@@ -299,5 +292,5 @@ pub fn alone!(
             directory: found.package,
             capabilities: single.capabilities,
             problems: single.problems,
-        }
+        },
     )

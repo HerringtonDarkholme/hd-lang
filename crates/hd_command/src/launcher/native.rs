@@ -124,6 +124,7 @@ fn run(
     };
     let options = hd_run_wasmtime::RunOptions {
         bindings: Some(&bindings),
+        of_hd: true,
         ..Default::default()
     };
     let native = hd_run::artifact::Native::open(&program.file)?;

@@ -109,7 +109,8 @@ impl std::io::Read for Relay {
         let mut say = Writer::default();
         say.u8(self.0);
         say.u32(u32::try_from(into.len()).unwrap_or(u32::MAX));
-        let bytes = crate::asked::ask(Question::Stream, say.bytes).map_err(std::io::Error::other)?;
+        let bytes =
+            crate::asked::ask(Question::Stream, say.bytes).map_err(std::io::Error::other)?;
         let given = bytes.get(..into.len()).unwrap_or(&bytes);
         into[..given.len()].copy_from_slice(given);
         Ok(given.len())

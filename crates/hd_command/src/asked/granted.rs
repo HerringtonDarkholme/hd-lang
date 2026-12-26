@@ -33,8 +33,7 @@ pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         };
         count += providers.len();
         for provider in &providers {
-            put(&mut wanted, &program, provider)
-                .ok_or("a selected C provider has no package")?;
+            put(&mut wanted, &program, provider).ok_or("a selected C provider has no package")?;
         }
     }
     out.bytes = encode(&[]);

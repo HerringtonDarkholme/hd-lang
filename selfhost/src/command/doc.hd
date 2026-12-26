@@ -178,7 +178,10 @@ fn material_of!(
 fn pages!(
     o: &Options,
     reporter: &mut Reporter,
-) -> Result[void, Stopped] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+) -> Result[
+    void,
+    Stopped,
+] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     directory := if o.std:
         match o.out:
             .Some(out) =>

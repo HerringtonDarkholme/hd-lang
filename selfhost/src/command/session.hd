@@ -79,9 +79,7 @@ pub fn open_session!(
     w.u8(if terminal: 1 else: 0)
     put_program(&mut w, program)
     asked!(w, fn(_r): ())?
-    shell := box(
-        Shell { directory, means, console: $.use(Console), input: $.use(ConsoleInput) },
-    )
+    shell := box(Shell { directory, means, console: $.use(Console), input: $.use(ConsoleInput) })
     .Ok((reports, .Some(shell)))
 
 # The package around `directory`, whose `src/lib.hd`, modules and dependencies a

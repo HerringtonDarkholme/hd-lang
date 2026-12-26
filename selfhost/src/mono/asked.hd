@@ -27,6 +27,7 @@ use pkg.mono.env.{
     Picked,
     Planner,
     ProgramEnv,
+    Reads,
     StepItems,
     Template,
     bug,
@@ -37,7 +38,7 @@ use pkg.mono.merging.{Links, Merging, marks, runtime_of}
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
 use pkg.mono.program.Collected
-use pkg.mono.remote.{interface, is_remote, served, type_number}
+use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
 use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
 use pkg.mono.trace.Trace
@@ -48,7 +49,7 @@ use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
 use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
-use pkg.program.written.{Says, dispatcher, written}
+use pkg.program.written.{Says, dispatcher, family, written}
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
 use pkg.tir.root.root_places
@@ -698,10 +699,7 @@ impl ProgramEnv for Asked:
             _ => []
 
     fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
-        match self.build.pool.get(self_ty):
-            .Adt(.Declared(def), _) if def == self.start.std.stub => pass
-            _ => return false
-        is_remote(&self.build, trait_)
+        self.build.stub_answers(trait_, self_ty)
 
     fn has_private_field(&self, def: u32) -> bool:
         # ruled out: an anonymous sum has no declaration.
@@ -888,27 +886,15 @@ impl ProgramEnv for Asked:
         found
 
     fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
-        let mut q = self.question()
-        q.def(method)
-        q.ty(self_ty)
-        let mut r = q.ask("c_supplied")
-        match r.u8():
-            0 => return .Ok(.None)
-            1 => pass
-            _ => return .Err(.Driver(r.u32()))
-        let .Some(tables) = self.build.read(&mut r) else:
-            return bug("a family's names do not read")
-        let mut family: List[u32] = []
-        for _ in 0..r.count():
-            let .Some(def) = tables.def(r.u32()) else:
-                return bug("a family's member has no name")
-            family.push(def)
-        self.build.renew(&family)
-        .Ok(.Some(family))
+        let .Some(made) = family(&self.build, method, self_ty) else:
+            return .Ok(.None)
+        items := made.items()
+        self.build.declare(&items)
+        .Ok(.Some(items))
 
     fn dbg_body(
         &self,
-        _pool: *mut Pool,
+        mut pool: *mut Pool,
         item: u32,
         key: string,
         ty: u32,
@@ -916,12 +902,12 @@ impl ProgramEnv for Asked:
     ) -> Outcome[Held]:
         match written(&self.build, self, item, key, ty, holds):
             # `build_id` alone has no argument to be an instance at.
-            .Ok(body) =>
-                self.owned(body, if key == "build_id": .Dispatcher else: .At(ty))
+            .Ok(body) if key == "build_id" => self.owned(body, EMPTY_LIST, .Always)
+            .Ok(body) => self.owned(body, pool.list(&[ty]), .Scan)
             .Err(why) => .Err(.Unwritten(why))
 
     fn own_generated(&self, _pool: *mut Pool, b: Body) -> Outcome[Held]:
-        self.owned(b, .Call)
+        self.owned(b, EMPTY_LIST, .Link)
 
     fn sent(&self, held: u32) -> Outcome[Held]:
         let mut q = self.question()
@@ -929,10 +915,10 @@ impl ProgramEnv for Asked:
         self.one_body("c_sent", &q)
 
     fn crossing_run_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.owned(dispatcher(&self.build, item, arms, false), .Dispatcher)
+        self.owned(dispatcher(&self.build, item, arms, false), EMPTY_LIST, .Always)
 
     fn step_pick_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.owned(dispatcher(&self.build, item, arms, true), .Dispatcher)
+        self.owned(dispatcher(&self.build, item, arms, true), EMPTY_LIST, .Always)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
         local_scopes(&self.build, def)
@@ -993,16 +979,6 @@ impl ProgramEnv for Asked:
                 _ => pass
         .Ok(.None)
 
-# Who reads a body that the stage wrote.
-enum Written:
-    # A function reference's call, for all its instances: the link alone.
-    Call
-    # An instance's, at its one type: its scan, unless an earlier build's
-    # stands.
-    At(u32)
-    # Its scan, in every build.
-    Dispatcher
-
 impl Asked:
     # The traits that the program writes an implementation of, each once.
     fn implemented(&self) -> List[u32]:
@@ -1015,28 +991,11 @@ impl Asked:
             self.failed("the traits of a program")
         out
 
-    # `b`, which the compiler wrote, after the ownership passes. The question
-    # is tables, who reads the answer, the type's row or `NONE`, and the body.
-    fn owned(&self, mut b: Body, written: Written) -> Outcome[Held]:
+    # `b`, which the compiler wrote for its item at `args`, owned.
+    fn owned(&self, mut b: Body, args: u32, reader: Reads) -> Outcome[Held]:
         if root_places(&mut b).is_err():
             return bug("a generated body's places")
-        let build = &self.build
-        let (reader, ty) = match written:
-            .Call => (0, NONE)
-            .At(ty) => (1, ty)
-            .Dispatcher => (2, NONE)
-        let mut tables = build.tables()
-        let row: u32? = if ty == NONE: .Some(NONE) else: tables.ty(&*build.pool, &*build.paths, ty)
-        let mut told = writer()
-        let mut known = build.told
-        tables.tell(&*build.paths, &mut *known, &mut told)
-        told.u32(reader)
-        told.u32(row.unwrap_or(NONE))
-        if row.is_none() || !tell_body(&b, build.pool, build.paths, build.told, &mut told):
-            return bug("a generated body with no wire form")
-        match self.read_bodies(build.ask_body("c_owned", &told.bytes))?:
-            .Some(all) if all.len() == 1 => .Ok(all[0].clone())
-            _ => bug("a generated body does not read")
+        self.folds.written(b, args, reader)
 
 impl Asked:
     ## What the merge of the units of `out` reads beside them.

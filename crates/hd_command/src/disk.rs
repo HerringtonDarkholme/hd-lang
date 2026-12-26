@@ -534,6 +534,7 @@ pub(crate) fn programs(
     loaded: hd_deps::Loaded,
     now: std::time::SystemTime,
 ) -> Result<Vec<Result<Program, String>>, String> {
+    let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let std = crate::stdlib::library()?;
     let mut files: Vec<(String, DiskSources)> = (loaded.files.iter())
         .map(|f| (f.name.clone(), DiskSources::of(f, now)))

@@ -225,9 +225,7 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
 
 ## Checks `program`, or std, for its documentation: its reports, and without an
 ## error what its pages need.
-pub fn documented!(
-    program: u64?,
-) -> Result[(List[Report], Material?), string] $ FsRead + Launcher:
+pub fn documented!(program: u64?) -> Result[(List[Report], Material?), string] $ FsRead + Launcher:
     let mut w = job("doc")
     put_number(&mut w, program)
     talked!(w, fn(r):
@@ -338,9 +336,7 @@ pub fn programs!(
 ## The C libraries of the host traits that the packages of `loaded`, as
 ## [`programs!`] has it, grant and declare, or the reports that stop the
 ## compiler before it knows.
-pub fn granted!(
-    loaded: string,
-) -> Result[Result[List[Wanted], List[Report]], string] $ Launcher:
+pub fn granted!(loaded: string) -> Result[Result[List[Wanted], List[Report]], string] $ Launcher:
     let mut w = job("granted")
     w.str(loaded)
     asked!(w, fn(r):

@@ -351,7 +351,6 @@ impl Loader:
                     libraries: match &self.assets:
                         .Some(assets) => assets.declared!(package, name, &from.selection.sums)
                         .None => []
-                    ,
                 }
             )
             let .Some(source) = package.fetched else:

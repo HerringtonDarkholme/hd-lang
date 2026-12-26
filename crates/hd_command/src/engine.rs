@@ -931,7 +931,14 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
 /// maps ([`stage_image`] is a stage's).
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    precompile(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
+    wasmtime::precompile_stage(wasm, false)
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
+}
+
+/// The key of the native compiler that makes [`program_image`].
+#[cfg(feature = "wasmtime")]
+pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
+    wasmtime::stage_key(false)
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. A
@@ -942,12 +949,6 @@ pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
         return path.is_file();
     }
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
-}
-
-/// A plain run's release image: no epoch checks.
-#[cfg(feature = "wasmtime")]
-pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    wasmtime::precompile(wasm)
 }
 
 /// A release image, with epoch checks when `epochs`, reusing the machine

@@ -224,11 +224,8 @@ impl Here:
             if listed == MANIFEST:
                 # What it grants and requires is of the manifest as fixed.
                 edited := Edited { directory: self.directory, text }
-                number = self.means.load!(
-                    self.directory,
-                    &self.builds,
-                    edited=.Some(edited),
-                )?.number
+                number = self.means.load!(self.directory, &self.builds, edited=.Some(edited))?
+                    .number
         wanted := Check {
             targets: [Target { number }],
             all: true,

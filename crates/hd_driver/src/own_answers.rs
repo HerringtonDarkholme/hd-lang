@@ -19,16 +19,13 @@ use super::opt_answers::unhex;
 use super::opt_stage::{self, Made, Message};
 use super::own::reads::Reads;
 use super::own::recorded::Summary;
-use super::own::{Marking, Node, Settling};
+use super::own::{Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
 pub(super) struct Member {
     pub(super) body: Body,
     pub(super) args: TyList,
     pub(super) settling: Settling,
-    /// Whether callers read what the passes tell of it: no call names a body
-    /// that collection makes.
-    pub(super) told: bool,
 }
 
 /// The body the stage's passes made, and what they tell of it.
@@ -40,7 +37,7 @@ pub(super) struct Decided {
 }
 
 /// What a job's result says of one body, before the driver checks it.
-struct Owned {
+pub(super) struct Owned {
     decided: Decided,
     uncopied: Vec<Uncopied>,
     lowered: Result<(), Unlowered>,
@@ -78,7 +75,6 @@ impl Env<'_> {
             w.len_of(members);
             for m in members {
                 self.own_words(m.body.item, m.settling, w);
-                w.u8(u8::from(m.told));
                 w.u8(u8::from(self.called_by_glue(m.body.item)));
                 self.tell_body(&m.body, w)?;
                 (self.write_list(m.args, w))
@@ -95,20 +91,16 @@ impl Env<'_> {
             Made::Done(made) => made,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let checked = made.into_iter().map(|made| {
-            let owned = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
-            self.held(owned)
-        });
-        Ok(checked.collect())
+        Ok(made.into_iter().map(|made| self.decided(made)).collect())
     }
 
     /// What the stage made of a body, or why no instance has it.
-    fn held(&self, owned: Owned) -> StageResult<Decided> {
+    pub(super) fn decided(&self, made: Result<Owned, String>) -> StageResult<Decided> {
         let Owned {
             decided,
             uncopied,
             lowered,
-        } = owned;
+        } = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
         if !uncopied.is_empty() {
             self.uncopied(&decided.body, &uncopied)?;
         }
@@ -122,7 +114,7 @@ impl Env<'_> {
     /// its first finding.
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
@@ -138,7 +130,7 @@ impl Env<'_> {
     #[cfg(feature = "testing")]
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
@@ -159,7 +151,7 @@ impl Env<'_> {
         body: &Body,
     ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let settled = Settling {
-            marking: Marking::Template,
+            instance: false,
             declared: false,
             silent: false,
         };
@@ -233,13 +225,17 @@ impl Env<'_> {
         ] {
             w.u8(u8::from(on));
         }
-        w.u8(settling.marking as u8);
+        w.u8(u8::from(settling.instance));
         w.u8(u8::from(settling.declared));
         w.u8(u8::from(settling.silent));
     }
 
     /// What the job made of one body, or why a pass refused it.
-    fn read_owned(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<Owned, String>> {
+    pub(super) fn read_owned(
+        &self,
+        r: &mut Reader<'_>,
+        told: &mut Told,
+    ) -> Option<Result<Owned, String>> {
         if r.u8() != 1 {
             return Some(Err(r.str().to_owned()));
         }

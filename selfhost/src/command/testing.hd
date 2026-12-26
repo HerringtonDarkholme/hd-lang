@@ -241,7 +241,8 @@ fn programs(loaded: string) -> List[(string, string)]:
         let .Some(files) = loaded.pointer("/programs/${found.len()}/Ok/files") else:
             break
         at := "/files/${files.as_u64().unwrap()}"
-        text := fn(key: string): loaded.pointer("$at/$key").and_then(fn(t): t.as_text()).unwrap()
+        text := fn(key: string):
+            loaded.pointer("$at/$key").and_then(fn(t): t.as_text()).unwrap()
         found.push((text("directory"), text("name")))
     found
 

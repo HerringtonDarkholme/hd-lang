@@ -744,6 +744,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
+    // The first command starts a collection.
     files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
     want.dedup_by(|a, b| a == b && a.ends_with("*.pack"));

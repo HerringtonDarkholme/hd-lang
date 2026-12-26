@@ -107,7 +107,9 @@ pub fn parse_manifest(text: &str) -> Result<Read, ManifestError> {
         line: 1,
         column: 1,
     })?;
-    known().get_or_insert_default().insert(key, Result::clone(&read));
+    known()
+        .get_or_insert_default()
+        .insert(key, Result::clone(&read));
     read
 }
 
@@ -167,9 +169,7 @@ fn answer(request: &[u8]) -> std::io::Result<Vec<u8>> {
             }
             serde_json::to_vec(&found)
         }
-        Ask::Kind { path } => {
-            serde_json::to_vec(&Kind::of(std::fs::metadata(path)?.file_type()))
-        }
+        Ask::Kind { path } => serde_json::to_vec(&Kind::of(std::fs::metadata(path)?.file_type())),
         Ask::Canonicalize { path } => {
             serde_json::to_vec(&text(hd_base::path::canonicalize(&path)?.as_os_str())?)
         }

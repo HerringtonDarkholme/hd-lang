@@ -121,10 +121,7 @@ pub fn run!(
 ## or in workspace mode every member (`cli.workspace.members`).
 fn units!(
     selection: &Selection,
-) -> Result[
-    List[Unit],
-    string,
-] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> Result[List[Unit], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     for file in selection.file:
         if !selection.packages.is_empty():
             return .Err("`hd test` takes a FILE or `-p NAME`, not both")
@@ -170,7 +167,7 @@ fn unit_of!(
             root: "${full.parent().unwrap_or(Path("."))}",
             file: full.file_name(),
             alone: true,
-        }
+        },
     )
 
 ## Builds the tests of one package, and prints the results of the chosen

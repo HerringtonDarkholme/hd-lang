@@ -6,7 +6,7 @@ use std::time::Instant;
 use hd_run::Grants;
 
 use crate::abi::{self, Entry, FsError};
-use crate::codec::{Dec, Enc, Wire, encode};
+use crate::codec::{Dec, Enc, Wire, encode, encode_in};
 use crate::runtime::reactor::Done;
 
 use super::file::Access;
@@ -852,6 +852,21 @@ pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
 /// A method's result: `.Ok(value)`.
 pub(crate) fn ok<T: Wire>(value: T) -> Enc {
     encode(&Ok::<T, FsError>(value))
+}
+
+/// The most bytes that an entry takes besides its path and its name: eight
+/// flags and lengths, its size, its mode, its two identities, and four times.
+const ENTRY: usize = 40 + 10 + 5 + 20 + 4 * 16;
+
+/// The most bytes that `entry` takes. How many a time takes follows its value,
+/// so a buffer that starts smaller grows in one run and not in the next.
+pub(crate) fn room(entry: &Entry) -> usize {
+    ENTRY + entry.path.0.len() + entry.name.len()
+}
+
+/// [`ok`], in a buffer with room for `room` bytes.
+pub(crate) fn ok_in<T: Wire>(value: T, room: usize) -> Enc {
+    encode_in(&Ok::<T, FsError>(value), room)
 }
 
 /// A method's result: `.Err(error)`.

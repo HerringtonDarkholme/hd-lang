@@ -93,7 +93,7 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
   check waits for it; `PackageResult` does.
 - A `ModulePrep(m)` task waits for the interfaces of its unit's
   closure, then checks and publishes the module on a cache miss.
-- The driver interns one `ImplUniverseId` per solving context: the
+- The driver interns one impl universe per solving context: the
   module's bodies, its test overlay, each `HeaderCheck(F)` and each
   derive instance ([crates/hd_sched/DESIGN.md §6.1](../../crates/hd_sched/DESIGN.md)).
   It adds no edge to the graph.
