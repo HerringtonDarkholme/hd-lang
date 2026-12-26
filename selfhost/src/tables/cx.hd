@@ -6,7 +6,18 @@
 use std.collections.Set
 use pkg.emit.code.{Code, new_code}
 use pkg.emit.count.{Counts, new_counts}
-use pkg.emit.layout.{COUNTED, Cx as Layouts, Flat, Leaf, Mem, Part, VAL_I32, VAL_I64, cx_over, new_env}
+use pkg.emit.layout.{
+    COUNTED,
+    Cx as Layouts,
+    Flat,
+    Leaf,
+    Mem,
+    Part,
+    VAL_I32,
+    VAL_I64,
+    cx_over,
+    new_env,
+}
 use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
 use pkg.emit.tables.{ProgramTables, Table}
 use pkg.emit.unit.ShimRequest
@@ -20,10 +31,11 @@ use pkg.mono.naming.shown_type
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
 use pkg.mono.rows.has_row_params
 use pkg.mono.subst.{strip_newtype, subst}
+use pkg.opt.simd_legalize.Vectors
 use pkg.own.cx.ParameterMode
 use pkg.program.build.Build
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, Pool, RowData, VOID}
+use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, RowData, TyData, U64, U8, USIZE, VOID}
 use pkg.types.wire.Reader
 
 ## Why a program has no tables.
@@ -121,7 +133,9 @@ pub fn new_cx(build: &Build, env: *dyn ProgramEnv, out: Collected) -> Cx:
         out,
         ptr: if wide: VAL_I64 else: VAL_I32,
         lay: cx_over(build.pool, new_env(), wide),
-        laid: answered(build.known.vectors),
+        laid: answered(
+            Vectors { simd: build.known.types.vectors.simd, mask: build.known.types.vectors.mask },
+        ),
         counts: new_counts(build.paths),
         code: new_code("", [], [], wide),
         canons: canons(),
@@ -132,6 +146,16 @@ impl Cx:
     fn layouts(&mut self, t: u32) -> &mut Layouts:
         self.laid.note(&mut self.lay, self.env, t, fn(_t: u32) -> u32: 0)
         &mut self.lay
+
+    ## The bits of integer `prim`, `bool`'s one, and whether it is signed.
+    pub fn int_bits(&self, prim: u8) -> (u8, bool)?:
+        if prim == BOOL:
+            return .Some((1, false))
+        if prim == USIZE:
+            return .Some((if self.build.wasm64: 64 else: 32, false))
+        if prim > U64:
+            return .None
+        .Some((8 << u32(prim & 3), prim < U8))
 
     pub fn strip(&self, t: u32) -> u32:
         strip_newtype(self.pool, self.env, t)
@@ -243,6 +267,11 @@ impl Cx:
         params := self.env.params(target.item).unwrap_or([])
         [for p in &params => subst(self.pool, self.env, target.item, target.args, *p)]
 
+    ## Supertrait `sup` of `owner` at `args`, whose first is `Self`.
+    pub fn super_at(&self, owner: u32, args: u32, sup: u32) -> TyData:
+        at := subst(self.pool, self.env, owner, args, sup)
+        self.pool.get(at)
+
     ## `args` after `Self`, a trait value's.
     pub fn receiver(&self, args: u32) -> u32:
         let mut pool = self.pool
@@ -304,7 +333,7 @@ impl Cx:
             .Some(k) => return *k
             .None => pass
         k := self.reserve()
-        self.at[t] = k
+        self.at[t.clone()] = k
         self.made.tables[usize(k)] = t
         k
 

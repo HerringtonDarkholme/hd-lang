@@ -22,22 +22,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.mono.program.{CallTarget, SeqCodec, TableCodec}
 use pkg.tables.cx.{Cx, Made, Stop}
 use pkg.tables.host.handles
-use pkg.types.pool.{
-    BOOL,
-    CHAR,
-    F32,
-    F64,
-    I16,
-    I32,
-    I64,
-    I8,
-    STRING,
-    U16,
-    U32,
-    U64,
-    U8,
-    USIZE,
-}
+use pkg.types.pool.{CHAR, F32, F64, U8}
 
 ## How a value crosses where a program's own trait meets its host, a runtime
 ## profile's or a package's: a type with a private field as its std codec's
@@ -71,22 +56,14 @@ fn of(cx: &mut Cx, t: u32, walk: &mut Walk) -> Made[LTy]:
                 (_, .Some(table)) => return map(cx, s, &table, walk)
                 _ => pass
         .None => pass
-    int := fn(bits: u8, signed: bool) -> Made[LTy]: .Ok(.Int(bits, signed))
     match cx.pool.get(s):
-        .Prim(BOOL) => int(1, false)
-        .Prim(CHAR) => .Ok(.Char)
-        .Prim(F32) => .Ok(.F32)
-        .Prim(F64) => .Ok(.F64)
-        .Prim(I8) => int(8, true)
-        .Prim(I16) => int(16, true)
-        .Prim(I32) => int(32, true)
-        .Prim(I64) => int(64, true)
-        .Prim(U8) => int(8, false)
-        .Prim(U16) => int(16, false)
-        .Prim(U32) => int(32, false)
-        .Prim(U64) => int(64, false)
-        .Prim(USIZE) => int(if cx.build.wasm64: 64 else: 32, false)
-        .Prim(STRING) => .Ok(.Str(cx.ptr))
+        .Prim(p) =>
+            match cx.int_bits(p):
+                .Some((bits, signed)) => return .Ok(.Int(bits, signed))
+                .None => pass
+            .Ok(
+                if p == CHAR: .Char else if p == F32: .F32 else if p == F64: .F64 else: .Str(cx.ptr)
+            )
         .Adt(.Product(_), _) =>
             fields := each(cx, &cx.fields(s), walk)?
             # `void` is the empty tuple.
@@ -222,7 +199,7 @@ fn sequence(cx: &mut Cx, s: u32, seq: &SeqCodec, walk: &mut Walk) -> Made[LTy]:
     m := cx.mem(seq.elem)?
     # Bytes cross in one copy.
     bytes := cx.strip(seq.elem) == u32(U8)
-    ty := if bytes: .None else: .Some(of(cx, seq.elem, walk)?)
+    let ty: LTy? = if bytes: .None else: .Some(of(cx, seq.elem, walk)?)
     let mut build: (*LBuild)? = .None
     if seq.build.len() == 4:
         b := &seq.build
@@ -262,7 +239,9 @@ fn map(cx: &mut Cx, s: u32, table: &TableCodec, walk: &mut Walk) -> Made[LTy]:
     if table.walk.len() == 3:
         w := &table.walk
         payloads := cx.variants(cx.strip(table.next))
-        some := payloads.and_then(fn(vs): vs.position(fn(v): !v.is_empty()))
+        some := payloads.and_then(fn(vs):
+            vs.position(fn(v): !v.is_empty())
+        )
         let .Some(some) = some else:
             return .Err(.Bug("a map cursor whose `next` result is no optional"))
         steps = .Some(
@@ -299,13 +278,18 @@ pub fn is_tags(ty: &LTy) -> bool:
     direct := match &e.layout.disc:
         .Cell(d) => d.enc == .Direct
         _ => false
-    direct && e.variants.len() < 128 && e.variants.all(fn(v):
-        match v.len():
-            0 => true
-            1 =>
-                match &v[0]:
-                    .Void => true
-                    .Enum(p) => p.variants.len() < 128 && p.variants.all(fn(q): q.is_empty())
-                    _ => false
-            _ => false
+    (
+        direct
+        && e.variants.len() < 128
+        && e.variants.all(fn(v):
+            match v.len():
+                0 => true
+                1 =>
+                    match &v[0]:
+                        .Void => true
+                        .Enum(p) =>
+                            p.variants.len() < 128 && p.variants.all(fn(q): q.is_empty())
+                        _ => false
+                _ => false
+        )
     )

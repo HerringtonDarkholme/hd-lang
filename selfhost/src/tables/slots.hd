@@ -25,13 +25,8 @@ pub fn coercions(cx: &mut Cx, asked: &List[(u32, u32)]) -> Made[void]:
 
 # The number of table `root` for a payload of type `from`, and in `made`
 # those of the tables it reaches.
-fn coercion(
-    cx: &mut Cx,
-    root: u32,
-    from: u32,
-    made: &mut Map[(u32, u32), u64],
-) -> Made[u64]:
-    leaves := if cx.is_data(from)?: .None else: .Some(cx.leaves(from)?)
+fn coercion(cx: &mut Cx, root: u32, from: u32, made: &mut Map[(u32, u32), u64]) -> Made[u64]:
+    let leaves: List[Leaf]? = if cx.is_data(from)?: .None else: .Some(cx.leaves(from)?)
     let mut stack: List[(u32, usize)] = [(root, 0)]
     while true:
         let .Some((id, next)) = stack.pop() else:
@@ -47,13 +42,7 @@ fn coercion(
         made[(id, from)] = one(cx, id, &leaves, from, above)?
     .Ok(made[&(root, from)])
 
-fn one(
-    cx: &mut Cx,
-    id: u32,
-    leaves: &(List[Leaf]?),
-    from: u32,
-    parents: List[u64],
-) -> Made[u64]:
+fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u64]) -> Made[u64]:
     trait_ := cx.out.vtables[usize(id)].trait_
     targets := cx.out.vtables[usize(id)].slots.clone()
     recv := cx.out.vtables[usize(id)].recv.clone()
@@ -80,7 +69,7 @@ fn one(
         payload := Payload {
             ty: from,
             leaves: if through: .None else: leaves.clone(),
-            read: if through: read.clone() else: .None,
+            read: if through: read.clone() else: .None
         }
         slots.push(slot(cx, methods[k], &target, &payload)?)
     table(cx, trait_, slots, parents)
@@ -122,12 +111,7 @@ struct Passed:
     # place: the slot gives them back once it returns.
     given: List[(u32, RefLayout)] = []
 
-fn passed(
-    cx: &mut Cx,
-    method: u32,
-    target: &CallTarget,
-    payload: &Payload,
-) -> Made[Passed]:
+fn passed(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) -> Made[Passed]:
     let mut out = Passed {}
     item := target.item
     params := cx.params(target)
@@ -142,7 +126,8 @@ fn passed(
                     out.receiver = .Some(.None)
                     continue
                 .Ref(_, _, true) => pass
-                _ => t = if payload.read.is_some(): referent(cx, payload.ty) else: payload.ty
+                _ =>
+                    t = if payload.read.is_some(): referent(cx, payload.ty) else: payload.ty
         lent := k < 64 && (target.lends >> u64(k)) & 1 == 1
         drops := cx.holds_drop(t)
         cold := cx.cold_transfers(item, t)
@@ -165,12 +150,7 @@ fn passed(
     .Ok(out)
 
 ## The slot of `method` that calls `target` on `payload`.
-pub fn slot(
-    cx: &mut Cx,
-    method: u32,
-    target: &CallTarget,
-    payload: &Payload,
-) -> Made[Helper]:
+pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) -> Made[Helper]:
     let mut to = passed(cx, method, target, payload)?
     item := target.item
     # A method with a row takes its caller's context last, in which the slot
@@ -198,7 +178,7 @@ pub fn slot(
         .None
     let .Some(receiver) = to.receiver else:
         return .Err(.Bug("a vtable slot's target has no receiver"))
-    let Passed { params, own, given, .. } = to
+    let Passed { params, own, given, receiver: _ } = to
     .Ok(
         match &payload.read:
             .Some(read) =>
@@ -233,21 +213,11 @@ pub fn slot(
 ## slots that drive a call at once, by an await and then by `block_on`, come
 ## after the parents. A value that later inputs can call has both of every
 ## method that can have them.
-pub fn table(
-    cx: &mut Cx,
-    trait_: u32,
-    slots: List[Helper],
-    parents: List[u64],
-) -> Made[u64]:
+pub fn table(cx: &mut Cx, trait_: u32, slots: List[Helper], parents: List[u64]) -> Made[u64]:
     let t = built(cx, trait_, slots, parents)?
     .Ok(cx.table(t))
 
-pub fn built(
-    cx: &mut Cx,
-    trait_: u32,
-    slots: List[Helper],
-    parents: List[u64],
-) -> Made[Table]:
+pub fn built(cx: &mut Cx, trait_: u32, slots: List[Helper], parents: List[u64]) -> Made[Table]:
     let mut slots = slots
     methods := cx.out.slots(cx.env, trait_)
     if methods.len() != slots.len():
@@ -295,7 +265,7 @@ fn drive(cx: &mut Cx, method: u32, cold: &Helper, blocking: bool) -> Made[Helper
                     name.clone(),
                     args.clone(),
                     area.clone(),
-                    counts.clone(),
+                    box((*counts).clone()),
                     res.clone(),
                 ),
             )
@@ -310,9 +280,19 @@ fn drive(cx: &mut Cx, method: u32, cold: &Helper, blocking: bool) -> Made[Helper
     # An implementation that completes at once makes no frame: its body is
     # called.
     match &cold:
-        .DynSlot(key, _, kept, leaves, table, to, _, receiver, own, given, ctx) if (
-            cx.ready.contains(&key)
-        ) =>
+        .DynSlot(
+            key,
+            _,
+            kept,
+            leaves,
+            table,
+            to,
+            _,
+            receiver,
+            own,
+            given,
+            ctx,
+        ) if (cx.ready.contains(&key)) =>
             cold = .DynSlot(
                 key,
                 true,
