@@ -1642,7 +1642,7 @@ mod tests {
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
-    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, TirBuilder};
+    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, Tag, TirBuilder};
     use hd_types::wire::TableWriter;
     use hd_types::{InternPool, Ty};
 
@@ -1660,7 +1660,10 @@ mod tests {
             let node = NodeIdx::from_raw(0);
             let block = b.open_block();
             let value = b.const_value(Ty::I32, 3);
-            let made = b.coerce(Coercion::WrapSome, evidence, value, Ty::I32, node);
+            let record = u32::try_from(b.body_mut().extra.len()).expect("a small body");
+            let coercion = [2, Coercion::WrapSome as u32, evidence];
+            b.body_mut().extra.extend(coercion);
+            let made = b.emit(Tag::Coerce, value.0, record, Ty::I32, node);
             let root = b.close_block(block, Some(made), Ty::I32, node);
             b.finish(root, &[]).expect("a coercion's body")
         };

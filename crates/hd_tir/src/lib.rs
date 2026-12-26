@@ -7,7 +7,7 @@ pub mod inline;
 pub mod ir;
 pub mod opaque;
 /// The instantiation chain limit shared by opaque results and layout (§13.4).
-pub const MAX_CHAIN: u32 = 256;
+pub(crate) const MAX_CHAIN: u32 = 256;
 pub mod own;
 pub mod wire;
 

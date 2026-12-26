@@ -816,7 +816,7 @@ checker builds a place one step at a time, a read of the base and a
 projection rooted at that read's value, since its own walkers (the
 writable check, `Ck::place_writable`) step back through those values. It
 then roots every such chain at its local when it finishes a body
-(`ir::root_places`, `src/ir/root.rs`): `self.pos.x` through `&mut self`
+(`root_places`, `selfhost/src/tir/root.hd`): `self.pos.x` through `&mut self`
 is one `Read [*$0 .pos .x]`, and a top-level binding's chain is rooted
 at the binding, `state.items` as `[@state .items]`. A base read
 `%v = Read P` of a local's or a top-level binding's place folds into
@@ -1204,7 +1204,7 @@ Those test-only queries do not require a second checker-facing fact API.
   - 2: only block lists.
   - 3: that no type is body-local, and no `Hole` or `Poison` in a module
     without errors. The second half runs in the driver's
-    `ModuleFinish` (`poison_sites`), not in `finish`: an import's error
+    `ModuleFinish` (`poison_sites` in `selfhost/src/tir/verify.hd`), not in `finish`: an import's error
     is reported at the unit, outside the body that reads its poisoned
     name. It fires when neither the module nor the run so far reported
     an error.

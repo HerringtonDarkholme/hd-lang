@@ -33,16 +33,13 @@ struct Place {
 
 impl Env<'_> {
     /// A body collection makes for the types `about` (a `dbg` body, a
-    /// function reference's call), after the ownership passes. Its places are
-    /// rooted at their locals first, as the checker roots its bodies'
-    /// (`hd_tir::ir::root_places`).
+    /// function reference's call), after the ownership passes.
     pub(crate) fn owned_generated(
         &self,
-        mut body: Body,
+        body: Body,
         about: TyList,
         marking: Marking,
     ) -> StageResult<Body> {
-        Self::root(&mut body);
         let bodies = [body];
         // The passes read what a callee's summary lends, so it is owned
         // before them, as the walk owns every other body's callees.

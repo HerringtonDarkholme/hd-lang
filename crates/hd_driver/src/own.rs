@@ -220,13 +220,6 @@ impl Summaries {
     }
 }
 
-thread_local! {
-    /// The rooting step's tables, for the bodies collection generates.
-    static ROOTS: RefCell<hd_tir::ir::RootTables> = RefCell::new(hd_tir::ir::RootTables::default());
-}
-
-impl Env<'_> {}
-
 /// One run's shared Copy answers and associated-type normal forms.
 #[derive(Default)]
 pub(super) struct CopyFacts {
@@ -574,11 +567,6 @@ impl Env<'_> {
                 sites.len()
             ),
         ))
-    }
-
-    /// Roots `body`'s places at their locals (`hd_tir::ir::root_places`).
-    fn root(body: &mut Body) {
-        ROOTS.with(|r| hd_tir::ir::root_places(body, &mut r.borrow_mut()));
     }
 
     /// Owns the instances `nodes`, whose summaries the passes over a body

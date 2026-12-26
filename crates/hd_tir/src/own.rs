@@ -8,14 +8,11 @@ use hd_types::Ty;
 
 use crate::ir::{Body, u32_of};
 
-pub mod full_copy;
-
-pub mod loans;
+pub(crate) mod full_copy;
 
 mod reason;
-pub(crate) mod splice;
-pub use splice::{BatchInsert, insert_batch};
 mod storage;
+mod work;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
 
@@ -74,7 +71,6 @@ impl Writes {
     }
 }
 
-pub use crate::ir::Loc;
 pub use crate::ir::{Operand, Role, operands};
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one

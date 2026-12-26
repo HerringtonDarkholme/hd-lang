@@ -9,7 +9,7 @@ use super::{Body, Ref};
 use hd_types::{Prim, Ty};
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub enum TagTest {
+pub(crate) enum TagTest {
     Is(u32),
     Mask(u64),
     Below(u32),
@@ -17,7 +17,7 @@ pub enum TagTest {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub enum TagMap {
+pub(crate) enum TagMap {
     One(u64),
     Two {
         test: TagTest,
@@ -95,9 +95,7 @@ impl TagMap {
 mod tests {
     use super::*;
     use crate::ir::u32_of;
-    use crate::ir::{
-        BodyKind, IntrinsicOp, PrimOp, ReadMode, Tag, TirBuilder, Topology, local_flags,
-    };
+    use crate::ir::{BodyKind, ReadMode, TirBuilder, local_flags};
     use hd_base::{DefId, NodeIdx, Symbol};
     /// Writes the record as hd does (`selfhost/src/tir/tag_map.hd`): every
     /// field is a constant reference, never an untyped word that a remap
@@ -198,49 +196,5 @@ mod tests {
             let record = encode(&TagMap::Bits { map: 1, w }, &mut b, source);
             assert_eq!(TagMap::decode(&b, record), None);
         }
-    }
-    #[test]
-    fn splice_remaps_source_and_lends_it_without_consuming_the_enum() {
-        use crate::own::{BatchInsert, insert_batch, operands};
-        let (mut b, source) = body();
-        let plan = TagMap::Table(vec![0, u64::MAX]);
-        let record = encode(&plan, &mut b, source);
-        let zero = Ref::konst(u32_of(b.consts.len())).0;
-        b.consts.push((Ty::prim(Prim::U64), 0));
-        let args = u32_of(b.extra.len());
-        b.extra.extend([2, zero, zero]);
-        let root = b.sub_root[0];
-        let topo = Topology::new(&b);
-        let n = b.len();
-        let edits = [
-            BatchInsert {
-                block: root,
-                pos: 0,
-                tag: Tag::Prim,
-                data: [PrimOp::Eq as u32, args],
-                ty: Ty::BOOL,
-                syn: NodeIdx::NONE,
-            },
-            BatchInsert {
-                block: root,
-                pos: 1,
-                tag: Tag::Intrinsic,
-                data: [IntrinsicOp::TagMap as u32, record],
-                ty: Ty::prim(Prim::U64),
-                syn: NodeIdx::NONE,
-            },
-        ];
-        let map = insert_batch(&mut b, &topo, &edits).unwrap();
-        let at = map[n + 1] as usize;
-        assert_eq!(
-            TagMap::decode(&b, b.data[at][1]),
-            Some((map[source as usize], plan))
-        );
-        let mut inputs = Vec::new();
-        operands(&b, at, &mut inputs);
-        assert_eq!(inputs.len(), 1);
-        assert_eq!(inputs[0].value, map[source as usize]);
-        assert_eq!(inputs[0].role, crate::ir::Role::Lend);
-        assert!(crate::ir::verify_checked(&b).is_empty());
     }
 }

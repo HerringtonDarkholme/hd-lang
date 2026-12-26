@@ -46,6 +46,7 @@ use pkg.program.build.Build
 use pkg.program.written.{Says, dispatcher, written}
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
+use pkg.tir.root.root_places
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
 use pkg.types.answer.Builtin
@@ -1157,7 +1158,9 @@ impl Asked:
 
     # `b`, which the compiler wrote, after the ownership passes. The question
     # is tables, who reads the answer, the type's row or `NONE`, and the body.
-    fn owned(&self, b: Body, written: Written) -> Outcome[Held]:
+    fn owned(&self, mut b: Body, written: Written) -> Outcome[Held]:
+        if root_places(&mut b).is_err():
+            return bug("a generated body's places")
         let build = &self.build
         let (reader, ty) = match written:
             .Call => (0, NONE)
