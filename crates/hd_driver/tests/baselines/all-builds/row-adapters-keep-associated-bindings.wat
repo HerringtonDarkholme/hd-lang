@@ -126,10 +126,10 @@
 == @build: release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "read" (func $read (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 29 |     read()
     local.get $provider0
@@ -142,7 +142,8 @@
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    call $read
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
     local.get $provider0
     global.get $heap_floor
     i32.ge_u

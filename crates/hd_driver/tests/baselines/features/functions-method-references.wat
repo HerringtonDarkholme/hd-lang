@@ -3,7 +3,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[User]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[User]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[User]]" (func $"release_value[std.collections.list.ListIntoIter[User]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[User]" (func $"impl[T] Drop for ListIntoIter[T].drop[User]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[User]" (func $"impl[T] Drop for Buffer[T].drop[User]" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -34,19 +35,19 @@
       call $rt:release_ref
     end
   )
-  (func $adapter (param $us.buffer.ptr i32) (param $us.buffer.capacity i32) (param $us.len i32) (result i32) (local $n i32) (local $t0 i32)
+  (func $adapter (param $us.buffer.ptr i32) (param $us.buffer.capacity i32) (param $us.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
     ;; 31 |     g := fn(u: User) -> usize: u.name_len()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -68,24 +69,6 @@
     local.get $t0
     local.get $us.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -118,12 +101,15 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[User]]"
+    local.tee $t1
+    call $"impl[T] Drop for ListIntoIter[T].drop[User]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[User]"
     ;; 35 |     n
     local.get $n
     ;; 31 |     g := fn(u: User) -> usize: u.name_len()
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

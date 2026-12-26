@@ -34,15 +34,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=32
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=112
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $gmask
@@ -262,6 +253,9 @@
           local.get $text.0'1
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=40
@@ -761,6 +755,9 @@
           local.get $text.0'2
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=72
         local.get $t0
         local.get $low'1
         i64.store $heap offset=80
@@ -1291,6 +1288,9 @@
           call $retain
         end
         local.get $t0
+        i64.const 0
+        i64.store $heap offset=112
+        local.get $t0
         local.get $lx'2
         i64.store $heap offset=120
         local.get $t0
@@ -1633,12 +1633,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $t1
@@ -1857,6 +1851,9 @@
           local.get $text.0'1
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -2355,6 +2352,9 @@
           local.get $text.0'2
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
         local.get $t0
         local.get $low'1
         i64.store $heap offset=64
@@ -3178,12 +3178,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $first_key.0
@@ -3403,6 +3397,9 @@
           local.get $text.0'1
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -3919,6 +3916,9 @@
           call $retain
         end
         local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
+        local.get $t0
         local.get $low'1
         i64.store $heap offset=64
         local.get $t0
@@ -4243,12 +4243,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $t1
@@ -4277,6 +4271,9 @@
       local.get $t0
       local.get $values
       i64.load $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=56
       i64.store $heap offset=64
       local.get $t0
       i64.const 0
@@ -4565,6 +4562,9 @@
       local.get $t0
       local.get $values
       i64.load $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
       i64.store $heap offset=24
       local.get $t0
       i64.const 0
@@ -4858,12 +4858,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $t1
@@ -5082,6 +5076,9 @@
           local.get $text.0'1
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -5574,6 +5571,9 @@
           local.get $text.0'2
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
         local.get $t0
         local.get $low'1
         i64.store $heap offset=64
@@ -6387,18 +6387,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=112
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $gmask
@@ -6618,6 +6606,9 @@
           local.get $text.0'1
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
         local.get $t0
         local.get $hasher.accumulator'1
         i64.store $heap offset=40
@@ -6915,6 +6906,9 @@
     i64.const 1
     i64.add
     local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
     local.get $gmask
     i32.store $heap offset=24
     local.get $t0
@@ -7138,6 +7132,9 @@
           local.get $text.0'2
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=72
         local.get $t0
         local.get $hasher.accumulator'2
         i64.store $heap offset=80
@@ -7657,6 +7654,9 @@
           local.get $text.0'2
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=112
         local.get $t0
         local.get $low'1
         i64.store $heap offset=120
@@ -13752,12 +13752,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $t1
@@ -13786,6 +13780,9 @@
       local.get $t0
       local.get $values
       i64.load $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=56
       i64.store $heap offset=64
       local.get $t0
       i64.const 0
@@ -14097,6 +14094,9 @@
       local.get $t0
       local.get $values
       i64.load $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
       i64.store $heap offset=24
       local.get $t0
       i64.const 0
@@ -16390,9 +16390,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $gmask
@@ -17126,6 +17123,9 @@
     local.set $index'1
     i64.const 1
     i64.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=56
     local.get $t0
     local.get $gmask
     i32.store $heap offset=64

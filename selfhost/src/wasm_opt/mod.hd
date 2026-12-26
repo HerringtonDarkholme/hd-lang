@@ -130,6 +130,7 @@
 ## Across functions, `pkg.wasm_opt.inits` reads a top-level binding that only
 ## its init writes, with a constant, as that constant.
 pub use self.{
+    alone,
     bases,
     blocks,
     bounds,
@@ -140,6 +141,7 @@ pub use self.{
     chains,
     coalesce,
     constant,
+    copies,
     count_tests,
     counts,
     facts,

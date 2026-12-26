@@ -4,24 +4,25 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[List[u8]]" (func $"impl[T] List[T].reserve_for[List[u8]]" (param i32 i32)))
-  (import "fixture" "release_value[List[List[u8]]]" (func $"release_value[List[List[u8]]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[List[u8]]" (func $"impl[T] Drop for List[T].drop[List[u8]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[List[u8]]" (func $"impl[T] Drop for Buffer[T].drop[List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $f (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $value.buffer.ptr i32) (local $size i32) (local $t2 i32)
+  (func $f (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $value.buffer.ptr i32) (local $size i32) (local $t2 i32) (local $t3 i32)
     ;; 11 |     let mut buffers = List::[List[u8]].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -44,21 +45,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 12 |     for part in 0..n:
     block
       loop
@@ -87,14 +73,14 @@
         i32.const 8
         i32.add
     ;; 12 |     for part in 0..n:
-        i32.store $heap offset=40
+        i32.store $heap offset=24
     ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
         local.get $t0
         i32.const 256
-        i32.store $heap offset=44
+        i32.store $heap offset=28
         local.get $t0
         i32.const 0
-        i32.store $heap offset=48
+        i32.store $heap offset=32
     ;; 14 |         buffer.push(u8(part % 251))
         local.get $alignment
         i32.const 251
@@ -103,10 +89,10 @@
         i32.and
         local.set $alignment
         local.get $t0
-        i32.load $heap offset=48
+        i32.load $heap offset=32
         local.set $block
         local.get $t0
-        i32.load $heap offset=44
+        i32.load $heap offset=28
         local.get $block
         i32.le_u
         if
@@ -125,7 +111,7 @@
             unreachable
           end
           local.get $t0
-          i32.const 40
+          i32.const 24
           i32.add
           local.get $block
           i32.const 1
@@ -133,7 +119,7 @@
           call $"impl[T] List[T].reserve_for[u8]"
         end
         local.get $t0
-        i32.load $heap offset=40
+        i32.load $heap offset=24
         local.get $block
         i32.add
         local.get $alignment
@@ -142,14 +128,14 @@
         local.get $block
         i32.const 1
         i32.add
-        i32.store $heap offset=48
+        i32.store $heap offset=32
     ;; 15 |         buffers.push(buffer)
         local.get $t0
-        i32.load $heap offset=40
+        i32.load $heap offset=24
         local.get $t0
-        i32.load $heap offset=44
+        i32.load $heap offset=28
         local.get $t0
-        i32.load $heap offset=48
+        i32.load $heap offset=32
         local.set $alignment
         local.set $block
         local.set $value.buffer.ptr
@@ -214,9 +200,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[List[u8]]]"
+    local.tee $t3
+    call $"impl[T] Drop for List[T].drop[List[u8]]"
+    local.get $t3
+    call $"impl[T] Drop for Buffer[T].drop[List[u8]]"
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )

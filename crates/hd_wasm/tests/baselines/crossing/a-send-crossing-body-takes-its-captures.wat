@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $send (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $word.0 i32) (param $word.1 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $send (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $word.0 i32) (param $word.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     run(fn() -> usize: items.len() + word.len())
     global.get $stack
     global.get $stack_limit
@@ -31,12 +31,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     block
       local.get $items.buffer.ptr
       local.get $items.buffer.capacity
@@ -50,6 +44,9 @@
       local.set $items.buffer.capacity
       i32.const 0
       local.set $items.len
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -88,6 +85,9 @@
       local.set $word.0
       i32.const 0
       local.set $word.1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       i32.const 32
       i32.add

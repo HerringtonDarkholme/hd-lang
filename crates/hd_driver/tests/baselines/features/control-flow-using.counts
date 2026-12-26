@@ -32,6 +32,7 @@ fn two(log: *mut List[string], a: string, b: string) -> usize:
 fn per_round(log: *mut List[string], xs: List[string]) -> void:
     for x in xs:
 > app/main/per_round
+>   release std.collections.list.ListIntoIter[string] (last use)
 >   release *mut List[string] (last use)
         using r = Res { name: x, log: log }
 >   retain *mut List[string] (conservative: copy read)

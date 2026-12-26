@@ -33,6 +33,7 @@ use pkg.link.leaves
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
 use pkg.link.session
+use pkg.link.tiny
 use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
@@ -92,6 +93,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
         stays: !l.p.tools && hooks.is_none() && input.session.is_none(),
+        compares: input.compares,
     }
     optimize(&mut l, &settings)
     calls := lower(&mut l)?
@@ -137,6 +139,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
         sections: replace(&mut input.made.sections, []),
     }
     let mut linked = write(&mut l, &options)?
+    linked.entries = replace(&mut l.m.entries, [])
+    linked.worked = l.m.worked
     before := options.epoch.and_then(fn(e): e.previous)
     match (before, replace(&mut linked.session, .None)):
         (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
@@ -211,7 +215,7 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
             _ := cold.insert(i.key)
         id := l.name(&.Inst(i.key))
         tables := [for t in &i.tables => input.made.asked[usize(*t)]]
-        l.merge(id, i.unit, &tables, rank_of(marks))
+        l.merge(id, i.unit, &tables, rank_of(marks), i.kept)
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)
@@ -331,7 +335,12 @@ fn lower(l: &mut Linker) -> Result[Calls, string]:
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
-    .Ok(leaves.run(l))
+    copied := optimizes() && l.p.optimized && !l.p.checked()
+    small := if copied: tiny.small(l) else: []
+    let mut calls = leaves.run(l)
+    if copied:
+        tiny.run(l, &small, &mut calls)
+    .Ok(calls)
 
 fn bulk_operations(l: &mut Linker) -> void:
     # A helper that this names is written by the next walk of the program, and
@@ -351,11 +360,12 @@ tests:
     use pkg.emit.layout.Leaf
     use pkg.emit.op
     use pkg.emit.rt.probe.{key, runtime}
-    use pkg.emit.unit.Unit
+    use pkg.emit.unit.{Site, Unit}
     use pkg.link.input.Inst
     use pkg.wasm_opt.ins.i32c
     use pkg.wasm_opt.case.{case, crew}
     use pkg.link.probe.{body, function_names, host, request, sections, stored, unit}
+    use pkg.tir.body.INLINED
     use std.testing.{assert, assert_equal}
 
     fn leaf(offset: u32) -> Leaf:
@@ -468,17 +478,28 @@ tests:
         # where they only read.
         for (optimized, times) in [(true, 2500), (false, 13000)]:
             let mut units = units()
+            # `b` shows a frame, and an optimized build copies it into each one
+            # that has a frame already.
+            units[1].main.body[1] = .Call(LOCAL, Site { at: .Some(9), tail: false })
             for k in 0..4:
-                units.push(
-                    unit(
-                        "long $k",
-                        [host("seen")],
-                        [],
-                        "i32 $k; i32 1; I32Add; call #0; ".repeat(times),
-                    ),
+                let mut long = unit(
+                    "long $k",
+                    [host("seen"), .Inst(key(1))],
+                    [],
+                    "i32 $k; i32 1; I32Add; call #0; ".repeat(times),
                 )
+                long.main.inlined = [(0, 1, 2)]
+                long.main.frame_paths = ["earlier"]
+                long.main.body.push(.Call(LOCAL | 1, Site { at: .Some(INLINED), tail: false }))
+                units.push(long)
             made := fn() -> Input: request(units.clone(), 8, optimized)
             alone := link(stored(made())).unwrap().wasm
+            # A frame that was there names its path, and a copy's names `b`'s.
+            frames := string::from_utf8_lossy(
+                sections(&alone).find(fn(s): s._0 == "hd.inlined").unwrap()._1
+            )
+            for (path, there) in [("\u{7}earlier", true), ("\u{1}b", optimized)]:
+                assert_equal(frames.contains(path), there)
             let mut whole = made()
             whole.tools = true
             assert(link(whole).unwrap().wasm == alone)
@@ -526,11 +547,14 @@ tests:
         assert(function_names(&module).contains(&"rt:heap_init"))
 
     it("a release build keeps the names of its functions in its own section"):
-        let mut input = request(units(), 1, true)
-        input.release = true
-        module := link(input).unwrap().wasm
-        assert_equal(function_names(&module), ["a", "b"])
-        assert(!sections(&module).any(fn(s): s._0 == "name"))
+        # A small one is a copy in its callers, unless it is never inlined.
+        for (flags, names) in [(0, ["a"]), (NEVER, ["a", "b"])]:
+            let mut input = request(units(), 1, true)
+            input.release = true
+            input.settled.marks[1] = flags
+            module := link(input).unwrap().wasm
+            assert_equal(function_names(&module), names)
+            assert(!sections(&module).any(fn(s): s._0 == "name"))
 
     it("a root that suspends keeps each of its parts"):
         let mut root = unit("a", [.Part(key(0), .Poll)], [], "")

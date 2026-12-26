@@ -37,6 +37,9 @@ fn nested_le(left: ((string, i64), string), right: ((string, i64), string)) -> b
 @cold
 fn rows_eq(left: Row, right: Row) -> bool:
     left == right
+> app/main/rows_eq
+>   release app.main.Row [name.0] (last use)
+>   release app.main.Row [name.0] (last use)
 
 @cold
 fn shapes_eq(left: Shape, right: Shape) -> bool:
@@ -99,6 +102,9 @@ fn nested_le(left: ((string, i64), string), right: ((string, i64), string)) -> b
 @cold
 fn rows_eq(left: Row, right: Row) -> bool:
     left == right
+> app/main/rows_eq
+>   release app.main.Row [name.0] (last use)
+>   release app.main.Row [name.0] (last use)
 
 @cold
 fn shapes_eq(left: Shape, right: Shape) -> bool:
@@ -125,7 +131,6 @@ pub fn main() -> void $ Console:
     println(generic_lt(("b", "a"), ("a", "b")))
 == @build: release
 # @dump: counts stdout
-> no count operations
 # @build: dev | checked | release
 # A tuple's generated structure handles build their metadata lists, and a
 # list's room comes from std's `@allocator(.Fresh)` entries, so building
@@ -156,6 +161,9 @@ fn nested_le(left: ((string, i64), string), right: ((string, i64), string)) -> b
 @cold
 fn rows_eq(left: Row, right: Row) -> bool:
     left == right
+> app/main/rows_eq
+>   release app.main.Row [name.0] (last use)
+>   release app.main.Row [name.0] (last use)
 
 @cold
 fn shapes_eq(left: Shape, right: Shape) -> bool:

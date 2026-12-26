@@ -122,7 +122,6 @@ rt:memory_copy/0/0
 rt:memory_copy/0/1
 == @build: release
 std/rt.entry/host_provider#0 [app.main.Input]
-app/main/main#0
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
 rt:panic_with
 rt:entry_init
@@ -133,7 +132,6 @@ rt:panic#0
 rt:to_buf
 rt:panic#1
 rt:panic#2
-rt:entry_poll
 rt:memory_copy/0/1
 == @build: release checked
 std/rt.alloc/init_classes#0

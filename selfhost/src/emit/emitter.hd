@@ -19,6 +19,7 @@ use pkg.emit.boundary.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
+use pkg.emit.clean
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
@@ -66,6 +67,7 @@ use pkg.emit.request.{
     Adapts,
     CHECKED,
     COINDUCTIVE,
+    DOUBLE_ADD,
     CallKind,
     GIVES,
     HELD,
@@ -92,6 +94,7 @@ use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
+use pkg.opt.builds.optimizes
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -613,16 +616,20 @@ fn lowers(t: u8) -> bool:
 impl Em:
     ## The unit of `inst`, which gives `adapts` when it is an adapter.
     pub fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
-        # The link writes an init's constants out of its code first.
-        shares := self.link.options & OPTIMIZED == 0 && inst.flags & INIT == 0
+        # The link writes an init's constants out of its code first, and a tool
+        # asks what the code was before the passes.
+        init := inst.flags & INIT != 0
+        optimized := self.link.on(OPTIMIZED)
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None => self.function(inst, false)?
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
-        if shares:
+        if !init && !optimized:
             self.steps += share.locals(&mut unit)
+        else if !init && optimizes() && !self.link.on(ORIGINS):
+            self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
         .Ok(unit)
 
     ## Starts a unit whose code is no body's.
@@ -785,7 +792,6 @@ impl Em:
         if !suspending:
             indirect.frame_locals(self)?
         loan.open(self, inst.kept)?
-        cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None
         self.pinned = false
@@ -1171,7 +1177,7 @@ impl Em:
         self.no_thread_value(r).is_some()
 
     ## The value of `r` known at link time: whether this function owns a
-    ## parameter, or a build constant's guard.
+    ## parameter, a drop flag that no slot keeps, or a build constant's guard.
     fn known(&self, r: u32) -> bool?:
         if r == NONE || is_const(r):
             return .None
@@ -1179,6 +1185,9 @@ impl Em:
             at := self.b.record_first(self.b.b[usize(r)])?
             let (_, l) = self.b.const_of(at)?
             return .Some(!self.borrowed.contains_key(&u32(l)))
+        match self.b.cell_flag_place(usize(r)):
+            .Some((_, word)) if cell.always_there(self, word) => return .Some(true)
+            _ => pass
         self.no_thread_value(r)
 
     ## The anchor a call at body anchor `at` writes, and the body's own
@@ -1912,6 +1921,11 @@ impl Em:
                     .Some(slot) =>
                         let .Some(m) = self.link.cx.mem(self.ty_of(i)) else:
                             return .Err("a type with no layout")
+                        match self.link.constants.get(&h).copied():
+                            .Some(bits) if m.leaves.len() == 1 =>
+                                self.code.scalar(m.leaves[0].val, bits)
+                                return self.store(i)
+                            _ => pass
                         for l in &m.leaves:
                             self.code.address(&slot)
                             self.code.load(l, 0)
