@@ -317,7 +317,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -488,7 +488,8 @@
       i32.const 16
     else
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
     end
     local.tee $t1
     local.tee $t2

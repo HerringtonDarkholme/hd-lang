@@ -2,7 +2,8 @@
 ## globals, table slots and static data, and then its sections.
 ##
 ## Every number follows from the order the program was merged in, never from a
-## map's, so the same input gives the same bytes.
+## map's, so the same input gives the same bytes. The functions of a
+## large optimized module then move beside their callers (`pkg.link.place`).
 ##
 ## Cost: linear in the module, plus the sort of its imports and its data.
 use std.cmp.max
@@ -23,6 +24,7 @@ use pkg.link.linker.{Linker, is_instance}
 use pkg.wasm_opt.object.{Object, Reloc, encode}
 use pkg.link.origins
 use pkg.link.origins.{FunctionOrigins, Numbers}
+use pkg.link.place.{outgrows, placed}
 use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.wide.STACK_PAGES
 use pkg.tir.body.INLINED
@@ -258,6 +260,13 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
             defined.push(order[k])
     for k in 0..order.len():
         w.index[order[k]] = w.index[same[k]]
+    if l.p.optimized && options.epoch.is_none() && outgrows(&defined, &objects):
+        base := u32(imports.len())
+        defined = placed(&defined, &objects, &w.index, base)
+        for k in 0..defined.len():
+            w.index[defined[k]] = base + u32(k)
+        for k in 0..order.len():
+            w.index[order[k]] = w.index[same[k]]
     heap_init := next
     missing(l, &w, &order, &objects, &objects_named)?
 

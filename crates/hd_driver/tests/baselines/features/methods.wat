@@ -106,20 +106,17 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -133,58 +130,25 @@
     local.get $self.books.buffer.ptr
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Shelf]"
     local.set $self.books.len
     local.set $self.books.buffer.capacity
-    i32.store $heap offset=56
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    i32.store $heap offset=32
     local.get $t0
     local.get $self.books.buffer.capacity
-    i32.store $heap offset=60
+    i32.store $heap offset=36
     local.get $t0
     local.get $self.books.len
-    i32.store $heap offset=64
+    i32.store $heap offset=40
     ;; 24 |     t.by_mut(b)
     local.get $t0
-    i32.const 56
+    i32.const 32
     i32.add
     local.get $b.0
     local.get $b.1
@@ -243,11 +207,11 @@
     call $rt:release_spilled
     i32.add
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=32
     local.get $t0
-    i32.load $heap offset=60
+    i32.load $heap offset=36
     local.get $t0
-    i32.load $heap offset=64
+    i32.load $heap offset=40
     local.set $self.books.len
     local.set $self.books.buffer.capacity
     local.set $self.books.buffer.ptr
@@ -259,7 +223,7 @@
     i32.add
     ;; 23 |     let mut t = s.clone()
     local.get $t0
-    i32.const 72
+    i32.const 48
     i32.add
     global.set $stack
   )

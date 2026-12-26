@@ -21,25 +21,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $replaced (param $d i32) (result i32) (local $t0 i32) (local $k i32) (local $self i32) (local $p i32) (local $q i32) (local $at i32) (local $t1 i32) (local $value i32) (local $previous i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64)
+  (func $replaced (param $d i32) (result i32) (local $k i32) (local $t0 i32) (local $self i32) (local $p i32) (local $q i32) (local $at i32) (local $t1 i32) (local $value i32) (local $previous i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64)
     ;; 14 |     p := make(k)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -113,6 +110,9 @@
       local.set $at
     ;; 14 |     p := make(k)
       local.get $t0
+      i64.const 0
+      i64.store $heap offset=48
+      local.get $t0
       i32.const 56
       i32.add
       local.set $t1
@@ -164,21 +164,6 @@
       local.get $t1
       local.get $at
       i32.store $heap offset=8
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=28
     ;; 17 |     d := &ps[0].name
       local.get $t1
       local.set $d
@@ -327,9 +312,9 @@
     ;; 14 |     p := make(k)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=112
+      i64.store $heap offset=96
       local.get $t0
-      i32.const 120
+      i32.const 104
       i32.add
       local.set $k
     ;; 19 |     junk := "j${k}"
@@ -464,7 +449,7 @@
     end
     local.get $d
     local.get $t0
-    i32.const 128
+    i32.const 112
     i32.add
     global.set $stack
   )

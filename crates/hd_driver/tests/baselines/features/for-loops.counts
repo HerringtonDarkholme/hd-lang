@@ -10,6 +10,7 @@ fn over_value(xs: List[string]) -> usize:
     for x in xs:
 > app/main/over_value
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)
         n += x.len()
     n
 
@@ -28,6 +29,8 @@ fn over_mut(xs: &mut List[string]) -> void:
 fn keep_each(xs: List[string]) -> List[string]:
     let mut out: List[string] = []
     for x in xs:
+> app/main/keep_each
+>   release std.collections.list.ListIntoIter[string] (last use)
         out.push(x)
     out
 
@@ -35,3 +38,4 @@ fn comprehension(xs: List[string]) -> List[usize]:
     [for x in xs => x.len()]
 > app/main/comprehension
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)

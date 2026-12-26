@@ -13,7 +13,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame_ensure'2" (func $rt:frame_ensure'2 (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stub_call[(i64), i64, string]" (func $"stub_call[(i64), i64, string]" (param i32 i32 i64 i64 i64) (result i32 i32 i32 i32 i64 i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[i64, string | std.remote.CrossError]]" (func $"release_value[Result[i64, string | std.remote.CrossError]]" (param i32 i32 i32 i32 i64)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -23,6 +22,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 72 funcref))
   (func $"serve[Table]" (param $frame i32) (param $t3 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i64) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t16 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -1372,7 +1372,9 @@
   )
   (func $Users.count.cancel (param $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t2 i32)
     ;; (no span)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

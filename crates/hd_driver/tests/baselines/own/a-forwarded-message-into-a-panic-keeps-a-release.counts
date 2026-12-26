@@ -9,6 +9,8 @@ use std.rt.bytes.{panic_with}
 fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
     if actual != expected:
 > std/rt_tests.stage_case/check_equal
+>   release List[i32] (last use)
+>   release List[i32] (last use)
 >   release string (last use)
         details := "actual ${debug(actual)}, expected ${debug(expected)}"
 >   retain string (stored)

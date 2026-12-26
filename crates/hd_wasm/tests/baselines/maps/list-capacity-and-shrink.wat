@@ -37,7 +37,7 @@
     end
     local.get $t1
   )
-  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64)
+  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -53,9 +53,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $t1
       i32.load $heap offset=8
@@ -76,6 +73,9 @@
         call $"impl[T] Buffer[T].new[string]"
         local.set $t2
         local.set $t3
+        local.get $t0
+        i64.const 0
+        i64.store $heap
         local.get $t0
         i32.const 8
         i32.add

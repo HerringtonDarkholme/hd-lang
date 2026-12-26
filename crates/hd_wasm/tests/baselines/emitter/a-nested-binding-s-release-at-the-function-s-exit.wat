@@ -31,21 +31,6 @@
         local.get $xs.buffer.ptr
         local.get $c
         i32.store $heap offset=8
-        local.get $xs.buffer.ptr
-        i32.const 1
-        i32.store $heap offset=12
-        local.get $xs.buffer.ptr
-        i32.const 1
-        i32.store $heap offset=16
-        local.get $xs.buffer.ptr
-        i32.const 1
-        i32.store $heap offset=20
-        local.get $xs.buffer.ptr
-        i32.const 1
-        i32.store $heap offset=24
-        local.get $xs.buffer.ptr
-        i32.const 1
-        i32.store $heap offset=28
         ;; ...
       else
         ;; ...

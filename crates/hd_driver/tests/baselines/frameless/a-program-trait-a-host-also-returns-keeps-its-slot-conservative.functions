@@ -170,7 +170,6 @@ app/main/main#0.drop
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -182,7 +181,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.entry/host_provider#0 [app.main.Cursor]
 std/rt.cycle/trace_resolved#0
-app/main/impl Cursor for Fixed.next#0
 std/rt.cycle/mark#0
 app/main/first#0
 app/main/first#0.poll
@@ -197,7 +195,6 @@ rt:drive#0
 rt:drive#1
 rt:hd:pkg:942554bb3c1f42a00348124ac126c5cb/open
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -209,7 +206,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#1
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:frame_ensure#1
@@ -237,7 +233,6 @@ rt:panic#5
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:handle_slot
 rt:hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next
 rt:hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next.poll
 rt:wake_register
@@ -246,7 +241,6 @@ rt:wake_remove
 rt:wake_slot
 rt:panic#6
 rt:panic#7
-rt:dyn_slot
 rt:entry_poll
 rt:panic#8
 rt:new/class-6

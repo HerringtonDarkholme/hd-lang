@@ -2,7 +2,7 @@
 (module
   (import "fixture" "scope[u64, main#closure1]" (func $"scope[u64, main#closure1]" (param i32) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -16,7 +16,9 @@
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    call $bump
+    i32.const 40 ;; &HITS
+    i64.const 1
+    i64.atomic.rmw.add
     i32.const 16 ;; &FLAG
     i32.atomic.load $heap
     i64.extend_i32_u
@@ -40,7 +42,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1
@@ -196,12 +199,6 @@
     ;; 33 |         *t
     local.get $t
     i64.load $heap
-  )
-  (func $bump (result i64)
-    ;; 25 |     HITS.fetch_add(1, .Relaxed)
-    i32.const 40 ;; &HITS
-    i64.const 1
-    i64.atomic.rmw.add
   )
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())

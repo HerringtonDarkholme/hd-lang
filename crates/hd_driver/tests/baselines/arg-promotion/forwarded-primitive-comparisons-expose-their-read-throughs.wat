@@ -41,7 +41,7 @@
     i64.load $heap
     i64.lt_s
   )
-  (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32)
+  (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -78,7 +78,14 @@
     i32.const 24
     i32.add
     ;; (no span)
-    call $"evaluate[callback_less#closure1]"
+    local.set $t3
+    local.set $t4
+    drop
+    local.get $t4
+    i64.load $heap
+    local.get $t3
+    i64.load $heap
+    i64.lt_s
     local.get $t0
     i32.const 32
     i32.add
@@ -105,7 +112,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $b i32) (local $t3 i32)
+  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $b i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -149,7 +156,14 @@
     i32.const 1
     local.get $t3
     local.get $b
-    call $"evaluate[callback_less#closure1]"
+    local.set $t4
+    local.set $t5
+    drop
+    local.get $t5
+    i64.load $heap
+    local.get $t4
+    i64.load $heap
+    i64.lt_s
     ;; (no span)
     local.get $t0
     i32.const 32
@@ -205,7 +219,7 @@
     i64.load $heap
     i64.lt_s
   )
-  (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32)
+  (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -242,7 +256,14 @@
     i32.const 24
     i32.add
     ;; (no span)
-    call $"evaluate[callback_less#closure1]"
+    local.set $t3
+    local.set $t4
+    drop
+    local.get $t4
+    i64.load $heap
+    local.get $t3
+    i64.load $heap
+    i64.lt_s
     local.get $t0
     i32.const 32
     i32.add
@@ -269,7 +290,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $b i32) (local $t3 i32)
+  (func $callback_from_results (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32) (local $b i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -313,7 +334,14 @@
     i32.const 1
     local.get $t3
     local.get $b
-    call $"evaluate[callback_less#closure1]"
+    local.set $t4
+    local.set $t5
+    drop
+    local.get $t5
+    i64.load $heap
+    local.get $t4
+    i64.load $heap
+    i64.lt_s
     ;; (no span)
     local.get $t0
     i32.const 32
