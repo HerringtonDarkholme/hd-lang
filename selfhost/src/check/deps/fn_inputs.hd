@@ -1348,7 +1348,8 @@ impl FnValues:
         found
 
     fn wanted_by(&mut self, ls: &mut Layouts, def: u32, sig: &FnSig, out: &mut Wants) -> void:
-        dep := dep_of(ls, sig)
+        # The map of `sig`, which few callees need.
+        let dep: DepSig? = .None
         for p in 0..sig.params.len():
             let (_, t) = sig.params[p]
             rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
@@ -1359,11 +1360,19 @@ impl FnValues:
             if at.any(fn(l): *l != 0):
                 out.at.push((p, at))
             for path in &*self.fn_fields(ls, t):
+                inputs := field_inputs(ls, t, path, 0).unwrap_or([])
+                if inputs.is_empty():
+                    continue
+                if dep.is_none():
+                    dep = .Some(dep_of(ls, sig))
                 let mut ids: List[u32] = []
-                for (k, slot) in field_inputs(ls, t, path, 0).unwrap_or([]):
-                    while ids.len() <= k:
-                        ids.push(0)
-                    ids[k] = dep.params[p]._1.get(slot).unwrap_or(0)
+                match &dep:
+                    .Some(dep) =>
+                        for (k, slot) in &inputs:
+                            while ids.len() <= k:
+                                ids.push(0)
+                            ids[k] = dep.params[p]._1.get(slot).unwrap_or(0)
+                    .None => pass
                 if ids.any(fn(l): *l != 0):
                     out.fields.push((p, path.clone(), ids))
             for path in &*self.fn_paths(ls, t):

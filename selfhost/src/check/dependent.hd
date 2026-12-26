@@ -29,7 +29,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
-use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
+use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of_fn, dep_sig, dep_to}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
@@ -763,12 +763,9 @@ pub fn dependent(
     match header:
         .Some(declared) =>
             fun = .Some(ck.node)
-            let mut sig = (*declared).clone()
-            opaque := ck.names.pool.has_opaque(sig.ret)
-            hides = opaque && ck.names.pool.ref_slots(sig.ret) == 0
-            if !opaque:
-                sig.ret = ret
-            own = dep_of(&mut *ls, &sig)
+            opaque := ck.names.pool.has_opaque(declared.ret)
+            hides = opaque && ck.names.pool.ref_slots(declared.ret) == 0
+            own = dep_to(&mut *ls, &*declared, if opaque: declared.ret else: ret)
             if opaque:
                 own.open(&mut *ls, ret)
             ck.m.known.lives.with_wholes(&mut *ls, &mut own)
