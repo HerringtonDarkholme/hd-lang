@@ -245,7 +245,7 @@ no FILE, no `-p` and no `--format`, as the Commands table and
 `cli.json.commands` leave them out.
 
 1. Read every source file and the package manifest once. Checks run in memory: a
-   tried state's texts reach the driver through `disk::load_package_with`,
+   tried state's texts go to the driver with the check's job (`asked.rs`),
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven

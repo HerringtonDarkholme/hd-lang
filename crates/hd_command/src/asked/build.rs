@@ -64,7 +64,7 @@ pub(super) fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn number(r: &mut Reader<'_>) -> usize {
+pub(super) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
 }
 
@@ -109,10 +109,15 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     command(r)?;
     let now = UNIX_EPOCH + Duration::from_millis(r.u64());
     let directories: Vec<&Path> = (0..r.count()).map(|_| Path::new(r.str())).collect();
+    // The manifest that was read in place of the one in its directory.
+    let edited = (r.u8() == 1).then(|| hd_deps::Edits {
+        directory: r.str(),
+        text: r.str(),
+    });
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::with_missing_libraries(&directories, loaded, now)?;
+    let programs = disk::with_missing_libraries(&directories, edited, loaded, now)?;
     out.len_of(&programs);
     for program in programs {
         match program {
