@@ -331,7 +331,7 @@ fn by_value_struct_chain(n: usize) -> String {
         let p = i - 1;
         let _ = write!(
             s,
-            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) * 3 + 1\n"
+            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) + 1\n"
         );
     }
     let last = n - 1;
