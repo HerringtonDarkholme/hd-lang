@@ -39,7 +39,8 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.subst.subst
 use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
-use pkg.opt.pipeline.{F_PLAN, Pipeline, plan as plan_of}
+use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
+use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
@@ -149,6 +150,10 @@ pub struct Asked:
     closed: *mut Map[u32, List[u32]]
     reprs: *mut Map[u32, u32]
     relies: *mut Map[Item, u64?]
+    exclusives: *mut Map[Item, Held?]
+    # Per item, type arguments, whether of the exclusive copy, and the
+    # parameters its call may pass by value and lend with no count.
+    promoted: *mut Map[(u32, u32, bool, u64, u64), (u64, Held)?]
     rows: *mut Map[Item, List[u32]]
     methods: *mut Map[Item, u32?]
     names: *mut Map[u32, (string, string, string)]
@@ -361,6 +366,8 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             closed: box({}),
             reprs: box({}),
             relies: box({}),
+            exclusives: box({}),
+            promoted: box({}),
             rows: box({}),
             methods: box({}),
             names: box({}),
@@ -1051,37 +1058,56 @@ impl ProgramEnv for Asked:
         found
 
     fn exclusive_body(&self, _pool: *mut Pool, def: u32, args: u32) -> Held?:
+        match self.exclusives.get(&(def, args)):
+            .Some(known) => return known.clone()
+            .None => pass
         let mut q = self.question()
         q.def(def)
         q.list(args)
-        match self.one_body("c_exclusive", &q):
+        let found: Held? = match self.one_body("c_exclusive", &q):
             .Ok(held) => .Some(held)
             .Err(_) => .None
+        let mut exclusives = self.exclusives
+        exclusives[(def, args)] = found.clone()
+        found
 
     fn promoted_body(
         &self,
-        _pool: *mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         exclusive: bool,
         want: u64,
         held: u64,
     ) -> (u64, Held)?:
-        let mut q = self.question()
-        q.def(def)
-        q.list(args)
-        q.flag(exclusive)
-        for mask in [want, held]:
-            q.word(u32(mask & 0xFFFF_FFFF))
-            q.word(u32(mask >> 32))
-        let mut r = q.ask("c_promoted")
-        if r.u8() == 0:
+        if !self.pipeline.has(F_ARG_PROMOTE) || self.of(def).has(SUSPENDS):
             return .None
-        by_value := r.u64()
-        let mut called = Called {}
-        found := self.held(&mut r, &mut called)?
-        self.meet(called)
-        .Some((by_value, found))
+        key := (def, args, exclusive, want, held)
+        match self.promoted.get(&key):
+            .Some(known) => return known.clone()
+            .None => pass
+        # A copy of the body the instance runs, whose summary decides how a
+        # call passes the rest.
+        let from: *Body? = if exclusive:
+            self.exclusive_body(pool, def, args).map(fn(h): h.body)
+        else if args == EMPTY_LIST:
+            self.body(def)
+        else:
+            match self.instance_body(pool, def, args):
+                .Ok(found) =>
+                    found.map(fn(h): h.body)
+                .Err(_) => .None
+        let found: (u64, Held)? = match from:
+            .Some(b) =>
+                promoted_copy(&self.build, b, want, held)
+                    .map(fn(made):
+                        let (by_value, copy) = made
+                        (by_value, Held { body: box(copy) })
+                    )
+            .None => .None
+        let mut promoted = self.promoted
+        promoted[key] = found.clone()
+        found
 
     fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
         let mut q = self.question()

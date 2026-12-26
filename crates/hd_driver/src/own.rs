@@ -100,9 +100,6 @@ pub(super) struct Summaries {
     recorded: reuse::Recorded,
     /// Per module, its lazy bodies and what each calls once.
     module_uses: std::sync::OnceLock<HashMap<usize, hd_opt::inline::ModuleUses>>,
-    /// Per item, type arguments and whether of the exclusive copy, its
-    /// promoted copy (#1151, [`Env::promoted_copy`]), once asked.
-    promoted: std::sync::Mutex<HashMap<PromotedKey, Option<Exclusive>>>,
     /// Each instance's [`Env::stable_id`], once made.
     ids: std::sync::Mutex<HashMap<Node, Hash128>>,
     /// The instances `recorded` and `by_item` hold an entry of, by [`Env::stable_id`]: a stored component's
@@ -139,11 +136,6 @@ impl Summaries {
 /// collection keys them (`hd_mono::rowless`). A non-generic item's, and
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
-
-/// A promoted copy's item, type arguments, whether of the exclusive copy,
-/// and the parameters its call may pass by value and lend with no count
-/// ([`Env::promoted_copy`]).
-type PromotedKey = (DefId, TyList, bool, u64, u64);
 
 /// Whether the ownership passes make their input an instance body first
 /// (`selfhost/src/program/job.hd` reads the number).
@@ -1820,90 +1812,6 @@ impl Env<'_> {
                 self.copies(ty) != Tri::Yes
             })
             .fold(0, |mask, (k, _)| mask | 1 << k)
-    }
-
-    /// Release (#1151): `def`'s promoted copy at `args` and the parameters
-    /// it takes by value: each `&T` parameter whose referent at `args`
-    /// is small (`hd_layout::facts::lent_referent`; a counted one is lent
-    /// with no count)
-    /// and that the owned body only reads through
-    /// (`hd_tir::own::promote::read_only_params`). With `exclusive`, the
-    /// copy of `def`'s exclusive copy (`sub_flags::EXCLUSIVE`), for a call
-    /// that may run both. Only the parameters in `want` (those whose
-    /// arguments the call may pass by value) are candidates, and of those
-    /// a counted referent's only in `held` (those whose locals the passes
-    /// keep alive over the call). None for a suspending item, or when the
-    /// pipeline does not promote.
-    pub(super) fn promoted_copy(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        (want, held): (u64, u64),
-    ) -> Option<Exclusive> {
-        let all = self
-            .run
-            .summaries
-            .as_ref()
-            .filter(|_| self.run.gates.runs(Step::ArgPromote))?;
-        let at = (def, args, exclusive, want, held);
-        if let Some(hit) = lock(&all.promoted).get(&at) {
-            return hit.clone();
-        }
-        let out = self.promote(def, args, exclusive, (want, held));
-        lock(&all.promoted).insert(at, out.clone());
-        out
-    }
-
-    fn promote(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        (want, held): (u64, u64),
-    ) -> Option<Exclusive> {
-        if ProgramEnv::suspends(self, def) {
-            return None;
-        }
-        // A copy of the body the instance runs, its instance body or its
-        // exclusive copy, whose summary decides how a call passes the rest.
-        let node = self.node(def, args);
-        let excl = exclusive.then(|| self.run.summaries.as_ref()?.exclusive(self.run, node));
-        let instance;
-        let b = match &excl {
-            Some(e) => &*e.as_ref()?.1,
-            None if node.1 == TyList::EMPTY => ProgramEnv::body(self, def)?,
-            None => {
-                instance = self.owned_instance(node).ok().flatten()?;
-                &*instance
-            }
-        };
-        let pool = &self.run.pool;
-        let params = hd_tir::own::params(b);
-        let mut candidates = 0;
-        for (k, &l) in params.iter().enumerate().take(64) {
-            // An instance body's local types are its own, closed.
-            let t = b.local_ty[l as usize];
-            // A counted referent is lent with no count, which needs its
-            // local alive over the call.
-            let counted = hd_layout::facts::promotable_referent(pool, self, t).is_none();
-            if hd_layout::facts::lent_referent(pool, self, t).is_some()
-                && (!counted || held & (1 << k) != 0)
-            {
-                candidates |= 1 << k;
-            }
-        }
-        let mask =
-            hd_tir::own::promote::read_only_params(b, candidates & want, &|c| self.call_reads(c));
-        if mask == 0 {
-            return None;
-        }
-        let referent = |t: Ty| match pool.get(t) {
-            TyData::Ref { inner, .. } => inner,
-            _ => t,
-        };
-        let copy = hd_tir::own::promote::promote(b, mask, referent);
-        Some((mask, std::sync::Arc::new(copy)))
     }
 }
 

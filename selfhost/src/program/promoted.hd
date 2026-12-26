@@ -1,0 +1,91 @@
+## The promoted copy of an instance (#1151): its body with the parameters it
+## only reads through taken by value (`pkg.own.promote`), as a call that lends
+## its caller's own locals runs it.
+##
+## Collection makes one per callee and pair of masks, in release alone.
+##
+## Cost: one layout per distinct type of a parameter, and a fixed number of
+## passes over the body's rows.
+use std.cmp.min
+
+use pkg.own.promote.{promote, read_only_params}
+use pkg.program.build.Build
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.facts.params
+
+## The parameters of `b` taken by value, and the copy that takes them; `.None`
+## for a copy that would take none. Only those of `want`, whose arguments the
+## call may pass by value, are candidates, and one with a counted part only
+## where it is `held` too: the passes keep that argument's local alive over
+## the call, as the copy reads the part with no count of its own.
+pub fn promoted_copy(build: &Build, b: &Body, want: u64, held: u64) -> (u64, Body)?:
+    own := params(b)
+    let mut candidates: u64 = 0
+    for k in 0..min(own.len(), 64):
+        bit := u64(1) << u64(k)
+        if want & bit == 0:
+            continue
+        let (small, counted) = build.types().by_value(b.local_ty[usize(own[k])])
+        if small && (!counted || held & bit != 0):
+            candidates |= bit
+    mask := read_only_params(b, candidates, fn(c: &Callee) -> u64?: build.call_reads(c))
+    if mask == 0:
+        return .None
+    pool := build.pool
+    copy := promote(b, mask, fn(t: u32) -> u32:
+        match pool.get(t):
+            .Ref(inner, _, _) => inner
+            _ => t
+    )
+    .Some((mask, copy))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tir.body.{KIND_FN, L_PARAM, Place, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.{READ, RETURN}
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{I32, NEVER, STRING, VOID}
+
+    it("a copy takes the small referents its body only reads, a counted one while it is held"):
+        build := build_over(items())
+        let mut pool = build.pool
+        let (number, text) = (u32(I32), u32(STRING))
+        types := [
+            pool.reference(number, false, false),
+            pool.reference(text, false, false),
+            pool.reference(number, true, false),
+            pool.reference(number, false, false),
+        ]
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        for ty in &types:
+            p := t.local(*ty, NONE, L_PARAM, NONE)
+            inner := if *ty == types[1]: text else: number
+            place := t.place(&Place { root: .Local(p), proj: [.Deref] })
+            _ := t.emit(READ, place, READ_COPY, inner, NONE)
+        # The last reference leaves.
+        whole := t.get(3, READ_COPY, types[3], NONE)
+        _ := t.emit(RETURN, whole, NONE, u32(NEVER), NONE)
+        root := t.close_block(block, NONE, u32(VOID), NONE)
+        let .Ok(b) = t.finish(root, &[], &[]) else:
+            panic("a malformed body")
+        # By what the call may pass by value and what it holds.
+        let cases: List[(u64, u64, u64)] = [
+            (15, 15, 3),
+            (15, 0, 1),
+            (14, 15, 2),
+            (12, 15, 0),
+            (0, 15, 0),
+        ]
+        for (want, held, mask) in cases:
+            match promoted_copy(&build, &b, want, held):
+                .Some((taken, copy)) =>
+                    assert_equal(taken, mask)
+                    for k in 0..4:
+                        inner := if k == 1: text else: number
+                        by_value := mask >> u64(k) & 1 != 0
+                        assert_equal(copy.local_ty[k], if by_value: inner else: types[k])
+                .None => assert_equal(mask, 0)
+        assert_equal(build.take_declined(), "")
