@@ -1,8 +1,8 @@
 ## The fixing pass of `hd check --fix` and `hd lint --fix`: check the
 ## package, apply the eligible fix-its, and check again, in rounds.
 ## `crates/hd_command/DESIGN.md` §7.6 has the design. The edits are tried in
-## memory: the compiler checks the texts it is given ([`Package.check`]), and
-## only the files they change are written, at the end ([`Package.write`]).
+## memory: the compiler checks the texts it is given ([`Package.check!`]), and
+## only the files they change are written, at the end ([`Package.write!`]).
 ##
 ## A fix-it is tried when the compiler marks it exact and every edit lies in
 ## a file of the package. The manifest is one only for the fix-its that
@@ -33,9 +33,9 @@ let MANIFEST: string = "hd.toml"
 ## The package that is fixed, as the compiler and the disk hold it.
 pub trait Package:
     ## The diagnostics of the package, when its files hold `texts`.
-    fn check(&mut self, texts: &List[string]) -> List[Report]
+    fn check!(&mut self, texts: &List[string]) -> List[Report]
     ## Writes `text` to file `file`, or says why it is left as it was.
-    fn write(&mut self, file: usize, text: string) -> Result[void, string]
+    fn write!(&mut self, file: usize, text: string) -> Result[void, string]
 
 ## What tells one diagnostic from another across an edit, which moves
 ## positions.
@@ -89,21 +89,21 @@ type Rejected = Set[(Key, string)]
 ## offers no fix-it that fits and was not found unsafe, or after [`ROUNDS`]
 ## rounds. A round that keeps none of its fix-its still counts, and the next
 ## one offers what they overlapped.
-pub fn fix[P < Package](
+pub fn fix![P < Package](
     package: &mut P,
     names: &Names,
     texts0: List[string],
     lint: bool,
 ) -> Outcome:
     let mut texts = texts0
-    let mut remaining = package.check(&texts)
+    let mut remaining = package.check!(&texts)
     let mut changes: List[Change] = []
     let mut rejected: Rejected = Set::new()
     for _ in 0..ROUNDS:
         offered := plan(&remaining, names, &texts, &rejected, lint).changes
         if offered.is_empty():
             break
-        kept := round(package, &texts, &remaining, offered, &mut rejected)
+        kept := round!(package, &texts, &remaining, offered, &mut rejected)
         if kept.changes.is_empty():
             continue
         texts = apply(&texts, &kept.changes)
@@ -118,18 +118,18 @@ struct Kept:
 
 # One round: the offered fix-its that are safe, and the check of `texts`
 # with them applied. All of them are tried together first.
-fn round[P < Package](
+fn round![P < Package](
     package: &mut P,
     texts: &List[string],
     before: &List[Report],
     offered: List[Change],
     rejected: &mut Rejected,
 ) -> Kept:
-    all := package.check(&apply(texts, &offered))
+    all := package.check!(&apply(texts, &offered))
     if adds_none(before, &all):
         return Kept { changes: offered, diags: all }
     let mut kept = Kept { changes: [], diags: before.clone() }
-    settle(package, texts, offered, true, &mut kept, rejected)
+    settle!(package, texts, offered, true, &mut kept, rejected)
     kept
 
 # Keeps the fix-its of `group` that are safe on top of those already kept,
@@ -139,7 +139,7 @@ fn round[P < Package](
 # among n cost O(k log n) checks, where trying each in turn cost n.
 # `unsafe_known` skips the check of a group whose own check just added a
 # diagnostic. A group halves at each level, so the calls nest log n deep.
-fn settle[P < Package](
+fn settle![P < Package](
     package: &mut P,
     texts: &List[string],
     group: List[Change],
@@ -150,7 +150,7 @@ fn settle[P < Package](
     if !unsafe_known:
         len := kept.changes.len()
         kept.changes.extend(group.clone())
-        after := package.check(&apply(texts, &kept.changes))
+        after := package.check!(&apply(texts, &kept.changes))
         if adds_none(&kept.diags, &after):
             kept.diags = after
             return
@@ -159,8 +159,8 @@ fn settle[P < Package](
         rejected.insert((group[0].diag, group[0].message))
         return
     half := group.len() / 2
-    settle(package, texts, group.slice(0, half), false, kept, rejected)
-    settle(package, texts, group.slice(half, group.len()), false, kept, rejected)
+    settle!(package, texts, group.slice(0, half), false, kept, rejected)
+    settle!(package, texts, group.slice(half, group.len()), false, kept, rejected)
 
 # Whether `after` has no diagnostic that `before` lacks: no key occurs more
 # often in it.
@@ -297,20 +297,20 @@ pub struct Fixed:
 ## Fixes the package and writes the files that changed. The report has a
 ## line for each fix-it whose files were written, the diagnostics that are
 ## left and those of files that could not be written, and the counts.
-pub fn run[P < Package](
+pub fn run![P < Package](
     package: &mut P,
     command: string,
     names: &Names,
     texts: List[string],
     lint: bool,
 ) -> Fixed:
-    done := fix(package, names, texts.clone(), lint)
+    done := fix!(package, names, texts.clone(), lint)
     let mut unwritten: Set[string] = Set::new()
     let mut diags: List[Report] = []
     for (file, text) in done.texts.enumerate():
         if text == texts[file]:
             continue
-        match package.write(file, *text):
+        match package.write!(file, *text):
             .Ok(_) => pass
             .Err(why) =>
                 name := names.list[file]

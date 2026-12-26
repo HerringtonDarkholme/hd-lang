@@ -46,6 +46,8 @@ pub trait Launcher:
     ## The target triple of this machine, whose C libraries it can load;
     ## `.None` for one that runs programs on Node, and loads none.
     fn target(&self) -> string?
+    ## The engine of a command that names none, `node` or `wasmtime`.
+    fn default_engine(&self) -> string
     ## The C libraries of the host traits that the packages in `members`
     ## grant, which only the compiler finds: it reads each package with every
     ## one it reaches, and `edited`, the directory and the text of an
@@ -56,6 +58,10 @@ pub trait Launcher:
         members: List[string],
         edited: (string, string)?,
     ) -> Result[List[u8], string]
+    ## Has the compiler do `job`, one of `pkg.command.compile`, which says what
+    ## each holds: the bytes of its answer, or why it has none. The driver is
+    ## still in Rust; once it is hd, these jobs are calls of it.
+    fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]
     ## How many threads the command uses when no flag says it (`cli.jobs.env`,
     ## `cli.jobs.default`).
     fn default_jobs(&self) -> u32

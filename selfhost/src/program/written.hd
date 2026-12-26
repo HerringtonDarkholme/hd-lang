@@ -9,12 +9,17 @@
 use std.mem.swap
 use std.ops.Fn
 use pkg.inline.policy.{COPY_METADATA_BUDGET, metadata_fits}
+use pkg.inline.program.Hashed
 use pkg.program.build.Build
 use pkg.resolve.item.Item
-use pkg.resolve.names.{Known, Names}
+use pkg.resolve.names.{Known, MEMBER, Names}
 use pkg.structure.dbg.{codec_body, declared_target, printer_body, texts_body}
 use pkg.structure.gen.{Counted, Cx, context, generator}
-use pkg.structure.methods.{counted_build as counted_body, supplied}
+use pkg.structure.methods.{
+    counted_build as counted_body,
+    factory_result as result_of_factory,
+    supplied,
+}
 use pkg.structure.remote.{
     Served,
     crossing_run_body,
@@ -26,6 +31,7 @@ use pkg.structure.remote.{
 }
 use pkg.structure.unique.unique_body
 use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE}
+use pkg.tir.wire.{tir_hash, write_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{BOOL, U64, VOID, new_pool}
 use pkg.types.wire.{Reader, Tables}
@@ -61,39 +67,104 @@ fn over[T, F < Fn(&Cx) -> T](build: &Build, ty: u32, write: F) -> T:
     exchange(build, names)
     made
 
-## A supplied method's body, then those of the factories it calls, and the
-## type that each of these returns over its own parameters.
-pub struct Bodies:
-    pub bodies: List[Body]
-    pub returns: List[(u32, u32)]
+## The bodies that the compiler writes for a method at a type: the method's,
+## then those of the factories it calls. The first one's hash stands for each:
+## to hash every factory's would read a wide type once a member.
+pub struct Family:
+    pub codes: List[*Hashed]
+    ## How many of them, from the first, a caller may copy.
+    pub copied: usize
+    index: Map[u32, usize]
 
-impl Bodies:
-    ## How many of them, from the first, a caller may copy: all of a family
-    ## whose first fits the metadata of a copy. A `build` counts through its
-    ## members in a counted build, which drops its records, so its own rows
-    ## and records alone decide.
-    pub fn copied(&self, paths: &Paths, method: u32) -> usize:
-        first := &self.bodies[0]
-        if metadata_fits(first):
-            return self.bodies.len()
-        small := first.len() + first.extra.len() <= COPY_METADATA_BUDGET
-        if small && paths.segment(method) == "build": 1 else: 0
+impl Family:
+    ## Where the body of `item` is among them.
+    pub fn at(&self, item: u32) -> usize?:
+        self.index.get(&item).copied()
 
-## The family of the method `method` of `Structure` at the closed `ty`, which
-## no source body gives; `.None` where the compiler writes none.
-pub fn family(build: &Build, method: u32, ty: u32) -> Bodies?:
-    over(build, ty, fn(cx: &Cx) -> Bodies?:
+    pub fn items(&self) -> List[u32]:
+        [for code in &self.codes => code.body.item]
+
+# The family of `bodies`, written for `method`, or `.None` once one with no
+# wire form declines the job.
+fn family_of(build: &Build, method: u32, bodies: List[Body]) -> (*Family)?:
+    # A caller may copy all of a family whose first fits the metadata of a
+    # copy. A `build` counts through its members in a counted build, which
+    # drops its records, so its own rows and records alone decide.
+    first := &bodies[0]
+    small := first.len() + first.extra.len() <= COPY_METADATA_BUDGET
+    copied := if metadata_fits(first):
+        bodies.len()
+    else if small && build.paths.segment(method) == "build":
+        1
+    else:
+        0
+    let .Some(bytes) = write_body(first, &*build.pool, &*build.paths) else:
+        build.decline("a body with no wire form")
+        return .None
+    hash := tir_hash(&bytes)
+    let mut index: Map[u32, usize] = {}
+    for k in 0..bodies.len():
+        index[bodies[k].item] = k
+    codes := [for body in bodies => box(Hashed { body, hash })]
+    .Some(box(Family { codes, copied, index }))
+
+## The family that `method` belongs to at the closed `ty`, once: a method of
+## `Structure`, or a factory of a family's; or a method of a remote trait's of
+## std's `Stub`. `.None` where the compiler writes none of that name.
+##
+## What it reads of the program is the declarations that its bodies are made
+## from, which each job that uses it says that it read.
+pub fn family(build: &Build, method: u32, ty: u32) -> (*Family)?:
+    let mut paths = build.paths
+    made := match family_root(&mut *paths, build.known.structure, method):
+        .Some(root) =>
+            build.worked(build.families, (root, ty), fn() -> (*Family)?:
+                let .Some(bodies) = supplied_bodies(build, root, ty) else:
+                    return .None
+                family_of(build, root, bodies)
+            )
+        .None =>
+            trait_ := paths.parent(method)
+            if !build.stub_answers(trait_, ty):
+                return .None
+            build.worked(
+                build.families,
+                (method, ty),
+                fn() -> (*Family)?:
+                    family_of(build, method, [stub_method(build, trait_, method, ty)])
+            )
+    found := made?
+    if found.at(method).is_some(): .Some(found) else: .None
+
+# The method of `Structure` whose family holds `method`: itself, or one that
+# calls that factory of the tuples' (`pkg.structure.methods.supplied_root`).
+fn family_root(paths: &mut Paths, structure: u32, method: u32) -> u32?:
+    parent := paths.parent(method)
+    if structure == NONE || parent == NONE:
+        return .None
+    if parent == structure:
+        return .Some(method)
+    if paths.parent(parent) != structure || paths.segment(parent) != "structure tuple":
+        return .None
+    root := match paths.segment(method).split(" ").nth(1)?:
+        "handle" => "walk"
+        "members" => "build"
+        "choices" => "build"
+        _ => return .None
+    # A stage may be asked for a factory before anything named its method.
+    .Some(paths.intern(structure, MEMBER, root))
+
+fn supplied_bodies(build: &Build, method: u32, ty: u32) -> List[Body]?:
+    over(build, ty, fn(cx: &Cx) -> List[Body]?:
         target := declared_target(cx, ty)?
         let (body, helpers) = supplied(cx, &target, method)?
-        let mut bodies = [body]
-        bodies.extend(helpers.bodies)
-        let mut returns: List[(u32, u32)] = []
-        for item in &helpers.items:
-            match item.sig():
-                .Some(sig) => returns.push((item.def, sig.ret))
-                .None => pass
-        .Some(Bodies { bodies, returns })
+        .Some([body, helpers.bodies...])
     )
+
+## What the factory `def` of a family gives, over its own parameters; `NONE`
+## for any other item.
+pub fn factory_result(build: &Build, def: u32) -> u32:
+    over(build, VOID, fn(cx: &Cx) -> u32: result_of_factory(cx, def).unwrap_or(NONE))
 
 ## The `build` of `method` at the target `ty` for a source that counts
 ## through the members (`pkg.opt.structures`).
@@ -103,8 +174,8 @@ pub fn counted_build(build: &Build, method: u32, ty: u32, counted: Counted) -> B
         counted_body(cx, &target, method, counted)
     )
 
-## The method `method` of the remote trait `trait_` at std's `Stub` type `ty`.
-pub fn stub_method(build: &Build, trait_: u32, method: u32, ty: u32) -> Body:
+# The method `method` of the remote trait `trait_` at std's `Stub` type `ty`.
+fn stub_method(build: &Build, trait_: u32, method: u32, ty: u32) -> Body:
     over(build, VOID, fn(cx: &Cx) -> Body: stub_method_body(cx, trait_, method, ty))
 
 ## A dispatcher over the lifted crossing literals: `step_pick` with `steps`,
@@ -169,3 +240,19 @@ fn constant(build: &Build, item: u32, ty: u32, bits: u64) -> Body:
         value := g.b.const_value(ty, bits)
         g.close(block, value, ty)
     )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.types.intern.HIDDEN
+
+    it("a factory's family is known where nothing has named its method yet"):
+        for (factory, method) in [("handle 0 1", "walk"), ("members 0", "build")]:
+            let mut paths = Paths::new()
+            structure := paths.item("std", "meta", "Structure")
+            shared := paths.intern(structure, HIDDEN, "structure tuple")
+            made := paths.intern(shared, HIDDEN, "structure $factory")
+            root := family_root(&mut paths, structure, made).unwrap()
+            assert_equal((paths.parent(root), paths.segment(root)), (structure, method))
+            assert_equal(family_root(&mut paths, structure, root), .Some(root))
+            other := paths.item("app", "main", "structure $factory")
+            assert_equal(family_root(&mut paths, structure, other), .None)

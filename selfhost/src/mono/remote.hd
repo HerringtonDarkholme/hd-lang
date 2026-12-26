@@ -3,19 +3,9 @@
 ## type's number, and the remote traits that a root serves.
 use std.collections.Set
 use pkg.mono.keys.canons
-use pkg.mono.program.reaches
 use pkg.program.build.Build
 use pkg.structure.remote.Served
 use pkg.types.intern.NONE
-
-## Whether `trait_` extends `Remote`, directly or through another trait
-## (`module.remote.trait`). Cost: each of its supertraits once.
-pub fn is_remote(build: &Build, trait_: u32) -> bool:
-    remote := build.known.sealed.remote
-    if remote == NONE || trait_ == remote:
-        return false
-    build := build.clone()
-    reaches(build.pool, trait_, remote, fn(t): build.item(t).supertraits.clone())
 
 ## The low bits of `ty`'s canonical digest, the same in every target of a
 ## build: an interface's number, and a lifted crossing literal's part of its
@@ -44,7 +34,7 @@ pub fn served(build: &Build, implemented: &List[u32], s: u32) -> List[Served]:
         # served yet; its frames are `WrongHome`.
         let mut out: List[Served] = []
         for trait_ in implemented:
-            if !is_remote(build, *trait_):
+            if !build.is_remote(*trait_):
                 continue
             for (impl_, args) in build.written_at(*trait_, s):
                 out.push(
@@ -63,7 +53,7 @@ pub fn served(build: &Build, implemented: &List[u32], s: u32) -> List[Served]:
     while true:
         let .Some((trait_, args)) = stack.pop() else:
             break
-        if !is_remote(build, trait_) || !seen.insert(trait_):
+        if !build.is_remote(trait_) || !seen.insert(trait_):
             continue
         # The implicit `Self` precedes a trait's own parameters.
         own := [s, pool.list_items(args)...]
@@ -129,6 +119,6 @@ tests:
         let mut program = items()
         build := build_over(program)
         traits := chain(&build, program, 1)
-        assert(is_remote(&build, traits[0]))
-        assert(!is_remote(&build, build.known.sealed.remote))
-        assert(!is_remote(&build, program.declare_trait("Plain")))
+        assert(build.is_remote(traits[0]))
+        assert(!build.is_remote(build.known.sealed.remote))
+        assert(!build.is_remote(program.declare_trait("Plain")))

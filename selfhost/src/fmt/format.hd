@@ -1025,7 +1025,11 @@ impl Formatter:
                     && self.tok(e + 1) == COMMA
                     && self.token_owners[e + 1] == u32(node)
                 ):
-                    if self.ends_in_inline_suite(child):
+                    if self.ends_in_match(child):
+                        # A comma after an arm's value would belong to the arm.
+                        self.force_gap(e + 1, HARD)
+                        self.force_gap(e + 2, SPACE)
+                    else if self.ends_in_inline_suite(child):
                         self.flags[child] |= FORCE_FLAT
                     else if self.ends_in_broken_block(child):
                         self.force_gap(e + 2, SPACE)
@@ -1115,6 +1119,16 @@ impl Formatter:
         while at != NO_NODE:
             self.work += 1
             if self.kind(usize(at)) == BLOCK && self.block_breaks(usize(at)):
+                return true
+            at = self.closing_child(usize(at), end_token)
+        false
+
+    fn ends_in_match(&mut self, node: usize) -> bool:
+        end_token := self.last(node)
+        let at = u32(node)
+        while at != NO_NODE:
+            self.work += 1
+            if self.kind(usize(at)) == MATCH_EXPR:
                 return true
             at = self.closing_child(usize(at), end_token)
         false
@@ -2035,6 +2049,27 @@ tests:
     it("formats a call and a block"):
         parsed := parse("fn  f( a:i32 )->i32 :\n  a+1\n".to_utf8())
         assert_equal(format_parsed(parsed), "fn f(a: i32) -> i32:\n    a + 1\n")
+
+    # A match at `at` and four columns, as an element that another follows.
+    fn element(at: string) -> string:
+        "match x:\n$at        .Some(x) => x\n" + "$at        .None => 0\n$at    ,"
+
+    it("the comma after a match that is an element has a line of its own"):
+        let (written, own, inner) = (element(""), element("    "), element("        "))
+        for (source, formatted) in [
+            ("f($written 2)", "f(\n        $own 2,\n    )"),
+            ("[$written 2]", "[\n        $own 2,\n    ]"),
+            ("A { a: $written b: 2 }", "A {\n        a: $own b: 2,\n    }"),
+            (
+                "f(1, g($written 2), 3)",
+                "f(\n        1,\n        g(\n            $inner 2,\n        ),\n        3,\n    )",
+            ),
+        ]:
+            wanted := "fn t():\n    $formatted\n"
+            for text in ["fn t():\n    $source\n", wanted]:
+                parsed := parse(text.to_utf8())
+                assert_equal(parsed.diagnostics.len(), 0, text)
+                assert_equal(format_parsed(parsed), wanted)
 
     it("a file of comments alone keeps each of them"):
         parsed := parse("# first  \n# second\n".to_utf8())

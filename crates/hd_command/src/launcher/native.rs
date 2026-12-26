@@ -111,6 +111,7 @@ fn run(program: &Program, host: &HostSetup, io: HostIo, role: Role) -> Result<Ru
     };
     let options = hd_run_wasmtime::RunOptions {
         bindings: Some(&bindings),
+        of_hd: true,
         ..Default::default()
     };
     let native = hd_run::artifact::Native::open(&program.file)?;
@@ -144,6 +145,8 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
         "default_jobs" => Asked::DefaultJobs,
         "releases" => Asked::Releases,
         "target" => Asked::Target,
+        "default_engine" => Asked::DefaultEngine,
+        "compile" => decoded(|d| Ok(Asked::Compile(d.bytes()?)))?,
         "granted" => decoded(|d| {
             let count = d.list_len()?;
             let mut members = Vec::with_capacity(d.capacity(count));
@@ -316,8 +319,7 @@ mod tests {
             std::fs::write(path, text).expect("write");
         }
         let program = crate::disk::load_package(&dir)?;
-        let wasm = crate::build_stage(&program, &mut crate::report::Reporter::stderr(false))
-            .map_err(|_| "it does not build")?;
+        let wasm = crate::built::stage(&program, &mut crate::report::Reporter::stderr(false))?;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.cwasm");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

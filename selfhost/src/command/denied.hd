@@ -1,0 +1,96 @@
+## The total deny of a capability (`cli.cap.total.*`): a program that needs a
+## host trait which a `false` of the package's tables or of a `--cap` flag
+## denies does not start. A deny always wins (`cli.cap.order.deny`).
+##
+## Cost: one step for each grant, flag and need.
+use pkg.command.words.Cap
+use pkg.diag.record.Report
+use pkg.project.manifest.Grant
+
+## What a program needs of its host, as its module's imports say
+## (`cli.cap.total.needs`).
+pub struct Needs:
+    ## The host traits of std, by their names in a grant.
+    pub host: List[string] = []
+    ## The source paths of each package host trait: a grant of one of them
+    ## grants it.
+    pub packages: List[List[string]] = []
+
+## The need of a program that is denied, and the setting that denies it.
+@derive(Eq, Debug)
+pub struct Denied:
+    pub need: string
+    pub setting: string
+
+## The first of `needs` that `table`, read from `place`, or a flag denies.
+pub fn denied(
+    needs: &Needs,
+    table: &List[(string, Grant)],
+    place: string,
+    flags: &List[Cap],
+) -> Denied?:
+    let mut settings: Map[string, string] = {}
+    for flag in flags:
+        if flag.grant == .Deny:
+            _ := settings.get_or_insert(flag.key, "`${flag.text}`")
+    for (key, grant) in table:
+        if grant == .Deny:
+            settings[key] = "`$key = false` in $place"
+    for need in &needs.host:
+        for setting in settings.get(need):
+            return .Some(Denied { need: *need, setting: *setting })
+    for paths in &needs.packages:
+        for path in paths:
+            for setting in settings.get(path):
+                return .Some(Denied { need: *path, setting: *setting })
+    .None
+
+impl Denied:
+    ## The report of `program`, which does not start
+    ## (`cli.cap.total.message`).
+    pub fn report(&self, program: string) -> Report:
+        Report {
+            code: .Some("denied-capability"),
+            message: "$program needs ${self.need}, which ${self.setting} denies, so it does not start",
+        }
+
+tests:
+    use std.testing.it_each
+
+    fn found(host: string, denied_by_table: string, denied_by_flag: string) -> string:
+        needs := Needs {
+            host: host.split(" ").filter(fn(w): w != "").collect(),
+            packages: [["a.b.T", "a.T"]],
+        }
+        table := [("Clock", Grant.All), (denied_by_table, Grant.Deny)]
+        flag := Cap { key: denied_by_flag, grant: .Deny, text: "--cap $denied_by_flag=false" }
+        match denied(&needs, &table, "hd.toml", &[flag]):
+            .Some(found) => found.report("the program").message
+            .None => ""
+
+    it_each(
+        "the first denied need names its setting",
+        [
+            (
+                "Clock Http",
+                "Http",
+                "Clock",
+                "the program needs Clock, which `--cap Clock=false` denies, so it does not start",
+            ),
+            (
+                "Clock Http",
+                "Http",
+                "Http",
+                "the program needs Http, which `Http = false` in hd.toml denies, so it does not start",
+            ),
+            (
+                "Clock",
+                "a.T",
+                "",
+                "the program needs a.T, which `a.T = false` in hd.toml denies, so it does not start",
+            ),
+            ("Clock", "Http", "Net", ""),
+        ],
+        body=fn!(row: (string, string, string, string)):
+            assert_equal(found(row._0, row._1, row._2), row._3)
+    )

@@ -185,7 +185,7 @@ impl Env<'_> {
         k.u8(u8::from(recursive));
         k.len(members.len());
         for &m in members {
-            let (_, inlined, _) = bodies.get(&m)?;
+            let (_, inlined) = bodies.get(&m)?;
             k.hash(self.name(m).key?);
             k.hash(*inlined);
         }
@@ -258,7 +258,7 @@ impl Env<'_> {
         let mut inputs = Vec::new();
         for &m in members {
             // The passes run: each stored inlined body is decoded now.
-            if let Some((form, hash, _)) = bodies.remove(&m)
+            if let Some((form, hash)) = bodies.remove(&m)
                 && let Some(body) = self.inlined_body(m, form, hit.is_none())
             {
                 taken.push(m);

@@ -85,8 +85,8 @@ impl Env<'_> {
         lock(&self.run.instance_names).extend(part.iter().copied().zip(made));
     }
 
-    /// Asks of items and of the bodies that the compiler writes, which a
-    /// stage of its own makes. So an answer to a body's job may ask for one.
+    /// The names of `part`, whose job asks nothing that starts another. So an
+    /// answer to a body's job may name an instance.
     fn named_in_stage(&self, part: &[Node]) -> StageResult<Vec<Name>> {
         let ask = |w: &mut super::super::opt_stage::Message<'_>| {
             w.u8(NAMES);
