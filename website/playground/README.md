@@ -116,8 +116,8 @@ Web Worker, so a long compile or an endless loop never blocks the page.
 Stopping a run terminates the worker. `src/compiler-client.ts` is the page
 side of the worker, shared with the website's tour.
 
-The worker fetches `hd_web.wasm`, which sits beside `worker.js`, and loads
-it once. [`src/rust-runner.ts`](src/rust-runner.ts) holds the pipeline:
+The worker fetches `hd_web.wasm.zst`, which sits beside `worker.js`, unpacks
+it, and loads it once. [`src/rust-runner.ts`](src/rust-runner.ts) holds the pipeline:
 
 1. [`src/compiler-wire.ts`](src/compiler-wire.ts) encodes the project's
    files, the entry path, and a goal (run, check, test, or wat) into one
@@ -135,7 +135,7 @@ The results are `RunResult` and `WatResult`
 ([`src/runner.ts`](src/runner.ts)), which the output panel, the WAT view,
 and the tour show. The worker bundle holds only this glue and the REPL's
 session and journal code, about 50 KB raw and 19 KB gzip; the compiler is
-the separate `hd_web.wasm`, about 7.6 MB raw and 3.9 MB gzip.
+the separate `hd_web.wasm`, about 6.6 MB, served as 3.6 MB of Zstandard.
 
 ## The REPL
 
