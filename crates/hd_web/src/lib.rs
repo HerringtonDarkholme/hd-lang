@@ -163,7 +163,7 @@ pub struct Session {
     store: MemoryStore,
     /// The REPL session, once one started.
     repl: Option<Repl>,
-    /// The editor's hover and completion (`hd_lsp`).
+    /// The editor's hover and completion.
     lsp: lsp::Worker,
 }
 
@@ -188,44 +188,45 @@ impl Session {
         }
     }
 
-    /// What the name at a 0-based `line` and UTF-16 `character` of `file`
-    /// refers to, as `hd lsp`'s hover answers it, over `files`
-    /// ([`lsp::Worker::hover`]). Its analysis shares the store with
-    /// compiles.
+    /// What the name at `at` refers to, over `files` ([`lsp::Worker::hover`]).
+    /// Its analysis shares the store with compiles.
+    ///
+    /// # Errors
+    /// The editor's stage failed.
     pub fn hover(
         &mut self,
         files: &[(String, String)],
-        file: &str,
-        at: (u32, u32),
+        at: lsp::Place<'_>,
     ) -> Result<Option<String>, String> {
-        let answer = self.lsp.hover(&self.std, &self.store, files, file, at);
+        let (std, store) = (&self.std, &self.store);
+        let answer = self.lsp.hover(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }
 
-    /// The names that may be written at a 0-based `line` and UTF-16
-    /// `character` of `file`, as `hd lsp`'s completion offers them, over
-    /// `files` ([`lsp::Worker::complete`]).
+    /// The names that may be written at `at`, over `files`
+    /// ([`lsp::Worker::complete`]).
+    ///
+    /// # Errors
+    /// The editor's stage failed.
     pub fn complete(
         &mut self,
         files: &[(String, String)],
-        file: &str,
-        at: (u32, u32),
-    ) -> Result<Vec<hd_lsp::handlers::completion::Offered>, String> {
-        let answer = self.lsp.complete(&self.std, &self.store, files, file, at);
+        at: lsp::Place<'_>,
+    ) -> Result<Vec<lsp::Offered>, String> {
+        let (std, store) = (&self.std, &self.store);
+        let answer = (self.lsp).complete(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }
 
-    /// The documentation of the item labelled `label` that the last
-    /// completion offered with `key`, as `hd lsp`'s `completionItem/resolve`
-    /// gives it: the Markdown its hover shows, or `None`.
-    pub fn resolve(
-        &mut self,
-        label: &str,
-        key: &hd_lsp::handlers::completion::ItemKey,
-    ) -> Result<Option<String>, String> {
-        self.lsp.resolve(label, key)
+    /// The documentation of a name that the last completion offered
+    /// ([`lsp::Worker::resolve`]).
+    ///
+    /// # Errors
+    /// The editor's stage failed.
+    pub fn resolve(&self, key: lsp::Key) -> Result<Option<String>, String> {
+        self.lsp.resolve(key)
     }
 
     /// Compiles `files`, each a playground path (`src/main.hd`) and its

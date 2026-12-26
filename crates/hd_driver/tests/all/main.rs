@@ -10,7 +10,6 @@
 mod address_globals;
 mod all_wakes;
 mod allocator_init;
-mod annotate;
 mod ascii_case_work;
 mod block_decorator;
 mod c_tables;

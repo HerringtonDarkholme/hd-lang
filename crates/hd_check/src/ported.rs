@@ -117,6 +117,9 @@ pub struct Heading {
     /// What the linter reads of its headers and of the bodies that the stage
     /// checked, when the job asked for it.
     pub noted: Option<SourceFacts>,
+    /// What it gives an editor, when its job asks (`selfhost/src/ide`):
+    /// bytes that only the front stage reads.
+    pub told: Option<Vec<u8>>,
     pub hosts: Hosts,
     pub joint: Joint,
     pub summary: Summary,
@@ -563,6 +566,12 @@ impl Ported {
     #[must_use]
     pub fn noted(&self) -> Option<&SourceFacts> {
         self.head.noted.as_ref()
+    }
+
+    /// [`Heading::told`].
+    #[must_use]
+    pub fn told(&self) -> Option<&[u8]> {
+        self.head.told.as_deref()
     }
 
     /// What the check of its host capability traits gives beside its own

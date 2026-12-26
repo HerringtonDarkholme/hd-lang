@@ -199,7 +199,7 @@ pub fn cut!(
     manifest := string::from_utf8_lossy(
         saved[0].bytes.as_ref().map(fn(bytes): bytes.clone()).unwrap_or([])
     )
-    # A member that pins a workspace crate itself, as hd_lsp pins hd_driver
+    # A member that pins a workspace crate itself, as hd_web pins hd_driver
     # to keep its default features off, moves with the workspace pins.
     current := patterns.manifest_version(manifest)?
     members := [for member in patterns.members(manifest) => "$member/Cargo.toml"]

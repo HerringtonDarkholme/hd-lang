@@ -1,6 +1,5 @@
 ## One item's entry for an editor's hover: the signature and doc comment
 ## `hd doc NAME` prints for it, from the module's text alone.
-use pkg.doc.fields.{Answer, Fields}
 use pkg.doc.items.{Item, Lifecycle, Reader, items, reader, write_marks}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.FN_DECL
@@ -65,22 +64,6 @@ pub fn module_notices(text: string) -> string:
     let mut out = ""
     write_marks(&mut out, &r.marks(0), fn(m): m)
     out
-
-## Answers the job `kind` about one declaration or one module: `entry` with
-## a signature and its Markdown, or an empty list, and `notices` with text.
-## False when the kind is another one.
-pub fn answer_entry(kind: string, f: &mut Fields, out: &mut Answer) -> bool:
-    match kind:
-        "entry" =>
-            text := f.text()
-            match entry_at(text, f.number()):
-                .Some(entry) => out.texts(&[entry.signature.clone(), entry.doc.clone()])
-                .None => out.texts(&[])
-            true
-        "notices" =>
-            out.text(module_notices(f.text()))
-            true
-        _ => false
 
 SAMPLE := "## Module doc.\n\n## A point.\nstruct Point:\n    ## Across.\n    x: i32\n\nimpl Point:\n    ## The x.\n    fn get(self) -> i32: self.x\n\n## Adds one.\npub fn bump(n: i32) -> i32: n + 1\n"
 

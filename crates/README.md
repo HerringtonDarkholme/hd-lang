@@ -34,7 +34,6 @@ in each crate's `Cargo.toml`.
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
 | `hd_driver` | The task graph of a run; assembles compiler outputs | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview) |
-| `hd_lsp` | The language server's core: LSP requests to responses over a source overlay and the driver's analysis; no I/O | [hd_lsp design](hd_lsp/DESIGN.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |

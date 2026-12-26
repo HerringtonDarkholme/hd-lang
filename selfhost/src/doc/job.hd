@@ -1,8 +1,8 @@
 ## The jobs of the documentation's stage (`src/bin/doc_stage.hd`).
 ## `crates/hd_command/src/doc_stage.rs` is the other side.
-use pkg.doc.data.{Example, Fact, Spot}
+use pkg.doc.data.Example
 use pkg.doc.directory.{browse, module_summary}
-use pkg.doc.entry.answer_entry
+use pkg.doc.example_facts.{Checked, examples_of}
 use pkg.doc.exports.{Module, Named, Package}
 use pkg.doc.fields.{Answer, Fields}
 use pkg.doc.html.Templates
@@ -11,6 +11,7 @@ use pkg.doc.lookup.Found
 use pkg.doc.shell.Bar
 use pkg.doc.site.render
 use pkg.doc.text.expand_includes
+use pkg.ide.wire.read_facts
 
 ## Asks the compiler for a file: `include PATH` of the package, `std PATH`
 ## of std, or `page STEM`, a Markdown page of std. None when there is none.
@@ -29,29 +30,26 @@ fn named(f: &mut Fields) -> (string, Named):
             .None => Named.Module(module)
     )
 
-fn spot(f: &mut Fields) -> Spot:
-    line := f.number()
-    lo := f.number()
-    Spot { line, lo, hi: f.number() }
+fn checked(f: &mut Fields) -> Checked:
+    Checked {
+        module: f.text(),
+        program: f.text(),
+        lines: f.list(fn(f): f.number()),
+        shifts: f.list(fn(f):
+            left := f.flag()
+            n := i64(f.number())
+            if left: -n else: n
+        ),
+        source: f.number(),
+        input: f.text(),
+    }
 
-fn fact(f: &mut Fields) -> (Spot, Fact):
-    at := spot(f)
-    if f.flag():
-        module := f.text()
-        return (at, Fact.Item(module, f.text()))
-    binding := spot(f)
-    ty := f.maybe()
-    (at, Fact.Local(binding, ty, f.list(fn(f): spot(f)).pop()))
-
-fn example(f: &mut Fields) -> (string, Example):
-    code := f.text()
-    facts := f.list(fn(f): fact(f))
-    repl := f.list(fn(f):
-        input := f.text()
-        (input, f.texts())
-    )
-        .pop()
-    (code, Example { facts, repl })
+# What the examples' names mean: the doc tests checked, their sources and the
+# front stage's answer, which is empty when the check failed.
+fn examples(f: &mut Fields) -> Map[string, Example]:
+    found := f.list(fn(f): checked(f))
+    sources := f.texts()
+    examples_of(&found, &sources, read_facts(f.field()).unwrap_or([]))
 
 # What the command documents. The interfaces say what a text does not,
 # so only a page needs them.
@@ -93,9 +91,7 @@ pub fn answer(job: List[u8], ask: Ask) -> List[u8]:
                 expand_includes(doc, fn(path): ask("include $path"))
             )
             out.text(summary)
-        other =>
-            if !answer_entry(other, &mut f, &mut out):
-                panic("the job asks for `$other`")
+        other => panic("the job asks for `$other`")
     out.bytes
 
 # Every output file, each re-export without one full entry, and each link
@@ -104,8 +100,7 @@ fn pages(f: &mut Fields, ask: Ask, out: &mut Answer) -> void:
     p := box(package(f, ask, true))
     bar := Bar { site_nav: f.maybe(), version: f.maybe(), repository: f.maybe(), links: f.pairs() }
     templates := Templates { sources: f.pairs().into_iter().collect() }
-    let examples: Map[string, Example] = f.list(fn(f): example(f)).into_iter().collect()
-    made := render(p, box(bar), box(templates), &examples)
+    made := render(p, box(bar), box(templates), &examples(f))
     out.text("${made.files.len()}")
     for file in &made.files:
         out.text(file.path.clone())

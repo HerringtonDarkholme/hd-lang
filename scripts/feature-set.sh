@@ -14,7 +14,6 @@ selections=(
   "-p hd_command"
   "-p hd_check"
   "-p hd_deps"
-  "-p hd_lsp"
   "-p hd_iface"
   "-p hd_run_wasmtime"
   "-p hd_syntax"

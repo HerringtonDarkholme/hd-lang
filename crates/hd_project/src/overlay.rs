@@ -13,8 +13,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::{SourceEntry, SourceSet, content_stamp, file_skim::FileSkim};
 use hd_base::Hash128;
-use hd_project::{SourceEntry, SourceSet, content_stamp, file_skim::FileSkim};
 
 type Files = BTreeMap<String, (Arc<[u8]>, Hash128)>;
 
@@ -146,7 +146,7 @@ impl SourceSet for Detached {
 #[cfg(test)]
 mod tests {
     use super::Overlay;
-    use hd_project::{MemorySources, SourceSet};
+    use crate::{MemorySources, SourceSet};
 
     #[test]
     fn an_overlay_replaces_and_adds_files_in_path_order() {

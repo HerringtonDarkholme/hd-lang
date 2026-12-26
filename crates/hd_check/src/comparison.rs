@@ -88,39 +88,9 @@ pub struct DiscardedExpression {
     pub standard_dbg: bool,
 }
 
-/// A member a completion offers after `.` (`hd lsp`): a field the
-/// receiver's type declares and the checking module sees, or a method a
-/// receiver of that type may call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Member {
-    pub name: String,
-    pub method: bool,
-    pub deprecated: bool,
-    /// A field's type, as diagnostics print it; empty for a method.
-    pub detail: String,
-    /// The field, or the method a call on the receiver resolves to: an
-    /// inherent method, else its trait's declaration of it.
-    pub def: hd_base::DefId,
-}
-
-/// A written name of a local, where a body declares or uses it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mention {
-    /// The syntax whose first identifier is the name.
-    pub node: NodeIdx,
-    /// Its index among the body's locals.
-    pub local: LocalId,
-    /// The syntax that declared it.
-    pub declared: NodeIdx,
-    /// Its type, as diagnostics print it.
-    pub ty: String,
-}
-
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceFacts {
-    /// The members of the value that a completion asks about.
-    pub members: Vec<Member>,
     pub comparisons: Vec<Comparison>,
     pub bindings: Vec<Binding>,
     pub patterns: Vec<VariantPattern>,
@@ -134,8 +104,6 @@ pub struct SourceFacts {
     pub nested_steps: Vec<NodeIdx>,
     /// Written targets carrying a lifecycle mark, or all targets for references.
     pub uses: Vec<hd_iface::facts::WrittenUse>,
-    /// The names of locals, which only a query asks for.
-    pub mentions: Vec<Mention>,
 }
 
 impl SourceFacts {
@@ -230,24 +198,6 @@ impl SourceFacts {
                 def,
                 member,
                 span: hd_base::Span { file, lo, hi },
-            });
-        }
-        for _ in 0..r.count() {
-            let (name, of) = (r.str().to_owned(), r.u8());
-            out.members.push(Member {
-                name,
-                method: bit(of, 0),
-                deprecated: bit(of, 1),
-                detail: r.str().to_owned(),
-                def: tables.def(r.u32())?,
-            });
-        }
-        for _ in 0..r.count() {
-            out.mentions.push(Mention {
-                node: node(&mut r),
-                local: LocalId::from_raw(r.u32()),
-                declared: node(&mut r),
-                ty: r.str().to_owned(),
             });
         }
         (r.ok() && r.at_end()).then_some(out)

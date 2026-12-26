@@ -1,0 +1,270 @@
+## An editor's questions about a name (`cli.lsp.hover`, `cli.lsp.definition`,
+## `cli.lsp.references`) and what the examples of `hd doc` name, answered from
+## the maps of the modules asked about ([`NameMap`]), which the driver kept.
+##
+## A job is `editor`, then on its first line
+##
+## - `refers MODULE OFFSET`: what the name at the byte refers to;
+## - `uses MODULE OFFSET`: that, and every place that names it in the modules of
+##   the lines after, and where it is declared;
+## - `facts`: what each name of the modules of the lines after refers to.
+##
+## rust-analyzer and gopls resolve again on each request and keep the results
+## in a query cache; an index such as scip is made ahead. The map of a module
+## is both: made by its check, and kept under its key.
+##
+## Cost: one read of each map named, and for a declaration elsewhere one parse
+## of its file.
+use pkg.driver.Driver
+use pkg.ide.declared.{Declarations, declarations}
+use pkg.ide.names.{Name, NameMap, read_map}
+use pkg.ide.placed.{Places, unit_places}
+use pkg.ide.wire.{LOCAL, MODULE, At, Fact, Facts, Reference, Use, write_facts, write_reference}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
+use pkg.resolve.unit.build_unit
+use pkg.resolve.world.{Questions, Store, read_job}
+use pkg.types.intern.{IMPL, ITEM as ITEM_PATH, MODULE as MODULE_PATH, NONE}
+
+## The lines of an editor's job, or `.None` for another.
+pub fn asked(job: &List[u8]) -> List[string]?:
+    if !job.starts_with(&"editor ".to_utf8()):
+        return .None
+    .Some([for l in string::from_utf8_lossy(job.clone()).lines() => l])
+
+## The answer to such a job.
+pub fn answer(lines: &List[string], store: *mut Store, live: *mut dyn Questions) -> List[u8]:
+    words := [for w in lines[0].split(" ") => w]
+    let mut e = Editor { store, live, places: unit_places(store.names, live) }
+    if words[1] == "facts":
+        return write_facts(&[for m in lines.iter().skip(1) => e.facts(*m)])
+    offset := words[3].parse::[u32]().expect("the driver writes an offset")
+    let .Some((at, name)) = e.name_at(words[2], offset) else:
+        return write_reference(.None, &[])
+    found := e.reference(at, &name)
+    if words[1] == "refers":
+        return write_reference(.Some(found), &[])
+    if found.kind == MODULE:
+        return write_reference(.None, &[])
+    let mut uses = if name.kind == LOCAL:
+        e.local_uses(words[2], name.declared)
+    else:
+        e.uses(&lines.slice(1, lines.len()), name.def)
+    # One declared elsewhere, or where no check of this run looked.
+    for declared in found.declared.as_ref():
+        if !uses.iter().any(fn(u): u.at == *declared):
+            uses.push(Use { at: declared.clone(), declares: true })
+    write_reference(.Some(found), &uses)
+
+# One module as an editor asks about it.
+struct Asked:
+    path: string
+    src: *Src
+    map: NameMap
+
+struct Editor:
+    store: *mut Store
+    live: *mut dyn Questions
+    places: Places
+    modules: Map[string, *Asked] = {}
+    declared: Map[string, *mut Declarations] = {}
+
+impl Editor:
+    fn names(&self) -> *mut Names:
+        self.store.names
+
+    fn source(&mut self, module: string) -> *Src:
+        key := self.live.ask("key", module)
+        file := self.live.file(key, module)
+        box(Src::of(0, file.parse, file.text, true))
+
+    fn module(&mut self, path: string) -> *Asked:
+        match self.modules.get(&path):
+            .Some(m) => return *m
+            .None => pass
+        # A module that no check gave a map of, as one whose unit has an error,
+        # names nothing.
+        map := read_map(self.live.give("map", path), self.names()).unwrap_or(NameMap {})
+        m := box(Asked { path, src: self.source(path), map })
+        self.modules[path] = m
+        m
+
+    # The name that the byte `offset` is in or just after, and what it is.
+    fn name_at(&mut self, path: string, offset: u32) -> (*Asked, Name)?:
+        m := self.module(path)
+        tokens := &m.src.parse.tokens
+        after := u32(tokens.start.partition_point(fn(s): *s <= offset))
+        for back in 1u32..3:
+            if back > after || !m.src.is_ident(after - back):
+                continue
+            if m.src.token_span(after - back).hi < offset:
+                continue
+            for name in m.map.at(after - back).iter().take(1):
+                return .Some((m, (*name).clone()))
+            return .None
+        .None
+
+    fn at(&self, m: *Asked, token: u32) -> At:
+        s := m.src.token_span(token)
+        At { module: m.path, lo: s.lo, hi: s.hi }
+
+    fn reference(&mut self, m: *Asked, name: &Name) -> Reference:
+        s := m.src.token_span(name.token)
+        let mut out = Reference {
+            name: m.src.text(name.token),
+            lo: s.lo,
+            hi: s.hi,
+            kind: name.kind,
+            ty: name.ty,
+        }
+        if name.kind == LOCAL:
+            if name.declared != NONE:
+                out.declared = .Some(self.at(m, name.declared))
+            return out
+        out.module = self.names().module_of(name.def)
+        if name.kind == MODULE:
+            out.declared = .Some(At { module: out.module, lo: 0, hi: 0 })
+            return out
+        out.path = member_path(self.names(), name.def)
+        out.declared = self.declaration(m, name.def)
+        out
+
+    # Where `def` is declared, which `m` names.
+    fn declaration(&mut self, m: *Asked, def: u32) -> At?:
+        for n in &m.map.names:
+            if n.def == def && n.declares:
+                return .Some(self.at(m, n.token))
+        match self.places.of(def):
+            .Some((module, _, _)) =>
+                if !self.declared.contains_key(&module):
+                    rows := self.places.rows(module)
+                    self.declared[module] = box(declarations(self.source(module), &rows))
+                self.named(module, def)
+            .None => self.private(def)
+
+    fn named(&mut self, module: string, def: u32) -> At?:
+        let mut d = self.declared.get(&module).copied()?
+        token := d.name(self.names(), def)?
+        s := d.src.token_span(token)
+        .Some(At { module, lo: s.lo, hi: s.hi })
+
+    # Where the private item `def` is, which no interface has: an input of a
+    # session sees those of `src/lib.hd` (`cli.repl.package.lib`). Cost: one
+    # lowering of that module.
+    fn private(&mut self, def: u32) -> At?:
+        module := self.names().module_of(def)
+        if !self.declared.contains_key(&module):
+            job := self.live.give("module", module)
+            if job.is_empty():
+                return .None
+            let (_, asked) = read_job(self.names(), self.live, job)
+            let mut unit = asked
+            unit.over = true
+            built := build_unit(&mut unit, self.store)
+            self.declared[module] = box(declarations(unit.mods[0].src, &built.anchors[0]))
+        self.named(module, def)
+
+    fn local_uses(&mut self, path: string, declared: u32) -> List[Use]:
+        m := self.module(path)
+        [for n in &m.map
+            .names if n.kind == LOCAL && declared != NONE && n.declared == declared => Use {
+            at: self.at(m, n.token),
+            declares: n.declares,
+        }]
+
+    # The names of `def` that a check read, in the order of `modules`.
+    fn uses(&mut self, modules: &List[string], def: u32) -> List[Use]:
+        let mut out: List[Use] = []
+        for path in modules:
+            m := self.module(*path)
+            for n in &m.map.names:
+                if n.def == def && n.kind != LOCAL && !n.guessed:
+                    out.push(Use { at: self.at(m, n.token), declares: n.declares })
+        out
+
+    fn facts(&mut self, path: string) -> Facts:
+        m := self.module(path)
+        let mut out = Facts { module: path, needs: m.map.needs.clone() }
+        let mut borrows: Map[u32, (u32, u32)] = {}
+        for (token, first, last) in &m.map.borrows:
+            borrows[token] = (first, last)
+        let mut before: u32? = .None
+        for n in &m.map.names:
+            # The nearest of the names at one token.
+            if before == .Some(n.token):
+                continue
+            before = .Some(n.token)
+            names := self.names()
+            s := m.src.token_span(n.token)
+            let mut fact = Fact {
+                of: Reference {
+                    name: m.src.text(n.token),
+                    lo: s.lo,
+                    hi: s.hi,
+                    kind: n.kind,
+                    ty: n.ty,
+                },
+            }
+            if n.kind == LOCAL:
+                if n.declared != NONE:
+                    at := m.src.token_span(n.declared)
+                    fact.binding = .Some((at.lo, at.hi))
+                if n.declares:
+                    for (first, last) in borrows.get(&n.token):
+                        lo := m.src.token_span(first).lo
+                        fact.borrows = .Some((lo, m.src.token_span(last).hi))
+            else:
+                fact.of.module = names.module_of(n.def)
+                if n.kind != MODULE:
+                    fact.of.path = member_path(names, n.def)
+            out.facts.push(fact)
+        out
+
+## The name of `def` below its module, as documentation pages name it: a member
+## after its type's name, a method of an implementation after the trait's, or
+## the type's when it has none.
+pub fn member_path(names: &Names, def: u32) -> string:
+    paths := &names.paths
+    name := paths.segment(def)
+    owner := paths.parent(def)
+    kind := if owner == NONE: MODULE_PATH else: paths.kind(owner)
+    if kind == ITEM_PATH:
+        return "${paths.segment(owner)}.$name"
+    if kind == IMPL:
+        return "${implemented(paths.segment(owner))}.$name"
+    name
+
+# The first type of the head of an implementation, `impl[T] Trait for Type` or
+# `impl[T] Type`, without its arguments.
+fn implemented(head: string) -> string:
+    let rest = head.strip_prefix("impl").unwrap_or(head)
+    if rest.starts_with("["):
+        let depth = 0
+        for (i, c) in rest.char_indices():
+            if c == '[':
+                depth += 1
+            else if c == ']':
+                depth -= 1
+            if depth == 0:
+                rest = rest.slice(i + 1, rest.len())
+                break
+    let word = ""
+    for c in rest.chars():
+        if c == '_' || c.is_alphanumeric():
+            word += c.to_string()
+        else if !word.is_empty() && word != "mut":
+            break
+        else:
+            word = ""
+    word
+
+tests:
+    use std.testing.assert_equal
+
+    it("names the owner of a method as a page does"):
+        for (head, owner) in [
+            ("impl Path", "Path"),
+            ("impl[T] Show for List[T]", "Show"),
+            ("impl[T < A[B[T]], N] &mut Heap[T]", "Heap"),
+        ]:
+            assert_equal(implemented(head), owner)

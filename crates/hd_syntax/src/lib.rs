@@ -4,7 +4,6 @@ pub mod columns;
 mod docs;
 pub mod format_spec;
 mod green;
-pub mod highlight;
 mod names;
 mod parse;
 mod skim;

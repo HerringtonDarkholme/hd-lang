@@ -1,22 +1,15 @@
 # The lexer's stage (#3384), for texts that no file's parse covers: a
-# signature, a line of the REPL, a doc test. One instance serves every text
-# of a process, since starting one costs more than lexing such a text.
+# signature, a doc test. One instance serves every text of a process, since
+# starting one costs more than lexing such a text.
 #
-# It asks for its next job: a text, then one byte that says what to give of
-# it. `t` is its token columns, as the syntax stage gives them. `h` is its
-# highlighting, a line's: column 1 holds each colored span (start, end and
-# class) and column 2 each operator of several characters (start and end).
-# An empty job ends it.
+# It asks for its next job: a text and one byte more, whose token columns it
+# gives as the syntax stage does. An empty job ends it.
 #
 # Cost: one lex of each text, and one call per column. Nothing stays
 # between jobs.
 use pkg.host.Compiler
-use pkg.syntax.columns.{encode, give_tokens, word}
-use pkg.syntax.highlight.spans
+use pkg.syntax.columns.{encode, give_tokens}
 use pkg.syntax.lexer.lex
-
-# The byte `h`.
-let HIGHLIGHT: u8 = 0x68
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -25,22 +18,6 @@ pub fn main() -> void $ Compiler:
         if job.is_empty():
             return
         compiler.answer(&mut job)
-        if job.pop() == .Some(HIGHLIGHT):
-            highlight(compiler, string::from_utf8_lossy(job))
-        else:
-            lexed := lex(job)
-            give_tokens(compiler, &lexed.tokens, &encode(&lexed.diagnostics))
-
-fn highlight(compiler: *mut dyn Compiler, line: string) -> void:
-    let mut operators: List[(usize, usize)] = []
-    let mut colored: List[u8] = []
-    for span in &spans(line, &mut operators):
-        word(&mut colored, u32(span.lo))
-        word(&mut colored, u32(span.hi))
-        colored.push(span.class.number())
-    compiler.bytes(1, &colored)
-    let mut plain: List[u8] = []
-    for pair in &operators:
-        word(&mut plain, u32(pair._0))
-        word(&mut plain, u32(pair._1))
-    compiler.bytes(2, &plain)
+        _ := job.pop()
+        lexed := lex(job)
+        give_tokens(compiler, &lexed.tokens, &encode(&lexed.diagnostics))

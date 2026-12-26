@@ -1,0 +1,122 @@
+## Positions as the protocol counts them (`cli.lsp.position`): a line from 0,
+## ended by LF as the compiler counts lines, and an offset in it, counted in
+## the units of the encoding that the session agreed on.
+use std.cmp.{max, min}
+
+## The unit of a position's `character`.
+@derive(Eq, Clone, Debug)
+pub enum Encoding:
+    Utf8
+    Utf16
+    Utf32
+
+## The encoding that the server takes of those that a client offers.
+pub fn choose(offered: &List[string]) -> Encoding:
+    if offered.contains(&"utf-8"):
+        return .Utf8
+    if offered.contains(&"utf-32"): .Utf32 else: .Utf16
+
+impl Encoding:
+    ## The protocol's name for it.
+    pub fn name(&self) -> string:
+        match self:
+            .Utf8 => "utf-8"
+            .Utf16 => "utf-16"
+            .Utf32 => "utf-32"
+
+    fn units(&self, c: char) -> usize:
+        match self:
+            .Utf8 => c.len_utf8()
+            .Utf16 =>
+                if c.to_u32() > 0xFFFF: 2 else: 1
+            .Utf32 => 1
+
+## Where the lines of a text start. Cost: one pass over the text, then each
+## lookup a search and a walk over one line.
+pub struct Lines:
+    text: string
+    starts: List[usize]
+
+impl Lines:
+    pub fn new(text: string) -> Lines:
+        let mut starts: List[usize] = [0]
+        for (i, b) in text.to_utf8().iter().enumerate():
+            if *b == 0x0A:
+                starts.push(i + 1)
+        Lines { text, starts }
+
+    ## The line and the character of the byte `offset`, at most the text's end.
+    pub fn at(&self, offset: usize, encoding: &Encoding) -> (usize, usize):
+        end := min(offset, self.text.len())
+        line := self.starts.partition_point(fn(s): *s <= end) - 1
+        let character: usize = 0
+        let at = self.starts[line]
+        for c in self.text.slice(at, self.end(line)).chars():
+            at += c.len_utf8()
+            if at > end:
+                break
+            character += encoding.units(c)
+        (line, character)
+
+    ## The byte of a position. A line past the end is the text's end, a
+    ## character past the line's end is the line's end, and one inside a
+    ## scalar is that scalar's start.
+    pub fn offset(&self, line: usize, character: usize, encoding: &Encoding) -> usize:
+        if line >= self.starts.len():
+            return self.text.len()
+        let at = self.starts[line]
+        let left = character
+        for c in self.text.slice(at, self.end(line)).chars():
+            n := encoding.units(c)
+            if left < n:
+                break
+            left -= n
+            at += c.len_utf8()
+        at
+
+    # Where the line `line` ends, before its LF.
+    fn end(&self, line: usize) -> usize:
+        if line + 1 < self.starts.len(): self.starts[line + 1] - 1 else: self.text.len()
+
+## `text` with the bytes `lo..hi` replaced by `by`.
+pub fn spliced(text: string, lo: usize, hi: usize, by: string) -> string:
+    "${text.slice(0, lo)}$by${text.slice(max(lo, hi), text.len())}"
+
+# The name that a completion analyzes where none is written yet.
+let PLACEHOLDER: string = "hd_completion_placeholder"
+
+## `text` with a name at the byte `offset`: what it will parse as once one is
+## written there, so `p.` and `let x = ` read as they will (`cli.lsp.completion`).
+pub fn with_name(text: string, offset: usize) -> string:
+    writing := text.slice(0, offset)
+        .chars()
+        .last()
+        .is_some_and(fn(c): c == '_' || c.is_alphanumeric())
+    if writing: text else: spliced(text, offset, offset, PLACEHOLDER)
+
+tests:
+    use std.testing.assert_equal
+
+    it("counts a column in the units of the encoding"):
+        text := "ab\né😀x\n"
+        lines := Lines::new(text)
+        for (encoding, character) in [(Encoding.Utf8, 6), (Encoding.Utf16, 3), (Encoding.Utf32, 2)]:
+            at := lines.offset(1, character, &encoding)
+            assert_equal(text.slice(at, text.len()), "x\n")
+            assert_equal(lines.at(at, &encoding), (1, character))
+        # Past the line's end is its end; past the text is its end; inside a
+        # scalar is its start.
+        assert_equal(lines.offset(0, 99, &Encoding.Utf16), 2)
+        assert_equal(lines.offset(9, 0, &Encoding.Utf16), text.len())
+        assert_equal(lines.offset(1, 2, &Encoding.Utf16), 5)
+        assert_equal(lines.at(99, &Encoding.Utf16), (2, 0))
+
+    it("takes UTF-8, then UTF-32, then the protocol's own"):
+        assert_equal(choose(&["utf-32", "utf-8"]), .Utf8)
+        assert_equal(choose(&["utf-16", "utf-32"]), .Utf32)
+        assert_equal(choose(&[]), .Utf16)
+
+    it("writes a name where none is being written"):
+        assert_equal(with_name("p.", 2), "p.$PLACEHOLDER")
+        assert_equal(with_name("p.x + 1", 3), "p.x + 1")
+        assert_equal(with_name("f() + 1", 2), "f(${PLACEHOLDER}) + 1")

@@ -1,23 +1,17 @@
-//! What [`crate::lex`] and [`crate::highlight`] call: the hd program that
-//! [`install_lexer`] gave.
+//! What [`lex`] calls: the hd program that [`install_lexer`] gave.
 
 use hd_base::{FileId, Span};
 use hd_diag::{Code, Diagnostic, Severity};
 
 use crate::Lexed;
-use crate::highlight::Spans;
 
-/// Lexes a text and highlights a line, or says why it could not.
-#[derive(Clone, Copy)]
-pub struct Lexer {
-    pub lex: fn(&str) -> Result<Lexed, String>,
-    pub highlight: fn(&str) -> Result<Spans, String>,
-}
+/// Lexes a text, or says why it could not.
+pub type Lexer = fn(&str) -> Result<Lexed, String>;
 
 static LEXER: std::sync::OnceLock<Lexer> = std::sync::OnceLock::new();
 
-/// Gives [`lex`] and [`crate::highlight`] what they call, for the rest of
-/// the process. The first one stays.
+/// Gives [`lex`] what it calls, for the rest of the process. The first one
+/// stays.
 pub fn install_lexer(lexer: Lexer) {
     let _ = LEXER.set(lexer);
 }
@@ -40,8 +34,10 @@ pub fn lex(source: &[u8]) -> Lexed {
             fixes: Vec::new(),
         });
     };
-    installed()
-        .and_then(|lexer| (lexer.lex)(text))
+    LEXER
+        .get()
+        .ok_or_else(|| "no lexer is installed".to_owned())
+        .and_then(|lexer| lexer(text))
         .unwrap_or_else(|why| no_tokens(crate::parse::internal_error(&why)))
 }
 
@@ -50,10 +46,4 @@ fn no_tokens(why: Diagnostic) -> Lexed {
         diagnostics: vec![why],
         ..Lexed::default()
     }
-}
-
-pub(crate) fn installed() -> Result<&'static Lexer, String> {
-    LEXER
-        .get()
-        .ok_or_else(|| "no lexer is installed".to_owned())
 }

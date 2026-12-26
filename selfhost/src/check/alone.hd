@@ -509,6 +509,15 @@ pub fn asked_after(source: string) -> (SourceFacts, *Src):
         out.extend(&c.taken.facts)
     (out, src)
 
+## The module `source`, the last of its unit, with every name that it writes
+## noted, as an editor asks for: it may have errors.
+pub fn named_module(source: string) -> (UnitIn, UnitOut, *Module, List[Checked]):
+    let (mut unit, built) = unit_after(library(), source, false, .Some(true))
+    k := unit.mods.len() - 1
+    unit.mods[k].names = true
+    let (m, checked) = checked_in(&unit, &built, k)
+    (unit, built, m, checked)
+
 # What test cases read of std.
 let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"
 

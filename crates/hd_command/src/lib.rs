@@ -19,6 +19,7 @@ mod doc_facts;
 mod doc_include;
 mod doc_stage;
 mod durable_cmd;
+mod editor;
 mod engine;
 mod fix;
 mod fmt_cmd;

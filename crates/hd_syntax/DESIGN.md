@@ -333,8 +333,7 @@ Columns that fail are a stage bug, reported as an internal error. Cost:
 O(column bytes), one copy per column (`work::count_column_copies`).
 `TokenBuf::symbols` does not cross: the driver interns them.
 
-A text that no file's parse covers, as a signature or a line of the REPL,
-is lexed or highlighted by the `lex` stage
-(`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
+A text that no file's parse covers, as a signature, is lexed by the `lex`
+stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
 (`Columns::finish_tokens`).

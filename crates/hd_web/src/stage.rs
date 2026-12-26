@@ -1,5 +1,4 @@
-//! The stages of the page's compiler, for a build and for the editor's
-//! documentation: one module that `hd_stages` holds packed, which the page runs
+//! The stages of the page's compiler, for a build and for the editor: one module that `hd_stages` holds packed, which the page runs
 //! beside this one (`compiler-host.ts`), since a Wasm module cannot run
 //! another.
 
@@ -36,11 +35,10 @@ pub struct Page {
 /// # Errors
 /// A stage is selected already.
 pub fn install(page: Page) -> Result<(), String> {
-    document_with(move |job| {
+    edit_with(move |job, serve| {
         let none = Given::Unit(Box::default());
-        // An answer asks for nothing: its job holds the texts it reads.
-        let job = [b"doc ", &*job].concat();
-        answered("doc", page.front()?.run(job, none, &mut |_| Vec::new())?)
+        let job = [b"lsp ", &*job].concat();
+        answered("lsp", page.front()?.run(job, none, serve)?)
     });
     // One key for all: the frame holds them.
     let key = hd_base::hash128(packed::FRAME);
@@ -51,25 +49,27 @@ pub fn install(page: Page) -> Result<(), String> {
     )
 }
 
-type Documentation = dyn Fn(Vec<u8>) -> Result<Vec<u8>, String> + Send + Sync;
+type Editor = dyn Fn(Vec<u8>, &mut Serve<'_>) -> Result<Vec<u8>, String> + Send + Sync;
 
-static DOCUMENTATION: OnceLock<Box<Documentation>> = OnceLock::new();
+static EDITOR: OnceLock<Box<Editor>> = OnceLock::new();
 
-/// Has `run` answer the editor's documentation jobs, unless something does
-/// already. Native tests, whose front stage a Node process runs, select
-/// only this.
-pub fn document_with(run: impl Fn(Vec<u8>) -> Result<Vec<u8>, String> + Send + Sync + 'static) {
-    let _ = DOCUMENTATION.set(Box::new(run));
+/// Has `run` do the editor's jobs, unless something does already. Native
+/// tests, whose front stage a Node process runs, select only this.
+pub fn edit_with(
+    run: impl Fn(Vec<u8>, &mut Serve<'_>) -> Result<Vec<u8>, String> + Send + Sync + 'static,
+) {
+    let _ = EDITOR.set(Box::new(run));
 }
 
-/// The answer to `job` (`hd_lsp::documentation`), from an instance that ends
-/// with it, so hovers do not add to a page's memory.
+/// The answer to `job` (`selfhost/src/lsp/page.hd`), during which `serve`
+/// answers what it asks, from an instance that ends with it, so hovers do not
+/// add to a page's memory.
 ///
 /// # Errors
 /// This build has no stage, or it failed.
-pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
-    let run = DOCUMENTATION.get().ok_or_else(|| absent("doc"))?;
-    run(job.to_vec())
+pub fn editor(job: Vec<u8>, serve: &mut Serve<'_>) -> Result<Vec<u8>, String> {
+    let run = EDITOR.get().ok_or_else(|| absent("lsp"))?;
+    run(job, serve)
 }
 
 impl Page {

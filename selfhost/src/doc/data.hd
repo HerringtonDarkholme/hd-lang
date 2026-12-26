@@ -43,6 +43,7 @@ pub enum Fact:
     Local(binding: Spot, ty: string?, borrows: Spot?)
 
 ## What the checker says about one example.
+@derive(Eq, Debug)
 pub struct Example:
     pub facts: List[(Spot, Fact)] = []
     ## The text that runs it in the page, and the capabilities it needs.

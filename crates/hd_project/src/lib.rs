@@ -10,6 +10,7 @@ mod doc_include;
 mod doctest;
 pub mod file_skim;
 mod manifest;
+mod overlay;
 pub mod std_bundle;
 
 use hd_base::SliceSort as _;
@@ -28,6 +29,7 @@ pub use manifest::{
     CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
     HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
 };
+pub use overlay::Overlay;
 
 /// The tokens of a short text, or of a file no stage has read yet.
 fn lex(source: &[u8]) -> hd_syntax::Lexed {

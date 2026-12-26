@@ -118,8 +118,10 @@ Tools and front ends:
   files of the ABI model from it, and the generators of a package's
   JavaScript glue, Rust companion and C header, an hd program that
   `hd_stages` holds.
-- `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
-  [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
+- `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
+  language server behind `hd lsp` and the REPL's rules. The front stage
+  answers the questions; the rest is an hd program that `hd_stages` holds.
+  [language-server.md](language-server.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an
   in-memory store. [DESIGN.md](../../crates/hd_web/DESIGN.md)
 - `hd_wat`: the playground's lazily loaded WAT printer; independent of
@@ -172,6 +174,8 @@ Tools and front ends:
   the ownership passes and the inliner.
 - [ownership.md](ownership.md): counts per instance, pointer loans
   (model A) and raw buffers.
+- [language-server.md](language-server.md): `hd lsp`, what an editor asks
+  the compiler, the REPL's rules and the playground's editor.
 - [live-execution.md](live-execution.md): the REPL, the execution journal
   and replay.
 - [durable-runs.md](durable-runs.md): durable runs: the journal on disk,

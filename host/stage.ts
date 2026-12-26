@@ -181,6 +181,9 @@ function instance(
       hash_seed: () => caller.hashSeed(),
       // A stage that ends drops its pending wait, which holds nothing here.
       abort: () => {},
+      // Which facts are evaluated, for a report that names them: a stage's
+      // report needs its message alone.
+      fact: () => {},
       path_is_windows: () => Number(caller.windowsPaths ?? false),
       // The report follows on standard error, until the trap.
       panic: () => {

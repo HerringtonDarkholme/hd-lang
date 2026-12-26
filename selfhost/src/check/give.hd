@@ -7,7 +7,9 @@
 ## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job asks for
 ## its facts ([`ModIn.facts`]) a length and their bytes (`check.facts_wire`):
 ## those of its headers and of its bodies that ended as `CHECKED`, or as
-## `REFUSED` when it asks for these too. After them what the check of its host
+## `REFUSED` when it asks for these too. A module that an editor asks about
+## ([`ModIn.names`], [`ModIn.complete`]) has a length and the bytes of the answer
+## (`pkg.ide.names`, `pkg.ide.complete`), which the driver does not read. After them what the check of its host
 ## capability traits gives beside its own errors ([`write_hosts`]), and its
 ## part of the checks of its unit's modules together (`check.joint`): a count,
 ## where each place that an error may be at starts and ends, and a blob that a
@@ -65,6 +67,9 @@ use pkg.check.members.Asks
 use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.told.{Told, nothing_told}
+use pkg.ide.complete.complete
+use pkg.ide.names.{name_map, write_map}
+use pkg.lint.facts.SourceFacts
 use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.diag.Diags
 use pkg.check.summary.write_summary
@@ -179,11 +184,34 @@ pub fn checked_bodies(
             write_cases(names, cases, &mut out)
         if unit.mods[k].facts.is_some():
             out.take_blob(replace(&mut noted[k], []))
+        if unit.mods[k].names || unit.mods[k].complete.is_some():
+            broken := twice || !errors[k].rows.is_empty()
+            out.take_blob(editor_blob(unit, built, k, &modules[k], &facts[k], parts, broken))
         out.raw(&hosts[k])
         write_joint(names, &joints[k], &mut out)
         out.take_blob(replace(&mut summaries[k], []))
     out.bytes.append(&mut rows.bytes)
     out.bytes
+
+# What an editor asks of the module `k`: what may be written at a place, or the
+# map of the names that it writes (`pkg.ide`).
+fn editor_blob(
+    unit: &UnitIn,
+    built: &UnitOut,
+    k: usize,
+    module: &(*Module, List[Checked]),
+    facts: &SourceFacts,
+    parts: &Parts,
+    broken: bool,
+) -> List[u8]:
+    m := module._0
+    checked := &module._1
+    scopes := &built.scopes[k]
+    anchors := &built.anchors[k]
+    for offset in unit.mods[k].complete:
+        for live in unit.answers.live:
+            return complete(m, offset, facts, scopes, anchors, live)
+    write_map(&name_map(m, checked, facts, anchors, scopes, parts, broken), m.u.names)
 
 # What the check of each module's declarations found: the errors that belong
 # to no body, in source order, and why some declaration is not judged; what
@@ -406,14 +434,14 @@ tests:
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         plain := frame(source, "")
         asked := frame(source, "facts 0\n")
-        # A length, and the ten counts and the one binding of 21 bytes.
-        assert_equal(asked.len() - plain.len(), 4 + 10 * 4 + 21)
+        # A length, and the eight counts and the one binding of 21 bytes.
+        assert_equal(asked.len() - plain.len(), 4 + 8 * 4 + 21)
         assert_equal(frame(source, "facts 1\n"), asked)
         # A body with an error gives them only when asked for too.
         broken := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"
         gone := frame(broken, "")
-        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 10 * 4)
-        assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 10 * 4 + 21)
+        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 8 * 4)
+        assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 8 * 4 + 21)
 
     it("gives the test cases only to a job that says what the runner binds"):
         source := "fn f(a: u8) -> u8: a\n"
