@@ -54,9 +54,10 @@ gets, entry by entry.
   pass, known, fail and unsupported counts.
 - **Skim against full parse.** `selfhost/tests/skim.hd` compares the
   declarations that the skim finds with the full parse's.
-- **Parser fuzzing.** `crates/hd_syntax/tests/all/fuzz.rs` runs
-  `fixed_budget_parser_fuzz_has_no_panic` with a deterministic byte
-  generator. `tools/tasks/fuzz-programs.hd` runs generated programs
+- **Parser corpus and fuzzing.** `selfhost/tests/corpus.hd` parses std, the
+  examples, the conformance suite and the stage cases, checks that each
+  tree gives back its text, and does the same for random bytes and for std
+  sources with random edits, from fixed seeds. `tools/tasks/fuzz-programs.hd` runs generated programs
   through a selected `hd` binary.
 
 ### 8.4 Stage Fixtures

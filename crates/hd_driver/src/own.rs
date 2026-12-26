@@ -284,9 +284,9 @@ impl Env<'_> {
                 ""
             };
             format!(
-                "`{path}` %{}: {what} : {}{open}",
+                "`{path}` %{}: {what} : {:?}{open}",
                 s.inst,
-                hd_iface::show_ty(&names, s.ty)
+                names.pool.get(s.ty)
             )
         };
         Err(NotImplemented::bug(

@@ -1,0 +1,214 @@
+## Tests of the lexer: which tokens, comments and lines a text has.
+use pkg.syntax.lexer.{CONTINUES_STRING, DOC, HAS_TAB, Lexed, MODULE_DOC, NONE, PLAIN, lex}
+use pkg.syntax.token.{
+    AMP,
+    CHAR,
+    COMMA,
+    DOT_DOT_EQ,
+    ELLIPSIS,
+    EQ,
+    ERROR,
+    FORMAT_SPEC,
+    IDENT,
+    KW_DYN,
+    KW_MUT,
+    LIFETIME,
+    L_BRACKET,
+    L_PAREN,
+    NUMBER,
+    RAW_IDENT,
+    R_BRACKET,
+    R_PAREN,
+    SHR_EQ,
+    STAR_STAR,
+    STRING,
+    STR_HEAD,
+    STR_TAIL,
+}
+use std.testing.{assert, assert_equal}
+
+fn lexed(text: string) -> Lexed:
+    lex(text.to_utf8())
+
+fn codes(text: string) -> List[string]:
+    [for d in &lexed(text).diagnostics => d.code]
+
+# The tokens' kinds of a text that the lexer reports nothing in.
+fn kinds(text: string) -> List[u8]:
+    found := lexed(text)
+    assert(found.diagnostics.is_empty(), reason=text)
+    found.tokens.kind.clone()
+
+# The 1-based line and column of each diagnostic, with its code.
+fn places(text: string) -> List[(usize, u32, string)]:
+    found := lexed(text)
+    t := &found.tokens
+    [for d in &found.diagnostics => (
+        t.line_of(d.lo) + 1,
+        d.lo - t.line_start[t.line_of(d.lo)] + 1,
+        d.code,
+    )]
+
+tests:
+    it("reads a duration and a radix number as one token each"):
+        assert_equal(
+            kinds("500ms 30s 1_500ms 90min 1h 0xffB ms min"),
+            [NUMBER, NUMBER, NUMBER, NUMBER, NUMBER, NUMBER, IDENT, IDENT],
+        )
+        assert(codes("0xFF_u8").contains(&"invalid-token"))
+
+    # `lex.lifetime.form`: a closing `'` makes a character literal.
+    it("a name after an apostrophe with no closing quote is a lifetime"):
+        for (text, expected) in [
+            ("'a'", [CHAR]),
+            ("'\\n'", [CHAR]),
+            ("'_'", [CHAR]),
+            ("' '", [CHAR]),
+            ("'a", [LIFETIME]),
+            ("'ab", [LIFETIME]),
+            ("&'a mut T", [AMP, LIFETIME, KW_MUT, IDENT]),
+            ("['a, T]", [L_BRACKET, LIFETIME, COMMA, IDENT, R_BRACKET]),
+        ]:
+            assert_equal(kinds(text), expected, reason=text)
+        assert_equal(lexed("'ab'").tokens.kind, [CHAR])
+        assert(!codes("'ab'").is_empty())
+
+    it("tells documentation from a comment"):
+        found := lexed(
+            "## The module.\n\n## docs\nfn café(x: i32) -> string:\n    r\"hello \$x\" # tail\n",
+        )
+        assert(found.diagnostics.is_empty())
+        assert_equal(found.tokens.com_kind, [MODULE_DOC, DOC, PLAIN])
+
+    it("a raw identifier is one token, a reserved word's too"):
+        text := "`type` `name` `_x` `été`"
+        assert_equal(kinds(text), [RAW_IDENT, RAW_IDENT, RAW_IDENT, RAW_IDENT])
+        assert_equal(lexed(text).tokens.end[0], 6)
+        for bad in ["``", "`x", "`1a`", "`a b`", "`_`"]:
+            assert(codes(bad).contains(&"invalid-token"), reason=bad)
+
+    it("takes a name that mixes scripts"):
+        for (text, kind) in [("аbc", IDENT), ("aαя", IDENT), ("`аbc`", RAW_IDENT), ("日本a", IDENT)]:
+            assert_equal(kinds(text), [kind], reason=text)
+
+    it("takes the longest operator"):
+        assert_equal(
+            kinds("dyn Show ...= ..= >>= **="),
+            [KW_DYN, IDENT, ELLIPSIS, EQ, DOT_DOT_EQ, SHR_EQ, STAR_STAR, EQ],
+        )
+
+    it("the first colon outside brackets starts a format spec"):
+        specs := fn(text: string) -> List[string]:
+            found := lexed(text)
+            assert(found.diagnostics.is_empty(), reason=text)
+            t := &found.tokens
+            [for i in 0..t.len() if t.kind[i] == FORMAT_SPEC => text.slice(
+                usize(t.start[i]),
+                usize(t.end[i]),
+            )]
+        assert_equal(specs("\"\${x:>8.2} \${y:#x}\""), [":>8.2", ":#x"])
+        # `#` and `"` in a spec are text; the nested string has its own spec.
+        assert_equal(specs("\"\${f(\"\${a:<3}\"):\"^9}\""), [":<3", ":\"^9"])
+        assert_equal(specs("\"\${x:::>8}\""), [":>8"])
+        for none in [
+            "\"\${T::zero()}\"",
+            "\"\${f(fn(x): x + 1)}\"",
+            "\"\${xs[a.b(fn(): 1)]}\"",
+            "\"\${P { x: 1 }}\"",
+            "\"\$host:\$port\"",
+            "\"a: \${b}\"",
+        ]:
+            assert_equal(specs(none), [], reason=none)
+        # A spec never crosses a line.
+        assert(!codes("\"\${x:>8\n}\"").is_empty())
+
+    it("reads multiline, raw and nested strings"):
+        text := "\"\"\"first\nsecond\"\"\" r\"\\q\" \"outer \${call(\"inner \${x}\")}\""
+        assert_equal(
+            kinds(text),
+            [
+                STRING,
+                STRING,
+                STR_HEAD,
+                IDENT,
+                L_PAREN,
+                STR_HEAD,
+                IDENT,
+                STR_TAIL,
+                R_PAREN,
+                STR_TAIL,
+            ],
+        )
+        assert(lexed(text).tokens.line_flags[1] & CONTINUES_STRING != 0)
+
+    it("reads every family of numbers"):
+        for text in [
+            "0",
+            "1_000",
+            "1.25",
+            "6e23",
+            "9.0e-2",
+            "0b1010",
+            "0B1010",
+            "0o755",
+            "0O755",
+            "0xCAFE",
+            "0Xcafe",
+            "0b_1010_0110",
+            "0B_1",
+            "0o_7_5",
+            "0O_7",
+            "0x_FF_FF_00",
+            "0X_a",
+        ]:
+            assert_equal(kinds(text), [NUMBER], reason=text)
+
+    it("refuses a number of a base with a wrong digit or separator"):
+        for text in ["0o8", "0O8", "0x", "0X", "0b2", "0B2", "0b1z", "0b12", "0x1fs"]:
+            assert(codes(text).contains(&"syntax-error"), reason=text)
+        for text in ["0x_", "0b__1", "0O7_"]:
+            assert(codes(text).contains(&"invalid-token"), reason=text)
+
+    it("a line of only a comment has an indentation and no token"):
+        text := "# plain\n    # indented\n\tname\n"
+        t := lexed(text).tokens
+        assert_equal(t.line_tok[0], NONE)
+        assert_equal(t.line_tok[1], NONE)
+        assert_equal(t.line_indent[1], 4)
+        assert(t.line_flags[2] & HAS_TAB != 0)
+        assert_equal(codes(text), ["tab-whitespace"])
+
+    it("a string with no end is one token"):
+        assert_equal(lexed("\"unfinished").tokens.kind, [ERROR])
+        assert_equal(codes("\"unfinished"), ["unterminated-string"])
+
+    # `lex.line.physical`, `lex.line.crlf`.
+    it("a carriage return and a line feed end one line"):
+        lf := lexed("a := 1\nb := 2\nc := 3\n").tokens
+        crlf := lexed("a := 1\r\nb := 2\r\nc := 3\r\n").tokens
+        assert_equal(crlf.line_start.clone(), [0, 8, 16, 24])
+        assert_equal(crlf.line_first.clone(), lf.line_first.clone())
+        # Each token stands on the same line and column as with `\n` alone.
+        for i in 0..lf.len():
+            line := lf.line_of(lf.start[i])
+            assert_equal(crlf.line_of(crlf.start[i]), line)
+            assert_equal(crlf.start[i] - crlf.line_start[line], lf.start[i] - lf.line_start[line])
+        # A comment ends before the carriage return.
+        noted := lexed("# note\r\nx := 1\r\n").tokens
+        assert_equal(noted.com_end[0] - noted.com_start[0], 6)
+
+    it("counts a diagnostic's line past other endings"):
+        assert_equal(places("a := 1\r\nb := 2\r\nc := 'ab'\r\n"), [(3, 6, "invalid-token")])
+        assert_equal(places("x := \"\"\"a\r\nb\"\"\"\r\ny := 'ab'\r\n"), [(3, 6, "invalid-token")])
+        assert_equal(places("a := 1\rb := 2\n"), [(1, 7, "invalid-token")])
+
+    it("bytes that are not UTF-8 have no token"):
+        let mut after: List[u8] = "fn good() -> void: pass\n".to_utf8()
+        after.push(0xFF)
+        for bytes in [[0xFF], after, [0xF0, 0x9F], [0xFF, 0xFE, 0x0A]]:
+            found := lex(bytes)
+            assert_equal(found.tokens.len(), 0)
+            assert_equal(
+                [for d in &found.diagnostics => (d.code, d.message)],
+                [("invalid-token", "source text is not valid UTF-8")],
+            )

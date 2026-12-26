@@ -77,22 +77,6 @@ impl<'a> Src<'a> {
         };
         range.map(TokenIdx::from_raw)
     }
-    /// The first identifier after the node's first keyword of `kw`.
-    #[must_use]
-    pub fn name_after(&self, n: NodeRef<'_>, kw: TokenKind) -> Option<TokenIdx> {
-        let mut seen = false;
-        for t in self.tokens(n) {
-            match self.tkind(t) {
-                Some(k) if k == kw => {
-                    seen = true;
-                }
-                Some(TokenKind::Ident | TokenKind::RawIdent) if seen => return Some(t),
-                // ruled out: a match on a token kind; every other token comes before the keyword or is not a name.
-                _ => {}
-            }
-        }
-        None
-    }
     #[must_use]
     pub fn first_ident(&self, n: NodeRef<'_>) -> Option<TokenIdx> {
         self.tokens(n)

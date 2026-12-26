@@ -112,13 +112,6 @@ impl Prim {
             Prim::String => "string",
         }
     }
-    #[must_use]
-    pub(crate) const fn is_unsigned(self) -> bool {
-        matches!(
-            self,
-            Prim::U8 | Prim::U16 | Prim::U32 | Prim::U64 | Prim::Usize
-        )
-    }
 }
 
 /// A declared type parameter: (owner item, index).
@@ -165,34 +158,6 @@ impl ConstValue {
             ConstValue::Bool(b) => u64::from(b),
             ConstValue::Char(c) => u64::from(u32::from(c)),
             ConstValue::Str(s) => u64::from(s.raw()),
-        }
-    }
-
-    /// The canonical literal spelling (`types.generic.const.display`): a
-    /// decimal integer, `true` or `false`, or an escaped character or
-    /// string literal. `text` reads a string's text from its path.
-    #[must_use]
-    pub fn literal(self, text: impl FnOnce(PathId) -> String) -> String {
-        let escape = |c: char, quote: char| match c {
-            '\\' => "\\\\".to_owned(),
-            '\n' => "\\n".to_owned(),
-            '\r' => "\\r".to_owned(),
-            '\t' => "\\t".to_owned(),
-            '\0' => "\\0".to_owned(),
-            '$' if quote == '"' => "\\$".to_owned(),
-            c if c == quote => format!("\\{c}"),
-            c if c.is_control() => format!("\\u{{{:x}}}", u32::from(c)),
-            c => c.to_string(),
-        };
-        match self {
-            ConstValue::Int { prim, bits } if prim.is_unsigned() => bits.to_string(),
-            ConstValue::Int { bits, .. } => i64::from_ne_bytes(bits.to_ne_bytes()).to_string(),
-            ConstValue::Bool(b) => b.to_string(),
-            ConstValue::Char(c) => format!("'{}'", escape(c, '\'')),
-            ConstValue::Str(p) => {
-                let body: String = text(p).chars().map(|c| escape(c, '"')).collect();
-                format!("\"{body}\"")
-            }
         }
     }
 

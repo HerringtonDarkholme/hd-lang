@@ -115,6 +115,10 @@ tests:
             ("let mut a = 1\nb := 2\nlet c = f(\nd := 1)\n", ["a", "b", "c"]),
             ("fn f():\n    let inner = 1\ntrait T:\n    fn method(self)\n", ["f", "T"]),
             ("f()\nif x: y\n", []),
+            # An annotation with no end hides no name before it.
+            ("fn earlier() -> void: pass\n@derive(", ["earlier"]),
+            ("fn earlier() -> void: pass\n@derive(Eq", ["earlier"]),
+            ("fn earlier() -> void: pass\n@derive((Eq)", ["earlier"]),
         ]
         for (text, names) in &cases:
             assert_equal(top_level_names(&lex(text.to_utf8()), text), names.clone(), reason=text)

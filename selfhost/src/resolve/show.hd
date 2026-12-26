@@ -437,7 +437,8 @@ pub fn show_ty_full(names: *mut Names, t: u32) -> string:
 
 tests:
     use pkg.resolve.names.new_names
-    use pkg.types.pool.{BOOL, FIXED, NO_DEPS}
+    use pkg.types.intern.TEXT
+    use pkg.types.pool.{BOOL, F64, FIXED, I32, I64, NO_DEPS, POISON, STRING, U64, sum}
 
     it("types print as they are written"):
         names := new_names()
@@ -468,3 +469,114 @@ tests:
         for _ in 0..200:
             t = names.pool.product(names.pool.list(&[t, t]), 0)
         assert(show_ty(names, t).len() < 2 * SHOWN_TYPE_BYTES)
+
+    # The one tuple of `elems`, with the rest `rest` or none.
+    fn tuple(names: *mut Names, elems: List[u32], rest: u32 = NONE) -> u32:
+        names.pool.product(names.pool.list(&elems), rest)
+
+    # `t` inside `levels` one-element tuples.
+    fn inside(names: *mut Names, t: u32, levels: u32) -> u32:
+        let out = t
+        for _ in 0..levels:
+            out = tuple(names, [out])
+        out
+
+    # A cut type has at most the limit, one separator, the mark and the
+    # closing brackets of the constructors open at the cut (#1861).
+    fn assert_short(shown: string) -> void:
+        most := SHOWN_TYPE_BYTES + " | ".len() + ELIDED.len() + usize(SHOWN_TYPE_DEPTH)
+        assert(shown.len() <= most, reason=shown)
+
+    it("a wide tuple is cut between its elements and stays balanced"):
+        names := new_names()
+        wide := tuple(names, List::filled(40, u32(I32)), rest=u32(F64))
+        shown := show_ty(names, wide)
+        assert_short(shown)
+        assert(shown.starts_with("(i32, i32, ") && shown.ends_with(", ...)"), reason=shown)
+        assert_equal(show_ty_full(names, wide), "(${"i32, ".repeat(40)}f64...)")
+
+    it("a deep type shows its outer levels"):
+        names := new_names()
+        depth := SHOWN_TYPE_DEPTH
+        open := "(".repeat(usize(depth))
+        close := ",)".repeat(usize(depth))
+        assert_equal(show_ty(names, inside(names, u32(I32), depth + 4)), "$open...$close")
+        # A unit stays a tuple rather than a name with nothing below it.
+        assert_equal(show_ty(names, inside(names, VOID, depth)), "$open...$close")
+        assert_equal(show_ty(names, inside(names, u32(I32), depth)), "${open}i32$close")
+
+    it("a long union of unions is cut between its members"):
+        names := new_names()
+        inner := names.pool.intern_ty(&sum(names.pool.list(&[u32(I32), u32(STRING)])))
+        let mut members = [for k in 0..20 => tuple(
+            names,
+            [inner, u32(if k % 2 == 0: F64 else: BOOL)]
+        )]
+        members.push(inner)
+        union := names.pool.intern_ty(&sum(names.pool.list(&members)))
+        shown := show_ty(names, union)
+        assert_short(shown)
+        assert(shown.starts_with("(i32 | string, f64) | "), reason=shown)
+        assert(shown.ends_with(" | ...)") || shown.ends_with(", ...)"), reason=shown)
+        assert(show_ty_full(names, union).ends_with(" | (i32 | string)"))
+
+    fn literal(names: *mut Names, text: string) -> u32:
+        names.pool.intern_ty(&.Const(.Str(names.paths.intern(NONE, TEXT, text))))
+
+    it("a name too long for the room left is elided whole"):
+        names := new_names()
+        text := "x".repeat(2 * SHOWN_TYPE_BYTES)
+        long := literal(names, text)
+        assert_equal(show_ty(names, long), ELIDED)
+        assert_equal(show_ty(names, tuple(names, [u32(I32), long])), "(i32, ...)")
+        assert_equal(show_ty_full(names, long), "\"$text\"")
+
+    it("an opaque type shows its bound, and a reference to a trait value `dyn`"):
+        names := new_names()
+        owner := names.item("app.make", "create")
+        shown := names.item("app.api", "Shown")
+        for (args, short) in [([], "Shown"), ([u32(I32)], "Shown[i32]")]:
+            bound := names.pool.intern_ty(&.TraitValue(shown, names.pool.list(&args), []))
+            strings := names.pool.list(&[u32(STRING)])
+            opaque := names.pool.intern_ty(&.Opaque(owner, 0, false, strings, bound))
+            assert_equal(show_ty(names, opaque), "impl $short")
+            assert_equal(show_ty_full(names, opaque), "impl $short")
+            for (counted, mark) in [(false, "&"), (true, "*")]:
+                reference := names.pool.reference(bound, false, counted)
+                assert_equal(show_ty(names, reference), "${mark}dyn $short")
+        # A bound that has its own error still needs a type to print.
+        torn := names.pool.intern_ty(&.Opaque(owner, 0, false, EMPTY_LIST, POISON))
+        assert_equal(show_ty(names, torn), "impl _")
+
+    # One pass over the slots names them, at any width and depth.
+    it("only the slots that share a lifetime are named"):
+        names := new_names()
+        reference := names.pool.reference(u32(I32), false, false)
+        for width in [100, 1000]:
+            for depth in [0u32, 20]:
+                input := inside(names, tuple(names, List::filled(width, reference)), depth)
+                params := names.pool.list(&[input])
+                let mut ins = List::filled(width, 1u32)
+                ins[width - 1] = 2
+                deps := names.pool.fn_deps(&ins, &[2])
+                function := names.pool.intern_ty(
+                    &.Fn(params, reference, EMPTY_ROW, false, FIXED, deps),
+                )
+                let .Some(marks) = lifetime_marks(names, function, params, reference, deps) else:
+                    panic("the function's lifetimes are not the elided ones")
+                assert_equal(marks.names.len(), width + 1)
+                assert(marks.names.iter().take(width - 1).all(fn(m) -> bool: m.is_empty()))
+                assert(!marks.names[width].is_empty())
+                assert_equal(marks.names[width - 1].clone(), marks.names[width].clone())
+
+    it("a constant argument shows its literal"):
+        names := new_names()
+        for (value, text) in [
+            (ConstValue.Int(I32, u64::max_value() - 6), "-7"),
+            (ConstValue.Int(U64, u64::max_value()), "18446744073709551615"),
+            (ConstValue.Bool(false), "false"),
+            (ConstValue.Char(39), "'\\''"),
+            (ConstValue.Char(10), "'\\n'"),
+        ]:
+            assert_equal(show_ty(names, names.pool.intern_ty(&.Const(value))), text)
+        assert_equal(show_ty(names, literal(names, "say \"\$x\"\t")), "\"say \\\"\\\$x\\\"\\t\"")

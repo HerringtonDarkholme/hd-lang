@@ -22,9 +22,9 @@ pub(crate) use iface::Mark;
 pub use iface::{
     AllocKind, CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item,
     ItemData, Items, Lookup, MarkKind, MustUse, Names, TraitData, TypeAttrs, UnitIface,
-    declares_assoc_function, decode_items, decode_lazy, decode_lazy_in, decode_module_uses,
-    decode_private_names, encode_items, encode_module_uses, encode_private_names, impl_table,
-    mentioned_defs, put_item, show_ty, show_ty_full, ty_parts, unit_iface,
+    decode_items, decode_lazy, decode_lazy_in, decode_module_uses, decode_private_names,
+    encode_items, encode_module_uses, encode_private_names, impl_table, mentioned_defs, put_item,
+    ty_parts, unit_iface,
 };
 pub use known::{KnownItems, PRELUDE};
 pub use lower::{ModOut, USE_CODES};

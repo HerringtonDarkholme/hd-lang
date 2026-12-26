@@ -1,0 +1,315 @@
+## Tests of the parser: what it accepts, reports and recovers from.
+use pkg.syntax.kind.{
+    BLOCK,
+    DECORATOR,
+    DEREF_EXPR,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    ENUM_DECL,
+    ERROR_NODE,
+    FN_DECL,
+    IF_EXPR,
+    IMPL_DECL,
+    IMPL_TYPE,
+    POWER_EXPR,
+    REF_EXPR,
+    ROOT,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    UNARY_EXPR,
+}
+use pkg.syntax.lexer.{DOC, MODULE_DOC, NONE}
+use pkg.syntax.parser.{MAX_CHAIN_LINKS, Parse, parse}
+use std.testing.{assert, assert_equal}
+
+fn parsed(text: string) -> Parse:
+    parse(text.to_utf8())
+
+fn codes(text: string) -> List[string]:
+    [for d in &parsed(text).diagnostics => d.code]
+
+# Each diagnostic's place and code.
+fn found(text: string) -> List[(u32, string)]:
+    [for d in &parsed(text).diagnostics => (d.lo, d.code)]
+
+# The parse of a text that has no error.
+fn clean(text: string) -> Parse:
+    p := parsed(text)
+    assert(p.diagnostics.is_empty(), reason="${codes(text).join(", ")}: $text")
+    p
+
+fn count(p: &Parse, kinds: List[u16]) -> usize:
+    p.tree.kind.filter(fn(k): kinds.contains(k)).len()
+
+# The kinds of the nodes `nodes`.
+fn kinds(p: &Parse, nodes: &List[usize]) -> List[u16]:
+    [for n in nodes => p.tree.kind[*n]]
+
+let LIMIT: usize = usize(MAX_CHAIN_LINKS)
+
+let HEAD: string = "fn f(x: i32) -> i32:\n    "
+
+# `x` followed by `links` copies of `link`, as a function's body.
+fn chain(link: string, links: usize) -> string:
+    "${HEAD}x${link.repeat(links)}\n"
+
+# `count` copies of the prefix operator `op` before `x`.
+fn prefixed(op: string, count: usize) -> string:
+    "$HEAD${op.repeat(count)}x\n"
+
+tests:
+    # `grammar.limit.nesting`, `flow.if.else-if`: each branch is a sibling,
+    # so a chain far longer than the nesting limit parses.
+    it("a chain of `else if` is one flat node"):
+        branches := [for n in 1..10000 => "    else if x == +$n: +$n\n"].join("")
+        p := clean("${HEAD}if x == +0: +0\n$branches    else: -1\n")
+        assert_equal(count(&p, [IF_EXPR]), 1)
+        node := p.tree.kind.iter().position(fn(k): *k == IF_EXPR).expect("an if")
+        parts := kinds(&p, &p.tree.children(node))
+        assert_equal(parts.len(), 2 + 9999 + 1)
+        assert_equal(parts[2], ELSE_IF_CLAUSE)
+        assert_equal(parts[parts.len() - 1], ELSE_CLAUSE)
+
+    it("an `if` in each `else` suite nests"):
+        let mut text = "fn pick(x: i32) -> i32:\n"
+        for n in 0..200:
+            pad := "    ".repeat(n + 1)
+            text += "${pad}if x == +$n:\n$pad    +$n\n${pad}else:\n"
+        text += "    ".repeat(201) + "-1\n"
+        assert(codes(text).contains(&"nesting-too-deep"))
+
+    # `grammar.limit.chain`: a binary operator, a member, a call, an index or
+    # a `?` is one link; `.m(...)` and `T::f(...)` are one each, and so are a
+    # pipe step's call, `.m!` and `::[i32]`.
+    it("a chain has as many links as the limit, and not one more"):
+        for (link, links) in [
+            (" + x", LIMIT),
+            (" |> f(_)", LIMIT - 1),
+            (".a", LIMIT),
+            ("()", LIMIT),
+            ("[0]", LIMIT),
+            ("?", LIMIT),
+            (".m()", LIMIT),
+            (".m!::[i32]()", LIMIT / 3),
+        ]:
+            assert(!codes(chain(link, links)).contains(&"nesting-too-deep"), reason=link)
+        for (link, token) in [
+            (" + x", "+ x"),
+            (".a", ".a"),
+            ("()", "()"),
+            ("[0]", "[0]"),
+            ("?", "?"),
+            (".m()", ".m()"),
+        ]:
+            text := chain(link, LIMIT + 1)
+            last := u32(text.len() - 1 - token.len())
+            assert_equal(found(text), [(last, "nesting-too-deep")], reason=link)
+
+    # `grammar.limit.chain`: each `?` after a type is a link (#1827).
+    it("a type's suffix counts links too"):
+        suffix := fn(n: usize) -> string: "fn f(x: i32${"?".repeat(n)}) -> i32: 0\n"
+        assert_equal(found(suffix(LIMIT)), [])
+        first := u32("fn f(x: i32".len() + LIMIT)
+        assert_equal(found(suffix(LIMIT + 1)), [(first, "nesting-too-deep")])
+        # The rest of the suffix is skipped.
+        assert_equal(found(suffix(10 * LIMIT)).len(), 1)
+        typed := "fn f() -> i32:\n    let x: i32${"?".repeat(LIMIT + 1)} = 1\n    0\n"
+        assert_equal(found(typed).len(), 1)
+
+    it("a chain counts the links of its bracketed operand"):
+        half := " + x".repeat(LIMIT / 2)
+        assert_equal(codes("$HEAD(x$half)$half + x\n"), ["nesting-too-deep"])
+        assert_equal(codes("$HEAD(x$half)$half\n"), [])
+        # Two chains side by side are not one path.
+        assert_equal(codes("${HEAD}g(x$half + x, x$half + x)\n"), [])
+
+    # `grammar.limit.chain`: each prefix operator, `*` included, is one link
+    # (#1955).
+    it("a chain of prefix operators counts each"):
+        for (op, copies) in [
+            ("* ", LIMIT),
+            ("- ", LIMIT),
+            ("+ ", LIMIT),
+            ("! ", LIMIT),
+            ("~ ", LIMIT),
+            ("& ", LIMIT),
+            ("&mut ", LIMIT),
+            ("* - ", LIMIT / 2),
+        ]:
+            p := clean(prefixed(op, copies))
+            assert_equal(count(&p, [DEREF_EXPR, UNARY_EXPR, REF_EXPR]), LIMIT, reason=op)
+        for op in ["* ", "- ", "! ", "&mut "]:
+            first := u32(HEAD.len() + op.len() * LIMIT)
+            text := prefixed(op, LIMIT + 1)
+            assert_equal(found(text), [(first, "nesting-too-deep")], reason=op)
+            assert_equal(found(prefixed(op, 10 * LIMIT)).len(), 1, reason=op)
+
+    # `**` is right-associative, so the last operand is the deepest.
+    it("a chain of powers counts each"):
+        assert_equal(count(&clean(chain(" ** x", LIMIT)), [POWER_EXPR]), LIMIT)
+        past := chain(" ** x", LIMIT + 1)
+        assert_equal(found(past), [(u32(past.len() - 1 - 4), "nesting-too-deep")])
+        assert_equal(found(chain(" ** x", 10 * LIMIT)).len(), 1)
+
+    it("a chain of prefix operators counts the links around it"):
+        negated := "- ".repeat(LIMIT - 1)
+        # The operand's own links lie below the prefix operators.
+        at := u32(HEAD.len() + negated.len())
+        assert_equal(found("$HEAD${negated}x.a.b\n"), [(at, "nesting-too-deep")])
+        assert_equal(found("$HEAD${negated}x.a\n"), [])
+        # A `**`'s left operand lies below it.
+        members := ".a".repeat(LIMIT - 1)
+        power := u32(HEAD.len() + 1 + 2 * LIMIT + 1)
+        assert_equal(found("${HEAD}x$members.a ** x\n"), [(power, "nesting-too-deep")])
+        assert_equal(found("${HEAD}x$members ** x\n"), [])
+        # A binary operator above a prefix chain adds its link.
+        assert_equal(found("${HEAD}x + - ${negated}x\n").len(), 1)
+        assert_equal(found("${HEAD}x + ${negated}x\n"), [])
+
+    it("reports any nesting that is too deep"):
+        for opener in ["(", "[", "-", "fn(): ", "\"\${", "if a: "]:
+            assert(!codes("x := ${opener.repeat(20000)}1\n").is_empty(), reason=opener)
+        p := parsed("x := ${"(".repeat(200)}1${")".repeat(200)}\n")
+        said := [for d in &p.diagnostics => (d.code, d.message)]
+        limit := "source nests deeper than the implementation limit"
+        assert(said.contains(&("nesting-too-deep", limit)))
+
+    it("`impl` types nest in a return type"):
+        for (text, occurrences) in [
+            ("fn f() -> Result[impl Iterator[i32], E]: +1\n", 1),
+            ("fn f() -> (impl A, impl B): (+1, +2)\n", 2),
+            ("fn f() -> impl Display?: .Some(+1)\n", 1),
+            ("fn f() -> List[(impl A, Result[impl B, E])]: []\n", 2),
+        ]:
+            assert_equal(count(&clean(text), [IMPL_TYPE]), occurrences, reason=text)
+
+    it("an `impl` type's bound holds no other"):
+        for text in [
+            "fn f() -> impl Iterator[impl Display]: +1\n",
+            "fn f() -> Result[impl Iterator[impl Display], E]: +1\n",
+            "fn f() -> impl Source[Item = impl Display]: +1\n",
+        ]:
+            p := parsed(text)
+            d := p.diagnostics.iter()
+                .find(
+                    fn(d): d.message == "an `impl` type may not appear inside another `impl` bound"
+                )
+                .expect("the bound's error")
+            assert_equal(d.code, "syntax-error")
+            assert_equal(usize(d.lo), text.find("impl Display").expect("the inner one"))
+
+    # `grammar.recovery.item` (#1879): an item's own errors are its own
+    # wherever they stand, so no nameless declaration reaches a check, and a
+    # whole item after it still does.
+    it("a name missing before the next item breaks the item that lacks it"):
+        broken := fn(text: string) -> List[u16]:
+            p := parsed(text)
+            kinds(&p, &p.broken)
+        # The `impl` that the enum's line recovery skips is broken too.
+        assert_equal(broken("enum impl\n"), [ENUM_DECL, ERROR_NODE])
+        # At a line's end, the error stands at the next line's first token.
+        assert_equal(broken("struct\nfn f() -> i32:\n    +1\n"), [STRUCT_DECL])
+        # An error raised between items, at a stray indentation, belongs to
+        # the child whose source holds it.
+        stray := "fn f() -> i32:\n    +1\n  x := 2\nfn g() -> i32:\n    +2\n"
+        assert_equal(broken(stray).len(), 1)
+
+    # `lex.interp.spec.grammar`: an error spans from the first byte that the
+    # grammar rejects. An inline `if` whose `:` started a spec gets the
+    # parentheses' fix-it, and nothing else in it is reported.
+    it("checks a format spec, and an inline `if` that looks like one"):
+        specs := fn(text: string) -> List[(string, u32, usize)]:
+            [for d in &parsed(text).diagnostics => (d.code, d.lo, d.fixes.len())]
+        assert_equal(specs("fn f(x: i32) -> string: \"\${x:>8.2} \${x:+#010x}\"\n"), [])
+        # At the `q`.
+        bad := "fn f(x: i32) -> string: \"\${x:>8q}\"\n"
+        assert_equal(specs(bad), [("invalid-format-spec", 31, 0)])
+        # At the `if`.
+        inline := "fn f(ok: bool) -> string: \"a \${if ok: \"y\" else: \"n\"} b\"\n"
+        assert_equal(specs(inline), [("invalid-format-spec", 31, 1)])
+        fixed := "fn f(ok: bool) -> string: \"a \${(if ok: \"y\" else: \"n\"):>3} b\"\n"
+        assert_equal(specs(fixed), [])
+
+    # What a parse says of the items of a text: the codes, the kinds of the
+    # whole ones and the number of broken ones.
+    fn items(text: string) -> (List[string], List[u16], usize):
+        p := parsed(text)
+        (codes(text), kinds(&p, &p.whole), p.broken.len())
+
+    # `grammar.recovery.unclosed`: a delimiter still open where its scope
+    # ends closes there. Its item stays broken for a check, with the lexer's
+    # diagnostic alone, yet its tree is whole: an analysis that reports
+    # nothing may read it (`Parse.whole`).
+    it("a delimiter open at its scope's end leaves a whole item"):
+        for (text, open) in [
+            ("fn call():\n    println(p.x\n", 1),
+            ("fn list():\n    items := [p.x\n", 1),
+            ("fn literal():\n    point := P { x: p.x\n", 1),
+            ("fn nested():\n    f(g(p.x\n", 2),
+            ("fn first():\n    f(p.x\n\nfn second():\n    1\n", 1),
+        ]:
+            unclosed := List::filled(open, "unclosed-delimiter")
+            assert_equal(items(text), (unclosed, [FN_DECL], 1), reason=text)
+        # A statement at the top level, as a REPL's input.
+        let (codes, whole, broken) = items("f(p.x\n")
+        assert_equal((codes, whole.len(), broken), (["unclosed-delimiter"], 1, 1))
+        # `2` is an error of the item's own, which the lexer's hides.
+        assert_equal(items("fn junk():\n    f(p.x 2\n"), (["unclosed-delimiter"], [], 1))
+
+    # `cli.lsp.documents`: a line being typed. The item stays broken for a
+    # check; the dot stands alone and the receiver stays whole. Inside a
+    # delimiter a name on the next line is the member's
+    # (`lex.continue.delimiters`).
+    it("a member's name missing after a dot leaves a whole item"):
+        for (text, code) in [
+            ("fn end_of_line(p: P):\n    p.\n", "syntax-error"),
+            ("fn binding(p: P):\n    let n = p.\n", "syntax-error"),
+            ("fn call(p: P):\n    println(p.\n", "unclosed-delimiter"),
+            ("fn before_a_statement(p: P):\n    p.\n    println(p.x)\n", "syntax-error"),
+            ("fn inside(p: P):\n    f(p.\n        x)\n    f(p.\n", "unclosed-delimiter"),
+        ]:
+            assert_equal(items(text), ([code], [FN_DECL], 1), reason=text)
+
+    # `grammar.annot.module-line`: a first-line `@deprecated` is the module's,
+    # under the root, and the module's documentation still follows it
+    # (`lex.doc.module.v2`). Any other decorator is its declaration's.
+    it("a module's mark precedes its documentation"):
+        decorated := fn(p: &Parse, item: usize) -> bool:
+            kinds(p, &p.tree.children(item)).contains(&DECORATOR)
+        text := "@deprecated(\"use pkg.text2\")\n\n## The module.\n\n## Adds one.\npub fn f(x: i32) -> i32: x\n\n@deprecated\nfn g() -> i32: 1\n"
+        p := clean(text)
+        assert_equal(p.tokens.com_kind.clone(), [MODULE_DOC, DOC])
+        top := p.tree.children(0)
+        assert_equal(kinds(&p, &top), [DECORATOR, FN_DECL, FN_DECL])
+        assert(!decorated(&p, top[1]) && decorated(&p, top[2]))
+        own := "@derive(Eq)\n## The point.\nstruct Point:\n    x: i32\n"
+        q := clean(own)
+        assert_equal(q.tokens.module_mark(&q.source), 0)
+        assert(decorated(&q, q.tree.children(0)[0]))
+
+    # `syntax-error` for the first, with both ways to remove the rest, each in
+    # one edit per `mut`.
+    it("many `mut` before a type are one error with linear edits"):
+        for n in [1000, 10000]:
+            p := parsed("fn f(x: ${"mut ".repeat(n)}i32) -> void: pass\n")
+            assert_equal(p.diagnostics.len(), 1)
+            assert_equal([for f in &p.diagnostics[0].fixes => f.edits.len()], [n + 1, n])
+
+    it("an empty text has a root alone"):
+        p := clean("")
+        assert_equal(p.tree.kind.clone(), [ROOT])
+        assert_equal(p.tree.children(0), [])
+        assert_equal(p.tree.direct_tokens(0), [])
+        assert_equal(p.tree.first_token.clone(), [NONE])
+
+    it("a declaration's suite is its block child"):
+        for (text, declaration) in [
+            ("fn f() -> i32:\n    x := [1, (2, 3)]\n    x[0]\n", FN_DECL),
+            ("struct S:\n    a: i32\n", STRUCT_DECL),
+            ("trait T:\n    fn f(&self) -> void\n", TRAIT_DECL),
+            ("impl T for S:\n    fn f(&self) -> void: pass\n", IMPL_DECL),
+        ]:
+            p := clean(text)
+            item := p.tree.children(0)[0]
+            assert_equal(p.tree.kind[item], declaration)
+            assert(kinds(&p, &p.tree.children(item)).contains(&BLOCK), reason=text)

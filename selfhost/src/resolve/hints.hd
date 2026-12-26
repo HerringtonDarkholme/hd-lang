@@ -135,8 +135,8 @@ fn at_most(at: usize, limit: usize) -> usize:
     if at < limit: at else: limit
 
 ## After the module's last top-level `use`, else at the top, below the
-## module's lifecycle line and its documentation
-## (`Parse::use_insertion`). One pass over the declarations and comments.
+## module's lifecycle line and its documentation. One pass over the
+## declarations and comments.
 pub fn use_insertion(src: &Src) -> UseInsertion:
     text := &src.parse.source
     toks := &src.parse.tokens
@@ -199,3 +199,34 @@ tests:
         index.add_module("std.math")
         assert_equal(index.hint("math").path, .Some("std.math"))
         assert_equal(index.hint("none"), ImportHint {})
+
+    # Where the import goes, whether it follows a `use`, and its line ending.
+    fn place(text: string) -> (usize, bool, string):
+        at := use_insertion(&Src::new(0, text.to_utf8()))
+        (at.at, at.after_use, at.newline)
+
+    it("a missing import goes after the last `use` or the module's documentation"):
+        for (text, at, after_use) in [
+            ("use std.a\nfn f(): +1\nuse std.d # last\n\nfn g(): +1\n", 37, true),
+            ("## Module.\n\n## The function.\nfn f(): +1\n", 12, false),
+            ("## Attached.\nfn f(): +1\n", 0, false),
+            # A comment above the first item, and a nested `use`, do not count.
+            ("# header\n\nfn f():\n    use std.a\n    +1\n", 0, false),
+            ("", 0, false),
+            ("use std.a", 9, true),
+            # The module's lifecycle line stays first.
+            ("@deprecated\n\n## Module.\n\nfn f(): +1\n", 25, false),
+            ("@experimental(\"x\")\nfn f(): +1\n", 19, false),
+        ]:
+            assert_equal(place(text), (at, after_use, "\n"), reason=text)
+
+    # The line takes the file's ending, and goes before the `\r` of the last
+    # `use` line (#1862).
+    it("a missing import ends its line as the file does"):
+        for (text, at, after_use) in [
+            ("fn f(): +1\r\nuse std.a", 21, true),
+            ("use std.a\r\nfn f(): +1\r\nuse std.d # last\r\n\r\nfn g(): +1\r\n", 39, true),
+            ("## Module.\r\n\r\n## The function.\r\nfn f(): +1\r\n", 14, false),
+            ("fn f(): +1\r\n", 0, false),
+        ]:
+            assert_equal(place(text), (at, after_use, "\r\n"), reason=text)

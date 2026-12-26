@@ -1,0 +1,305 @@
+# The parser over the sources of this repository: std, the examples, the
+# conformance suite and the compiler's stage cases.
+use pkg.syntax.kind.{ASSIGNMENT_STMT, ERROR_NODE}
+use pkg.syntax.lexer.{Edit, NONE}
+use pkg.syntax.parser.{Parse, parse}
+use std.collections.Set
+use std.fs.{EntryKind, FsRead, list_dir, read_text}
+use std.path.Path
+use std.random.Rng
+
+# The `.hd` files below each of `folders`, in order.
+fn files!(folders: List[string]) -> List[string] $ FsRead:
+    let mut found: List[string] = []
+    let mut pending = [for f in &folders => Path(*f)]
+    while !pending.is_empty():
+        next := pending.pop().expect("a folder")
+        for entry in list_dir!(next).expect("a folder"):
+            path := next.join(entry.name)
+            if entry.kind == .Directory:
+                pending.push(path)
+            else if entry.name.ends_with(".hd"):
+                found.push("$path")
+    found.sort()
+    found
+
+fn text!(path: string) -> string $ FsRead:
+    read_text!(Path(path)).expect("a text file")
+
+# The rows of a tab-separated file under its header.
+fn rows!(path: string) -> List[List[string]] $ FsRead:
+    [for line in text!(path).lines().skip(1) if !line.is_empty() => line.split("\t").collect()]
+
+fn parsed(text: string) -> Parse:
+    parse(text.to_utf8())
+
+fn codes(p: &Parse) -> List[string]:
+    [for d in &p.diagnostics => d.code]
+
+# Why the tokens and the tree of `p` do not give back its text, if they do
+# not: the tokens stand in order with only spaces, line ends and comments
+# between them, a node's children lie inside it in order, and each token is
+# one node's own.
+fn lossy(p: &Parse) -> string?:
+    t := &p.tokens
+    # A byte order mark is in no token.
+    let at: usize = if p.source.starts_with(&[0xEF, 0xBB, 0xBF]): 3 else: 0
+    let comment: usize = 0
+    for k in 0..t.len() + 1:
+        start := if k < t.len(): usize(t.start[k]) else: p.source.len()
+        if start < at:
+            return .Some("token $k starts before the last one's end")
+        while at < start:
+            while comment < t.com_kind.len() && usize(t.com_end[comment]) <= at:
+                comment += 1
+            if comment < t.com_kind.len() && usize(t.com_start[comment]) == at:
+                at = usize(t.com_end[comment])
+            else if [0x20, 0x09, 0x0A, 0x0D].contains(&p.source[at]):
+                at += 1
+            else:
+                return .Some("byte $at is in no token")
+        if k < t.len():
+            at = usize(t.end[k])
+    tree := &p.tree
+    let mut own = List::filled(t.len(), false)
+    for node in 0..tree.len():
+        let mut walk = tree.direct(node)
+        let token = tree.next_direct(&mut walk)
+        while token != NONE:
+            if own[usize(token)]:
+                return .Some("token $token is in two nodes")
+            own[usize(token)] = true
+            token = tree.next_direct(&mut walk)
+        let last: u32 = 0
+        for child in tree.children(node):
+            if tree.first_token[child] != NONE:
+                if tree.first_token[child] < last || tree.last_token[child] > tree.last_token[node]:
+                    return .Some("node $child is out of its place in $node")
+                last = tree.last_token[child] + 1
+    match own.iter().position(fn(o): !*o):
+        .Some(k) => .Some("token $k is in no node")
+        .None => .None
+
+# The conformance sources that the grammar rejects on purpose, which no index
+# row of the parse phase names: each is an input of a command's test.
+let REJECTED: List[string] = [
+    # `cli.fmt.syntax-error`.
+    "cli/fmt-syntax-error/src/lib.hd",
+    # The formatter keeps a bad input and formats the next.
+    "cli/fmt-files-syntax-error/bad.hd",
+    "cli/fmt-files-syntax-error/want/bad.hd",
+    # A fix-it's case checks the rejection before it applies the edits.
+    "cli/check-fix-parser-byte-edits/src/lib.hd",
+    "cli/check-fix-parser-byte-edits/no-initializer.hd",
+    "cli/check-fix-parser-migrations/src/lib.hd",
+    "cli/check-fix-parser-punctuation/src/lib.hd",
+    "cli/check-fix-elif-continuations/src/lib.hd",
+    "cli/check-fix-legacy-syntax/src/lib.hd",
+    "cli/check-fix-named-edits/src/syntax.hd",
+    # Its last header ends the file at its colon.
+    "cli/check-header-colon-ends-the-file/main.hd",
+    # A broken function hides none of the others' errors
+    # (`grammar.recovery.item`), and nameless items leave the next ones whole
+    # (#1879).
+    "cli/syntax-error-other-items/items.hd",
+    "cli/syntax-error-nameless-item/items.hd",
+    # An identifier that is not NFC, to show that lint reports the compiler's
+    # errors first.
+    "cli/lint-mixed-script-prerequisites/src/main.hd",
+    # Rejected casts, for the text of the cast's hint.
+    "cli/hint-and-fix-texts/cast-before-comma.hd",
+    "cli/hint-and-fix-texts/cast-bracketed-type.hd",
+    "cli/hint-and-fix-texts/cast-long-operand.hd",
+    "cli/hint-and-fix-texts/cast-no-type.hd",
+]
+
+let CONFORMANCE: string = "../spec/conformance/"
+
+it("every valid source parses clean, and every source gives back its text"):
+    known := [for row in rows!("../KNOWN_FAILURES.tsv") => row[0]]
+    let mut rejected: Set[string] = REJECTED.iter().copied().collect()
+    for row in rows!("${CONFORMANCE}cases.tsv"):
+        if row[1] == "parse" && row[2] == "reject":
+            rejected.insert(row[0])
+    paths := files!([
+        "../spec/conformance",
+        "../lib/std",
+        "../examples",
+        "../crates/hd_syntax/tests/corpus",
+        "../crates/hd_command/tests/cases/samples",
+        "../crates/hd_syntax/tests/cases",
+    ])
+    let clean: usize = 0
+    let mut failures: List[string] = []
+    for path in paths:
+        p := parsed(text!(path))
+        match lossy(&p):
+            .Some(why) => failures.push("$path: $why")
+            .None => pass
+        if !p.diagnostics.is_empty():
+            case := path.strip_prefix(CONFORMANCE).unwrap_or(path)
+            if !(
+                rejected.contains(&case)
+                || path.contains("hd_syntax/tests/cases/")
+                || known.any(fn(k): case == *k || case.starts_with("$k/"))
+            ):
+                line := p.tokens.line_of(p.diagnostics[0].lo) + 1
+                failures.push("$path:$line: ${p.diagnostics[0].code}")
+        else if p.tree.kind.contains(&ERROR_NODE):
+            failures.push("$path: an error node without a diagnostic")
+        else:
+            clean += 1
+    assert_equal(failures, [])
+    assert(clean > 2500, reason="only $clean sources")
+
+# A case that `KNOWN_FAILURES.tsv` lists must fail, so the list stays exact.
+# Parsing does not depend on the engine, so a row for any engine counts.
+it("the parse phase of the conformance suite"):
+    listed := text!("../KNOWN_FAILURES.tsv")
+    assert_equal(listed.lines().next(), .Some("path\tissue\tengine\treason"))
+    known := [for row in rows!("../KNOWN_FAILURES.tsv") => row[0]]
+    let mut failures: List[string] = []
+    let checked: usize = 0
+    for row in rows!("${CONFORMANCE}cases.tsv"):
+        if row[1] != "parse":
+            continue
+        checked += 1
+        source := text!("$CONFORMANCE${row[0]}")
+        got := codes(&parsed(source))
+        failed := if row[2] == "accept":
+            !got.is_empty()
+        else:
+            marked := source.lines()
+                .find_map(fn(line): line.rsplit_once("# diagnostic: "))
+                .expect("a diagnostic marker")
+            !got.contains(&marked._1.trim())
+        if failed != known.contains(&row[0]):
+            failures.push(
+                if failed: "${row[0]}: ${got.join(", ")}" else: "${row[0]} passes now: remove its row"
+            )
+    assert_equal(failures, [])
+    assert(checked > 100, reason="only $checked cases")
+
+# The snippets of a case that holds one per block: its blank-line-separated
+# blocks. A block that ends in a comment line belongs to the code after it, so
+# the case's header and a comment set apart by a blank line stay with their
+# snippet.
+fn blocks(text: string) -> List[string]:
+    let mut out: List[string] = []
+    let open = false
+    for block in text.split("\n\n"):
+        if block.trim().is_empty():
+            continue
+        whole := if block.ends_with("\n"): block else: block + "\n"
+        if open:
+            out[out.len() - 1] += "\n" + whole
+        else:
+            out.push(whole)
+        open = block.trim_end().lines().last().is_some_and(fn(l): l.trim_start().starts_with("#"))
+    out
+
+# The snippets of a case that titles each one: a snippet runs from a column-0
+# comment that follows a blank line to the next such comment.
+fn titled(text: string) -> List[string]:
+    let parts: List[string] = text.split("\n\n#").collect()
+    [for k in 0..parts.len() => if k == 0: parts[0] + "\n" else: "#${parts[k]}\n"]
+
+# `grammar.recovery.statement`.
+it("each snippet of a case reports once, and together no more"):
+    recovery := text!("../crates/hd_syntax/tests/cases/recovery/an-error-reports-once-without-its-fallout.hd")
+    foreign := text!("../crates/hd_driver/tests/cases/syntax-messages/foreign-syntax.hd")
+    for (text, snippets) in [(recovery, titled(recovery)), (foreign, blocks(foreign))]:
+        assert(snippets.len() > 3)
+        for snippet in &snippets:
+            assert_equal(codes(&parsed(*snippet)).len(), 1, reason=*snippet)
+        assert_equal(codes(&parsed(text)).len(), snippets.len())
+
+it("each rejected form is rejected alone"):
+    folder := "../crates/hd_syntax/tests/cases/recovery/"
+    for form in blocks(text!("${folder}impl-type-outside-a-function-annotation.hd")):
+        assert(!parsed(form).diagnostics.is_empty(), reason=form)
+    # A copy assignment builds no assignment statement.
+    for form in blocks(text!("${folder}copy-assignment-is-not-a-statement.hd")):
+        p := parsed(form)
+        assert(codes(&p).contains(&"syntax-error"), reason=form)
+        assert(!p.tree.kind.contains(&ASSIGNMENT_STMT), reason=form)
+
+it("no message is empty or only repeats its code"):
+    for path in files!([
+        "../crates/hd_driver/tests/cases/syntax-messages",
+        "../crates/hd_driver/tests/cases/syntax-fix-its",
+    ]):
+        p := parsed(text!(path))
+        assert(!p.diagnostics.is_empty(), reason=path)
+        for d in &p.diagnostics:
+            assert(!d.message.trim().is_empty() && d.message != d.code, reason="$path: ${d.code}")
+
+# Either every diagnostic of a case has one fix-it, and the text with all of
+# them applied parses clean; or none has one, and each snippet is rejected
+# alone.
+it("a fix-it case fixes every diagnostic or none"):
+    let fixed: usize = 0
+    for path in files!(["../crates/hd_driver/tests/cases/syntax-fix-its"]):
+        text := text!(path)
+        p := parsed(text)
+        if p.diagnostics.iter().all(fn(d): d.fixes.is_empty()):
+            for snippet in blocks(text):
+                alone := parsed(snippet)
+                assert(!alone.diagnostics.is_empty(), reason=snippet)
+                assert(alone.diagnostics.iter().all(fn(d): d.fixes.is_empty()), reason=snippet)
+            continue
+        fixed += 1
+        let mut edits: List[Edit] = []
+        for d in &p.diagnostics:
+            assert_equal(d.fixes.len(), 1, reason="$path: ${d.message}")
+            edits.extend(d.fixes[0].edits.clone())
+        edits.sort_by_key(fn(e): e.lo)
+        let at: usize = 0
+        let mut edited = ""
+        for e in edits:
+            edited += text.slice(at, usize(e.lo)) + e.text
+            at = usize(e.hi)
+        edited += text.slice(at, text.len())
+        assert_equal(codes(&parsed(edited)), [], reason=edited)
+    assert(fixed > 0)
+
+it("parses any bytes"):
+    let mut rng = Rng::new(0x48445F53594E5441)
+    for _ in 0..4096:
+        source := [for _ in 0..rng.int(0..256) => u8(rng.int(0..256))]
+        p := parse(source)
+        assert(p.tokens.len() == 0 || lossy(&p) == .None)
+
+# Pieces that steer an edit into the grammar's layout and its suites.
+let PIECES: List[string] = [
+    ":", "(", ")", "[", "]", "{", "}", ",", ".", "..", "...", "=>", "|>", ":=", "=", "\n",
+    "\n    ", "\n        ", "if ", "else", "for ", " in ", "match ", "fn ", "fn(x): ", "\$.with(",
+    "\"a \${", "}\"", "'", "\"", "@", "pub ", "let ", "return ", "-", "<", "::[", "!", "?", "_",
+    "tests:", "#", "##", "`",
+]
+
+# The nearest start of a character of `text` at or before `at`.
+fn boundary(text: string, at: usize) -> usize:
+    let k = if at < text.len(): at else: text.len()
+    while !text.is_char_boundary(k):
+        k -= 1
+    k
+
+it("a source with random edits parses and gives back its text"):
+    sources := [for path in files!(["../lib/std"]) if path.split("/").count() == 4 => text!(path)]
+    assert(sources.len() > 20)
+    let mut rng = Rng::new(0x6D75746174652121)
+    for _ in 0..600:
+        let text = sources[rng.int(0..sources.len())]
+        for _ in 0..rng.int(1..7):
+            at := boundary(text, rng.int(0..text.len() + 1))
+            match rng.int(0..3):
+                0 => text = text.slice(0, at) + PIECES[rng.int(0..PIECES.len())] + text.slice(at, text.len())
+                1 =>
+                    end := boundary(text, at + rng.int(0..40))
+                    text = text.slice(0, at) + text.slice(end, text.len())
+                _ =>
+                    copy := text.slice(at, boundary(text, at + rng.int(0..80)))
+                    to := boundary(text, rng.int(0..text.len() + 1))
+                    text = text.slice(0, to) + copy + text.slice(to, text.len())
+        assert_equal(lossy(&parsed(text)), .None, reason=text)

@@ -6,7 +6,7 @@ use hd_base::lines::LineIndex;
 use hd_base::{NodeIdx, TokenIdx};
 use hd_diag::{Code, Diagnostic};
 
-use crate::{CommentKind, GreenTree, SyntaxKind, TokenBuf, lex};
+use crate::{GreenTree, SyntaxKind, TokenBuf, lex};
 
 #[derive(Clone, Debug)]
 pub struct Parse {
@@ -29,25 +29,9 @@ pub struct Parse {
     /// [`Self::line_column`], so every position located in the file,
     /// from any thread, shares one pass over its bytes.
     lines: std::sync::OnceLock<LineIndex>,
-    /// Where a `use` that imports a missing name goes, found on the
-    /// first [`Self::use_insertion`].
-    use_at: std::sync::OnceLock<UseInsertion>,
     /// Whether the stage that built this stopped at a compiler bug
     /// ([`Self::stopped`]).
     stopped: bool,
-}
-
-/// Where a `use` that imports a missing name goes ([`Parse::use_insertion`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UseInsertion {
-    /// The byte the `use` line is inserted at.
-    pub at: u32,
-    /// It follows another `use`: the insertion starts a line at the end
-    /// of that one. Otherwise it is a line of its own and a blank line.
-    pub after_use: bool,
-    /// The line ending the file uses there, `"\r\n"` or `"\n"`, so the
-    /// added line does not mix endings.
-    pub newline: &'static str,
 }
 
 impl Parse {
@@ -57,84 +41,6 @@ impl Parse {
     pub fn line_column(&self, text: &str, at: usize) -> (usize, usize) {
         let lines = self.lines.get_or_init(|| LineIndex::new(text.as_bytes()));
         lines.line_column(at.min(text.len()))
-    }
-
-    /// Where a `use` declaration that imports a missing name goes in
-    /// `text`, the text this was parsed from, and whether it follows
-    /// another `use`. After one, it goes at the end of the line of the
-    /// file's last top-level `use`. Otherwise it goes at the start of the
-    /// file or after the module's lifecycle line, or after the module
-    /// documentation block and the blank line
-    /// that follows it (`lex.doc.module.v2`), which a `use` before it would
-    /// detach. The line takes the file's line ending: the one of the line
-    /// it follows, else the file's first. Found on the first call, by one
-    /// pass over the top-level items; every later call shares it.
-    #[must_use]
-    pub fn use_insertion(&self, text: &str) -> UseInsertion {
-        *self.use_at.get_or_init(|| {
-            let to_u32 = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
-            let after_line = |at: usize| {
-                text.get(at..)
-                    .and_then(|t| t.find('\n'))
-                    .map_or(text.len(), |i| at + i)
-            };
-            // Whether the line ending at the `\n` at `end` is `\r\n`.
-            let crlf_at = |end: usize| end > 0 && text.as_bytes().get(end - 1) == Some(&b'\r');
-            let first = text.find('\n');
-            let newline = |crlf: bool| if crlf { "\r\n" } else { "\n" };
-            let file_newline = newline(first.is_some_and(crlf_at));
-            let last_use = self
-                .tree
-                .root()
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::UseDecl)
-                .last();
-            if let Some(u) = last_use {
-                let (_, last) = self.tree.span_tokens(u.index());
-                let end = after_line(self.tokens.end[last.idx()] as usize);
-                // A `\r\n` line ends before its `\r`.
-                if end < text.len() && crlf_at(end) {
-                    return UseInsertion {
-                        at: to_u32(end - 1),
-                        after_use: true,
-                        newline: "\r\n",
-                    };
-                }
-                let newline = if end < text.len() { "\n" } else { file_newline };
-                return UseInsertion {
-                    at: to_u32(end),
-                    after_use: true,
-                    newline,
-                };
-            }
-            // The module's lifecycle line stays the file's first
-            // (`grammar.annot.module-line`).
-            let mark = self.tokens.module_mark(text);
-            let top = UseInsertion {
-                at: match mark {
-                    0 => 0,
-                    n => to_u32((after_line(self.tokens.end[n - 1] as usize) + 1).min(text.len())),
-                },
-                after_use: false,
-                newline: file_newline,
-            };
-            // The module documentation comes before the first token past it.
-            let first_token = self.tokens.start.get(mark).map_or(u32::MAX, |&s| s);
-            let before = self.tokens.com_start.partition_point(|&s| s < first_token);
-            let Some(doc) = self.tokens.com_kind[..before]
-                .iter()
-                .rposition(|k| *k == CommentKind::ModuleDoc)
-            else {
-                return top;
-            };
-            // Past the end of its last line, and the blank line after it.
-            let blank = after_line(self.tokens.com_end[doc] as usize);
-            let at = after_line((blank + 1).min(text.len()));
-            UseInsertion {
-                at: to_u32((at + 1).min(text.len())),
-                ..top
-            }
-        })
     }
 
     /// A parse of a stage's columns ([`crate::columns::Syntax::into_parse`]):
@@ -155,7 +61,6 @@ impl Parse {
             broken,
             whole,
             lines: std::sync::OnceLock::new(),
-            use_at: std::sync::OnceLock::new(),
             stopped: false,
         }
     }

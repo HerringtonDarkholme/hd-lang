@@ -207,8 +207,9 @@ check keys, so it cannot reuse an unchecked result.
   [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs); the format, views
   and how to write a case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
-- Parser corpus, fuzz, and tree snapshots are under
-  `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
+- Tree snapshots are under `crates/hd_syntax/tests/`. `.tree` files pair
+  with `.hd` inputs. The parser's corpus and fuzz tests are
+  `selfhost/tests/corpus.hd`.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
 - The self-hosted compiler's stages are the `selfhost/` hd package

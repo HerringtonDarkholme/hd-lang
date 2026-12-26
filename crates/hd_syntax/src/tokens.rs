@@ -251,26 +251,6 @@ impl TokenBuf {
         &source[start as usize..end as usize]
     }
 
-    /// The number of tokens of the module's lifecycle line
-    /// (`grammar.annot.module-line`): the file's first line when it starts
-    /// at column 0 with `@deprecated` or `@experimental`; 0 when the file
-    /// has none.
-    #[must_use]
-    pub fn module_mark(&self, source: &str) -> usize {
-        let word = |i: usize| &source[self.start[i] as usize..self.end[i] as usize];
-        let marked = self.len() > 1
-            && self.kind[0] == TokenKind::At
-            && self.start[0] == 0
-            && self.kind[1] == TokenKind::Ident
-            && self.end[0] == self.start[1]
-            && matches!(word(1), "deprecated" | "experimental");
-        if !marked {
-            return 0;
-        }
-        let second_line = self.line_start.get(1).copied().unwrap_or(u32::MAX);
-        self.start.partition_point(|&start| start < second_line)
-    }
-
     #[must_use]
     pub fn line_of(&self, offset: u32) -> usize {
         self.line_start
@@ -298,40 +278,6 @@ impl TokenBuf {
 pub struct Lexed {
     pub tokens: TokenBuf,
     pub diagnostics: Vec<Diagnostic>,
-}
-
-/// The reserved-word token of an identifier's text, if it is reserved.
-#[must_use]
-pub fn keyword(text: &str) -> Option<TokenKind> {
-    Some(match text {
-        "Self" => TokenKind::KwSelfType,
-        "break" => TokenKind::KwBreak,
-        "continue" => TokenKind::KwContinue,
-        "dyn" => TokenKind::KwDyn,
-        "else" => TokenKind::KwElse,
-        "enum" => TokenKind::KwEnum,
-        "false" => TokenKind::KwFalse,
-        "fn" => TokenKind::KwFn,
-        "for" => TokenKind::KwFor,
-        "if" => TokenKind::KwIf,
-        "impl" => TokenKind::KwImpl,
-        "in" => TokenKind::KwIn,
-        "is" => TokenKind::KwIs,
-        "let" => TokenKind::KwLet,
-        "match" => TokenKind::KwMatch,
-        "mut" => TokenKind::KwMut,
-        "pass" => TokenKind::KwPass,
-        "pub" => TokenKind::KwPub,
-        "return" => TokenKind::KwReturn,
-        "self" => TokenKind::KwSelfValue,
-        "struct" => TokenKind::KwStruct,
-        "tests" => TokenKind::KwTests,
-        "trait" => TokenKind::KwTrait,
-        "true" => TokenKind::KwTrue,
-        "type" => TokenKind::KwType,
-        "while" => TokenKind::KwWhile,
-        _ => return None,
-    })
 }
 
 fn to_u32(value: usize) -> u32 {

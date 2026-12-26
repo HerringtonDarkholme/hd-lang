@@ -525,7 +525,7 @@ fn errors_of(source: &str) -> Vec<(usize, String)> {
 fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used() {
     // A message cuts a type below `SHOWN_TYPE_DEPTH` constructors (#1861).
     let cut = |levels: usize| format!("{}...{}", "S[".repeat(levels), "]".repeat(levels));
-    let depth = hd_iface::iface::SHOWN_TYPE_DEPTH as usize;
+    let depth = SHOWN_TYPE_DEPTH;
     let s70 = cut(depth);
     let proof = |deep: &str| {
         format!("the proof that {deep} implements Walk needs more than 64 nested bounds")
@@ -917,8 +917,12 @@ fn only_message(source: &str, code: &str) -> String {
     out.diags.get_text(out.diags.message[0]).to_owned()
 }
 
+/// The limits of `selfhost/src/resolve/show.hd` on a type in a message.
+const SHOWN_TYPE_BYTES: usize = 100;
+const SHOWN_TYPE_DEPTH: usize = 8;
+
 /// Bytes a message naming two cut types stays under.
-const SHORT_MESSAGE: usize = 2 * hd_iface::iface::SHOWN_TYPE_BYTES + 80;
+const SHORT_MESSAGE: usize = 2 * SHOWN_TYPE_BYTES + 80;
 
 #[test]
 fn a_mismatch_on_a_doubled_tuple_prints_a_short_type() {

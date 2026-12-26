@@ -281,9 +281,6 @@ pub struct GreenTree {
     first_token: Vec<TokenIdx>,
     last_token: Vec<TokenIdx>,
     subtree_len: Vec<u32>,
-    /// Each node's parent ([`Self::parent_links`]), made on the first
-    /// [`Self::parent`] question.
-    parents: std::sync::OnceLock<Vec<NodeIdx>>,
 }
 
 impl GreenTree {
@@ -306,7 +303,6 @@ impl GreenTree {
             first_token,
             last_token,
             subtree_len,
-            parents: std::sync::OnceLock::new(),
         }
     }
 
@@ -318,16 +314,6 @@ impl GreenTree {
             &self.last_token,
             &self.subtree_len,
         )
-    }
-
-    /// The parent of node `index`, `None` for the root. The first question
-    /// builds every node's link in one pass over the tree; each question
-    /// is then one read, so a walk from a node to the root costs its depth,
-    /// not the siblings a descent from the root would scan at each level.
-    #[must_use]
-    pub fn parent(&self, index: NodeIdx) -> Option<NodeIdx> {
-        let up = self.parents.get_or_init(|| self.parent_links())[index.idx()];
-        (up != NodeIdx::NONE).then_some(up)
     }
 
     #[must_use]
@@ -358,26 +344,6 @@ impl GreenTree {
     #[must_use]
     pub fn span_tokens(&self, index: NodeIdx) -> (TokenIdx, TokenIdx) {
         (self.first_token[index.idx()], self.last_token[index.idx()])
-    }
-
-    #[must_use]
-    pub fn parent_links(&self) -> Vec<NodeIdx> {
-        let mut parents = vec![NodeIdx::NONE; self.len()];
-        for parent in 0..self.len() {
-            let parent_idx = NodeIdx::from_raw(as_u32(parent));
-            let mut child = parent + 1;
-            let end = parent + self.subtree_len[parent] as usize;
-            while child < end {
-                parents[child] = parent_idx;
-                child += self.subtree_len[child] as usize;
-            }
-        }
-        parents
-    }
-
-    #[must_use]
-    pub fn reconstruct(&self, tokens: &TokenBuf, source: &str) -> String {
-        tokens.reconstruct(source)
     }
 }
 

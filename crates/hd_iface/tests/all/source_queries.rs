@@ -8,7 +8,7 @@ use hd_iface::{
     Src, TypeAttrs,
 };
 use hd_intern::{PathTable, ShardedInterner};
-use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
+use hd_syntax::{NodeRef, SyntaxKind};
 use hd_testkit::parse;
 use hd_types::AdtId;
 use hd_types::{InternPool, TyData};
@@ -33,7 +33,6 @@ fn empty_source_queries_keep_the_file_and_have_empty_ranges() {
     assert_eq!(src.span(root).file, src.file);
     assert_eq!((src.span(root).lo, src.span(root).hi), (0, 0));
     assert_eq!(src.first_ident(root), None);
-    assert_eq!(src.name_after(root, TokenKind::KwFn), None);
     for token in [TokenIdx::NONE, TokenIdx::from_raw(0)] {
         assert_eq!(src.tkind(token), None);
         assert_eq!(src.text(token), "");
@@ -56,14 +55,9 @@ fn declarations_answer_their_name_and_whether_they_are_public() -> Result<(), &'
     assert!(src.is_pub(function));
     assert!(!src.is_pub(alias));
     assert_eq!(
-        src.text(src.name_after(function, TokenKind::KwFn).ok_or("name")?),
-        "sample"
-    );
-    assert_eq!(
         src.declarations().map(|(name, _)| name).collect::<Vec<_>>(),
         ["sample", "Number"]
     );
-    assert_eq!(src.name_after(alias, TokenKind::KwFn), None);
     Ok(())
 }
 
