@@ -53,6 +53,7 @@ pub use self.{
     self_store,
     shape,
     share_counters,
+    shared,
     storage,
     tail,
     temporaries,

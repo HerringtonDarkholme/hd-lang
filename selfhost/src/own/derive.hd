@@ -23,7 +23,6 @@
 ##
 ## Cost: the backward walk over a bit a candidate; the links that meet each
 ## write; and a sweep a round over the candidates.
-use pkg.own.addresses.unfound
 use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.derive_facts.{Facts, facts_of}
 use pkg.own.derive_source.{Source, Sources, Through, Walker, sources, walker}
@@ -42,6 +41,7 @@ use pkg.own.shape.{
     parameter_join_with,
     provider_ref,
 }
+use pkg.own.shared.Shared
 use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{
     Body,
@@ -56,7 +56,8 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{Rows, buckets, in_place, params}
-use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow, passing}
+use pkg.tir.slots.OperandTable
 use pkg.tir.splice.Edits
 use pkg.tir.tag.{DROP, MATCH, READ, REF, RETURN, STORE}
 use pkg.tir.topo.{Topology, is_await, view}
@@ -108,6 +109,8 @@ struct Crossing:
     # instruction and a bit: that use keeps the binding's read live.
     root_uses: List[(u32, u32)]
     stack: List[(u32, u32)] = []
+    # The statements the walk goes past.
+    passed: List[bool] = []
     n: usize
 
 fn bit_of(k: u32) -> u64:
@@ -126,6 +129,37 @@ fn lives_on(s: &mut BitArena, relied: u32, live: usize, of: u32) -> u32:
     set
 
 impl Crossing:
+    # The instructions that make, use or change what a read's bit stands for.
+    # Cost: the instructions, their operands and their writes.
+    fn acts(&self, b: &Body, ops: &OperandTable) -> List[bool]:
+        f := &self.f
+        let mut out: List[bool] = List::filled(b.len(), false)
+        for (i, _) in &self.root_uses:
+            out[usize(i)] = true
+        for i in 0..b.len():
+            e := &self.writes.effects[i]
+            if e.reach || e.may || f.v[i].bit != NONE || f.room_reach.at[i]:
+                out[i] = true
+                continue
+            let (from, to) = self.writes.of(i)
+            for k in from..to:
+                key := usize(self.writes.rows[k].key)
+                if self.s.keys.from(key) < self.s.keys.to(key):
+                    out[i] = true
+            tag := b.tags[i]
+            if tag == READ || tag == REF || tag == STORE:
+                match view(b, b.a[i]).local():
+                    .Some(l) =>
+                        if f.l[usize(l)].bit != NONE:
+                            out[i] = true
+                    .None => pass
+            for k in ops.at(i):
+                v := usize(ops.uses[k].value)
+                root := f.reference_roots[v]
+                if f.v[v].bit != NONE || root != NONE && f.l[usize(root)].bit != NONE:
+                    out[i] = true
+        out
+
     # Bit `bit`'s source changed, or crossed the `Drop` of what `dropped`
     # names, `levels` bindings up.
     fn note(&mut self, bit: u32, dropped: u32, levels: u32) -> void:
@@ -260,6 +294,9 @@ impl Backward for Crossing:
 
     # A read's value is made here: dead before. What carries it on is still
     # its read's.
+    fn passes(&self, x: u32) -> bool:
+        self.passed[usize(x)]
+
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         bit := self.f.v[usize(x)].bit
         if bit != NONE && self.f.bits[usize(bit)].read == x:
@@ -298,17 +335,24 @@ impl Backward for Crossing:
 
 ## Derives which reads of `b` borrow, and which parameters and bindings the
 ## body owns none of. Forwarded reads are indexed in `b`.
-pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> Derived:
+## The values and places of `b` stay as they are, and `at` finds them.
+pub fn run(
+    b: &mut Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    pool: *mut Pool,
+    at: &mut Shared,
+) -> Derived:
     constructors := rc_sources(b, cx)
     index_forwarded_reads(b, &constructors)
-    let mut at = unfound()
-    frame_uses := frame_reference_uses(b, topo, cx, &mut at)
-    let mut f = facts_of(b, topo, cx, pool, &constructors)
+    frame_uses := frame_reference_uses(b, topo, cx, at)
+    ops := at.operands(b)
+    let mut f = facts_of(b, topo, cx, pool, &constructors, ops)
     let mut root_uses: List[(u32, u32)] = []
     if f.l.any(fn(l): l.bit != NONE):
         let mut found: List[FrameUse] = []
         wanted := f.l.map(fn(l) -> bool: l.bit != NONE)
-        roots(b, cx, &wanted, &mut at, &mut found)
+        roots(b, cx, &wanted, at, &mut found)
         for u in &found:
             # A use through raw addresses alone blocks no move.
             bit := f.l[usize(u.local)].bit
@@ -364,6 +408,8 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> De
         n: b.len(),
     }
     if bits > 0:
+        walk.passed = passing(b, topo, &walk.acts(b, &*ops))
+        states.operands = .Some(ops)
         backward(b, &mut states, &mut walk)
     walk.sets = states.arena
     solve(b, topo, cx, walk)
@@ -812,8 +858,9 @@ impl Derived:
         [for l in &self.facts.l => l.unowned || l.stores != 0 || l.captured || l.reached]
 
     ## Writes the modes, the forwarded reads and the exit rows into `b`; the
-    ## drops of what owns nothing now go to `ed`.
-    pub fn apply(&self, b: &mut Body, topo: &Topology, ed: &mut Edits) -> void:
+    ## drops of what owns nothing now go to `ed`. Whether a read has another
+    ## place now.
+    pub fn apply(&self, b: &mut Body, topo: &Topology, ed: &mut Edits) -> bool:
         f := &self.facts
         for r in 0..b.len():
             if f.v[r].borrows:
@@ -841,8 +888,9 @@ impl Derived:
                 _ => false
             if gone:
                 ed.remove(word(i))
-        flatten(b, topo)
+        rerooted := flatten(b, topo)
         b.exit_drops = [for row in &b.exit_drops if !f.l[usize(row._1)].unowned => *row]
+        rerooted
 
     # Whether value `v` owns no count: its read borrows.
     fn lent(&self, b: &Body, v: u32) -> bool:
@@ -889,6 +937,7 @@ impl Derived:
 tests:
     use std.ops.Fn
     use pkg.own.draft.{Draft, POINTER, TEXT, draft}
+    use pkg.own.shared.unfound
     use pkg.own.test_cx.TestCx
     use pkg.tir.body.L_PARAM
     use pkg.tir.splice.edits
@@ -921,7 +970,7 @@ tests:
     fn derived(d: Draft, cx: *dyn OwnCx) -> Done:
         let mut body = d.body()
         topo := topology(&body)
-        found := run(&mut body, &topo, cx, box(new_pool()))
+        found := run(&mut body, &topo, cx, box(new_pool()), &mut unfound())
         let mut ed = edits()
         found.apply(&mut body, &topo, &mut ed)
         match ed.apply(&mut body, &topo):

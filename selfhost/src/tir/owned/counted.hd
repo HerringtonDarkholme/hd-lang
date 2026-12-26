@@ -11,6 +11,7 @@ use pkg.own.counts.{expected, key}
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{TEXT, draft, table}
 use pkg.own.elaborate.elaborate
+use pkg.own.shape.consumers
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, word}
 use pkg.tir.count.{
@@ -24,6 +25,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.flow.{Forward, Suites, flow, forward}
+use pkg.tir.slots.operand_table
 use pkg.tir.splice.edits
 use pkg.tir.tag.{RELEASE, RETAIN, RETURN}
 use pkg.tir.topo.{Topology, topology}
@@ -51,7 +53,7 @@ fn adjacent(b: &Body, topo: &Topology, target: u32, i: usize) -> bool:
         .None => false
 
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
-    all := expected(b, cx, topo)
+    all := expected(b, cx, topo, &consumers(b, topo, cx, &operand_table(b)))
     let mut index: Map[Key, usize] = {}
     for k in 0..all.len():
         index[key(all[k].tag, all[k].target, &all[k].info)] = k
@@ -190,7 +192,8 @@ fn facts() -> *dyn OwnCx:
 fn stated(b: Body, ends: bool) -> Body:
     let mut b = b
     topo := topology(&b)
-    counts.run(&mut b, facts(), &topo, edits()).unwrap()
+    taken_by := consumers(&b, &topo, facts(), &operand_table(&b))
+    counts.run(&mut b, facts(), &topo, &taken_by, edits()).unwrap()
     if ends:
         elaborate(&mut b, facts()).unwrap()
     b

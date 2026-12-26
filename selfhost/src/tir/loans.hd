@@ -39,7 +39,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow, plain}
 use pkg.tir.slots.{OperandTable, for_blocks, operand_table}
 use pkg.tir.splice.{Edits, Insert, edits}
 use pkg.tir.tag.{
@@ -154,14 +154,6 @@ let FEW: usize = 8
 let UNASKED: u32 = NONE
 let UNUSED: u32 = 0xFFFFFFFE
 let OUTSIDE: u32 = 0xFFFFFFFD
-
-# Whether statement `x` hands on to the next one of its block, and runs no
-# block before.
-fn plain(b: &Body, x: u32) -> bool:
-    tag := b.tags[usize(x)]
-    if tag == BLOCK || tag == BREAK || tag == CONTINUE || tag == TO_ARM || tag == DEFER:
-        return false
-    !runs_blocks(tag) && !is_await(tag) && !halts(b, x)
 
 # What places the loans that need no walk.
 struct Straight['t]:

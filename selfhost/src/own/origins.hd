@@ -193,11 +193,11 @@ pub let F_HELD: u32 = 1
 pub let F_DEPENDENCY: u32 = 2
 pub let F_LOCAL_DEPENDENCY: u32 = 3
 
-## A dense work queue of the instruction transfers, with only the
-## dependencies that were read. A transfer that grows a fact queues each
-## reader and forgets it: the reader runs again, and reads the fact again if
-## it still depends on it. So no read asks whether it is known already, and
-## the readers listed are at most the reads made.
+## A work queue of the instruction transfers, with only the dependencies
+## that were read. A transfer that grows a fact queues each reader and
+## forgets it: the reader runs again, and reads the fact again if it still
+## depends on it. So no read asks whether it is known already, and the
+## readers listed are at most the reads made.
 pub struct Worklist:
     ## Whether a run is on; off, nothing is queued.
     pub on: bool = false
@@ -211,6 +211,8 @@ pub struct Worklist:
     queue: List[u32] = []
     head: usize = 0
     pending: List[bool] = []
+    # The transfers that passed over a candidate that held nothing yet.
+    passed: List[u32] = []
     ## Transfers run: the counted tests' work.
     pub steps: usize = 0
 
@@ -218,15 +220,17 @@ pub fn new_worklist() -> Worklist:
     Worklist {}
 
 impl Worklist:
+    ## Begins a run of `n` transfers, none of them queued.
     pub fn begin(&mut self, n: usize, locals: usize) -> void:
         self.on = true
         self.n = n
         self.locals = locals
         self.last = List::filled(2 * (n + locals), NONE)
         self.reads.clear()
-        self.queue = [for i in 0..n => u32(i)]
+        self.queue.clear()
         self.head = 0
-        self.pending = List::filled(n, true)
+        self.pending = List::filled(n, false)
+        self.passed.clear()
 
     fn key(&self, kind: u32, index: usize) -> usize:
         if kind == F_VALUE:
@@ -256,15 +260,25 @@ impl Worklist:
             self.queue_up(reader)
             at = before
 
-    ## Queues every transfer.
-    pub fn wake(&mut self) -> void:
-        for i in 0..self.n:
-            self.queue_up(u32(i))
+    ## The current transfer passed over a candidate that holds nothing yet.
+    pub fn pass_quiet(&mut self) -> void:
+        if self.passed.last() != .Some(self.current):
+            self.passed.push(self.current)
 
-    fn queue_up(&mut self, i: u32) -> void:
+    ## One of those candidates holds something now.
+    pub fn wake(&mut self) -> void:
+        for k in 0..self.passed.len():
+            self.queue_up(self.passed[k])
+        self.passed.clear()
+
+    pub fn queue_up(&mut self, i: u32) -> void:
         if !self.pending[usize(i)]:
             self.pending[usize(i)] = true
             self.queue.push(i)
+
+    ## Makes `i` the current transfer.
+    pub fn take(&mut self, i: usize) -> void:
+        self.current = u32(i)
 
     ## The next transfer to run; the run is over when there is none.
     pub fn next(&mut self) -> usize?:
@@ -279,7 +293,6 @@ impl Worklist:
             self.head = 0
         self.current = i
         self.pending[usize(i)] = false
-        self.steps += 1
         .Some(usize(i))
 
 tests:
