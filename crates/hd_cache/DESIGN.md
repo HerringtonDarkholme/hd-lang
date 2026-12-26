@@ -1013,9 +1013,13 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   A leased pack, a crowded run's open one, is not a source.
 - **Private accounting.** Private Clpack code keeps no size
   record: a command that publishes a loose entry asks for a collection,
-  which lists every loose shard and cleans each one over its share of the
-  cap by its per-shard mtime LRU. Between collections loose bytes may pass
-  the cap by one interval's writes, as ccache's cleanup lags its counters.
+  which lists every loose shard. When all of them together are over half the
+  cap, it removes the files used longest ago, down to 90% of that. The order
+  is over all shards: one file is a whole program's code, and a share of the
+  cap per shard, 40 MiB, removed the 200 MB of a large package's tests after
+  the run that wrote them. Half, so that the packs keep a place. Between
+  collections loose bytes may pass that by one interval's writes, as ccache's
+  cleanup lags its counters.
   A selected root may alias its directory; kind and shard links remain
   excluded. A collection measures the loose bytes first and gives the
   packed store the rest of the cap. Automatic collection counts an
@@ -1069,9 +1073,10 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   tracker, and holds the package-cache lock that other cargos wait for;
   hd's collector holds a lock no publisher or reader takes. ccache keeps
   per-directory size counters and cleans a full directory down to
-  `limit_multiple` of its share; hd cleans its loose shards to a share
-  the same way, without counters. The packed store needs a whole walk to
-  find orphans, so it collects whole, per interval. sccache's single server walks once at startup and
+  `limit_multiple` of its share, since its entries are small; hd's loose
+  files are few and large, so one order covers them, without counters. The
+  packed store needs a whole walk to find orphans, so it collects whole, per
+  interval. sccache's single server walks once at startup and
   evicts on insert; hd has no server, so LRU order lives in the shared
   index. rustc's incremental GC try-locks other sessions' lock files and
   deletes only those it can lock, as hd's lease and collection locks do.
