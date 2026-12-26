@@ -5,11 +5,11 @@
 //! refers to is an object, and the types behind a `*dyn` it receives
 //! through. A warm build's module is a cold build's after each (#3342).
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{CacheVerification, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
-fn build(store: &MemoryStore, text: &str, verify: bool) -> Output {
+fn build(store: &dyn CacheStore, text: &str, verify: bool) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = hd_testkit::serial_host(&src, store);
@@ -59,9 +59,9 @@ fn an_edit_that_changes_a_loan_leaves_no_stale_unit() {
             "own/main/poke",
         ),
     ] {
-        let cold = build(&MemoryStore::default(), after, false);
+        let cold = build(&hd_testkit::warm_std_store(), after, false);
         for verify in [false, true] {
-            let store = MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             build(&store, before, verify);
             let warm = build(&store, after, verify);
             assert!(

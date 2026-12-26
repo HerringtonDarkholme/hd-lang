@@ -232,6 +232,11 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
+/// It, for the documentation of source files (`hd_stages::examples`).
+pub(crate) fn texts() -> &'static hd_stages::Texts {
+    &TEXTS
+}
+
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {
     std::env::var_os("HD_SELFHOST_PATH")

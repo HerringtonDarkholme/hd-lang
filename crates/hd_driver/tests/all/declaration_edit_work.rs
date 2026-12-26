@@ -9,7 +9,7 @@
 use std::fmt::Write as _;
 
 use hd_base::SliceSort as _;
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -53,7 +53,7 @@ fn program(k: usize, extra: &str, word: &str) -> Vec<(String, String)> {
     files
 }
 
-fn build(store: &MemoryStore, files: &[(String, String)], release: bool) -> Output {
+fn build(store: &dyn CacheStore, files: &[(String, String)], release: bool) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -90,12 +90,12 @@ fn made(out: &Output) -> Vec<String> {
 /// gives what the warm build made, and checks its module is the cold
 /// one's.
 fn warm_after(k: usize, release: bool, edit: (&str, &str)) -> Vec<String> {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &program(k, "", "some"), release);
     assert!(made(&cold).len() > 21 * k, "k = {k}");
     let edited = program(k, edit.0, edit.1);
     let warm = build(&store, &edited, release);
-    let fresh = build(&MemoryStore::default(), &edited, release);
+    let fresh = build(&hd_testkit::warm_std_store(), &edited, release);
     assert!(
         warm.wasm == fresh.wasm,
         "k = {k}: not a cold build's module"
@@ -160,10 +160,10 @@ fn removing_direct_calls_does_not_reinline_the_callbacks() -> Result<(), &'stati
         for i in 1..=count {
             src += &direct.replace('N', &i.to_string());
         }
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         build(&store, &[("main.hd".into(), src)], true);
         let warm = build(&store, &edited, true);
-        let fresh = build(&MemoryStore::default(), &edited, true);
+        let fresh = build(&hd_testkit::warm_std_store(), &edited, true);
         assert!(warm.wasm == fresh.wasm, "callbacks = {count}");
         let changed: Vec<_> = made(&warm)
             .into_iter()
@@ -179,7 +179,7 @@ fn removing_direct_calls_does_not_reinline_the_callbacks() -> Result<(), &'stati
 /// must not run the ownership passes on their placeholder bodies.
 #[test]
 fn intrinsic_placeholders_are_not_owned() {
-    let cold = build(&MemoryStore::default(), &program(1, "", "one"), true);
+    let cold = build(&hd_testkit::warm_std_store(), &program(1, "", "one"), true);
     let placeholders: Vec<_> = cold
         .counters
         .bodies_owned

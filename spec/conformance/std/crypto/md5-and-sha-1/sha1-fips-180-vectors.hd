@@ -1,5 +1,4 @@
 # test: sha1 gives FIPS 180's example digests, 20 bytes each, including a million-byte message
-# fixture-target: wasm32
 # Spec std/crypto MD5 And SHA-1: std-crypto.sha1, std-crypto.sha1.length, std-crypto.sha1.hasher,
 # std-crypto.md5-sha1.import.
 # The digests are the FIPS 180-2 examples and the NIST one-million "a" vector.

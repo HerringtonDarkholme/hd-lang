@@ -344,6 +344,16 @@ fn host_of(setup: &HostSetup, io: HostIo) -> Host {
     )
 }
 
+/// The address space each linear memory reserves. A heap that threads share
+/// never moves, so it can't grow past its reservation, and neither can a
+/// memory of the test pool: this is what such a Wasm64 heap declares
+/// (`hd_wasm::module::shared_heap_pages`), 16 GiB. Any other heap moves once
+/// it outgrows this. A Wasm32 heap needs 4 GiB of it for its loads to go
+/// without bounds checks.
+///
+/// cost: address space alone, until a page is touched.
+pub const MEMORY_RESERVATION: u64 = 16 << 30;
+
 /// Wasmtime settings, plus the native symbol registration `config` selects.
 #[must_use]
 pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
@@ -359,6 +369,7 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         // A Wasm64 program's heap is a 64-bit memory (`types.usize.targets`,
         // `module.rt.memory.pages.wasm64`); the exchange buffer stays 32-bit.
         .wasm_memory64(true)
+        .memory_reservation(MEMORY_RESERVATION)
         // Release builds lower marked calls to `return_call` (#2422).
         // Wasmtime's Cranelift code uses its `tail` convention whether or
         // not the proposal is on, so this changes no machine code.

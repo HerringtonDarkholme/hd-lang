@@ -1,7 +1,6 @@
 //! Supplied tuple traversal families survive specialization and keep
 //! borrowed operand lifetimes, custom walker effects and enum checks.
 
-use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, Host, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -12,7 +11,7 @@ fn tuple_comparisons_keep_owners_walker_effects_and_unordered_results()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", SOURCE);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         render_tir: &["app/main/wide_effect", "app/main/ordered"],
         ..hd_testkit::serial_host(&sources, &store)
@@ -68,7 +67,7 @@ fn tuple_comparisons_keep_owners_walker_effects_and_unordered_results()
 
 #[test]
 fn tuple_effect_summaries_borrow_small_and_shared_wide_operands() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     // Exercise small and shared-wide instances. The separate scale test
     // also builds 4,096 fields and checks verifier work, not elapsed time.
     for (width, source) in [
@@ -128,7 +127,7 @@ fn existing_read_only_string_helpers_keep_their_effects() {
     );
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         render_tir: &[
             "std/encoding.serde/member_name_nonempty",

@@ -6,11 +6,11 @@
 //! rechecks it, as does a module a namespace path reaches. The keys
 //! walk the unit graph once a run.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
-fn check(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
+fn check(store: &dyn CacheStore, files: &[(&str, &str)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -29,7 +29,7 @@ fn after_edit(files: &[(&str, &str)], from: &str, to: &str) -> (Vec<String>, Str
 /// The warm check of `files` after replacing `from` with `to` in
 /// `src/a.hd`.
 fn edited_run(files: &[(&str, &str)], from: &str, to: &str) -> Output {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = check(&store, files);
     let warm = check(&store, files);
     assert!(
@@ -68,7 +68,7 @@ fn a_signature_edit_rechecks_its_module_and_direct_users_only() {
         ("src/c.hd", program!("bridge_c")),
         ("src/lib.hd", LIB),
     ];
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = check(&store, &files);
     assert!(!cold.diags.has_errors(), "{}", cold.render());
     assert_eq!(
@@ -120,7 +120,7 @@ fn a_trait_impl_rechecks_a_header_two_uses_away() {
         ("src/c.hd", program!("header_c")),
         ("src/lib.hd", LIB),
     ];
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = check(&store, &files);
     assert!(!cold.diags.has_errors(), "{}", cold.render());
     let out = edited_run(&files, program!("twice_impl"), "");
@@ -174,7 +174,7 @@ fn a_trait_impl_rechecks_a_user_that_never_names_its_unit() {
         ("src/c.hd", program!("twice_c")),
         ("src/lib.hd", LIB),
     ];
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = check(&store, &files);
     assert!(
         cold.render().contains("`Twice` supplies it"),
@@ -282,7 +282,7 @@ fn the_check_keys_walk_the_unit_graph_once() {
             .iter()
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect();
-        let out = check(&MemoryStore::default(), &files);
+        let out = check(&hd_testkit::warm_std_store(), &files);
         assert!(!out.diags.has_errors(), "{}", out.render());
         out.counters.key_steps
     };

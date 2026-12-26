@@ -20,17 +20,21 @@ fn work(name: &str) -> Scratch {
     Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("wasmtime-{name}"))
 }
 
-fn hd(dir: &Path) -> Command {
-    let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    // The cache goes under the test temp dir, never next to `dir`: some
-    // runs use the repository's `examples/` folders.
+/// The cache of the runs in `dir`: under the test temp dir, never next to
+/// `dir`, since some runs use the repository's `examples/` folders.
+fn cache_of(dir: &Path) -> PathBuf {
     let name = dir
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasmtime-cache-{name}"));
-    crate::shared_images(&cache);
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasmtime-cache-{name}"))
+}
+
+/// `hd` in `dir`, over the object store that the tests share. A test that
+/// reads what a run compiles gives [`cache_of`] its own first.
+fn hd(dir: &Path) -> Command {
+    let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
     c.current_dir(dir)
-        .env("HD_CACHE", cache)
+        .env("HD_CACHE", crate::shared_objects(cache_of(dir)))
         .env_remove("HD_ENGINE");
     c
 }
@@ -99,6 +103,7 @@ fn program(name: &str, source: &str) -> Scratch {
 #[test]
 fn single_module_compilers_obey_the_job_budget() {
     let dir = work("compiler-jobs");
+    crate::own_objects(&cache_of(&dir));
     std::fs::create_dir_all(dir.join("src")).expect("source directory");
     std::fs::write(
         dir.join("hd.toml"),
@@ -131,6 +136,7 @@ fn single_module_compilers_obey_the_job_budget() {
             assert_compile_jobs(&trace, jobs);
         }
         let test_dir = work(&format!("compiler-test-jobs-{jobs}"));
+        crate::own_objects(&cache_of(&test_dir));
         std::fs::write(
             test_dir.join("main.hd"),
             include_str!("../../../../spec/conformance/cli/release-test-checked/main.hd"),
@@ -171,6 +177,7 @@ fn a_warm_property_run_loads_the_engine_image() {
     );
     // A cache of its own, so the first run is cold.
     let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "property-image-cache");
+    crate::shared_images(&cache);
     // The run's module compiles and image loads.
     let phases = |label: &str| {
         let trace = dir.join(format!("{label}.json"));
@@ -220,6 +227,7 @@ fn native_artifacts_load_without_translation_and_reuse_the_build()
 -> Result<(), Box<dyn std::error::Error>> {
     use object::{Object as _, ObjectSection as _};
     let dir = work("native-artifacts");
+    crate::own_objects(&cache_of(&dir));
     std::fs::create_dir_all(dir.join("src"))?;
     std::fs::write(
         dir.join("hd.toml"),
@@ -344,7 +352,7 @@ fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn s
     let build = |cache: &Path, label: &str| -> Result<Built, Box<dyn std::error::Error>> {
         let trace = dir.join(format!("{label}.json"));
         let mut c = hd(&dir);
-        c.env("HD_CACHE", cache)
+        c.env("HD_CACHE", crate::shared_images(cache))
             .env("HD_TRACE", &trace)
             .env("HD_JOBS", "2")
             .env("HD_ENGINE", "wasmtime");
@@ -1282,10 +1290,9 @@ fn a_warm_run_compiles_no_function() -> Result<(), Box<dyn std::error::Error>> {
         "code-cache",
         "struct Item:\n    name: string\n    cents: i32\n\nfn total(items: List[Item]) -> i32:\n    let sum = +0\n    for item in items:\n        sum = sum + item.cents\n    sum\n\npub fn main() -> void $ Console:\n    items := [Item { name: \"tea\", cents: 250 }, Item { name: \"cake\", cents: 425 }]\n    for item in &items:\n        println(\"${item.name}: ${item.cents}\")\n    println(\"total ${total(items)}\")\n\ntests:\n    use std.testing.assert_equal\n\n    it(\"totals two items\"):\n        assert_equal(total([Item { name: \"a\", cents: 1 }, Item { name: \"b\", cents: 2 }]), +3, reason=\"one and two\")\n",
     );
-    // The cache `hd` gives this directory.
-    let name = dir.file_name().expect("name").to_string_lossy();
-    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasmtime-cache-{name}"));
+    let cache = cache_of(&dir);
     let _ = std::fs::remove_dir_all(&cache);
+    crate::own_objects(&cache);
     let mut last = Vec::new();
     for args in [&["test", "main.hd"][..], &["main.hd"][..]] {
         let mut c = hd(&dir);
@@ -1499,6 +1506,7 @@ pub fn main!() -> void $ Console + Net:
 #[test]
 fn prebuilt_modules_use_their_recorded_cranelift_level() -> Result<(), Box<dyn std::error::Error>> {
     let dir = work("prebuilt-profile");
+    crate::own_objects(&cache_of(&dir));
     std::fs::create_dir_all(dir.join("src"))?;
     std::fs::write(
         dir.join("hd.toml"),

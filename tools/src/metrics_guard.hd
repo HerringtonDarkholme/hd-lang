@@ -205,7 +205,7 @@ fn execute!(
         _ => false
     if dependent:
         let mut catalog = Catalog::new(root)?
-        return dependent_check!(hd, &mut catalog, root)
+        return dependent_check!(hd, &mut catalog, root, cache)
     using! directory = temp_dir!("hd-metrics-fixture-")
         .map_err(fn(error): ToolError.Host("$error"))?
     found := match input:
@@ -227,6 +227,7 @@ fn execute!(
 pub fn run!(
     root: Path,
     hd: HdCommand,
+    given_cache: Path?,
     verbose: bool,
 ) -> Result[usize, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
     started := monotonic()
@@ -243,13 +244,14 @@ pub fn run!(
         if !used.contains_key(&relative):
             problems.push("fixtures/$relative: no check uses it")
     owned := box(hd)
-    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    using! own = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    cache := given_cache.unwrap_or(own.path)
     count := checks.len()
     results := map_join!(checks, 8, fn!(
         check: Check,
     ) -> string? $ FsRead + FsWrite + Process + Clock + Console:
         name := check.name
-        result := execute!(check, &*owned, cache.path, root, verbose)
+        result := execute!(check, &*owned, cache, root, verbose)
         match result:
             .Ok(.None) => .None
             .Ok(.Some(problem)) => .Some("${name}: $problem")

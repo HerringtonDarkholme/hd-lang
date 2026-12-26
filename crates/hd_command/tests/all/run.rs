@@ -180,7 +180,9 @@ fn main_returning_err_exits_with_its_report() {
 fn stdin_runs_as_a_single_file_program() {
     use std::io::Write as _;
     use std::process::Stdio;
-    let mut child = hd(&cache("hd-cache-stdin"))
+    // Kept until the program ends: the cache goes with it.
+    let cached = cache("hd-cache-stdin");
+    let mut child = hd(&cached)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -203,7 +205,8 @@ fn stdin_runs_as_a_single_file_program() {
 fn stdin_reports_errors_as_main_hd() {
     use std::io::Write as _;
     use std::process::Stdio;
-    let mut child = hd(&cache("hd-cache-stdin-error"))
+    let cached = cache("hd-cache-stdin-error");
+    let mut child = hd(&cached)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -791,7 +794,7 @@ fn std_override_rejects_edited_source() {
         .current_dir(root)
         .env("HD_STD", &std)
         .env("HD_JOBS", "2")
-        .env("HD_CACHE", root.join("valid-cache"))
+        .env("HD_CACHE", crate::shared_images(root.join("valid-cache")))
         .args(["check", "main.hd", "--format", "json"])
         .output()
         .expect("valid SDK control");
@@ -837,11 +840,11 @@ fn std_override_rejects_edited_source() {
                 .env("HD_JOBS", "2")
                 .env(
                     "HD_CACHE",
-                    root.join(label).join(if harness {
+                    crate::shared_images(root.join(label).join(if harness {
                         "harness-cache"
                     } else {
                         "cli-cache"
-                    }),
+                    })),
                 )
                 .output()
                 .expect("run stale std consumer");

@@ -3,7 +3,6 @@
 //! Values reside in frame slots; there is no per-state reload table.
 
 use hd_base::SliceSort as _;
-use hd_cache::MemoryStore;
 use hd_driver::{Goal, build};
 use hd_project::MemorySources;
 
@@ -14,7 +13,7 @@ const MAIN: &str = include_str!("programs/resume_dispatch/main.hd");
 fn a_loop_of_waits_uses_one_resume_table_and_resident_slots() {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),

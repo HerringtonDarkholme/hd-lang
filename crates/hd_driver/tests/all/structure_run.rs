@@ -4,16 +4,16 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Host, Output, build};
 use hd_project::MemorySources;
 
-fn build_with(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
+fn build_with(store: &dyn CacheStore, files: &[(&str, &str)]) -> Output {
     build_by(store, files, build)
 }
 
 fn build_by(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     files: &[(&str, &str)],
     build: fn(&Host<'_>, &str, &Goal) -> Output,
 ) -> Output {
@@ -67,7 +67,7 @@ fn run(out: &Output, name: &str) -> String {
 
 #[test]
 fn a_field_edit_rebuilds_the_generated_bodies() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let main = include_str!("programs/structure_run/field_edit_main.hd");
     let shapes = |fields: &str| {
         format!("use std.ops.Default\n\n@derive(Debug, Default)\npub struct Point:\n{fields}")
@@ -105,7 +105,7 @@ fn a_field_edit_rebuilds_the_generated_bodies() {
 
 #[test]
 fn a_doc_edit_updates_metadata_without_rechecking_a_dependent() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let main = include_str!("programs/structure_run/doc_edit_main.hd");
     let options = |about: &str, field: &str| {
         format!(

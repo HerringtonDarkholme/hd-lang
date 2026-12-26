@@ -344,12 +344,11 @@ fn deliberately_broken_drop_reference_invariant_has_a_checked_boundary_fixture()
 }
 
 fn run_checked_boundary(label: &str, source: &str) -> std::process::Output {
-    use hd_cache::MemoryStore;
     use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 
     let mut sources = hd_testkit::std_sources();
     sources.insert("main.hd", source);
-    let store = MemoryStore::default();
+    let store = super::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,

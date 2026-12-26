@@ -4,7 +4,7 @@
 //! name are two packages. Each depender reaches one by its own key, their
 //! declarations stay apart, and their cached outputs never mix.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -32,7 +32,11 @@ fn root(main: &str) -> MemorySources {
 }
 
 /// `app` with `deps`, each by its key, name `money` and identity.
-fn run(store: &MemoryStore, main: &MemorySources, deps: &[(&str, &str, &MemorySources)]) -> Output {
+fn run(
+    store: &dyn CacheStore,
+    main: &MemorySources,
+    deps: &[(&str, &str, &MemorySources)],
+) -> Output {
     let host = hd_testkit::serial_host(main, store);
     let packages = Packages {
         requires: deps
@@ -71,7 +75,7 @@ fn ok(out: Output) -> Output {
 
 #[test]
 fn same_named_dependencies_are_two_packages() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let (a, b) = (money(100, 1), money(1000, 2));
     let main = root(MAIN);
     let deps = [("euro", "/w/a", &a), ("yen", "/w/b", &b)];
@@ -109,7 +113,7 @@ fn same_named_dependencies_are_two_packages() {
 /// same module root.
 #[test]
 fn same_named_packages_never_share_entries() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let a = money(100, 1);
     let main = root(include_str!("programs/same_name_packages/euro_value.hd"));
     let first = ok(run(&store, &main, &[("euro", "/w/a", &a)]));

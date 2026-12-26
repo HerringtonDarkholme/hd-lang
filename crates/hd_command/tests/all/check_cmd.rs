@@ -77,11 +77,15 @@ fn an_unwritable_cache_warns_once_and_the_check_succeeds() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = package("hd-check-readonly-cache", CLEAN);
     let cache = dir.cache();
-    std::fs::create_dir_all(&cache).expect("cache");
-    let mode = |m| std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(m));
-    mode(0o555).expect("read-only");
+    crate::own_images(&cache);
+    let mode = |m| {
+        for dir in [cache.clone(), cache.join("native/stages")] {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(m)).expect("mode");
+        }
+    };
+    mode(0o555);
     let r = check(&dir, &["--tests"]);
-    mode(0o755).expect("writable");
+    mode(0o755);
     assert_eq!(r.code, Some(0), "{}", r.err);
     assert_eq!(
         r.err
@@ -97,22 +101,31 @@ fn an_unwritable_cache_warns_once_and_the_check_succeeds() {
 /// A cache changes no command's result (`cli.cache.obj.derived`). Where it
 /// takes no file, the programs of the compiler run from a folder that the
 /// command makes, and removes.
+///
+/// cost: each command compiles the images it runs, 15 s of processor time for
+/// the front stage's with an unoptimized `hd`, so one command alone is a check.
 #[test]
 fn a_cache_that_is_no_directory_changes_no_result() {
     let broken = include_str!("programs/unknown_name.hd");
     for (name, source, args, status, line) in [
-        ("clean", CLEAN, &[][..], 0, "check result: ok."),
         (
-            "summary",
-            broken,
-            &["--summary"],
+            "clean",
+            CLEAN,
+            &["fmt", "--check"][..],
+            0,
+            "continuing without it\n",
+        ),
+        (
+            "text",
+            "fn main(\n",
+            &["fmt"],
             101,
-            "error: main.hd: unknown-name: 1\n",
+            "the file does not parse, so `hd fmt` leaves it as it is\n",
         ),
         (
             "json",
             broken,
-            &["--format", "json"],
+            &["check", "--format", "json"],
             101,
             "\"severity\":\"error\",\"message\":\"`y` is not defined\",\"file\":\"main.hd\"",
         ),
@@ -124,12 +137,7 @@ fn a_cache_that_is_no_directory_changes_no_result() {
         for variable in ["TMPDIR", "TMP", "TEMP"] {
             command.env(variable, &*temp);
         }
-        let r: Ran = command
-            .arg("check")
-            .args(args)
-            .output()
-            .expect("run hd")
-            .into();
+        let r: Ran = command.args(args).output().expect("run hd").into();
         assert_eq!(r.code, Some(status), "{}", r.err);
         let warning = "warning: cannot write the compiled cache";
         assert_eq!(r.err.matches(warning).count(), 1, "{}", r.err);

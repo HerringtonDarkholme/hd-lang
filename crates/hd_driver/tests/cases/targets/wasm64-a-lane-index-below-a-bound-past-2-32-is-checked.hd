@@ -1,0 +1,21 @@
+# @dump: stdout
+# @target: wasm64
+# @build: dev | checked | release | release checked
+# A loop's constant bound clears a lane's check only when it is at most the
+# lane count. On Wasm64 the proof reads all 64 bits of the bound: the low 32
+# of 4294967304 are 8, so lane 8 of 8 was read without a check.
+use std.simd.Simd
+
+fn total(v: Simd[i32, 8], n: usize) -> i32:
+    let sum = 0
+    let i: usize = 0
+    while i < 4294967304:
+        if i == n:
+            return sum
+        sum += v.lane(i)
+        i += 1
+    sum
+
+pub fn main() -> void $ Console:
+    println("${total(Simd::splat(1), 8)}")
+    println("${total(Simd::splat(1), 9)}")

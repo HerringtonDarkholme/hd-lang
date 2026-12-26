@@ -225,7 +225,7 @@ fn an_uncalled_self_returning_handle_method_links_after_the_handle_free_build() 
 /// calls it, so it imports nothing.
 #[test]
 fn a_handle_trait_edit_relinks() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let traits = ["Files", "FileHandle"];
     let cold = build_in(&store, &format!("{FILES}{MAIN}"), &traits);
     assert!(cold.wasm.is_some(), "{}", cold.render());
@@ -346,7 +346,7 @@ fn the_builtin_file_handle_needs_no_private_codecs() {
     // FsRead.open returns File. Its set_times accepts FileTimes, but
     // built-in methods use the ABI table even for private fields.
     let out = build_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         include_str!("programs/profile_handles/builtin_file.hd"),
         &[],
     );
@@ -363,7 +363,7 @@ fn the_builtin_file_handle_needs_no_private_codecs() {
 #[test]
 fn a_profile_still_encodes_the_same_private_file_times() {
     let out = build_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         include_str!("programs/profile_handles/profile_file_times.hd"),
         &["Times"],
     );
@@ -371,4 +371,58 @@ fn a_profile_still_encodes_the_same_private_file_times() {
     let units = &out.counters.units_emitted;
     assert!(units.iter().any(|p| p == "std/host/host_encode"));
     assert!(!units.iter().any(|p| p == "std/host/host_decode"));
+}
+
+/// Builds an integration test file `file` whose one case calls its own
+/// `Tick`, under a profile that names that trait when `named`.
+fn build_integration(store: &dyn CacheStore, file: &str, named: bool) -> Output {
+    let mut src = MemorySources::default();
+    src.insert(
+        file,
+        include_str!("programs/profile_handles/integration_tick.hd"),
+    );
+    let host = hd_testkit::serial_host(&src, store);
+    let module = hd_project::module_path("app", file);
+    let packages = Packages {
+        profile: named.then(|| vec![format!("{module}.Tick")]),
+        ..Packages::default()
+    };
+    let goal = Goal::Tests {
+        module: Some(module),
+        filter: None,
+    };
+    build_packages(&host, "app", &packages, &goal)
+}
+
+/// `module.testing.integration-row`: the row of an integration test case
+/// is bound from the run's profile, not always the default one.
+#[test]
+fn an_integration_test_gets_the_traits_of_the_selected_profile() {
+    let store = hd_testkit::warm_std_store();
+    let out = build_integration(&store, "tests/first.hd", true);
+    assert!(out.wasm.is_some(), "{}", out.render());
+    let out = build_integration(&store, "tests/first.hd", false);
+    assert!(
+        out.render().contains("missing-requirement"),
+        "{}",
+        out.render()
+    );
+}
+
+/// A profile trait of the root package is nothing a dependency can name, so
+/// programs that differ in it share std's entries.
+#[test]
+fn std_is_checked_once_for_profiles_that_differ_in_the_roots_own_traits() {
+    let store = MemoryStore::default();
+    let std_checked = |out: &Output| {
+        assert!(out.wasm.is_some(), "{}", out.render());
+        let checked = &out.counters.modules_checked;
+        assert!(checked.iter().any(|m| m.starts_with("app")), "{checked:?}");
+        checked.iter().filter(|m| m.starts_with("std")).count()
+    };
+    assert!(std_checked(&build_integration(&store, "tests/first.hd", true)) > 0);
+    assert_eq!(
+        std_checked(&build_integration(&store, "tests/second.hd", true)),
+        0
+    );
 }
