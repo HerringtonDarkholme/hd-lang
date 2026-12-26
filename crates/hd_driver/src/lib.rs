@@ -10322,8 +10322,7 @@ impl Run<'_> {
                         continue;
                     }
                     types.push(
-                        (self.pool)
-                            .intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
+                        (self.pool).intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
                     );
                     let file = self.table.files[data.file.idx()].clone();
                     heads.push((names.path(def), file, src.span(node)));
