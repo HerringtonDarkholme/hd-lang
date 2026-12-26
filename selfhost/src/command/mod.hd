@@ -1,3 +1,20 @@
 ## The commands of `hd`, each a module with a `run!` that takes the
 ## command's words and gives the exit status (`cli.exit.*`).
-pub use self.{fmt, help, machine, places, release, report, words}
+pub use self.{
+    add,
+    cache,
+    clean,
+    crew,
+    fetch,
+    fmt,
+    help,
+    machine,
+    new,
+    places,
+    release,
+    remove,
+    report,
+    size,
+    update,
+    words,
+}

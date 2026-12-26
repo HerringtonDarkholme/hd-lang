@@ -1,0 +1,128 @@
+## What the compile cache's entries are named by: a kind and a 128-bit key.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.hash_order
+use std.convert.TryFrom
+
+## What an entry holds. The numbers are in the files, so they never change.
+@derive(Eq, Hash, Debug)
+pub enum Kind:
+    Iface
+    Check
+    Graph
+    Depfiles
+    ## Native code, in private files of its own and never in a pack.
+    Clpack
+    Link
+    Parse
+    Lint
+    Owned
+    Unit
+    Uses
+    Scans
+
+let KINDS: List[Kind] = [
+    .Iface,
+    .Check,
+    .Graph,
+    .Depfiles,
+    .Clpack,
+    .Link,
+    .Parse,
+    .Lint,
+    .Owned,
+    .Unit,
+    .Uses,
+    .Scans,
+]
+
+impl Kind:
+    pub fn number(self) -> u16:
+        match self:
+            .Iface => 0
+            .Check => 1
+            .Graph => 2
+            .Depfiles => 3
+            .Clpack => 4
+            .Link => 5
+            .Parse => 6
+            .Lint => 7
+            .Owned => 8
+            .Unit => 9
+            .Uses => 10
+            .Scans => 11
+
+    ## Whether a pack may hold the kind.
+    pub fn packed(self) -> bool:
+        self != .Clpack
+
+    ## Whether a run keeps the places of the entries it read for the next
+    ## run, in its record. An interface is read again only when its package
+    ## changed.
+    pub fn recorded(self) -> bool:
+        self != .Clpack && self != .Iface
+
+    ## Whether a run that misses an entry of the kind takes a claim on it,
+    ## so that a run beside it waits instead of computing it too: the kinds
+    ## that are put as soon as they are computed. The others are written as
+    ## a command ends.
+    pub fn claimed(self) -> bool:
+        match self:
+            .Parse => true
+            .Iface => true
+            .Check => true
+            .Graph => true
+            _ => false
+
+pub fn kind_of(number: u16) -> Kind?:
+    KINDS.get(usize(number))
+
+## An entry's name.
+@derive(Eq, Hash, Debug)
+pub struct Key:
+    pub kind: Kind
+    pub hash: Hash128
+
+impl Key:
+    ## The shard of the index that names the entry: the key's top four bits.
+    pub fn shard(self) -> usize:
+        shard_of(self.hash)
+
+## The index shard of a key, or the home shard of a pack's ID.
+pub fn shard_of(hash: Hash128) -> usize:
+    usize(hash.hi >> 60)
+
+## Keys in the order of the files: by kind, then by hash as a number.
+pub fn key_order(a: &Key, b: &Key) -> Ordering:
+    a.kind.number().cmp(&b.kind.number()).then(hash_order(&a.hash, &b.hash))
+
+## The 128-bit number that exactly 32 lowercase hexadecimal digits write.
+pub fn parse_hash(text: string) -> Hash128?:
+    if text.len() != 32:
+        return .None
+    let hi: u64 = 0
+    let lo: u64 = 0
+    for (at, byte) in text.bytes().enumerate():
+        digit := match byte:
+            48..=57 => byte - 48
+            97..=102 => byte - 87
+            _ => return .None
+        if at < 16:
+            hi = hi << 4 | u64(digit)
+        else:
+            lo = lo << 4 | u64(digit)
+    .Some(Hash128 { lo, hi })
+
+tests:
+    it("numbers each kind as the files do"):
+        for (number, kind) in KINDS.iter().enumerate():
+            assert_equal(usize(kind.number()), number)
+            assert_equal(kind_of(u16(number)), .Some(*kind))
+        assert_equal(kind_of(12), .None)
+
+    it("only 32 lowercase hexadecimal digits name a key"):
+        name := Hash128 { lo: 0xff, hi: 1 }
+        assert_equal(parse_hash(name.hex()), .Some(name))
+        assert_equal(parse_hash("0000000000000000000000000000000G"), .None)
+        assert_equal(parse_hash("000000000000000000000000000000AB"), .None)
+        assert_equal(parse_hash("00ab"), .None)
+        assert_equal(parse_hash("00000000000000000000000000000001.tmp7"), .None)

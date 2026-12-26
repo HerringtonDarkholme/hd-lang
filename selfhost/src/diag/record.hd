@@ -8,9 +8,10 @@
 ## and an optional field a byte that says whether it follows.
 use pkg.resolve.diag.Severity
 use pkg.types.wire.{Reader, Writer}
+use std.encoding.Serialize
 
 ## One edit of a fix-it: bytes `start..end` of `file` become `text`.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Edit:
     pub file: string
     pub start: u32
@@ -19,7 +20,7 @@ pub struct Edit:
 
 ## One fix-it. The compiler offers an `exact` one as the whole fix, so
 ## `hd check --fix` tries it (`cli.check.fix.safe`); any other is only shown.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Fix:
     pub message: string
     pub exact: bool
@@ -28,7 +29,7 @@ pub struct Fix:
 ## Where a diagnostic points. One that no source text causes has no file
 ## (`cli.json.diagnostic.no-position`). Lines and columns start at 1; a
 ## column counts characters.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Place:
     pub file: string? = .None
     pub line: u64? = .None
@@ -37,14 +38,14 @@ pub struct Place:
     pub end_column: u64? = .None
 
 ## A second place, and what it is there.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Label:
     pub message: string
     pub place: Place
 
 ## One diagnostic. A command-line error has no code, and neither has a bug
 ## of the compiler.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Report:
     pub code: string? = .None
     pub severity: Severity = .Error

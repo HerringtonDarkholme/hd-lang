@@ -209,9 +209,24 @@ pub(crate) fn install_packages() {
         start: start_packages,
         key: hd_base::hash128(hd_stages::PACKAGES),
         toolchain: disk::TOOLCHAIN,
+        target: crate::node::TARGET_TRIPLE,
+        download: DOWNLOAD,
         kept: Some(|| Box::new(crate::package_store())),
     });
 }
+
+/// How the package stage gets release assets, which only a Wasmtime run
+/// loads.
+#[cfg(feature = "wasmtime")]
+const DOWNLOAD: Option<hd_deps::stage::Download> = Some(|url, output| {
+    let url = url.strip_prefix(crate::launcher::RELEASES).map_or_else(
+        || url.to_owned(),
+        |path| format!("{}{path}", crate::launcher::releases()),
+    );
+    hd_run_wasmtime::release_asset::download(&url, output)
+});
+#[cfg(not(feature = "wasmtime"))]
+const DOWNLOAD: Option<hd_deps::stage::Download> = None;
 
 /// Starts the package stage. A command may need two instances, one per cache
 /// directory it names, which share the loaded image, and on Node a process.
@@ -298,15 +313,37 @@ fn image_by(
     }
 }
 
+/// Whether this process writes no image in the cache ([`keep_apart`]).
+static APART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Has this process keep the images that it makes for itself alone, before it
+/// runs a command that empties the cache: they would be there again after it
+/// (`cli.clean.cache.output`).
+pub(crate) fn keep_apart() {
+    APART.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn apart() -> bool {
+    APART.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The file of the program `hd`'s image, which its first use makes.
 ///
 /// cost: one hash of the module; the native compile once per module and
-/// cache.
+/// cache. [`keep_apart`], a copy of the cache's image, since Windows removes
+/// no file that runs, or the compile when there is none.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
     let engine = crate::engine::native_key(false)?;
     let make = crate::engine::program_image;
-    image_by(Program::Hd, hd_stages::HD, engine, make).file()
+    let path = image_by(Program::Hd, hd_stages::HD, engine, make).file()?;
+    let own = apart().then(uncached_images).flatten();
+    let Some(own) = own.filter(|dir| !path.starts_with(dir)) else {
+        return Ok(path);
+    };
+    let copy = own.join(path.file_name().unwrap_or_default());
+    std::fs::copy(&path, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+    Ok(copy)
 }
 
 /// The JavaScript glue of the program `hd`'s host traits, which the images'
@@ -348,6 +385,7 @@ fn published(
     // whose lock ends with it. Without a lock each makes its own.
     let first = path
         .parent()
+        .filter(|_| !apart())
         .and_then(|dir| std::fs::create_dir_all(dir).ok())
         .and_then(|()| std::fs::File::create(path.with_extension("lock")).ok())
         .map(hd_cache::LockFile::from)
@@ -417,18 +455,22 @@ fn kept_image(key: hd_base::Hash128, path: &Path) -> Option<PathBuf> {
 }
 
 /// Has `write` put a file in the cache's folder of images, or when it cannot,
-/// in this process's own, and gives the folder that took it. The command
-/// warns once, as it does when it cannot store a compiled entry
-/// (`crates/hd_cache/DESIGN.md` §5.4).
+/// or may not ([`keep_apart`]), in this process's own, and gives the folder
+/// that took it. The command warns once when it cannot, as when it cannot
+/// store a compiled entry (`crates/hd_cache/DESIGN.md` §5.4).
 ///
 /// cost: a cache that takes no file costs one failed write per image, and
 /// each command makes its images again.
 pub(crate) fn keep(write: impl Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
-    let shared = images_dir();
-    let Err(why) = write(&shared) else {
-        return Ok(shared);
-    };
-    crate::warn_cache_write(&crate::cache_root(), &why);
+    let mut why = "no directory for this process alone".to_owned();
+    if !apart() {
+        let shared = images_dir();
+        why = match write(&shared) {
+            Ok(()) => return Ok(shared),
+            Err(why) => why,
+        };
+        crate::warn_cache_write(&crate::cache_root(), &why);
+    }
     let own = uncached_images().ok_or(why)?;
     write(own)?;
     Ok(own.to_owned())
@@ -490,16 +532,15 @@ fn image(program: Program) -> Result<Image, String> {
             what()
         ));
     }
-    let package = disk::package_name(&dir).map_err(|e| format!("{}: {e}", what()))?;
+    let sources = disk::load_package(&dir).map_err(|e| format!("{}: {e}", what()))?;
     let executable = format!("{name}-stage");
-    let Some(entry) = disk::executables(&dir, &package)
-        .into_iter()
+    let Some(entry) = (sources.executables.iter())
         .find(|e| e.name == executable)
-        .map(|e| e.file)
+        .map(|e| e.file.clone())
     else {
         return Err(format!("{} has no executable `{executable}`", what()));
     };
-    let mut sources = disk::load_package(&dir, &entry).map_err(|e| format!("{}: {e}", what()))?;
+    let mut sources = sources.with_entry(&entry);
     sources.only_program(&entry);
     let mut rep = Reporter::stderr(false);
     let key =
