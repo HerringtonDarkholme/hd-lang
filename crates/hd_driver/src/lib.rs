@@ -11871,7 +11871,6 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
-                body_calls: &|bodies, named, each| env.body_calls(bodies, named, each),
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };

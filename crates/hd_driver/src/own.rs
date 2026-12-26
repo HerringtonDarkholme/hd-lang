@@ -42,7 +42,6 @@ mod program;
 pub(crate) mod reuse;
 mod rounds;
 pub(super) mod scans;
-mod sites;
 pub(super) mod supplied;
 pub(super) mod walk;
 
