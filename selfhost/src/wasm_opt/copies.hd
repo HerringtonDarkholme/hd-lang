@@ -1,0 +1,416 @@
+## Calls made copies of the small functions that they call, once a link has
+## chosen those (`pkg.link.tiny`), or of the tests that start others
+## (`pkg.wasm_opt.guards`). A worker copies them into the functions that
+## it still has, and the link into its own.
+##
+## Cost: one walk of a function, and for a copy a step for each argument and
+## each of its at most [`SMALL`] instructions and frames.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_EMPTY, BLOCK_RESULT, Op, with}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins, Site}
+use pkg.tir.body.INLINED
+use pkg.wasm_opt.ins.{
+    NONE,
+    arg,
+    call_anchor,
+    code,
+    code_at,
+    edit,
+    ins,
+    ins1,
+    is_call,
+    names_local,
+    new_local,
+    opens,
+    set,
+    tee,
+    writes_local,
+    zero,
+}
+
+## The most instructions of a function whose calls become copies.
+pub let SMALL: usize = 8
+
+# The anchor of a call that has no place in the source: no body has such an
+# instruction, so a trace leaves its frame out.
+let NOWHERE: u32 = INLINED - 1
+
+# How many classes a local can have, which bounds the locals of the copies in
+# one function.
+let CLASSES: usize = 8
+
+## How many instructions of `body` come before the returns that close it.
+pub fn closed(body: &List[Ins]) -> usize:
+    let n = body.len()
+    while n > 0 && code(&body[n - 1]) == op.RETURN:
+        n -= 1
+    n
+
+## A function whose calls become copies.
+pub struct Tiny:
+    ## What takes the arguments off the stack, by the copy's locals.
+    pub enter: List[Ins] = []
+    ## Its instructions: a return is a branch to the end of the block that a
+    ## copy opens where it has one.
+    pub code: List[Ins] = []
+    pub block: Ins? = .None
+    ## The classes of the locals that it names.
+    pub classes: List[u8] = []
+    ## What a call of it says of a panic: its path, and the frames and the
+    ## paths that its own copies name.
+    pub path: string = ""
+    pub inlined: List[(u32, u32, u32)] = []
+    pub paths: List[string] = []
+    pub refs: List[DataAddr] = []
+    ## For a tool, the count that a call of it does, and the count that each
+    ## instruction of `code` belongs to.
+    pub action: CountAction? = .None
+    pub counts: List[CountOrigin?] = []
+
+## What a copy of `f` is made of. A call of it does the count `action`.
+pub fn prepared(f: &Func, action: CountAction?) -> Tiny:
+    np := f.params.len()
+    let mut classes = f.params.clone()
+    classes.extend(f.locals.clone())
+    n := closed(&f.body)
+    let mut reads: List[u32] = List::filled(classes.len(), 0)
+    let mut writes: List[u32] = List::filled(classes.len(), 0)
+    # Whether a local's first use is a write that always runs.
+    let mut set_first: List[bool] = List::filled(classes.len(), false)
+    let mut body: List[Ins] = List::with_capacity(n + np)
+    let depth: u32 = 0
+    let returns = false
+    for i in f.body.iter().take(n):
+        c := code(i)
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth -= 1
+        else if names_local(c):
+            l := usize(arg(i))
+            if writes_local(c):
+                set_first[l] = set_first[l] || depth == 0 && reads[l] == 0 && writes[l] == 0
+                writes[l] += 1
+            else:
+                reads[l] += 1
+        if c == op.RETURN:
+            returns = true
+            body.push(ins1(op.BR, depth))
+            continue
+        # The function's own label is the copy's block.
+        returns = returns || (c == op.BR || c == op.BR_IF) && arg(i) == depth
+        body.push(*i)
+    let mut enter: List[Ins] = []
+    for k in 0..np:
+        p := np - 1 - k
+        used := reads[p] + writes[p] != 0
+        enter.push(if used: set(u32(p)) else: ins(op.DROP))
+    if !returns:
+        # The arguments that it reads first, once and in order, stay where
+        # they are; one that it reads first and again stays too.
+        let stay: usize = 0
+        while (
+            stay < np
+            && code_at(&body, stay) == op.LOCAL_GET
+            && usize(arg(&body[stay])) == stay
+            && reads[stay] == 1
+            && writes[stay] == 0
+        ):
+            stay += 1
+        if stay == np:
+            enter = []
+            body = [for k in np..body.len() => body[k]]
+        else if code_at(&body, 0) == op.LOCAL_GET && arg(&body[0]) == 0:
+            enter[np - 1] = tee(0)
+            if reads[0] == 1 && writes[0] == 0:
+                _ := enter.pop()
+            body = [for k in 1..body.len() => body[k]]
+    for v in np..classes.len():
+        if reads[v] != 0 && !set_first[v]:
+            enter.push(zero(classes[v]))
+            enter.push(set(u32(v)))
+    # It takes only the locals that it still names.
+    let mut kept: List[u8] = []
+    let mut to: List[u32] = List::filled(classes.len(), NONE)
+    for part in [&enter, &body]:
+        for i in part:
+            if names_local(code(i)) && to[arg(i)] == NONE:
+                to[arg(i)] = u32(kept.len())
+                kept.push(classes[arg(i)])
+    let block: Ins? = if !returns:
+        .None
+    else if f.results.is_empty():
+        .Some(.Op(with(op.BLOCK, BLOCK_EMPTY)))
+    else:
+        .Some(.Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: u64(f.results[0]), simd: 0 }))
+    path := match f.name.rsplit_once("#"):
+        .Some((path, _)) => path
+        .None => f.name.clone()
+    counts := match &f.origins:
+        .Some(all) =>
+            [for k in n - body.len()..n => note_of(f, all[k]).map(fn(c): c.clone())]
+        .None => []
+    Tiny {
+        enter: [for i in &enter => moved(i, &to)],
+        code: [for i in &body => moved(i, &to)],
+        block,
+        classes: kept,
+        path,
+        inlined: f.inlined.clone(),
+        paths: f.frame_paths.clone(),
+        refs: f.data_refs.clone(),
+        action,
+        counts,
+    }
+
+## The small functions of a program.
+pub struct Copies:
+    ## By callee; empty when no call becomes a copy.
+    pub of: List[Tiny?] = []
+    ## The most locals that a function may have.
+    pub locals: usize = 0
+
+# The locals of one function that its copies use, by class: a copy is done
+# with them where the next starts.
+struct Scratch:
+    of: List[(u8, List[u32])] = []
+
+impl Scratch:
+    # A local of `f` for each class of `classes`.
+    fn take(&mut self, f: &mut Func, classes: &List[u8]) -> List[u32]:
+        let mut used: List[usize] = List::filled(self.of.len(), 0)
+        let mut out: List[u32] = []
+        for v in classes:
+            k := match self.of.position(fn(x): x._0 == *v):
+                .Some(k) => k
+                .None =>
+                    self.of.push((*v, []))
+                    used.push(0)
+                    self.of.len() - 1
+            if used[k] == self.of[k]._1.len():
+                self.of[k]._1.push(new_local(f, *v))
+            out.push(self.of[k]._1[used[k]])
+            used[k] += 1
+        out
+
+# The origins of a copy of `t` for the call at `at` of `f`, when a tool reads
+# them: the call's, or the note of a count. A callee that does its caller's
+# count is that count, and any other brings the counts of its own. A call that
+# only a `wrapper` makes for its callers is listed at theirs.
+fn noted(f: &mut Func, t: &Tiny, at: usize, wrapper: bool) -> List[u32?]:
+    origin := match &f.origins:
+        .Some(all) => all[at]
+        .None => return []
+    source := match origin:
+        .Some(at) => f.source_origin(at)
+        .None => .None
+    let around: usize = if t.block.is_some(): 1 else: 0
+    match &t.action:
+        .Some(action) =>
+            size := t.enter.len() + t.code.len() + 2 * around
+            count := match note_of(f, origin):
+                .Some(n) => (n.site, n.subject.clone(), n.reason.clone())
+                .None if wrapper && action == CountAction.Release =>
+                    return List::filled(size, origin)
+                .None =>
+                    let (subject, reason) = action.source_call()
+                    f.count_sites += 1
+                    (f.count_sites - 1, subject, reason)
+            let (site, subject, reason) = count
+            n := CountOrigin {
+                origin: source,
+                site,
+                action: action.clone(),
+                subject,
+                reason,
+                inlined: true,
+            }
+            return List::filled(size, note(f, n))
+        .None => pass
+    let mut out: List[u32?] = List::filled(t.enter.len() + around, origin)
+    let mut sites: Map[u32, u32] = {}
+    for k in 0..t.code.len():
+        match t.counts.get_ref(k):
+            .Some(.Some(n)) =>
+                site := *sites.get_or_insert(n.site, f.count_sites)
+                if site == f.count_sites:
+                    f.count_sites += 1
+                n := CountOrigin {
+                    origin: source,
+                    site,
+                    action: n.action.clone(),
+                    subject: n.subject.clone(),
+                    reason: n.reason.clone(),
+                    inlined: n.inlined,
+                }
+                out.push(note(f, n))
+            _ => out.push(origin)
+    if around != 0:
+        out.push(origin)
+    out
+
+# The note of the count that `origin` names, when it names one.
+fn note_of(f: &Func, origin: u32?) -> (&CountOrigin)?:
+    f.count_origin(origin?)
+
+# Adds count `n` to the notes of `f`, whose numbers are past its instructions,
+# and gives its number.
+fn note(f: &mut Func, n: CountOrigin) -> u32?:
+    base := match f.count_origin_base:
+        .Some(base) => base
+        .None =>
+            let past: u32 = 0
+            for o in f.origins.as_ref().unwrap_or(&[]):
+                match o:
+                    .Some(o) if o >= past => past = o + 1
+                    _ => pass
+            f.count_origin_base = .Some(past)
+            past
+    f.count_origins.push(n)
+    .Some(base + u32(f.count_origins.len()) - 1)
+
+impl Copies:
+    ## Makes each call in `f` of a small function a copy of it. `had` is how many
+    ## frames and paths the function has beside those that `f` lists. A
+    ## `wrapper` does the counts of its callers.
+    pub fn apply(&self, f: &mut Func, had: (u32, u32), wrapper: bool) -> void:
+        if self.of.is_empty():
+            return
+        let any = false
+        for i in &f.body:
+            match i:
+                .Call(to, _) => any = any || self.of[to].is_some()
+                _ => pass
+        if !any || f.locals.len() + SMALL * CLASSES > self.locals:
+            return
+        let mut scratch = Scratch {}
+        let mut frames = Frames { had }
+        let mut e = edit(f, 0)
+        # The anchor that a panic in the function's own next call shows: a call
+        # without one shows the last before it, so after a copy each says its own.
+        let own = NOWHERE
+        # The one that the last call written shows.
+        let mut shown = NOWHERE
+        for k in 0..e.body.len():
+            i := e.body[k]
+            if !is_call(code(&i)):
+                continue
+            own = call_anchor(&i).unwrap_or(own)
+            let found: (&Tiny)? = match i:
+                .Call(to, _) if code_at(&e.body, k + 1) != op.UNREACHABLE => self.of[to].as_ref()
+                _ => .None
+            let .Some(t) = found else:
+                e.body[k] = anchored(&i, own, &mut shown, is_tail(&i))
+                continue
+            locals := scratch.take(f, &t.classes)
+            let mut out: List[Ins] = [for i in &t.enter => moved(i, &locals)]
+            match &t.block:
+                .Some(b) => out.push(b)
+                .None => pass
+            # The caller's frame stands alone up to the callee's first anchor.
+            let last = own
+            for j in &t.code:
+                if !is_call(code(j)):
+                    out.push(moved(j, &locals))
+                    continue
+                match call_anchor(j):
+                    .Some(a) => last = frames.of(f, t, a, own)
+                    .None => pass
+                out.push(anchored(j, last, &mut shown, is_tail(&i) && is_tail(j)))
+            if t.block.is_some():
+                out.push(ins(op.END))
+            e.upto(k)
+            rows := noted(f, t, k, wrapper)
+            if rows.is_empty():
+                e.put(&out, k, k + 1)
+            else:
+                for (i, origin) in out.iter().zip(rows):
+                    e.place(&[*i], origin)
+            e.skip(k + 1)
+            f.data_refs.extend(t.refs.clone())
+            match &mut f.statics:
+                .Some(statics) => statics.extend(t.refs.clone())
+                .None => pass
+        e.finish(f)
+
+# The frames that the copies in one function made.
+struct Frames:
+    # What the function has beside its own lists.
+    had: (u32, u32)
+    paths: Map[string, u32] = {}
+
+impl Frames:
+    # The anchor in `f` of anchor `a` of `t`, whose call has anchor `call`.
+    fn of(&mut self, f: &mut Func, t: &Tiny, a: u32, call: u32) -> u32:
+        # The copies in `t` that hold `a`, innermost first.
+        let mut around: List[(u32, u32)] = []
+        let at = a
+        while at != NONE && at & INLINED != 0:
+            let (path, inst, next) = t.inlined[at & ~INLINED]
+            around.push((self.path(f, &t.paths[path]), inst))
+            at = next
+        around.push((self.path(f, &t.path), at))
+        let parent = call
+        while true:
+            let .Some((path, inst)) = around.pop() else:
+                break
+            f.inlined.push((path, inst, parent))
+            parent = INLINED | self.had._0 + u32(f.inlined.len()) - 1
+        parent
+
+    fn path(&mut self, f: &mut Func, path: &string) -> u32:
+        next := self.had._1 + u32(f.frame_paths.len())
+        k := *self.paths.get_or_insert(path.clone(), next)
+        if k == next:
+            f.frame_paths.push(path.clone())
+        k
+
+fn is_tail(i: &Ins) -> bool:
+    match i:
+        .Call(_, site) => site.tail
+        .CallIndirect(_, site) => site.tail
+        _ => false
+
+# Call `i` where a panic shows anchor `at`, after a call that shows `shown`.
+fn anchored(i: &Ins, at: u32, shown: &mut u32, tail: bool) -> Ins:
+    # No row is the same row.
+    site := Site { at: if at == *shown: .None else: .Some(at), tail }
+    *shown = at
+    match i:
+        .Call(to, _) => .Call(to, site)
+        .CallIndirect(sig, _) => .CallIndirect(sig, site)
+        .CallCount(count, _) => .CallCount(count, site)
+        _ => *i
+
+# `i` with its local, if it names one, by `locals`.
+fn moved(i: &Ins, locals: &List[u32]) -> Ins:
+    c := code(i)
+    if names_local(c): ins1(c, locals[arg(i)]) else: *i
+
+impl Coded for Tiny:
+    # A tool's functions never cross, so neither do the counts.
+    fn put(&self, o: &mut Out) -> void:
+        self.enter.put(o)
+        self.code.put(o)
+        self.block.put(o)
+        self.classes.put(o)
+        self.path.put(o)
+        self.inlined.put(o)
+        self.paths.put(o)
+        self.refs.put(o)
+
+    fn get(i: &mut In) -> Tiny?:
+        .Some(
+            Tiny {
+                enter: read(i)?,
+                code: read(i)?,
+                block: read(i)?,
+                classes: read(i)?,
+                path: read(i)?,
+                inlined: read(i)?,
+                paths: read(i)?,
+                refs: read(i)?,
+            },
+        )

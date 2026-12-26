@@ -108,9 +108,12 @@ fn heap(text: string) -> i64:
 
 fn indexed(items: List[i64]) -> i64:
     let mut value = Buffer { items: items.clone() }
+> app/main/indexed
+>   release app.main.Buffer (last use)
     view := &mut value
     view.items[0] = 9
     items[0] * 10 + value.items[0]
+>   release List[i64] (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"
@@ -246,9 +249,12 @@ fn heap(text: string) -> i64:
 
 fn indexed(items: List[i64]) -> i64:
     let mut value = Buffer { items: items.clone() }
+> app/main/indexed
+>   release app.main.Buffer (last use)
     view := &mut value
     view.items[0] = 9
     items[0] * 10 + value.items[0]
+>   release List[i64] (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"
@@ -376,6 +382,7 @@ fn indexed(items: List[i64]) -> i64:
     view := &mut value
     view.items[0] = 9
     items[0] * 10 + value.items[0]
+>   release List[i64] (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"

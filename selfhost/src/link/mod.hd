@@ -12,7 +12,6 @@ pub use self.{
     leaves,
     link,
     linker,
-    object,
     place,
     probe,
     wide,

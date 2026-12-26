@@ -7,7 +7,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.resize[u8]" (func $"impl[T < Clone] List[T] #2.resize[u8]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Seek for Cursor.seek" (func $"impl Seek for Cursor.seek" (param i32 i32 i64) (result i32 i32 i32 i64 i32)))
-  (import "fixture" "release_value[std.io.Cursor]" (func $"release_value[std.io.Cursor]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -183,14 +183,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -216,27 +216,6 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
     block
       block
         block
@@ -315,14 +294,16 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.io.Cursor]"
+    i32.const 8
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t6
     local.get $t5
     local.get $t1
     local.get $t4
     local.get $t2
     local.get $t0
-    i32.const 64
+    i32.const 32
     i32.add
     global.set $stack
   )

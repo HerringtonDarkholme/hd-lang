@@ -19,7 +19,7 @@
 ## plus one sort of the calls and one of the clusters.
 use std.cmp.min
 
-use pkg.link.object.{ONCE, Object}
+use pkg.wasm_opt.object.{ONCE, Object}
 
 # The power of two that is one run, in heat and in weight.
 let UNIT: u64 = u64(ONCE) - 1
@@ -156,7 +156,7 @@ fn heats(n: usize, edges: &List[Edge]) -> List[u64]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.link.object.encode
+    use pkg.wasm_opt.object.encode
     use pkg.wasm_opt.case.case
 
     # The order of the program whose function `k` is `bodies[k]`, with one

@@ -3,8 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -80,7 +79,8 @@
     local.get $value.1
     i32.store $heap offset=8
     local.get $t0
-    call $rt:retain_fields
+    i32.load $heap offset=4
+    call $retain
     local.get $t0
   )
   (func $"impl Probes.new_object" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -89,7 +89,8 @@
     i32.const 1
     i32.add
     local.tee $t0
-    call $rt:str
+    i32.const 0
+    call $rt:new
     local.tee $t1
     local.tee $t2
     local.get $value.0

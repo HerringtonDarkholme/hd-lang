@@ -53,4 +53,5 @@ pub fn main() -> void $ Console:
     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     before_swap := swapped(&mut cells, 1)
     before_store := stored(&mut cells, 1)
+>   release List[*mut app.main.Cell] (last use)
     println("$before_swap $before_store")

@@ -1047,7 +1047,10 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
     allocates nothing;
   - a top-level binding some reference refers to lives in a static slot
     of its layout instead of Wasm globals (`pkg.mono.bindings.slots`), whose
-    address no count changes;
+    address no count changes. A read of one that no code writes and that
+    starts with a constant of one value is that constant
+    (`Link.constants`), as LLVM's `GlobalOpt` reads one: before, one
+    `xs.contains(&NONE)` made each read of `NONE` a load;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
     value, which the program never releases (`Em::static_cell`), so a
@@ -1131,8 +1134,14 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   with no remaining drop, exit, overwrite or capture as `UNREAD_SLOT`.
   If it stays a slot through storage settlement, only the value follows
   its header. No cleanup can observe the empty payload after a move.
-  A stack slot initializes its count and borrow words once on entry.
-  A suspension frame initializes them when the slot is made.
+  A slot initializes its count and borrow words where its `Box` makes it.
+  A cell's value is followed by a drop flag for each path of it that owns
+  something (`Slots` in `emit/cell.hd`). A slot that no closure shares has
+  one only where a flag statement of its function names a part of it, as
+  rustc's elaboration gives a flag only to a moved path: elsewhere the value
+  is whole or gone. Then the slot has no flag, or the root's alone where its
+  `Box` or its declaration may leave it unfilled, and its release is that of
+  the value in place.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
@@ -2308,6 +2317,38 @@ references, and open values.
   data references, which keep alive the data a folded address names (a
   debug build asserts that no reference is lost). A REPL session keeps
   the calls for its later inputs. 
+- **Tiny functions copied at the link** (`selfhost/src/link/tiny.hd`).
+  An optimized build then copies each function of at most 8 instructions
+  and no loop wherever it is called, as Binaryen's `alwaysInlineMaxSize`
+  does: glue, the runtime's own and the program's alike. The TIR inliner
+  cannot, as it sees neither the emitter's glue nor what a count or a
+  wide signature becomes. Callees go first, and a function counts at its
+  size once its own calls are copies, so a call becomes at most 8
+  instructions however deep the chain, and a cycle keeps the call that
+  closes it. A call in a copy takes the callee's anchor as an inlined
+  frame (`hd.inlined`, §15.9), so a panic's trace reads as if the call
+  were there; a function whose calls stand for more than 8 frames is not
+  copied. A function that ends in a trap and one marked
+  `@inline(.Never)` or `@cold` keep their calls. For a tool that lists
+  counts, the copy of a function that does its caller's count is that
+  count, and any other brings the counts of its own, at the call
+  (`noted`), so the bytes are the same with and without a tool. A limit
+  of 8 adds 0.2% to the compiler's front stage and at most 0.2% to any
+  benchmark program. 10 adds up to 1% to a small program that builds
+  strings, 16 adds 7.6% to the front stage as it puts the empty test of
+  `Buffer.drop` at every drop, and neither runs measurably faster.
+- **Tests copied at the link** (`selfhost/src/wasm_opt/guards.hd`). Then a
+  call of a function that starts with a short test and returns at once on
+  one side of it becomes that test, with the call on the other side: LLVM's
+  `PartialInlining`, but the function itself stands for the outlined rest,
+  so it does the test again and the program gets no new function. The test
+  only reads, so nothing changes between the two. The copy is at most 9
+  instructions, its arguments among them, beside its branch and its call,
+  and holds no frame of a trace. On the compiler's own stages it takes off
+  about 8% of the time, for 0.2% more code: the usual call saves and
+  restores nothing. A function of fewer than 20 instructions, as
+  `Buffer.drop`, has little to save, and its copies would add 3% and run no
+  faster.
 
 ### 23.31 Parameter And Projection Loans
 
@@ -3126,7 +3167,8 @@ REPL input also get each function's map and the session's new tables.
 4. **Lower**: counts become calls, bulk operations helpers or loops
    (`bulk.hd`), signatures and frames past the engines' limits go through
    the shadow stack (`wide.hd`, §23.29), and a call that costs more than
-   what it runs becomes that (`leaves.hd`, §23.30).
+   what it runs becomes that (`leaves.hd`, §23.30). Last, an optimized
+   build copies the smallest functions into their callers (`tiny.hd`).
 5. **Write** (`object.hd`, `fold.hd`, `write.hd`). Each function is encoded
    once, with a relocation for each number that is not settled. Identical
    ones fold after their callees, as with lld's `--icf=safe`; only functions

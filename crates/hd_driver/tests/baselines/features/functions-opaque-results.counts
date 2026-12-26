@@ -14,5 +14,6 @@ fn count_long(xs: List[string]) -> usize:
     for x in names(xs):
 > app/main/count_long
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)
         n += x.len()
     n

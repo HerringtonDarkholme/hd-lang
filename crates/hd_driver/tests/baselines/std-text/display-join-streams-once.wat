@@ -3,26 +3,26 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
+  (import "fixture" "impl TextSink for TextBuffer.append_signed" (func $"impl TextSink for TextBuffer.append_signed" (param i32 i64)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -45,24 +45,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
     i32.const 1
     local.set $t1
     local.get $t2
@@ -133,7 +115,13 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"impl Display for i32.write"
+        local.set $t7
+        local.set $t8
+        local.get $t7
+        local.get $t8
+        i32.load $heap
+        i64.extend_i32_s
+        call $"impl TextSink for TextBuffer.append_signed"
         br 0
       end
     end
@@ -144,9 +132,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.text.StringBuilder]"
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -155,14 +143,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -179,21 +167,6 @@
     local.get $t3
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 8
     i32.add
     local.get $separator.0
@@ -202,9 +175,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
