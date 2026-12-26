@@ -1,0 +1,392 @@
+## What the compiler says of a run's modules before it starts ([`Project`]):
+## which there are, how they use each other, and what the check of each does.
+## None of it changes during the run. The loop reads it once, and so does each
+## instance that runs jobs, so a job names its modules by their places
+## (`pkg.resolve.job`).
+##
+## Precedent: Buck2's and Bazel's workers get a persistent description of the
+## action graph once, and requests that name a key of it.
+##
+## Cost: one read, linear in the modules and the edges, and a unit's reach
+## once, when a job first asks for it ([`Reaches`]).
+use pkg.graph.reaches.{Reaches, no_reaches}
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.use_roots.{DevDep, UseRoots}
+use pkg.types.wire.{Reader, reader}
+
+## No module, unit or package.
+pub let NONE: usize = 0xFFFF_FFFF
+
+## The settings of a run, in the bits of [`Project.flags`].
+##
+## `hd check`, with or without tests: only findings are asked for.
+pub let ANALYZE: u32 = 1
+## Only the interfaces are asked for.
+pub let INTERFACES: u32 = 2
+## Checked bodies are verified.
+pub let VERIFY: u32 = 4
+## The run is a fixture's.
+pub let FIXTURE: u32 = 8
+## The root package's modules are checked with their tests.
+pub let TESTS: u32 = 16
+## The run is of one entry, whose reach is all it checks.
+pub let PROGRAM: u32 = 32
+## A check of some files, and of what they reach.
+pub let NARROWED: u32 = 64
+## The std in the last package is the toolchain's, which always parses.
+pub let SUPPLIED_STD: u32 = 128
+## The run leaves its interfaces for later builds of the process, which take
+## the notes of their rows too.
+pub let LEAVES: u32 = 256
+## The modules of the root package are linted.
+pub let LINTS: u32 = 512
+## `usize` has 64 bits (`types.usize.behavior`).
+pub let WASM64: u32 = 1024
+
+## What is true of a module, in the bits of [`Module.flags`].
+##
+## The rules of an entry point hold for it.
+pub let ENTRY: u32 = 1
+## Its top level runs as the entry of this run.
+pub let ENTERED: u32 = 2
+## It has a `tests:` block.
+pub let HAS_TESTS: u32 = 4
+## It names `derive` or `Structure`.
+pub let DERIVES: u32 = 8
+## A path of one of its `use`s names no module.
+pub let BROKEN_USE: u32 = 16
+## The run read it: a REPL input's build reads what the input reaches.
+pub let READ: u32 = 32
+## The check is narrowed to it.
+pub let ROOT: u32 = 64
+## A `use` may name it.
+pub let USABLE: u32 = 128
+## It is a test module.
+pub let TEST: u32 = 256
+## Its parent exports it.
+pub let PUBLISHED: u32 = 512
+## An editor asks about it: an item whose parse errors left its tree whole is
+## an item.
+pub let QUERIED: u32 = 1024
+## It is an integration test, below `tests/` (`module.test.integration`).
+pub let INTEGRATION: u32 = 2048
+## It is the module of an executable, or of a task.
+pub let EXECUTABLE: u32 = 4096
+pub let TASK: u32 = 8192
+## The output prints a body of it.
+pub let PRINTED: u32 = 16384
+
+## What an editor asks about its modules ([`Project.asks`]).
+pub let ASKS_NOTHING: u8 = 0
+## What may be written at [`Project.offset`].
+pub let ASKS_COMPLETION: u8 = 1
+## The names that the modules write.
+pub let ASKS_NAMES: u8 = 2
+## Those, and the names that each module of the root package writes.
+pub let ASKS_USES: u8 = 3
+
+pub struct Package:
+    ## The module that its root is.
+    pub root: string
+    ## What `dep.NAME` names in it.
+    pub deps: List[(string, string)] = []
+    pub dev: List[DevDep] = []
+
+pub struct Module:
+    pub path: string
+    ## Its file, from the package's own directory, and as the run shows it.
+    pub file: string
+    pub shown: string
+    pub package: usize
+    pub unit: usize
+    pub flags: u32
+    ## The hash of its text.
+    pub source: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## What `self` names in it, and how far up `super` goes.
+    pub base: string
+    pub floor: string
+    ## Which dev dependencies its uses may name.
+    pub access: u8 = 0
+    ## Its path as its declarations print, when that is another
+    ## (`trait.typeid.name.package`, `trait.typeid.name.single-file`).
+    pub prints: string? = .None
+    ## Where its `main` is, and whether that is public.
+    pub main: (u32, u32, bool)? = .None
+    ## The modules that its `use`s name, and those of its `tests:` block.
+    pub uses: List[usize] = []
+    pub test_uses: List[usize] = []
+
+@derive(Clone)
+pub struct Unit:
+    pub path: string
+    pub package: usize
+    pub modules: List[usize]
+    pub uses: List[usize]
+    ## Whether it holds a package root that a `use` names as a namespace.
+    pub namespace: bool
+
+## An input of a REPL session, in the order of their numbers.
+@derive(Clone)
+pub struct Input:
+    pub number: u32
+    pub module: usize
+    ## Whether a later input sees it: it did not fail.
+    pub visible: bool
+    ## Whether its session holds `src/lib.hd`.
+    pub library: bool
+
+pub struct Project:
+    pub flags: u32
+    ## The steps that a body's check may take, when a test sets them.
+    pub fuel: u64?
+    pub packages: List[Package]
+    pub modules: List[Module]
+    pub units: List[Unit]
+    ## The modules of std that every module reads.
+    pub language: List[usize]
+    ## `src/lib.hd`, or [`NONE`].
+    pub library: usize
+    pub inputs: List[Input]
+    ## The host capability traits of the run's profile
+    ## (`module.profile.definition`), each a module and a name. The first
+    ## [`Project.runtime`] of them are the test runtime's own.
+    pub host: List[(string, string)]
+    pub runtime: usize
+    ## Those that a module declares, by its path.
+    pub declared: Map[string, List[string]]
+    ## The traits of the packages' `[host]` tables, each a module, a name and
+    ## the C library that provides it, or `-`.
+    pub provided: List[(string, string, string)]
+    ## What an editor asks, and where in its modules.
+    pub asks: u8
+    pub offset: usize
+    ## Whether the root package has a public `main`.
+    pub public_main: bool
+    at: Map[string, usize]
+    unit_at: Map[string, usize]
+    reaches: Reaches
+
+## The place of the module or unit that a name is of.
+fn split(path: string) -> (string, string):
+    match path.rfind("."):
+        .Some(i) => (path.slice(0, i), path.slice(i + 1, path.len()))
+        .None => ("", path)
+
+pub fn places(r: &mut Reader) -> List[usize]:
+    [for _ in 0..r.count() => usize(r.u32())]
+
+fn optional(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+fn main_at(r: &mut Reader) -> (u32, u32, bool)?:
+    if r.u8() == 0:
+        return .None
+    .Some((r.u32(), r.u32(), r.u8() != 0))
+
+fn listed(r: &mut Reader) -> List[(string, string)]:
+    [for _ in 0..r.count() => split(r.str())]
+
+## Reads what the compiler wrote (`Run::project` of
+## `crates/hd_driver/src/front/project.rs`), `.None` when it is something else.
+pub fn read_project(bytes: List[u8]) -> Project?:
+    let mut r = reader(bytes)
+    flags := r.u32()
+    fuel := if r.u8() == 0: Option.None else: .Some(r.u64())
+    packages := [for _ in 0..r.count() => Package {
+        root: r.str(),
+        deps: [for _ in 0..r.count() => (r.str(), r.str())],
+        dev: [for _ in 0..r.count() => DevDep {
+            name: r.str(),
+            root: r.str(),
+            cyclic: r.u8() != 0,
+        }],
+    }]
+    modules := [for _ in 0..r.count() => Module {
+        path: r.str(),
+        file: r.str(),
+        shown: r.str(),
+        package: usize(r.u32()),
+        unit: usize(r.u32()),
+        flags: r.u32(),
+        source: r.hash(),
+        base: r.str(),
+        floor: r.str(),
+        access: r.u8(),
+        prints: optional(&mut r),
+        main: main_at(&mut r),
+        uses: places(&mut r),
+        test_uses: places(&mut r),
+    }]
+    units := [for _ in 0..r.count() => Unit {
+        path: r.str(),
+        package: usize(r.u32()),
+        modules: places(&mut r),
+        uses: places(&mut r),
+        namespace: r.u8() != 0,
+    }]
+    language := places(&mut r)
+    library := usize(r.u32())
+    inputs := [for _ in 0..r.count() => Input {
+        number: r.u32(),
+        module: usize(r.u32()),
+        visible: r.u8() != 0,
+        library: r.u8() != 0,
+    }]
+    host := listed(&mut r)
+    runtime := usize(r.u32())
+    let mut declared: Map[string, List[string]] = {}
+    for (module, name) in listed(&mut r):
+        declared.get_or_insert(module, []).push(name)
+    let mut provided: List[(string, string, string)] = []
+    for _ in 0..r.count():
+        let (module, name) = split(r.str())
+        provided.push((module, name, r.str()))
+    asks := r.u8()
+    offset := usize(r.u32())
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(
+        Project {
+            ...new_project(packages, modules, units),
+            flags,
+            fuel,
+            language,
+            library,
+            inputs,
+            host,
+            runtime,
+            declared,
+            provided,
+            asks,
+            offset,
+        },
+    )
+
+## A project of these alone.
+pub fn new_project(packages: List[Package], modules: List[Module], units: List[Unit]) -> Project:
+    Project {
+        at: {for (m, module) in modules.iter().enumerate() => module.path: m},
+        unit_at: {for (u, unit) in units.iter().enumerate() => unit.path: u},
+        # One more set than units: that of the language's.
+        reaches: no_reaches(units.len() + 1),
+        public_main: modules.any(fn(m):
+            m.package == 0 && m.main.is_some_and(fn(at): at._2)
+        ),
+        packages,
+        modules,
+        units,
+        flags: 0,
+        fuel: .None,
+        language: [],
+        library: NONE,
+        inputs: [],
+        host: [],
+        runtime: 0,
+        declared: {},
+        provided: [],
+        asks: ASKS_NOTHING,
+        offset: 0,
+    }
+
+impl Project:
+    pub fn has(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+    ## The place of the module at `path`.
+    pub fn module(&self, path: string) -> usize?:
+        self.at.get(&path).copied()
+
+    ## The place of the unit at `path`.
+    pub fn unit(&self, path: string) -> usize?:
+        self.unit_at.get(&path).copied()
+
+    ## Whether the run checks module `m` with its `tests:` block
+    ## (`names.tests.module-items`).
+    pub fn tested(&self, m: usize) -> bool:
+        module := &self.modules[m]
+        self.has(TESTS) && module.package == 0 && module.has(HAS_TESTS)
+
+    ## What the use roots of module `m` name.
+    pub fn roots(&self, m: usize) -> UseRoots:
+        module := &self.modules[m]
+        package := &self.packages[module.package]
+        UseRoots {
+            pkg: package.root,
+            base: module.base,
+            floor: module.floor,
+            deps: package.deps.clone(),
+            dev: package.dev.clone(),
+            access: module.access,
+            doc_test: module.path.contains(".\$tests.\$doc"),
+        }
+
+    ## The modules whose top-level names the REPL input `m` sees, in the order
+    ## they nest: `src/lib.hd` when its session holds it, then the inputs
+    ## before it that did not fail, the newest last (`cli.repl.package.lib`).
+    ## Each has what declares its names. `.None` for any other module.
+    pub fn session(&self, m: usize) -> List[(string, usize)]?:
+        k := self.inputs.position(fn(i): i.module == m)?
+        let mut out: List[(string, usize)] = []
+        if self.inputs[k].library && self.library != NONE:
+            out.push(("src/lib.hd", self.library))
+        for i in &self.inputs.slice(0, k):
+            if i.visible:
+                out.push(("repl#${i.number}", i.module))
+        .Some(out)
+
+    # Makes the set of the unit `u`, and first those of the units it uses that
+    # have none. Cost: each unit's once.
+    fn reach(&mut self, u: usize) -> void:
+        let mut work = [(u, false)]
+        while true:
+            let .Some((v, ready)) = work.pop() else:
+                return
+            if self.reaches.is_made(v):
+                continue
+            uses := self.uses_of(v)
+            if ready:
+                self.reaches.make(v, &uses)
+                continue
+            work.push((v, true))
+            for w in &uses:
+                if *w != v && !self.reaches.is_made(*w):
+                    work.push((*w, false))
+
+    # The units that the unit `u` uses, and for the place after the last the
+    # units that every module reads.
+    fn uses_of(&self, u: usize) -> List[usize]:
+        if u < self.units.len():
+            return self.units[u].uses.clone()
+        let mut out = [for m in &self.language => self.modules[*m].unit]
+        out.sort()
+        out.dedup()
+        out
+
+    ## The units that `starts` reach, `starts` among them, and with `language`
+    ## those that every module reads too: a set for [`Project.leads`] and
+    ## [`Project.members`].
+    pub fn reach_of(&mut self, starts: &List[usize], language: bool) -> List[usize]:
+        let mut all = starts.clone()
+        if language:
+            all.push(self.units.len())
+        for u in &all:
+            self.reach(*u)
+        self.reaches.union(&all)
+
+    ## Whether the unit `u` is in `set`.
+    pub fn leads(&self, set: &List[usize], u: usize) -> bool:
+        self.reaches.holds(set, u)
+
+    ## The units in `set`, in order.
+    pub fn members(&self, set: &List[usize]) -> List[usize]:
+        [for u in self.reaches.members(set) if u < self.units.len() => u]
+
+impl Module:
+    pub fn has(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+    ## What the driver keeps its parsed file under: the hash of the text, or
+    ## the module's path when the run did not read it. The job for std's
+    ## import index asks for those too, and none has a hash.
+    pub fn key(&self) -> string:
+        if self.has(READ): self.source.hex() else: self.path

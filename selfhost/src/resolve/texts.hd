@@ -1,0 +1,26 @@
+## A unit made of texts ([`unit_of`]), as the tests of resolving and of
+## checking give one: a job's comes from the run (`pkg.resolve.job`).
+use pkg.resolve.src.Src
+use pkg.resolve.uses.UseRoots
+use pkg.resolve.world.{Answers, ModIn, UnitIn}
+
+## The unit `path` of the modules `texts`, each a path and its text, in the
+## package whose root is `root`. Every one of them is published, and there is
+## no other module.
+pub fn unit_of(path: string, root: string, texts: &List[(string, string)]) -> UnitIn:
+    let mut answers = Answers {}
+    let mut mods: List[ModIn] = []
+    for (k, (module, text)) in texts.iter().enumerate():
+        mods.push(
+            ModIn {
+                path: module,
+                with_tests: false,
+                src: box(Src::new(k, text.to_utf8())),
+                roots: UseRoots { pkg: root, base: module, floor: root },
+            },
+        )
+        answers.unit[module] = path
+        answers.usable[module] = true
+        answers.test[module] = false
+        answers.published[module] = 1
+    UnitIn { path, mods, answers }

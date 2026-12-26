@@ -177,13 +177,6 @@ pub fn body_index(entry: &[u8]) -> Option<Vec<(hd_base::Hash128, std::ops::Range
     crate::body_index(entry)
 }
 
-/// The driver's immutable unit set, for internal cost and algebra checks.
-pub use crate::contexts::UnitSet;
-
-#[path = "../tests/support/context_graphs.rs"]
-mod context_graphs;
-pub use context_graphs::unit_contexts;
-
 pub use crate::own::test_hooks::{
     CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,
 };

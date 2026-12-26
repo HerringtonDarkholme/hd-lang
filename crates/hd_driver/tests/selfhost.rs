@@ -9,25 +9,21 @@
 //! reference with it.
 //!
 //! A stage whose Rust is gone has the bootstrap check that stays: the
-//! reference of the syntax and resolve stages is the one that the last
-//! release built from the same sources, embedded in this test
-//! (`hd_stages`), whose columns `hd_testkit::stages::whole_view` and the
-//! driver's `resolve_trace` render. The stage here is built by this
+//! reference of the syntax stage is the one that the last release built from
+//! the same sources, embedded in this test (`hd_stages`), whose columns
+//! `hd_testkit::stages::whole_view` renders. The stage here is built by this
 //! checkout's `hd`, so a difference is one between the two compilers.
 //!
 //! ```sh
 //! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_STAGE=resolve cargo test -p hd_driver --test selfhost
+//! HD_SELFHOST_STAGE=check cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
+//! `HD_SELFHOST_STAGE=check` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
-//! `HD_SELFHOST_VIEWS=1` also writes the reference views of each resolve bundle
-//! beside it, as the stage's own `--batch` output, so a port iterates on
-//! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
@@ -67,9 +63,7 @@
 //! are O(corpus bytes) too. The check stage's inputs cost one
 //! `Goal::Analyze` build per batch of 64 corpus files over one store, so
 //! std is analyzed once (about 22 s for the 14,945 inputs on a laptop,
-//! one thread). The resolve stage's inputs cost one interface-only build
-//! per batch of 64 corpus files over one store and one `Reuse`, so each
-//! std unit is built once (about 6 s for the 14,892 inputs). Records are
+//! one thread). Records are
 //! compared as the stage prints them, so the harness holds one record at
 //! a time.
 
@@ -98,11 +92,6 @@ enum Input {
     Source,
     /// The unit interface blobs of a corpus file ([`interface_inputs`]).
     Interfaces,
-    /// The unit bundles of a corpus file built as a program
-    /// ([`program_inputs`]): each unit's modules and the world's answers
-    /// to its resolution, which the driver writes down, with the views of
-    /// what the embedded front stage gave.
-    Programs,
 }
 
 const STAGES: &[Stage] = &[
@@ -117,12 +106,6 @@ const STAGES: &[Stage] = &[
         entry: "bin.check",
         views: &["types"],
         input: Input::Interfaces,
-    },
-    Stage {
-        name: "resolve",
-        entry: "bin.resolve",
-        views: &["iface", "held", "module"],
-        input: Input::Programs,
     },
 ];
 
@@ -196,7 +179,7 @@ fn main() {
         }
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces | Input::Programs => &files[..corpus_files],
+            Input::Interfaces => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -527,18 +510,11 @@ fn run_stage(
         })
     };
     // Each input's name, as records and KNOWN_MISMATCHES.tsv name it, and
-    // the file the stage reads; for a program input, the Rust view text.
-    let views = std::sync::Mutex::new(Vec::new());
+    // the file the stage reads.
     let inputs: Vec<(String, PathBuf)> = match stage.input {
         Input::Source => files.iter().map(|f| (f.clone(), root.join(f))).collect(),
         Input::Interfaces => on_worker_stack(&|| interface_inputs(root, files)),
-        Input::Programs => on_worker_stack(&|| {
-            let (inputs, rust) = program_inputs(root, files);
-            *views.lock().expect("the program views") = rust;
-            inputs
-        }),
     };
-    let program_views = views.into_inner().expect("the program views");
     let prepared = started.elapsed();
     let mut args = vec!["--batch".to_owned()];
     args.extend(
@@ -556,14 +532,14 @@ fn run_stage(
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
         let mut records = Records(output);
-        for (at, (file, path)) in inputs.iter().enumerate() {
+        for (file, path) in &inputs {
             let bytes = std::fs::read(path).expect("a stage input");
             let text = match stage.input {
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
-                Input::Interfaces | Input::Programs => None,
+                Input::Interfaces => None,
             };
             let failed = failures.len();
-            for (place, view) in stage.views.iter().enumerate() {
+            for view in stage.views {
                 let (name, status, hd_text) = records
                     .next()
                     .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
@@ -585,7 +561,6 @@ fn run_stage(
                 let rust = match stage.input {
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(&bytes)),
-                    Input::Programs => program_views.get(at).map(|v| v[place].clone()),
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
@@ -973,8 +948,7 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
 /// module `f<k>.hd`; and when the corpus holds `lib/std/` files, one
 /// bundle per std unit, from an analyze build of std itself as the root
 /// package. A bundle is a unit count, then each unit's path and blob
-/// (`hd_base::wire`). The self-hosted resolve stage will write the same
-/// blobs, and replace these builds (#3384).
+/// (`hd_base::wire`).
 ///
 /// Cost: one analyze build per batch over one store and one [`Reuse`],
 /// so std is read and decoded once; each build's fixed work over std (its
@@ -1065,112 +1039,6 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
             (cols.next()? == "runtime").then(|| path.to_owned())
         })
         .collect()
-}
-
-/// The resolve stage's inputs, one bundle file each under the scratch
-/// directory, with the views of what the front stage gave of them: for each corpus file
-/// outside `lib/std/`, the units of a traced interface-only build
-/// ([`hd_driver::Packages::resolve_trace`]) of an `app` package that
-/// holds [`BATCH`] corpus files, each as its own module `f<k>.hd`; first,
-/// std's units, each from the build that built it. A bundle is its units'
-/// bundles in build order, and each view is their views in the same order.
-///
-/// Cost: one interface-only build per batch over one store and one
-/// [`Reuse`], so each std unit is built, traced and decoded once and each
-/// build's fixed work over std is paid per batch, not per file (E10's
-/// check inputs, d9ea9ec8fb). Then one write of each bundle.
-///
-/// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 3]>) {
-    let dir = scratch(root).join("selfhost-resolve");
-    std::fs::create_dir_all(&dir).expect("the resolve input directory");
-    let store = hd_cache::MemoryStore::default();
-    // The first build's interners and unit interfaces, which every later
-    // build adopts.
-    let reuse = hd_driver::Reuse::default();
-    let analyze = |sources: &hd_project::MemorySources| {
-        let host = hd_testkit::serial_host(sources, &store);
-        let packages = hd_driver::Packages {
-            resolve_trace: true,
-            reuse: Some(&reuse),
-            ..hd_driver::Packages::default()
-        };
-        // Interfaces only: no body is checked.
-        hd_driver::granted_c_providers(&host, "app", &packages, &|_| false)
-            .0
-            .resolve_traces
-    };
-    let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
-    let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
-        let mut bundle = Vec::new();
-        let [mut iface, mut held, mut module] = [const { String::new() }; 3];
-        for unit in units {
-            bundle.extend_from_slice(&unit.bundle);
-            iface.push_str(&unit.iface);
-            held.push_str(&unit.held);
-            module.push_str(&unit.module);
-        }
-        let path = dir.join(file);
-        std::fs::write(&path, &bundle).expect("write a resolve input");
-        if keep_views {
-            let mut views = String::new();
-            for (view, text) in [("iface", &iface), ("held", &held), ("module", &module)] {
-                let _ = write!(views, "{view} ok {}\n{text}", text.len());
-            }
-            std::fs::write(path.with_extension("views"), views).expect("write the views");
-        }
-        ((name, path), [iface, held, module])
-    };
-    let own: Vec<(usize, &String)> = files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.starts_with("lib/std/"))
-        .collect();
-    let mut inputs = Vec::new();
-    // Each build builds the std units it reaches that no earlier build
-    // did, after the ones they use: in this order, each comes after its
-    // dependencies.
-    let mut std_units: Vec<hd_driver::ResolveTrace> = Vec::new();
-    for chunk in own.chunks(BATCH) {
-        // Each file is one module of the batch's package, `app.f<k>`.
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", "");
-        let mut module = BTreeMap::new();
-        for &(k, file) in chunk {
-            let Ok(text) = std::fs::read_to_string(root.join(file)) else {
-                continue;
-            };
-            sources.insert(&format!("f{k}.hd"), &text);
-            module.insert(format!("app.f{k}"), (k, file));
-        }
-        let mut by_file: BTreeMap<usize, Vec<hd_driver::ResolveTrace>> = BTreeMap::new();
-        for trace in analyze(&sources) {
-            if is_std_unit(&trace.unit) {
-                std_units.push(trace);
-            } else if let Some(&(k, _)) = module.get(&trace.unit) {
-                by_file.entry(k).or_default().push(trace);
-            }
-        }
-        for (k, file) in module.into_values() {
-            let units = by_file.remove(&k).unwrap_or_default();
-            inputs.push(write(file.clone(), &format!("{k}.bundle"), &units));
-        }
-    }
-    if std_units.is_empty() {
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", "");
-        std_units = analyze(&sources)
-            .into_iter()
-            .filter(|t| is_std_unit(&t.unit))
-            .collect();
-    }
-    inputs.insert(0, write("std units".to_owned(), "std.bundle", &std_units));
-    inputs.into_iter().unzip()
-}
-
-/// Whether a unit path names a unit of std.
-fn is_std_unit(path: &str) -> bool {
-    path == "std" || path.starts_with("std/") || path.starts_with("std.")
 }
 
 /// A unit interface a build leaves: its path and blob.

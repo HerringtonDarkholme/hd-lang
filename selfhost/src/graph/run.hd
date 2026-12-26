@@ -66,8 +66,9 @@ pub enum Do:
         loose: bool,
         note: List[u8],
     )
-    ## Unit `u` has no interface: one that it uses has none.
-    NoInterface(u: usize)
+    ## Unit `u` has no interface: one that it uses has none, or it names a
+    ## unit that it does not use, `named`, a bug of the compiler or of std.
+    NoInterface(u: usize, named: string)
     ## Find what the uses of unit `u` report: a job.
     Uses(u: usize, own: Hash128, key: Hash128, rank: usize)
     ## Report what the uses of unit `u` were found to.
@@ -495,7 +496,7 @@ impl Run:
     fn interface(&mut self, u: usize) -> void:
         g := self.given
         if g.units[u].uses.any(fn(v): *v != u && self.keys.closed[*v].is_none()):
-            self.out.push(.NoInterface(u))
+            self.out.push(.NoInterface(u, ""))
             self.miss(u)
             return
         match self.kept[u]:
@@ -604,7 +605,7 @@ impl Run:
         reads := r.blob()
         digest := read_digest(&mut r)
         let .Some(deep) = self.keys.deep(&digest) else:
-            self.out.push(.NoInterface(u))
+            self.out.push(.NoInterface(u, self.keys.lacking(&digest)))
             self.miss(u)
             return
         read := self.read_key(u, own, &reads).unwrap_or(own)

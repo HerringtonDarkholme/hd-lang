@@ -9,7 +9,6 @@ use std::sync::OnceLock;
 use hd_base::{Hash128, StableHasher};
 use hd_cache::EntryKind;
 use hd_diag::{Code, DiagBuf, Severity};
-use hd_project::Role;
 
 use crate::Run;
 
@@ -17,15 +16,12 @@ use crate::Run;
 pub(crate) struct Lints {
     /// Those of each module, before any policy.
     findings: Vec<OnceLock<DiagBuf>>,
-    /// Whether the root package has a public `main`.
-    public_main: OnceLock<bool>,
 }
 
 impl Lints {
     pub(crate) fn new(modules: usize) -> Lints {
         Lints {
             findings: (0..modules).map(|_| OnceLock::new()).collect(),
-            public_main: OnceLock::new(),
         }
     }
 }
@@ -65,34 +61,6 @@ impl Run<'_> {
         let findings = self.check_rows(m, rows)?;
         let _ = self.lints.as_ref()?.findings[m].set(findings);
         Some(())
-    }
-
-    /// What a job for bodies says of module `m`'s written `main`: `main_site`
-    /// of `selfhost/src/resolve/world.hd`. Cost: one pass over the package's
-    /// modules a run.
-    pub(crate) fn main_line(&self, m: usize) -> Option<String> {
-        let module = &self.table.modules[m];
-        let skim = &self.skim_of(m).file;
-        let (lo, hi, public) = skim
-            .public_main
-            .map(|(lo, hi)| (lo, hi, 1))
-            .or_else(|| skim.private_main.map(|(lo, hi)| (lo, hi, 0)))?;
-        let another = *self.lints.as_ref()?.public_main.get_or_init(|| {
-            let mut root = (self.table.modules.iter().enumerate()).filter(|(_, m)| m.package == 0);
-            root.any(|(m, _)| self.skim_of(m).file.public_main.is_some())
-        });
-        let role = match module.role {
-            Role::Lib => "lib",
-            Role::Exe => "exe",
-            Role::Test => "test",
-            Role::Task => "task",
-        };
-        let source_root = self.table.files[module.file.idx()].starts_with("src/");
-        let [entry_module, exact, entry, source_root] =
-            [self.entry_module(m), !another, module.entry, source_root].map(u8::from);
-        Some(format!(
-            "main {lo} {hi} {public} {entry_module} {exact} {role} {entry} {source_root}"
-        ))
     }
 
     /// Finds the first `dbg` of each fetched package (`dbg-in-dependency`).

@@ -272,12 +272,11 @@ impl Run<'_> {
 
     /// What the front stage finds in `units`.
     fn apart(&self, units: &[(UnitId, bool)]) -> Result<Vec<selfhost::Overlap>, NotImplemented> {
-        let Some(&(first, _)) = units.first() else {
+        if units.is_empty() {
             return Ok(Vec::new());
-        };
+        }
         let mut instance = self.files.stages.hold(None, None)?;
-        let reads = (first.idx(), Reads::Every);
-        self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
+        self.answering(&mut instance, |instance, serve| {
             let path = |u: UnitId| self.table.units[u.idx()].path.as_str();
             instance.apart(units.iter().map(|&(u, judged)| (path(u), judged)), serve)
         })

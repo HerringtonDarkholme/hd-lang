@@ -8,10 +8,12 @@ mod entries;
 pub(crate) mod graph;
 mod interfaces;
 mod order;
+mod project;
 
 use super::*;
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;
+pub(crate) use project::Hosts;
 
 impl Run<'_> {
     pub(crate) fn skim_of(&self, m: usize) -> &SkimOut {
@@ -122,19 +124,6 @@ impl Run<'_> {
         module.package == 0 && (module.entry || single_file)
     }
 
-    /// What the check of module `m` reads of the program that this run
-    /// starts.
-    pub(crate) fn entering(&self, m: usize) -> unit_stage::Entering {
-        let module = &self.table.modules[m];
-        let prints = self.printed_module(&module.path);
-        unit_stage::Entering {
-            runs: self.runs_entry_behavior(m),
-            module: self.entry_module(m) && module.role != Role::Test,
-            prints: (prints != module.path).then_some(prints),
-            file: self.table.files[m].clone(),
-        }
-    }
-
     /// The full paths of a fixture's modules, made once per run, as each
     /// module of the package asks for its own; none for another goal.
     pub(crate) fn fixture_modules(&self) -> &HashSet<String> {
@@ -184,93 +173,5 @@ impl Run<'_> {
                     && !self.skim_of(m).file.has_tests_block
             }
         }
-    }
-
-    /// Shared reach of a unit, without a materialized closure vector.
-    fn closure(&self, unit: UnitId) -> contexts::UnitSet {
-        self.reached_by([unit])
-    }
-
-    /// Whether the uses of unit `from` lead to unit `to`, whose interface is
-    /// then built before `from`'s. Any other may be built by now or not, so
-    /// `from` never reads it. Cost: one lookup, once `from`'s closure is
-    /// made.
-    fn leads_to(&self, from: UnitId, to: UnitId) -> bool {
-        self.closure(from).contains(to.raw())
-    }
-
-    /// Whether a job of unit `from` that reads `reads` may open unit `to`.
-    fn may_read(&self, from: UnitId, reads: Reads, to: UnitId) -> bool {
-        match reads {
-            Reads::Uses => self.leads_to(from, to),
-            Reads::Module(m) => {
-                let units = self.module_units(m);
-                units.into_iter().any(|unit| self.leads_to(unit, to))
-                    || self.language_context().contains(to.raw())
-            }
-            Reads::Every => true,
-        }
-    }
-
-    /// The units module `m`'s check reads directly: its own, and in the
-    /// test role the units of the modules its `tests:` block uses. A
-    /// `tests:` block's use makes no edge (`module.cycle.test-code`), so
-    /// only this widens to it.
-    pub(crate) fn module_units(&self, m: usize) -> Vec<UnitId> {
-        let mut units = vec![self.table.modules[m].unit];
-        if self.role(m) == "test" {
-            let uses = self.skim_of(m).names.tests.iter();
-            units.extend(uses.map(|t| self.table.modules[t.idx()].unit));
-        }
-        units
-    }
-
-    /// The fixed implicit-provider context, shared by all checks.
-    fn language_context(&self) -> &contexts::UnitSet {
-        self.language_context.get_or_init(|| {
-            let modules = language_modules(&self.table).into_iter();
-            self.reached_by(modules.map(|m| self.table.modules[m].unit))
-        })
-    }
-
-    /// The units that `starts` reach.
-    fn reached_by(&self, starts: impl IntoIterator<Item = UnitId>) -> contexts::UnitSet {
-        let own = |u| contexts::Reach {
-            all: contexts::UnitSet::singleton(u),
-            ..contexts::Reach::default()
-        };
-        self.contexts.of(&self.graph, starts, own).all
-    }
-
-    /// What the checks of `starts` read: the units they reach and those that
-    /// every module reads, whose interfaces are all there.
-    pub(crate) fn units_from(&self, starts: impl IntoIterator<Item = UnitId>) -> contexts::Reach {
-        let loose = |u: u32| {
-            self.held(UnitId::from_raw(u))
-                .is_some_and(|held| held.loose)
-        };
-        let language = self.language_reach.get_or_init(|| {
-            let all = self.language_context().clone();
-            let loose = all.iter().filter(|u| loose(*u));
-            contexts::Reach {
-                loose: loose.fold(contexts::UnitSet::default(), |s, u| {
-                    s.union(&contexts::UnitSet::singleton(u))
-                }),
-                all,
-            }
-        });
-        let own = |u| {
-            work::context_item_step();
-            let one = contexts::UnitSet::singleton(u);
-            contexts::Reach {
-                loose: if loose(u) {
-                    language.loose.union(&one)
-                } else {
-                    language.loose.clone()
-                },
-                all: language.all.union(&one),
-            }
-        };
-        self.views.of(&self.graph, starts, own)
     }
 }

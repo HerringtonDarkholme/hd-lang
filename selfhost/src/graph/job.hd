@@ -10,6 +10,7 @@
 ## `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
 ## SET`, for the index of a set's record, and `text MODULE`.
 use pkg.graph.given.read_given
+use pkg.graph.project.Project
 use pkg.graph.rows.Bytes
 use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
 use pkg.hash.xxh3.Hash128
@@ -41,11 +42,12 @@ impl Store for Asking:
 pub fn run_graph(
     held: (*mut Run)?,
     job: List[u8],
+    project: *Project,
     ask: fn(string) -> List[u8],
 ) -> (*mut Run, List[u8]):
     let mut w = writer()
     if job.starts_with(&START.to_utf8()):
-        given := read_given(job, START.len()).expect("the start of a run reads")
+        given := read_given(job, START.len(), project).expect("the start of a run reads")
         run := box(new_run(box(given), box(Asking { ask })))
         steps(&run.start(), &mut w)
         return (run, w.bytes)
@@ -116,7 +118,9 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
                 w.hash(deep)
                 w.u8(if loose: 1 else: 0)
                 w.blob(note)
-            .NoInterface(u) => head(w, 4, u)
+            .NoInterface(u, named) =>
+                head(w, 4, u)
+                w.str(named)
             .Uses(u, own, key, rank) =>
                 head(w, 5, u)
                 w.hash(own)

@@ -41,7 +41,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{Hash128, HashMap, UnitId};
+use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
@@ -319,7 +319,7 @@ impl Held<'_> {
     /// make a syntax, is a compiler bug: the caller records the stop at
     /// [`Stage::Parse`] (`report_stop`).
     pub(crate) fn syntax(&mut self, text: &str, path: &str) -> Result<Syntax, NotImplemented> {
-        let job = format!("syntax {}", file_key(text)).into_bytes();
+        let job = format!("syntax {}", file_key(hash128(text.as_bytes()))).into_bytes();
         let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
         let bug = |why: &str| {
             NotImplemented::bug(
@@ -357,34 +357,19 @@ impl Held<'_> {
         }
     }
 
-    /// Runs `job`, which makes std's import index and tells it as an
-    /// answer's request does (`index`), so it gives nothing.
-    ///
-    /// # Errors
-    /// As [`Self::syntax`]'s.
-    pub(crate) fn index(
-        &mut self,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<(), NotImplemented> {
-        let bug = |why: &str| resolve_bug("std", why);
-        self.run(job, Given::Unit(Box::default()), serve, bug)
-            .map(drop)
-    }
-
     /// What the checker gives for `job`, of the unit at `path`: each of its
-    /// `modules`, made from the build this instance holds of the unit.
+    /// `count` modules, made from the build this instance holds of the unit.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
     pub(crate) fn check(
         &mut self,
-        (path, modules): (&str, &[crate::unit_stage::Checking]),
+        (path, count): (&str, usize),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::bodies(bytes, modules)
+            crate::unit_stage::bodies(bytes, count)
         })
     }
 

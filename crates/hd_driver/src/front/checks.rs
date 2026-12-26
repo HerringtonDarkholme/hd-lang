@@ -4,10 +4,11 @@
 use super::{
     Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
     ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
-    OwnerMap, Plans, Reader, Reads, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId,
-    UnitImpls, decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of,
-    unit_stage,
+    OwnerMap, Plans, Reader, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId, UnitImpls,
+    decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of, unit_stage,
 };
+use crate::ide::Told;
+use crate::unit_stage::UnitGoal;
 use hd_types::wire::Tables;
 
 impl Run<'_> {
@@ -44,7 +45,7 @@ impl Run<'_> {
         // The map of a module's names is independent of the check entry.
         // Parse errors can depend on trivia that the check key omits, so
         // never cache them.
-        let maps = parses && self.asked_of(mi) == Some(unit_stage::Notes::Names);
+        let maps = parses && self.asked_of(mi) == Some(Told::Names);
         if maps
             && let Some(parts) = self.lookup(EntryKind::Uses, key)
             && let [map] = &parts[..]
@@ -185,14 +186,9 @@ impl Run<'_> {
             modules = &alone;
         }
         let given = self.given[modules[0].idx()].get_or_init(|| {
-            let asks: Vec<_> = modules
-                .iter()
-                .map(|m| self.stage_asks(m.idx(), with_tests))
-                .collect();
-            let goal = unit_stage::UnitGoal::Bodies;
-            let job = self.modules_job(fi, modules, goal, with_tests, &asks);
-            self.checking((fi, m), |instance, serve| {
-                instance.check((unit.path.as_str(), &asks), job, serve)
+            let job = unit_stage::job(UnitGoal::Bodies, fi, modules, with_tests);
+            self.serving((fi, m), |instance, serve| {
+                instance.check((unit.path.as_str(), modules.len()), job, serve)
             })
             .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
         });
@@ -228,35 +224,6 @@ impl Run<'_> {
         })
     }
 
-    /// `run` in the instance unit `fi` belongs to, for a job of module `m` of
-    /// it that checks bodies: the unit has what the module's `tests:` block
-    /// uses.
-    fn checking<R>(
-        &self,
-        (fi, m): (usize, usize),
-        run: impl FnOnce(
-            &mut selfhost::Held<'_>,
-            &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        ) -> Result<R, NotImplemented>,
-    ) -> Result<R, NotImplemented> {
-        let unit = &self.table.units[fi];
-        let path = &unit.path;
-        let near = self.files.parsed_by(m);
-        let mut instance = self.files.stages.hold(Some(unit.id), near)?;
-        let reads = (fi, Reads::Every);
-        self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
-            let mut serve =
-                |request: &[u8]| match str::from_utf8(request).ok().and_then(|r| r.split_once(' '))
-                {
-                    Some((question @ ("universe" | "closure"), key)) if key == path => self
-                        .closure_answer(question, self.module_units(m))
-                        .into_bytes(),
-                    _ => serve(request),
-                };
-            run(instance, &mut serve)
-        })
-    }
-
     /// The member steps of the templates that module `m` declares
     /// (`docs/compiler/type-checking.md` (trait solver) §3.9), which one job of the
     /// front stage checks, over what the module's unit uses. No step depends
@@ -266,8 +233,8 @@ impl Run<'_> {
         let module = &self.table.modules[m];
         let fi = module.unit.idx();
         let only = [ModuleId::from_raw(u32_of(m))];
-        let job = self.modules_job(fi, &only, unit_stage::UnitGoal::Plans, false, &[]);
-        let given = self.checking((fi, m), |instance, serve| {
+        let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
+        let given = self.serving((fi, m), |instance, serve| {
             instance.plans(&self.names(), &module.path, job, serve)
         });
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
@@ -277,65 +244,6 @@ impl Run<'_> {
     /// block (`names.tests.module-items`).
     fn checked_with_tests(&self, m: usize) -> bool {
         self.role(m) == "test" && self.skim_of(m).file.has_tests_block
-    }
-
-    /// What the job for the bodies of module `m` asks of it, with its
-    /// `tests:` block or without.
-    fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
-        // A test module registers its cases at its top level, in every role.
-        let registers = with_tests || self.table.modules[m].role == Role::Test;
-        let names = self.names();
-        let binds = if registers {
-            self.runner_keys(m)
-                .into_iter()
-                .map(|def| (names.module_of(def), names.display_name(def).to_owned()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        unit_stage::Checking {
-            notes: self.stage_notes(m),
-            binds,
-            verify: self.verify_tir,
-            whole: self.renders_module(m),
-            // `src/lib.hd`'s are seen by every input whose session holds it
-            // (`cli.repl.package.lib`).
-            lasting: self.repl_number(m).is_some() || self.lib_module() == Some(m),
-        }
-    }
-
-    /// The units of a question about what `units` reach
-    /// ([`Self::unit_answer`]): those whose implementations neither their trait
-    /// nor their type leads to (`universe`), or all (`closure`).
-    pub(crate) fn closure_answer(
-        &self,
-        question: &str,
-        units: impl IntoIterator<Item = UnitId>,
-    ) -> String {
-        let reach = self.units_from(units);
-        let found = if question == "universe" {
-            &reach.loose
-        } else {
-            &reach.all
-        };
-        let paths: Vec<_> = (found.iter())
-            .map(|u| self.table.units[u as usize].path.as_str())
-            .collect();
-        paths.join(",")
-    }
-
-    /// The facts of module `m` that its check stage notes.
-    fn stage_notes(&self, m: usize) -> unit_stage::Notes {
-        use unit_stage::Notes;
-        if let Some(asked) = self.asked_of(m) {
-            asked
-        } else if self.lints(m) {
-            Notes::Lints {
-                main: self.main_line(m),
-            }
-        } else {
-            Notes::None
-        }
     }
 
     /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
