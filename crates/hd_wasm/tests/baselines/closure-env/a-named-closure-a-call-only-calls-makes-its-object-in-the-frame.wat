@@ -34,6 +34,10 @@
     local.tee $t0
     global.set $stack
     ;; 15 |     apply(add, 3) + apply(add, 4)
+    local.get $t0
+    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
+    i32.const 0
+    ;; 15 |     apply(add, 3) + apply(add, 4)
     local.get $label.0
     global.get $heap_floor
     i32.ge_u
@@ -44,10 +48,6 @@
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
-    i32.const 0
-    ;; 15 |     apply(add, 3) + apply(add, 4)
     i32.store $heap offset=8
     local.get $t0
     local.get $k
@@ -120,16 +120,14 @@
     i32.add
     global.set $stack
   )
-  (func $named#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
+  (func $named#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
+    local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.set $k
     local.get $env
     i32.load $heap offset=20
     local.set $env
-    local.get $x
-    local.get $k
     i64.add
     local.get $env
     i64.extend_i32_u

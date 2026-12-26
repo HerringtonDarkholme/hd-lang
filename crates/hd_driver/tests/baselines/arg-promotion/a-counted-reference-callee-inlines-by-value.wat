@@ -241,29 +241,27 @@
     i32.const 1
     i32.add
   )
-  (func $twice (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $twice (param $n i32) (result i32) (local $t.s.0 i32)
     ;; 25 |     let t = make(n)
     local.get $n
     call $make
-    local.tee $n
+    local.set $n
     ;; 26 |     let a = t.size()
+    local.set $t.s.0
+    local.get $n
     i32.const 1
     i32.add
-    local.set $t0
     ;; 27 |     a + t.size()
     local.get $n
     i32.const 1
     i32.add
-    local.set $n
-    local.tee $t1
+    local.get $t.s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t.s.0
       call $rt:release_ref
     end
-    local.get $t0
-    local.get $n
     i32.add
   )
 )

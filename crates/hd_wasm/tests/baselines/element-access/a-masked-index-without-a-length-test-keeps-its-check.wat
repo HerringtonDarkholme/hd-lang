@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $list_untested (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t2 i32)
+  (func $list_untested (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 16 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -62,16 +62,14 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+        local.get $sum
+        local.get $value
         local.get $xs
         local.get $head
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t2
-        local.get $sum
-        local.get $value
-        local.get $t2
         i32.add
         i32.add
         local.set $sum

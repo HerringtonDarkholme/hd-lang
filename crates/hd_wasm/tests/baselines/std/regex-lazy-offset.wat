@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i64) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $found i32)
+  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i64) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $found i32)
     ;; 12 |     regex.find_all(text).take(2).count()
     global.get $stack
     global.get $stack_limit
@@ -64,6 +64,7 @@
     i32.const 2
     local.get $regex
     call $"Iterator.take[std.regex.Matches, std.regex.Match]"
+    local.get $t0
     local.get $regex
     i32.load $heap
     local.get $regex
@@ -134,12 +135,9 @@
     local.set $t15
     local.set $t16
     local.set $t17
-    local.set $t18
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $t18
     i32.store $heap offset=8
     local.get $t0
     local.get $t17

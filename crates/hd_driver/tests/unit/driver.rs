@@ -1265,61 +1265,47 @@ mod instantiation_chain_tests {
         }
     }
 
-    /// A generic local function is lifted (`hd_tir::ir::lift`, #2180):
+    /// A generic local function is lifted (`pkg.tir.lift`, #2180):
     /// each distinct type arguments make one instance of its enclosing
     /// item, which emits that sub-body. `n` types, each instantiating it
-    /// twice, build `n` more instances than one type does, at n and 10n,
-    /// in dev. In release each call inlines the copy that the stage makes
-    /// of its function, once per instance (`selfhost/src/inline`, "makes
-    /// each callee once for a wide caller"), so no instance is left to build.
+    /// twice, build `n` more instances than one type does, at n and 10n.
+    /// Release inlines each call's copy instead, which the stage makes:
+    /// `hd_command`'s `stage_work` bounds its work (`local-instances`).
     #[test]
     fn each_local_instantiation_is_one_instance() {
         use std::fmt::Write as _;
-        for (name, packages) in [
-            ("dev", Packages::default()),
-            (
-                "release",
-                Packages {
-                    level: OptLevel::Optimized,
-                    build_profile: BuildProfile::Release,
-                    ..Packages::default()
-                },
-            ),
-        ] {
-            let made = |n: usize| {
-                let mut source = String::new();
-                let mut main = String::from(
-                    "pub fn main() -> void $ Console:\n    \
+        let made = |n: usize| {
+            let mut source = String::new();
+            let mut main = String::from(
+                "pub fn main() -> void $ Console:\n    \
                      fn tag[S](s: S, k: i32) -> i32:\n        k\n",
-                );
-                for i in 0..n {
-                    writeln!(source, "struct S{i}:\n    v: i32").unwrap();
-                    for _ in 0..2 {
-                        writeln!(main, "    println(tag(S{i} {{ v: {i} }}, {i}))").unwrap();
-                    }
+            );
+            for i in 0..n {
+                writeln!(source, "struct S{i}:\n    v: i32").unwrap();
+                for _ in 0..2 {
+                    writeln!(main, "    println(tag(S{i} {{ v: {i} }}, {i}))").unwrap();
                 }
-                source.push_str(&main);
-                let mut sources = MemorySources::default();
-                sources.insert("main.hd", &source);
-                let store = warm_std_store();
-                let host = hd_testkit::serial_host(&sources, &store);
-                let out = build_packages(
-                    &host,
-                    "local_instances_once",
-                    &packages,
-                    &Goal::Program {
-                        entry: "main".into(),
-                    },
-                );
-                assert!(!out.diags.has_errors(), "{}", out.render());
-                assert!(out.wasm.is_some());
-                out.counters.instances_built
-            };
-            let base = made(1);
-            for n in [10, 100] {
-                let more = if name == "dev" { n - 1 } else { 0 };
-                assert_eq!(made(n) - base, more, "{name}, n = {n}");
             }
+            source.push_str(&main);
+            let mut sources = MemorySources::default();
+            sources.insert("main.hd", &source);
+            let store = warm_std_store();
+            let host = hd_testkit::serial_host(&sources, &store);
+            let out = build_packages(
+                &host,
+                "local_instances_once",
+                &Packages::default(),
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            );
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            assert!(out.wasm.is_some());
+            out.counters.instances_built
+        };
+        let base = made(1);
+        for n in [10, 100] {
+            assert_eq!(made(n) - base, n - 1, "n = {n}");
         }
     }
 

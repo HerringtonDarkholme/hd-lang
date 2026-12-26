@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $text.buffer.ptr i32)
     ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     global.get $stack
     global.get $stack_limit
@@ -39,7 +39,7 @@
     call $"impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]"
     local.set $t1
     local.set $t2
-    local.set $t3
+    local.set $text.buffer.ptr
     ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())
     i32.const 0
     i32.const 6
@@ -309,8 +309,8 @@
     local.get $t0
     i32.const 8
     i32.add
+    local.get $text.buffer.ptr
     ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
-    local.get $t3
     local.get $t2
     local.get $t1
     ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())

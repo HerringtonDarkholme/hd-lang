@@ -297,7 +297,6 @@
       end
       br 0
     end
-    ;; 6 |     let i: usize = 0
-    i32.const 0
+    unreachable
   )
 )

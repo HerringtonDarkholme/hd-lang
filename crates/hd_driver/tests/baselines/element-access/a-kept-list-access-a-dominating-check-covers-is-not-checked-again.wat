@@ -78,7 +78,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -87,8 +87,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -210,25 +209,23 @@
       end
     end
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $n
     local.get $t0
     i32.load $heap offset=12
-    local.set $capacity'1
+    local.set $n
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
+    local.set $capacity'1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $n
     i32.store $heap offset=32
     local.get $t0
-    local.get $capacity'1
+    local.get $n
     i32.store $heap offset=36
     local.get $t0
-    local.get $t1
+    local.get $capacity'1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
@@ -310,30 +307,28 @@
     i32.const 1
     i32.add
     i32.store $heap offset=80
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    local.get $t0
+    ;; 23 |     let mut seen: List[u8] = [0]
     local.get $t0
     i32.load $heap offset=72
-    local.set $n
     local.get $t0
     i32.load $heap offset=76
-    local.set $capacity'1
+    local.set $n
     local.get $t0
     i32.load $heap offset=80
-    local.set $t1
+    local.set $capacity'1
     ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=88
-    local.get $t0
-    ;; 23 |     let mut seen: List[u8] = [0]
-    local.get $n
-    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=96
     ;; 23 |     let mut seen: List[u8] = [0]
     local.get $t0
-    local.get $capacity'1
+    local.get $n
     i32.store $heap offset=100
     local.get $t0
-    local.get $t1
+    local.get $capacity'1
     i32.store $heap offset=104
     local.get $t0
     i32.const 1
@@ -545,7 +540,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -554,8 +549,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub

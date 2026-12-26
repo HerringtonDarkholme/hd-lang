@@ -151,6 +151,7 @@
     local.get $c.1
     call $"impl[T] List[T].push[string]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
@@ -158,12 +159,9 @@
     i32.load $heap offset=16
     local.set $a.0
     local.set $a.1
-    local.set $b.0
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $b.0
     i32.store $heap offset=32
     local.get $t0
     local.get $a.1
@@ -283,6 +281,7 @@
     local.get $b.1
     call $"impl[T] List[T].push[string]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
@@ -290,12 +289,9 @@
     i32.load $heap offset=16
     local.set $a.0
     local.set $a.1
-    local.set $b.0
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $b.0
     i32.store $heap offset=32
     local.get $t0
     local.get $a.1

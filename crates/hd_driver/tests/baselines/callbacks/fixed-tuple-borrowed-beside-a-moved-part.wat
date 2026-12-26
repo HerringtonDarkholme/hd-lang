@@ -407,10 +407,12 @@
     ;; 9 |     let taken = moved._0
     local.get $moved.0.buffer.ptr
     local.get $moved.0.buffer.capacity
+    local.get $moved.0.len
     ;; 10 |     taken.len() + read._0.len() + read._1
-    local.get $moved.0.len
     call $rt:release_spilled'1
+    ;; 9 |     let taken = moved._0
     local.get $moved.0.len
+    ;; 10 |     taken.len() + read._0.len() + read._1
     local.get $read.0.len
     i32.add
     local.get $read.1

@@ -6,21 +6,26 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $scalar_value (param $slot i32) (result i32) (local $v i32)
+  (func $scalar_value (param $slot i32) (result i32)
     ;; 58 |     match slot:
     block
+      block
     ;; 59 |         .Deleted => +0
-      local.get $slot
-      i32.load $heap
-      i32.eqz
-      br_if 0
+        local.get $slot
+        i32.load $heap
+        i32.eqz
+        br_if 0
     ;; 60 |         .Occupied(_, v) => v
-      local.get $slot
-      i32.load $heap offset=8
-      local.set $v
+        local.get $slot
+        i32.load $heap offset=8
+    ;; 59 |         .Deleted => +0
+        return
     ;; 58 |     match slot:
+      end
+      i32.const 0
+      return
     end
-    local.get $v
+    unreachable
   )
   (func $repeated_scalar_read (result i32) (local $t0 i32) (local $v'1 i32) (local $v'2 i32)
     ;; 63 |     slot := Slot.Occupied(1, +3)
@@ -51,32 +56,12 @@
     i32.const 3
     i32.store $heap offset=16
     ;; 64 |     scalar_value(&slot) + scalar_value(&slot)
-    block
-      block
-        block
-          local.get $t0
-          i32.load $heap offset=16
-          local.set $v'1
-          br 1
-        end
-        i32.const 0
-        local.set $v'1
-        br 1
-      end
-    end
-    block
-      block
-        block
-          local.get $t0
-          i32.load $heap offset=16
-          local.set $v'2
-          br 1
-        end
-        i32.const 0
-        local.set $v'2
-        br 1
-      end
-    end
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $v'1
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $v'2
     local.get $v'1
     local.get $v'2
     i32.add
@@ -86,24 +71,22 @@
     i32.add
     global.set $stack
   )
-  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 f64)
+  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $self.end i32) (local $t0 i32) (local $value i32) (local $t1 f64)
     ;; 31 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 32 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
@@ -119,14 +102,14 @@
             i32.mul
             i32.add
             call $"copy_clone[f64]"
-            local.set $t2
+            local.set $t1
             br 1
           end
           f64.const 0x0p+0
-          local.set $t2
+          local.set $t1
         end
         local.get $total
-        local.get $t2
+        local.get $t1
         f64.add
         local.set $total
     ;; 31 |     for i in 0..xs.len():
@@ -140,41 +123,36 @@
     ;; 48 |     explicit_loan(value)
     block
       block
-        block
-          local.get $value
-          i32.eqz
-          br_if 0
-          local.get $value
-          return
-        end
-        i32.const 327 ;; &"value"
-        i32.const 5
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
+        local.get $value
+        i32.eqz
+        br_if 0
+        local.get $value
+        return
       end
+      i32.const 327 ;; &"value"
+      i32.const 5
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 0
+    unreachable
   )
-  (func $std_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 f64)
+  (func $std_sum (param $xs i32) (result f64) (local $total f64) (local $self.end i32) (local $t0 i32) (local $value i32) (local $t1 f64)
     ;; 23 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 24 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
@@ -190,14 +168,14 @@
             i32.mul
             i32.add
             call $"copy_clone[f64]"
-            local.set $t2
+            local.set $t1
             br 1
           end
           f64.const 0x0p+0
-          local.set $t2
+          local.set $t1
         end
         local.get $total
-        local.get $t2
+        local.get $t1
         f64.add
         local.set $total
     ;; 23 |     for i in 0..xs.len():
@@ -211,64 +189,54 @@
     ;; 43 |     match value:
     block
       block
-        block
     ;; 44 |         .Some(v) => return v
-          local.get $value
-          i32.eqz
-          br_if 0
-          local.get $value
-          return
-    ;; 43 |     match value:
-        end
-    ;; 45 |         .None => panic("value")
-        i32.const 327 ;; &"value"
-        i32.const 5
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
+        local.get $value
+        i32.eqz
+        br_if 0
+        local.get $value
+        return
     ;; 43 |     match value:
       end
+    ;; 45 |         .None => panic("value")
+      i32.const 327 ;; &"value"
+      i32.const 5
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
       unreachable
+    ;; 43 |     match value:
     end
-    i32.const 0
+    unreachable
   )
   (func $pick (param $value.0 i32) (param $value.1 f64) (param $fallback f64) (result f64)
     ;; 11 |     match value:
     block
-      block
     ;; 12 |         .Some(v) => v
-        local.get $value.0
-        i32.eqz
-        br_if 0
-        local.get $value.1
-    ;; 11 |     match value:
-        return
-      end
-    ;; 13 |         .None => fallback
-      local.get $fallback
+      local.get $value.0
+      i32.eqz
+      br_if 0
+      local.get $value.1
     ;; 11 |     match value:
       return
     end
-    f64.const 0x0p+0
+    ;; 13 |         .None => fallback
+    local.get $fallback
   )
-  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 f64)
+  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $self.end i32) (local $t0 i32) (local $value i32) (local $t1 f64)
     ;; 17 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 18 |         total += pick(xs.get(i), 0.0)
         block
           block
@@ -284,14 +252,14 @@
             i32.mul
             i32.add
             call $"copy_clone[f64]"
-            local.set $t2
+            local.set $t1
             br 1
           end
           f64.const 0x0p+0
-          local.set $t2
+          local.set $t1
         end
         local.get $total
-        local.get $t2
+        local.get $t1
         f64.add
         local.set $total
     ;; 17 |     for i in 0..xs.len():
@@ -301,7 +269,7 @@
     ;; 19 |     total
     local.get $total
   )
-  (func $map_value (param $values i32) (param $key i32) (result f64) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $self.accumulator i64) (local $self.low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t7 i32) (local $t6 f64) (local $t2 i32)
+  (func $map_value (param $values i32) (param $key i32) (result f64) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $self.accumulator i64) (local $self.low i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t7 i32) (local $t6 f64) (local $t2 i32)
     ;; 36 |     values.get(&key).copied().unwrap_or(0.0)
     local.get $values
     i32.load $heap offset=16
@@ -332,42 +300,32 @@
       i64.or
       local.set $self.low
       local.set $self.accumulator
-      i64.const -4563226453097033507
       local.get $self.low
       local.get $self.accumulator
       i64.xor
-      local.set $self.low
-      local.set $self.accumulator
-      local.get $self.low
+      local.tee $self.low
       i64.const 4294967295
       i64.and
-      local.tee $lx
-      local.get $self.accumulator
-      i64.const 4294967295
-      i64.and
-      local.tee $ly
+      local.tee $self.accumulator
+      i64.const 3380367581
       local.get $self.low
       i64.const 32
       i64.shr_u
       local.set $self.low
-      local.get $self.accumulator
-      i64.const 32
-      i64.shr_u
-      local.set $self.accumulator
       i64.mul
       local.set $ll
-      local.get $lx
       local.get $self.accumulator
+      i64.const 3232508343
       i64.mul
-      local.set $lx
+      local.set $self.accumulator
       local.get $self.low
-      local.get $ly
+      i64.const 3380367581
       i64.mul
       local.get $self.low
-      local.get $self.accumulator
+      i64.const 3232508343
       i64.mul
       local.set $self.low
-      local.get $lx
+      local.get $self.accumulator
       i64.xor
       local.tee $self.accumulator
       local.get $self.low
@@ -376,9 +334,9 @@
       local.set $self.low
       i64.const 32
       i64.shr_u
-      local.set $lx
+      local.set $ll
       local.get $self.low
-      local.get $lx
+      local.get $ll
       local.get $self.accumulator
       i64.const 32
       i64.shl
@@ -409,16 +367,16 @@
         local.tee $self.accumulator
         local.get $self.low
         i64.xor
-        local.tee $lx
+        local.tee $ll
         i64.const 72340172838076673
         i64.sub
-        local.get $lx
+        local.get $ll
         i64.const -1
         i64.xor
         i64.and
         i64.const -9187201950435737472
         i64.and
-        local.set $lx
+        local.set $ll
         local.get $values
         i32.load $heap
         local.set $t1
@@ -428,14 +386,14 @@
           i32.add
           local.set $t2
           loop
-            local.get $lx
+            local.get $ll
             i64.const 0
             i64.ne
             i32.eqz
             br_if 1
             local.get $t1
             local.get $t2
-            local.get $lx
+            local.get $ll
             i64.ctz
             i32.wrap_i64
             i32.const 3
@@ -478,12 +436,12 @@
                 end
               end
             end
-            local.get $lx
-            local.get $lx
+            local.get $ll
+            local.get $ll
             i64.const 1
             i64.sub
             i64.and
-            local.set $lx
+            local.set $ll
             br 0
           end
         end
@@ -501,7 +459,6 @@
         local.set $g
         br 0
       end
-      unreachable
     end
     block
       block
@@ -574,6 +531,6 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 0
+    unreachable
   )
 )

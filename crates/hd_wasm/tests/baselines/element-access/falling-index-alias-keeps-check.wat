@@ -59,16 +59,14 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+        local.get $sum
+        local.get $size
         local.get $items
         local.get $key
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $key
-        local.get $sum
-        local.get $size
-        local.get $key
         i32.add
         i32.add
         local.set $sum

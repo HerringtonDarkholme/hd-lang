@@ -8,7 +8,6 @@ use std::cell::Cell;
 thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
     static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
@@ -51,18 +50,6 @@ pub fn count_init_order_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
 pub(crate) fn init_order_steps(n: usize) {
     hd_base::work::add(hd_base::work::Counter::InitOrderSteps, n as u64);
     tally(&INIT_ORDER_STEPS, n);
-}
-
-/// Counts the ownership passes' layout questions on this thread: each
-/// probe of the run's layout memo (`Run::own_types`), and each entry it
-/// makes from a type's parts.
-pub fn count_layout_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&LAYOUT_PROBES, run)
-}
-
-/// One probe of the layout memo, or one entry made.
-pub(crate) fn layout_probe() {
-    tally(&LAYOUT_PROBES, 1);
 }
 
 /// Counts backend module emissions, including provider selection.

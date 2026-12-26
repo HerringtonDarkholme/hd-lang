@@ -874,7 +874,7 @@
     i64.mul
     i64.store $heap
   )
-  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.start i32) (local $self.end i32) (local $t0 i32) (local $t1 i32) (local $index i32)
+  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.end i32) (local $t0 i32) (local $t1 i32) (local $index i32)
     ;; 59 |     let total: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -891,22 +891,17 @@
     local.tee $f.0
     global.set $stack
     ;; 60 |     for v in xs.span().iter():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $t0
     local.get $xs
-    local.get $self.start
     local.get $self.end
     i32.const 0
     local.set $xs
     local.set $self.end
-    local.set $self.start
     local.set $t1
     block
       loop
@@ -919,17 +914,13 @@
         i32.const 1
         i32.add
         local.set $xs
-        local.set $index
-        local.get $index
+        local.tee $index
         local.get $self.end
-        local.get $self.start
+        i32.const 0
         i32.sub
         i32.ge_u
         br_if 1
-        local.get $self.start
         local.get $index
-        i32.add
-        local.tee $index
         local.get $t1
         i32.load $heap offset=8
         i32.ge_u
@@ -974,29 +965,24 @@
     i32.add
     global.set $stack
   )
-  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self i32)
+  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $self i32)
     ;; 60 |     for v in xs.span().iter():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $f.0
-    local.set $t0
-    local.get $f.0
-    local.get $t0
+    local.tee $f.0
+    i32.const 0
     i32.sub
-    local.set $t1
+    local.set $t0
     local.get $xs
-    local.get $t0
     local.get $f.0
     i32.const 0
     local.set $xs
     local.set $f.0
-    local.set $t0
-    local.set $t2
+    local.set $t1
     block
       loop
         local.get $xs
-        local.get $t1
+        local.get $t0
         i32.ge_u
         br_if 1
         local.get $xs
@@ -1004,18 +990,14 @@
         i32.const 1
         i32.add
         local.set $xs
-        local.set $self
-        local.get $self
+        local.tee $self
         local.get $f.0
-        local.get $t0
+        i32.const 0
         i32.sub
         i32.ge_u
         br_if 1
-        local.get $t0
         local.get $self
-        i32.add
-        local.tee $self
-        local.get $t2
+        local.get $t1
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -1027,13 +1009,15 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t2
+    ;; 61 |         total += f(v)
+        local.get $total
+    ;; 60 |     for v in xs.span().iter():
+        local.get $t1
         i32.load $heap
         local.get $self
         i32.const 8
         i32.mul
         i32.add
-        local.set $self
     ;; 61 |         total += f(v)
         local.get $f.1
         local.get $f.1
@@ -1041,8 +1025,6 @@
         i32.const 1
         i32.add
         i32.store $heap
-        local.get $total
-        local.get $self
         i64.load $heap
         i64.add
         local.set $total
@@ -1136,15 +1118,13 @@
     local.get $f.0
     local.get $f.1
   )
-  (func $escaping#1 (param $env i32) (param $x i64) (param $ctx i32) (local $t0 i64)
+  (func $escaping#1 (param $env i32) (param $x i64) (param $ctx i32)
     ;; 48 |     let mut held = keep(fn(x: i64): count += x + 1)
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    i64.load $heap
-    local.set $t0
     local.get $env
-    local.get $t0
+    i64.load $heap
     local.get $x
     i64.const 1
     i64.add
@@ -1193,15 +1173,13 @@
     i32.add
     i32.store $heap
   )
-  (func $shared_by_two#1 (param $env i32) (param $x i64) (param $ctx i32) (local $t0 i64)
+  (func $shared_by_two#1 (param $env i32) (param $x i64) (param $ctx i32)
     ;; 43 |     alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    i64.load $heap
-    local.set $t0
     local.get $env
-    local.get $t0
+    i64.load $heap
     local.get $x
     i64.add
     i64.store $heap

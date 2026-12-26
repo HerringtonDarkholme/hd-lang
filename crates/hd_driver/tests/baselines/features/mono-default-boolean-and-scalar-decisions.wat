@@ -21,62 +21,54 @@
     block
       block
         block
-          block
     ;; 14 |         1 => 10
-            local.get $value
-            i32.const 1
-            i32.eq
-            br_if 0
+          local.get $value
+          i32.const 1
+          i32.eq
+          br_if 0
     ;; 15 |         2 => 20
-            local.get $value
-            i32.const 2
-            i32.eq
-            i32.eqz
-            br_if 2
-            br 1
+          local.get $value
+          i32.const 2
+          i32.eq
+          i32.eqz
+          br_if 2
+          br 1
     ;; 13 |     match value:
-          end
-          i32.const 10
-          return
         end
-        i32.const 20
+        i32.const 10
         return
       end
-      i32.const 30
+      i32.const 20
       return
     end
-    i32.const 0
+    i32.const 30
   )
   (func $choose_char'2 (param $value i32) (result i32)
     ;; 19 |     match value:
     block
       block
         block
-          block
     ;; 20 |         'a' => 10
-            local.get $value
-            i32.const 97
-            i32.eq
-            br_if 0
+          local.get $value
+          i32.const 97
+          i32.eq
+          br_if 0
     ;; 21 |         'β' => 20
-            local.get $value
-            i32.const 946
-            i32.eq
-            i32.eqz
-            br_if 2
-            br 1
+          local.get $value
+          i32.const 946
+          i32.eq
+          i32.eqz
+          br_if 2
+          br 1
     ;; 19 |     match value:
-          end
-          i32.const 10
-          return
         end
-        i32.const 20
+        i32.const 10
         return
       end
-      i32.const 30
+      i32.const 20
       return
     end
-    i32.const 0
+    i32.const 30
   )
   (func $probe (param $value i32) (result i32 i32 i32 i32) (local $t0 i32)
     ;; 25 |     (and_false(value), or_true(value), choose_int(), choose_char())

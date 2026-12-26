@@ -70,7 +70,6 @@
             end
             br 0
           end
-          unreachable
         end
         local.get $t4
         i32.eqz
@@ -86,7 +85,7 @@
     end
     local.get $t5
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32)
     ;; 28 |     items := [1, 2, 3, 4, 5, 6]
     global.get $stack
     global.get $stack_limit
@@ -155,25 +154,23 @@
     i32.const 6
     call $"impl[T] List[T].push[i32]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1

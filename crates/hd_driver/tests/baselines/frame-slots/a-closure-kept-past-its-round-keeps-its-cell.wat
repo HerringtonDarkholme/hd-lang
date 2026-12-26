@@ -4,13 +4,11 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $value i32) (local $total i32) (local $step.0 i32) (local $t1 i32)
+  (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $value i32) (local $total i32) (local $t1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
     i32.const 244 ;; &vtable[kept#1]
     local.set $f
     ;; 9 |     for i in +0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         block
@@ -31,9 +29,6 @@
     ;; 10 |         let total = i
             local.get $value
             i32.store $heap
-    ;; 11 |         step := fn() -> i32:
-            i32.const 2
-            local.set $step.0
     ;; 14 |         if i == 0:
             local.get $value
             i32.eqz
@@ -47,7 +42,7 @@
               i32.const 32770
               call $rt:new/class-1
               local.tee $t1
-              local.get $step.0
+              i32.const 2
               i32.store $heap
               local.get $t1
               local.get $value

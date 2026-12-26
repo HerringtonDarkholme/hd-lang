@@ -29,8 +29,8 @@
     local.get $n
     ;; 20 |     meters(&distance) + sum(&pair)
     call $meters'2
-    ;; 19 |     pair := (+3, n)
     i32.const 3
+    ;; 19 |     pair := (+3, n)
     local.get $n
     ;; 20 |     meters(&distance) + sum(&pair)
     call $sum'2

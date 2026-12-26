@@ -92,12 +92,12 @@
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.load $heap offset=48
+    local.set $t2
     local.get $t0
     i32.load $heap offset=52
+    local.set $t3
     local.get $t0
     i32.load $heap offset=56
-    local.set $t2
-    local.set $t3
     local.set $t4
     local.get $t0
     i32.const 1
@@ -136,9 +136,9 @@
     i32.add
     i32.const 1196 ;; &"a"
     i32.const 1
-    local.get $t4
-    local.get $t3
     local.get $t2
+    local.get $t3
+    local.get $t4
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]"
     local.get $t0
     i32.const 8

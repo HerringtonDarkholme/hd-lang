@@ -304,12 +304,10 @@
         return
       end
     end
-    ;; 51 |     .Ok(value)
     i32.const 3
     i32.const 0
     i32.const 0
     i64.const 0
-    ;; 50 |     value := parse(text)?
     i32.const 0
     i32.const 0
   )

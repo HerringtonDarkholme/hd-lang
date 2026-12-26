@@ -13,23 +13,20 @@
     i32.load $heap
     return_call_indirect $table0 (param i32) (result i32 i32)
   )
-  (func $loaded (param $value i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $loaded (param $value i32) (result i32 i32) (local $t0 i32)
     ;; 6 |     value.to_string()
     local.get $value
     i32.load $heap
     local.tee $t0
     local.get $value
     i32.load $heap offset=4
-    local.set $value
-    local.tee $t1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
-    local.get $t0
-    local.get $value
     i32.load $heap
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)

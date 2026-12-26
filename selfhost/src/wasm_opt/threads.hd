@@ -89,6 +89,18 @@ fn branches(b: &List[Ins], at: usize) -> bool:
     c := code_at(b, at)
     c == op.BR_IF || c == op.BR_TABLE
 
+# Whether the arms at `then` and `otherwise` begin with the literals 0 and 1,
+# or 1 and 0, and the first has no more.
+fn picks_bool(b: &List[Ins], then: usize, otherwise: usize) -> bool:
+    (
+        then + 2 == otherwise
+        && code(&b[then]) == op.I32_CONST
+        && code(&b[otherwise]) == op.I32_CONST
+        && arg(&b[then]) < 2
+        && arg(&b[otherwise]) < 2
+        && arg(&b[then]) != arg(&b[otherwise])
+    )
+
 # The tail of the `if` that ends at `n`, if it is a tag test. `R` leaves the
 # stack as it found it, except that it takes an `if (result i32)`'s value,
 # with a `local.set x` while that value is alone on the stack. Or the value
@@ -232,6 +244,9 @@ pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
             continue
         let .Some(other) = site.other else:
             continue
+        # The value is the condition itself, or its negation (`fold`).
+        if result && picks_bool(b, site.open + 1, other + 1) && site.end == other + 2:
+            continue
         match tail(b, result, site.end, env):
             .Some(tail) => candidates.push((*site, other, result, tail))
             .None => pass
@@ -367,14 +382,20 @@ tests:
         let mut f = case(
             1,
             1,
-            "get 0; If result 0; i32 0; Else; i32 1; End; set 1; Block; get 1; BrIf 0; get 0; Drop; End",
+            "get 0; If result 0; i32 0; Else; i32 2; End; set 1; Block; get 1; BrIf 0; get 0; Drop; End",
         )
         group := ifs(&f)
         assert(run(&mut f, &group, &Env {}))
         assert_equal(
             text(&f),
-            "Block; get 0; If; i32 0; set 1; Else; i32 1; set 1; Br 1; End; get 0; Drop; End",
+            "Block; get 0; If; i32 0; set 1; Else; i32 2; set 1; Br 1; End; get 0; Drop; End",
         )
+
+    it("a value that is its condition as a bool stays for the fold"):
+        assert(!rewrites(1, "get 0; If result 0; i32 1; Else; i32 0; End; If; get 0; Drop; End"))
+        for at in 0..2:
+            value := "get 0; If result 0; i32 $at; Else; i32 ${1 - at}; End; set 1"
+            assert(!rewrites(1, "$value; ${tested()}"))
 
     it("a tag written anywhere else stays tested"):
         assert(rewrites(1, "${tag()}; ${tested()}"))

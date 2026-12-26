@@ -1,11 +1,11 @@
 ## The local rules of a function body, in their order, until they settle: at
-## most three sweeps of the ten rule groups, independent of body width and
-## nesting depth. The third is for what the literals of the second leave: a
-## set and a read that nothing needs, at most allocations. Zero and liveness
-## cleanup run in each sweep, exposing their results to the next one without
-## waiting for a global fixpoint. The rewrites are optional: any remaining
-## pattern is valid input code. A group that has already seen the current body
-## is skipped.
+## most four sweeps of the ten rule groups, independent of body width and
+## nesting depth. A sweep visits only the bodies that the one before it
+## changed, a quarter to a half fewer of the compiler's own code each time, and
+## few of them would change in a fifth. Zero and liveness cleanup run in each
+## sweep, exposing their results to the next one without waiting for a global
+## fixpoint. The rewrites are optional: any remaining pattern is valid input
+## code. A group that has already seen the current body is skipped.
 
 use std.ops.Fn
 use pkg.emit.unit.Func
@@ -20,6 +20,8 @@ use pkg.wasm_opt.paths.Solver
 use pkg.wasm_opt.schedule
 use pkg.wasm_opt.shapes
 use pkg.wasm_opt.zeros
+
+let SWEEPS: usize = 4
 
 # Which of the rules have seen the function as it is now: how many times a
 # rule has edited it, and the count at which each rule last found nothing.
@@ -43,18 +45,18 @@ impl Settled:
 pub fn run(f: &mut Func, env: &Env) -> void:
     sweeps(f, env, fn(_f): false)
 
-## [`run`], with `between` run on the body in each sweep after the first, once
-## the frame's rules have run: these show the literals that the sweep before
+## [`run`], with `between` run on the body in the second sweep, once
+## the frame's rules have run: these show the literals that the first sweep
 ## brought to the tests of a slot's header.
 pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> void:
     let mut settled = Settled { clean: List::filled(10, NONE) }
-    for sweep in 0..3:
+    for sweep in 0..SWEEPS:
         before := settled.edits
         # Zero's blocks serve Live when Zero leaves the body as it is.
         let mut blocks: Solver? = .None
         let mut uses: Uses? = .None
         for k in 0..10:
-            if sweep > 0 && k == 1 && between(f):
+            if sweep == 1 && k == 1 && between(f):
                 settled.edits += 1
             if !settled.open(k):
                 continue
@@ -78,8 +80,5 @@ pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> v
                 uses = .None
             settled.ran(k, changed, k == 3)
         if settled.edits == before:
-            # A body that the first sweep leaves as it is has `between` too.
-            if sweep > 0 || !between(f):
-                break
-            settled.edits += 1
+            break
     renumber(f)

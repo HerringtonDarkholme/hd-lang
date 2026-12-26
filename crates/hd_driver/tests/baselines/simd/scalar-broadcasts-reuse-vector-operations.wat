@@ -10,7 +10,7 @@
       f32x4.mul
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $subtract_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 13 |     scalar - vector
@@ -21,7 +21,7 @@
       f32x4.sub
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $multiply_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
     ;; 10 |     vector * scalar
@@ -34,7 +34,7 @@
       f32x4.mul
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $subtract_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
     ;; 16 |     vector - scalar
@@ -47,7 +47,7 @@
       f32x4.sub
       return
     end
-    local.get $vector
+    unreachable
   )
 )
 == @build: release checked
@@ -61,7 +61,7 @@
       f32x4.mul
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $subtract_left (param $scalar f32) (param $vector v128) (result v128)
     ;; 13 |     scalar - vector
@@ -72,7 +72,7 @@
       f32x4.sub
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $multiply_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
     ;; 10 |     vector * scalar
@@ -85,7 +85,7 @@
       f32x4.mul
       return
     end
-    local.get $vector
+    unreachable
   )
   (func $subtract_right (param $vector v128) (param $scalar f32) (result v128) (local $t0 v128)
     ;; 16 |     vector - scalar
@@ -98,6 +98,6 @@
       f32x4.sub
       return
     end
-    local.get $vector
+    unreachable
   )
 )
