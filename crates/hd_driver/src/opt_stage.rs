@@ -40,7 +40,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use super::Env;
 use super::own::reads::Reads;
 use super::own::walk;
-use super::own::{Expanded, Node};
+use super::own::{Expanded, Node, Settling};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -177,17 +177,49 @@ impl Env<'_> {
     /// # Errors
     /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
+        let made = self.instance_job(node, false, |r, told| {
+            Body::read_told(r, self.tables(), told)
+        })?;
+        Ok(made.map(|(body, hash, facts, reads)| Expanded {
+            body,
+            hash,
+            facts,
+            reads,
+        }))
+    }
+
+    /// Instance `node`'s job: with `alone`, its body goes through the
+    /// ownership passes in the same one, as a dev build's do, which read
+    /// nothing of its callees'. `read` reads what the job made; its hash,
+    /// what the walk reads of the inlined body and all that the job read
+    /// come with it.
+    pub(super) fn instance_job<T>(
+        &self,
+        node: Node,
+        alone: bool,
+        read: impl Fn(&mut Reader<'_>, &mut Told) -> Option<T>,
+    ) -> StageResult<Option<(T, Hash128, walk::Facts, Reads)>> {
         let job = |w: &mut Message<'_>| {
             w.u8(INSTANCE);
-            (self.write_node(node, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
+            (self.write_node(node, w)).ok_or("its arguments have no wire form")?;
+            w.u8(u8::from(alone));
+            if alone {
+                let settling = Settling {
+                    instance: self.is_instance(node),
+                    declared: true,
+                    silent: false,
+                };
+                self.own_words(node.0, settling, w);
+                w.u8(u8::from(self.called_by_glue(node.0)));
+            }
+            Ok(())
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, reads| {
             if r.at_end() {
                 return Some(None);
             }
-            let (pool, paths, syms) = self.tables();
             let hash = r.hash();
-            let body = Body::read_told(r, (pool, paths, syms), told)?;
+            let made = read(r, told)?;
             let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
@@ -198,13 +230,7 @@ impl Env<'_> {
             };
             let t = self.read_told(r, told)?;
             let facts = walk::Facts::read(r, &t)?;
-            let made = Expanded {
-                body,
-                hash,
-                facts,
-                reads,
-            };
-            Some(Some((made, lifted, work)))
+            Some(Some(((made, hash, facts, reads), lifted, work)))
         };
         let made = self.run_job(job, read);
         let (made, lifted, work) = match made.map_err(|why| self.failed(node.0, &why))? {

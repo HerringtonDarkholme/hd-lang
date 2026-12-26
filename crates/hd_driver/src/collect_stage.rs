@@ -29,7 +29,7 @@ use super::opt_stage::{COLLECT, Made, Message};
 use super::own::made::Place;
 use super::own::reads::Reads;
 use super::own::scans::Scans;
-use super::own::{Marking, Node, Settling};
+use super::own::{Node, Settling};
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -370,15 +370,10 @@ impl Env<'_> {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
                 let (&(item, args), callees) = nodes.split_first()?;
-                let (kind, declared) = (r.u32(), r.u32() != 0);
+                let (shared, declared) = (r.u32() != 0, r.u32() != 0);
                 self.own_callees(callees);
                 let settling = Settling {
-                    // 2 is a written body that all of its item's instances
-                    // share, and 1 a fact's.
-                    marking: match kind {
-                        2 => Marking::Template,
-                        _ => self.marking(item, kind == 1, args),
-                    },
+                    instance: !shared && self.is_instance((item, args)),
                     declared,
                     silent: false,
                 };

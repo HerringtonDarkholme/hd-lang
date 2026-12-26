@@ -1,0 +1,130 @@
+## The command line of `hd build`, `hd run` and `hd FILE`.
+##
+## Cost: each word is looked at once per flag.
+use pkg.command.compile.Builds
+use pkg.command.engine.{Choice, chosen}
+use pkg.command.words.{Cap, Flag, Flags, Words}
+use pkg.host.Launcher
+use std.host.Env
+
+@derive(Eq)
+pub enum Command:
+    Build
+    Run
+    ## `hd FILE`, which has no name.
+    File
+
+pub struct Options:
+    ## The words that are no option: a NAME or a FILE.
+    pub words: List[string] = []
+    ## The words after `--`, the program's own (`cli.args.separator`).
+    pub args: List[string] = []
+    pub release: bool = false
+    ## `--format wasm`: a module for every engine.
+    pub portable: bool = false
+    pub durable: bool = false
+    pub json: bool = false
+    pub packages: List[string] = []
+    pub engine: Choice
+    pub builds: Builds = Builds {}
+    pub caps: List[Cap] = []
+    pub time_limit: u64? = .None
+    pub profile: string? = .None
+
+let BUILD: List[Flag] = [.Format, .Package, .Engine, .Jobs, .Target]
+let FILE: List[Flag] = [.Format, .Engine, .Profile, .Jobs, .Cap, .TimeLimit, .Target]
+let RUN: List[Flag] = [.Format, .Package, .Engine, .Profile, .Jobs, .Cap, .TimeLimit, .Target]
+
+pub fn options(command: Command, list: List[string]) -> Result[Options, string] $ Env + Launcher:
+    let mut words = Words::new(list)
+    let mut flags = Flags {}
+    let mut rest: List[string] = []
+    let mut args: List[string] = []
+    let release = false
+    let portable = false
+    let durable = false
+    runs := command != .Build
+    allowed := match command:
+        .Build => &BUILD
+        .Run => &RUN
+        .File => &FILE
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if runs && word == "--":
+            args = words.rest()
+            break
+        if !runs && (word == "--format=wasm" || (word == "--format" && words.take("wasm"))):
+            portable = true
+            continue
+        if flags.take(&mut words, word, allowed)?:
+            continue
+        match word:
+            "--release" => release = true
+            "--durable" if runs => durable = true
+            _ if word.starts_with("-") && command != .File =>
+                name := if runs: "run" else: "build"
+                return .Err("`hd $name` has no option `$word`")
+            _ => rest.push(word)
+    .Ok(
+        Options {
+            words: rest,
+            args,
+            release,
+            portable,
+            durable,
+            json: flags.json,
+            packages: flags.packages,
+            engine: chosen(flags.engine)?,
+            builds: Builds { target: flags.target, jobs: flags.jobs },
+            caps: flags.caps,
+            time_limit: flags.time_limit,
+            profile: flags.profile,
+        },
+    )
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use std.host.ScriptedEnv
+    use std.testing.it_each
+
+    it_each("each command has its own words", [
+        ("build a.hd --release --format wasm -p x", "a.hd| release portable x"),
+        ("build --format json --format=wasm", "| portable json "),
+        ("build -- a", "`hd build` has no option `--`"),
+        ("build --durable", "`hd build` has no option `--durable`"),
+        ("build --cap Clock=true", "`hd build` has no option `--cap`"),
+        ("run a --durable --cap Clock=true -- --release b", "a|--release b durable Clock "),
+        ("run --time-limit 5s --profile=p a", "a| 5000 p "),
+        ("run --format wasm", "`--format` takes `text` or `json`, not `wasm`"),
+        ("run -x", "`hd run` has no option `-x`"),
+        ("FILE a.hd -x -p", "a.hd -x -p| "),
+        ("FILE a.hd --engine v8", "`v8` is no engine; the engines are `node` and `wasmtime`"),
+    ], body=fn!(row: (string, string)):
+        let words: List[string] = row._0.split(" ").collect()
+        command := match words[0]:
+            "build" => Command.Build
+            "run" => Command.Run
+            _ => Command.File
+        said := $.with(Env=ScriptedEnv::new({}), Launcher=box(FakeLauncher {})):
+            match options(command, words.slice(1, words.len())):
+                .Err(why) => why
+                .Ok(o) =>
+                    let mut said = ["${o.words.join(" ")}|${o.args.join(" ")}"]
+                    for (given, name) in [
+                        (o.release, "release"),
+                        (o.portable, "portable"),
+                        (o.durable, "durable"),
+                        (o.json, "json"),
+                    ]:
+                        if given:
+                            said.push(name)
+                    said.extend(o.caps.map(fn(c: &Cap): c.key))
+                    for limit in o.time_limit:
+                        said.push("$limit")
+                    for file in o.profile:
+                        said.push(file)
+                    said.push(o.packages.join(","))
+                    said.join(" ")
+        assert_equal(said, row._1)
+    )

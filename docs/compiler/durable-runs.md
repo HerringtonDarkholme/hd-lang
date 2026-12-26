@@ -23,7 +23,7 @@ without running the step again.
 | Run directory | `hd_run::runs` |
 | Interception in Wasmtime | `hd_run_wasmtime::host::link::define` |
 | Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_run_wasmtime::host::state` |
-| Command line | `hd_command::durable_cmd` |
+| Command line | `selfhost/src/command/{run,resume}.hd`, and what they ask of Rust, `crates/hd_command/src/asked/durable.rs` |
 
 ## Why Replay Is Sound
 

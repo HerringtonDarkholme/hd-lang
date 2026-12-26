@@ -13,7 +13,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub(crate) struct Settings<'a> {
     pub(crate) cache: &'a str,
     pub(crate) toolchain: &'a str,
-    pub(crate) windows: bool,
     pub(crate) target: &'a str,
     pub(crate) fetches_assets: bool,
 }
@@ -60,11 +59,6 @@ pub(crate) enum Job<'a> {
         start: &'a str,
         names: &'a [String],
     },
-    MemberToRun {
-        start: &'a str,
-        names: &'a [String],
-        name: Option<&'a str>,
-    },
     File {
         path: &'a str,
         written: &'a str,
@@ -81,9 +75,6 @@ pub(crate) enum Job<'a> {
     FetchLibraries {
         wanted: &'a [Wanted<'a>],
         entries: &'a BTreeMap<String, String>,
-    },
-    Install {
-        word: &'a str,
     },
     PackageVersion {
         directory: &'a str,
@@ -141,23 +132,6 @@ pub struct SumError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sum {
     pub entries: BTreeMap<String, String>,
-}
-
-/// The package that a target of `hd install` names, and its program.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Installed {
-    pub directory: PathBuf,
-    /// What a fetched package is a version of.
-    pub fetched: Option<Fetched>,
-    pub loaded: Loaded,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Fetched {
-    pub host: String,
-    pub version: String,
-    /// Its `HOST_PATH@VERSION`.
-    pub key: String,
 }
 
 /// A member of a workspace.

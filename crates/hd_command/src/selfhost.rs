@@ -334,7 +334,7 @@ fn apart() -> bool {
 /// no file that runs, or the compile when there is none.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
-    let engine = crate::engine::native_key(false)?;
+    let engine = crate::engine::program_key()?;
     let make = crate::engine::program_image;
     let path = image_by(Program::Hd, hd_stages::HD, engine, make).file()?;
     let own = apart().then(uncached_images).flatten();
@@ -543,15 +543,15 @@ fn image(program: Program) -> Result<Image, String> {
     let mut sources = sources.with_entry(&entry);
     sources.only_program(&entry);
     let mut rep = Reporter::stderr(false);
-    let key =
-        crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
+    let key = crate::built::stage_image_key(&sources)
+        .ok_or_else(|| format!("{}: no build key", what()))?;
     let path = image_path(program, key);
     drop(span);
     let path = if let Some(path) = kept_image(key, &path) {
         path
     } else {
-        let wasm = crate::build_stage(&sources, &mut rep)
-            .map_err(|_| format!("{} does not build", what()))?;
+        let wasm =
+            crate::built::stage(&sources, &mut rep).map_err(|why| format!("{}: {why}", what()))?;
         published(&wasm, crate::engine::stage_image, key, &path)?
     };
     Ok(Image {
