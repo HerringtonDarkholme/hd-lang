@@ -609,20 +609,13 @@ jobs:
 
       # The machine code of the compiler's stages, beside `hd` as a release
       # has it. Without it each step below whose cache is empty compiled the
-      # stages again: 31 CPU seconds, and 45 more for the images that count
-      # their instructions, which `HD_WORK` asks for (4 cores, 2026-12-26).
-      # cost: one native compile of each stage, and one more that counts,
-      # beside the setup, which mostly waits for the network.
+      # stages again: 31 CPU seconds (4 cores, 2026-12-26).
+      # cost: one native compile of each stage, beside the setup of Node, which
+      # mostly waits for the network.
       - name: Make the stages' machine code
         id: images
         background: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images "$RUNNER_TEMP/counted" &
-          target/tools/hd --stage-images target/tools/lib/stages
-          wait $!
-          cp "$RUNNER_TEMP"/counted/* target/tools/lib/stages/
+        run: target/tools/hd --stage-images target/tools/lib/stages
 
       - &pnpm
         name: Set up pnpm
@@ -635,6 +628,38 @@ jobs:
           node-version-file: package.json
           cache: pnpm
 
+      # Every `hd` below runs the stages from it.
+      - wait: [images]
+
+      # The self-hosted compiler's own unit tests (#3384); its equivalence
+      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
+      # The longest step, 10 CPU minutes, so it starts as soon as `hd` can run,
+      # and the checks below run beside it. `nice` lets those, which have time
+      # budgets, go first.
+      - name: Self-host package tests
+        id: selfhost
+        background: true
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 4
+        run: |
+          timeout 30 hd fmt --check
+          # One cold release build of the whole port: 280 to 295 s with two
+          # jobs, so it has the runner's four cores.
+          timeout 420 nice -n 10 hd test --release --engine wasmtime
+
+      # The scale check and its self-test count the work of the stages, which
+      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
+      - name: Make the stages' machine code that counts
+        id: counted
+        background: true
+        run: |
+          HD_WORK="$RUNNER_TEMP/images.json" nice -n 10 target/tools/hd --stage-images target/tools/lib/counted
+          mv target/tools/lib/counted/* target/tools/lib/stages/
+
       - &packages
         name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -645,7 +670,11 @@ jobs:
         shell: bash
         run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
+      # The first use of the toolchain, which installs it. No other step before
+      # the last group runs cargo, and that one waits for this.
       - name: Cache Rust build
+        id: rust-cache
+        background: true
         uses: Swatinem/rust-cache@v2.9.3
         # Only main and lane/batch save, as in Build.
         with:
@@ -685,10 +714,6 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
-      - &browser-target
-        name: Install browser target
-        run: rustup target add wasm32-unknown-unknown
-
       # check:cost runs one `ast-grep scan` (.ast-grep/sgconfig.yml, .ast-grep/rules/).
       - name: Install ast-grep
         shell: bash
@@ -715,9 +740,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: ast-grep test --config .ast-grep/sgconfig.yml
 
-      # Every step below runs `hd`.
-      - wait: [images]
-
       # LLVM tools may sit beside the canonical clang binary without an
       # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
       - &demangler
@@ -737,25 +759,42 @@ jobs:
           fi
           printf 'LLVM_CXXFILT=%s\n' "$filter" >> "$GITHUB_ENV"
 
-      # The self-hosted compiler's own unit tests (#3384); its equivalence
-      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
-      # The longest step, 10 CPU minutes, so the checks below run beside it.
-      # Its memory grows to 12 GB in its last third, when only the light ones
-      # are left. `nice` lets those checks, which have time budgets, go first.
-      - name: Self-host package tests
-        id: selfhost
-        background: true
+      # The checks that need more memory come first, while the self-host tests
+      # need little: they hold 5 GB halfway and 12 GB near their end.
+      #
+      # The emitter's and the linker's steps at two sizes: a release build of
+      # each and 3 s.
+      - name: Self-host link steps
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 3
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 4
+        run: timeout 150 node --test tests/link/steps.test.ts
+
+      # Each pass of the ported Wasm optimizer on hand-written functions: what
+      # it writes must be valid and do the same when run, on both heaps.
+      - name: Self-host optimizer runs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 2
+        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
+
+      - name: Self-host runtime and std tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
           HD_JOBS: 4
         run: |
-          timeout 30 hd fmt --check
-          # One cold release build of the whole port: 280 to 295 s with two
-          # jobs, so it has the runner's four cores.
-          timeout 420 nice -n 10 hd test --release --engine wasmtime
+          timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
+          # Their own compiler runs may take 120 s.
+          timeout 150 node --test tests/std.test.ts
 
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
       # them, so three host failures sat unseen on main (#2418).
@@ -808,16 +847,6 @@ jobs:
           for check in types host-sources spec-sync cost typescript-sources; do
             bash scripts/hd-tools.sh check-budget "check:$check" -- pnpm run -s "check:$check"
           done
-
-      - name: Check formatting
-        if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
-
-      # Compiles nothing: a `cargo tree` for each selection.
-      - name: One feature set
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: scripts/feature-set.sh
 
       # The specification's own check. Spec and doc examples are checked
       # by the conformance test binary in the Rust tests job.
@@ -922,26 +951,32 @@ jobs:
           fi
           bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
 
-      # The next step has the machine alone: a run of its largest package that
-      # shares a core can pass its 120 s limit.
-      - wait: [selfhost]
+      # Not before, as the self-host tests hold most of the memory.
+      - wait: [selfhost, counted, rust-cache]
 
-      # The generated scale check (#1880, tools/src/metrics_scale.hd): its
-      # own correct programs, holding every syntax node kind, at n and 4n,
-      # judged by the compiler's deterministic work counters.
-      # The `hd` comes from the test build, whose `--all-features` turns on
-      # `dist`, and a dist `hd` runs programs on wasmtime. The scale check
-      # measures the compiler's work, so it selects the Node engine: on
-      # wasmtime, list-type-nest's build counted wasmtime's own control and
-      # allocation work and failed (run 45232087737).
-      - name: Scale check
-        if: ${{ !cancelled() }}
-        env:
-          HD_ENGINE: node
-        run: pnpm run metrics -- --hd target/tools/hd --only scale
+      - &browser-target
+        name: Install browser target
+        run: rustup target add wasm32-unknown-unknown
 
-      # Six checks that use one or two cores each.
+      # The scale check goes first and the others take the time that it leaves:
+      # the build of 2,000 derived structs takes most of it, on one core. That
+      # run has a limit of 120 s: 77 s alone here, 85 s beside these, and 93 s
+      # with `nice -n 10` (4 cores, 2026-12-26).
       - parallel:
+          # The generated scale check (#1880, tools/src/metrics_scale.hd): its
+          # own correct programs, holding every syntax node kind, at n and 4n,
+          # judged by the compiler's deterministic work counters.
+          # The `hd` comes from the test build, whose `--all-features` turns on
+          # `dist`, and a dist `hd` runs programs on wasmtime. The scale check
+          # measures the compiler's work, so it selects the Node engine: on
+          # wasmtime, list-type-nest's build counted wasmtime's own control and
+          # allocation work and failed (run 45232087737).
+          - name: Scale check
+            if: ${{ !cancelled() }}
+            env:
+              HD_ENGINE: node
+            run: pnpm run metrics -- --hd target/tools/hd --only scale
+
           # Its self-test: the same `hd` with its planted quadratic loop turned
           # on. The check must fail, naming the counter that grew.
           - name: A planted quadratic loop fails the scale check
@@ -952,52 +987,28 @@ jobs:
             run: |
               set -uo pipefail
               status=0
-              HD_PLANT_QUADRATIC=1 HD_SCALE_SHAPES=fn-items pnpm run metrics -- --hd target/tools/hd --only scale > planted.log 2>&1 || status=$?
+              HD_PLANT_QUADRATIC=1 HD_SCALE_SHAPES=fn-items nice -n 19 pnpm run metrics -- --hd target/tools/hd --only scale > planted.log 2>&1 || status=$?
               cat planted.log
               test "$status" -eq 1
               grep -q "FAIL scale: fn-items check: .*hashes" planted.log
 
           - name: Lint
             if: ${{ !cancelled() }}
-            run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+            run: nice -n 19 cargo clippy --workspace --all-targets --all-features -- -D warnings
 
           - name: Build browser-safe crates
             if: ${{ !cancelled() }}
-            run: cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
+            run: nice -n 19 cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
 
-          # The emitter's and the linker's steps at two sizes: a release build of
-          # each and 3 s.
-          - name: Self-host link steps
+          - name: Check formatting
             if: ${{ !cancelled() }}
-            timeout-minutes: 3
-            working-directory: selfhost
-            env:
-              HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-              HD_JOBS: 4
-            run: timeout 150 node --test tests/link/steps.test.ts
+            run: cargo fmt --all -- --check
 
-          - name: Self-host runtime and std tests
+          # Compiles nothing: a `cargo tree` for each selection.
+          - name: One feature set
             if: ${{ !cancelled() }}
-            timeout-minutes: 6
-            working-directory: selfhost
-            env:
-              HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-              HD_JOBS: 4
-            run: |
-              timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
-              # Their own compiler runs may take 120 s.
-              timeout 150 node --test tests/std.test.ts
-
-          # Each pass of the ported Wasm optimizer on hand-written functions: what
-          # it writes must be valid and do the same when run, on both heaps.
-          - name: Self-host optimizer runs
-            if: ${{ !cancelled() }}
-            timeout-minutes: 4
-            working-directory: selfhost
-            env:
-              HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-              HD_JOBS: 2
-            run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
+            timeout-minutes: 2
+            run: scripts/feature-set.sh
 
       - name: Show measured counts
         if: always()
