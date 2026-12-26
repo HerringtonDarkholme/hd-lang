@@ -13,7 +13,7 @@
 # Cost: the emission or the link, and one copy each way.
 use pkg.emit.emitter
 use pkg.host.Compiler
-use pkg.link.host.{INNER, Outside}
+use pkg.link.host.{ASKED, INNER, Outside}
 use pkg.link.program
 use pkg.program.asker.Host
 use pkg.wasm_opt.parts.new_worker
@@ -30,7 +30,6 @@ fn next(compiler: *mut dyn Compiler) -> List[u8]:
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    asker := box(Host { compiler })
     let mut worker = new_worker()
     while true:
         let mut job = next(compiler)
@@ -38,9 +37,10 @@ pub fn main() -> void $ Compiler:
             return
         if asked == LINK:
             outside := box(Outside { compiler })
+            asker := box(Host { compiler, mark: .Some(ASKED) })
             inner := box(Host { compiler, mark: .Some(INNER) })
             compiler.bytes(1, &program.answer(job, outside, asker, inner, outside))
         else if asked == UNITS:
-            compiler.bytes(1, &emitter.answer(job, asker))
+            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
         else if asked == PART:
             compiler.bytes(1, &worker.run(job))

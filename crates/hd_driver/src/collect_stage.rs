@@ -24,7 +24,7 @@ use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
-use super::opt_answers::{opt, unhex};
+use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
@@ -176,12 +176,12 @@ impl Env<'_> {
         };
         let made = self.talk(
             write,
-            &mut |request, told| {
-                if !request.starts_with("c_") {
-                    return self.stated_answer(request, told);
+            &mut |asked, told| {
+                if !asked.kind.starts_with("c_") {
+                    return self.stated_answer(asked, told);
                 }
                 crate::work::stage_ask();
-                let answer = self.collect_answer(request, told, &mut given.borrow_mut());
+                let answer = self.collect_answer(asked, told, &mut given.borrow_mut());
                 answer.unwrap_or_default()
             },
             |r, told, _| {
@@ -297,21 +297,23 @@ impl Env<'_> {
         Some(out)
     }
 
-    /// The answer to `request`, a question of `pkg.mono.asked`; `None` for
+    /// The answer to `asked`, a question of `pkg.mono.asked`; `None` for
     /// one that does not read.
     pub(super) fn collect_answer(
         &self,
-        request: &str,
+        asked: Question<'_>,
         told: &mut Told,
         given: &mut Given,
     ) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+        let r = &mut Reader::new(asked.bytes);
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
-        if self.answer_collection(kind, r, &t, given, &mut w).is_none() || !r.ok() {
+        if self
+            .answer_collection(asked.kind, r, &t, given, &mut w)
+            .is_none()
+            || !r.ok()
+        {
             told.forget(had);
             return None;
         }
