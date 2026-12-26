@@ -104,7 +104,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                 .layout;
             // Fields in declaration order, at rustc's `univariant` offsets
             // (#1422): the 4-aligned `text` and integer `items` first, `flag` last.
-            assert_eq!(layout.size, 16);
+            assert_eq!(layout.at.size, 16);
             assert_eq!(
                 layout
                     .fields
@@ -114,7 +114,12 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                 [("flag", 12), ("text", 0), ("items", 8)]
             );
             assert_eq!(
-                layout.counted.iter().map(|l| l.offset).collect::<Vec<_>>(),
+                layout
+                    .at
+                    .counted
+                    .iter()
+                    .map(|&(offset, _)| offset)
+                    .collect::<Vec<_>>(),
                 [0]
             );
         }

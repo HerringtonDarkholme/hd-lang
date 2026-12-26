@@ -435,8 +435,8 @@ fn instructions(wasm: &[u8]) -> usize {
 /// A `Memory` value read whole is copied with one `memory.copy` of its
 /// size, never one load and store per scalar (#2170, rule 3 of the
 /// backend-neutral TIR's layout). So `keep[D20]`, a value of two million
-/// `i32`s, costs what `keep[D13]` does: the module's instructions and the
-/// layouts computed grow linearly in the depth. Before, `keep` took the
+/// `i32`s, costs what `keep[D13]` does: the module's instructions grow
+/// linearly in the depth. Before, `keep` took the
 /// scalar calling convention: 49,153 loads at depth 13, and depth 20 did
 /// not build in two minutes.
 #[test]
@@ -449,15 +449,14 @@ fn a_doubling_value_kept_whole_grows_linearly_in_depth() {
                 // cannot become a negative program-layout delta.
                 build_wasm_profile(&doubling_program(1), release);
                 let measure = |depth: usize| {
-                    let (wasm, parts) = hd_layout::work::count_layout_parts(||
-                        build_wasm_profile(&doubling_program(depth), release));
+                    let wasm = build_wasm_profile(&doubling_program(depth), release);
                     let n = instructions(&wasm);
                     let bytes = wasm.len();
-                    eprintln!("doubling keep, release {release}, depth {depth}: {n} instructions, {parts} layouts, {bytes} bytes");
-                    [n, usize::try_from(parts).expect("parts"), bytes]
+                    eprintln!("doubling keep, release {release}, depth {depth}: {n} instructions, {bytes} bytes");
+                    [n, bytes]
                 };
                 let (base, small, large) = (measure(1), measure(13), measure(20));
-                for (k, what) in ["instructions", "layouts", "bytes"].into_iter().enumerate() {
+                for (k, what) in ["instructions", "bytes"].into_iter().enumerate() {
                     let (s, l) = (small[k].saturating_sub(base[k]), large[k].saturating_sub(base[k]));
                     assert!(s > 0 && l * 12 <= s * 19 * 2,
                         "release {release}, {what}: {base:?} {small:?} {large:?}");

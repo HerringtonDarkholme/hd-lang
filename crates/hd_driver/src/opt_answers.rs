@@ -1,14 +1,13 @@
 //! The driver's answers to the optimizer's stage ([`crate::opt_stage`]):
 //! what the build knows of a type, an item and a callee, one answer for all
 //! of each, and the checked bodies the inliner copies
-//! (`selfhost/src/program/facts.hd` and `build.hd` read them).
+//! (`selfhost/src/program/items.hd` and `build.hd` read them).
 //!
 //! Every answer is a function of the program alone, never of a summary the
 //! walk is still making, so an instance may keep it. One that reads a
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
-use super::own::supplied::GeneratedBody;
 use super::own::{note_reads, room_bytes};
 use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
@@ -16,7 +15,6 @@ use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
-use hd_opt::inline::InlineHint;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
 use hd_types::solver::{Declarations as _, OWN_TABLE, TuplePlans as _};
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -107,26 +105,6 @@ impl Env<'_> {
         w.tell(tables.finish());
         w.u32(row);
         Some(())
-    }
-
-    /// Whether a trait value's table holds `method` of `trait_`, as code that
-    /// every call of it runs.
-    fn fits_slot(&self, trait_: DefId, method: DefId) -> bool {
-        self.trait_method_dispatches(trait_, method)
-            && (self.sig(method)).is_none_or(|sig| sig.generics.is_empty())
-    }
-
-    /// Whether each type parameter of an item's own has a lifetime that its
-    /// values outlive.
-    fn bounded_by_lifetimes(&self, sig: &hd_iface::FnSig) -> Vec<bool> {
-        let pool = self.run.pool.types();
-        let everywhere = |bound: &Ty| {
-            pool.trait_value(*bound)
-                .is_some_and(|(def, _)| def == self.run.known.static_bound)
-        };
-        (sig.generics.iter())
-            .map(|g| g.outlives != 0 || g.bounds.iter().any(everywhere))
-            .collect()
     }
 
     /// Tables, then an instance's item and arguments.
@@ -227,6 +205,9 @@ impl Env<'_> {
             sealed.wire,
             sealed.remote,
             sealed.ptr,
+            known.fact_find,
+            known.fact_find_ref,
+            known.result,
         ] {
             words.push(row_of(&mut tables, def));
         }
@@ -295,8 +276,8 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "item" => self.item_facts(r, t, w)?,
-            "record" => self.item_record(t.def(r.u32())?, w)?,
+            "item" => self.raw_items(r, t, w)?,
+            "docs" => self.item_docs(t.def(r.u32())?, w),
             // Whether a type parameter, a projection or an opaque result
             // copies, by the bounds written for it.
             "copies" => w.u8(tri(self.copies(t.ty(r.u32())?))),
@@ -318,240 +299,86 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The records of the items a question names, over one set of tables
-    /// (`pkg.program.facts.read_items`).
-    fn item_facts(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+    /// The items a question names, over one set of tables
+    /// (`pkg.program.items.read_raws`).
+    fn raw_items(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
         let mut tables = self.blank(w);
         let mut out = Writer::default();
         for _ in 0..r.count() {
-            self.declaration(t.def(r.u32())?, &mut tables, &mut out)?;
+            self.raw_item(t.def(r.u32())?, &mut tables, &mut out)?;
         }
         w.tell(tables.finish());
         w.bytes.extend(out.bytes);
         Some(())
     }
 
-    /// The declaration of `def` as its interface has it, with its
-    /// documentation (`pkg.program.build.Build.record`): a byte, and when it
-    /// is 1 tables and the record; then a count of documented members, each a
-    /// path and its text.
-    fn item_record(&self, def: DefId, w: &mut Message<'_>) -> Option<()> {
-        let Some(item) = opt(self.p.items.get(def), w) else {
+    /// One item: a byte of what no declaration says, then its declaration's
+    /// record, or for a body with none the item whose parameters its types
+    /// use; and for want of a signature, its body's result, parameters and
+    /// keys.
+    fn raw_item(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+        use hd_tir::BodyKind;
+        let item = self.p.items.get(def);
+        let unsigned = item.is_none_or(|i| i.sig().is_none());
+        let body = (unsigned.then(|| self.checked_body(def)).flatten()).map(|(body, _)| body);
+        if item.is_none() || body.is_some() {
+            note_reads(&[def]);
+        }
+        // A declared item's own body is an init, whatever its kind says of
+        // the default it may be.
+        let typed = body.filter(|body| match body.kind {
+            BodyKind::Init => true,
+            BodyKind::Default | BodyKind::Fact => item.is_none(),
+            _ => false,
+        });
+        let is_std = |def| self.run.is_std_def(def);
+        let held = self.run.scenario_hold_target();
+        w.u8(u8::try_from(flags(&[
+            item.is_some(),
+            ProgramEnv::has_body(self, def),
+            hd_mono::layout::LayoutEnv::has_drop(self, def),
+            unsigned && self.init_suspends(def),
+            typed.is_some(),
+            held.is_some_and(|(held, _)| held == def),
+            typed.is_some_and(|body| body.kind == BodyKind::Default),
+            self.template_method(def).is_some_and(is_std),
+        ]))
+        .ok()?);
+        match item {
+            Some(item) => hd_iface::put_item(w, tables, item).ok()?,
+            None => w.u32(tables.def(self.generics_owner(def))),
+        }
+        let Some(body) = typed else {
             return Some(());
         };
-        let mut tables = self.blank(w);
-        let mut out = Writer::default();
-        hd_iface::put_item(&mut out, &mut tables, item).ok()?;
-        w.tell(tables.finish());
-        w.bytes.extend(out.bytes);
-        w.len_of(&item.docs);
-        for (path, text) in &item.docs {
+        w.u32(match body.sub_root.first() {
+            Some(&root) => tables.ty(body.ty[root as usize]).ok()?,
+            None => NONE,
+        });
+        let params = hd_tir::own::params(body);
+        let params = params.iter().map(|&local| body.local_ty[local as usize]);
+        for types in [params.collect(), self.init_keys(def)] {
+            w.len_of(&types);
+            for ty in types {
+                w.u32(tables.ty(ty).ok()?);
+            }
+        }
+        Some(())
+    }
+
+    /// The documentation of `def` and its members
+    /// (`pkg.program.build.Build.record`): a count, then each one's path and
+    /// its text.
+    fn item_docs(&self, def: DefId, w: &mut Message<'_>) {
+        let docs = self.p.items.get(def).map_or(&[][..], |item| &item.docs);
+        w.len_of(docs);
+        for (path, text) in docs {
             w.len_of(path);
             for name in path {
                 w.str(name);
             }
             w.str(text);
         }
-        Some(())
-    }
-
-    /// One item's record: its declaration, its signature and its data.
-    fn declaration(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
-        let item = self.p.items.get(def);
-        let data = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        if item.is_none() {
-            // A default's signature is its checked body's.
-            note_reads(&[def]);
-        }
-        let owner = self.generics_owner(def);
-        let up = self.parent(owner);
-        let in_impl = up.is_some_and(|(up, _)| self.impl_head(up).is_some());
-        let generated = self.generated_body(def);
-        let trait_method_owner = match data(def) {
-            Some(ItemData::Method { owner, .. })
-                if matches!(data(*owner), Some(ItemData::Trait(_))) =>
-            {
-                Some(*owner)
-            }
-            _ => None,
-        };
-        let signature = self.signature(def);
-        let of_signature =
-            |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
-        let attrs = item.and_then(hd_iface::Item::fn_attrs);
-        let reads = ProgramEnv::builtin_reads(self, def);
-        let rows = self.generic_rows(owner);
-        w.u32(flags(&[
-            self.facts_factory(def),
-            self.reads_fact(def),
-            self.frees(def),
-            generated == Some(GeneratedBody::Handle),
-            self.list_is_empty(def),
-            self.generated_structure_walk(def),
-            generated == Some(GeneratedBody::Build),
-            generated == Some(GeneratedBody::Describe),
-            self.derived_method(def),
-            self.cold_item(def),
-            self.fresh_allocator(def),
-            trait_method_owner.is_some(),
-            signature.is_some(),
-            ProgramEnv::suspends(self, def),
-            of_signature(|s| s.2),
-            rows.contains(&true),
-            in_impl,
-            self.sig(def).is_some(),
-            attrs.is_some_and(hd_iface::FnAttrs::takes_site),
-            self.has_requirement_row(def),
-            item.and_then(|i| i.value_attrs())
-                .is_some_and(|a| a.not_copy),
-            hd_mono::layout::LayoutEnv::has_drop(self, def),
-            self.run.known.is_fact_lookup(def),
-            reads.is_some(),
-            ProgramEnv::has_body(self, def),
-            self.is_derived_newtype_impl(def),
-            trait_method_owner.is_some_and(|owner| self.fits_slot(owner, def)),
-            self.sig(def).is_some_and(|s| s.receiver),
-            // A private binding is no item.
-            item.is_none_or(|i| matches!(i.data, ItemData::Binding(_)))
-                && hd_wasm::runtime_item(&self.run.names().path(def)),
-            self.has_unavailable_member(def),
-            item.is_some_and(hd_iface::Item::excludes_auto_clone),
-        ]));
-        if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
-            w.str(&name);
-            let (kind, of) = match hd_iface::intrinsics::lowering(&name) {
-                None | Some(hd_iface::intrinsics::Lowering::Plain) => (0, 0),
-                Some(hd_iface::intrinsics::Lowering::Body) => (1, 0),
-                Some(hd_iface::intrinsics::Lowering::Host) => (2, 0),
-                Some(hd_iface::intrinsics::Lowering::Raw(mask)) => (3, mask),
-                Some(hd_iface::intrinsics::Lowering::Reference(mask)) => (4, mask),
-                Some(hd_iface::intrinsics::Lowering::View(parameter)) => (5, parameter),
-            };
-            w.u8(kind);
-            w.u8(of);
-        }
-        w.u8(match self.inline_hint(def) {
-            InlineHint::Default => 0,
-            InlineHint::Auto => 1,
-            InlineHint::Always => 2,
-            // ruled out: a declaration never says these two; the inliner
-            // decides them for a call.
-            InlineHint::Shared | InlineHint::Single(_) | InlineHint::Never => 3,
-        });
-        let arity = |(up, _)| if in_impl { 0 } else { self.trait_arity(up) };
-        let counts = [
-            self.trait_arity(def),
-            up.map_or(0, |(_, count)| count),
-            up.map_or(0, arity),
-        ];
-        for n in counts {
-            w.u32(u32::try_from(n).ok()?);
-        }
-        w.u32(tables.def(owner));
-        w.u32(up.map_or(NONE, |(up, _)| tables.def(up)));
-        w.len_of(&rows);
-        if rows.contains(&true) {
-            for row in rows {
-                w.u8(u8::from(row));
-            }
-        }
-        let consts = item.map_or(&[][..], |item| &item.generics);
-        let constant = |g: &hd_iface::Generic| g.const_type.is_some();
-        let consts = if consts.iter().any(constant) {
-            consts
-        } else {
-            &[]
-        };
-        w.len_of(consts);
-        for generic in consts {
-            w.u8(u8::from(constant(generic)));
-        }
-        if let Some(reads) = reads {
-            w.u64(reads);
-        }
-        w.u32(match Env::result(self, def) {
-            Some(ty) => tables.ty(ty).ok()?,
-            None => NONE,
-        });
-        let sig = self.sig(def);
-        let row = match sig {
-            Some(sig) => {
-                let row = self.run.pool.intern_ty(&hd_types::TyData::Row(sig.row));
-                tables.ty(row).ok()?
-            }
-            None => NONE,
-        };
-        let mut rows = |types: &mut dyn ExactSizeIterator<Item = Ty>, w: &mut Writer| {
-            w.u32(u32::try_from(types.len()).ok()?);
-            for ty in types {
-                w.u32(tables.ty(ty).ok()?);
-            }
-            Some(())
-        };
-        let params = signature.map_or_default(|s| s.0);
-        rows(&mut params.into_iter(), w)?;
-        w.u32(row);
-        let bounded = sig.map_or_default(|sig| self.bounded_by_lifetimes(sig));
-        w.len_of(&bounded);
-        for on in bounded {
-            w.u8(u8::from(on));
-        }
-        let lifetimes = sig.map_or(&[][..], |sig| &sig.lifetimes);
-        w.len_of(lifetimes);
-        for &lifetime in lifetimes {
-            w.u32(lifetime.into());
-        }
-        rows(
-            &mut hd_types::solver::Declarations::supertraits(self, def)
-                .iter()
-                .copied(),
-            w,
-        )?;
-        match data(def) {
-            Some(ItemData::Struct(fields, _)) => {
-                w.u8(1);
-                rows(&mut fields.iter().map(|f| f.ty), w)?;
-            }
-            Some(ItemData::Enum {
-                shared, variants, ..
-            }) => {
-                w.u8(2);
-                rows(&mut shared.iter().map(|f| f.ty), w)?;
-                w.len_of(variants);
-                for v in variants {
-                    rows(&mut v.fields.iter().map(|f| f.ty), w)?;
-                }
-            }
-            Some(ItemData::Newtype(base, ..)) => {
-                w.u8(3);
-                w.u32(tables.ty(*base).ok()?);
-            }
-            Some(ItemData::Impl {
-                trait_,
-                self_ty,
-                trait_args,
-                ..
-            }) => {
-                w.u8(4);
-                w.u32(row_of(tables, *trait_));
-                w.u32(tables.ty(*self_ty).ok()?);
-                w.u32(tables.list(*trait_args).ok()?);
-                let methods = match data(*trait_) {
-                    Some(ItemData::Trait(t)) => &t.methods[..],
-                    _ => &[],
-                };
-                let own: Vec<(DefId, DefId)> = (methods.iter())
-                    .filter_map(|&(_, m)| Some((m, self.impl_method(def, m)?)))
-                    .collect();
-                w.len_of(&own);
-                for (method, own) in own {
-                    w.u32(tables.def(method));
-                    w.u32(tables.def(own));
-                }
-            }
-            _ => w.u8(0),
-        }
-        Some(())
     }
 
     /// The place of the field `name` of `record`, or `NONE`.

@@ -1,11 +1,24 @@
 ## A driver for unit tests: a program of made-up declarations and summaries,
 ## which shares the build's tables and counts what it is asked.
+use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
-use pkg.program.facts.{DECLARED, HAS_BODY}
+use pkg.program.items.{BODY, HAS_ITEM}
+use pkg.resolve.item.{
+    CallAttrs,
+    FnAttrs,
+    FnSig,
+    Generic,
+    ImplData,
+    Item,
+    ItemData,
+    ItemWriter,
+    TraitData,
+}
+use pkg.resolve.names.{Known, Names}
 use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, VOID, new_pool}
 use pkg.types.wire.{
     Reader,
     TableWriter,
@@ -20,14 +33,52 @@ use pkg.types.wire.{
 
 ## One declaration: an ordinary function of no parameters but what it says.
 pub struct Decl:
-    pub flags: u32 = DECLARED | HAS_BODY
-    ## An intrinsic's name, and the two bytes of its lowering.
-    pub intrinsic: (string, u8, u8)? = .None
+    pub has_body: bool = true
+    pub suspends: bool = false
+    ## The intrinsic it is.
+    pub intrinsic: string? = .None
+    ## The trait it is a method of, which its first parameter receives.
+    pub method_of: u32? = .None
     pub params: List[u32] = []
     pub result: u32 = u32(VOID)
     ## Of its own type parameters.
     pub bounded: List[bool] = []
     pub lifetimes: List[u32] = []
+
+## Writes `items`, each after its byte, as the driver answers "item", over
+## the types and paths a test shares with the build.
+pub struct Declaring:
+    names: *mut Names
+
+pub fn declaring(pool: *mut Pool, paths: *mut Paths) -> Declaring:
+    let mut paths = paths
+    known := Known::new(&mut *paths)
+    Declaring { names: box(Names { paths: Paths::new(), pool: new_pool(), known }) }
+
+impl Declaring:
+    pub fn write(
+        &self,
+        pool: *mut Pool,
+        paths: *mut Paths,
+        told: *mut Told,
+        items: &List[(u8, Item)],
+        out: &mut Writer,
+    ) -> void:
+        let mut names = self.names
+        let mut pool = pool
+        let mut paths = paths
+        let mut told = told
+        swap(&mut names.paths, &mut *paths)
+        swap(&mut names.pool, &mut *pool)
+        let mut w = ItemWriter::new(names)
+        w.tables = table_telling(told)
+        for (flags, item) in items:
+            w.out.u8(flags)
+            w.item(item)
+        w.tables.tell(&names.paths, &mut *told, out)
+        out.bytes.append(&mut w.out.bytes)
+        swap(&mut names.paths, &mut *paths)
+        swap(&mut names.pool, &mut *pool)
 
 ## What the passes left of an item's one instance.
 pub struct Left:
@@ -50,7 +101,12 @@ pub struct Items:
     paths: *mut Paths
     # What it told and was told, as the build's own copy.
     told: *mut Told
+    declaring: Declaring
     pub decls: Map[u32, Decl] = {}
+    ## Those that are traits, with their methods.
+    traits: Map[u32, List[(u32, u32)]] = {}
+    ## The traits that each of them extends.
+    supers: Map[u32, List[u32]] = {}
     pub left: Map[u32, Left] = {}
     ## The implementations of each module, a unit of its own.
     pub impls: Map[u32, List[Impl]] = {}
@@ -61,7 +117,9 @@ pub struct Items:
     pub noted: bool = false
 
 pub fn items() -> *mut Items:
-    box(Items { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) })
+    pool := box(new_pool())
+    paths := box(Paths::new())
+    box(Items { pool, paths, told: box(Told::new()), declaring: declaring(pool, paths) })
 
 ## A release build over `program`.
 pub fn build_over(program: *mut Items) -> Build:
@@ -69,6 +127,7 @@ pub fn build_over(program: *mut Items) -> Build:
     let mut program = program
     program.pool = build.pool
     program.paths = build.paths
+    program.declaring = declaring(build.pool, build.paths)
     build
 
 impl Items:
@@ -80,6 +139,23 @@ impl Items:
         def := self.paths.item("app", module, name)
         self.decls[def] = decl
         def
+
+    ## Declares the trait `name`, whose methods name it.
+    pub fn declare_trait(&mut self, name: string) -> u32:
+        def := self.declare(name, Decl {})
+        self.traits[def] = []
+        def
+
+    ## [`Items.declare_trait`] of one that extends `above`, which takes no
+    ## argument.
+    pub fn extend_trait(&mut self, name: string, above: u32) -> u32:
+        def := self.declare_trait(name)
+        self.supers[def] = [self.trait_value(above)]
+        def
+
+    ## The type of a value of the trait `def`, which takes no argument.
+    pub fn trait_value(&mut self, def: u32) -> u32:
+        self.pool.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
 
     ## Declares `made`, beside its item.
     pub fn implement(&mut self, made: Impl) -> void:
@@ -132,55 +208,55 @@ impl Items:
 
     # Tables, then a record for each item asked about.
     fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
-        let mut tables = self.tables()
-        let mut w = writer()
-        for _ in 0..r.u32():
-            def := t.def(r.u32()).unwrap()
-            decl := self.decls.get(&def).unwrap()
-            w.u32(decl.flags)
-            match &decl.intrinsic:
-                .Some((name, kind, of)) =>
-                    w.u8(1)
-                    w.str(name)
-                    w.u8(kind)
-                    w.u8(of)
-                .None => w.u8(0)
-            w.u8(0)
-            # Its own type parameters are all in scope.
-            generics := u32(decl.bounded.len())
-            for n in [generics, generics, generics]:
-                w.u32(n)
-            w.u32(tables.def(&*self.paths, def))
-            w.u32(NONE)
-            # An instance's arguments are those parameters, and none is a
-            # constant.
-            w.u32(generics)
-            w.len(0)
-            w.u32(self.row(&mut tables, decl.result))
-            w.len(decl.params.len())
-            for p in &decl.params:
-                w.u32(self.row(&mut tables, *p))
-            w.u32(NONE)
-            w.len(decl.bounded.len())
-            for on in &decl.bounded:
-                w.u8(if *on: 1 else: 0)
-            w.len(decl.lifetimes.len())
-            for life in &decl.lifetimes:
-                w.u32(*life)
-            w.len(0)
-            match self.impl_of(def):
-                .Some(made) =>
-                    w.u8(4)
-                    w.u32(tables.def(&*self.paths, made.trait_))
-                    w.u32(self.row(&mut tables, made.self_ty))
-                    w.u32(self.no_arguments(&mut tables))
-                    w.len(made.methods.len())
-                    for (method, own) in made.methods.clone():
-                        w.u32(tables.def(&*self.paths, method))
-                        w.u32(tables.def(&*self.paths, own))
-                .None => w.u8(0)
-        self.tell(&tables, out)
-        out.bytes.append(&mut w.bytes)
+        # ruled out: a test asks about what it declared.
+        defs := [for _ in 0..r.u32() => t.def(r.u32()).unwrap()]
+        items := [for d in defs => (self.byte(d), self.item(d))]
+        self.declaring.write(self.pool, self.paths, self.told, &items, out)
+
+    fn byte(&self, def: u32) -> u8:
+        HAS_ITEM | (if self.decls.get(&def).unwrap().has_body: BODY else: 0)
+
+    fn item(&self, def: u32) -> Item:
+        let mut paths = self.paths
+        decl := self.decls.get(&def).unwrap()
+        sym := fn(name: string) -> u32: paths.symbols.intern(name)
+        name := sym(self.paths.segment(def))
+        unnamed := sym("x")
+        call := CallAttrs { intrinsic: decl.intrinsic.map(sym) }
+        generics := [for on in &decl.bounded => Generic {
+            name: unnamed,
+            outlives: if *on: 1 else: 0
+        }]
+        sig := box(
+            FnSig {
+                generics,
+                params: [for p in &decl.params => (unnamed, *p)],
+                ret: decl.result,
+                row: EMPTY_ROW,
+                suspends: decl.suspends,
+                receiver: decl.method_of.is_some(),
+                lifetimes: [for life in &decl.lifetimes => u16(*life)],
+            },
+        )
+        data := match (self.impl_of(def), self.traits.get(&def), decl.method_of):
+            (.Some(made), _, _) =>
+                methods := [for (m, own) in &made.methods => (sym(self.paths.segment(m)), own)]
+                ItemData.Impl(
+                    ImplData {
+                        trait_def: made.trait_,
+                        trait_args: EMPTY_LIST,
+                        self_ty: made.self_ty,
+                        methods,
+                    },
+                )
+            (_, .Some(methods), _) =>
+                supers := match self.supers.get(&def):
+                    .Some(all) => all.clone()
+                    .None => []
+                ItemData.Trait(TraitData { supers, methods: methods.clone() })
+            (_, _, .Some(of)) => .Method(of, sig, decl.has_body, call)
+            _ => .Fn(sig, FnAttrs { call })
+        Item { def, name, public: true, data }
 
     fn impl_of(&self, def: u32) -> &Impl?:
         self.impls.get(&self.paths.def_module(def))?.iter().find(fn(i): i.def == def)

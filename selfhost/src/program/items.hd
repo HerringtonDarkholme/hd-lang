@@ -1,0 +1,354 @@
+## What a job reads of an item, worked out of its declaration as the item's
+## interface has it (`pkg.resolve.item.Item`). The driver gives the
+## declaration, and beside it the little that no declaration says ([`Raw`]).
+##
+## Cost: one pass over the item's own record, and its owner's for a member.
+use pkg.inline.program.Hint
+use pkg.mono.subst.Scope
+use pkg.program.facts.{
+    BUILDS,
+    COLD_ITEM,
+    DECLARED,
+    DERIVED_IMPL,
+    DERIVED_METHOD,
+    DESCRIBES,
+    Data,
+    FACTORY,
+    FACT_LOOKUP,
+    FREES,
+    FRESH,
+    HANDLE,
+    HAS_BODY,
+    HAS_DROP,
+    HAS_ROW,
+    HIDDEN_SITE,
+    ItemFacts,
+    Known,
+    LIST_EMPTY,
+    NEEDS_ROW,
+    NOT_CLONE,
+    NOT_COPY,
+    READS_FACT,
+    RECEIVER,
+    ROW_PARAMS,
+    SIGNED,
+    SUSPENDS,
+    TRAIT_METHOD,
+    VALUE,
+    WALKS,
+    no_intrinsic,
+}
+use pkg.program.intrinsics.lowering
+use pkg.resolve.item.{
+    ALLOC_FREE,
+    ALLOC_FRESH,
+    COLD,
+    CallAttrs,
+    DERIVATION,
+    DERIVED,
+    FnSig,
+    Generic,
+    Item,
+    TypeAttrs,
+    get_item,
+    is_template,
+}
+use pkg.types.intern.{HIDDEN, NONE, Paths}
+use pkg.types.pool.{EMPTY_ROW, Pool}
+use pkg.types.wire.{Reader, Tables, Told, read_told}
+
+# The hints of an `@inline` attribute's byte (`CallAttrs.inline`).
+let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never, .Never]
+
+## What the driver says of an item in a byte: whether it has a declaration;
+## whether the program holds a body of it; whether a type has a `Drop`;
+## whether an init suspends; whether its body's types follow, for want of a
+## signature; whether a scenario holds it; whether that body is a default;
+## and whether the template that a derived method copies is std's.
+pub let HAS_ITEM: u8 = 1
+pub let BODY: u8 = 2
+pub let DROPPED: u8 = 4
+pub let INIT_SUSPENDS: u8 = 8
+pub let TYPED: u8 = 16
+pub let HELD: u8 = 32
+pub let DEFAULT: u8 = 64
+pub let STD_TEMPLATE: u8 = 128
+
+## An item as the driver answers it.
+pub struct Raw:
+    pub item: (*Item)? = .None
+    pub flags: u8 = 0
+    ## Whose parameters its types use: itself, or the item around a default.
+    pub owner: u32 = NONE
+    ## What a body with no signature takes and gives, and the keys it reads.
+    pub params: List[u32] = []
+    pub result: u32 = NONE
+    pub keys: List[u32] = []
+
+impl Raw:
+    pub fn typed(&self) -> bool:
+        self.flags & TYPED != 0
+
+    ## Whether the template that it copies, a derived method, is std's.
+    pub fn std_template(&self) -> bool:
+        self.flags & STD_TEMPLATE != 0
+
+    ## Its declaration's signature.
+    pub fn sig(&self) -> (*FnSig)?:
+        self.item?.sig()
+
+    ## The item it is a member of, or `NONE`.
+    pub fn member_of(&self) -> u32:
+        let .Some(item) = &self.item else:
+            return NONE
+        match &item.data:
+            .Method(of, _, _, _) => of
+            _ => NONE
+
+## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
+## the declaration's record, else the row of the item whose parameters its
+## types use. For `TYPED` follow the rows of its result, of its parameters and
+## of its keys.
+pub fn read_raws(
+    r: &mut Reader,
+    pool: &mut Pool,
+    paths: &mut Paths,
+    told: &mut Told,
+    defs: &List[u32],
+) -> List[Raw]?:
+    t := read_told(r, pool, paths, told)?
+    let mut out: List[Raw] = []
+    for def in defs:
+        out.push(read_raw(r, &t, *def)?)
+    if r.ok(): .Some(out) else: .None
+
+fn types(r: &mut Reader, t: &Tables) -> List[u32]:
+    [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
+
+fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
+    let mut out = Raw { flags: r.u8(), owner: def }
+    if out.flags & HAS_ITEM != 0:
+        out.item = .Some(box(get_item(r, t)?))
+    else:
+        out.owner = t.def(r.u32())?
+    if out.typed():
+        out.result = t.ty(r.u32()).unwrap_or(NONE)
+        out.params = types(r, t)
+        out.keys = types(r, t)
+    .Some(out)
+
+# Which of the parameters that an item's own path owns are rows, after
+# `rows`: a callable's are its signature's.
+fn add_rows(rows: &mut List[bool], item: &Item) -> void:
+    match item.sig():
+        .Some(sig) => rows.extend([for g in &sig.generics => g.row])
+        .None => rows.extend([for g in &item.generics => g.row])
+
+fn call_attrs(item: &Item) -> CallAttrs?:
+    match &item.data:
+        .Fn(_, attrs) => .Some(attrs.call)
+        .Method(_, _, _, call) => .Some(call)
+        _ => .None
+
+# What a nominal type's declaration says of its values.
+fn value_attrs(item: &Item) -> TypeAttrs?:
+    match &item.data:
+        .Struct(_, attrs) => .Some(attrs)
+        .Enum(_, _, attrs) => .Some(attrs)
+        .Newtype(_, _, attrs) => .Some(attrs)
+        _ => .None
+
+# Which hidden body the generator of `Structure` made, which its name alone
+# says (`pkg.structure.methods`): no program writes one.
+fn generated(paths: &Paths, def: u32) -> u32:
+    if paths.kind(def) != HIDDEN:
+        return 0
+    name := paths.segment(def)
+    let .Some(rest) = name.strip_prefix("structure ") else:
+        return 0
+    match rest.split(" ").next().unwrap_or(""):
+        "facts" => FACTORY
+        "handle" => HANDLE
+        "walk" => WALKS
+        "build" => BUILDS
+        "describe" => DESCRIBES
+        _ => 0
+
+# The arguments an operation with no body only reads through: each reference
+# it takes, when none writes and each has a bit.
+fn read_through(pool: &Pool, sig: &FnSig) -> u64?:
+    let mask: u64 = 0
+    for k in 0..sig.params.len():
+        match pool.get(sig.params[k]._1):
+            .Ref(_, mutable, _) =>
+                if mutable || k >= 64:
+                    return .None
+                mask |= 1u64 << u32(k)
+            _ => pass
+    .Some(mask)
+
+## The facts of `def`, which the driver answered `raw` for: `owner` is the
+## declaration whose parameters its types use, and `above` what that is a
+## member of, where they have one.
+pub fn item_facts(
+    known: &Known,
+    paths: &Paths,
+    pool: &mut Pool,
+    def: u32,
+    raw: &Raw,
+    owner: (*Item)?,
+    above: (*Item)?,
+) -> ItemFacts:
+    let mut out = no_intrinsic()
+    defaulted := raw.flags & DEFAULT != 0
+    if defaulted:
+        out.params = raw.params.clone()
+        out.result = raw.result
+    out.scope = Scope { own: raw.owner }
+    # A poll that waits stands for a body a scenario holds, so its written
+    # body is never copied.
+    held := raw.flags & HELD != 0
+    out.hint = if held: .Never else: .Default
+    let of_trait = false
+    let derives = false
+    let mut rows: List[bool] = []
+    match above:
+        .Some(up) =>
+            out.scope.up = up.def
+            out.scope.count = up.generics.len()
+            match &up.data:
+                .Trait(_) =>
+                    # The implicit `Self` precedes the parameters it declares.
+                    out.scope.count += 1
+                    out.scope.arity = up.generics.len()
+                    of_trait = true
+                    rows.push(false)
+                .Impl(head) =>
+                    out.scope.in_impl = true
+                    derives = (
+                        is_template(head.kind)
+                        || head.kind == DERIVATION
+                        || head.kind == DERIVED
+                    )
+                _ => out.scope.arity = up.generics.len()
+            rows.extend([for g in &up.generics => g.row])
+        .None => pass
+    match owner:
+        .Some(item) => add_rows(&mut rows, &*item)
+        .None => pass
+    out.arguments = rows.len()
+    any_row := rows.contains(&true)
+    if any_row:
+        out.rows = rows
+    out.mark(
+        &[
+            (true, generated(paths, def)),
+            (any_row, ROW_PARAMS),
+            (raw.flags & BODY != 0, HAS_BODY),
+            (raw.flags & DROPPED != 0, HAS_DROP),
+            (defaulted, SIGNED),
+            (raw.flags & INIT_SUSPENDS != 0, SUSPENDS),
+            (!raw.keys.is_empty(), NEEDS_ROW),
+            (def == known.fact_find, READS_FACT),
+            (def == known.fact_find || def == known.fact_find_ref, FACT_LOOKUP),
+        ],
+    )
+    let .Some(item) = &raw.item else:
+        out.mark(&[(true, VALUE)])
+        return out
+    out.name = item.name
+    out.generics = item.generics.len()
+    if item.generics.any(fn(g): g.const_type.is_some()):
+        out.consts = [for g in &item.generics => g.const_type.is_some()]
+    member := raw.member_of() != NONE
+    match item.sig():
+        .Some(sig) =>
+            out.params = [for (_, t) in &sig.params => t]
+            out.result = sig.ret
+            out.row = pool.intern_ty(&.Row(sig.row))
+            out.lifetimes = [for l in &sig.lifetimes => u32(*l)]
+            out.bounded = [for g in &sig.generics => bounded(known, pool, g)]
+            needs := any_row || !pool.row_data(sig.row).keys.is_empty()
+            out.mark(
+                &[
+                    (true, DECLARED | SIGNED),
+                    (sig.suspends, SUSPENDS),
+                    (sig.row != EMPTY_ROW, HAS_ROW),
+                    (needs, NEEDS_ROW),
+                    (sig.receiver, RECEIVER),
+                    (member && of_trait, TRAIT_METHOD),
+                    (member && derives, DERIVED_METHOD),
+                    (member && list_is_empty(known, paths, pool, &*item, above), LIST_EMPTY),
+                ],
+            )
+        .None => pass
+    match call_attrs(&*item):
+        .Some(call) =>
+            if !held:
+                out.hint = HINTS.get(usize(call.inline)).unwrap_or(.Default)
+            out.mark(
+                &[
+                    (call.inline == COLD, COLD_ITEM),
+                    (call.alloc == ALLOC_FRESH, FRESH),
+                    (call.alloc == ALLOC_FREE, FREES),
+                ],
+            )
+            match call.intrinsic:
+                .Some(name) =>
+                    key := paths.symbols.resolve(name)
+                    out.intrinsic = .Some(key)
+                    out.lowering = lowering(key)
+                .None => pass
+            if call.builtin.is_some() && raw.flags & BODY == 0:
+                match item.sig():
+                    .Some(sig) => out.reads = read_through(pool, sig)
+                    .None => pass
+        .None => pass
+    match value_attrs(&*item):
+        .Some(attrs) =>
+            out.mark(&[(attrs.not_copy, NOT_COPY), (attrs.not_clone || attrs.has_drop, NOT_CLONE)])
+        .None => pass
+    match &item.data:
+        .Fn(_, attrs) => out.mark(&[(attrs.track_caller && attrs.reads_site, HIDDEN_SITE)])
+        .Struct(fields, _) => out.data = .Struct([for f in fields => f.ty])
+        .Enum(shared, variants, _) =>
+            out.data = .Enum(
+                [for f in shared => f.ty],
+                [for v in variants => [for f in &v.fields => f.ty]],
+            )
+        .Newtype(base, _, _) => out.data = .Newtype(base)
+        .Trait(data) =>
+            out.supertraits = data.supers.clone()
+            out.data = .Trait([for (_, m) in &data.methods => m])
+        .Impl(head) =>
+            out.mark(&[(head.kind == DERIVED, DERIVED_IMPL)])
+            let mut methods: Map[u32, u32] = {}
+            for (name, own) in &head.methods:
+                methods[name] = own
+            out.data = .Impl(head.trait_def, head.self_ty, head.trait_args, methods)
+        .Binding(_) => out.mark(&[(true, VALUE)])
+        _ => pass
+    out
+
+# Whether a lifetime bounds the type parameter `g`.
+fn bounded(known: &Known, pool: &Pool, g: &Generic) -> bool:
+    everywhere := known.sealed.static_bound
+    (
+        g.outlives != 0
+        || g.bounds.any(fn(bound):
+            pool.trait_value(*bound).is_some_and(fn(t): t._0 == everywhere)
+        )
+    )
+
+# Whether `item`, a member of `above`, is a list's own emptiness test.
+fn list_is_empty(known: &Known, paths: &Paths, pool: &Pool, item: &Item, above: (*Item)?) -> bool:
+    let .Some(up) = above else:
+        return false
+    match &up.data:
+        .Impl(head) =>
+            (
+                head.trait_def == NONE
+                && pool.sole_arg(head.self_ty, known.types.list).is_some()
+                && paths.symbols.resolve(item.name) == "is_empty"
+            )
+        _ => false

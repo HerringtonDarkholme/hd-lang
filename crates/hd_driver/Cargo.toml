@@ -61,7 +61,6 @@ hd_stages = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }
 hd_types = { workspace = true }
-hd_layout = { workspace = true }
 hd_wasm = { workspace = true }
 
 [build-dependencies]

@@ -15,7 +15,8 @@ use pkg.emit.op.mem
 use pkg.emit.own.{consume, counted}
 use pkg.emit.place.memory
 use pkg.emit.provider
-use pkg.emit.request.{DynCall, READY}
+use pkg.emit.request.READY
+use pkg.emit.signed.DynCall
 use pkg.emit.rt.frame.{ABANDONED, CANCELLED, F_CANCEL, UNWINDING, abandon_by, flags}
 use pkg.emit.susp
 use pkg.emit.susp.Driven

@@ -68,12 +68,10 @@ Front half:
 Back half:
 
 - `hd_mono`: reachable-instance collection and monomorphization; applies
-  body plans. [DESIGN.md](../../crates/hd_mono/DESIGN.md)
+  body plans. Layouts are hd's (`selfhost/src/emit/layout.hd`). [DESIGN.md](../../crates/hd_mono/DESIGN.md)
 - `hd_opt`: the pipelines keyed by (engine target, level) with the body
   passes they plan, the inliner and the whole-program analyses.
   [DESIGN.md](../../crates/hd_opt/DESIGN.md)
-- `hd_layout`: target-independent layouts and the type facts the
-  ownership passes and every backend read, and the per-type count shims.
 - `hd_wasm`: linear-memory emission, linking, the runtime pieces it
   generates, and each target's lowering profile.
   [DESIGN.md](../../crates/hd_wasm/DESIGN.md)

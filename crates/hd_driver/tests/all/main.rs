@@ -22,7 +22,6 @@ mod dbg_release;
 mod declaration_edit_work;
 mod derive_members;
 mod derive_run;
-mod dyn_diamond_work;
 mod early_cutoff;
 mod emitted_unit_edit;
 mod entry_point;

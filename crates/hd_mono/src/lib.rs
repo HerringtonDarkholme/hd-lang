@@ -8,7 +8,7 @@
 //! interfaces only, never syntax.
 
 use hd_types::AdtId;
-pub mod dyn_graph;
+pub mod held;
 pub mod layout;
 pub mod marks;
 pub use hd_tir::opaque;
@@ -73,8 +73,6 @@ pub trait ProgramEnv: LayoutEnv {
 
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool;
-    /// Whether the selected parameter representation uses the owned cold ABI.
-    fn cold_transfers(&self, def: DefId, ty: Ty) -> bool;
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
@@ -102,8 +100,6 @@ pub trait ProgramEnv: LayoutEnv {
     fn generics_owner(&self, def: DefId) -> DefId;
     /// An impl's head: self type, trait arguments, parameter count.
     fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
-    /// The suspension type `Suspend[T]`, a suspending call's cold value.
-    fn suspend_def(&self) -> DefId;
     /// The method of `impl_` that implements the trait method `method`.
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId>;
     /// A trait's own methods, in declaration order (the vtable shape),
@@ -135,20 +131,11 @@ pub trait ProgramEnv: LayoutEnv {
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>>;
     /// The names of `def`'s data fields, in [`ProgramEnv::data_fields`]'
     /// order, for development tools that name a value's parts
-    /// (`hd_layout::value_paths`); `None` when unknown.
+    /// (`value_paths` of `selfhost/src/layout/facts.hd`); `None` when unknown.
     fn data_field_names(&self, _def: DefId) -> Option<Vec<String>>;
     /// Variant and payload field names in `LayoutEnv::enum_variants` order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
-    /// Whether `def` is a `struct` declaration: a value whose copies copy
-    /// the collections it holds (`crates/hd_wasm/DESIGN.md` §15.2,
-    /// "Collection values").
-    fn is_struct(&self, def: DefId) -> bool;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute
@@ -196,56 +183,8 @@ pub trait ProgramEnv: LayoutEnv {
 const CLASS_REF: u32 = hd_types::CANON_MARKERS;
 
 #[must_use]
-pub fn class_ref(pool: &InternPool) -> Ty {
-    pool.intern_ty(&TyData::Canon(CLASS_REF))
-}
-
-#[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
-/// through a trait value's table (`trait.dyn.bound.reference-dispatch`):
-/// `self_ty` is a trait value, or a reference to one whose trait is
-/// `trait_` or reaches it through supertraits. A reference whose trait
-/// does not reach `trait_` implements it itself, as every `*dyn Tr`
-/// implements `Clone` by copy (`ref.clone.copy`). One walk over the
-/// supertraits, each once.
-pub fn dispatches_through_table(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    self_ty: Ty,
-    trait_: DefId,
-) -> bool {
-    let def = match pool.get(self_ty) {
-        TyData::TraitValue { .. } => return true,
-        TyData::Ref { inner, .. } => match pool.get(inner) {
-            TyData::TraitValue { def, .. } => def,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let mut stack = vec![def];
-    let mut seen = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if t == trait_ {
-            return true;
-        }
-        if seen.insert(t) {
-            // A supertrait is a trait value type `dyn Parent[...]`.
-            stack.extend(
-                env.decls()
-                    .supertraits(t)
-                    .iter()
-                    .filter_map(|&p| match pool.get(p) {
-                        TyData::TraitValue { def, .. } => Some(def),
-                        _ => None,
-                    }),
-            );
-        }
-    }
-    false
 }
 
 /// How a call is lowered.
@@ -358,8 +297,9 @@ pub struct VTableId(pub usize);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VTable {
     pub trait_: DefId,
-    /// Per method of [`slot_methods`], its target, or `None` for one that
-    /// keeps no slot ([`Collected::slots`]): collection never resolves it.
+    /// Per method that can have a slot, its target, or `None` for one that
+    /// keeps none (`Collected.keeps` of `selfhost/src/mono/program.hd`):
+    /// collection never resolves it.
     pub slots: Vec<Option<CallTarget>>,
     pub parents: Vec<VTableId>,
     /// Own slot representations and ordered parent digests, computed once.
@@ -429,7 +369,7 @@ pub struct Collected {
     /// The trait methods that scanned code calls through a trait value
     /// ([`Target::Dyn`], a function reference's adapter included).
     pub dyn_methods: HashSet<DefId>,
-    /// Whether every method with a slot keeps it ([`Collected::slots`]):
+    /// Whether every method with a slot keeps it (`Collected.keeps`):
     /// a REPL session's, whose later inputs call the tables built earlier.
     pub all_slots: bool,
     /// Per instance, the slot facts its code reads besides its own TIR
@@ -524,17 +464,6 @@ impl Collected {
         self.supplied.get(&(item, self_ty)).map(AsRef::as_ref)
     }
 
-    /// The methods of trait `trait_` that keep a slot in this program's
-    /// dispatch tables, in slot order: [`slot_methods`] less those no call
-    /// site can reach ([`slot_kept`]). Every table of the trait and every
-    /// call through one number their slots by this one list.
-    #[must_use]
-    pub fn slots(&self, env: &dyn ProgramEnv, trait_: DefId) -> Vec<DefId> {
-        let mut methods = slot_methods(env, trait_);
-        methods.retain(|&m| slot_kept(env, self.all_slots, &self.dyn_methods, trait_, m));
-        methods
-    }
-
     /// Decides once how each call passes its arguments and what each
     /// instance receives lent, after the whole-program pass: `lent` gives
     /// what an item's instance at its arguments receives lent, every
@@ -574,31 +503,8 @@ impl Collected {
     }
 }
 
-/// Whether method `m` of trait `trait_`, one of [`slot_methods`], keeps
-/// its slot in a program whose trait-value calls name the methods
-/// `called`. A call through a trait value ([`Target::Dyn`]) is what reads
-/// a slot, so a method that no such call names has none, and no
-/// implementation of it is collected for a table. Kept besides: every
-/// slot when `all` (a REPL session, whose later inputs call the tables
-/// earlier inputs built), and every slot of a compiler-supplied trait,
-/// whose `runtime_type` slot the `runtime_type` and downcast intrinsics
-/// read with no call site (`trait.inspect.dynamic`).
-#[must_use]
-pub fn slot_kept(
-    env: &dyn ProgramEnv,
-    all: bool,
-    called: &HashSet<DefId>,
-    trait_: DefId,
-    m: DefId,
-) -> bool {
-    all || called.contains(&m) || env.decls().sealed().supplies(trait_)
-}
-
 pub use layout::InstanceTable;
-pub use rows::{
-    arg_is_open, declared_row_keys, has_row_params, open_row, row_args_open, row_is_open,
-    row_param_keys, rowless, slot_methods,
-};
+pub use rows::{has_row_params, open_row, rowless};
 
 /// A `DefId` ordered by its stable path hash, never by run ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -980,7 +886,7 @@ fn name_into(
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
         }
-        TyData::Canon(_) if printed && arg_is_open(pool, t) => out.push_str("{open row}"),
+        TyData::Canon(_) if printed && rows::is_open_key(pool, t) => out.push_str("{open row}"),
         TyData::Canon(i) => {
             let _ = write!(out, "^{i}");
         }

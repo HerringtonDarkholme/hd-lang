@@ -25,9 +25,7 @@ use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_iface::AllocKind;
 use hd_mono::ProgramEnv;
-use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::ir::Body;
 use hd_tir::own::{Pass, Summary, Tri, Uncopied, Writes};
@@ -256,19 +254,6 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// Whether the body's ABI has requirement keys or its own row
-    /// parameters. An input without a signature infers these keys from its
-    /// checked declaration.
-    pub(super) fn has_requirement_row(&self, item: DefId) -> bool {
-        self.sig(item).map_or_else(
-            || !self.init_keys(item).is_empty(),
-            |sig| {
-                !self.run.pool.row_data(sig.row).keys.is_empty()
-                    || hd_mono::has_row_params(self, item)
-            },
-        )
-    }
-
     /// Whether `item` is a root of the entry that only the entry calls:
     /// `main`, or a test case. Such a root with no suspension point runs
     /// as a plain function, on its first poll.
@@ -298,7 +283,7 @@ impl Env<'_> {
 impl Env<'_> {
     /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
     /// over the run's layout cache, never a link's
-    /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
+    /// ([`hd_mono::held::cached_apart_for_run`]). The run memoizes the policy
     /// the passes and emission share (a parameter's mode, a function
     /// input, a type's counted and drop facts, a return loan) once per
     /// type, for every caller; each answer is made here, so it is the
@@ -310,11 +295,11 @@ impl Env<'_> {
     /// caches per memo miss.
     pub(super) fn owning<R>(&self, f: impl FnOnce() -> R) -> R {
         let _work = OwnWork::enter();
-        hd_layout::cached_apart_for_run(self.run.layout_key, f)
+        hd_mono::held::cached_apart_for_run(self.run.layout_key, f)
     }
 
     /// Whether a value of `t` holds a `std.rt.Drop` value
-    /// ([`hd_layout::holds_drop_in`]), over the run's memo: the growing
+    /// ([`hd_mono::held::holds_drop_in`]), over the run's memo: the growing
     /// types of many bodies (`W^i` in the instance for level `i` of a
     /// generic nest) cost each new type once, not its depth (#1912).
     pub(crate) fn holds_drop_value(&self, t: Ty) -> bool {
@@ -324,7 +309,7 @@ impl Env<'_> {
         }
         let answer = self.owning(|| {
             let mut memo = lock(&self.run.drop_types);
-            hd_layout::holds_drop_in(&self.run.pool, self, t, &mut memo)
+            hd_mono::held::holds_drop_in(&self.run.pool, self, t, &mut memo)
         });
         thread_facts(run, |f| f.drops.insert(t, answer));
         answer
@@ -472,16 +457,6 @@ impl Env<'_> {
         answer
     }
 
-    /// The selected parameter representation decides the cold entry mode.
-    /// Local references retain their borrowed convention. Counted values
-    /// arrive owned at the constructor and at a fused fresh entry.
-    pub(super) fn cold_transfers_declared(&self, def: DefId, ty: Ty) -> bool {
-        if !ProgramEnv::suspends(self, def) || self.intrinsic(def).is_some() {
-            return false;
-        }
-        self.value_parameter(ty) == Pass::Owned && !self.holds_drop_value(ty)
-    }
-
     /// Whether a value of type `t`, which names no parameter, holds a
     /// counted leaf, and its reference ownership (None for a value, false
     /// for a local loan, true for a counted reference): one normalized kind
@@ -502,8 +477,8 @@ impl Env<'_> {
         let pool = &self.run.pool;
         let facts = self.owning(|| {
             (
-                hd_layout::facts::counted_type(pool, self, t),
-                hd_layout::facts::reference_ownership(pool, self, t),
+                hd_mono::held::counted_type(pool, self, t),
+                hd_mono::held::reference_ownership(pool, self, t),
             )
         });
         let mut memo = lock(&self.run.own_types);
@@ -579,97 +554,6 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn derived_method(&self, def: DefId) -> bool {
-        use hd_iface::ImplKind;
-        let items = &self.p.items;
-        let Some(hd_iface::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data) else {
-            return false;
-        };
-        matches!(
-            items.get(*owner).map(|i| &i.data),
-            Some(hd_iface::ItemData::Impl { kind, .. }) if matches!(
-                kind,
-                ImplKind::Template
-                    | ImplKind::TupleTemplate
-                    | ImplKind::UnionTemplate
-                    | ImplKind::Derivation
-                    | ImplKind::Derived
-            )
-        )
-    }
-
-    pub(super) fn fresh_allocator(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.alloc() == AllocKind::Fresh)
-    }
-
-    pub(super) fn frees(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.alloc() == AllocKind::Free)
-    }
-
-    pub(super) fn cold_item(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
-    }
-
-    pub(super) fn inline_hint(&self, def: DefId) -> InlineHint {
-        // A scenario-held body is replaced by a pending poll at emission.
-        // Its written body cannot prove readiness or replace that boundary.
-        if self
-            .run
-            .scenario_hold_target()
-            .is_some_and(|(held, _)| held == def)
-        {
-            return InlineHint::Never;
-        }
-        self.p
-            .items
-            .get(def)
-            .map_or(InlineHint::Default, |i| match i.inline() {
-                hd_iface::iface::INLINE_AUTO => InlineHint::Auto,
-                hd_iface::iface::INLINE_ALWAYS => InlineHint::Always,
-                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD => InlineHint::Never,
-                _ => InlineHint::Default,
-            })
-    }
-
-    pub(super) fn signature(&self, def: DefId) -> Option<(Vec<Ty>, bool, bool)> {
-        if let Some(sig) = self.sig(def) {
-            return Some((
-                sig.params.iter().map(|&(_, t)| t).collect(),
-                sig.suspends,
-                sig.row != hd_types::RowId::EMPTY,
-            ));
-        }
-        // Defaults have checked parameter locals, but no item signature.
-        // Read their declaration without starting ownership recursively.
-        let (body, _) = self.checked_body(def)?;
-        (body.kind == hd_tir::BodyKind::Default).then(|| {
-            let params = hd_tir::own::params(body)
-                .iter()
-                .map(|&l| body.local_ty[l as usize])
-                .collect();
-            (params, false, false)
-        })
-    }
-
-    pub(super) fn result(&self, def: DefId) -> Option<Ty> {
-        if let Some(sig) = self.sig(def) {
-            return Some(sig.ret);
-        }
-        let (body, _) = self.checked_body(def)?;
-        (body.kind == hd_tir::BodyKind::Default)
-            .then(|| body.sub_root.first().map(|&root| body.ty[root as usize]))
-            .flatten()
-    }
-
     pub(super) fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
         self.run.decode(self.run.lazy_body(self.p, def)?)
     }
@@ -722,40 +606,6 @@ impl Env<'_> {
 
     pub(super) fn walker_data_member(&self) -> DefId {
         self.run.known.walker_data_member
-    }
-
-    pub(super) fn reads_fact(&self, def: DefId) -> bool {
-        def == self.run.known.fact_find
-    }
-
-    /// `List.is_empty`, by what it is rather than by its impl's header
-    /// text, which a bound edit changes: the method `is_empty` of an
-    /// inherent implementation for `List`. Cost: two item lookups and a
-    /// scan of that implementation's method rows.
-    pub(super) fn list_is_empty(&self, def: DefId) -> bool {
-        let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        let Some(hd_iface::ItemData::Method { owner, .. }) = item(def) else {
-            return false;
-        };
-        let Some(hd_iface::ItemData::Impl {
-            trait_,
-            self_ty,
-            methods,
-            ..
-        }) = item(*owner)
-        else {
-            return false;
-        };
-        let names = self.run.names();
-        *trait_ == DefId::NONE
-            && self
-                .run
-                .pool
-                .sole_arg(*self_ty, self.run.known.list)
-                .is_some()
-            && methods
-                .iter()
-                .any(|&(name, m)| m == def && names.text(name) == "is_empty")
     }
 }
 
@@ -870,7 +720,7 @@ impl Env<'_> {
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
         // The inliner asks a referent's layout per call site: once per run instead.
-        hd_layout::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
+        hd_mono::held::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -1491,7 +1341,7 @@ impl Run<'_> {
             };
             // As in `Env::inlined_instance`: each layout once per run.
             let Expanded { body, hash, facts } =
-                hd_layout::cached_for_run(self.layout_key, || {
+                hd_mono::held::cached_for_run(self.layout_key, || {
                     let _span = super::phase("collect: inline");
                     env.fold_and_inline((body.item, TyList::EMPTY), &start)
                 })?;

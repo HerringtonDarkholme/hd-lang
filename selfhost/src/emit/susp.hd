@@ -20,7 +20,8 @@ use pkg.emit.op.mem
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, operation_reason, release_value}
 use pkg.emit.provider
-use pkg.emit.request.{DynCall, READY, RELEASE, SUSPENDS, Target}
+use pkg.emit.request.{READY, RELEASE, SUSPENDS, Target}
+use pkg.emit.signed.DynCall
 use pkg.emit.rt.frame.{
     ABANDONED,
     CANCELLED,

@@ -1,4 +1,4 @@
-## How a value of each type counts: the counts of `hd_layout::shims`. A value
+## How a value of each type counts: the counts of `pkg.layout.shims`. A value
 ## counts nothing, one address among its values, or through its type's count
 ## shims, whose keys are digests of the type's shape, so that types of one
 ## shape share a shim across units and builds.

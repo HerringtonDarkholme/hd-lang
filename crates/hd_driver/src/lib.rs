@@ -38,7 +38,6 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-pub use hd_layout::Niche;
 use hd_mono::layout::{LayoutEnv, StdKind};
 use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
@@ -52,8 +51,9 @@ use hd_types::solver::{
     TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
-pub use hd_wasm::views::{CountAction, CountOperation, CountedLeaf, FieldLayout, TypeLayout};
+pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
+pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
 // holds the no-op twin of each hook the run calls.
@@ -71,6 +71,7 @@ mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
 mod joint;
+mod layouts;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -663,9 +664,7 @@ pub struct FixtureLayout {
     pub file: String,
     pub lo: u32,
     pub hi: u32,
-    pub layout: hd_wasm::views::TypeLayout,
-    /// Whether an object of it can be on a cycle.
-    pub cycle_capable: bool,
+    pub layout: TypeLayout,
 }
 
 /// What a program's package host traits need of its host: the checked
@@ -872,20 +871,6 @@ impl Output {
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
         Positions::new(pool, self)
-    }
-
-    /// The syntax tree for one output file, reusing the parse retained by
-    /// this build when it has one. A warm cache hit may retain only source
-    /// text; analysis clients then materialize syntax without rechecking a
-    /// body or changing the ordinary Check entry.
-    #[must_use]
-    pub fn source_parse(&self, file: usize) -> Option<Arc<hd_syntax::Parse>> {
-        let input = self.position_inputs.get(file)?;
-        if let Some(parse) = &input.parse {
-            return Some(Arc::clone(parse));
-        }
-        let text = self.texts.get(file)?;
-        Some(Arc::new(hd_syntax::parse(text.as_bytes())))
     }
 
     fn file_name(&self, s: Span) -> String {
@@ -1981,7 +1966,7 @@ struct Run<'a> {
     /// Checked-body verification policy captured for this run.
     verify_tir: bool,
     /// The run's key for the layout cache its bodies share on each
-    /// thread outside a link (`hd_layout::cached_for_run`): unique per
+    /// thread outside a link (`hd_mono::held::cached_for_run`): unique per
     /// run in the process, so no body reads another run's layouts.
     layout_key: u64,
     /// The release summaries of the bodies the passes ran over
@@ -4268,8 +4253,7 @@ fn stored_output(
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept: a caller that needs one parses the text
-        // (`Output::source_parse`). The files share one empty input.
+        // No parse is kept. The files share one empty input.
         position_inputs: {
             let empty = Arc::new(positions::ModuleInput::default());
             vec![empty; n]
@@ -10222,7 +10206,7 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut layouts = Vec::new();
+            let mut heads = Vec::new();
             let mut types = Vec::new();
             for (m, data) in self
                 .table
@@ -10240,33 +10224,25 @@ impl Run<'_> {
                     if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
                         continue;
                     }
-                    let ty = self
-                        .pool
-                        .intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY));
-                    let Some(layout) = self.stage(
-                        Stage::Collect,
-                        hd_wasm::views::inspect_layout(&self.pool, env, ty),
-                    ) else {
-                        return;
-                    };
-                    let span = src.span(node);
-                    layouts.push(FixtureLayout {
-                        item: names.path(def),
-                        file: self.table.files[data.file.idx()].clone(),
-                        lo: span.lo,
-                        hi: span.hi,
-                        layout,
-                        cycle_capable: false,
-                    });
-                    types.push(ty);
+                    types.push(
+                        (self.pool).intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY)),
+                    );
+                    let file = self.table.files[data.file.idx()].clone();
+                    heads.push((names.path(def), file, src.span(node)));
                 }
             }
-            let Some(cycles) = self.stage(Stage::Collect, env.cycle_capable(&types)) else {
+            let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            for (layout, capable) in layouts.iter_mut().zip(cycles) {
-                layout.cycle_capable = capable;
-            }
+            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
+                .map(|((item, file, span), layout)| FixtureLayout {
+                    item,
+                    file,
+                    lo: span.lo,
+                    hi: span.hi,
+                    layout,
+                })
+                .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
             // Every declaration the program holds, by its slot, without
@@ -12910,9 +12886,6 @@ impl LayoutEnv for Env<'_> {
             StdKind::Other
         }
     }
-    fn raw_buffer(&self, def: DefId) -> bool {
-        def.get().is_some() && def == self.run.known.buffer
-    }
     fn vector(&self, def: DefId) -> Option<hd_mono::layout::Vector> {
         let k = &self.run.known;
         if def.get().is_none() {
@@ -12945,16 +12918,6 @@ impl LayoutEnv for Env<'_> {
             ),
             _ => None,
         }
-    }
-    fn is_enum(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| matches!(i.data, ItemData::Enum { .. }))
     }
     fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
@@ -13264,10 +13227,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-
     /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
     /// which borrows through the parameters in its mask across calls that
     /// may write, and which a call may run where
@@ -13277,45 +13236,6 @@ impl Env<'_> {
             .summaries
             .as_ref()?
             .exclusive(self.run, self.node(def, args))
-    }
-
-    /// Whether a function reference uses an owned call-body adapter for
-    /// its target's selected cold convention.
-    pub(crate) fn cold_transfer_adapter(&self, def: DefId) -> bool {
-        self.suspends(def)
-            && self
-                .params(def)
-                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers(def, t)))
-    }
-
-    /// Whether `impl_` is a `@derive` implementation on a nominal
-    /// newtype: its methods forward to the base type's implementation,
-    /// so with erased newtypes calls use the base method directly and
-    /// no adapter instance is collected.
-    pub(crate) fn is_derived_newtype_impl(&self, impl_: DefId) -> bool {
-        let Some(it) = self.p.items.get(impl_) else {
-            return false;
-        };
-        let ItemData::Impl { self_ty, kind, .. } = &it.data else {
-            return false;
-        };
-        if *kind != hd_iface::ImplKind::Derived {
-            return false;
-        }
-        matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
-    }
-
-    /// The associated types a trait itself declares.
-    pub(crate) fn trait_assocs(&self, trait_: DefId) -> Vec<DefId> {
-        match self.p.items.get(trait_).map(|i| &i.data) {
-            Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The operation resolved at a compiler-supplied declaration.
-    pub(crate) fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
-        self.p.items.get(def)?.builtin()
     }
 
     /// The std items a host boundary calls: the host codecs of a
@@ -13589,14 +13509,18 @@ impl ProgramEnv for Env<'_> {
                 .collect()
         })
     }
-    fn cold_transfers(&self, def: DefId, ty: Ty) -> bool {
-        self.cold_transfers_declared(def, ty)
-    }
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs
         // the owned call body.
-        self.cold_transfer_adapter(def)
+        // Its selected parameter representation decides that: a local
+        // reference keeps its borrowed convention, and a counted value
+        // arrives owned at the constructor and at a fused fresh entry.
+        let transfers =
+            |ty| self.value_parameter(ty) == hd_tir::own::Pass::Owned && !self.holds_drop_value(ty);
+        self.suspends(def)
+            && self.intrinsic(def).is_none()
+            && (self.params(def)).is_some_and(|ts| ts.into_iter().any(transfers))
     }
 
     fn suspends(&self, def: DefId) -> bool {
@@ -13689,9 +13613,6 @@ impl ProgramEnv for Env<'_> {
             )),
             _ => None,
         }
-    }
-    fn suspend_def(&self) -> DefId {
-        self.run.known.suspend
     }
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
@@ -13798,25 +13719,6 @@ impl ProgramEnv for Env<'_> {
             }
             _ => None,
         }
-    }
-    fn is_struct(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| self.run.names().known.is_struct(i))
-    }
-    fn has_private_field(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p.items.get(def).is_some_and(
-            |i| matches!(&i.data, ItemData::Struct(fs, _) if fs.iter().any(|f| !f.public)),
-        )
     }
     fn path_hash(&self, def: DefId) -> Hash128 {
         self.run.names().path_hash(def)

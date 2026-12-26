@@ -566,6 +566,11 @@ pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
 pub fn not_known(ck: &mut Ck, t: u32, what: string, n: usize) -> Declined:
     if spoiled(ck, t):
         return REPORTED
+    # What a known type does stays open where a declaration has an error.
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    if !ck.names.pool.has_infer(found) && (ck.m.bounds.excused || ck.m.bounds.breaks()):
+        meet_declared(ck)
+        return REPORTED
     says := "the type of this $what is not known here: annotate the value it comes from"
     report(ck, "cannot-infer-type", n, says)
     _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
