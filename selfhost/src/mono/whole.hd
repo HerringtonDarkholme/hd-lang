@@ -53,8 +53,8 @@ pub struct Driven:
 
 # What the scans read of a distinct body.
 struct Shared:
-    # The calls of function values, each its sub-body and its row.
-    raw: List[(u32, u32)] = []
+    # The calls of function values, by sub-body.
+    raw: Map[u32, List[u32]] = {}
     # The suspension points of the item's own code.
     points: List[u32] = []
     topo: Topology? = .None
@@ -143,7 +143,7 @@ fn shared_of(b: &Body) -> Shared:
             continue
         sub := topo.sub[i]
         if t == CALL_VALUE || t == AWAIT_VALUE:
-            out.raw.push((sub, word(i)))
+            out.raw.get_or_insert(sub, []).push(word(i))
         if is_await(t) && sub == 0:
             out.points.push(word(i))
     out
@@ -196,8 +196,9 @@ impl Scan:
     fn raw(&self, i: usize) -> List[u32]:
         let .Some((n, _)) = self.bodies[i] else:
             return []
-        sub := self.sub_of(i)
-        [for (at, row) in &self.shared[usize(n)].raw if at == sub => row]
+        match self.shared[usize(n)].raw.get(&self.sub_of(i)):
+            .Some(rows) => rows.clone()
+            .None => []
 
     # The types whose existing objects a body can write: a mutable
     # reference's target, and a reassigned local whose cell a counted

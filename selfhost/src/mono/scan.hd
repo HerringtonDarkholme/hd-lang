@@ -8,6 +8,7 @@ use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.mono.cx.{Crossing, Cx, Site}
+use pkg.mono.effects.Effect
 use pkg.mono.env.{BodyRef, Outcome, bug}
 use pkg.mono.facts_of.fact_proof
 use pkg.mono.instances.source_of
@@ -106,7 +107,7 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             .None => pass
     match scan.plan:
         .Some(plan) =>
-            direct_calls(plan, scan.sub, fn(i): rows.sub(i), &scan.known, &mut scan.calls)
+            direct_calls(plan, scan.sub, &effects, fn(i): rows.sub(i), &scan.known, &mut scan.calls)
         .None => pass
     dispatcher_arms(cx, &mut scan)
     if cx.steps.is_some():
@@ -127,8 +128,12 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     .Ok(())
 
 # Records the keys of each function or context type that the instance's body
-# has, whose code looks its row's keys up.
+# has, whose code looks its row's keys up: one walk of the body's types for
+# the item's instance and all its closures.
 fn note_contexts(cx: &mut Cx, scan: &Scan) -> void:
+    # A body's closures share its types.
+    if !cx.noted_contexts.insert((scan.body.id, scan.item, scan.args)):
+        return
     let mut found: List[u32] = []
     let mut seen: Set[u32] = Set::new()
     for t in &scan.body.body.ty:
@@ -583,18 +588,24 @@ fn number_crossing(cx: &mut Cx, key: Hash128, ty: u32) -> u64:
     cx.crossings.push(Crossing { number, key, ty })
     number
 
-# Direct calls: each `CallValue` the plan gives a callee source records its
-# closure when that source is known in this instance: an instruction whose
-# target is a closure's code instance, or, in the instance's own sub-body,
-# a parameter it is specialized on.
+# Direct calls: each `CallValue` of the scan that the plan gives a callee
+# source records its closure when that source is known in this instance: an
+# instruction whose target is a closure's code instance, or, in the
+# instance's own sub-body, a parameter it is specialized on.
 fn direct_calls[F < FnMut(usize) -> u32](
     plan: &BodyPlan,
     own: u32,
+    effects: &List[Effect],
     mut sub: F,
     known: &Known,
     calls: &mut Map[u32, Target],
 ) -> void:
-    for (at, source) in &plan.direct:
+    for e in effects:
+        if e.action != .CallValue:
+            continue
+        at := e.at
+        let .Some(source) = plan.direct_at(at) else:
+            continue
         let key: Hash128? = .None
         match source:
             .Made(m) =>

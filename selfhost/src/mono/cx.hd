@@ -118,6 +118,9 @@ pub struct Cx:
     censuses: usize = 0
     scanners: Map[(u32, bool), *Scanner] = {}
     plans: Map[(u32, u32), *BodyPlan?] = {}
+    ## The bodies, each by its number, item and arguments, whose context keys
+    ## are recorded.
+    pub noted_contexts: Set[(u32, u32, u32)] = Set::new()
     spec: Map[u32, List[bool]?] = {}
     scopes: Map[u32, *List[List[(u32, u32)]]] = {}
     ## Each item's deepest closed type in its source body (§13.4).
