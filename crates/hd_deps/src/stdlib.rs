@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::Hash128;
-use hd_project::file_skim::FileSkim;
 use hd_project::std_bundle::{Kind, kind_of};
 use hd_project::{SourceEntry, SourceSet};
+use hd_syntax::FileSkim;
 
 pub const MANIFEST: &str = "hd-std.manifest";
 
@@ -274,16 +274,12 @@ mod tests {
             Self(root)
         }
         fn manifest(&self) -> Hash128 {
-            let [a, b] = ["contents", "missing"].map(hd_testkit::file_skim);
-            let bytes = hd_project::std_bundle::encode_manifest(
-                &[
-                    ("a.hd", "contents", Some(&a)),
-                    ("b.hd", "missing", Some(&b)),
-                    ("guide.md", "A guide.", None),
-                ],
-                "0.0.1",
-            )
-            .expect("encode manifest");
+            let files = [
+                ("a.hd", "contents"),
+                ("b.hd", "missing"),
+                ("guide.md", "A guide."),
+            ];
+            let bytes = hd_testkit::std_archive(&files, Some("0.0.1"));
             let hash = hd_project::std_bundle::decode_manifest(&bytes)
                 .expect("decode manifest")
                 .hash;

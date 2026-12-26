@@ -1203,37 +1203,19 @@ fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) ->
 
 /// The rendering of `view` for a whole file in this process, from what the
 /// embedded syntax stage gave: the stage views of
-/// `hd_testkit::stages::whole_view`, and `skim`, the header skeleton one
-/// fact a line, as `selfhost/src/syntax/view.hd` renders it.
+/// `hd_testkit::stages::whole_view`, and `skim`, the bytes of the file's skim,
+/// as `selfhost/src/syntax/view.hd` renders it.
 fn rust_view(view: &str, text: &str) -> Option<String> {
     if view != "skim" {
         return hd_testkit::stages::whole_view(view, text);
     }
-    let skim = hd_testkit::syntax(text).skeleton;
+    let mut skim = hd_base::wire::Writer::default();
+    hd_testkit::file_skim(text).write(&mut skim);
     let mut out = String::new();
-    let _ = writeln!(out, "source_hash {:032x}", skim.source_hash.0);
-    let _ = writeln!(out, "api_text_hash {:032x}", skim.api_text_hash.0);
-    let _ = writeln!(out, "template_text_hash {:032x}", skim.template_text_hash.0);
-    let _ = writeln!(out, "token_hash {:032x}", skim.token_hash.0);
-    let _ = writeln!(out, "broken {}", skim.broken);
-    out.push_str("code_lines");
-    for start in &skim.code_lines {
-        let _ = write!(out, " {start}");
+    for (k, byte) in skim.bytes.iter().enumerate() {
+        let _ = write!(out, "{byte:02x}{}", if k % 32 == 31 { "\n" } else { "" });
     }
     out.push('\n');
-    for body in &skim.bodies {
-        let _ = writeln!(
-            out,
-            "body {} {} {} {} {:?}",
-            body.header_start, body.body_start, body.body_end, body.header_indent, body.kind
-        );
-    }
-    for (lo, hi) in &skim.uses {
-        let _ = writeln!(out, "use {lo} {hi}");
-    }
-    for (lo, hi) in &skim.test_uses {
-        let _ = writeln!(out, "test_use {lo} {hi}");
-    }
     Some(out)
 }
 

@@ -1,7 +1,7 @@
 ## The text rules of `hd doc` that need no resolution:
 ## page stems, summaries (`cli.doc.summary`), the compile-fail labels of
 ## examples (`cli.doc.example.compile-fail`) and the module documentation
-## text (`hd_syntax::module_doc_text`).
+## text.
 use pkg.syntax.lexer.{MODULE_DOC, TokenBuf}
 
 ## The file name of a module's pages without the extension

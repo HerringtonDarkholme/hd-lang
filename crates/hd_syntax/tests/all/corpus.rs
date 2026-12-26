@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hd_diag::Code;
-use hd_syntax::{HeaderKind, SyntaxKind};
+use hd_syntax::SyntaxKind;
 use hd_testkit::lex;
 use hd_testkit::parse;
 
@@ -340,96 +340,6 @@ fn each_rejected_form_is_rejected_alone() {
             "{snippet}"
         );
     }
-}
-
-/// The declaration skeleton of the full tree: each top-level declaration's
-/// kind, header start, and body start.
-fn tree_skeleton(source: &str) -> Vec<(HeaderKind, u32, u32)> {
-    let parsed = parse(source.as_bytes());
-    let mut out = Vec::new();
-    for item in parsed.tree.root().children() {
-        let kind = match item.kind() {
-            SyntaxKind::FnDecl => HeaderKind::Function,
-            SyntaxKind::StructDecl => HeaderKind::Struct,
-            SyntaxKind::EnumDecl => HeaderKind::Enum,
-            SyntaxKind::TraitDecl => HeaderKind::Trait,
-            SyntaxKind::ImplDecl => HeaderKind::Impl,
-            SyntaxKind::TestsBlock => HeaderKind::Tests,
-            _ => continue,
-        };
-        let Some(body) = item.child(SyntaxKind::Block) else {
-            continue;
-        };
-        let first = body.first_token();
-        if first.get().is_none() {
-            continue;
-        }
-        let header = item
-            .children()
-            .find(|child| child.kind() != SyntaxKind::Decorator)
-            .map_or(item.first_token(), |_| {
-                item.direct_tokens()
-                    .find(|&token| !matches!(parsed.tokens.kind(token), hd_syntax::TokenKind::At))
-                    .unwrap_or(item.first_token())
-            });
-        let line = parsed.tokens.line_of(parsed.tokens.span(header).0);
-        let header_start = parsed.tokens.line_start[line];
-        let body_start = parsed.tokens.span(first).0;
-        let body_line = parsed.tokens.line_of(body_start);
-        let body_start = if parsed.tokens.is_line_first(first) {
-            parsed.tokens.line_start[body_line]
-        } else {
-            body_start
-        };
-        out.push((kind, header_start, body_start));
-    }
-    out
-}
-
-#[test]
-fn skim_and_full_parse_agree_on_skeletons() {
-    let mut failures = Vec::new();
-    let mut files = Vec::new();
-    let root = repository_root();
-    hd_files(&root.join("lib/std"), &mut files);
-    hd_files(
-        &root.join("crates/hd_syntax/tests/corpus/dogfood"),
-        &mut files,
-    );
-    files.push(root.join("examples/contracts.hd"));
-    files.push(root.join("crates/hd_syntax/tests/corpus/suspension.hd"));
-    for path in files {
-        let source = fs::read_to_string(&path).expect("read");
-        let skimmed: Vec<(HeaderKind, u32, u32)> = hd_testkit::syntax(&source)
-            .skeleton
-            .bodies
-            .iter()
-            .filter(|body| {
-                body.header_indent == 0
-                    && matches!(
-                        body.kind,
-                        HeaderKind::Function
-                            | HeaderKind::Struct
-                            | HeaderKind::Enum
-                            | HeaderKind::Trait
-                            | HeaderKind::Impl
-                            | HeaderKind::Tests
-                    )
-            })
-            .map(|body| (body.kind, body.header_start, body.body_start))
-            .collect();
-        let full = tree_skeleton(&source);
-        if skimmed != full {
-            failures.push(format!(
-                "{}: skim {} items, full {} items; first difference {:?}",
-                path.display(),
-                skimmed.len(),
-                full.len(),
-                skimmed.iter().zip(&full).find(|(a, b)| a != b)
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{}\n", failures.join("\n"));
 }
 
 /// The parse-phase cases of `spec/conformance/cases.tsv` through the parser
