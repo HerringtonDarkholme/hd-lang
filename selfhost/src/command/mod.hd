@@ -3,7 +3,9 @@
 pub use self.{
     add,
     cache,
+    check,
     clean,
+    compile,
     crew,
     fetch,
     fmt,

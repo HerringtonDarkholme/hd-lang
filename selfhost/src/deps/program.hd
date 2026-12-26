@@ -142,7 +142,11 @@ pub struct Loader:
 
 impl Loader:
     pub fn new(toolchain: string, assets: Assets?, choice: Choice = Choice {}) -> Loader:
-        Loader { toolchain, assets, choice, manifests: Manifests::new() }
+        let mut manifests = Manifests::new()
+        match &choice.edited:
+            .Some(edited) => manifests.edit(edited.directory, edited.text)
+            .None => ()
+        Loader { toolchain, assets, choice, manifests }
 
     ## The files of the package in `directory`, listed as `scope` says.
     fn list!(&mut self, directory: string, scope: Scope) -> Result[usize, string] $ FsRead:
@@ -375,9 +379,10 @@ tests:
         machine: *mut FakeMachine,
         directories: List[string],
         assets: Assets? = .None,
+        choice: Choice = Choice {},
     ) -> Loaded:
         $.with(Machine=machine, FsRead=machine.files):
-            let mut loader = Loader::new("1.0.0", assets)
+            let mut loader = Loader::new("1.0.0", assets, choice=choice)
             let mut remote = Remote::new("/cache")
             for directory in directories:
                 loader.add!(directory, &mut remote)
@@ -439,6 +444,16 @@ tests:
             [("`hd.toml` is not valid TOML: unclosed table, expected `]`", .Some(1), .Some(9))],
         )
         assert_equal(loaded.programs[1].is_err(), true)
+
+    it("an edited manifest gives its grants and its problems without being written"):
+        machine := FakeMachine::new()
+        put!(machine, [("/w/app", "")])
+        text := "[package]\nname = \"app\"\n[capabilities]\nClock = true\nNo = 1\n"
+        choice := Choice { edited: .Some(Edited { directory: "/w/app", text }) }
+        loaded := load!(machine, ["/w/app"], choice=choice)
+        program := loaded.programs[0].as_ref().unwrap()
+        assert_equal(program.capabilities.map(fn(c): c._0), ["Clock"])
+        assert_equal(program.problems.map(fn(p): p.place.line), [.Some(5)])
 
     it("a selection's problem is at its line, shown from the root"):
         machine := FakeMachine::new()

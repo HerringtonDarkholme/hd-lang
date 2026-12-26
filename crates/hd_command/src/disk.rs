@@ -551,13 +551,21 @@ impl Program {
 /// entry is why its package has no program; a manifest's own problems are
 /// the program's.
 pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
+    load_edited(directories, None)
+}
+
+/// The same, with `edited` read in place of the `hd.toml` it names.
+fn load_edited(
+    directories: &[&Path],
+    edited: Option<hd_deps::Edits<'_>>,
+) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     // Taken before any file is listed, so a write after it is never trusted
     // as settled (`stamp`).
     let now = std::time::SystemTime::now();
     install();
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
+    let loaded = remote.load(directories, edited, hd_deps::Mode::Verify)?;
     with_libraries(&mut remote, directories, loaded, now)
 }
 
@@ -626,6 +634,24 @@ pub fn load_package(root: &Path) -> Result<Program, String> {
     let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
         .map_err(|_| "one package has one program".to_owned())?;
     program
+}
+
+/// The package in `root`, when its files hold `texts`, each by its listed
+/// path (`cli.check.fix.safe`). `hd.toml` is one, for its grants.
+pub(crate) fn load_package_with(root: &Path, texts: &[(&str, &str)]) -> Result<Program, String> {
+    let manifest = texts.iter().find(|(path, _)| *path == "hd.toml");
+    let directory = root.to_string_lossy();
+    let edited = manifest.map(|(_, text)| hd_deps::Edits {
+        directory: &directory,
+        text,
+    });
+    let mut program = load_edited(&[root], edited)?
+        .pop()
+        .ok_or("one package has one program")??;
+    for (listed, text) in texts {
+        program.sources.set_text(listed, text);
+    }
+    Ok(program)
 }
 
 /// The programs of what the package stage loaded.

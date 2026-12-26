@@ -188,11 +188,21 @@ pub struct FakeLauncher:
     pub sent: *mut List[u32] = box([])
     ## What `granted!` answers.
     pub libraries: List[u8] = []
+    ## What the compiler answers to a job.
+    pub compiled: fn(List[u8]) -> Result[List[u8], string] = no_compiler
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None
 
+fn no_compiler(_job: List[u8]) -> Result[List[u8], string]:
+    .Err("no compiler")
+
 impl Launcher for FakeLauncher:
+    fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]:
+        $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+            sleep!(Duration::milliseconds(1))
+        (self.compiled)(job)
+
     fn version(&self) -> string:
         "9.8.7"
 

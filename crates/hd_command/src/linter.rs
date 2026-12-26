@@ -100,6 +100,10 @@ impl Linter {
         }
     }
 
+    pub(crate) fn levels(&self) -> &[(String, Level)] {
+        &self.levels
+    }
+
     fn run(&self, job: Writer) -> Result<Answer, String> {
         let mut jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
         match jobs.run(job.bytes)? {

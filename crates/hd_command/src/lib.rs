@@ -8,6 +8,7 @@
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod affected;
+mod asked;
 mod caps;
 mod check_cmd;
 mod disk;
@@ -18,11 +19,9 @@ mod doc_stage;
 mod durable_cmd;
 mod editor;
 mod engine;
-mod fix;
 mod host_text;
 mod install_cmd;
 mod launcher;
-mod lint_cmd;
 mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
@@ -149,9 +148,27 @@ fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
     }
 }
 
-/// Waits for every [`publish_behind`] thread: before the process exits,
-/// and before another build reads the store.
+/// What [`publish_last`] holds.
+static LAST: std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Publishes `store`'s waiting entries at the command's end, when the
+/// program `hd` has printed the report of the build that made them.
+fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
+    LAST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(store);
+}
+
+/// Publishes what [`publish_last`] holds, and waits for every
+/// [`publish_behind`] thread: before the process exits, and before another
+/// build reads the store.
 fn join_publishing() {
+    drop(std::mem::take(
+        &mut *LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    ));
     let threads = std::mem::take(
         &mut *PUBLISHING
             .lock()
@@ -178,7 +195,7 @@ fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
-        Some(arg) if arg == "--launcher" => return launcher::serve(),
+        Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
         _ => {}
     }
     selfhost::install_packages();
@@ -225,8 +242,6 @@ fn dispatch_command() -> ExitCode {
         ("run", rest) => run_command(rest),
         ("resume", rest) => durable_cmd::command(rest),
         ("build", rest) => build_command(rest),
-        ("check", rest) => check_cmd::command(rest),
-        ("lint", rest) => lint_cmd::command(rest),
         ("doc", rest) => doc_cmd::command(rest),
         #[cfg(any(unix, windows))]
         ("lsp", rest) => lsp_cmd::command(rest),
@@ -304,7 +319,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
 /// Follow command dispatch: a FILE after a command is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
-        "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" | "--repl" => true,
+        "run" | "build" | "test" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "--version" | "cache" => false,
@@ -501,11 +516,14 @@ fn spawn_collection(_root: &std::path::Path) {
     }
 }
 
+/// Whether this command has warned that the cache cannot be written: this
+/// process, or the one that started it as `hd --launcher`.
+static CACHE_WARNED: std::sync::Once = std::sync::Once::new();
+
 /// Warns once per command that the compiled cache cannot be written; the
 /// command continues uncached (`crates/hd_cache/DESIGN.md` §5.4).
 fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
-    static WARNED: std::sync::Once = std::sync::Once::new();
-    WARNED.call_once(|| {
+    CACHE_WARNED.call_once(|| {
         warn(format!(
             "warning: cannot write the compiled cache in {}: {error}; continuing without it",
             root.display()
@@ -2736,10 +2754,12 @@ mod limit_tests {
 
     #[test]
     fn compiling_follows_dispatch_not_incidental_source_arguments() {
-        for command in ["run", "build", "check", "lint", "test"] {
+        for command in ["run", "build", "test"] {
             assert!(compiles(command, &args(&[command])));
         }
         for command in [
+            "check",
+            "lint",
             "help",
             "--help",
             "--version",

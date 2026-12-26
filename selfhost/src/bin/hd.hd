@@ -5,6 +5,7 @@
 ## Cost: its command's.
 use pkg.command.add
 use pkg.command.cache
+use pkg.command.check
 use pkg.command.clean
 use pkg.command.crew.{Work, answered, serve}
 use pkg.command.fetch
@@ -53,11 +54,13 @@ fn named!(
     match list.first():
         .Some("add") => add.run!(rest)
         .Some("cache") => cache.run!(rest)
+        .Some("check") => check.run!("check", rest)
         .Some("clean") => clean.run!(rest)
         .Some("fetch") => fetch.run!(rest)
         .Some("fmt") => fmt.run!(rest)
         .Some("help") => help.run!(rest)
         .Some("--help") => help.run!(rest)
+        .Some("lint") => check.run!("lint", rest)
         .Some("new") => new.run!(rest)
         .Some("release") => release.run!(rest)
         .Some("remove") => remove.run!(rest)
@@ -95,6 +98,8 @@ tests:
         (["release"], "101 hd release: "),
         (["add"], "101 hd add: "),
         (["clean", "x"], "101 error: `hd clean` "),
+        (["check", "--bad"], "101 error: `hd check` has no option `--bad`"),
+        (["lint", "--fix", "a.hd"], "101 error: `hd lint --fix` works on"),
         (["fetch", "x"], "101 error: `hd fetch` "),
         (["new"], "101 error: `hd new` "),
         (["remove"], "101 hd remove: "),

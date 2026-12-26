@@ -1,13 +1,14 @@
 // The host trait of the program `hd` (`selfhost/src/host.hd` `Launcher`),
-// for a build of `hd` that runs it on Node. Node has no file locks, so
-// `hd --launcher` (`crates/hd_command/src/launcher.rs`) holds the program's:
-// it answers one JSON line for each asked of it, and gives every lock back
-// when this process ends.
+// for a build of `hd` that runs it on Node. Node has no file locks, and the
+// compiler's driver is in Rust, so `hd --launcher`
+// (`crates/hd_command/src/launcher.rs`) locks and compiles for the program: it
+// answers one JSON line for each asked of it, and gives every lock back when
+// this process ends.
 //
 // Its workers are `worker_threads` threads, each with an instance of the
 // program (`Crew`, `launcher-worker.ts`).
 //
-// cost: one process for a program that locks a file, and a line each way per
+// cost: one process for a program that locks a file or compiles, and a line each way per
 // call; one thread and one instance per worker, one compilation for all of
 // them, and a message each way per job.
 import type { ChildProcessByStdio } from "node:child_process";
@@ -31,19 +32,23 @@ type Reply = { id: number; value?: unknown; error?: string };
 /** What the program asks: a method's name, or its name and argument. */
 type Ask = string | Record<string, unknown>;
 
-/** The lock files of the `hd` at `path`, whose process starts with the first. */
-class LockFiles {
+/** The `hd` at `path`, whose process starts with the first thing asked. */
+class Host {
   readonly #path: string;
+  readonly #flags: string[];
   #process: Child | undefined;
   readonly #waiting = new Map<number, (result: Result) => void>();
   #asked = 0;
 
-  constructor(path: string) {
+  constructor(path: string, flags: string[]) {
     this.#path = path;
+    this.#flags = flags;
   }
 
   #start(): Child {
-    const child = spawn(this.#path, ["--launcher"], { stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn(this.#path, ["--launcher", ...this.#flags], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
     createInterface({ input: child.stdout }).on("line", (line) => {
       const { id, value, error }: Reply = JSON.parse(line);
       this.#answer(id, error === undefined ? { ok: true, value } : { ok: false, error });
@@ -90,6 +95,12 @@ class LockFiles {
     });
   }
 
+  /** The same, for an answer that is bytes. */
+  async bytes(ask: Ask, file?: number): Promise<Result> {
+    const read = await this.ask(ask, file);
+    return read.ok ? { ok: true, value: Uint8Array.from(read.value as number[]) } : read;
+  }
+
   /** The file that `ask` opens, as the program's `LockFile`; null for none. */
   async open(ask: Ask): Promise<Result> {
     const opened = await this.ask(ask);
@@ -104,10 +115,7 @@ class LockFiles {
         lock: async (shared: boolean) => unit(await this.ask({ lock: shared }, file)),
         try_lock: (shared: boolean) => this.ask({ try_lock: shared }, file),
         unlock: async () => unit(await this.ask("unlock", file)),
-        read: async () => {
-          const read = await this.ask("read", file);
-          return read.ok ? { ok: true, value: Uint8Array.from(read.value as number[]) } : read;
-        },
+        read: () => this.bytes("read", file),
         write: async (bytes: Uint8Array) =>
           unit(await this.ask({ write: Array.from(bytes) }, file)),
         dispose: async () => {
@@ -213,14 +221,18 @@ class Jobs {
   }
 }
 
-/** The program's `Launcher`, of the `hd` at `path`, its version and its thread count. */
-export function launcher(path: string, version: string, threads: number) {
-  const files = new LockFiles(path);
+/**
+ * The program's `Launcher`, of the `hd` at `path`, its version and its thread
+ * count. `flags` go to `hd --launcher`.
+ */
+export function launcher(path: string, version: string, threads: number, flags: string[] = []) {
+  const host = new Host(path, flags);
   const crew = new Crew();
   const jobs = isMainThread ? null : new Jobs(workerData.port);
   return {
     version: () => version,
     default_jobs: () => threads,
+    compile: (job: Uint8Array) => host.bytes({ compile: Array.from(job) }),
     send: (member: number, job: Uint8Array) => crew.send(member, job),
     next: async (answer: Uint8Array) => (jobs ? jobs.next(answer) : null),
     releases: () => "https://github.com/",
@@ -228,7 +240,7 @@ export function launcher(path: string, version: string, threads: number) {
     // which are granted.
     target: () => null,
     granted: async () => ({ ok: false, error: "this build of hd loads no C library" }),
-    lock_file: (file: string) => files.open({ lock_file: file }),
-    existing_lock_file: (file: string) => files.open({ existing_lock_file: file }),
+    lock_file: (file: string) => host.open({ lock_file: file }),
+    existing_lock_file: (file: string) => host.open({ existing_lock_file: file }),
   };
 }

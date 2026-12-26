@@ -56,6 +56,10 @@ pub trait Launcher:
         members: List[string],
         edited: (string, string)?,
     ) -> Result[List[u8], string]
+    ## Has the compiler do `job`, one of `pkg.command.compile`, which says what
+    ## each holds: the bytes of its answer, or why it has none. The driver is
+    ## still in Rust; once it is hd, these jobs are calls of it.
+    fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]
     ## How many threads the command uses when no flag says it (`cli.jobs.env`,
     ## `cli.jobs.default`).
     fn default_jobs(&self) -> u32

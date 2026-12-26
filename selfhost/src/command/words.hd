@@ -2,7 +2,7 @@
 ## each read here, so that every command gives the same errors.
 ##
 ## A command that compiles still reads its flags in Rust (`Flags` of
-## `crates/hd_command/src/lib.rs`), and `--jobs`, `--engine`, `--target`,
+## `crates/hd_command/src/lib.rs`), unless it is here already, and `--engine`,
 ## `--cap`, `--time-limit` and `--profile` come here with those commands.
 ##
 ## Cost: each word is looked at once per flag that its command takes.
@@ -38,12 +38,15 @@ pub enum Flag:
     Package
     ## `--jobs N` (`cli.jobs`).
     Jobs
+    ## `--target NAME`, `wasm32` or `wasm64` (`cli.target.unknown`).
+    Target
 
 ## What the shared flags of a command line set.
 pub struct Flags:
     pub json: bool = false
     pub packages: List[string] = []
     pub jobs: usize? = .None
+    pub target: string? = .None
 
 impl Flags:
     ## Whether `word`, the last one read of `words`, starts a flag of
@@ -68,6 +71,10 @@ impl Flags:
                     let .Some(jobs) = jobs(words, word)? else:
                         continue
                     self.jobs = .Some(jobs)
+                .Target =>
+                    let .Some(target) = target(words, word)? else:
+                        continue
+                    self.target = .Some(target)
             return .Ok(true)
         .Ok(false)
 
@@ -102,6 +109,13 @@ fn jobs(words: &mut Words, word: string) -> Result[usize?, string]:
     match value.parse::[usize]():
         .Ok(n) if n >= 1 => .Ok(.Some(n))
         _ => .Err("`--jobs $value`: N is a whole number of at least 1")
+
+fn target(words: &mut Words, word: string) -> Result[string?, string]:
+    missing := "`--target` needs a value: wasm32 or wasm64"
+    match words.value(word, "--target", missing)?:
+        .Some(name) if name != "wasm32" && name != "wasm64" =>
+            .Err("`--target $name`: the Wasm target is wasm32 or wasm64")
+        found => .Ok(found)
 
 ## The commands that read `--format`, or say that they do not take it.
 let FORMATTED: List[string] = [
@@ -141,11 +155,11 @@ tests:
         while true:
             let .Some(word) = words.next() else:
                 break
-            match flags.take(&mut words, word, &[.Jobs, .Format, .Package]):
+            match flags.take(&mut words, word, &[.Jobs, .Format, .Package, .Target]):
                 .Ok(true) => ()
                 .Ok(false) => rest.push(word)
                 .Err(why) => return why
-        "${flags.json} ${flags.packages.join(",")} ${flags.jobs.unwrap_or(0)} ${rest.join(",")}"
+        "${flags.json} ${flags.packages.join(",")} ${flags.jobs.unwrap_or(0)} ${rest.join(",")}${flags.target.unwrap_or("")}"
 
     it_each(
         "a flag is read in each of its forms",
@@ -160,6 +174,10 @@ tests:
             ("--format xml", "`--format` takes `text` or `json`, not `xml`"),
             ("--package", "`--package` needs a NAME"),
             ("--jobs 0", "`--jobs 0`: N is a whole number of at least 1"),
+            ("a --target wasm64", "false  0 awasm64"),
+            ("--target=wasm32", "false  0 wasm32"),
+            ("--target", "`--target` needs a value: wasm32 or wasm64"),
+            ("--target x86", "`--target x86`: the Wasm target is wasm32 or wasm64"),
             ("--jobs=", "`--jobs `: N is a whole number of at least 1"),
         ],
         body=fn!(row: (string, string)): assert_equal(read(row._0), row._1)

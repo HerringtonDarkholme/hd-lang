@@ -29,6 +29,9 @@ export default {
   async next(): Promise<null> {
     return null;
   },
+  async compile(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no compiler" };
+  },
   async lock_file(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no launcher" };
   },
