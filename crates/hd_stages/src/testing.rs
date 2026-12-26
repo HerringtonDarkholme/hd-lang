@@ -48,7 +48,8 @@ impl Embedded {
     }
 }
 
-/// The stages that every link of the driver runs, on Node.
+/// The stages that every build of the driver runs, on Node, and the `lex`
+/// stage, which finds its modules.
 ///
 /// # Panics
 /// The stage's file cannot be written.
@@ -61,11 +62,13 @@ pub fn embedded() -> &'static Embedded {
 fn start() -> Result<Embedded, String> {
     let (resolver, _) = written(Program::Front, crate::FRONT)?;
     let (optimizer, _) = written(Program::Opt, crate::OPT)?;
-    let (coder, dir) = written(Program::Code, crate::CODE)?;
+    let (coder, _) = written(Program::Code, crate::CODE)?;
+    let (lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
         (Program::Front, resolver.as_path()),
         (Program::Opt, optimizer.as_path()),
         (Program::Code, coder.as_path()),
+        (Program::Lex, lexer.as_path()),
     ];
     let runner = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
     Ok(Embedded::on(Arc::new(runner)))
@@ -229,7 +232,10 @@ static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
 /// Gives `hd_syntax::parse` and `lex` the embedded stages, in a test whose
 /// subject calls them.
 pub fn install_parser() {
-    hd_syntax::install_lexer(|text| TEXTS.lex(text));
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| TEXTS.lex(text),
+        modules: |job, ask| TEXTS.modules(job, ask),
+    });
     hd_syntax::install_parser(|text| {
         let syntax = texts().syntax(text)?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;

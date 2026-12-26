@@ -1,6 +1,7 @@
 //! The lexer of texts outside a file's parse, on the `lex` stage
-//! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls,
-//! and what reads documentation ([`crate::examples`]).
+//! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls, what
+//! finds a build's modules, and what reads documentation
+//! ([`crate::examples`]).
 
 use std::sync::{Mutex, PoisonError};
 
@@ -52,6 +53,18 @@ impl Texts {
     ) -> Result<Vec<u8>, String> {
         let [Some(answer), ..] = self.columns(job, b'd', ask)? else {
             return Err("the `lex` stage gave no answer".to_owned());
+        };
+        Ok(answer)
+    }
+
+    /// The answer to `job`, about a build's modules
+    /// (`selfhost/src/modules/job.hd`), whose requests `ask` answers.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn modules(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+        let [Some(answer), ..] = self.columns(job, b'm', ask)? else {
+            return Err("the `lex` stage gave no modules".to_owned());
         };
         Ok(answer)
     }

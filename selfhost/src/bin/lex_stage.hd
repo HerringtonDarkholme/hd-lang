@@ -7,36 +7,47 @@
 # documentation of source files (`pkg.doc.example_job`), whose text is a job
 # of fields and column 1 the answer; during it the stage asks
 # `include PATH`, and an answer is `+` and the file's text or `-` and why it
-# cannot be read. An empty job ends it.
+# cannot be read. `m` is the modules of a build (`pkg.modules.job`): the text
+# is a job of its own, during which the stage asks more, and column 1 the
+# answer. An empty job ends it.
 #
-# Cost: one lex of each text, one parse of each doc test, and one call per
-# column. Nothing stays between jobs.
+# Cost: one lex of each text, one parse of each doc test, one pass over the
+# modules and uses of a build, and one call per column. Nothing stays between
+# jobs.
 use pkg.doc.example_job.answer_examples
 use pkg.host.Compiler
+use pkg.modules.job.answer_modules
 use pkg.syntax.columns.{encode, give_tokens}
 use pkg.syntax.lexer.lex
 
-# The bytes `d` and `+`.
+# The bytes `d`, `m` and `+`.
 let DOCUMENTATION: u8 = 0x64
+let MODULES: u8 = 0x6D
 let READ: u8 = 0x2B
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
     while true:
-        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        let mut job = asked(compiler, &"next".to_utf8())
         if job.is_empty():
             return
-        compiler.answer(&mut job)
         what := job.pop()
         if what == .Some(DOCUMENTATION):
             compiler.bytes(1, &answer_examples(job, fn(path): included(compiler, path)))
+        else if what == .Some(MODULES):
+            compiler.bytes(1, &answer_modules(job, fn(request): asked(compiler, request)))
         else:
             lexed := lex(job)
             give_tokens(compiler, &lexed.tokens, &encode(&lexed.diagnostics))
 
+# The compiler's answer to `request`.
+fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
+    let mut found = List::filled(compiler.ask(request), u8(0))
+    compiler.answer(&mut found)
+    found
+
 # The text of the file at `path`, or why it cannot be read.
 fn included(compiler: *mut dyn Compiler, path: string) -> Result[string, string]:
-    let mut found = List::filled(compiler.ask(&"include $path".to_utf8()), u8(0))
-    compiler.answer(&mut found)
+    found := asked(compiler, &"include $path".to_utf8())
     text := string::from_utf8_lossy(found.slice(1, found.len()))
     if found[0] == READ: .Ok(text) else: .Err(text)

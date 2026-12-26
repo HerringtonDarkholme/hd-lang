@@ -1,7 +1,8 @@
 # The stages of the playground's compiler (`crates/hd_web`): the front stage
 # that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
-# (`code_stage.hd`), for dev builds alone. One module holds them, since the
+# (`code_stage.hd`), for dev builds alone, and the build's modules
+# (`lex_stage.hd`). One module holds them, since the
 # page downloads them all, and they share the parser, the types, the TIR and
 # std. The first job of an instance names the one it does for the rest of
 # its life.
@@ -17,6 +18,7 @@ use pkg.host.{Compiler, Page}
 use pkg.link.answer
 use pkg.lsp.ask.new_asker
 use pkg.lsp.page.answer_page
+use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
@@ -26,6 +28,8 @@ let FRONT: u8 = 1
 let CODE: u8 = 2
 ## The optimizer's settings follow.
 let OPT: u8 = 3
+## What the `lex` stage does for a build: its modules.
+let MODULES: u8 = 4
 
 ## What a job of the code stage asks for, its last byte
 ## (`hd_driver::selfhost`).
@@ -39,6 +43,7 @@ pub fn main!() -> void $ Compiler + Page:
         .Some(kind) if kind == FRONT => front_jobs!(compiler)
         .Some(kind) if kind == CODE => code_jobs!(compiler)
         .Some(kind) if kind == OPT => opt_jobs!(compiler, first.slice(1, first.len()))
+        .Some(kind) if kind == MODULES => module_jobs!(compiler)
         .Some(kind) => panic("the page asks for stage $kind")
         .None => pass
 
@@ -84,3 +89,16 @@ fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
         if job.is_empty():
             return
         compiler.bytes(1, &stage.run(job))
+
+# The jobs about the modules of a build, in the form that `lex_stage.hd` takes.
+fn module_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
+    while true:
+        let mut job = $.use(Page).next!()
+        if job.pop().is_none():
+            return
+        compiler.bytes(1, &answer_modules(job, fn(request): asked(compiler, request)))
+
+fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
+    let mut found = List::filled(compiler.ask(request), u8(0))
+    compiler.answer(&mut found)
+    found

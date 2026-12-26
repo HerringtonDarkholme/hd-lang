@@ -44,7 +44,10 @@ const ALWAYS: [Ported; 2] = [Ported::Opt, Ported::Code];
 /// Selects the embedded stages, and then those `HD_SELFHOST` names, building
 /// any whose image is missing. The embedded ones build the others' programs.
 pub(crate) fn install() -> Result<(), String> {
-    hd_syntax::install_lexer(|text| TEXTS.lex(text));
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| TEXTS.lex(text),
+        modules: |job, ask| TEXTS.modules(job, ask),
+    });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
     let mut named = Vec::new();

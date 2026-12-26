@@ -919,7 +919,6 @@ dependencies = [
  "hd_diag",
  "hd_syntax",
  "serde",
- "unicode-ident",
 ]
 
 [[package]]

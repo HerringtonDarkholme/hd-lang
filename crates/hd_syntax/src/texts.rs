@@ -1,12 +1,21 @@
-//! What [`lex`] calls: the hd program that [`install_lexer`] gave.
+//! What [`crate::lex`] and [`modules`] call: the hd program that
+//! [`install_lexer`] gave.
 
 use hd_base::{FileId, Span};
 use hd_diag::{Code, Diagnostic, Severity};
 
 use crate::Lexed;
 
-/// Lexes a text, or says why it could not.
-pub type Lexer = fn(&str) -> Result<Lexed, String>;
+/// Lexes a text and does a job about a build's modules, or says why it could
+/// not.
+#[derive(Clone, Copy)]
+pub struct Lexer {
+    pub lex: fn(&str) -> Result<Lexed, String>,
+    pub modules: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
+}
+
+/// Answers a request that a job makes.
+pub type Ask<'a> = &'a mut dyn FnMut(&[u8]) -> Vec<u8>;
 
 static LEXER: std::sync::OnceLock<Lexer> = std::sync::OnceLock::new();
 
@@ -34,11 +43,18 @@ pub fn lex(source: &[u8]) -> Lexed {
             fixes: Vec::new(),
         });
     };
-    LEXER
-        .get()
-        .ok_or_else(|| "no lexer is installed".to_owned())
-        .and_then(|lexer| lexer(text))
+    installed()
+        .and_then(|lexer| (lexer.lex)(text))
         .unwrap_or_else(|why| no_tokens(crate::parse::internal_error(&why)))
+}
+
+/// The answer to `job`, about the modules of a build
+/// (`selfhost/src/modules/job.hd`), whose requests `ask` answers.
+///
+/// # Errors
+/// The program failed, or none is installed.
+pub fn modules(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
+    (installed()?.modules)(job, ask)
 }
 
 fn no_tokens(why: Diagnostic) -> Lexed {
@@ -46,4 +62,10 @@ fn no_tokens(why: Diagnostic) -> Lexed {
         diagnostics: vec![why],
         ..Lexed::default()
     }
+}
+
+fn installed() -> Result<&'static Lexer, String> {
+    LEXER
+        .get()
+        .ok_or_else(|| "no lexer is installed".to_owned())
 }

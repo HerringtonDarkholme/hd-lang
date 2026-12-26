@@ -723,9 +723,18 @@ const NOTHING: &str = "it gave nothing";
 fn install_syntax() {
     hd_syntax::install_parser(parse);
     // `hd` installed its own before this one, which the page keeps.
-    hd_syntax::install_lexer(|text| {
-        let syntax = alone(text);
-        syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| {
+            let syntax = alone(text);
+            syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
+        },
+        modules: |job, ask| {
+            static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+                let installed = installed().ok_or(NOT_INSTALLED)?;
+                installed.runner.tool(hd_stages::Program::Lex)
+            });
+            TEXTS.modules(job, ask)
+        },
     });
 }
 

@@ -317,24 +317,9 @@ makes (`selfhost/src/opt/dev_builds.hd`).
 
 ## Web Unicode Normalization
 
-The front stage checks identifiers with its own tables
-(`selfhost/src/unicode/`). On wasm32, module-path checks use `hd_syntax`'s
-installed NFC callback. The existing exports state installs it before
-compiling. Native builds keep `unicode-normalization`; the web build's Rust
-holds no Unicode normalization tables. Case-fold data remains in `hd_project`, and its NFC
-step uses the same callback as the identifier predicate.
-
-The `hd_web.nfc_utf8(input, input_len, output, capacity)` import
-returns the required normalized UTF-8 length. A zero-capacity call queries
-it; the caller allocates an owned Rust buffer, then calls again to fill
-it. JS uses `String.prototype.normalize("NFC")`, writes only when the
-buffer fits, and takes fresh memory views on every call. Rust verifies
-the returned length and UTF-8 before taking the buffer as a String.
-No input reference or memory view is retained across calls.
-
-ASCII paths return before the callback.
-`compiler-host.ts` supplies the same imports to workers, the synchronous
-website syntax checker, and the smoke/REPL tests. Guest program imports
-are unchanged. The web smoke checks ASCII host-call count, composed and
-decomposed identifiers, raw identifiers, and module collisions; native
-lexer/project tests retain the Rust-normalizer checks.
+The front stage checks identifiers, and the `lex` stage the paths of modules,
+with their own tables (`selfhost/src/unicode/`). The page's Rust holds no
+Unicode normalization tables and asks JS for none. Rust std gives the module
+stage the case conversions of the path parts that are not ASCII
+(`crates/hd_driver/src/modules.rs`). The web smoke checks composed and
+decomposed identifiers, raw identifiers, and module collisions.
