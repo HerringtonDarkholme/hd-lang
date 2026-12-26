@@ -1,5 +1,4 @@
 # test: a PCG64 XSL-RR stream agrees with emulation and an exact 128-bit oracle
-# fixture-target: wasm32
 # Spec std/num: std-num.widening.product, std-num.widening.no-panic (issue #3023).
 use std.meta.inline
 

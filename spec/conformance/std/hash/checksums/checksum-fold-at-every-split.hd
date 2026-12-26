@@ -1,5 +1,4 @@
 # test: crc32 and adler32 fold: a value continued over the rest of the bytes equals the value of all of them, at every split
-# fixture-target: wasm32
 # Spec std Hash, Checksums: std-hash.checksum.fold, std-hash.crc32.value, std-hash.adler32.value.
 use std.hash.{adler32, crc32}
 

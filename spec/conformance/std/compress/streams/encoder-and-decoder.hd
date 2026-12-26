@@ -1,5 +1,4 @@
 # test: Encoder writes a stream through any Write sink and Decoder reads one from any Read source, with decode failures as IoError.InvalidData
-# fixture-target: wasm32
 # Spec std Compress, Streams: std-compress.encoder, std-compress.encoder.finish,
 # std-compress.encoder.flush, std-compress.decoder, std-compress.decoder.invalid-data,
 # std-compress.gzip.members; std IO: std-io.error.invalid-data.

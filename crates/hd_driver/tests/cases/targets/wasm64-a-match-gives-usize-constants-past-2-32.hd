@@ -1,0 +1,48 @@
+# @dump: stdout
+# @target: wasm64
+# @build: dev | checked | release | release checked
+# A match over an enum whose arms are `usize` constants becomes a constant,
+# a select, a line, packed bits or a table (`tag_map`). On Wasm64 each keeps
+# all 64 bits of an arm, where one cut to 32 gave another number.
+enum Size:
+    Small
+    Mid
+    Large
+    Huge
+
+fn table(s: Size) -> usize:
+    match s:
+        .Small => 5
+        .Mid => 4294967296
+        .Large => 4294967297
+        .Huge => 12884901895
+
+fn line(s: Size) -> usize:
+    match s:
+        .Small => 0
+        .Mid => 4294967296
+        .Large => 8589934592
+        .Huge => 12884901888
+
+fn select(s: Size) -> usize:
+    match s:
+        .Small => 4294967296
+        _ => 0
+
+fn low_halves_agree(s: Size) -> usize:
+    match s:
+        .Small => 4294967301
+        .Mid => 5
+        .Large => 5
+        .Huge => 5
+
+fn falling(s: Size) -> usize:
+    match s:
+        .Small => 7
+        .Mid => 5
+        .Large => 3
+        .Huge => 1
+
+pub fn main() -> void $ Console:
+    for f in [table, line, select, low_halves_agree, falling]:
+        println("${f(.Small)} ${f(.Mid)} ${f(.Large)} ${f(.Huge)}")

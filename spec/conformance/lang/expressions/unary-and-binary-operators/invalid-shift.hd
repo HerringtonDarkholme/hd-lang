@@ -1,7 +1,7 @@
-# test: an out-of-range runtime shift count panics
+# test: a shift count past the width of usize on either target panics
 # Spec 05 Bitwise Operators: expr.shift.count.
 fn shifted(value: usize, count: usize) -> usize:
     value << count # panic: invalid-shift
 
 pub fn main() -> void:
-    _ := shifted(1, 32)
+    _ := shifted(1, 64)

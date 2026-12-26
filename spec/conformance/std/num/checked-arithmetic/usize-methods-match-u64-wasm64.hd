@@ -1,0 +1,100 @@
+# test: on Wasm64 every std method of a usize gives what the same method of a u64 gives
+# fixture-target: wasm64
+# Spec std/num: std-num.widening.product; Spec 04 The usize Type: types.usize.width.wasm64.
+tests:
+    use std.convert.TryFrom
+    use std.num.{Integer, Num}
+    use std.testing.assert_equal
+
+    # Each side of every power of two that a 32-bit cut would move, and the ends.
+    fn edges() -> List[u64]:
+        let mut out: List[u64] = [0, 1, 2, 3, 7, 10, 255, 65536, 6148914691236517205]
+        for k in [31u32, 32, 33, 47, 63]:
+            p := 1u64 << k
+            out.extend([p - 1, p, p + 1, p + 7])
+        out.extend([18446744073709551613, 18446744073709551614, 18446744073709551615])
+        out
+
+    fn some(x: usize?) -> u64?:
+        x.map(fn(v): u64(v))
+
+    fn pair(x: (usize, usize)) -> (u64, u64):
+        (u64(x._0), u64(x._1))
+
+    fn flagged(x: (usize, bool)) -> (u64, bool):
+        (u64(x._0), x._1)
+
+    it("methods of one value"):
+        for w in edges():
+            x := usize(w)
+            assert_equal(u64(x), w)
+            assert_equal("$x", "$w")
+            assert_equal(x.to_radix(16), w.to_radix(16))
+            assert_equal(x.count_ones(), w.count_ones())
+            assert_equal(x.count_zeros(), w.count_zeros())
+            assert_equal(x.leading_zeros(), w.leading_zeros())
+            assert_equal(x.leading_ones(), w.leading_ones())
+            assert_equal(x.trailing_zeros(), w.trailing_zeros())
+            assert_equal(x.trailing_ones(), w.trailing_ones())
+            assert_equal(u64(x.reverse_bits()), w.reverse_bits())
+            assert_equal(u64(x.swap_bytes()), w.swap_bytes())
+            assert_equal(x.to_be_bytes(), w.to_be_bytes())
+            assert_equal(x.to_le_bytes(), w.to_le_bytes())
+            assert_equal(u64(usize::from_be_bytes(w.to_be_bytes())), w)
+            assert_equal(u64(usize::from_le_bytes(w.to_le_bytes())), w)
+            assert_equal(x.is_power_of_two(), w.is_power_of_two())
+            assert_equal(u64(x.isqrt()), w.isqrt())
+            assert_equal(f64(x), f64(w))
+            assert_equal(f32(x), f32(w))
+            assert_equal(u64(usize(f64(w))), u64(f64(w)))
+            assert_equal(u32::try_from(x).is_ok(), u32::try_from(w).is_ok())
+            assert_equal(i64::try_from(x).is_ok(), i64::try_from(w).is_ok())
+            assert_equal(u64(usize::try_from(w).unwrap()), w)
+            assert_equal(u64(usize::from_u64(w)), w)
+            assert_equal(x.to_u64(), w)
+            if w > 0:
+                assert_equal(x.ilog2(), w.ilog2())
+                assert_equal(x.ilog10(), w.ilog10())
+            if w <= 9223372036854775808:
+                assert_equal(u64(x.next_power_of_two()), w.next_power_of_two())
+
+    it("methods of two values"):
+        for w in edges():
+            x := usize(w)
+            for v in edges():
+                y := usize(v)
+                assert_equal(u64(x.wrapping_add(y)), w.wrapping_add(v))
+                assert_equal(u64(x.wrapping_sub(y)), w.wrapping_sub(v))
+                assert_equal(u64(x.wrapping_mul(y)), w.wrapping_mul(v))
+                assert_equal(some(x.checked_add(y)), w.checked_add(v))
+                assert_equal(some(x.checked_sub(y)), w.checked_sub(v))
+                assert_equal(some(x.checked_mul(y)), w.checked_mul(v))
+                assert_equal(some(x.checked_div(y)), w.checked_div(v))
+                assert_equal(some(x.checked_rem(y)), w.checked_rem(v))
+                assert_equal(u64(x.saturating_add(y)), w.saturating_add(v))
+                assert_equal(u64(x.saturating_sub(y)), w.saturating_sub(v))
+                assert_equal(u64(x.saturating_mul(y)), w.saturating_mul(v))
+                assert_equal(flagged(x.overflowing_add(y)), w.overflowing_add(v))
+                assert_equal(flagged(x.overflowing_sub(y)), w.overflowing_sub(v))
+                assert_equal(flagged(x.overflowing_mul(y)), w.overflowing_mul(v))
+                assert_equal(pair(x.widening_mul(y)), w.widening_mul(v))
+                assert_equal(u64(x.abs_diff(y)), w.abs_diff(v))
+                assert_equal(u64(x.midpoint(y)), w.midpoint(v))
+                assert_equal(x < y, w < v)
+                assert_equal(x == y, w == v)
+
+    it("shifts, rotations and powers"):
+        for w in edges():
+            x := usize(w)
+            for k in [0u32, 1, 31, 32, 33, 63]:
+                assert_equal(u64(x << k), w << k)
+                assert_equal(u64(x >> k), w >> k)
+                assert_equal(u64(x.rotate_left(k)), w.rotate_left(k))
+                assert_equal(u64(x.rotate_right(k)), w.rotate_right(k))
+            for k in [32u32, 63, 64, 65]:
+                assert_equal(some(x.checked_shl(k)), w.checked_shl(k))
+                assert_equal(flagged(x.overflowing_shl(k)), w.overflowing_shl(k))
+                assert_equal(flagged(x.overflowing_shr(k)), w.overflowing_shr(k))
+            for k in [0u32, 1, 2, 3, 40]:
+                assert_equal(some(x.checked_pow(k)), w.checked_pow(k))
+                assert_equal(flagged(x.overflowing_pow(k)), w.overflowing_pow(k))

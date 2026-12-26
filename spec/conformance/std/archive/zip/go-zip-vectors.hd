@@ -1,5 +1,4 @@
 # test: zip.Archive reads Go's archive/zip testdata: prefixes, trailing junk, wrong directory sizes, Zip64, data descriptors, Unix modes and extended times, and refuses what is not a zip
-# fixture-target: wasm32
 # Spec std Archive, Zip: std-archive.zip.new, std-archive.zip.end, std-archive.zip.zip64,
 # std-archive.zip.prefix, std-archive.zip.entry, std-archive.zip.entry.fields, std-archive.zip.read,
 # std-archive.zip.check, std-archive.zip.not-zip.
