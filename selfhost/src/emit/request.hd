@@ -37,13 +37,14 @@ use pkg.tables.cx.{Cx as Host, new_cx}
 use pkg.tables.host.step_leaf
 use pkg.tir.body.{Body, word}
 use pkg.tir.wire.read_body_in
+use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 17
+pub let VERSION: u32 = 18
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -78,19 +79,6 @@ pub let INIT: u32 = 256
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
 pub let GIVES: u32 = 2048
-
-## What a body's calls do with counts and memory (`hd_wasm::BodyCalls`),
-## each list in instruction order.
-pub struct BodyCalls:
-    ## Each argument a call takes with its count, by the call and the
-    ## argument's position.
-    pub owned: List[(u32, u32)]
-    ## In a build that names its counts: those of them whose thin counts stay
-    ## with the caller.
-    pub kept: List[(u32, u32)]
-    ## The calls that write no memory their caller can reach, of a body that
-    ## refers to a pointer's target or of a build that names its counts.
-    pub quiet: List[u32]
 
 ## An instance some call names, once per link.
 pub struct Callee:
@@ -206,8 +194,8 @@ pub struct Link:
     request: Reader
     bodies: List[(usize, usize)]
     tables: Tables
-    ## What each body's calls do.
-    pub body_calls: List[BodyCalls]
+    ## What the calls of the bodies it read do with counts and memory.
+    pub sites: Sites
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
@@ -280,7 +268,7 @@ impl Link:
             request: reader([]),
             bodies: [],
             tables: Tables { paths: [], syms: [], rows: [], tags: [] },
-            body_calls: [],
+            sites: no_sites(),
             callees: [],
             addressed: {},
             lent: {},
@@ -801,11 +789,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         start := i.r.pos() + 4
         i.r.skip_blob()
         bodies.push((start, i.r.pos()))
-    let mut body_calls: List[BodyCalls] = []
-    for _ in 0..bodies.len():
-        let owned: List[(u32, u32)] = read(&mut i)?
-        let kept: List[(u32, u32)] = read(&mut i)?
-        body_calls.push(BodyCalls { owned, kept, quiet: read(&mut i)? })
     let session: Held? = if i.r.u8() == 0:
         .None
     else:
@@ -935,7 +918,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             request: i.r,
             bodies,
             tables: t,
-            body_calls,
+            sites: sites_of(&asking.build, options & (ORIGINS | CHECKED) != 0),
             callees,
             addressed: replace(&mut starting.addressed, {}),
             objects,

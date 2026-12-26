@@ -14,7 +14,7 @@ use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
-use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
+use hd_tir::ir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
@@ -46,37 +46,6 @@ pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     (pairs.iter())
         .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
         .collect()
-}
-
-/// A callee's words, as `pkg.program.sites.read_callee` reads them, in
-/// `tables`; `None` when a type of it has no wire form.
-pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Option<Vec<u32>> {
-    Some(match *callee {
-        Callee::Item { def, targs } => vec![0, row_of(tables, def), tables.list(targs).ok()?],
-        Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (kind, value),
-        } => {
-            let (kind, value) = match kind {
-                ChoiceKind::Impl => (0, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Bound => (1, value),
-                ChoiceKind::TraitValue => (2, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Builtin => (3, value),
-            };
-            vec![
-                1,
-                row_of(tables, trait_),
-                row_of(tables, method),
-                tables.ty(self_ty).ok()?,
-                tables.list(targs).ok()?,
-                kind,
-                value,
-            ]
-        }
-    })
 }
 
 impl Env<'_> {
@@ -279,7 +248,7 @@ impl Env<'_> {
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             // The parameter that every result of the item's checked body is.
-            "loan" => w.u8(self.returned_param(t.def(r.u32())?).unwrap_or(u8::MAX)),
+            "loan" => w.u32(self.returned_param(t.def(r.u32())?).unwrap_or(NONE)),
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,

@@ -117,7 +117,8 @@ pub struct Build:
     pub paths: *mut Paths
     # The types the driver and this instance told each other.
     pub told: *mut Told
-    asker: *mut dyn Asker
+    ## What answers its questions, and the walk's (`pkg.program.walk`).
+    pub asker: *mut dyn Asker
     facts: *mut ByType[*TypeFacts]
     chooses: *mut ((*mut Choosing)?)
     # What the stage works out of types. It reads this build's declarations,
@@ -829,8 +830,7 @@ impl Build:
         let mut tables = self.tables()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("loan", &tables, &[row])
-        k := r.u8()
-        found := if k == 0xFF: NONE else: u32(k)
+        found := r.u32()
         self.keep(self.loans, def, found, &r, note, "an item the driver does not know")
 
     ## What a copy that keeps the call of `c` pays for its boundary: a call

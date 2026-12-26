@@ -11,7 +11,7 @@ thread_local! {
     static ENTRY_ROOTS: Cell<Option<u64>> = const { Cell::new(None) };
     static CLOSURE_TYPE_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
     static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
-    static BODY_CALLS: Cell<Option<u64>> = const { Cell::new(None) };
+    static LINK_BODIES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the emit stage's steps on this thread, as its answers say: a unit
@@ -35,14 +35,14 @@ pub(crate) fn shim_emitted() {
     add(&SHIMS_EMITTED, 1);
 }
 
-/// Counts the bodies whose calls the link asks the program about on this
-/// thread: one per body it emits a unit of (`BodyCalls`).
-pub fn count_body_calls<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&BODY_CALLS, run)
+/// Counts the bodies that this thread's links send to the emitter: one per
+/// body a unit is emitted from.
+pub fn count_link_bodies<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&LINK_BODIES, run)
 }
 
-pub(crate) fn body_calls() {
-    add(&BODY_CALLS, 1);
+pub(crate) fn link_bodies(n: usize) {
+    add(&LINK_BODIES, n);
 }
 
 /// Counts indexed case items and entry-root membership probes.

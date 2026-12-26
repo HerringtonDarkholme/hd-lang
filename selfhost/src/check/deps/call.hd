@@ -8,7 +8,7 @@
 ##
 ## Cost: the slots of the call's types and the links its bounds write.
 use std.collections.Set
-use std.hash.Hash
+use std.hash.{Hash, Hasher}
 use std.mem.replace
 use pkg.check.deps.asked.{Asked, Stands, all_ask}
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
@@ -72,11 +72,26 @@ use pkg.types.few.Seen
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{Pool, VOID}
 
+# The words of a key, folded into one for the map's hash.
+struct Shape:
+    words: List[u32]
+
+impl Eq for Shape:
+    fn eq(&self, other: &Shape) -> bool:
+        self.words == other.words
+
+impl Hash for Shape:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        let folded: u64 = 0
+        for w in &self.words:
+            folded = (folded.rotate_left(5) ^ u64(*w)).wrapping_mul(0x9E3779B97F4A7C15)
+        state.write_u64(folded)
+
 # What decides the map of the plain call `i` of `callee` over `args`: the
 # callee's words, and the type of each argument and of the result.
-fn call_shape(b: &Body, i: usize, callee: &Callee, args: &List[u32], ret: u32?) -> List[u32]:
-    let mut out = callee.words()
-    out.reserve(args.len() * 2 + 2)
+fn call_shape(b: &Body, i: usize, callee: &Callee, args: &List[u32], ret: u32?) -> Shape:
+    let mut out: List[u32] = List::with_capacity(args.len() * 3 + 9)
+    callee.put(&mut out)
     for a in args:
         if is_const(*a):
             # A constant holds no reference of the body's (`arg_ty`).
@@ -92,7 +107,7 @@ fn call_shape(b: &Body, i: usize, callee: &Callee, args: &List[u32], ret: u32?) 
             out.push(if tag == REF: 1 else: 0)
     out.push(b.ty[i])
     out.push(ret.unwrap_or(NONE))
-    out
+    Shape { words: out }
 
 # The value that the conversions of `v` start from.
 fn stripped(b: &Body, v: u32) -> u32:
@@ -253,7 +268,7 @@ pub struct Known:
     pub parts: *mut FnParts
     # The maps of the plain calls, by their shape (`call_shape`): none for one
     # that keeps and asks nothing (`CallSig.is_silent`).
-    plain: Map[List[u32], (*CallSig)?] = {}
+    plain: Map[Shape, (*CallSig)?] = {}
     # By callee, and the result type found for one that writes none.
     called: Map[(u32, u32), *Called] = {}
     # By implementation, its instance's `Self` and the trait's arguments: the
@@ -644,16 +659,18 @@ impl Calls:
         i: usize,
         ret: u32?,
     ) -> Result[(*CallSig)?, string]:
-        args := b.call_args(i)
         result_ty := b.ty[i]
         let holds = ls.holds(result_ty)
         let held = false
-        for a in &args:
-            if !is_const(*a) && *a != NONE && ls.holds(b.ty[usize(*a)]):
-                holds = true
-                held = true
+        for at in b.call_footer(i):
+            for k in usize(b.b[i]) + 1..at:
+                a := b.extra[k]
+                if !is_const(a) && a != NONE && ls.holds(b.ty[usize(a)]):
+                    holds = true
+                    held = true
         if !holds:
             return .Ok(.None)
+        args := b.call_args(i)
         if b.tags[i] == DEFAULT_CALL:
             return .Ok(self.of_default(ls, b, i)?.map(fn(sig): shared(sig)))
         if b.tags[i] == CALL_VALUE:
@@ -669,7 +686,7 @@ impl Calls:
             return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(callee) = b.callee(i) else:
             return .Err("ruled out: callee (name resolution gives each one it names)")
-        let mut shape: List[u32] = []
+        let mut shape = Shape { words: [] }
         if self.plain_call(i):
             shape = call_shape(b, i, &callee, &args, ret)
             match self.known.plain.get(&shape):
@@ -712,7 +729,7 @@ impl Calls:
         self.finish(ls, b, i, &mut out)
         let made: (*CallSig)? = if out.is_silent(): .None else: .Some(shared(out))
         # A closure literal among the arguments is this call's alone.
-        if !shape.is_empty() && made.is_none_or(fn(sig): sig.scoped.is_empty()):
+        if !shape.words.is_empty() && made.is_none_or(fn(sig): sig.scoped.is_empty()):
             self.known.plain[shape] = made
         .Ok(made)
 

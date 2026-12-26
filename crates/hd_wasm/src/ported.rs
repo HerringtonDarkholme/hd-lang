@@ -46,7 +46,7 @@ use crate::module::{Facts, Module, ShimRequest};
 use crate::{Input, Reads as _, SummaryReads};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 17;
+pub(crate) const VERSION: u32 = 18;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
@@ -113,9 +113,6 @@ pub struct Link<'i, 'a> {
     m: &'i Module,
     options: u32,
     bodies: Vec<&'a Body>,
-    /// What each body's calls do with counts and memory, with what answering
-    /// it read, which every instance of the body reads.
-    body_calls: Vec<(crate::BodyCalls, SummaryReads)>,
     insts: Vec<Inst>,
     /// The count shims it asks for.
     shims: AskShims,
@@ -136,8 +133,18 @@ pub struct CalleeBody {
 /// One unit's stored bytes and the types they name.
 pub type Unit = (Vec<u8>, Vec<Ty>);
 
-/// A unit, with the instances that the stage read other than its own.
-pub type Emitted = (Unit, Vec<Hash128>);
+/// What the emitter read of other code to make a unit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Read {
+    /// The instances that it read a fact of.
+    pub insts: Vec<Hash128>,
+    /// What the answers of its bodies' calls read, `None` where no store
+    /// keeps the unit.
+    pub calls: SummaryReads,
+}
+
+/// What the emitter gives for one unit.
+pub type Answer = Result<(Unit, Read), Refused>;
 
 /// What a link asks of the program's tables (`pkg.tables.program`).
 pub struct TableAsks<'a> {
@@ -209,7 +216,7 @@ pub struct Refused {
 pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
-    fn emit(&self, link: &Link<'_, '_>) -> StageResult<Vec<Result<Emitted, Refused>>>;
+    fn emit(&self, link: &Link<'_, '_>) -> StageResult<Vec<Answer>>;
     /// The program's tables that `asks` asks for.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
     /// The module of the link that `request` asks for
@@ -220,22 +227,19 @@ pub trait Emitter: Sync {
 impl<'i, 'a> Link<'i, 'a> {
     /// What the link of `input`, prepared in `m`, asks of instances `ids`.
     /// `groups` numbers its distinct bodies.
-    ///
-    /// # Errors
-    /// What the program answers of a body's calls ([`Input::body_calls`]).
     pub(crate) fn new(
         input: &'i Input<'a>,
         m: &'i Module,
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
-    ) -> StageResult<Self> {
+    ) -> Self {
         let mut link = Self::of_shims(input, m, AskShims::default());
-        let numbers = link.ask_calls(groups, ids)?;
+        let numbers = link.number_bodies(groups, ids);
         for &id in ids {
             let body = groups.index(id).and_then(|at| numbers.get(&at));
             link.insts.push(link.inst(id, body.copied()));
         }
-        Ok(link)
+        link
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
@@ -254,7 +258,6 @@ impl<'i, 'a> Link<'i, 'a> {
             m,
             options,
             bodies: Vec::new(),
-            body_calls: Vec::new(),
             insts: Vec::new(),
             shims,
             callees: Mutex::default(),
@@ -305,16 +308,15 @@ impl<'i, 'a> Link<'i, 'a> {
         }
     }
 
-    /// Numbers the bodies of instances `ids`, each once, and asks what their
-    /// calls do, all together: they name mostly the same callees. Returns the
-    /// numbers, by each body's group.
+    /// Numbers the bodies of instances `ids`, each once. Returns the numbers,
+    /// by each body's group.
     ///
     /// Cost: one look at each instance.
-    fn ask_calls(
+    fn number_bodies(
         &mut self,
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
-    ) -> StageResult<HashMap<usize, u32>> {
+    ) -> HashMap<usize, u32> {
         let input = self.input;
         let mut numbers = HashMap::default();
         for &id in ids {
@@ -331,24 +333,17 @@ impl<'i, 'a> Link<'i, 'a> {
                 self.bodies.push(groups.distinct[at]);
             }
         }
-        let named = input.checked || self.options & options::ORIGINS != 0;
-        let out = &mut self.body_calls;
-        (input.body_calls)(&self.bodies, named, &mut |make| {
-            crate::work::body_calls();
-            out.push(crate::recorded(input, &mut *make));
-        })?;
-        Ok(numbers)
+        crate::work::link_bodies(self.bodies.len());
+        numbers
     }
 
-    /// What unit `k` of the answer, for which the stage read `insts`, was made
-    /// from.
-    pub(crate) fn reads_of(&self, k: usize, insts: Vec<Hash128>) -> Reads {
+    /// What a unit was made from, for which the stage read `read`.
+    pub(crate) fn reads_of(&self, read: Read) -> Reads {
+        let Read { insts, calls } = read;
         let input = self.input;
         let callees = self.asked();
         let ((), summaries) = crate::recorded(input, || {
-            if let Some(body) = self.insts.get(k).and_then(|i| i.body) {
-                crate::absorb(input, &self.body_calls[body as usize].1);
-            }
+            crate::absorb(input, &calls);
             for reads in insts.iter().filter_map(|key| callees.get(key)) {
                 crate::absorb(input, reads);
             }
@@ -378,11 +373,6 @@ impl<'i, 'a> Link<'i, 'a> {
         o.w.u32(self.options);
         o.w.len_of(&self.bodies);
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
-        for (calls, _) in &self.body_calls {
-            calls.owned.put(&mut o);
-            calls.kept.put(&mut o);
-            calls.quiet.put(&mut o);
-        }
         m.held.is_some().put(&mut o);
         for of in m.held.iter().flatten() {
             of.put(&mut o);
@@ -446,7 +436,7 @@ pub struct Request {
 impl Request {
     /// Gives each instance this request could not ask for its own reason, in
     /// place of what the stage says of the empty body it was sent.
-    pub fn settle<T>(&self, units: &mut [Result<T, Refused>]) {
+    pub fn settle(&self, units: &mut [Answer]) {
         for (k, why) in &self.refused {
             units[*k] = Err(Refused {
                 why: why.clone(),
@@ -485,7 +475,8 @@ const TOO_LARGE: u8 = 2;
 const LANES: u8 = 3;
 
 /// Reads the stage's answer: the steps it took, then the units `link` asks
-/// for, with why it refused each other.
+/// for, with why it refused each other. `reads` makes the reads of the notes
+/// that a unit names, or `None` when one is no note of the link's.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -495,7 +486,8 @@ pub fn read_units(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-) -> StageResult<Vec<Result<Emitted, Refused>>> {
+    reads: &dyn Fn(&[u32]) -> Option<SummaryReads>,
+) -> StageResult<Vec<Answer>> {
     let bug = |why: &str| {
         NotImplemented::bug(
             Stage::Emit,
@@ -520,8 +512,11 @@ pub fn read_units(
                 let tys = (0..r.count())
                     .map(|_| tables.ty(r.u32()))
                     .collect::<Option<Vec<_>>>()?;
-                let read = (0..r.count()).map(|_| r.hash()).collect();
-                out.push(Ok(((r.blob().to_vec(), tys), read)));
+                let insts = (0..r.count()).map(|_| r.hash()).collect();
+                let notes: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                let stored = link.input.units.is_some();
+                let calls = if stored { reads(&notes)? } else { None };
+                out.push(Ok(((r.blob().to_vec(), tys), Read { insts, calls })));
                 continue;
             }
             let limit = match status {
@@ -540,7 +535,7 @@ pub fn read_units(
 
 #[cfg(test)]
 mod tests {
-    use super::{Refused, Request, Unit, put_bodies};
+    use super::{Answer, Read, Refused, Request, put_bodies};
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
@@ -582,8 +577,8 @@ mod tests {
         assert_eq!(refused[&1], why);
 
         // The stage refuses the empty body in its own words.
-        let made = |n: u8| -> Result<Unit, Refused> { Ok((vec![n], Vec::new())) };
-        let refusal = |why: &str| -> Result<Unit, Refused> {
+        let made = |n: u8| -> Answer { Ok(((vec![n], Vec::new()), Read::default())) };
+        let refusal = |why: &str| -> Answer {
             Err(Refused {
                 why: why.to_owned(),
                 limit: None,

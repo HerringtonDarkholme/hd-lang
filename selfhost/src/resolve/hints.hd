@@ -143,7 +143,7 @@ pub fn use_insertion(src: &Src) -> UseInsertion:
     n := text.len()
     file_newline := if crlf_at(text, after_line(text, 0)): "\r\n" else: "\n"
     let last: usize? = .None
-    for c in src.children(0):
+    for c in src.each(0):
         if src.kind(c) == USE_DECL:
             last = .Some(c)
     match last:

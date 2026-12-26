@@ -269,7 +269,7 @@ fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
     for p in &d.params:
         keys.push(names.param_name(p.owner, p.index))
     keys.sort()
-    entries := [for c in src.children(written) => src.node_text(c)]
+    entries := [for c in src.each(written) => src.node_text(c)]
     if entries.iter().all(fn(e): keys.contains(*e)):
         return ""
     expanded := if keys.is_empty(): "\$()" else: "\$ ${keys.join(" + ")}"
@@ -1516,7 +1516,7 @@ fn provider_entries(
     let mut pairs: List[u32] = []
     let mut keys: List[u32] = []
     let known = true
-    for entry in ck.src.children(list):
+    for entry in ck.src.each(list):
         if ck.src.kind(entry) != CONTEXT_ENTRY:
             continue
         kids := ck.parts(entry)

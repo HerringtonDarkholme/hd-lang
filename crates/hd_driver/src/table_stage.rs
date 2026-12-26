@@ -86,7 +86,13 @@ impl Env<'_> {
     ) -> Vec<u8> {
         let of_link = request.starts_with("t_") || request.starts_with("e_");
         if !of_link && !request.starts_with("c_") {
-            return self.noted_answer(request, Notes::Kept, notes, told);
+            // A unit names what it read, and a program's tables do not.
+            let which = if link.callee.is_some() {
+                Notes::All
+            } else {
+                Notes::Kept
+            };
+            return self.noted_answer(request, which, notes, told);
         }
         crate::work::stage_ask();
         let mut w = Writer::default();

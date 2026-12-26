@@ -114,7 +114,7 @@ impl Walk:
     fn visibility(&mut self, def: u32, base: usize, member: u32, node: usize) -> void:
         let first: u32? = .None
         let keyword: u32? = .None
-        for t in self.src.direct_tokens(node):
+        for t in self.src.each_token(node):
             k := self.src.tkind(t).unwrap_or(0)
             if first.is_none() && (k == KW_PUB || is_keyword(k)):
                 first = .Some(t)
@@ -173,7 +173,7 @@ impl Walk:
         let slot = slot0
         let .Some(h) = holder else:
             return slot
-        for f in self.src.children(h):
+        for f in self.src.each(h):
             k := self.src.kind(f)
             if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD:
                 self.place(def, slot, base, 0, self.src.type_child(f).unwrap_or(f))
@@ -211,7 +211,7 @@ impl Walk:
             let .Some(b) = block else:
                 return
             let member: u32 = 0
-            for f in self.src.children(b):
+            for f in self.src.each(b):
                 member += 1
                 if self.src.kind(f) != FN_DECL:
                     continue
@@ -296,7 +296,7 @@ pub fn collect(
 ) -> List[AnchorRow]:
     src := l.src
     let mut order: Map[usize, u32] = {}
-    for c in src.children(0):
+    for c in src.each(0):
         order[c] = u32(order.len())
     let mut w = Walk { src }
     for h in heads:
