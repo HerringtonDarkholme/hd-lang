@@ -4,11 +4,12 @@
 ## constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
-use pkg.check.repair.optional_text
+use pkg.check.repair.{collection_text, optional_text}
 use pkg.check.report.{
     meet_declared,
     told_type,
     Failed,
+    debug_hint,
     Owing,
     REFUSED,
     error_value,
@@ -586,25 +587,15 @@ fn unshown(ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[void, Decl
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
     told := ck.m.reports.rows.len()
-    failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
+    failed.unmet(ck, (t, bound), (n, .Shown, ck.stmt_at))?
     if ck.m.reports.rows.len() == told + 1:
-        optional := ck.option_arg(t).is_some()
-        if optional || holds_values(ck, t):
-            text := ck.src.text.slice(usize(written.at.lo), usize(written.at.hi))
-            value := if written.short: text.slice(1, text.len()) else: text
-            other := if optional: " or `unwrap_or(...)`" else: ""
-            ck.m.reports.rows[told].message += "; use `debug($value)`$other"
+        text := ck.src.text.slice(usize(written.at.lo), usize(written.at.hi))
+        value := if written.short: text.slice(1, text.len()) else: text
+        ck.m.reports.rows[told].message += debug_hint(ck, t, value)
         optional_text(ck, t, written.at, written.short)
+        if !written.short:
+            collection_text(ck, t, n)
     .Ok(())
-
-# Whether `t` is a collection or a tuple, which `debug` shows.
-fn holds_values(ck: &Ck, t: u32) -> bool:
-    known_as := ck.shallow(t)
-    match ck.names.pool.adt(known_as):
-        .Some((def, _)) =>
-            known := &ck.names.known
-            def == known.list || def == known.map || ck.names.pool.product_parts(t).is_some()
-        .None => false
 
 # ---------------------------------------------------------- format specs
 
