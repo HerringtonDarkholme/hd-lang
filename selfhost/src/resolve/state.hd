@@ -640,7 +640,7 @@ impl Unit:
                     return self.trait_implies(owner, self.names.known.copy)
                 at -= 1
             _ => pass
-        let .Some(g) = it.own_generics().get(at) else:
+        let .Some(g) = it.own_generic(at) else:
             return false
         for b in &g.bounds:
             match self.names.pool.trait_value(*b):
