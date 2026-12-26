@@ -16,7 +16,7 @@ use pkg.resolve.item.{
     TraitData,
 }
 use pkg.resolve.names.{Known, Names}
-use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, VOID, new_pool}
 use pkg.types.wire.{
@@ -175,24 +175,6 @@ impl Items:
     ## Tables for a job, by what the build was told.
     pub fn tables(&self) -> TableWriter:
         table_telling(self.told)
-
-    ## The words of `c`, its ids as rows of `tables`: 0, the item and its
-    ## arguments; or 1, the trait, method, self type, arguments and choice.
-    pub fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
-        pool := &*self.pool
-        paths := &*self.paths
-        match c:
-            .Item(def, targs) =>
-                item := tables.def(paths, def)
-                .Some([0, item, tables.list(pool, paths, targs)?])
-            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
-                owner := tables.def(paths, trait_)
-                item := tables.def(paths, method)
-                target := tables.ty(pool, paths, self_ty)?
-                args := tables.list(pool, paths, targs)?
-                named := choice == CHOICE_IMPL || choice == CHOICE_TRAIT_VALUE
-                last := if named: tables.def(paths, value) else: value
-                .Some([1, owner, item, target, args, choice, last])
 
     ## Ends `tables` into `out`.
     pub fn tell(&self, tables: &TableWriter, out: &mut Writer) -> void:
