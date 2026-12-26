@@ -30,16 +30,7 @@ pub enum Letter {
     Binary,
 }
 
-impl Letter {
-    #[must_use]
-    pub const fn radix(self) -> u32 {
-        match self {
-            Self::LowerHex | Self::UpperHex => 16,
-            Self::Octal => 8,
-            Self::Binary => 2,
-        }
-    }
-}
+impl Letter {}
 
 /// The fields of one spec, each `None` or `false` when it is absent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

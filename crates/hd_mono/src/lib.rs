@@ -14,7 +14,6 @@ pub mod rows;
 pub mod told;
 pub mod work;
 
-use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
 use std::collections::BTreeSet;
@@ -29,8 +28,8 @@ mod type_depth;
 
 pub use type_depth::type_argument_depth;
 
+use crate::layout::LayoutEnv;
 pub use crate::layout::Sub;
-use crate::layout::{CanonMemo, LayoutEnv, canon};
 
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
@@ -111,11 +110,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Variant and payload field names in `LayoutEnv::enum_variants` order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute
@@ -205,27 +199,6 @@ pub struct CallTarget {
     /// as Swift SIL's `@guaranteed` apply operand. Decided once, after the
     /// whole-program pass ([`Collected::decide_lending`]); zero until then.
     pub lends: u64,
-}
-
-/// A row's requirement keys in key order (`crates/hd_mono/DESIGN.md` §12.4, §13.18): the
-/// trait value types among `keys`, sorted by their content hash
-/// (`layout::canon`) and each once, so a caller and its callee agree on
-/// the order without comparing run-local type numbers. `Repo[User]` and
-/// `Repo[Post]` are two keys.
-pub fn key_order(
-    pool: &InternPool,
-    path_hash: &dyn Fn(DefId) -> Hash128,
-    keys: impl IntoIterator<Item = Ty>,
-) -> Vec<Ty> {
-    let mut memo = CanonMemo::default();
-    let mut keyed: Vec<(Hash128, Ty)> = keys
-        .into_iter()
-        .filter(|k| matches!(pool.get(*k), TyData::TraitValue { .. }))
-        .map(|k| (canon(pool, path_hash, &mut memo, k), k))
-        .collect();
-    keyed.sort_stable_by_key(|p| p.0);
-    keyed.dedup_by_key(|p| p.0);
-    keyed.into_iter().map(|p| p.1).collect()
 }
 
 /// What collection recorded for one instruction.

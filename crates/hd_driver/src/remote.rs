@@ -1,13 +1,11 @@
-//! Collection's inputs to the generated parts of remote traits
-//! (`pkg.structure.remote`, `module.remote.*`): the build ID, interface
-//! numbers, the std `Stub`'s methods, and the remote traits a root serves.
+//! What the generated parts of remote traits read of the program
+//! (`pkg.mono.remote`, `module.remote.*`): the build ID, and whether std's
+//! `Stub` answers a trait.
 
 use hd_base::{DefId, HashSet, SliceSort as _};
-use hd_iface::{ImplKind, ItemData};
-use hd_types::{ParamRef, Ty, TyData, TyList};
+use hd_types::{Ty, TyData};
 
 use super::Env;
-use super::collect_stage::Rows;
 
 impl Env<'_> {
     /// Whether `trait_` extends `Remote`, directly or through another
@@ -67,62 +65,6 @@ impl Env<'_> {
         })
     }
 
-    /// The interface number of the remote trait `def[args]`
-    /// (`module.remote.interface`): the digest of its path and type
-    /// arguments, so every target of a build numbers it alike.
-    pub(super) fn interface(&self, def: DefId, args: TyList) -> u64 {
-        let tv = self.run.pool.intern_ty(&TyData::TraitValue {
-            def,
-            args,
-            bindings: vec![],
-        });
-        self.type_number(tv)
-    }
-
-    /// The low bits of `ty`'s canonical digest, the same in every target
-    /// of a build: an interface's number, and a lifted crossing literal's
-    /// part of its number (`fn.crossing.lift`).
-    pub(super) fn type_number(&self, tv: Ty) -> u64 {
-        let pool = &self.run.pool;
-        let names = self.run.names();
-        let digest = hd_mono::layout::canon(
-            pool,
-            &|d| names.path_hash(d),
-            &mut hd_mono::layout::CanonMemo::default(),
-            tv,
-        );
-        low_bits(digest)
-    }
-
-    /// The written implementations of the program's remote traits: a count,
-    /// and of each itself, its trait, its self type and its trait's
-    /// arguments (`pkg.mono.asked.Asked.served`).
-    pub(super) fn remote_impls(&self, rows: &mut Rows<'_>) -> Option<()> {
-        let items = &self.p.items;
-        let written: Vec<_> = items
-            .impls(|kind, inherent| kind == ImplKind::Written && !inherent)
-            .filter_map(|item| match &item.data {
-                ItemData::Impl {
-                    trait_,
-                    trait_args,
-                    self_ty,
-                    ..
-                } if self.is_remote_trait(*trait_) => {
-                    Some((item.def, *trait_, *self_ty, *trait_args))
-                }
-                _ => None,
-            })
-            .collect();
-        rows.count(written.len());
-        for (def, trait_, self_ty, args) in written {
-            rows.def(def);
-            rows.def(trait_);
-            rows.ty(self_ty)?;
-            rows.list(args)?;
-        }
-        Some(())
-    }
-
     /// Parameter `k` of `sig`, of type `ty`, as its body holds it: a `Wire`
     /// crossing parameter is its literal's code (`fn.crossing.lift`).
     pub(super) fn crossing_param(&self, sig: &hd_iface::FnSig, k: usize, ty: Ty) -> Ty {
@@ -131,19 +73,6 @@ impl Env<'_> {
             return ty;
         }
         self.run.known.crossing_code(self.run.pool.types(), ty)
-    }
-
-    /// The code that the crossing parameter of the function `item` of std
-    /// holds at `ty` (`fn.crossing.lift`). `T` is `ty`; a step's `R`, its
-    /// second parameter, is the open row, so the code takes the caller's
-    /// context.
-    pub(super) fn crossing_code(&self, item: DefId, ty: Ty) -> Option<Ty> {
-        let sig = self.sig(item)?;
-        let crossing = self.crossing_param(sig, 0, sig.params.first()?.1);
-        let open = hd_mono::open_row(&self.run.pool);
-        Some(self.run.pool.subst(crossing, &|p: ParamRef| {
-            (p.owner == item).then_some(if p.index == 0 { ty } else { open })
-        }))
     }
 }
 

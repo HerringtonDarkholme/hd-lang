@@ -150,7 +150,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t7 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t6 i32) (local $t5 i32) (local $t12 i32)
+  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=44
@@ -386,9 +386,9 @@
         local.get $t1
         i32.lt_u
         if (result i32)
-          i32.const 1
           local.get $t2
           local.set $t5
+          i32.const 1
         else
           i32.const 0
         end

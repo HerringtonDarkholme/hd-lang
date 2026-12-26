@@ -1,0 +1,79 @@
+# The skeleton that a file's skim is made from, a walk over its lines, says
+# what the parser's tree says of each top-level declaration: its kind, its
+# header's start and its body's.
+use pkg.syntax.kind.{BLOCK, ENUM_DECL, FN_DECL, IMPL_DECL, STRUCT_DECL, TESTS_BLOCK, TRAIT_DECL}
+use pkg.syntax.lexer.{TokenBuf, lex}
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.skim.{ENUM, FUNCTION, IMPL, STRUCT, TESTS, TRAIT, skim_lexed}
+use std.fs.{EntryKind, FsRead, list_dir, read_bytes}
+use std.path.Path
+
+# The `.hd` files below `folder`.
+fn files!(folder: Path) -> List[Path] $ FsRead:
+    let mut found: List[Path] = []
+    let mut pending = [folder]
+    while !pending.is_empty():
+        next := pending.pop().expect("a folder")
+        for entry in list_dir!(next).expect("a folder"):
+            path := next.join(entry.name)
+            if entry.kind == .Directory:
+                pending.push(path)
+            else if entry.name.ends_with(".hd"):
+                found.push(path)
+    found
+
+# The kind of the skeleton's body for a declaration, by the tree's kind.
+let KINDS: List[(u16, u8)] = [
+    (FN_DECL, FUNCTION),
+    (STRUCT_DECL, STRUCT),
+    (ENUM_DECL, ENUM),
+    (TRAIT_DECL, TRAIT),
+    (IMPL_DECL, IMPL),
+    (TESTS_BLOCK, TESTS),
+]
+
+fn line_start(tokens: &TokenBuf, at: u32) -> u32:
+    tokens.line_start[tokens.line_of(at)]
+
+# Each top-level declaration of `parsed` that has a body: its kind and the
+# starts of its header and its body.
+fn declared(parsed: &Parse) -> List[(u8, u32, u32)]:
+    let mut out: List[(u8, u32, u32)] = []
+    tree := &parsed.tree
+    tokens := &parsed.tokens
+    for item in tree.children(0):
+        let .Some(known) = KINDS.iter().find(fn(k): k._0 == tree.kind[item]) else:
+            continue
+        let .Some(body) = tree.children(item).into_iter().find(fn(n): tree.kind[*n] == BLOCK) else:
+            continue
+        # A decorator is a node: the header starts at the item's own token.
+        let .Some(head) = tree.direct_tokens(item).get(0) else:
+            continue
+        first := usize(tree.first_token[body])
+        start := tokens.start[first]
+        out.push(
+            (
+                known._1,
+                line_start(tokens, tokens.start[usize(head)]),
+                if tokens.is_line_first(first): line_start(tokens, start) else: start
+            )
+        )
+    out
+
+it("agrees with the parser on every declaration"):
+    let mut paths = files!(Path("../lib/std"))
+    paths.extend(files!(Path("../crates/hd_syntax/tests/corpus")))
+    paths.push(Path("../examples/contracts.hd"))
+    let checked: usize = 0
+    for path in paths:
+        source := read_bytes!(path).expect("a source")
+        parsed := parse(source.clone())
+        bodies := skim_lexed(&lex(source)).bodies
+        # The kinds that a tree's declaration has, not a type's or a statement's.
+        skimmed := [for b in &bodies if b.header_indent == 0 && KINDS.iter()
+            .any(fn(k): k._1 == b.kind) =>
+        (b.kind, b.header_start, b.body_start)]
+        expected := declared(&parsed)
+        checked += expected.len()
+        assert_equal(skimmed, expected, reason="$path")
+    assert(checked > 1000)

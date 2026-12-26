@@ -189,6 +189,8 @@ pub struct Cx:
     pub proves_facts: bool
     ## Whether calls may run exclusive and promoted copies.
     copies: bool
+    ## Whether the program releases its bindings at its end.
+    tears_down: bool
     ## The instances some call reached at types whose permissions the body of
     ## a function outside std was asked about ([`Cx.classify`]).
     pub observing: Set[Hash128] = Set::new()
@@ -236,6 +238,7 @@ pub fn new_cx(
         sealed: env.sealed(),
         proves_facts,
         copies: env.copies(),
+        tears_down: env.tears_down(),
         shape,
         factory_shape,
         no_facts: box([]),
@@ -1093,6 +1096,12 @@ impl Cx:
                     stack.extend(parts)
                 _ => pass
         .Ok(())
+
+    ## [`Cx.note_drop`] for the type of a binding that starts with a constant.
+    ## No body has its value, so only what releases the program's bindings at
+    ## its end needs the glue.
+    pub fn note_binding(&mut self, ty: u32, parent: u32) -> Outcome[void]:
+        if self.tears_down: self.note_drop(ty, parent) else: .Ok(())
 
     # A call of a method the compiler lowers per self type.
     fn builtin_target(&mut self, method: u32, self_ty: u32, targs: &List[u32]) -> CallTarget:

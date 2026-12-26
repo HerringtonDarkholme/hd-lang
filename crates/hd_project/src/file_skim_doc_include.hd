@@ -1,2 +1,0 @@
-## @include("guide.md")
-pub fn answer() -> i32: +42

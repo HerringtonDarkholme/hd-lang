@@ -34,7 +34,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
-use pkg.types.projection.{Norm, impl_args, normalize, reads, self_fixed_args}
+use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads_of_rows, self_fixed_args}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{Solver, global_memo, solver}
 
@@ -100,7 +100,16 @@ impl Declarations for Declared:
             .None => []
 
     fn has_unavailable_member(&self, trait_: u32) -> bool:
-        self.item(trait_).is_some_and(fn(i): i.no_value())
+        let .Some(item) = self.item(trait_) else:
+            return false
+        let .Trait(methods) = &item.data else:
+            return false
+        # Each is asked for at once, so none may end the search.
+        let bare = false
+        for m in methods:
+            if self.item(*m).is_some_and(fn(i): !i.method()):
+                bare = true
+        bare
 
     # The check proved each reference to a trait value that a goal names.
     fn has_unavailable_reference_member(&self, _pool: &Pool, _trait: u32, _mutable: bool) -> bool:
@@ -314,11 +323,17 @@ impl Choosing:
         view := self.view
         self.settled(fn(pool): self_fixed_args(pool, &*view, trait_, self_ty))
 
+    ## The implementations of `trait_` that the program writes for `self_ty`,
+    ## each with the arguments of the trait there.
+    pub fn written_at(&mut self, trait_: u32, self_ty: u32) -> List[(u32, u32)]:
+        view := self.view
+        self.settled(fn(pool): heads_at(pool, &*view, trait_, self_ty, true))
+
     ## `t` with each projection replaced by what it stands for, or `POISON`
     ## for a chain past the limit, which the checker refuses.
     pub fn normal(&mut self, t: u32) -> u32:
         view := self.view
-        match self.settled(fn(pool): normalize(pool, &*view, t, &mut reads())):
+        match self.settled(fn(pool): normalize(pool, &*view, t, &mut reads_of_rows())):
             .Done(n) => n
             .TooDeep(_) => POISON
 
@@ -328,7 +343,7 @@ tests:
 
     # A trait, and `n` types of modules of their own that implement it.
     fn implementors(program: &mut Items, n: usize) -> (u32, List[u32]):
-        trait_ := program.declare("T", Decl {})
+        trait_ := program.declare_trait("T")
         let mut types: List[u32] = []
         for k in 0..n:
             t := program.declare_in("m$k", "S", Decl {})

@@ -177,7 +177,7 @@ that built the module's unit checks it from what it holds.
   (`sub_flags::GENERIC`), its defining `Closure` makes no value, and each
   use is a `Closure` that names its type arguments and takes the
   declaration's captures, which collection instantiates like any generic
-  item (`ir/lift.rs`). The four-word instantiation record gains an optional
+  item (`selfhost/src/tir/lift.hd`). The four-word instantiation record gains an optional
   fifth type list when specialization freezes enclosing arguments. It holds
   sorted `(slot index, bound type)` pairs, omitting identity slots and sharing
   one interned context across matching uses. Type substitution, copying and
@@ -851,7 +851,7 @@ Each has type `void`. The full catalog, with `Retain`, `Release`, `Box`,
 | Tag | Meaning |
 | --- | --- |
 | `Drop` | releases the value at the place and leaves it empty; a drop of an empty place does nothing |
-| `FlagSet`, `FlagClear` | set and clear the drop flag of a move path (`own/drop_flags.rs`): a is the path, a part of a local or a value in place, and b its `bool` flag local; the statement uses no value. A hook at node P runs when its nearest flagged path and every flagged path under P hold. On a cell or a frame slot the backend writes the flag slots of its layout instead of b, and a cell's clear for a whole move stands before the move, which may free the cell |
+| `FlagSet`, `FlagClear` | set and clear the drop flag of a move path (`selfhost/src/own/drop_flags.hd`): a is the path, a part of a local or a value in place, and b its `bool` flag local; the statement uses no value. A hook at node P runs when its nearest flagged path and every flagged path under P hold. On a cell or a frame slot the backend writes the flag slots of its layout instead of b, and a cell's clear for a whole move stands before the move, which may free the cell |
 
 A body's one exit per sub-body drops the locals of its exit set,
 `exit_drops`: rows of a sub-body and a local, sorted, which the passes
@@ -1165,7 +1165,7 @@ The verifier checks each of these:
     instance before the ownership passes, and `pkg.tir.owned.verify` checks the
     passes' output.
     A generic local function is lifted as Swift lifts it
-    (`ir/lift.rs`): its code is collection's closure instance at the
+    (`selfhost/src/tir/lift.hd`): its code is collection's closure instance at the
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
 26. **The checker's read marks hold** (`ir::marks`): the checker
@@ -1217,7 +1217,7 @@ Those test-only queries do not require a second checker-facing fact API.
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.
-  - 23 (`src/ir/owned.rs`): a `Read` after a
+  - 23 (`selfhost/src/tir/owned`): a `Read` after a
     `move` read or a `Drop` of an overlapping place, joined over every
     path and to a fixed point around loops, with a `Store` that covers
     the place refilling it; a `borrow` value live (a backward liveness

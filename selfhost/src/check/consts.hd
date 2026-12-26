@@ -87,12 +87,14 @@ pub fn open(ck: &mut Ck, n: usize) -> u32:
     ck.const_args[v] = n
     v
 
-## Gives each written argument its slot of `gs`, the parameters of `def`: a constant its value, of the
-## slot's type (`types.generic.const.evaluate`).
+## Gives each written argument its slot of `gs`, the parameters of `def` or of
+## the function named `local`: a constant its value, of the slot's type
+## (`types.generic.const.evaluate`).
 pub fn settle(
     ck: &mut Ck,
     gs: &List[Generic],
     def: u32,
+    local: string?,
     written: &List[u32],
 ) -> Result[void, Declined]:
     for k in 0..written.len():
@@ -149,11 +151,14 @@ pub fn settle(
                         .Some(_) => ("const", "a type")
                         .None =>
                             (if gs[k].row: "row" else: "type", "a const expression")
+                    name := match local:
+                        .Some(name) => name
+                        .None => ck.names.display_name(def)
                     report(
                         ck,
                         "generic-kind-mismatch",
                         node.unwrap_or(argument_at(ck, k)),
-                        "argument ${k + 1} fills a $slot parameter, not $found",
+                        "argument ${k + 1} of `$name` fills a $slot parameter, not $found",
                     )
                     return .Err(REPORTED)
     .Ok(())

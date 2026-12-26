@@ -205,27 +205,6 @@ pub fn growing_users(n: usize) -> String {
     s
 }
 
-// #2011, the value rule decides each declaration from its
-// written fields never from its
-// instances: `k` fields that grow a struct's argument `k` ways give `k^d`
-// distinct instances `d` levels down, and the header walked them to the
-// type depth limit.
-/// `struct G[T]` with `k` fields `f{i}: G[(T, W{i})]`, a struct holding
-/// `G[i32]`, and a body holding one.
-#[must_use]
-pub fn growing_fields(k: usize) -> String {
-    let mut s = String::new();
-    for i in 0..k {
-        let _ = writeln!(s, "struct W{i}:\n    x: i32\n");
-    }
-    s.push_str("struct G[T]:\n");
-    for i in 0..k {
-        let _ = writeln!(s, "    f{i}: G[(T, W{i})]");
-    }
-    s.push_str("\nstruct H:\n    g: G[i32]\n\nfn main():\n    let h: H? = .None\n");
-    s
-}
-
 /// A ring of `n` structs, `G{i}[T]` holding `G{i+1}[(T, T)]` and
 /// `G{i+1}[(T, bool)]`, the last holding `G0`'s: one group.
 #[must_use]

@@ -371,14 +371,18 @@ pub fn dispatches_through(
     trait_: u32,
     supertraits: fn(u32) -> List[u32],
 ) -> bool:
-    let mut stack: List[u32] = []
     match pool.get(self_ty):
-        .TraitValue(_, _, _) => return true
+        .TraitValue(_, _, _) => true
         .Ref(inner, _, _) =>
             match pool.get(inner):
-                .TraitValue(def, _, _) => stack.push(def)
-                _ => return false
-        _ => return false
+                .TraitValue(def, _, _) => reaches(pool, def, trait_, supertraits)
+                _ => false
+        _ => false
+
+## Whether the trait `from` is `trait_` or names it among its supertraits,
+## which `supertraits` gives a trait's own of, at any depth. Cost: each once.
+pub fn reaches(pool: *mut Pool, from: u32, trait_: u32, supertraits: fn(u32) -> List[u32]) -> bool:
+    let mut stack: List[u32] = [from]
     let mut seen: Set[u32] = Set::new()
     while true:
         let .Some(t) = stack.pop() else:

@@ -152,8 +152,8 @@ pub struct Generic {
     pub variance: i8,
     /// A struct's, enum's or alias's lifetime parameter
     /// (`ref.lifetime.struct`, `ref.lifetime.enum`, `ref.lifetime.alias`):
-    /// it follows the type parameters, and its argument is always
-    /// [`lifetime_arg`].
+    /// it follows the type parameters, and its argument is always one
+    /// local reference slot (`is_lifetime_arg`).
     pub lifetime: bool,
     /// A type parameter bounded by a declared lifetime, as `F < Fn() ->
     /// void & 'a` (`ref.generic.outlives`): that lifetime's 1-based place
@@ -212,7 +212,11 @@ pub(crate) fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
     v.literal(|p| names.paths.segment(p).to_owned())
 }
 
-/// Whether `t` is [`lifetime_arg`].
+/// Whether `t` is the argument of a struct, enum or trait lifetime
+/// parameter: one local reference slot, so a value holds a local reference
+/// and its origins live in that slot (`ref.lifetime.struct`,
+/// `ref.lifetime.enum`, `ref.lifetime.trait.position`). Lifetimes themselves
+/// are not types: a signature's slot table names them ([`FnSig::lifetimes`]).
 #[must_use]
 pub(crate) fn is_lifetime_arg(pool: hd_types::Types<'_>, t: Ty) -> bool {
     matches!(
@@ -388,9 +392,9 @@ pub struct CallAttrs {
     pub intrinsic: Option<Symbol>,
     /// The operation of a bare `@intrinsic` or compiler-supplied language method.
     pub builtin: Option<BuiltinOp>,
-    /// The `@inline` or `@cold` line, as one of `INLINE_AUTO`,
-    /// `INLINE_ALWAYS`, `INLINE_NEVER` and `COLD`, or 0
-    /// (`annot.inline.recognized`).
+    /// The `@inline` or `@cold` line, by the numbers of
+    /// `selfhost/src/resolve/item.hd`: 1 for `.Auto`, 2 for `.Always`,
+    /// [`INLINE_NEVER`] and [`COLD`], or 0 (`annot.inline.recognized`).
     pub inline: u8,
     /// The std-internal `@allocator` line, or `AllocKind::None` (#3119).
     pub alloc: AllocKind,
@@ -665,10 +669,6 @@ pub struct AliasUse {
     pub goals: Vec<(u16, Ty, Ty)>,
 }
 
-/// `CallAttrs::inline` of `@inline` and `@inline(.Auto)`.
-pub const INLINE_AUTO: u8 = 1;
-/// `CallAttrs::inline` of `@inline(.Always)`.
-pub const INLINE_ALWAYS: u8 = 2;
 /// `CallAttrs::inline` of `@inline(.Never)`.
 pub const INLINE_NEVER: u8 = 3;
 /// `CallAttrs::inline` of `@cold`.
@@ -818,28 +818,6 @@ impl Item {
             ItemData::Fn(_, a) => Some(a),
             _ => None,
         }
-    }
-    /// A struct's or enum's attributes.
-    #[must_use]
-    pub(crate) fn type_attrs(&self) -> Option<&TypeAttrs> {
-        match &self.data {
-            ItemData::Struct(_, a) | ItemData::Enum { attrs: a, .. } => Some(a),
-            _ => None,
-        }
-    }
-    /// Attributes on all nominal values, including newtype bases.
-    #[must_use]
-    pub fn value_attrs(&self) -> Option<&TypeAttrs> {
-        match &self.data {
-            ItemData::Newtype(_, attrs, _) => Some(attrs),
-            _ => self.type_attrs(),
-        }
-    }
-
-    #[must_use]
-    pub fn excludes_auto_clone(&self) -> bool {
-        self.value_attrs()
-            .is_some_and(|a| a.not_clone || a.has_drop)
     }
 
     /// A trait's direct supertraits; none for any other item.

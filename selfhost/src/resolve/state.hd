@@ -31,9 +31,9 @@ use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.{Iface, Implemented, Store, templates_by_trait}
+use pkg.resolve.world.{Iface, Implemented, Store, package_of, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
-use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT, GENERIC_PARAMETER_LIST}
 use pkg.types.few.Few
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
@@ -148,8 +148,8 @@ pub struct Unit:
     own_derivations: Map[u32, List[*Item]]? = .None
     # The unit's own derive templates, by the trait each is for.
     templates: Map[u32, u32]? = .None
-    # By trait, its template in another unit, and how many units were open
-    # when they were asked: one opened since may have it.
+    # By trait, its template in another unit, and how many units of its package
+    # were asked: one opened since may have it.
     beyond: Map[u32, (u32?, usize)] = {}
     ## Which declarations of the unit's closure name each other.
     pub mutual: *mut Mutual
@@ -530,8 +530,8 @@ impl Unit:
     ## own, else that of the unit that declares the trait, else that of an
     ## open unit of its package, through which a derivation names the trait.
     ## Cost: the first ask of a unit reads its items once, and the first of
-    ## another unit its templates; each later one is a probe, until another
-    ## unit is open.
+    ## another unit its templates; for a trait, each unit of the package is
+    ## asked once.
     pub fn template_of(&mut self, trait_def: u32) -> u32?:
         if self.templates.is_none():
             own := [for (_, it) in &self.own if it.is_template() => *it]
@@ -539,12 +539,12 @@ impl Unit:
         match self.templates.as_ref()?.get(&trait_def).copied():
             .Some(own) => return .Some(own)
             .None => pass
-        match self.beyond.get(&trait_def).copied():
-            .Some((found, asked)) if asked == self.store.units.len() => return found
-            _ => pass
-        found := self.template_beyond(trait_def)
-        self.beyond[trait_def] = (found, self.store.units.len())
-        found
+        let (found, asked) = self.beyond.get(&trait_def).copied().unwrap_or((.None, 0))
+        if found.is_some():
+            return found
+        next := self.template_beyond(trait_def, asked)
+        self.beyond[trait_def] = next
+        next._0
 
     ## Whether an implementation of the types `head` is broken, so that it may
     ## hold any member (`grammar.recovery.item`); its error is reported where
@@ -555,25 +555,27 @@ impl Unit:
         all.extend(self.inherent_of(.Prim(u8(POISONED))))
         all.iter().any(fn(it): is_poisoned(*(*it)))
 
-    # The template of `trait_def` in another unit.
-    fn template_beyond(&mut self, trait_def: u32) -> u32?:
-        home := self.unit_of(self.names.module_node(trait_def))?
+    # The template of `trait_def` in another unit, and how many units of its
+    # package have been asked: the first `asked` have none.
+    fn template_beyond(&mut self, trait_def: u32, asked: usize) -> (u32?, usize):
+        let .Some(home) = self.unit_of(self.names.module_node(trait_def)) else:
+            return (.None, 0)
         if home != self.r.unit:
             _ := self.store.open(&mut self.r.world, home)
-        package := home.split(".").next()
-        let mut asked = [home]
-        for (path, _) in &self.store.units:
-            if *path != home && path.split(".").next() == package:
-                asked.push(*path)
-        self.work += asked.len()
-        for path in &asked:
-            match self.store.units.get_mut(path):
-                .Some(i) =>
-                    match i.template_of(trait_def):
-                        .Some(found) => return .Some(found)
-                        .None => pass
-                .None => pass
-        .None
+        let mut paths: List[string] = if asked == 0: [home] else: []
+        let count: usize = 0
+        for units in self.store.packages.get(&package_of(home)):
+            # A session drops its last input's unit when it has another.
+            if asked < units.len():
+                paths.extend(units.slice(asked, units.len()))
+            count = units.len()
+        self.work += paths.len()
+        for path in &paths:
+            for i in self.store.units.get_mut(path):
+                match i.template_of(trait_def):
+                    .Some(found) => return (.Some(found), count)
+                    .None => pass
+        (.None, count)
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:
@@ -1096,9 +1098,11 @@ pub struct Lower:
     ## What a local declaration sees around it: every enclosing list and
     ## whether an impl or trait is among the declarations.
     pub outer_raw: List[usize] = []
+    ## The declaration whose body is lowered in, or the module.
+    pub within: usize = 0
     pub outer_has_self: bool = false
     # The names of `outer_raw`'s parameters, read on the first use.
-    outer_names: Map[u32, bool]? = .None
+    outer_names: Map[u32, Span?]? = .None
     ## The generic lists a local declaration takes as its own.
     pub outer_lists: List[usize] = []
     pub outer_self: usize? = .None
@@ -1187,21 +1191,33 @@ impl Lower:
     ## around this local one: one probe per use after one pass over the
     ## enclosing lists.
     pub fn is_outer(&mut self, name: u32) -> bool:
+        self.outer_at(name).is_some()
+
+    ## Where the declaration of the body around names its parameter `name`.
+    pub fn within_at(&self, name: string) -> Span?:
+        for list in self.src.child(self.within, GENERIC_PARAMETER_LIST):
+            for g in self.src.children(list):
+                for t in self.src.name(g):
+                    if self.src.text(t) == name:
+                        return .Some(self.src.token_span(t))
+        .None
+
+    ## Where the declaration around this local one names its parameter `name`:
+    ## no place for `Self`. `.None` when none does ([`Lower.is_outer`]).
+    pub fn outer_at(&mut self, name: u32) -> Span??:
         if self.outer_raw.is_empty() && !self.outer_has_self:
-            return false
+            return .None
         if self.outer_names.is_none():
-            let mut found: Map[u32, bool] = {}
+            let mut found: Map[u32, Span?] = {}
             for gl in &self.outer_raw:
                 for g in self.src.children(*gl):
                     match self.src.name(g):
-                        .Some(t) => found[self.sym(t)] = true
+                        .Some(t) => found[self.sym(t)] = .Some(self.src.token_span(t))
                         .None => pass
             if self.outer_has_self:
-                found[self.names.sym("Self")] = true
+                found[self.names.sym("Self")] = .None
             self.outer_names = .Some(found)
-        match &self.outer_names:
-            .Some(found) => found.contains_key(&name)
-            .None => false
+        self.outer_names.as_ref().and_then(fn(found): found.get(&name).copied())
 
 ## A generic parameter in scope, by kind.
 pub enum Param:

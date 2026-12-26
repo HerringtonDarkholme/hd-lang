@@ -6,32 +6,28 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $byte i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $found_hash i32) (local $found i32) (local $fallback i32) (local $t2 i32)
     ;; 10 |     for byte in text.bytes():
-    local.get $text.0
     local.get $text.1
-    i32.const 0
-    local.set $text.0
     local.set $t0
-    local.set $t1
     block
       loop
-        local.get $text.0
-        local.get $text.1
+        local.get $t1
+        local.get $t0
         i32.ge_u
         br_if 1
-        local.get $text.0
+        local.get $t1
         i32.const 1
         i32.add
-        local.tee $text.0
+        local.tee $t1
         i32.const 1
         i32.sub
         local.tee $byte
-        local.get $t0
+        local.get $text.1
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $text.0
         local.get $byte
         i32.add
         i32.load8_u $heap
@@ -270,8 +266,7 @@
             br 1
           end
           i32.const 0
-          i32.const 0
-          local.set $byte
+          local.tee $byte
           local.set $entry
         end
         block

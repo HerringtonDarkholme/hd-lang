@@ -14,6 +14,7 @@ app/main/main#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/rt.bytes/signed_width#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0

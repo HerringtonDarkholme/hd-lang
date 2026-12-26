@@ -154,7 +154,7 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base
             |(def, [declared, owned, inliner, discardable])| CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
-                operation: env.builtin(def),
+                operation: env.p.items.get(def).and_then(hd_iface::Item::builtin),
                 declared,
                 owned,
                 inliner,

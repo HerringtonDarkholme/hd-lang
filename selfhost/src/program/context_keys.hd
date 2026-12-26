@@ -2,7 +2,6 @@
 ## row, or, for a module's initializer, which has no signature, those that its
 ## body reads and binds nowhere. Scripts infer their entry row so
 ## (`module.init.script-profile`); another initializer has none.
-use std.testing.assert_equal
 use pkg.mono.keys.canons
 use pkg.mono.declarations.Declarations
 use pkg.program.build.Build

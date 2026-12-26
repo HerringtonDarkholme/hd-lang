@@ -3,24 +3,22 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self i32) (local $t2 f64)
+  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $self i32) (local $t2 f64)
     ;; 9 |     for k in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $a
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $a
     i32.load $heap
     local.set $a
     block
-      local.get $t0
+      local.get $t1
       local.get $n
       i32.ge_u
       br_if 0
     ;; 10 |         total += a[i][k] * t[j][k]
       local.get $i
-      local.get $t1
+      local.get $t0
       i32.ge_u
       if
         i32.const 311 ;; &"index-out-of-bounds"
@@ -33,11 +31,11 @@
       end
     ;; 9 |     for k in 0..n:
       loop
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 10 |         total += a[i][k] * t[j][k]
         local.get $a
         local.get $i
@@ -112,7 +110,7 @@
         f64.add
         local.set $total
     ;; 9 |     for k in 0..n:
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.lt_u
         br_if 0

@@ -41,9 +41,9 @@ fn two_fields(name: usize) -> *mut B:
 @inline(.Never)
 fn guarded(name: usize) -> *mut B:
     o := make(name)
+    match o:
 > app/main/guarded
 >   release *mut app.main.B (last use)
-    match o:
         .Some(p) if p.name > 2 => p
         _ => box(B { name: 0 })
 
@@ -146,9 +146,9 @@ fn two_fields(name: usize) -> *mut B:
 @inline(.Never)
 fn guarded(name: usize) -> *mut B:
     o := make(name)
+    match o:
 > app/main/guarded
 >   release *mut app.main.B (last use)
-    match o:
         .Some(p) if p.name > 2 => p
         _ => box(B { name: 0 })
 

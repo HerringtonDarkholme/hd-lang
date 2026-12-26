@@ -7,8 +7,13 @@
 #   NAME.wasm    the module, which runs on V8 and on Wasmtime
 #   NAME.inputs  stage0's pin and the inputs it was built from, which
 #                crates/hd_stages/build.rs compares with the checkout
-# and for a line with `of`, NAME.columns in place of the module: what
-# src/bin/columns.hd writes of the files after `of`.
+# and for a line with `of`, NAME.files in place of the module: what
+# src/bin/std_files.hd writes of the files after `of`.
+#
+# Up to four stages build at once, and no more than HD_JOBS or the cores. Each
+# gets half of those as its threads: the end of a build runs on one. Unasked,
+# `hd` takes only the cores that the last minute's load left free
+# (cli.jobs.default), which is one after a test run or a cargo build.
 #
 # cost: one read of each input; a stage whose inputs are those of its module
 # builds nothing, and stage0 is not asked for. An edit of std lexes all of it
@@ -32,15 +37,37 @@ record() {
     }' -- "$@"
 }
 
-hd=
+# build NAME PACKAGE RECORD: the module or the files of one stage, whose
+# inputs are in the folder PACKAGE of build/ and written down in RECORD.
+build() {
+  set -euo pipefail
+  local name="$1" package="$out/build/$2" record="$out/$3" entry="src/bin/$1_stage.hd" made="$1.wasm"
+  if [[ -f "$package.texts" ]]; then entry=src/bin/std_files.hd made="$name.files"; fi
+  echo "build-stages.sh: building $made" >&2
+  # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.
+  (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
+  local module
+  module="$package/build/release/files/$(basename "$entry" .hd).wasm"
+  if [[ -f "$package.texts" ]]; then
+    # From the root, so each path is the one its reader looks for.
+    # shellcheck disable=SC2046 # the paths are words
+    (cd "$root" && "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $(cat "$package.texts"))
+    module="$out/.$made"
+  fi
+  # The record last: a run that stops between the two builds again.
+  mv "$module" "$out/$made"
+  mv "$record" "$out/$name.inputs"
+}
+
+stale=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
-  entry="src/bin/${name}_stage.hd" made="$name.wasm" texts=
+  made="$name.wasm" texts=
   if [[ "$inputs" == *" of "* ]]; then
-    entry=src/bin/columns.hd made="$name.columns"
+    made="$name.files"
     # shellcheck disable=SC2086 # the folders are words
-    texts="$(cd "$root" && find ${inputs##* of } -type f -name '*.hd' | LC_ALL=C sort)"
+    texts="$(cd "$root" && find ${inputs##* of } -type f \( -name '*.hd' -o -name '*.md' \) | LC_ALL=C sort)"
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
@@ -68,18 +95,19 @@ while read -r name inputs; do
   for swap in $swaps; do cp "${swap#*=}" "$package/${swap%%=*}"; done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
-  [[ -n "$hd" ]] || hd="$(bash "$root/scripts/stage0.sh")"
-  echo "build-stages.sh: building $made" >&2
-  # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.
-  (cd "$package" && HD_CACHE="$out/cache" "$hd" build --release --engine node --format wasm "$entry")
-  module="$package/build/release/files/$(basename "$entry" .hd).wasm"
-  if [[ -n "$texts" ]]; then
-    # From the root, so each path is the one its reader looks for.
-    # shellcheck disable=SC2086 # the paths are words
-    (cd "$root" && HD_CACHE="$out/cache" "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $texts)
-    module="$out/.$made"
-  fi
-  # The record last: a run that stops between the two builds again.
-  mv "$module" "$out/$made"
-  mv "$record" "$out/$name.inputs"
+  [[ -z "$texts" ]] || printf '%s\n' "$texts" > "$package.texts"
+  # Names alone, since the path of the checkout may hold a space.
+  stale+="$(($(wc -c < "$record"))) $name ${package##*/} ${record##*/}"$'\n'
 done < <(tr -d '\r' < STAGES)
+[[ -n "$stale" ]] || exit 0
+
+hd="$(bash "$root/scripts/stage0.sh")"
+cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+at_once=$((cores < 4 ? cores : 4))
+export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2))
+export -f build
+# The largest first, so that none of them starts last and runs alone. When one
+# fails, the others still finish, and xargs gives the failure.
+# shellcheck disable=SC2016 # the inner shell reads its own arguments
+printf '%s' "$stale" | sort -rn | cut -d' ' -f2- |
+  xargs -P "$at_once" -n 3 bash -c 'build "$@"' build-stages.sh

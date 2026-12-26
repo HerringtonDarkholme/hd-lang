@@ -7,6 +7,8 @@
 //! What the members of the job's own component decide of each other, the
 //! stage works out as well (`pkg.program.component`).
 
+use std::sync::Arc;
+
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
@@ -17,7 +19,7 @@ use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_answers::{opt, unhex};
-use super::opt_stage::{self, Made, Message, Note};
+use super::opt_stage::{self, Made, Message, Note, Notes};
 use super::own::{Marking, Node, Settling};
 
 /// A body for the ownership passes: instance `(body.item, args)`.
@@ -347,7 +349,8 @@ impl Env<'_> {
     pub(super) fn summaries_answer(
         &self,
         words: &str,
-        notes: &mut Vec<Note>,
+        which: Notes,
+        notes: &mut Vec<Arc<Note>>,
         told: &mut Told,
     ) -> Option<Vec<u8>> {
         let bytes = unhex(words)?;
@@ -360,7 +363,7 @@ impl Env<'_> {
                 let mut w = Writer::default();
                 self.summary_words(node, &mut w);
                 let settled = w.bytes.first() == Some(&1);
-                (w.bytes, settled)
+                (w.bytes, settled || which == Notes::All)
             });
             w.bytes.extend(answer);
         }

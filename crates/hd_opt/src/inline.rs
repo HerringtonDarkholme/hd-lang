@@ -1,6 +1,5 @@
 //! What the driver answers the hd inliner (`selfhost/src/inline`) with, in
-//! the terms both sides share: a declaration's inlining choice, and the bound
-//! on what one copy may add.
+//! the terms both sides share: the bound on what one copy may add.
 
 use hd_base::{DefId, Hash128, HashMap};
 use hd_tir::ir::Body;
@@ -9,24 +8,6 @@ use hd_tir::ir::Body;
 /// constants and strings), whatever its price, so that many literal
 /// rows cannot multiply by sites.
 pub const COPY_METADATA_BUDGET: usize = 1024;
-
-/// A declaration's inlining choice, decoded by the driver.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InlineHint {
-    /// No decorator: use the compiler's ordinary profile-dependent rule.
-    #[default]
-    Default,
-    /// Prefer a copy in every build, up to the hint threshold.
-    Auto,
-    /// Automatic binding of several shared inputs on local-reader targets.
-    Shared,
-    /// The only direct call of a private loop, in the named caller.
-    Single(DefId),
-    /// Require a copy at every statically known call.
-    Always,
-    /// Keep every call as a call.
-    Never,
-}
 
 /// Group the lazy body keys once. Decode a module for this query only
 /// if one of its functions is a candidate.

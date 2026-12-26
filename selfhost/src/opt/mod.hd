@@ -12,7 +12,6 @@ pub use self.{
     phases,
     pipeline,
     prove,
-    replay,
     stage,
     select,
     simd_cases,

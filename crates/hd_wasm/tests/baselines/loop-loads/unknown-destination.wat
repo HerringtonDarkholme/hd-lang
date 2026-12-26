@@ -3,8 +3,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $observe (param $header i32) (param $target i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 12 |     for index in 0..count:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

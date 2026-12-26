@@ -2,13 +2,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $count (param $xs i32) (param $n i32) (result i32) (local $hits i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $t2 i32) (local $value'2 i32) (local $self i32)
+  (func $count (param $xs i32) (param $n i32) (result i32) (local $hits i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $value'2 i32) (local $self i32)
     ;; 7 |     for row in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -16,15 +14,15 @@
       loop
         block
           block
-            local.get $t0
+            local.get $t1
             local.get $n
             i32.ge_u
             br_if 3
-            local.get $t0
+            local.get $t1
             local.tee $value'1
             i32.const 1
             i32.add
-            local.set $t0
+            local.set $t1
     ;; 8 |         for i in 0..9:
             i32.const 0
             local.set $t2
@@ -38,7 +36,7 @@
                   local.set $t2
     ;; 9 |             if xs[row][i] == 0:
                   local.get $value'1
-                  local.get $t1
+                  local.get $t0
                   i32.ge_u
                   if
                     i32.const 115 ;; &"index-out-of-bounds"

@@ -21,29 +21,27 @@
       i32.store $heap offset=8
     end
     ;; 8 |     for i in 0..n:
-    i32.const 0
-    local.set $size
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
+    local.set $size
     local.get $xs
     i32.load $heap
     local.set $xs
     local.get $n
-    local.get $t0
+    local.get $size
     i32.le_u
     if
       block
         loop
-          local.get $size
+          local.get $t0
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $size
+          local.get $t0
           local.tee $value
           i32.const 1
           i32.add
-          local.set $size
+          local.set $t0
     ;; 9 |         sum += xs[i]
           local.get $sum
           local.get $xs
@@ -61,18 +59,18 @@
     else
       block
         loop
-          local.get $size
+          local.get $t0
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $size
+          local.get $t0
           local.tee $value
           i32.const 1
           i32.add
-          local.set $size
+          local.set $t0
     ;; 9 |         sum += xs[i]
           local.get $value
-          local.get $t0
+          local.get $size
           i32.ge_u
           if
             i32.const 159 ;; &"index-out-of-bounds"

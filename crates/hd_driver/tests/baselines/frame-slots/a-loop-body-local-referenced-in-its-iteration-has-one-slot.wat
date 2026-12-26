@@ -2,8 +2,6 @@
 (module
   (func $each (param $k i64) (result i64) (local $sum i64) (local $t0 i64) (local $value i64)
     ;; 17 |     for i in 0..k:
-    i64.const 0
-    local.set $t0
     block
       loop
         local.get $t0

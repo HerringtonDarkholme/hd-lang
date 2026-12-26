@@ -905,10 +905,10 @@ pub fn read_body_knowing(
     read_packed(&mut r, end, &t)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
-## (`hd_tir::wire::write_body_in`): its item, its kind, then its columns.
-## `r` stands at the body, which ends at byte `end`.
+## (`hd_tir::wire::write_body_in`): its item, its kind, its columns, then where
+## the ids in `extra` are. `.None` when it does not end at byte `end`.
 pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
-    b := read_packed(r, end, t)?
+    b := read_plain(r, t)?
     if r.pos() == end: .Some(b) else: .None
 
 ## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
@@ -917,8 +917,14 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
     if usize(r.u32()) != told.len():
         return .None
     t := read_tables(r, pool, paths, told.types())?
+    b := read_plain(r, &t)?
+    told.learn(&t.made())
+    .Some(b)
+
+# A body of a talk after its tables.
+fn read_plain(r: &mut Reader, t: &Tables) -> Body?:
     # Its bytes go on after it, but it leaves no column out.
-    let mut b = read_rest(r, 0, &t, .Plain)?
+    let mut b = read_rest(r, 0, t, .Plain)?
     n := usize(r.u32())
     for id in &r.words(n):
         at := usize(*id) / ID_KINDS
@@ -929,10 +935,9 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
             _ => return .None
         if at >= b.extra.len():
             return .None
-        name_word(&mut b, &kind, at, &t)?
+        name_word(&mut b, &kind, at, t)?
     if !r.ok():
         return .None
-    told.learn(&t.made())
     .Some(b)
 
 # A stored body after its tables, up to byte `end`.

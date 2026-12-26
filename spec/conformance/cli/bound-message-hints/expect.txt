@@ -15,7 +15,7 @@ run: hd check --format json convert-fixed.hd
 stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
 run: hd check --format json convert.hd
 exit: 101
-stdout-json: [{"kind":"diagnostic","code":"ambiguous-method","message":"Packet: Convert[string], Convert[i32] fit this call: choose `Convert::[i32]::convert(packet)` or `Convert::[string]::convert(packet)`","line":15,"column":16,"file":"convert.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+stdout-json: [{"kind":"diagnostic","code":"ambiguous-method","message":"Packet: Convert[i32], Convert[string] fit this call: choose `Convert::[i32]::convert(packet)` or `Convert::[string]::convert(packet)`","line":15,"column":16,"file":"convert.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json derive.hd
 exit: 101
 stdout-json: [{"kind":"diagnostic","code":"mixed-derived-law","message":"`@derive` must list the traits a derived trait needs, and cannot mix with hand-written related traits; missing `PartialOrd`","line":1,"column":1,"file":"derive.hd"},{"kind":"diagnostic","code":"mixed-derived-law","message":"`@derive` must list the traits a derived trait needs, and cannot mix with hand-written related traits; missing `Eq`","line":5,"column":1,"file":"derive.hd"},{"kind":"summary","errors":2,"warnings":0,"status":101}]
@@ -40,7 +40,7 @@ exit: 101
 stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"(List[usize], i32) does not implement Display; use `debug(pair)`","line":3,"column":5,"file":"display-tuple.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json index-set.hd
 exit: 101
-stdout-json: [{"kind":"diagnostic","code":"trait-method-signature","message":"`index_set` differs from the trait's declaration: a parameter type; the trait takes 2 type arguments, `IndexSet[K, V]`, for the key and value types","line":6,"column":5,"file":"index-set.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+stdout-json: [{"kind":"diagnostic","code":"partial-generic-arguments","message":"`IndexSet` is written without all of its generic arguments","line":5,"column":6,"file":"index-set.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json list-add.hd
 exit: 101
 stdout-json: [{"kind":"diagnostic","code":"type-mismatch","message":"List[usize] does not implement `Add` for this operand; concatenate with `[left..., right...]`","line":2,"column":16,"file":"list-add.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]

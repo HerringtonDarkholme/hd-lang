@@ -5550,9 +5550,9 @@
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
           i32.const 592 ;; &"ready"
+          local.set $early
           i32.const 5
           local.set $tag.1
-          local.set $early
     ;; 19 |     if early:
           local.get $t1
           i32.load $heap
@@ -7766,9 +7766,9 @@
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
           i32.const 1028 ;; &"ready"
+          local.set $early
           i32.const 5
           local.set $tag.1
-          local.set $early
     ;; 19 |     if early:
           local.get $t1
           i32.load $heap

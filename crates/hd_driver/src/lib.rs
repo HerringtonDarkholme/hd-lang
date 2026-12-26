@@ -877,20 +877,6 @@ impl Output {
         Positions::new(pool, self)
     }
 
-    /// The syntax tree for one output file, reusing the parse retained by
-    /// this build when it has one. A warm cache hit may retain only source
-    /// text; analysis clients then materialize syntax without rechecking a
-    /// body or changing the ordinary Check entry.
-    #[must_use]
-    pub fn source_parse(&self, file: usize) -> Option<Arc<hd_syntax::Parse>> {
-        let input = self.position_inputs.get(file)?;
-        if let Some(parse) = &input.parse {
-            return Some(Arc::clone(parse));
-        }
-        let text = self.texts.get(file)?;
-        Some(Arc::new(hd_syntax::parse(text.as_bytes())))
-    }
-
     fn file_name(&self, s: Span) -> String {
         s.file
             .get()
@@ -3112,7 +3098,7 @@ impl SourceSet for SessionView<'_> {
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {
         self.inner.read(path)
     }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
         self.inner.precomputed_skim(path)
     }
     fn text(&self, path: &str) -> Option<Arc<str>> {
@@ -4264,8 +4250,7 @@ fn stored_output(
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept: a caller that needs one parses the text
-        // (`Output::source_parse`). The files share one empty input.
+        // No parse is kept. The files share one empty input.
         position_inputs: {
             let empty = Arc::new(positions::ModuleInput::default());
             vec![empty; n]
@@ -5278,7 +5263,10 @@ impl Run<'_> {
     /// Every task is added held, ranked by its critical path
     /// ([`Spawn::rank`], [`Self::task_cost`]), then released, so a long
     /// chain such as `std.http`'s check starts before short tasks that
-    /// became ready earlier (#2631).
+    /// became ready earlier (#2631). A unit's tasks run near each other
+    /// ([`Spawn::near`]): the thread that parsed its first module has the
+    /// tree its interface is read from, and the one that built its
+    /// interface has the build its modules are checked in.
     #[inline(never)]
     fn unit_graph(&self, sp: &dyn Spawn) {
         let g = &self.graph;
@@ -5360,6 +5348,9 @@ impl Run<'_> {
             let modules = &self.table.units[f.idx()].modules;
             deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
             let t = add(TaskKind::UnitIface(f.raw()), &deps);
+            if let Some(parse) = modules.iter().find_map(|m| parse_task[m.idx()]) {
+                sp.near(t, parse);
+            }
             iface_task[f.idx()] = Some(t);
         }
         if self.metadata_only {
@@ -5377,6 +5368,9 @@ impl Run<'_> {
             let mut deps = language_deps.clone();
             deps.extend(iface_task[f.idx()]);
             let hc = add(TaskKind::HeaderCheck(f.raw()), &deps);
+            if let Some(iface) = iface_task[f.idx()] {
+                sp.near(hc, iface);
+            }
             sp.edge(hc, pr);
         }
         // A program's collection crosses packages (`crates/hd_mono/DESIGN.md` §13.2): the
@@ -5439,6 +5433,9 @@ impl Run<'_> {
             deps.sort_stable_by_key(|t| t.0);
             deps.dedup();
             let prep = add(TaskKind::ModulePrep(u32_of(m)), &deps);
+            if let Some(iface) = iface_task[module.unit.idx()] {
+                sp.near(prep, iface);
+            }
             sp.edge(prep, pr);
             prep_task[m] = Some(prep);
         }
@@ -8034,7 +8031,7 @@ impl Run<'_> {
                 })
     }
 
-    /// The template text hashes (`HeaderSkeleton::template_text_hash`) of
+    /// The template text hashes (`FileSkim::template_text_hash`) of
     /// the user template modules in the closures of `units`, from their
     /// digests: every module with a tuple
     /// template, and every module with a derivation template whose trait
@@ -11866,7 +11863,7 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
-                body_calls: &|body, named| env.body_calls(body, named),
+                body_calls: &|bodies, named, each| env.body_calls(bodies, named, each),
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -12161,7 +12158,7 @@ impl Run<'_> {
     }
 }
 
-/// A file's code lines (`HeaderSkeleton::code_lines`) and length. A `check`
+/// A file's code lines (`FileSkim::code_lines`) and length. A `check`
 /// entry stores a byte offset as `(code line, offset from its start)`,
 /// which an edit of comments and blank lines keeps, since its key holds
 /// the lines' contents; an offset before the first code line stays raw.
@@ -12886,31 +12883,11 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// Whether `def` is `std.rt.memory.Buffer`: an ordinary struct of an
-    /// address and a capacity, whose room holds values of its type
-    /// argument (`module.rt.buffer.type`), so a type that holds one holds
-    /// those values too.
-    fn raw_buffer(&self, def: DefId) -> bool {
-        def.get().is_some() && def == self.run.known.buffer
-    }
     /// Whether `def` implements `std.rt.Drop`, so that releasing one of
     /// its values has work even when it holds no counted reference
     /// (`module.rt.drop.glue`).
     fn has_drop(&self, def: DefId) -> bool {
         self.drop_impls().contains(&def)
-    }
-    /// An enum's variant payload types as declared, over its own
-    /// parameters; `None` for any other item.
-    fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Enum { variants, .. } => Some(
-                variants
-                    .iter()
-                    .map(|v| v.fields.iter().map(|f| self.low(f.ty)).collect())
-                    .collect(),
-            ),
-            _ => None,
-        }
     }
 }
 
@@ -13182,10 +13159,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-
     /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
     /// which borrows through the parameters in its mask across calls that
     /// may write, and which a call may run where
@@ -13195,36 +13168,6 @@ impl Env<'_> {
             .summaries
             .as_ref()?
             .exclusive(self.run, self.node(def, args))
-    }
-
-    /// Whether `impl_` is a `@derive` implementation on a nominal
-    /// newtype: its methods forward to the base type's implementation,
-    /// so with erased newtypes calls use the base method directly and
-    /// no adapter instance is collected.
-    pub(crate) fn is_derived_newtype_impl(&self, impl_: DefId) -> bool {
-        let Some(it) = self.p.items.get(impl_) else {
-            return false;
-        };
-        let ItemData::Impl { self_ty, kind, .. } = &it.data else {
-            return false;
-        };
-        if *kind != hd_iface::ImplKind::Derived {
-            return false;
-        }
-        matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
-    }
-
-    /// The associated types a trait itself declares.
-    pub(crate) fn trait_assocs(&self, trait_: DefId) -> Vec<DefId> {
-        match self.p.items.get(trait_).map(|i| &i.data) {
-            Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The operation resolved at a compiler-supplied declaration.
-    pub(crate) fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
-        self.p.items.get(def)?.builtin()
     }
 
     /// The std items a host boundary calls: the host codecs of a
@@ -13648,15 +13591,6 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
-    fn has_private_field(&self, def: DefId) -> bool {
-        // ruled out: an anonymous sum has no nominal declaration.
-        if def.get().is_none() {
-            return false;
-        }
-        self.p.items.get(def).is_some_and(
-            |i| matches!(&i.data, ItemData::Struct(fs, _) if fs.iter().any(|f| !f.public)),
-        )
-    }
     fn path_hash(&self, def: DefId) -> Hash128 {
         self.run.names().path_hash(def)
     }
@@ -13692,15 +13626,6 @@ impl Env<'_> {
     /// Trait `trait_`'s direct supertraits; none for any other item.
     fn supertraits(&self, trait_: DefId) -> &[Ty] {
         self.p.items.get(trait_).map_or(&[], Item::supertraits)
-    }
-
-    /// Whether trait `trait_` declares a member that cannot work through a
-    /// trait value (`trait.dyn.member.unavailable`). A `&self` or
-    /// `&mut self` method can (`trait.dyn.member.other-with-opaque`): a trait
-    /// value meets its trait's and supertraits' bounds whatever their
-    /// receivers.
-    fn has_unavailable_member(&self, trait_: DefId) -> bool {
-        hd_iface::declares_assoc_function(|d| self.p.items.get(d), trait_)
     }
 }
 

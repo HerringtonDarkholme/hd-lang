@@ -7,10 +7,8 @@
     local.get $self.limit
     local.get $self.start
   )
-  (func $dynamic (param $values.0 v128) (param $values.1 v128) (param $limit i32) (result i32) (local $total i32) (local $self.start i32) (local $old i32) (local $t0 i32)
+  (func $dynamic (param $values.0 v128) (param $values.1 v128) (param $limit i32) (result i32) (local $total i32) (local $t0 i32) (local $old i32) (local $t1 i32)
     ;; 46 |     for index in Window { start: 0, limit: limit }:
-    i32.const 0
-    local.set $self.start
     block
       br 0
     end
@@ -20,15 +18,15 @@
           block
             block
               block
-                local.get $self.start
+                local.get $t0
                 local.get $limit
                 i32.ge_u
                 br_if 5
-                local.get $self.start
+                local.get $t0
                 local.tee $old
                 i32.const 1
                 i32.add
-                local.set $self.start
+                local.set $t0
                 br 1
               end
             end
@@ -46,10 +44,10 @@
             i32.shl
             i32.const 0
             i32.sub
-            local.set $t0
+            local.set $t1
             i32.const 128
-            local.get $t0
-            local.get $t0
+            local.get $t1
+            local.get $t1
             i32.const 16
             i32.ge_u
             select

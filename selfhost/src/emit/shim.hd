@@ -18,10 +18,18 @@ use pkg.tir.body.Body
 use pkg.tir.tag.CALL
 use pkg.types.pool.VOID
 
-## The units of the shims `asked` names, in order, then of each one they
-## reach, in the order the units before it ask.
-pub fn units(em: &mut Em, asked: List[ShimRequest]) -> List[Result[Unit, string]]:
+## The units of the shims `asked` names, in order. With `had`, the keys of
+## shims that the link has, then also of each other one that they reach, in the
+## order the units before it ask.
+pub fn units(
+    em: &mut Em,
+    asked: List[ShimRequest],
+    had: List[Hash128]?,
+) -> List[Result[Unit, string]]:
+    follows := had.is_some()
     let mut seen: Map[Hash128, bool] = {}
+    for key in had.unwrap_or([]):
+        seen[key] = true
     let mut queue: List[ShimRequest] = []
     let mut out: List[Result[Unit, string]] = []
     let mut next = asked
@@ -34,8 +42,8 @@ pub fn units(em: &mut Em, asked: List[ShimRequest]) -> List[Result[Unit, string]
             break
         made := unit(em, ask)
         next = match &made:
-            .Ok(u) => u.shims.clone()
-            .Err(_) => []
+            .Ok(u) if follows => u.shims.clone()
+            _ => []
         out.push(made)
         k += 1
     out
@@ -135,7 +143,7 @@ tests:
                 let t = enum_of(&mut em.link.cx, 20, [[], [s], [s, s]])
                 for k in 1..depth:
                     t = enum_of(&mut em.link.cx, 20 + k, [[], [t], [t, s]])
-                made := units(&mut em, [release(t)])
+                made := units(&mut em, [release(t)], .Some([]))
                 # A level's release asks for the next one's and no other.
                 assert_equal(made.len(), usize(depth))
                 let ops: usize = 0
@@ -147,6 +155,23 @@ tests:
                 # Nothing of a shim's body outlives its unit.
                 assert_equal(em.held_bodies(), 0)
 
+    it("makes the asked shims alone, or with those they reach that the link lacks"):
+        make := fn(had: List[Hash128]?) -> List[Result[Unit, string]]:
+            let mut em = emitter(false)
+            s := u32(STRING)
+            let t = enum_of(&mut em.link.cx, 20, [[], [s], [s, s]])
+            for k in 1..6:
+                t = enum_of(&mut em.link.cx, 20 + k, [[], [t], [t, s]])
+            units(&mut em, [release(t)], had)
+        assert_equal(make(.None).len(), 1)
+        all := make(.Some([]))
+        assert_equal(all.len(), 6)
+        # The third asks for the fourth, whose own the link has too then.
+        fourth := match &all[2]:
+            .Ok(u) => u.shims[0].key
+            .Err(why) => panic(why.clone())
+        assert_equal(make(.Some([fourth])).len(), 3)
+
     it("opens a nested tuple in locals in steps linear in its levels"):
         let mut each: List[u64] = []
         for depth in [50u32, 200]:
@@ -157,7 +182,7 @@ tests:
                 t = tuple(&mut em.link.cx, &[s, t])
             ask := release(t)
             before := em.steps
-            made := units(&mut em, [ShimRequest { ...ask, by_value: true }])
+            made := units(&mut em, [ShimRequest { ...ask, by_value: true }], .None)
             # Every string is counted here: no level asks for a shim.
             assert_equal([for u in &made => u.is_ok()], [true])
             each.push((em.steps - before) / u64(depth))
@@ -165,4 +190,4 @@ tests:
 
     it("refuses a shim of a type that counts one address"):
         let mut em = emitter(false)
-        assert_equal(units(&mut em, [release(u32(STRING))])[0].is_err(), true)
+        assert_equal(units(&mut em, [release(u32(STRING))], .None)[0].is_err(), true)

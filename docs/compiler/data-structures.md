@@ -17,9 +17,9 @@ contract. §3.11 to §3.23 describe each structure.
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `hd_types::pool` |
 | diagnostics and fix-its | §3.8 | `hd_diag::buf::DiagBuf` |
 | tokens and line tables | §3.11 | `hd_syntax::TokenBuf` |
-| layout cursor | §3.12 | `hd_syntax::LayoutCursor` |
+| layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
 | green tree and its wire form | §3.13 | `hd_syntax::GreenTree` |
-| header skeleton, item index | §3.14 | `hd_syntax::HeaderSkeleton`, `Parse::items` |
+| file skim, item index | §3.14 | `hd_syntax::FileSkim`, `Parse::items` |
 | name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::impls::ImplTable` |
@@ -224,7 +224,7 @@ Each body's columns are built fresh, not reused per worker.
 - Line and column are computed only when output is rendered.
 - A body stores spans as `NodeIdx` (TIR's `syn` column).
 - In a `check` entry, positions are written relative to the module's
-  code lines (the skeleton's `code_lines`), so a comment or blank-line
+  code lines (the skim's `code_lines`), so a comment or blank-line
   edit moves them without changing the module's semantic key.
 - **Token anchors.** An interface row stores locations as
   `hd_iface::anchor::Anchor { decl, member, tok, count }`: the
@@ -540,13 +540,15 @@ token columns, and parse errors go to the diagnostics.
   and truncated to a checkpoint after a failed attempt. The tree is built
   from the events in one pass after parsing.
 
-### 3.14 The Header Skeleton And The Item Index
+### 3.14 The File Skim And The Item Index
 
-**The skeleton** is the header pass's output for one file,
-`HeaderSkeleton`: `source_hash`, `api_text_hash`, `template_text_hash`, `token_hash` (the code
-lines without plain comments, so a comment edit keeps it), `code_lines`,
-`bodies` (byte ranges of each header and body, with the header's kind),
-`uses` and `test_uses` (byte ranges of `use` lines) and `broken`.
+**The skim** is what a file's tokens say of it, a function of its text
+alone. `selfhost/src/syntax/file_skim.hd` makes it and `hd_syntax::FileSkim`
+reads it: `source_hash`, `api_text_hash`, `template_text_hash`,
+`token_hash` (the code lines without plain comments, so a comment edit
+keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
+shapes, the paths of a `tests:` block's uses, and flags such as whether the
+file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse::items`): the
 header node of each top-level item except `use` and error nodes, in
@@ -555,7 +557,7 @@ item that holds a node.
 
 An interface cache miss fully parses every file of the unit
 (`hd_driver::Run::unit_iface`). The syntax stage gives a file's tokens, its
-skeleton and its tree from one lexing.
+skim and its tree from one lexing.
 
 That full parse is rarely wasted. The interface key holds
 the unit's API text and what its headers read: each read unit's

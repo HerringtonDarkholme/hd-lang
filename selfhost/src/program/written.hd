@@ -102,7 +102,7 @@ pub fn dispatcher(build: &Build, item: u32, arms: &List[u32?], steps: bool) -> B
         if steps: step_pick_body(cx, item, &arms) else: crossing_run_body(cx, item, &arms)
     )
 
-## What the driver says of a type for the body that intrinsic writes at it:
+## What the program says of a type for the body that an intrinsic writes at it:
 ## a number, the traits it serves, or its code's type.
 pub trait Says:
     ## The interface number of a trait value, a type's number, or the build's.

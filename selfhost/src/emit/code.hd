@@ -35,7 +35,7 @@ use pkg.emit.op.{
     UNREACHABLE,
     V128_CONST,
 }
-use pkg.emit.layout.Leaf
+use pkg.emit.layout.{Leaf, outermost}
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
 use pkg.emit.unit.{
@@ -507,9 +507,10 @@ impl Code:
             self.set(xs[k])
         xs
 
-    ## Stores locals `xs` as `leaves` at the address in local `at`.
+    ## Stores locals `xs`, which hold one value, as `leaves` at the address in
+    ## local `at`.
     pub fn store_locals(&mut self, at: u32, leaves: &List[Leaf], xs: &List[u32]) -> void:
-        for k in 0..xs.len():
+        for k in outermost(leaves):
             self.get(at)
             self.get(xs[k])
             self.store_leaf(&leaves[k], 0)

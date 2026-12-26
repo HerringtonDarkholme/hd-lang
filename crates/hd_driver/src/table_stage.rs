@@ -7,6 +7,7 @@
 //! Cost: one answer per distinct question of the job.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
@@ -20,7 +21,7 @@ use hd_wasm::ported::{Program, TableAsks};
 use super::Env;
 use super::collect_stage::Given;
 use super::opt_answers::unhex;
-use super::opt_stage::{Made, Message, Note, TABLES};
+use super::opt_stage::{Made, Message, Note, Notes, TABLES};
 
 /// What a job's result says after its status (`pkg.tables.program`).
 const MADE: u8 = 0;
@@ -71,7 +72,7 @@ impl Env<'_> {
                     .ok_or("a type has no wire form".to_owned())
             },
             &mut |request, notes, told| self.link_answer(request, notes, told, &link),
-            |r, told| self.read_tables(r, told),
+            |r, told, _| self.read_tables(r, told),
         );
         match made {
             Ok(Made::Done(done)) => done,
@@ -84,13 +85,13 @@ impl Env<'_> {
     pub(super) fn link_answer(
         &self,
         request: &str,
-        notes: &mut Vec<Note>,
+        notes: &mut Vec<Arc<Note>>,
         told: &mut Told,
         link: &OfLink<'_>,
     ) -> Vec<u8> {
         let of_link = request.starts_with("t_") || request.starts_with("e_");
         if !of_link && !request.starts_with("c_") {
-            return self.noted_answer(request, notes, told);
+            return self.noted_answer(request, Notes::Kept, notes, told);
         }
         crate::work::stage_ask();
         let mut w = Writer::default();

@@ -10,17 +10,12 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $back (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     values.into_iter().rev().next()
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    local.set $values.buffer.ptr
-    local.set $values.buffer.capacity
     block
       i32.const 0
       local.get $values.len
       i32.ge_u
       br_if 0
-      i32.const 1
-      local.get $values.buffer.capacity
+      local.get $values.buffer.ptr
       local.get $values.len
       i32.const 1
       i32.sub
@@ -30,10 +25,11 @@
       i32.add
       i32.load $heap
       local.set $t0
+      i32.const 1
       local.set $t1
     end
-    local.get $values.buffer.capacity
     local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
     i32.const 0
     local.get $values.len
     call $rt:release_spilled

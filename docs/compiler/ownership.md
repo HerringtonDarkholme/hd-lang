@@ -163,7 +163,7 @@ and no write through another reference, in every build: the referent is
 frozen for the call (`ref.excl.shared`), a `*mut` write to it panics
 first (`ref.excl.alias.conflict`), and std's raw writes never reach it
 (`module.rt.ptr.write.shared`). A read there borrows across both
-(`own/derive.rs`, `frozen_params`), as a load there leaves a loop that
+(`selfhost/src/own/derive_source.hd`, `frozen`), as a load there leaves a loop that
 writes.
 
 **Elements of a room a local owns.** A buffer room owned by a local or
@@ -179,7 +179,7 @@ change the room while the copy lives:
 - a call that may write and is given an address made from a room
   pointer, or a value that holds one.
 
-`own/derive/rooms.rs` finds the last kind with one forward walk over
+`selfhost/src/own/rooms.hd` finds the last kind with one forward walk over
 def-use. An address can go where the walk cannot follow: stored through a
 reference, kept by a call, captured, or put in a context. Its owner is then
 exposed, and its room is heap memory as before. The verifier's invariant 23

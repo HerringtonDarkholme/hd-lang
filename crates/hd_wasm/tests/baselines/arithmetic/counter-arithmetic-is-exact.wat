@@ -4,8 +4,6 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $unbounded (param $n i32) (result i32) (local $h i32) (local $t0 i32) (local $value i32)
     ;; 24 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

@@ -1,0 +1,69 @@
+# @dump: stdout
+# @build: std | std checked | std release
+# expected: a wait marks no object, whatever the program holds, until enough candidates make a collection due
+# A dropped copy of the hub's reference makes the hub a candidate before each
+# wait, and the hub reaches every knot. A collection at each wait marks 20
+# times 101 objects, and 80 times 401.
+# One dropped ring can hold any amount of memory, so a heap that doubled
+# makes a collection due too: 300 MB of garbage stays within 8 MiB and what one
+# wait adds.
+use std.console.{Console, println}
+use std.rt.checked.released
+use std.rt.cycle.{marked, pending}
+use std.rt.memory.pages
+use std.testing.assert
+use std.time.{Clock, ms, sleep}
+
+struct Knot:
+    links: List[*mut Knot]
+    bytes: List[u8] = []
+
+impl !Copy for Knot
+
+fn knot() -> *mut Knot:
+    box(Knot { links: [] })
+
+fn wheel(width: usize) -> *mut Knot:
+    hub := knot()
+    for _ in 0..width:
+        spoke := knot()
+        spoke.links.push(hub)
+        hub.links.push(spoke)
+    hub
+
+fn marked_by_waits!(width: usize, waits: usize) -> usize $ Clock:
+    hub := wheel(width)
+    before := marked()
+    for _ in 0..waits:
+        held := [hub]
+        assert(held.len() == 1)
+        sleep!(ms(1))
+    assert(hub.links.len() == width, "the wheel stays alive")
+    marked() - before
+
+# More dropped rings than the collector's first threshold, one a wait.
+fn left_by_waits!(waits: usize) -> usize $ Clock:
+    let most: usize = 0
+    for _ in 0..waits:
+        for _ in 0..500:
+            _ := wheel(1)
+        sleep!(ms(1))
+        most = if pending() > most: pending() else: most
+    most
+
+# A megabyte in a dropped ring before each wait.
+fn pages_for_garbage!(waits: usize) -> usize $ Clock:
+    before := pages()
+    for _ in 0..waits:
+        ring := wheel(1)
+        ring.bytes.resize(1000000, 1)
+        sleep!(ms(1))
+    pages() - before
+
+pub fn main!() -> void $ Console + Clock:
+    println("20 waits over 101 objects marked ${marked_by_waits!(100, 20)}")
+    println("80 waits over 401 objects marked ${marked_by_waits!(400, 80)}")
+    assert(left_by_waits!(60) <= 11000, "garbage is collected once it is due")
+    grew := pages_for_garbage!(300)
+    # Checked frees quarantine blocks; only the normal allocator reuses them.
+    assert(released() != 0 || grew <= 160, "300 MB of garbage took $grew pages")

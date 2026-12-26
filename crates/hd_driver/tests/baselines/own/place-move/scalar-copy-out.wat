@@ -262,7 +262,7 @@
     ;; 60 |     xs[i] = c
     i64.store $heap offset=24
   )
-  (func $counted (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $previous.name.0 i32) (local $t3 i64)
+  (func $counted (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 35 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -313,11 +313,11 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $previous.name.0
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $previous.name.0
+      local.get $t3
       call $rt:release_ref
     end
     local.get $xs
@@ -327,9 +327,9 @@
     i32.mul
     i32.add
     local.set $xs
-    local.set $t3
+    local.set $t4
     local.get $xs
-    local.get $t3
+    local.get $t4
     i64.store $heap offset=8
     local.get $xs
     ;; 35 |     let mut c = xs[i]

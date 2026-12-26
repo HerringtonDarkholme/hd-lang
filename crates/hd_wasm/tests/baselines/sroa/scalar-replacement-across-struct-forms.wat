@@ -62,9 +62,9 @@
   )
   (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $p.second i64) (local $i i64)
     ;; 62 |     let mut p = Pair::[i64] { first: 1, second: 2 }
-    i64.const 1
     i64.const 2
     local.set $p.second
+    i64.const 1
     local.set $p.first
     ;; 64 |     while i < n:
     block
