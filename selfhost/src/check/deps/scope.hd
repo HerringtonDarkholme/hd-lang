@@ -167,19 +167,18 @@ impl Nodes:
     pub fn provider(&self, n: u32) -> Scope?:
         if !self.holds(n):
             return .None
-        let at: Above = (n, NONE)
-        while true:
-            p := usize(at._0)
+        let lo = usize(n)
+        let around = NO_LOOP
+        while lo != self.base:
+            p := usize(self.parent[lo - self.base])
             kind := self.src.kind(p)
-            bound := kind == CONTEXT_EXPR && self.src.child(p, BLOCK) == .Some(usize(at._1))
-            next := self.above(u32(p), false)
-            if bound || kind == CLOSURE_EXPR || kind == FN_DECL || next._0 == NONE:
-                lo := if bound: at._1 else: u32(p)
-                hi := u32(self.src.end(usize(lo)))
-                around := if bound: self.loop_of(lo) else: NO_LOOP
-                return .Some(Scope { lo, hi, around, binder: .None })
-            at = next
-        .None
+            if kind == CONTEXT_EXPR && self.src.child(p, BLOCK) == .Some(lo):
+                around = self.loop_of(u32(lo))
+                break
+            lo = p
+            if kind == CLOSURE_EXPR || kind == FN_DECL:
+                break
+        .Some(Scope { lo: u32(lo), hi: u32(self.src.end(lo)), around, binder: .None })
 
     ## Whether node `u` lies in scope `s`: after the binding in its suite, or
     ## around a binding expression's name.

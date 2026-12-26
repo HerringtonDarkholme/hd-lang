@@ -67,7 +67,6 @@ impl AnalysisSink for Recorder {
                     Severity::Warning,
                     span,
                     "synthetic analysis finding",
-                    None,
                 );
                 out.add_fix("rename it", FixSafety::Exact, &[(span, "entry")]);
             }
@@ -93,7 +92,6 @@ impl AnalysisSink for Recorder {
             Severity::Warning,
             span,
             "synthetic fetched debug finding",
-            None,
         );
         self.events
             .lock()

@@ -2040,6 +2040,8 @@ struct Run<'a> {
     /// Per module: what the ported check stage gave of it and of those it is
     /// checked with, whose first it is ([`Run::ported_bodies`]).
     ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
+    /// Per module: what its text is known by to the stages ([`Run::file_key`]).
+    file_keys: Vec<OnceLock<String>>,
     /// Per unit: its modules that one job checks ([`Run::checked_together`]).
     together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
@@ -3783,6 +3785,7 @@ fn run_setup<'r>(
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
         ported: (0..n).map(|_| OnceLock::new()).collect(),
+        file_keys: (0..n).map(|_| OnceLock::new()).collect(),
         together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         unsupported: Mutex::default(),
@@ -5247,7 +5250,7 @@ impl Run<'_> {
                         file: FileId::from_raw(u32_of(m)),
                         ..x.primary
                     };
-                    d.push(x.code, x.severity, span, &x.message, None);
+                    d.push(x.code, x.severity, span, &x.message);
                     for fix in &x.fixes {
                         // Parse spans are local to this module; the buffer
                         // already has fix columns for their remapped edits.
@@ -5893,7 +5896,7 @@ impl Run<'_> {
                 lo: 0,
                 hi: 0,
             });
-            d.push(*code, *severity, span, msg, None);
+            d.push(*code, *severity, span, msg);
             for label in labels {
                 if let Some(span) = self.place_label(label) {
                     d.add_label(span, &label.message);
@@ -6102,7 +6105,7 @@ impl Run<'_> {
             .map(|&m| {
                 let roots = self.table.use_roots(m);
                 let session = self.session_outer(m.idx());
-                let key = unit_stage::file_key(&self.texts[m.idx()]);
+                let key = self.file_key(m.idx());
                 (m, roots, session, key, self.entering(m.idx()))
             })
             .collect();
@@ -6342,6 +6345,12 @@ impl Run<'_> {
         }
     }
 
+    /// Module `m`'s [`unit_stage::file_key`], which each job that takes the
+    /// module names. Cost: one hash of the text a run.
+    fn file_key(&self, m: usize) -> &str {
+        self.file_keys[m].get_or_init(|| unit_stage::file_key(&self.texts[m]))
+    }
+
     /// The front stage's job for std's import index: every module of std
     /// that is no test, as one unit.
     fn std_job(&self) -> Vec<u8> {
@@ -6350,7 +6359,7 @@ impl Run<'_> {
             .filter(|(_, m)| usize::from(m.package) == std && m.role != Role::Test)
             .map(|(m, module)| {
                 let roots = self.table.use_roots(ModuleId::from_raw(u32_of(m)));
-                (module, roots, unit_stage::file_key(&self.texts[m]))
+                (module, roots, self.file_key(m))
             })
             .collect();
         let entering = unit_stage::Entering::default();

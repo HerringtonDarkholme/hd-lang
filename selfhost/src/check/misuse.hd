@@ -342,6 +342,7 @@ tests:
             for (body, says) in [
                 ("$name::named()", ""),
                 ("$name", "12 type-used-as-value: `$name` is a type, not a value"),
+                ("$name(1)", "12 unknown-name: `$name` is not defined"),
             ]:
                 found := first("${head}fn f[$name < Named]() -> i32:\n    $body\n")
                 assert_equal(found, says, reason=body)
