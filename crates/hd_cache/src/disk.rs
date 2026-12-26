@@ -5620,6 +5620,8 @@ mod packed {
             std::fs::create_dir_all(&dir)?;
             replace_file(&dir, &name, &builds.encode())?;
             let mut live = builds.toolchains();
+            // cost: only when a build is new; one small file for each path that
+            // an `hd` ran from, and those of paths that are gone go here.
             for entry in std::fs::read_dir(&dir)? {
                 let path = entry?.path();
                 if path.file_name().is_some_and(|n| *n == *name) {
@@ -7166,6 +7168,7 @@ mod packed {
                 let index: u64 = (0..SHARDS)
                     .map(|shard| store.index_dir(shard))
                     .filter(|dir| dir.exists())
+                    // cost: a test's index of a dozen entries.
                     .flat_map(|dir| std::fs::read_dir(dir).unwrap())
                     .map(|e| e.unwrap().metadata().unwrap().len())
                     .sum();
