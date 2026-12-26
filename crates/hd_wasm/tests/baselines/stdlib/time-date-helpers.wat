@@ -15,38 +15,34 @@
     local.get $t0
     i64.extend_i32_s
     local.set $t1
-    block
-      block
+    local.get $t1
+    i64.const 4
+    i64.rem_s
+    i64.eqz
+    if (result i32)
+      local.get $t1
+      i64.const 100
+      i64.rem_s
+      i64.const 0
+      i64.ne
+      i32.eqz
+      if (result i32)
         local.get $t1
-        i64.const 4
+        i64.const 400
         i64.rem_s
         i64.eqz
-        if
-          local.get $t1
-          i64.const 100
-          i64.rem_s
-          i64.const 0
-          i64.ne
-          i32.eqz
-          if (result i32)
-            local.get $t1
-            i64.const 400
-            i64.rem_s
-            i64.eqz
-          else
-            i32.const 1
-          end
-          local.set $t2
-        end
-        i64.const 29
-        i64.const 28
-        local.get $t2
-        select
-        local.set $t1
-        br 1
+      else
+        i32.const 1
       end
-      unreachable
+    else
+      i32.const 0
     end
+    local.set $t2
+    i64.const 29
+    i64.const 28
+    local.get $t2
+    select
+    local.set $t1
     i64.const 337
     local.get $t1
     i64.add
@@ -135,38 +131,34 @@
     local.get $t0
     i64.extend_i32_s
     local.set $t1
-    block
-      block
+    local.get $t1
+    i64.const 4
+    i64.rem_s
+    i64.eqz
+    if (result i32)
+      local.get $t1
+      i64.const 100
+      i64.rem_s
+      i64.const 0
+      i64.ne
+      i32.eqz
+      if (result i32)
         local.get $t1
-        i64.const 4
+        i64.const 400
         i64.rem_s
         i64.eqz
-        if
-          local.get $t1
-          i64.const 100
-          i64.rem_s
-          i64.const 0
-          i64.ne
-          i32.eqz
-          if (result i32)
-            local.get $t1
-            i64.const 400
-            i64.rem_s
-            i64.eqz
-          else
-            i32.const 1
-          end
-          local.set $t2
-        end
-        i64.const 29
-        i64.const 28
-        local.get $t2
-        select
-        local.set $t1
-        br 1
+      else
+        i32.const 1
       end
-      unreachable
+    else
+      i32.const 0
     end
+    local.set $t2
+    i64.const 29
+    i64.const 28
+    local.get $t2
+    select
+    local.set $t1
     i64.const 337
     local.get $t1
     i64.add

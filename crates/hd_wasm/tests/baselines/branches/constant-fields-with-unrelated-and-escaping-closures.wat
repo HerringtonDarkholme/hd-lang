@@ -45,9 +45,7 @@
     i32.const 32770
     call $rt:new/class-1
     local.tee $delta
-    ;; 29 |     let mut change = fn() -> void:
     i32.const 1
-    ;; 31 |     consume(change)
     i32.store $heap
     local.get $delta
     ;; 29 |     let mut change = fn() -> void:
@@ -73,13 +71,11 @@
     ;; 32 |     if record.enabled: record.value else: -999
     local.get $record
     i32.load8_u $heap offset=4
-    if
+    if (result i32)
       local.get $record
       i32.load $heap
-      local.set $delta
     else
       i32.const -999
-      local.set $delta
     end
     ;; 28 |     let mut record = Record { enabled: true, value: delta }
     local.get $record
@@ -93,7 +89,6 @@
         call $rt:release_known
       end
     end
-    local.get $delta
   )
   (func $escaping_captured_record#1 (param $env i32) (param $ctx i32)
     ;; 29 |     let mut change = fn() -> void:
@@ -110,7 +105,7 @@
     i32.const 1
     i32.add
   )
-  (func $unrelated_closure (param $delta i32) (result i32) (local $action.0 i32) (local $action.1 i32) (local $t0 i32)
+  (func $unrelated_closure (param $delta i32) (result i32) (local $action.1 i32) (local $t0 i32)
     ;; 18 |     let mut record = Record { enabled: true, value: delta }
     global.get $stack
     global.get $stack_limit
@@ -127,10 +122,8 @@
     local.tee $t0
     global.set $stack
     ;; 19 |     action := fn() -> i32: delta + 1
-    i32.const 2
     local.get $delta
     local.set $action.1
-    local.set $action.0
     ;; 20 |     while record.value < 20:
     block
       loop
@@ -144,7 +137,7 @@
         i64.const 0
         i64.store $heap
         local.get $t0
-        local.get $action.0
+        i32.const 2
         i32.store $heap offset=8
         local.get $t0
         local.get $action.1

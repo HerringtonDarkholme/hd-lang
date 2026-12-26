@@ -19,16 +19,15 @@
             br 2
           end
     ;; 19 |     match small:
-          unreachable
         end
+    ;; 20 |         .Some(photo) if photo.width > 5 => keep(photo)
+        local.get $small.1
+    ;; 19 |     match small:
         local.get $small.1
         local.get $small.2
         local.get $small.3
         local.get $small.4
         call $rt:release_spilled
-    ;; 20 |         .Some(photo) if photo.width > 5 => keep(photo)
-        local.get $small.1
-    ;; 19 |     match small:
         return
       end
     ;; 21 |         .Some(photo) => photo.width

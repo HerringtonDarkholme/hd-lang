@@ -404,7 +404,7 @@
     i32.const 255
     i32.and
   )
-  (func $low_product (param $a i64) (param $b i64) (result i64) (local $t0 i64) (local $t1 i64) (local $t2 i64)
+  (func $low_product (param $a i64) (param $b i64) (result i64) (local $t0 i64) (local $t1 i64)
     ;; 21 |     a.widening_mul(b)._0
     local.get $a
     i64.const 4294967295
@@ -417,24 +417,24 @@
     local.get $b
     i64.const 4294967295
     i64.and
-    local.tee $t1
+    local.set $t1
     local.get $b
     i64.const 32
     i64.shr_u
-    local.set $b
-    i64.mul
-    local.tee $t2
     local.get $t0
-    local.get $b
+    local.get $t1
     i64.mul
     local.set $b
+    i64.mul
+    local.set $t0
     local.get $a
     local.get $t1
     i64.mul
     local.set $a
+    local.get $b
     i64.const 32
     i64.shr_u
-    local.get $b
+    local.get $t0
     i64.const 4294967295
     i64.and
     i64.add
@@ -444,7 +444,7 @@
     i64.add
     i64.const 32
     i64.shl
-    local.get $t2
+    local.get $b
     i64.const 4294967295
     i64.and
     i64.or

@@ -41,7 +41,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [s
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/rt.bytes/impl TextRoom.take_text#0
@@ -68,7 +67,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].spaced_k
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/retain_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0

@@ -12,9 +12,7 @@
       local.get $k
       i64.const 2
       i64.div_s
-      local.set $k
     ;; 14 |         .Some(h) => h + 1
-      local.get $k
       i64.const 1
       i64.add
     ;; 13 |     match half(k):

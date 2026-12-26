@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $fields (param $line.0 i32) (param $line.1 i32) (result i32) (local $n i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $fields (param $line.0 i32) (param $line.1 i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32)
     ;; 18 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
@@ -31,6 +31,7 @@
     local.tee $t0
     global.set $stack
     ;; 19 |     for f in line.split(","):
+    local.get $t0
     i32.const 485 ;; &","
     i32.load8_u $heap
     local.tee $t1
@@ -40,7 +41,6 @@
     i64.and
     i32.wrap_i64
     local.set $t1
-    local.set $t2
     ;; 18 |     let mut n = 0
     local.get $t0
     i64.const 0
@@ -54,8 +54,6 @@
     local.get $t0
     local.get $line.1
     i32.store $heap offset=44
-    local.get $t0
-    local.get $t2
     i32.store8 $heap offset=8
     local.get $t0
     local.get $t1

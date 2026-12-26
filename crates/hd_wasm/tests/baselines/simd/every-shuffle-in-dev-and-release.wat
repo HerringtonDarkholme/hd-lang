@@ -294,7 +294,7 @@
       v128.bitselect
       return
     end
-    local.get $a
+    unreachable
   )
   (func $zipped (param $a v128) (param $b v128) (param $c v128) (param $d v128) (result v128 v128 v128 v128)
     ;; 24 |     (a.interleave(b), c.interleave(d))

@@ -29,7 +29,7 @@
     local.get $self
     i32.load $heap offset=8
   )
-  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32)
+  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32) (local $rec.0 i32)
     ;; 28 |     tally := box(Log { lines: [] })
     i32.const 4
     local.set $alignment
@@ -83,11 +83,12 @@
     end
     local.get $alignment
     ;; 30 |         _ := tick(a)
+    local.tee $rec.0
     local.get $a.0
     local.get $a.1
     i32.const 1
     call_indirect $table0 (param i32 i32 i32)
-    local.get $alignment
+    local.get $rec.0
     i32.const 2
     call_indirect $table0 (param i32) (result i32)
     drop

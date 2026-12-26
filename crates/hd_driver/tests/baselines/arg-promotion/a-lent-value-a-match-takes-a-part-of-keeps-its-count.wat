@@ -24,7 +24,6 @@
           br 2
         end
     ;; 19 |         match *self:
-        unreachable
       end
     ;; 21 |                 match *other:
       local.get $other
@@ -132,7 +131,6 @@
           br 2
         end
     ;; 19 |         match *self:
-        unreachable
       end
     ;; 21 |                 match *other:
       block

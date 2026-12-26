@@ -81,18 +81,14 @@
     local.set $t0
     block
       block
-        block
     ;; 30 |     match a.partial_cmp(&b):
-          local.get $t0
-          i32.eqz
-          br_if 0
-          br 1
-        end
-    ;; (no span)
-        i32.const 1
-        return
+        local.get $t0
+        i32.eqz
+        br_if 0
+        br 1
       end
-      i32.const 0
+    ;; (no span)
+      i32.const 1
       return
     end
     i32.const 0
@@ -180,18 +176,14 @@
     local.set $t0
     block
       block
-        block
     ;; 30 |     match a.partial_cmp(&b):
-          local.get $t0
-          i32.eqz
-          br_if 0
-          br 1
-        end
-    ;; (no span)
-        i32.const 1
-        return
+        local.get $t0
+        i32.eqz
+        br_if 0
+        br 1
       end
-      i32.const 0
+    ;; (no span)
+      i32.const 1
       return
     end
     i32.const 0

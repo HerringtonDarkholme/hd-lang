@@ -939,7 +939,6 @@ std/encoding.json/impl Parser.string#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl JsonObject.set#0
 std/rt.alloc/retain_known#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.ObjectIndex]

@@ -178,25 +178,19 @@
       if
     ;; 10 |         defer(fn() -> void: log.push(+2))
         block
-          block
-            block
+          local.get $log
+          if
+            local.get $log
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            if
               local.get $log
-              if
-                local.get $log
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $log
-                  call $retain_known
-                end
-              end
-              i32.const 3
-              local.set $early
-              br 1
+              call $retain_known
             end
-            unreachable
           end
+          i32.const 3
+          local.set $early
           global.get $forbid
           i32.const 1
           i32.add

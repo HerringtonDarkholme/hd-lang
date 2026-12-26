@@ -59,7 +59,7 @@
     i32.and
     i32.store $heap
     local.get $t2
-    if
+    if (result i32)
       i32.const 1
       local.get $t1
       local.get $t0
@@ -67,9 +67,7 @@
       local.set $t3
       local.set $t4
       local.set $env
-      local.set $t2
     else
-      i32.const 0
       local.get $ctx
       local.get $t0
       i32.const 0
@@ -77,7 +75,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
-      local.set $t2
+      i32.const 0
     end
     local.get $ctx
     if
@@ -92,7 +90,6 @@
         call $rt:release_known
       end
     end
-    local.get $t2
     local.get $env
     local.get $t4
     local.get $t3
@@ -379,40 +376,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 24
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -1236,9 +1199,9 @@
                   local.set $t5
                   br 1
                 end
-                i32.const 16 ;; &""
                 i32.const 0
                 local.set $self.0
+                i32.const 16 ;; &""
                 local.set $t5
               end
               local.get $self.0
@@ -1471,35 +1434,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 80
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -2126,35 +2060,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -2313,7 +2218,7 @@
     i32.and
     i32.store $heap
     local.get $t3
-    if
+    if (result i32)
       i32.const 1
       local.get $t2
       local.get $t0
@@ -2322,8 +2227,8 @@
       local.set $t4
       local.set $env
       local.set $t3
-      local.set $t1
     else
+      i32.const 0
       local.get $ctx
       local.get $t0
       local.get $t1
@@ -2331,8 +2236,6 @@
       local.get $ctx
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
-      local.set $env
-      local.set $t3
       local.get $t0
       global.get $heap_floor
       i32.ge_u
@@ -2340,8 +2243,8 @@
         local.get $t0
         call $rt:release_ref
       end
-      i32.const 0
-      local.set $t1
+      local.set $env
+      local.set $t3
     end
     local.get $ctx
     if
@@ -2356,12 +2259,11 @@
         call $rt:release_known
       end
     end
-    local.get $t1
     local.get $t3
     local.get $env
     local.get $t4
   )
-  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t4 i32)
+  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32)
     block
       block
         block
@@ -2409,7 +2311,7 @@
       call $"wire_decode[(string)]"
       local.set $t1
       local.tee $t2
-      if
+      if (result i32)
         i32.const 4608 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t2
         local.get $t1
@@ -2419,7 +2321,6 @@
         local.set $t1
         local.set $t3
         local.set $t0
-        local.set $t4
       else
         i32.const 0
         i32.const 0
@@ -2428,7 +2329,6 @@
         local.set $t1
         local.set $t3
         local.set $t0
-        local.set $t4
       end
       local.get $t2
       global.get $heap_floor
@@ -2437,7 +2337,6 @@
         local.get $t2
         call $rt:release_ref
       end
-      local.get $t4
       local.get $t0
       local.get $t3
       local.get $t1

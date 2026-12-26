@@ -6,7 +6,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $area (param $t1 i32) (param $t2 i64) (param $t3 i64) (result i64) (local $t0 i32) (local $t4 i64)
+  (func $area (param $t1 i32) (param $t2 i64) (param $t3 i64) (result i64) (local $t0 i32)
     ;; 30 |     if x.is_circle():
     global.get $stack
     global.get $stack_limit
@@ -38,35 +38,25 @@
     i32.load $heap offset=8
     i32.const 1
     i32.eq
-    if
+    if (result i64)
     ;; 31 |         x.radius() * x.radius() * 3
-      block
-        block
-          local.get $t0
-          i64.load $heap offset=16
-          local.set $t4
-          br 1
-        end
-        unreachable
-      end
-      block
-        block
-          local.get $t0
-          i64.load $heap offset=16
-          local.set $t2
-          br 1
-        end
-        unreachable
-      end
-      local.get $t4
+      local.get $t0
+      i64.load $heap offset=16
+      local.set $t2
+      local.get $t0
+      i64.load $heap offset=16
+      local.set $t3
       local.get $t2
+      local.get $t3
       i64.mul
       i64.const 3
       i64.mul
     ;; 30 |     if x.is_circle():
-      local.set $t4
+    else
+    ;; 33 |         if x.is_circle(): 1 else: 0
+      i64.const 0
+    ;; 30 |     if x.is_circle():
     end
-    local.get $t4
     local.get $t0
     i32.const 32
     i32.add
@@ -109,24 +99,12 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    block
-      block
-        local.get $t0
-        i64.load $heap offset=16
-        local.set $t1
-        br 1
-      end
-      unreachable
-    end
-    block
-      block
-        local.get $t0
-        i64.load $heap offset=16
-        local.set $t2
-        br 1
-      end
-      unreachable
-    end
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=16
+    local.set $t2
     local.get $t1
     local.get $t2
     i64.mul
@@ -169,6 +147,6 @@
       unreachable
     ;; 25 |         match self:
     end
-    i64.const 0
+    unreachable
   )
 )

@@ -18,14 +18,12 @@
   )
   (func $in_a_loop#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 25 |         total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
+    local.get $x
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
     local.get $env
     i32.load $heap offset=12
     local.set $env
-    local.get $x
-    local.get $ctx
     i64.load $heap
     i64.add
     local.get $env
@@ -54,16 +52,14 @@
     i64.const 1
     i64.add
   )
-  (func $beside_a_copy#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
+  (func $beside_a_copy#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 31 |     apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3) + later(k)
+    local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.set $k
     local.get $env
     i32.load $heap offset=20
     local.set $env
-    local.get $x
-    local.get $k
     i64.add
     local.get $env
     i64.extend_i32_u

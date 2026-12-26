@@ -817,7 +817,7 @@ shims of the parts that have their own. A heap object's release glue
   saw: a list push and a map store move their value in, as a
   `Store` does (the passes count them as consumers); an `@intrinsic` call
   is lowered in place and lends every argument, so the passes pass them
-  lent (`OwnCx::pass`); a lent argument a callee instance owns takes a
+  lent (`passes` in selfhost/src/program/calls.hd); a lent argument a callee instance owns takes a
   count (`push_args`); a parameter its caller lends takes one on entry
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
@@ -845,9 +845,9 @@ shims of the parts that have their own. A heap object's release glue
 - **What the emitter still decides.** Three choices read the instance's
   layout in the emitter:
   - *A type parameter's value parameter* is owned by the passes
-    (`OwnCx::pass`): an instance that makes it a value moves the argument
+    (`passes` in selfhost/src/program/calls.hd): an instance that makes it a value moves the argument
     in at its last use; a direct call to one that makes it a reference
-    lends the argument in TIR (`OwnCx::pass` reads the instance's type), so
+    lends the argument in TIR (`passes` reads the instance's type), so
     its own `Drop` releases it. A trait call at a closed receiver is read
     the same way: its impl's instance, the base's for a derived newtype
     impl, or a trait value's slot. A derive's generated body serves every
@@ -1753,8 +1753,8 @@ is unchanged.
 
 The ownership passes decide which counts a body elides
 (docs/compiler/tir-v2.md, "The ownership passes"); the emitter lowers
-their decisions and decides none (§23.16). The backend keeps the parameter convention, which `OwnCx::pass`
-reads, and the counts of the code it generates.
+their decisions and decides none (§23.16). The backend keeps the parameter convention, which `passes`
+in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 
 - **Parameters by their type** (`layout::Pass`). A plain function, one
   that does not suspend, takes a value parameter `T` as its own copy:
@@ -3110,11 +3110,16 @@ REPL input also get each function's map and the session's new tables.
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its
   callees, what it calls, what it names. The first step sends each other
-  instance of the stage a part of the functions, about equal in length, most
-  as the bytes of their units, and the last brings them back. This is ThinLTO's shape: a short serial step on
-  summaries between backends that run at once. The driver starts the
-  instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow core
-  leaves no thread idle for long. Tables that a rule makes are numbered in
+  instance of the stage a part of the functions, about equal in length, and
+  the last brings them back. This is ThinLTO's shape: a short serial step on
+  summaries between backends that run at once. Most of a part is the stored
+  code of its units, which the instance that links never reads: its job says
+  only where each function's code is in the request, and the driver copies
+  it on the thread of the instance that takes it. The last step also runs
+  the passes on final code (`last.hd`) on each function that the link does
+  not lower afterwards; the link runs them on the others. The driver starts
+  the instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow
+  core leaves no thread idle for long. Tables that a rule makes are numbered in
   the order of their functions, so the bytes are the same with any number of
   parts. On one thread, in a small program and on the page, the instance
   that links does the passes itself. An instance shares no memory with
@@ -3124,13 +3129,13 @@ REPL input also get each function's map and the session's new tables.
   `let`, which every constant of the optimizer is.
 - **A step leaves nothing for the next to find.** A run of the local rules
   walks a body about twenty times, so a later pass that changes a body costs
-  another twenty. The first step therefore folds the literals before the
-  local rules run. Before each later sweep of these it folds them again,
-  since the sweep before has brought more literals to their reads, and drops
-  the blocks that no branch names. No block goes before the first sweep:
-  jump threading (`pkg.wasm_opt.threads`) reads the blocks as emission nests
-  them, and without it a test that every path decides stays, with all that
-  the code behind it names. A pass reports a change only when the body differs: a literal that it
+  another twenty. The first step therefore folds the literals and drops the
+  blocks that no branch names before the local rules run, and again before
+  their second sweep, since the first has brought more literals to their
+  reads. The rules must then hold without the blocks that emission nests: a
+  test that every path decides goes by the fold of its literal where no block
+  marks the paths (`pkg.wasm_opt.constant`), with all that the code behind it
+  names. A pass reports a change only when the body differs: a literal that it
   showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in

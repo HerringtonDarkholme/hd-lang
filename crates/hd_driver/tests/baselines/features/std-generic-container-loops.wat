@@ -136,6 +136,9 @@
     ;; 24 |             if left + 1 < size:
         end
     ;; 28 |             match value.cmp(&self.items[larger]):
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $larger
         local.get $self
         i32.load $heap offset=8
@@ -155,11 +158,6 @@
         i32.const 16
         i32.mul
         i32.add
-        local.set $left
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $left
         call $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]"
         local.set $left
         block
@@ -550,11 +548,13 @@
     call $"impl[T] List[T].push[string]"
     ;; 48 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $a.0
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $a.0
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $a.0
     local.set $a.1
@@ -603,9 +603,7 @@
     local.get $b.0
     i32.load $heap offset=4
     local.get $b.0
-    ;; 48 |     saved := q.items.clone()
     local.get $a.1
-    ;; 50 |     q.items[0].len() + saved[0].len()
     local.get $a.0
     call $rt:release_spilled'1
     i32.add
@@ -950,11 +948,13 @@
     call $"impl[T] List[T].push[i64]"
     ;; 40 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $alignment
     call $"impl[T < Clone] List[T] #2.cloned[i64]"
     local.set $alignment
     local.set $t1
@@ -1083,11 +1083,13 @@
     call $"impl[T] List[T].push[(i64, usize)]"
     ;; 56 |     saved := q.items.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $alignment
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $alignment
     call $"impl[T < Clone] List[T] #2.cloned[(i64, usize)]"
     local.set $alignment
     local.set $t1

@@ -7,54 +7,50 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $self.buffer.ptr i32) (local $found.0 i32) (local $found.1 i32)
+  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $found.0 i32) (local $found.1 i32)
     ;; 18 |     values.into_iter().last()
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
     i32.const 0
     local.set $values.buffer.ptr
     local.set $values.buffer.capacity
-    local.set $self.buffer.ptr
-    block
-      loop
+    local.set $cursor.buffer.ptr
+    loop
+      block
         block
-          block
-            local.get $values.buffer.ptr
-            local.get $values.len
-            i32.ge_u
-            br_if 0
-            local.get $self.buffer.ptr
-            local.get $values.buffer.ptr
-            local.get $values.buffer.ptr
-            i32.const 1
-            i32.add
-            local.set $values.buffer.ptr
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $found.1
-            i32.const 1
-            local.set $found.0
-            br 1
-          end
-          block
-            local.get $self.buffer.ptr
-            local.get $values.buffer.capacity
-            local.get $values.buffer.ptr
-            local.get $values.len
-            call $rt:release_spilled
-            local.get $found.0
-            local.get $found.1
-            return
-          end
+          local.get $values.buffer.ptr
+          local.get $values.len
+          i32.ge_u
+          br_if 0
+          local.get $cursor.buffer.ptr
+          local.get $values.buffer.ptr
+          local.get $values.buffer.ptr
+          i32.const 1
+          i32.add
+          local.set $values.buffer.ptr
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $found.1
+          i32.const 1
+          local.set $found.0
+          br 1
         end
-        br 0
+        block
+          local.get $cursor.buffer.ptr
+          local.get $values.buffer.capacity
+          local.get $values.buffer.ptr
+          local.get $values.len
+          call $rt:release_spilled
+          local.get $found.0
+          local.get $found.1
+          return
+        end
       end
-      unreachable
+      br 0
     end
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 12 |             if value > 0: .Some(value) else: .None
@@ -100,8 +96,9 @@
     local.get $values.len
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     i32.const 0
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    ;; 10 |     values.into_iter()
     i32.const 1
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $t0
     i32.const 8
     i32.add
@@ -122,10 +119,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    i32.load $heap
-    local.set $ctx
     local.get $env
-    local.get $ctx
+    i32.load $heap
     local.get $value
     i32.add
     i32.store $heap
@@ -172,7 +167,6 @@
         local.set $index
         br 0
       end
-      unreachable
     end
     ;; 5 |     let mut cursor = values.into_iter()
     local.get $cursor.buffer.ptr
@@ -193,54 +187,50 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $self.buffer.ptr i32) (local $found.0 i32) (local $found.1 i32)
+  (func $final (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $found.0 i32) (local $found.1 i32)
     ;; 18 |     values.into_iter().last()
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
     i32.const 0
     local.set $values.buffer.ptr
     local.set $values.buffer.capacity
-    local.set $self.buffer.ptr
-    block
-      loop
+    local.set $cursor.buffer.ptr
+    loop
+      block
         block
-          block
-            local.get $values.buffer.ptr
-            local.get $values.len
-            i32.ge_u
-            br_if 0
-            local.get $self.buffer.ptr
-            local.get $values.buffer.ptr
-            local.get $values.buffer.ptr
-            i32.const 1
-            i32.add
-            local.set $values.buffer.ptr
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $found.1
-            i32.const 1
-            local.set $found.0
-            br 1
-          end
-          block
-            local.get $self.buffer.ptr
-            local.get $values.buffer.capacity
-            local.get $values.buffer.ptr
-            local.get $values.len
-            call $rt:release_spilled
-            local.get $found.0
-            local.get $found.1
-            return
-          end
+          local.get $values.buffer.ptr
+          local.get $values.len
+          i32.ge_u
+          br_if 0
+          local.get $cursor.buffer.ptr
+          local.get $values.buffer.ptr
+          local.get $values.buffer.ptr
+          i32.const 1
+          i32.add
+          local.set $values.buffer.ptr
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $found.1
+          i32.const 1
+          local.set $found.0
+          br 1
         end
-        br 0
+        block
+          local.get $cursor.buffer.ptr
+          local.get $values.buffer.capacity
+          local.get $values.buffer.ptr
+          local.get $values.len
+          call $rt:release_spilled
+          local.get $found.0
+          local.get $found.1
+          return
+        end
       end
-      unreachable
+      br 0
     end
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 12 |             if value > 0: .Some(value) else: .None
@@ -286,8 +276,9 @@
     local.get $values.len
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     i32.const 1
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    ;; 10 |     values.into_iter()
     i32.const 2
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $t0
     i32.const 8
     i32.add
@@ -308,10 +299,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    i32.load $heap
-    local.set $ctx
     local.get $env
-    local.get $ctx
+    i32.load $heap
     local.get $value
     i32.add
     i32.store $heap
@@ -358,7 +347,6 @@
         local.set $index
         br 0
       end
-      unreachable
     end
     ;; 5 |     let mut cursor = values.into_iter()
     local.get $cursor.buffer.ptr
