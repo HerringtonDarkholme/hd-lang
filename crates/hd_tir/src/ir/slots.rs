@@ -56,14 +56,7 @@ pub enum Word {
     Inst,
 }
 
-impl Word {
-    /// Whether the slot uses the value it names, as a value or a
-    /// provider, rather than naming a block or a statement to run.
-    #[must_use]
-    pub(crate) const fn uses_value(self) -> bool {
-        matches!(self, Self::Value(_) | Self::Provider | Self::ProviderRef)
-    }
-}
+impl Word {}
 
 /// The slots of one data word.
 #[derive(Clone, Copy, PartialEq, Eq)]

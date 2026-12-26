@@ -61,7 +61,7 @@ fn a_body_prints_the_same_fresh_and_decoded() {
     let targs = record(&mut b, &[pool.list(&[Ty::I32]).0]);
     b.emit(Tag::ItemRef, item, targs, Ty::I32, n);
     let root = b.close_block(block, None, Ty::VOID, n);
-    let fresh = b.finish(root, &[]).expect("verifies");
+    let fresh = b.finish(root);
     let bytes = write_body(&fresh, &pool, &paths, &syms).expect("wire");
     let decoded = read_body(&bytes, &pool, &paths, &syms).expect("read");
     assert_ne!(

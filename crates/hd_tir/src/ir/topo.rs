@@ -251,29 +251,6 @@ pub(crate) fn for_blocks(b: &Body, i: usize, mut f: impl FnMut(u32)) {
     });
 }
 
-/// Walks every instruction the blocks `roots` hold, nested blocks
-/// included, depth first through `stack`: calls `f` on each, and goes into
-/// its blocks when `f` returns true.
-pub(crate) fn inside(
-    b: &Body,
-    roots: &[u32],
-    stack: &mut Vec<u32>,
-    mut f: impl FnMut(usize) -> bool,
-) {
-    stack.clear();
-    stack.extend_from_slice(roots);
-    while let Some(x) = stack.pop() {
-        let i = x as usize;
-        if i >= b.len() || !f(i) {
-            continue;
-        }
-        if b.tags[i] == Tag::Block {
-            stack.extend_from_slice(b.record(b.data[i][0]));
-        }
-        for_blocks(b, i, |blk| stack.push(blk));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,7 +308,7 @@ mod tests {
         b.emit(Tag::Match, one.0, blocks, Ty::VOID, n);
         let root = b.close_block(root, None, Ty::VOID, n);
         // ruled out: the match is well formed.
-        let b = b.finish(root, &[]).expect("the match builds");
+        let b = b.finish(root);
         (b, [cond.0, first[0], first[1], inside])
     }
 

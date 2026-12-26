@@ -8487,6 +8487,7 @@ impl Run<'_> {
             file: FileId::from_raw(u32_of(m)),
             notes: self.stage_notes(m),
             binds,
+            verify: self.verify_tir,
         }
     }
 

@@ -94,8 +94,6 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
         block(&mut b, &[join, scope], scope, Ty::prim(Prim::Usize))
     };
     b.sub_root.push(result);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{name}: {errors:?}");
     Some(b)
 }
 
@@ -165,8 +163,6 @@ fn enum_reference_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> 
     let read = inst(&mut b, Tag::Read, place, ReadMode::Copy as u32, Ty::I32);
     let root = block(&mut b, &[read], read, Ty::I32);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }
 
@@ -196,8 +192,6 @@ fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option
     let field = inst(&mut b, Tag::Read, p, ReadMode::Borrow as u32, Ty::I32);
     let root = block(&mut b, &[whole, field], field, Ty::I32);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }
 
@@ -237,7 +231,5 @@ fn bodyless_closure_to_fn(input: &hd_wasm::Input<'_>, path: &str, original: &Bod
     let coerced = inst(&mut b, Tag::Coerce, read, evidence, signature);
     let root = block(&mut b, &[read, coerced], coerced, signature);
     b.sub_root.push(root);
-    let errors = hd_tir::ir::verify(&b);
-    assert!(errors.is_empty(), "{errors:?}");
     Some(b)
 }

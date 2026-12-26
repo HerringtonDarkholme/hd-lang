@@ -479,7 +479,7 @@ diagnostic.
 | IR | Verifier checks | Where |
 | --- | --- | --- |
 | tokens and tree | text round-trips byte for byte | `GreenTree::reconstruct`, `hd_syntax` tests |
-| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `hd_tir::ir::verify_checked`, on verified builder finishes |
+| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
 | cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
 

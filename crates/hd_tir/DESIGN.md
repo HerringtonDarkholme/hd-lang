@@ -985,8 +985,10 @@ unwraps the newtype.
 
 ##### The Builder API
 
+`selfhost/src/tir/builder.hd` is the builder. Its methods, in Rust's
+notation:
+
 ```rust
-/// What the checker calls (src/ir.rs).
 impl TirBuilder {
     fn konst(&mut self, index: u32) -> Ref;
     fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId;
@@ -1014,19 +1016,23 @@ impl TirBuilder {
 
 impl TirBuilder {
     pub fn new(item: DefId, kind: BodyKind) -> Self;
-    /// The root block, the capture modes, then the verifier.
-    pub fn finish(self, root: Ref, capture_modes: &[CaptureMode]) -> Result<Body, Vec<VerifyError>>;
+    /// The root block and the capture modes.
+    pub fn close(self, root: Ref, capture_modes: &[CaptureMode]) -> Body;
+    /// `close`, then the verifier.
+    pub fn finish(self, root: Ref, capture_modes: &[CaptureMode], tolerated: &[u8]) -> Result<Body, Vec<VerifyError>>;
 }
 ```
 
 - The builder is the only writer of TIR. An open block's instruction list
-  lives on a scratch stack until the block closes.
+  lives on a scratch stack until the block closes. The Rust `TirBuilder`
+  (`src/ir/builder.rs`) makes the bodies of Rust tests alone, and verifies
+  none.
 - The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
   builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal
   class, so a literal may be emitted before its class binds. The checker
   pushes the constant with its class variable as its type
-  (`TirBuilder::const_value`). Before `finish` the checker's final pass
+  (`TirBuilder::const_value`). Before `close` the checker's final pass
   resolves every `consts` type, as it resolves instruction types
   (`finish_with`, `selfhost/src/check/body.hd`). No placeholder bits and
   no operand rewrite are needed, since the `Ref` names the row whatever
@@ -1181,24 +1187,20 @@ The verifier checks each of these:
     whether a parameter is lent. The copy verifier (`pkg.own.uncopied`)
     checks the copies that result.
 
-`verify` checks invariants 1 to 6, 8 to 16
-and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `pkg.tir.owned.verify` the
+`verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
+8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `pkg.tir.owned.verify` checks 24 too, wherever it runs:
 one pass over the columns and the calls, O(1) per type by its flags.
-The checker finishes each body with `verify_checked` in debug compilers,
-allocation/count audit builds, or explicit verification (`HD_VERIFY=1` in
-the CLI and CI, `Packages::verify_tir` for embedders). Ordinary compilers
-without debug assertions skip this invariant pass. Direct builder clients
-verify by default. The verifier combines structural `verify` with
-context-free record checks (host calls, intrinsic IDs, switch defaults and
-pending providers). Its switches
-always have defaults, call provider contexts are constructed from their rows,
-and trait evidence comes from the solver.
-Unit tests additionally check contextual relationships with independent
-synthetic facts (`tests/support/context.rs`): malformed switches, provider
-pairs and builtin evidence.
-Those test-only queries do not require a second checker-facing fact API.
+The check stage runs it on each body it gives (`pkg.check.give`) in debug
+compilers, allocation/count audit builds, or explicit verification
+(`HD_VERIFY=1` in the CLI and CI, `Packages::verify_tir` for embedders), and
+the `opt` stage on each body that the inliner gives (`pkg.program.job`) in a
+build that verifies the ownership passes. Ordinary compilers without debug
+assertions skip these passes. The verifier combines the structural rules with
+context-free record checks (intrinsic IDs, tag maps and switch defaults). Call
+provider contexts are constructed from their rows, and trait evidence comes
+from the solver, so neither is checked again.
 - **Partial checks.**
   - 1 and 20: only def-before-use.
   - 2: only block lists.
@@ -1210,10 +1212,9 @@ Those test-only queries do not require a second checker-facing fact API.
     an error.
   - 4: only a `Store` value into a bare local against its local, and a
     `Break` value
-    against its target, and not in a module with errors
-    (`finish_tolerating`).
+    against its target.
   - 5: only that labels exist and are written.
-  - 6: only the cleanup-suite half (`CleanupSuites`).
+  - 6: only the cleanup-suite half (`Suites`).
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.

@@ -8,8 +8,6 @@ use hd_types::Ty;
 
 use crate::ir::{Body, u32_of};
 
-pub(crate) mod full_copy;
-
 mod reason;
 mod work;
 
