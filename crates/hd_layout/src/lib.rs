@@ -30,8 +30,6 @@
 
 pub mod facts;
 pub mod layouts;
-pub mod replay;
-pub mod rows;
 pub mod shims;
 pub mod work;
 
@@ -234,18 +232,6 @@ pub struct Part {
     pub first: usize,
     pub count: usize,
     pub offset: u32,
-}
-
-impl Part {
-    /// Its first value's index among the parent's values, as a value
-    /// index.
-    #[must_use]
-    pub fn first_leaf(&self) -> u32 {
-        // ruled out: a laid-out value is at most `VALUE_SIZE` bytes
-        // ([`fits`] refuses more as `type-too-large`) and each value is
-        // at least one byte, so a value index is below `VALUE_SIZE`, a u32.
-        u32::try_from(self.first).unwrap_or(u32::MAX)
-    }
 }
 
 /// What a concrete type is to this backend.
@@ -595,8 +581,6 @@ struct Scope {
     tracks: Map<bool>,
     counts: Map<bool>,
     drops: Map<bool>,
-    thin_refs: Map<bool>,
-    local_refs: Map<bool>,
     flats: Map<StageResult<std::rc::Rc<Flat>>>,
     variants: Map<Option<VariantTypes>>,
     members: Map<StageResult<std::rc::Rc<Members>>>,
@@ -616,8 +600,6 @@ pub fn cached_answers() -> Option<usize> {
                 + s.tracks.len()
                 + s.counts.len()
                 + s.drops.len()
-                + s.thin_refs.len()
-                + s.local_refs.len()
                 + s.flats.len()
                 + s.variants.len()
                 + s.members.len()
@@ -885,16 +867,6 @@ pub struct RefLeaf {
     pub guards: Guards,
 }
 
-/// Whether a value of `t` holds one reference, at its first value, under
-/// no variant test.
-#[must_use]
-pub fn one_ref_first(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    matches!(
-        ref_leaves(pool, env, t).as_slice(),
-        [RefLeaf { value: 0, guards, .. }] if guards.is_empty()
-    )
-}
-
 /// The variant tests over a value: each discriminant, the variant it must
 /// say and how many variants its enum has, outermost first.
 pub type Guards = Vec<(Discr, usize, usize)>;
@@ -1044,75 +1016,6 @@ fn holds_one(
     }
 }
 
-/// A cheap ownership query, shared per type within the link. Concrete
-/// frame construction later computes the guarded leaf plan once per parameter.
-pub fn holds_local_ref(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    memoized(
-        |s| &mut s.local_refs,
-        pool,
-        env,
-        t,
-        &|t, part| match kind(pool, env, t) {
-            Kind::Ref { whole, .. } => !whole,
-            Kind::Value => value_parts(pool, env, t).into_iter().any(part),
-        },
-    )
-}
-
-/// Whether a value of `t` holds a thin reference by value: a `*T` or a
-/// `&T` whose target is no trait value, in itself or in a tuple member,
-/// a struct field or a value enum's payload. Variance turns one kind into
-/// the other in place, so the answer is the same for both, and for every
-/// type a representation-preserving conversion relates to `t`. A fat
-/// reference counts either way, and a collection's elements or a boxed
-/// enum's payload are not held by value.
-pub fn holds_thin_ref(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    memoized(|s| &mut s.thin_refs, pool, env, t, &|t, part| {
-        if let Kind::Ref { fat, .. } = kind(pool, env, t) {
-            return !fat;
-        }
-        value_parts(pool, env, t).into_iter().any(part)
-    })
-}
-
-/// A closure object's payload layout: its code's table slot at offset 0, then its captures, each its type's
-/// value or, when shared, a cell's address; with the places of the
-/// captures.
-pub fn env_mem(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    fields: &[(Ty, bool)],
-) -> StageResult<(Mem, Vec<Part>)> {
-    // The code's table slot comes first, at the payload's offset 0: a
-    // 4-byte table index on every target.
-    let laid = |of: &dyn Fn(Ty) -> StageResult<Mem>| {
-        let ms = std::iter::once(Ok(Mem::one(Val::I32, 4, false)))
-            .chain((fields.iter()).map(|(t, shared)| {
-                if *shared {
-                    Ok(Mem::address(pool.target()))
-                } else {
-                    of(*t)
-                }
-            }))
-            .collect::<StageResult<Vec<_>>>()?;
-        let (m, mut parts) = record(&ms).map_err(|TooLarge| too_large("a closure's captures"))?;
-        parts.remove(0);
-        Ok((m, parts))
-    };
-    // The sum fits before any capture's leaves are copied, as in [`mem`].
-    laid(&|t| layout(pool, env, t).map(|l| l.part()))?;
-    laid(&|t| mem(pool, env, t))
-}
-
-/// The captures of a closure environment in order, each at its alignment:
-/// the whole layout and each capture's place in it. The environment's code
-/// reads them at these offsets. Its niche is its fields' largest, the
-/// first of equals.
-fn record(fields: &[Mem]) -> Result<(Mem, Vec<Part>), TooLarge> {
-    let offsets = offsets_in(fields, 0..fields.len(), 0)?;
-    Ok(place(fields, &offsets, 0, Bias::Start))
-}
-
 /// Two 4-byte scalars one after the other: a string, a function value, a
 /// trait value, a reference to one.
 fn pair(a: Mem, b: Mem) -> Mem {
@@ -1139,7 +1042,8 @@ fn fits(bytes: u64) -> Result<u32, TooLarge> {
 /// The `type-too-large` stop for the values of `what`
 /// (`types.limit.value-size.error`); rustc's `LayoutError::SizeOverflow`
 /// message.
-fn too_large(what: &str) -> NotImplemented {
+#[must_use]
+pub fn too_large(what: &str) -> NotImplemented {
     NotImplemented::limit(
         Stage::Emit,
         hd_base::Limit::ValueSize,
@@ -2498,21 +2402,21 @@ mod tests {
     #[test]
     fn a_value_is_at_most_value_size_bytes() {
         // Exactly 2^31 - 1 bytes fits.
-        let (m, _) = record(&[sized(VALUE_SIZE - 1, 1), sized(1, 1)]).expect("at the limit");
+        let (m, _) = univariant(&[sized(VALUE_SIZE - 1, 1), sized(1, 1)], 0).expect("at the limit");
         assert_eq!(m.size, VALUE_SIZE);
         // One byte more ends past it.
         assert_eq!(
-            record(&[sized(VALUE_SIZE, 1), sized(1, 1)]).err(),
+            univariant(&[sized(VALUE_SIZE, 1), sized(1, 1)], 0).err(),
             Some(TooLarge)
         );
-        // An aligned field after 2^31 - 3 bytes would start at 2^31.
+        // 2^31 - 3 bytes with a 4-byte aligned field round up to 2^31.
         assert_eq!(
-            record(&[sized(VALUE_SIZE - 2, 1), sized(0, 4)]).err(),
+            univariant(&[sized(VALUE_SIZE - 2, 1), sized(0, 4)], 0).err(),
             Some(TooLarge)
         );
         // 2^31 - 1 bytes rounded up to a 4-byte alignment is 2^31.
         assert_eq!(
-            record(&[sized(4, 4), sized(VALUE_SIZE - 4, 1)]).err(),
+            univariant(&[sized(4, 4), sized(VALUE_SIZE - 4, 1)], 0).err(),
             Some(TooLarge)
         );
         // No sum wraps: two fields of 2^31 - 1 bytes each are past it,

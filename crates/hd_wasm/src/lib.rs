@@ -12,8 +12,6 @@
 mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod cycle;
-mod cycle_graph;
 mod drive;
 mod emission;
 mod emit;
@@ -230,11 +228,6 @@ impl WasmFeatures {
     }
 }
 
-/// [`Input::shim`].
-pub type ShimFn<'a> = dyn Fn(Ty, hd_layout::shims::Portion) -> StageResult<(hd_layout::shims::Count, Hash128)>
-    + Sync
-    + 'a;
-
 /// What emission and the link read of the build's gates, each by the
 /// step that reads it ([`hd_opt::steps`]).
 pub(crate) trait Reads {
@@ -305,9 +298,6 @@ impl Reads for Input<'_> {
 pub struct Input<'a> {
     pub pool: &'a InternPool,
     pub env: &'a (dyn ProgramEnv + Sync),
-    /// How a type counts, and the key of its count shims' shape
-    /// (`hd_layout::shims`), made once per run.
-    pub shim: &'a ShimFn<'a>,
     /// The lang items whose instances count shims are: the retain of a
     /// value and the release of one.
     pub shim_items: (DefId, DefId),
@@ -891,10 +881,7 @@ pub fn build_session_extension(
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link with the same layout cache. At its
-/// end, still inside the cache, the self-host harness's recording of
-/// what it laid out (`hd_layout::replay`): one relaxed load when off,
-/// nothing without that crate's `testing` feature.
+/// Every entry point runs this link with the same layout cache.
 fn link(
     input: &Input<'_>,
     track_origins: bool,
@@ -902,11 +889,9 @@ fn link(
     previous: Option<&Session>,
 ) -> StageResult<MappedModule> {
     #[cfg(not(feature = "testing"))]
-    let linked = link_prepared(input, track_origins, session, previous);
+    return link_prepared(input, track_origins, session, previous);
     #[cfg(feature = "testing")]
-    let linked = link_hooked(input, track_origins, session, previous);
-    hd_layout::replay::link_done(input.pool, input.env);
-    linked
+    link_hooked(input, track_origins, session, previous)
 }
 
 /// [`link`], with the testing hook's final TIR in place of the input's.
@@ -926,7 +911,6 @@ fn link_hooked(
     let test_input = Input {
         pool: input.pool,
         env: input.env,
-        shim: input.shim,
         shim_items: input.shim_items,
         path: input.path,
         data_rank: input.data_rank,
@@ -1038,8 +1022,6 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    let targets = input.collected.whole.written.clone();
-    let _acyclic = cycle::mutation_targets(targets.clone());
     // A pool thread keeps one layout cache for this link's maps, as the
     // link's own thread has its own (`hd_layout::cached_for_run`).
     let layouts = {
@@ -1059,8 +1041,9 @@ fn link_prepared(
         .map(|store| units::Bases::new(input, store, &groups));
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
-    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));
-    let units = emission::instances(input, &m, &groups, keys.as_ref(), targets.as_ref(), layouts)?;
+    let written = input.collected.whole.written.as_deref();
+    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
+    let units = emission::instances(input, &m, &groups, keys.as_ref(), layouts)?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());

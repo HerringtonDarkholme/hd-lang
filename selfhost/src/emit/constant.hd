@@ -152,7 +152,7 @@ fn list(
     fresh: &mut List[Fresh],
 ) -> Result[void, string]:
     n := words.next()?
-    let .Adt(_, args) = em.link.cx.pool.get(em.link.cx.strip(t)) else:
+    let .Adt(_, args) = em.link.cx.stripped(t) else:
         return .Err("a constant list of no list")
     let .Some(item) = em.link.cx.pool.list_items(args).first() else:
         return .Err("a constant list of no item type")

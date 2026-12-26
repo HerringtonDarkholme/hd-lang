@@ -1,1 +1,1 @@
-pub use self.{answers, facts, replay, shim_cases, shims}
+pub use self.{answers, cycles, facts, replay, shim_cases, shims}

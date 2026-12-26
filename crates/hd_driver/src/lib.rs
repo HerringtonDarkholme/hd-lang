@@ -680,6 +680,8 @@ pub struct FixtureLayout {
     pub lo: u32,
     pub hi: u32,
     pub layout: hd_wasm::views::TypeLayout,
+    /// Whether an object of it can be on a cycle.
+    pub cycle_capable: bool,
 }
 
 /// What a program's package host traits need of its host: the checked
@@ -1959,10 +1961,6 @@ impl Drop for Owed<'_> {
         self.store.abandon(self.kind, &self.key);
     }
 }
-
-/// How each type counts and its shape ([`hd_wasm::Input::shim`]), by the
-/// portion counted.
-type ShimAnswers = HashMap<(Ty, hd_layout::shims::Portion), (hd_layout::shims::Count, Hash128)>;
 
 type ContextUniverse = (contexts::UnitSet, ImplUniverseId, Arc<UniverseImpls>);
 type ContextUniverses = HashMap<Option<usize>, ContextUniverse>;
@@ -12638,6 +12636,7 @@ impl Run<'_> {
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
             let mut layouts = Vec::new();
+            let mut types = Vec::new();
             for (m, data) in self
                 .table
                 .modules
@@ -12669,8 +12668,16 @@ impl Run<'_> {
                         lo: span.lo,
                         hi: span.hi,
                         layout,
+                        cycle_capable: false,
                     });
+                    types.push(ty);
                 }
+            }
+            let Some(cycles) = self.stage(Stage::Collect, env.cycle_capable(&types)) else {
+                return;
+            };
+            for (layout, capable) in layouts.iter_mut().zip(cycles) {
+                layout.cycle_capable = capable;
             }
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
@@ -14290,44 +14297,6 @@ impl Run<'_> {
                 self.features.default
             };
             let link_units = self.link_units(p, env, &body);
-            // How each type counts and its shape, once per run
-            // (`hd_layout::shims`). The answers are read under a shared
-            // lock; a miss computes under the memo's lock.
-            let counts = Mutex::new(
-                HashMap::<hd_layout::shims::Portion, hd_layout::shims::Counts>::default(),
-            );
-            let answers = std::sync::RwLock::new(ShimAnswers::default());
-            let shim = |t: Ty, portion: hd_layout::shims::Portion| {
-                let answer = || {
-                    answers
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .get(&(t, portion))
-                        .copied()
-                };
-                if let Some(got) = answer() {
-                    return Ok(got);
-                }
-                let mut all = counts
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                // Another thread may have made it while this one waited.
-                if let Some(got) = answer() {
-                    return Ok(got);
-                }
-                let counts = all
-                    .entry(portion)
-                    .or_insert_with(|| hd_layout::shims::Counts::new(portion));
-                let made = (
-                    counts.of(&self.pool, env, t)?,
-                    counts.shape(&self.pool, env, t)?,
-                );
-                answers
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert((t, portion), made);
-                Ok(made)
-            };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
                 env,
@@ -14339,7 +14308,6 @@ impl Run<'_> {
             let input = hd_wasm::Input {
                 pool: &self.pool,
                 env,
-                shim: &shim,
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
@@ -14411,16 +14379,6 @@ impl Run<'_> {
             } else {
                 hd_wasm::build(&input)
             };
-            // The self-host harness's layout recordings, written with this
-            // run's tables (`hd_layout::replay`).
-            #[cfg(feature = "testing")]
-            for link in hd_layout::replay::take_pending() {
-                let syms = self.paths.symbols();
-                let tw = hd_types::wire::TableWriter::new(&self.pool, &self.paths, &syms);
-                if let Some(bytes) = link.encode(tw) {
-                    hd_layout::replay::submit(bytes);
-                }
-            }
             self.stage(Stage::Link, built)
         })
     }
@@ -16756,13 +16714,6 @@ impl ProgramEnv for Env<'_> {
     fn cold_transfers(&self, def: DefId, ty: Ty) -> bool {
         self.cold_transfers_declared(def, ty)
     }
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {
-        self.parameter_mode(ty, function)
-    }
-    fn function_input(&self, ty: Ty) -> hd_tir::own::FunctionInput {
-        self.function_input(ty)
-    }
-
     fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs

@@ -5,7 +5,8 @@
 #
 # It takes jobs until it gets an empty one, and a job's last byte says what is
 # asked. The answer is column 1: each instance's unit in the linker's stored
-# form, or why it makes none (`hd_wasm::ported::read_units`); a 1 and the
+# form, or why it makes none (`hd_wasm::ported::read_units`), for which it asks
+# the compiler what types are; a 1 and the
 # module, or a 0 and why there is none; or what a step of a part of a module's
 # functions gives (`pkg.wasm_opt.parts`).
 #
@@ -17,6 +18,7 @@
 use pkg.emit.emitter
 use pkg.host.Compiler
 use pkg.link.answer
+use pkg.program.asker.Host
 use pkg.wasm_opt.parts.{Crew, new_worker}
 
 ## What a job asks for (`hd_driver::selfhost`).
@@ -45,10 +47,7 @@ pub fn main() -> void $ Compiler:
         let .Some(asked) = job.pop() else:
             return
         if asked == UNITS:
-            match emitter.answer(job):
-                .Some(units) => compiler.bytes(1, &units)
-                # No answer: the compiler reports the stage's failure.
-                .None => pass
+            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
         else if asked == MODULE:
             workers := usize(job.pop().unwrap_or(1))
             crew := box(Hired { compiler })
