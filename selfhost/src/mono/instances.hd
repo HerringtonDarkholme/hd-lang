@@ -104,10 +104,6 @@ impl Instances:
     pub fn is_empty(&self) -> bool:
         self.item.is_empty()
 
-    ## What instance `id` receives lent; none before lending is decided.
-    pub fn lent_of(&self, id: u32) -> u64:
-        self.lent.get(usize(id)).unwrap_or(0)
-
     ## The instance of `item`'s code `sub` at `args` specialized on `known`
     ## and `defaults`, if collected.
     pub fn find(&self, item: u32, sub: Sub, args: u32, known: &Known, defaults: &Defaults) -> u32?:

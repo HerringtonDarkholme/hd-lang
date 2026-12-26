@@ -58,9 +58,6 @@ let RELEASES: u32 = 65536
 let TUPLE: u32 = 131072
 let FAT: u32 = 262144
 
-fn tri(w: u8) -> Tri:
-    if w == 0: .No else if w == 1: .Yes else: .Maybe
-
 struct OwnType:
     flags: u32
     drops: Tri

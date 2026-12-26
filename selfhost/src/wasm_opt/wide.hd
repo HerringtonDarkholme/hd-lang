@@ -55,10 +55,6 @@ fn table(wide: bool) -> List[u8]:
 pub fn sized(c: u8, wide: bool) -> u8:
     if wide: TO_WIDE[c] else: c
 
-## The `i32` form of an operation on `i64` words, else [`ABSENT`].
-pub fn narrow_form(c: u8) -> u8:
-    TO_NARROW[c]
-
 ## The `i32` form of `c` and whether `c` is the `i64` one; `c` itself for an
 ## operation with no other form.
 pub fn form(c: u8) -> (u8, bool):

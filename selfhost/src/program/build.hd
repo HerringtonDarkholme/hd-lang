@@ -277,36 +277,6 @@ impl Build:
         memo[key] = Kept { value: value.clone(), note }
         value
 
-    ## [`Build.kept`] of type `t`.
-    pub fn kept_type[T < Clone](&self, memo: *mut ByType[T], t: u32) -> T?:
-        match memo.known(t):
-            .Some(known) =>
-                self.used(known.note)
-                return .Some(known.value.clone())
-            .None => pass
-        match memo.get(t):
-            .Some(known) =>
-                self.used(known.note)
-                .Some(known.value)
-            .None => .None
-
-    ## [`Build.keep`] for type `t`.
-    pub fn keep_type[T < Clone](
-        &self,
-        memo: *mut ByType[T],
-        t: u32,
-        value: T,
-        r: &Reader,
-        note: u32,
-        why: string,
-    ) -> T:
-        if !r.ok():
-            self.decline(why)
-            return value
-        let mut memo = memo
-        memo.put(t, Kept { value: value.clone(), note })
-        value
-
     ## Tables for a question or a result, which [`TableWriter.tell`] ends.
     pub fn tables(&self) -> TableWriter:
         table_telling(self.told)

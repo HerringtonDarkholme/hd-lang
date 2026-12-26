@@ -261,12 +261,6 @@ impl Asm:
         self.Code.unit.statics.push(.Slot(size, align))
         at
 
-    ## Static data `bytes`.
-    pub fn static_bytes(&mut self, bytes: List[u8], align: u32) -> DataAddr:
-        at := DataAddr { data: LOCAL | u32(self.Code.unit.statics.len()), offset: 0 }
-        self.Code.unit.statics.push(.Bytes(bytes, align))
-        at
-
     ## Pushes the string `text`, a view of static data.
     pub fn text(&mut self, text: &string) -> void:
         self.string_address(text.bytes().collect(), true)
