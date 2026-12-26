@@ -8,6 +8,8 @@
 ## that cross, with one question for each package, name and cyclic type.
 use std.collections.Set
 use pkg.emit.codec.{Coded, new_out}
+use pkg.emit.layout.too_large
+use pkg.emit.runtime.Runtime
 use pkg.emit.sym.LTy
 use pkg.emit.tables.{ConstInit, Key, Root, Settled}
 use pkg.hash.xxh3.Hash128
@@ -51,6 +53,8 @@ pub struct Asks:
     steps: bool
     collected: Collected
     bound: Bindings
+    marks: List[u8]
+    runtime: Runtime?
     # What the earlier modules of a REPL session hold, for an input of one.
     session: Held?
     # Whether a tool asks for the names of bindings.
@@ -83,8 +87,9 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
         places := hashes(r)
         .Some(held(&places, &hashes(r)))
     let mut program = program_file(r.blob(), build.pool, build.paths)?
-    let (collected, driven, written) = program.for_tables()?
+    let (collected, driven, written, runtime) = program.for_tables()?
     bound := program.bindings()?
+    marks := program.marks()
     if !r.ok():
         return .None
     .Some(
@@ -99,6 +104,8 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
             steps,
             collected,
             bound,
+            marks,
+            runtime,
             session,
             tools,
         },
@@ -162,7 +169,10 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let mut made = new_out()
     let mut out = writer()
     let done: Made[void] = match settled(&mut cx, &asks.bound, &asks.session, asks.tools):
-        .Ok(settled) =>
+        .Ok(found) =>
+            let mut settled = found
+            settled.marks = asks.marks
+            settled.runtime = asks.runtime
             settled.put(&mut made)
             whole(&mut cx, &asks.coercions, &asks.roots)
         .Err(why) => .Err(why)
@@ -177,7 +187,7 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
             return out.bytes
         .Err(.TooLarge(what)) =>
             out.u8(TOO_LARGE)
-            out.str(what)
+            out.str(too_large(what))
             return out.bytes
     let mut shims = new_out()
     cx.shims().put(&mut shims)

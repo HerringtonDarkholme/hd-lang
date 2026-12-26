@@ -23,6 +23,7 @@ pub use self.{
     loan_cases,
     links,
     loans,
+    merging,
     naming,
     origins,
     origins_cases,

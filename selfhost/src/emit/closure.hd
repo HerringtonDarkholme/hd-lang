@@ -529,7 +529,7 @@ pub fn retain_captures(
         ls := em.locals[l]
         if em.is_cell(*l):
             em.code.get(ls[0])
-            count_address(&mut em.code, em.link.retain, true, true)
+            count_address(&mut em.code, em.link.runtime.retain, true, true)
         else:
             count_locals(em, ls, em.b.local_ty[usize(*l)], true)?
         again(em, was)

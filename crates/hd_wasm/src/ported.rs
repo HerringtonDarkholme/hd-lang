@@ -34,7 +34,7 @@ use std::sync::{Mutex, PoisonError};
 
 use hd_base::hash::hash_map::Entry;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, Hash128, HashMap, InstId, Limit, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Sub;
 use hd_tir::ir::{Body, BodyKind};
@@ -46,19 +46,18 @@ use crate::module::{Facts, Module, ShimRequest};
 use crate::{Input, Reads as _, SummaryReads};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 16;
+pub(crate) const VERSION: u32 = 17;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
     pub(crate) const WASM64: u32 = 1;
     pub(crate) const RELEASE: u32 = 1 << 1;
     pub(crate) const OPTIMIZED: u32 = 1 << 2;
-    pub(crate) const CHECKED: u32 = 1 << 3;
     pub(crate) const PROMOTE_ARGS: u32 = 1 << 5;
     pub(crate) const MUL_DIVIDE: u32 = 1 << 6;
     pub(crate) const OPEN_WORLD: u32 = 1 << 7;
     pub(crate) const WIDE_ARITHMETIC: u32 = 1 << 8;
-    // Bits 4, 9 and 10 say what the program's file holds, where the stage
+    // Bits 3, 4, 9 and 10 say what the program's file holds, where the stage
     // reads it.
     /// Each instruction's place in the source, and what counts and locals
     /// are called, for development tools.
@@ -97,9 +96,6 @@ struct Inst {
     flags: u32,
     /// The one call of an adapter's body.
     call: Option<u32>,
-    /// The inits whose bindings' constants it stores first, by row
-    /// ([`crate::module::Facts::starts`]).
-    starts: Vec<u32>,
 }
 
 /// What an instance's part of a request was made from, beside the
@@ -203,19 +199,9 @@ impl Program {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub why: String,
-    /// The limit of the language that the link's types broke first.
-    pub limit: Option<Broken>,
-}
-
-/// What breaks a limit of the language, so that it has no layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Broken {
-    /// A value of the type is too large.
-    TooLarge(Ty),
-    /// So are a closure's captures together.
-    Captures,
-    /// The vector type has no such number of lanes.
-    Lanes(Ty),
+    /// The limit of the language that the link's types broke first, which
+    /// `why` names.
+    pub limit: Option<Limit>,
 }
 
 /// The emitter, outside this crate: the driver's, which has the program's
@@ -258,7 +244,6 @@ impl<'i, 'a> Link<'i, 'a> {
         let options = bit(m.target.memory64(), options::WASM64)
             | bit(input.release(), options::RELEASE)
             | bit(input.optimized(), options::OPTIMIZED)
-            | bit(input.runtime.checked.is_some(), options::CHECKED)
             | bit(input.promote_args(), options::PROMOTE_ARGS)
             | bit(input.mul_divide(), options::MUL_DIVIDE)
             | bit(m.open_world, options::OPEN_WORLD)
@@ -303,9 +288,9 @@ impl<'i, 'a> Link<'i, 'a> {
 
     /// Instance `id`'s part, whose body, if it is asked for, is `body`.
     fn inst(&self, id: InstId, body: Option<u32>) -> Inst {
-        let (input, m) = (self.input, self.m);
+        let input = self.input;
         let t = &input.collected.table;
-        let (key, item) = (t.key[id.idx()], t.item[id.idx()]);
+        let item = t.item[id.idx()];
         let b = body.map(|at| self.bodies[at as usize]);
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         let held = input.entry.held(item);
@@ -317,9 +302,6 @@ impl<'i, 'a> Link<'i, 'a> {
                 | bit(held == Some(true), flags::HELD_ACTIVE)
                 | bit(b.is_some_and(|b| b.kind == BodyKind::Fn), flags::FUNCTION),
             call: (b.filter(|_| t.sub[id.idx()] == Sub::Adapter)).map(crate::emit::one_call),
-            starts: (m.starts.get(&key).into_iter().flatten())
-                .map(|init| init.raw())
-                .collect(),
         }
     }
 
@@ -349,7 +331,7 @@ impl<'i, 'a> Link<'i, 'a> {
                 self.bodies.push(groups.distinct[at]);
             }
         }
-        let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
+        let named = input.checked || self.options & options::ORIGINS != 0;
         let out = &mut self.body_calls;
         (input.body_calls)(&self.bodies, named, &mut |make| {
             crate::work::body_calls();
@@ -394,14 +376,6 @@ impl<'i, 'a> Link<'i, 'a> {
         // The tables of the whole request, its bodies' included.
         let mut tw = TableWriter::new(pool, paths, syms);
         o.w.u32(self.options);
-        for key in [
-            input.float_ops.pow,
-            input.float_ops.rem,
-            input.float_ops.pow_f32,
-        ] {
-            key.put(&mut o);
-        }
-        input.runtime.retain.put(&mut o);
         o.w.len_of(&self.bodies);
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
         for (calls, _) in &self.body_calls {
@@ -413,15 +387,11 @@ impl<'i, 'a> Link<'i, 'a> {
         for of in m.held.iter().flatten() {
             of.put(&mut o);
         }
-        m.reruns.put(&mut o);
-        let loan = input.runtime.loan;
-        for key in [
-            loan.share,
-            loan.unshare,
-            loan.shared,
-            input.runtime.cycle.marking,
-        ] {
-            key.put(&mut o);
+        // Which init gives the bindings of others their constants.
+        (m.held.as_ref().and_then(|_| input.entry.first_input())).put(&mut o);
+        o.w.len_of(input.entry.test_units());
+        for unit in input.entry.test_units() {
+            unit.put(&mut o);
         }
         o.w.len_of(&self.insts);
         for i in &self.insts {
@@ -462,7 +432,6 @@ impl Inst {
         self.body.put(o);
         self.flags.put(o);
         self.call.put(o);
-        self.starts.put(o);
     }
 }
 
@@ -513,8 +482,7 @@ fn put_bodies(bodies: &[&Body], w: &mut Writer, t: &mut TableWriter<'_>) -> Hash
 const REFUSED: u8 = 0;
 const UNIT: u8 = 1;
 const TOO_LARGE: u8 = 2;
-const CAPTURES: u8 = 3;
-const LANES: u8 = 4;
+const LANES: u8 = 3;
 
 /// Reads the stage's answer: the steps it took, then the units `link` asks
 /// for, with why it refused each other.
@@ -556,12 +524,10 @@ pub fn read_units(
                 out.push(Ok(((r.blob().to_vec(), tys), read)));
                 continue;
             }
-            let ty = r.u32();
             let limit = match status {
                 REFUSED => None,
-                TOO_LARGE => Some(Broken::TooLarge(tables.ty(ty)?)),
-                CAPTURES => Some(Broken::Captures),
-                LANES => Some(Broken::Lanes(tables.ty(ty)?)),
+                TOO_LARGE => Some(Limit::ValueSize),
+                LANES => Some(Limit::LaneCount),
                 _ => return None,
             };
             let why = r.str().to_owned();

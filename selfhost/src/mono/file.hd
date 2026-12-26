@@ -8,6 +8,8 @@
 ##
 ## Cost: one step for each row of the tables, then what is read.
 use std.collections.Set
+use pkg.emit.codec.{new_in, read}
+use pkg.emit.runtime.Runtime
 use pkg.hash.xxh3.Hash128
 use pkg.mono.bindings.{Bindings, Placed, Several, Slot, Started}
 use pkg.mono.keys.Sub
@@ -81,6 +83,10 @@ pub struct Linking:
     ## instance's key and its row.
     pub hooks: List[(u32, Hash128, u32)]
     pub inits: Set[Hash128]
+    ## `.None` where the program holds no whole runtime, and what the float
+    ## operators that Wasm lacks call (`pkg.mono.merging`).
+    pub runtime: Runtime?
+    pub floats: List[Hash128?]
 
 pub struct ProgramFile:
     s: Sought
@@ -107,7 +113,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..4:
+    for _ in 0..5:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -297,6 +303,8 @@ impl ProgramFile:
             borrowing: self.numbers(),
             hooks: [],
             inits: Set::new(),
+            runtime: .None,
+            floats: [],
         }
         for _ in 0..self.s.r.count():
             t := self.ty()?
@@ -304,7 +312,15 @@ impl ProgramFile:
             out.hooks.push((t, key, self.s.r.u32()))
         for _ in 0..self.s.r.count():
             _ := out.inits.insert(self.s.r.hash())
+        let mut i = new_in(self.s.r.blob(), [])
+        out.runtime = read(&mut i)?
+        out.floats = read(&mut i)?
         if self.ok(): .Some(out) else: .None
+
+    ## Each instance's marks, by its row (`pkg.emit.tables.Settled.marks`).
+    pub fn marks(&mut self) -> List[u8]:
+        self.s.r.seek(self.parts[4])
+        self.s.r.blob()
 
     fn vtable(&mut self) -> VTable?:
         trait_ := self.def()?
@@ -356,9 +372,11 @@ impl ProgramFile:
                 written: self.flag(),
             }
             out.slots.push(Placed { key, slot })
+        out.first = self.key()
         for _ in 0..self.s.r.count():
             let mut init = Started {
                 row: self.s.r.u32(),
+                key: self.s.r.hash(),
                 runtime: self.flag(),
                 at: usize(self.s.r.u32()),
                 values: [],
@@ -387,9 +405,9 @@ impl ProgramFile:
 
     ## What the program's tables are made from: a collected program with no
     ## instance, the targets its host may call, and the methods it calls
-    ## through a trait value; what is driven there; and the types whose
-    ## existing objects the program writes, where that is known.
-    pub fn for_tables(&mut self) -> (Collected, Driven, Set[u32]?)?:
+    ## through a trait value; what is driven there; the types whose existing
+    ## objects the program writes, where that is known; and the runtime.
+    pub fn for_tables(&mut self) -> (Collected, Driven, Set[u32]?, Runtime?)?:
         linking := self.linking()?
         let mut driven = Driven {
             awaited: linking.awaited,
@@ -405,7 +423,7 @@ impl ProgramFile:
         for _ in 0..self.s.r.count():
             out.vtables.push(self.vtable()?)
         self.crossings(&mut out)?
-        .Some((out, driven, linking.written))
+        .Some((out, driven, linking.written, linking.runtime))
 
     ## Gives `out` what the program's host may call, and the values that
     ## cross to it.
@@ -423,9 +441,12 @@ impl ProgramFile:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.emit.runtime.runtime_items
+    use pkg.emit.tables.RUNTIME
     use pkg.mono.bindings.Constant
     use pkg.mono.instances.FRESH
     use pkg.mono.loans.{Lent, Linked}
+    use pkg.mono.merging.Merging
     use pkg.mono.told.tell
     use pkg.mono.value.{Defaults, promoted}
     use pkg.mono.whole.Whole
@@ -492,6 +513,13 @@ tests:
             addressed: [[], [], []],
             written: only(table),
         }
+        functions := [for k in 0..runtime_items(true, true).len() => .Some(key(100 + u64(k)))]
+        runtime := Runtime::of(true, true, &functions)
+        merging := Merging {
+            marks: [RUNTIME, 0, 1],
+            runtime: runtime.clone(),
+            floats: [.None, .Some(key(1)), .None],
+        }
         let mut told = box(Told::new())
         let mut w = writer()
         assert(
@@ -500,7 +528,7 @@ tests:
                 &found,
                 &loans,
                 &[slot],
-                fn(d): d == flag,
+                &merging,
                 pool,
                 paths,
                 told,
@@ -535,7 +563,9 @@ tests:
         assert_equal(link.hooks, [(text_there, key(1), 1)])
         assert(link.cyclic.contains(&1) && link.ready.contains(&0) && link.borrowing.contains(&2))
         assert(link.inits.contains(&key(0)) && link.written.is_none() && !link.all_slots)
-        let (tables, driven, _) = file.for_tables().unwrap()
+        assert_equal(&link.runtime, &runtime)
+        assert_equal(&link.floats, &merging.floats)
+        let (tables, driven, _, _) = file.for_tables().unwrap()
         assert_equal((tables.dyn_methods.len(), driven.awaited.len()), (1, 1))
         assert(driven.ready.contains(&key(0)))
 
@@ -549,6 +579,8 @@ tests:
         assert(placed.slot.written)
         init := &bindings.inits[0]
         assert_equal((bindings.inits.len(), init.row, init.runtime), (1, 0, true))
+        assert_equal((init.key, bindings.first), (key(0), .None))
+        assert_equal(file.marks(), merging.marks)
         assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7)])
         several := file.several(init).unwrap()
         assert_equal(several.len(), 1)

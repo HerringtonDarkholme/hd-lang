@@ -109,51 +109,40 @@ impl<'i, 'a> Keys<'i, 'a> {
             track_origins,
             #[cfg(feature = "checked-report")]
             count_audit,
-            #[cfg(feature = "checked-report")]
-            allocation_kind_reporting,
             // ruled out: initializer order is used only by finish-time folding and helpers.
             init_insts: _,
-            starts,
-            reruns,
             // ruled out: a session's build stores no unit.
             held: _,
             open_world,
-            runtime,
             // ruled out: Module::inst records keyed reads; numeric indices belong to this link.
             inst_of: _,
             gates,
-            // ruled out: only finish-time reachability/helpers select collector initializers.
-            cycle_insts: _,
-            // ruled out: only the finish-time ThreadStart helper selects runtime initializers.
-            rt_insts: _,
-            // ruled out: only the linker, after it, rewrites cold direct calls through the function table.
-            cold_insts: _,
-            // ruled out: only the linker reads it, when it replaces calls.
-            never_insts: _,
             threads,
         } = facts;
-        let mut h = StableHasher::new("emit-unit-link-v2");
+        let mut h = StableHasher::new("emit-unit-link-v3");
         h.hash(self.store.fingerprint());
         #[cfg(feature = "checked-report")]
         {
             h.u8(u8::from(*count_audit));
-            h.u8(u8::from(*allocation_kind_reporting));
         }
-        for flag in [*track_origins, *open_world, *threads] {
+        for flag in [
+            *track_origins,
+            *open_world,
+            *threads,
+            input.checked,
+            input.report,
+        ] {
             h.u8(u8::from(flag));
         }
         h.hash(input.collected.link);
         h.hash(gates.key());
         h.u8(input.features.bits());
-        h.str(&format!("{:?} {:?}", runtime, input.float_ops));
-        h.u8(u8::from(*reruns));
-        let key = |id: &InstId| input.collected.table.key[id.idx()];
-        h.len(starts.len());
-        for (at, inits) in starts {
-            h.hash(*at);
-            h.len(inits.len());
-            for init in inits {
-                h.hash(key(init));
+        let units = input.entry.test_units();
+        h.len(units.len());
+        for unit in units {
+            h.len(unit.len());
+            for &init in unit {
+                h.hash(init);
             }
         }
         h.finish()

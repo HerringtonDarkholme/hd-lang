@@ -14,7 +14,7 @@ use hd_types::Ty;
 use crate::module::wire::Emitted;
 use crate::module::wire::{Out, Wire as _};
 use crate::module::{Facts, Module, ShimRequest};
-use crate::ported::{AskShims, Broken, Emitted as Answer, Link, Reads, Refused, Unit};
+use crate::ported::{AskShims, Emitted as Answer, Link, Reads, Refused, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
 
@@ -323,11 +323,7 @@ impl Shims<'_, '_, '_, '_> {
         ask: ShimRequest,
         answer: Result<Answer, Refused>,
     ) -> StageResult<Vec<ShimRequest>> {
-        let (unit, insts) = answer.map_err(|why| {
-            why.limit
-                .and_then(|limit| broken(self.input, limit))
-                .unwrap_or_else(|| stage_bug("a count shim", &why.why))
-        })?;
+        let (unit, insts) = answer.map_err(|why| error(&why, "a count shim"))?;
         let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         let asked = unit.shims().collect();
         if let Some(stored) = self.checked.remove(&ask.key) {
@@ -410,35 +406,21 @@ fn assert_same(unit: &Emitted, stored: &Unit, path: impl Fn() -> String) {
     );
 }
 
-/// The error of instance `id`, which the emitter refused for `why`: the
-/// language limit that one of its types breaks, at the code that asked for
-/// the instance, else a bug.
+/// The error of instance `id`, which the emitter refused for `why`, at the code
+/// that asked for the instance.
 fn refused(input: &Input<'_>, id: InstId, why: &Refused) -> NotImplemented {
-    let error = (why.limit)
-        .and_then(|limit| broken(input, limit))
-        .unwrap_or_else(|| {
-            let item = input.collected.table.item[id.idx()];
-            stage_bug(&(input.path)(item), &why.why)
-        });
-    crate::locate_unit_error(input, id, error)
+    let item = input.collected.table.item[id.idx()];
+    crate::locate_unit_error(input, id, error(why, &(input.path)(item)))
 }
 
-/// The error of `limit` (`types.limit.value-size.error`,
-/// `types.simd.lane-count.type`).
-fn broken(input: &Input<'_>, limit: Broken) -> Option<NotImplemented> {
-    let (pool, env) = (input.pool, input.env);
-    match limit {
-        Broken::TooLarge(t) => Some(hd_mono::too_large(&hd_mono::shown_type(pool, env, t))),
-        Broken::Captures => Some(hd_mono::too_large("a closure's captures")),
-        Broken::Lanes(t) => hd_mono::lane_count_error(pool, env, t),
-    }
-}
-
-fn stage_bug(what: &str, why: &str) -> NotImplemented {
-    NotImplemented::bug(
-        Stage::Emit,
-        format!("the `emit` stage refused {what}: {why}"),
-    )
+/// The error of `what`, which the emitter refused for `why`: a limit of the
+/// language that a type breaks, else a bug.
+fn error(why: &Refused, what: &str) -> NotImplemented {
+    let Some(limit) = why.limit else {
+        let why = format!("the `emit` stage refused {what}: {}", why.why);
+        return NotImplemented::bug(Stage::Emit, why);
+    };
+    NotImplemented::limit(Stage::Emit, limit, why.why.clone())
 }
 
 fn another_form() -> NotImplemented {

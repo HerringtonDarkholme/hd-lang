@@ -13,28 +13,17 @@ use pkg.emit.sym.Sym
 use pkg.emit.tables.{ProgramTables, Settled}
 use pkg.emit.unit.{Unit, next_unit}
 use pkg.hash.xxh3.Hash128
-use pkg.link.audit.Hooks
 use pkg.link.session.Epoch
 use pkg.wasm_opt.parts.Crew
 
 ## The version of the stored form.
-pub let VERSION: u32 = 6
+pub let VERSION: u32 = 7
 
-## The flags of an instance: a `@cold` function; one whose calls stay
-## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
-## the collector.
-pub let COLD: u32 = 1
-pub let NEVER: u32 = 2
-pub let RUNTIME: u32 = 4
-pub let COLLECTOR: u32 = 8
-
-## An instance: its key, the rank of its package's data (`pkg.link.data`), its
-## flags, what its emission made, and the tables that its unit asks for, by
-## place in `ProgramTables.asked`, one for each `Object.Table` in order.
+## An instance: its key, its row in `Settled.marks`, what its emission made,
+## and the tables that its unit asks for, by place in `ProgramTables.asked`, one for each `Object.Table` in order.
 pub struct Inst:
     pub key: Hash128
-    pub rank: u8 = 0
-    pub flags: u32 = 0
+    pub row: u32
     pub unit: Unit
     pub tables: List[u64] = []
 
@@ -83,10 +72,8 @@ pub struct Input:
     pub asked: Asked
     ## The link of one input of a REPL session.
     pub session: Epoch? = .None
-    ## The hooks of a checked build that audits its counts.
-    pub audit: Hooks? = .None
-    ## A checked build's function that a skipped count calls.
-    pub skipped_test: Hash128? = .None
+    ## Whether a checked build audits its counts, with the report's hooks.
+    pub audits: bool = false
 
 # A unit numbers its own types.
 fn put_unit(unit: &Unit, o: &mut Out) -> void:
@@ -129,8 +116,7 @@ impl Coded for Shim:
 impl Coded for Inst:
     fn put(&self, o: &mut Out) -> void:
         self.key.put(o)
-        self.rank.put(o)
-        self.flags.put(o)
+        self.row.put(o)
         put_unit(&self.unit, o)
         self.tables.put(o)
 
@@ -139,19 +125,19 @@ impl Coded for Inst:
 
 fn read_inst(i: &mut In, thin: bool) -> Inst?:
     let key: Hash128 = read(i)?
-    let rank: u8 = read(i)?
-    let flags: u32 = read(i)?
+    let row: u32 = read(i)?
     unit := read_unit(i, thin)?
-    .Some(Inst { key, rank, flags, unit, tables: read(i)? })
+    .Some(Inst { key, row, unit, tables: read(i)? })
 
 impl Input:
     # Whether the roots are the entry's, and each unit's tables are made.
     fn holds(&self) -> bool:
         n := self.made.asked.len()
+        rows := self.settled.marks.len()
         (
             self.made.roots.len() == self.asked.roots()
             && self.insts.all(fn(i):
-                i.tables.all(fn(t): usize(*t) < n)
+                usize(i.row) < rows && i.tables.all(fn(t): usize(*t) < n)
             )
         )
 
@@ -179,8 +165,7 @@ impl Input:
         self.made.put(&mut o)
         self.asked.put(&mut o)
         self.session.put(&mut o)
-        self.audit.put(&mut o)
-        self.skipped_test.put(&mut o)
+        self.audits.put(&mut o)
         (o.w.bytes, o.tys)
 
 ## The input stored as `bytes`, whose types are `tys`; `.None` when they are
@@ -227,8 +212,7 @@ pub fn rest_of(i: &mut In) -> Input?:
         made: read(i)?,
         asked: read(i)?,
         session: read(i)?,
-        audit: read(i)?,
-        skipped_test: read(i)?,
+        audits: read(i)?,
     }
     if !i.r.ok() || !i.r.at_end() || !input.holds():
         return .None
@@ -237,8 +221,8 @@ pub fn rest_of(i: &mut In) -> Input?:
     .Some(input)
 
 tests:
-    use pkg.emit.rt.probe.key
-    use pkg.emit.tables.ConstInit
+    use pkg.emit.rt.probe.{key, runtime}
+    use pkg.emit.tables.{COLD, ConstInit, ROOT, RUNTIME, rank_bits}
     use pkg.emit.sym.DataAddr
     use pkg.emit.tables.Table
     use pkg.link.probe.{host, request, unit}
@@ -259,12 +243,12 @@ tests:
         input.verify = true
         # So its functions are read whole.
         input.tools = true
-        input.insts[0].rank = 2
-        input.insts[1].flags = COLD | RUNTIME
         input.insts[1].tables = [0]
         input.inits = [key(1)]
         input.shims = [Shim { sym: .Inst(key(9)), unit: unit("shim", [], [], "") }]
         input.settled = Settled {
+            marks: [rank_bits(ROOT), COLD | RUNTIME],
+            runtime: .Some(runtime(true)),
             slots: [(4, 4), (8, 8)],
             ready: [key(1)],
             const_inits: [ConstInit { key: key(4), val: 0, bits: 5, reset: true }],
@@ -278,7 +262,7 @@ tests:
             lends: true,
             sections: [("hd.contract", [1, 2, 3])],
         }
-        input.skipped_test = .Some(key(1))
+        input.audits = true
         input
 
     it("a stored input reads back as it was"):
@@ -296,8 +280,8 @@ tests:
             && !again.open,
         )
         assert_equal(
-            [for i in &again.insts => (i.key, i.rank, i.flags)],
-            [(key(0), 2, 0), (key(1), 0, COLD | RUNTIME)],
+            [for i in &again.insts => (i.key, again.settled.marks[i.row])],
+            [(key(0), rank_bits(ROOT)), (key(1), COLD | RUNTIME)],
         )
         assert(again.made.tables == full().made.tables)
         assert_equal(again.made.sections.clone(), [("hd.contract", [1, 2, 3])])

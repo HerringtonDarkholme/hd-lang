@@ -409,7 +409,7 @@ pub fn cycle_release(p: &Program) -> Unit:
 pub fn cycle_free(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let mut f = p.func("rt:cycle_free", [ptr, ptr, ptr], [])
-    match p.runtime.checked.as_ref().and_then(fn(c): c.collected):
+    match p.runtime.checked.as_ref().and_then(fn(c): c.report).map(fn(r): r.collected):
         .Some(told) =>
             f.get(1)
             f.inst(told)

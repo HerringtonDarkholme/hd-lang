@@ -20,22 +20,7 @@ use crate::{
 use hd_types::Ty;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 6;
-
-/// The bits of an instance's flags word.
-mod flags {
-    pub(crate) const COLD: u32 = 1;
-    pub(crate) const NEVER: u32 = 1 << 1;
-    pub(crate) const RUNTIME: u32 = 1 << 2;
-    pub(crate) const COLLECTOR: u32 = 1 << 3;
-}
-
-/// The link of one input of a REPL session: what its earlier modules define,
-/// and the runtime's functions, which the first keeps for the later ones.
-pub(crate) struct Epoch<'a> {
-    pub(crate) previous: Option<&'a Session>,
-    pub(crate) kept: Vec<Hash128>,
-}
+const VERSION: u32 = 7;
 
 /// A link's request, and the types it names by number.
 pub(crate) struct Request {
@@ -45,14 +30,15 @@ pub(crate) struct Request {
 
 /// The request for `input`'s link, whose instances' `units` were made against
 /// `m`'s facts. `tools` asks what each function holds. `failed` says where the
-/// instance is whose unit the link refuses.
+/// instance is whose unit the link refuses. `epoch` is what the earlier modules
+/// define, of the link of one input of a REPL session.
 pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
     units: Vec<Made>,
     tools: bool,
-    epoch: Option<Epoch<'_>>,
+    epoch: Option<Option<&Session>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Request> {
     let mut o = Out::default();
@@ -79,14 +65,8 @@ pub(crate) fn encode(
         let tables = tables(input, &mut asked, id, &unit).map_err(|e| failed(id, e))?;
         settle(m, &unit);
         let key = input.collected.table.key[id.idx()];
-        let bit = |on: bool, b: u32| if on { b } else { 0 };
         key.put(&mut o);
-        ((input.data_rank)(input.collected.table.item[id.idx()]) as u8).put(&mut o);
-        (bit(m.cold_insts.contains(&key), flags::COLD)
-            | bit(m.never_insts.contains(&key), flags::NEVER)
-            | bit(m.rt_insts.contains(&key), flags::RUNTIME)
-            | bit(m.cycle_insts.contains(&key), flags::COLLECTOR))
-        .put(&mut o);
+        id.raw().put(&mut o);
         put_unit(&unit, &mut o);
         tables.put(&mut o);
     }
@@ -119,29 +99,15 @@ pub(crate) fn encode(
     made.put(&mut o);
     o.w.bytes.extend(shims);
     o.w.bytes.extend(program.bytes);
-    crate::asked::put(input, reports_kinds(m), &mut o);
+    crate::asked::put(&input.entry, &mut o);
     epoch.is_some().put(&mut o);
-    if let Some(Epoch { previous, kept }) = epoch {
+    if let Some(previous) = epoch {
         previous.is_some().put(&mut o);
         if let Some(previous) = previous {
             o.w.bytes.extend(&previous.form);
         }
-        kept.put(&mut o);
     }
-    (input.runtime.report().filter(|_| audits(m)))
-        .map(|r| r.count_audit)
-        .map(|h| {
-            [
-                h.mark,
-                h.generated,
-                h.observe,
-                h.header,
-                h.escape,
-                h.escape_range,
-            ]
-        })
-        .put(&mut o);
-    (input.runtime.checked.map(|c| c.skipped_test)).put(&mut o);
+    audits(m).put(&mut o);
     if o.unstorable {
         return Err(bug("a part with no stored form"));
     }
@@ -163,17 +129,6 @@ fn audits(m: &Module) -> bool {
 
 #[cfg(not(feature = "checked-report"))]
 const fn audits(_: &Module) -> bool {
-    false
-}
-
-/// Whether allocations report their kinds.
-#[cfg(feature = "checked-report")]
-fn reports_kinds(m: &Module) -> bool {
-    m.allocation_kind_reporting
-}
-
-#[cfg(not(feature = "checked-report"))]
-const fn reports_kinds(_: &Module) -> bool {
     false
 }
 

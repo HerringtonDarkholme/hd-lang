@@ -232,13 +232,18 @@ pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
     }
 }
 
+/// Whether the item at `path` is in a runtime module, `std.rt` or one under it
+/// (`module.rt.std-only`), whose arithmetic wraps in every profile.
+fn runtime_item(path: &str) -> bool {
+    ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
+}
+
 impl Env<'_> {
     /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
     /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
     /// build, outside the runtime modules, whose arithmetic always wraps.
     pub(super) fn checked_item(&self, item: DefId) -> bool {
-        !self.run.gates.reads(Step::Prove, Release)
-            && !hd_wasm::runtime_item(&self.run.names().path(item))
+        !self.run.gates.reads(Step::Prove, Release) && !runtime_item(&self.run.names().path(item))
     }
 
     /// The run's tables, which name the ids of a stage's request.
@@ -890,7 +895,11 @@ impl Run<'_> {
 
     /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
-        f(&Env { run: self, p })
+        let env = Env { run: self, p };
+        // The answers to a job read it, and may start none.
+        self.runtime
+            .get_or_init(|| (self.stage(Stage::Collect, env.told_runtime())).unwrap_or_default());
+        f(&env)
     }
 
     /// Body `body`, with TIR hash `hash`, after the ownership passes, and

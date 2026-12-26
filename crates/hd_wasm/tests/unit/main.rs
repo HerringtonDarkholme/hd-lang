@@ -3,7 +3,6 @@
 //! test keeps its name.
 
 mod emission;
-mod type_names;
 
 mod layout_origin_tests {
     use hd_base::{FileId, Limit, NotImplemented, Span, Stage};

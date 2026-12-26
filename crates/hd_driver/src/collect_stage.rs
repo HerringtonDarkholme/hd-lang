@@ -230,7 +230,9 @@ impl Env<'_> {
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
             TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
-            VALUE_SIZE => hd_mono::too_large(&message),
+            VALUE_SIZE => {
+                NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, message.clone())
+            }
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,
@@ -727,17 +729,15 @@ impl Env<'_> {
             }
             rows.def(self.run.known.stub);
             let names = self.run.names();
-            for name in [
-                hd_wasm::FLOAT_POW_F32,
-                hd_wasm::FLOAT_POW_F64,
-                hd_wasm::FLOAT_REM_F64,
-            ] {
-                rows.def(names.item(hd_wasm::FLOAT_MODULE, name));
+            for name in ["libm_powf", "float_pow_f64", "float_rem_f64"] {
+                rows.def(names.item("std.num", name));
             }
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
             rows.words.u8(u8::from(self.run.summaries.is_some()));
             rows.words.u8(u8::from(self.run.checked()));
+            rows.words.u8(u8::from(self.run.report()));
+            rows.words.str(&self.run.table.roots[0]);
             Some(())
         })
     }

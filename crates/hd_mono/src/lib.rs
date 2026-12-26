@@ -7,20 +7,17 @@
 //! through the solver's `select` plus a head match. Reads TIR and
 //! interfaces only, never syntax.
 
-use hd_types::AdtId;
 pub mod layout;
 pub mod rows;
 pub mod told;
 pub mod work;
 
 use hd_base::HashMap;
-use hd_types::ANON_SUM;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
 use hd_tir::ir::{Body, SourceAt};
-use hd_types::{InternPool, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyList};
 
 mod type_depth;
 
@@ -30,21 +27,9 @@ pub use crate::layout::Sub;
 
 /// What the driver's program answers here and in the backend.
 pub trait ProgramEnv {
-    /// Whether `def` is a `std.simd` vector type, `Simd` or `Mask`
-    /// (`types.simd.known`).
-    fn vector(&self, def: DefId) -> bool;
-    /// The prelude enum `Option`, which `T?` names (`types.option.sugar`).
-    fn option(&self) -> DefId;
     /// Per instance argument: is a row parameter (`$R`), including owner
     /// arguments. A trait owner's implicit `Self` is not a row parameter.
     fn generic_rows(&self, def: DefId) -> Vec<bool>;
-    /// Whether the function is marked `@cold`: each direct call of it goes
-    /// through the function table (`annot.inline.cold`).
-    fn cold(&self, def: DefId) -> bool;
-    /// Whether the function is marked `@inline(.Never)` or `@cold`: no
-    /// build copies its body into a caller (`annot.inline.never`), the
-    /// link's leaf and forwarder folds included.
-    fn never_inline(&self, def: DefId) -> bool;
     /// A method's owner (impl, trait, or the data type or enum that owns
     /// its declaration `Structure`'s generated methods) and how many of
     /// the instance's arguments are the owner's: an impl's or a type's
@@ -57,56 +42,11 @@ pub trait ProgramEnv {
     /// An impl's head: self type, trait arguments, parameter count.
     fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
     fn path_hash(&self, def: DefId) -> Hash128;
-    /// A declaration's name in a diagnostic: a prelude name as written, any
-    /// other declaration by its absolute qualified name.
-    fn type_name(&self, def: DefId) -> String;
     /// The source position of a checked body's instruction, in the
     /// module that holds the body's source ([`SourceAt`]). A node of
     /// `NodeIdx::NONE` asks for the item's declaration anchor, when one
     /// is available.
     fn source_span(&self, at: SourceAt) -> Option<hd_base::Span>;
-    /// The text of a string const argument (`hd_types::ConstValue::Str`).
-    fn const_text(&self, p: hd_base::PathId) -> String;
-}
-
-/// Why `Simd[T, N]` or `Mask[T, N]` `t` has no layout: a lane count outside
-/// 1, 2, 4, ..., 64, which an instance of generic code can make
-/// (`types.simd.lane-count.instance`). `None` for any other type.
-pub fn lane_count_error(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    t: Ty,
-) -> Option<hd_base::NotImplemented> {
-    let (def, args) = pool.adt(t)?;
-    if !env.vector(def) {
-        return None;
-    }
-    let count = *pool.list_items(args).get(1)?;
-    let TyData::Const(hd_types::ConstValue::Int { bits, .. }) = pool.get(count) else {
-        return None;
-    };
-    (!hd_base::limits::simd_lanes(bits)).then(|| {
-        hd_base::NotImplemented::limit(
-            hd_base::Stage::Emit,
-            hd_base::Limit::LaneCount,
-            hd_base::limits::simd_lane_count_message(&shown_type(pool, env, t), bits),
-        )
-    })
-}
-
-/// The `type-too-large` stop for the values of `what`
-/// (`types.limit.value-size.error`); rustc's `LayoutError::SizeOverflow`
-/// message.
-#[must_use]
-pub fn too_large(what: &str) -> hd_base::NotImplemented {
-    hd_base::NotImplemented::limit(
-        hd_base::Stage::Emit,
-        hd_base::Limit::ValueSize,
-        format!(
-            "values of `{what}` are too big for the target: one value may take at most {} bytes",
-            hd_base::limits::VALUE_SIZE
-        ),
-    )
 }
 
 /// Where calls go: the callee's instance, its item, arguments and result type
@@ -259,193 +199,6 @@ impl Collected {
 
 pub use layout::InstanceTable;
 pub use rows::rowless;
-
-/// The longest type a diagnostic prints in full, in bytes; a longer one is
-/// cut there and ends in `...`. A type that nests 33 deep can have 2^33
-/// leaves (`instantiation-too-deep`, `crates/hd_mono/DESIGN.md` §13.4).
-pub const SHOWN_TYPE_MAX: usize = 120;
-
-/// `t` as a diagnostic spells it, by qualified names: `T?` for `Option[T]`,
-/// aliases expanded. Cut at `SHOWN_TYPE_MAX` bytes: the walk stops there, so
-/// its cost is bounded too, however large the type's tree. The names a program
-/// reads are `pkg.mono.naming`'s.
-#[must_use]
-pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
-    let mut out = String::new();
-    name_into(pool, env, t, &mut out);
-    if out.len() > SHOWN_TYPE_MAX {
-        let mut cut = SHOWN_TYPE_MAX;
-        while !out.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        out.truncate(cut);
-        out.push_str("...");
-    }
-    out
-}
-
-/// Spells `t` into `out`, and stops once `out` is longer than
-/// `SHOWN_TYPE_MAX`.
-fn name_into(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, out: &mut String) {
-    if out.len() > SHOWN_TYPE_MAX {
-        return;
-    }
-    let list = |l: &[Ty], sep: &str, out: &mut String| {
-        for (k, x) in l.iter().enumerate() {
-            if out.len() > SHOWN_TYPE_MAX {
-                return;
-            }
-            if k > 0 {
-                out.push_str(sep);
-            }
-            name_into(pool, env, *x, out);
-        }
-    };
-    match pool.get(t) {
-        TyData::Opaque { bound, .. } => {
-            out.push_str("impl ");
-            name_into(pool, env, bound, out);
-        }
-        // A closure's type is named by its item and sub-body.
-        TyData::Closure { item, sub, .. } => {
-            out.push_str(&env.type_name(item));
-            out.push_str("#closure");
-            out.push_str(&sub.to_string());
-        }
-        TyData::Prim(p) => out.push_str(p.name()),
-        TyData::Never => out.push_str("never"),
-        // `Option[T]` is spelled `T?` (`types.option.sugar`).
-        TyData::Adt(AdtId::Declared(def), args) if def == env.option() => {
-            for &inner in pool.list_items(args) {
-                name_into(pool, env, inner, out);
-            }
-            out.push('?');
-        }
-        TyData::Adt(ANON_SUM, args) => {
-            for (index, &member) in pool.list_items(args).iter().enumerate() {
-                if index > 0 {
-                    out.push_str(" | ");
-                }
-                let nested = matches!(pool.get(member), TyData::Adt(ANON_SUM, _));
-                if nested {
-                    out.push('(');
-                }
-                name_into(pool, env, member, out);
-                if nested {
-                    out.push(')');
-                }
-            }
-        }
-        TyData::Adt(AdtId::Product { rest }, args) => {
-            let elems = pool.list_items(args);
-            out.push('(');
-            for (i, &t) in elems.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                name_into(pool, env, t, out);
-                if rest && i + 1 == elems.len() {
-                    out.push_str("...");
-                }
-            }
-            out.push(')');
-        }
-        TyData::Adt(AdtId::Declared(def), args) => {
-            out.push_str(&env.type_name(def));
-            if !pool.list_items(args).is_empty() {
-                out.push('[');
-                list(pool.list_items(args), ", ", out);
-                out.push(']');
-            }
-        }
-        // A trait value type is its trait applied to its arguments
-        // (trait.identity.trait-value), printed without `dyn`.
-        TyData::TraitValue {
-            def,
-            args,
-            bindings,
-        } => {
-            out.push_str(&env.type_name(def));
-            let args = pool.list_items(args);
-            if !args.is_empty() || !bindings.is_empty() {
-                out.push('[');
-                list(args, ", ", out);
-                for (k, (a, b)) in bindings.iter().enumerate() {
-                    if k > 0 || !args.is_empty() {
-                        out.push_str(", ");
-                    }
-                    let n = env.type_name(*a);
-                    out.push_str(n.rsplit('.').next().unwrap_or(&n));
-                    out.push_str(" = ");
-                    name_into(pool, env, *b, out);
-                }
-                out.push(']');
-            }
-        }
-
-        TyData::Ref {
-            inner,
-            mutable,
-            counted,
-        } => {
-            out.push(if counted { '*' } else { '&' });
-            out.push_str(if mutable { "mut " } else { "" });
-            name_into(pool, env, inner, out);
-        }
-        // Not inspectable (trait.inspectable.not.*), but a diagnostic
-        // spells them, and a typed fact's identity names its pattern's
-        // arguments (`annot.handle.fact.exact`): the row is part of it.
-        TyData::Fn {
-            params,
-            result,
-            row,
-            suspends,
-            ..
-        } => {
-            out.push_str(if suspends { "fn!(" } else { "fn(" });
-            list(pool.list_items(params), ", ", out);
-            out.push_str(") -> ");
-            name_into(pool, env, result, out);
-            let keys = pool.row_data(row).keys;
-            if !keys.is_empty() {
-                out.push_str(" $ ");
-                list(&keys, " + ", out);
-            }
-        }
-        TyData::Row(r) => {
-            out.push_str("$(");
-            list(&pool.row_data(r).keys, " + ", out);
-            out.push(')');
-        }
-        TyData::Context(r) => {
-            out.push_str("$.Context[$(");
-            list(&pool.row_data(r).keys, " + ", out);
-            out.push_str(")]");
-        }
-        TyData::Assoc { assoc, self_ty, .. } => {
-            out.push('<');
-            name_into(pool, env, self_ty, out);
-            let n = env.type_name(assoc);
-            out.push_str(">.");
-            out.push_str(n.rsplit('.').next().unwrap_or(&n));
-        }
-        // `types.generic.const.display`.
-        TyData::Const(v) => out.push_str(&v.literal(|p| env.const_text(p))),
-        TyData::Poison => out.push_str("{poison}"),
-        // By its owner's path, not its program-local id: a lifted local
-        // function's instance keeps a sibling's parameter
-        // (`pkg.mono.program.lifted_args`), and a stored unit names it (#2423).
-        TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, env.type_name(p.owner));
-        }
-        TyData::Infer(v) => {
-            let _ = write!(out, "?{}", v.raw());
-        }
-        TyData::Canon(i) => {
-            let _ = write!(out, "^{i}");
-        }
-    }
-}
 
 /// Collection stopped at an instantiation limit (`crates/hd_mono/DESIGN.md` §13.4):
 /// `instantiation-too-deep`, at the call that would exceed it.

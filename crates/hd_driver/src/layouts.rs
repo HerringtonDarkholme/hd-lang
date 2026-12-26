@@ -71,18 +71,18 @@ impl Env<'_> {
                 })
                 .collect(),
         })?;
-        let shown = |ty| hd_mono::shown_type(&self.run.pool, self, ty);
-        (types.iter().zip(layouts))
-            .map(|(&ty, layout)| layout.ok_or_else(|| hd_mono::too_large(&shown(ty))))
+        let too_large = |why| NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, why);
+        (layouts.into_iter())
+            .map(|layout| layout.map_err(too_large))
             .collect()
     }
 
-    /// What `read` reads of each of `types`.
+    /// What `read` reads of each of `types`, or why it has no layout.
     fn layouts<T>(
         &self,
         types: &[Ty],
         read: impl Fn(&mut Reader<'_>) -> T,
-    ) -> StageResult<Vec<Option<T>>> {
+    ) -> StageResult<Vec<Result<T, String>>> {
         if types.is_empty() {
             return Ok(Vec::new());
         }
@@ -105,7 +105,10 @@ impl Env<'_> {
                 Some(
                     types
                         .iter()
-                        .map(|_| (r.u8() != 0).then(|| read(r)))
+                        .map(|_| match r.u8() {
+                            0 => Err(r.str().to_owned()),
+                            _ => Ok(read(r)),
+                        })
                         .collect(),
                 )
             },

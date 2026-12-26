@@ -40,6 +40,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
+use super::Runtime;
 use super::own::walk::{self, Order};
 use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
@@ -62,6 +63,7 @@ pub(super) const WRITE: u8 = 11;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
+const RUNTIME: u8 = 14;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -362,6 +364,23 @@ impl Env<'_> {
         plain("the calls of a body", made)
     }
 
+    /// The runtime's functions that a program of this build holds.
+    pub(super) fn told_runtime(&self) -> StageResult<Runtime> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(RUNTIME);
+            w.u8(u8::from(self.run.checked()));
+            w.u8(u8::from(self.run.report()));
+            Ok(())
+        };
+        self.plain_job("the functions of the runtime", ask, |r| {
+            let init = r.str().to_owned();
+            let functions = (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                .collect();
+            Some(Runtime { init, functions })
+        })
+    }
+
     /// The keys that each of `defs`' rows requires
     /// (`pkg.program.job.Stage.required`).
     pub(super) fn told_keys(&self, defs: &[DefId]) -> StageResult<Vec<Vec<Ty>>> {
@@ -559,8 +578,8 @@ impl Env<'_> {
             && let Some(ty) = self.open_type(&made)
             && self.open_type(body).is_none()
         {
-            let ty = hd_mono::shown_type(&self.run.pool, self, ty);
-            return Err(format!("it left the open type {ty} in a closed body"));
+            let ty = self.run.pool.get(ty);
+            return Err(format!("it left the open type {ty:?} in a closed body"));
         }
         Ok(made)
     }
