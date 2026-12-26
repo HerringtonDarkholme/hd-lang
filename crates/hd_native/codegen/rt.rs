@@ -6,13 +6,6 @@
 
 use std::fmt::Write as _;
 
-/// A column that a job gives, lent for the call.
-pub enum Column<'a> {
-    Bytes(&'a [u8]),
-    Halves(&'a [u16]),
-    Words(&'a [u32]),
-}
-
 /// Who serves an instance's calls: the stage's host trait
 /// (`selfhost/src/host.hd`).
 pub trait Host {
@@ -22,7 +15,7 @@ pub trait Host {
     /// Fills `into` with the last answer.
     fn answer(&mut self, into: &mut [u8]) -> Result<(), String>;
     /// Takes column `tag` of the running job.
-    fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String>;
+    fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String>;
     /// The key of the instance's maps.
     fn hash_seed(&mut self) -> u64;
 }
@@ -86,8 +79,8 @@ impl Base {
     }
 
     /// The `length` bytes of the heap at `at`.
-    unsafe fn lent<T>(&self, at: u32, length: u32) -> &'static [T] {
-        unsafe { std::slice::from_raw_parts(self.heap.add(at as usize).cast(), length as usize) }
+    unsafe fn lent(&self, at: u32, length: u32) -> &'static [u8] {
+        unsafe { std::slice::from_raw_parts(self.heap.add(at as usize), length as usize) }
     }
 
     /// The text that a call left in the exchange buffer.
@@ -156,7 +149,8 @@ pub unsafe fn import_answer(c: *mut Base, at: u32, length: u32) {
     done(unsafe { (*base.host).answer(into) });
 }
 
-unsafe fn give(c: *mut Base, column: Column<'_>) {
+pub unsafe fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) {
+    let column = unsafe { (*c).lent(at, length) };
     let base = unsafe { &mut *c };
     let (mut tag, mut shift, mut at) = (0u32, 0, 0);
     loop {
@@ -171,18 +165,6 @@ unsafe fn give(c: *mut Base, column: Column<'_>) {
         }
     }
     done(unsafe { (*base.host).give(tag, column) });
-}
-
-pub unsafe fn import_bytes(c: *mut Base, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Bytes((*c).lent(at, length))) }
-}
-
-pub unsafe fn import_halves(c: *mut Base, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Halves((*c).lent(at, length))) }
-}
-
-pub unsafe fn import_words(c: *mut Base, at: u32, length: u32, _arguments: u32) {
-    unsafe { give(c, Column::Words((*c).lent(at, length))) }
 }
 
 pub unsafe fn import_string_lower(c: *mut Base, length: u32) -> u32 {

@@ -4,9 +4,7 @@
 //!
 //! The process starts when the first job does, so a run with nothing to
 //! parse starts none. It takes one instance at a time and stays for the
-//! next: the syntax stage's calls wait for each other on one process,
-//! since V8 parses a file faster than a process starts, and each front
-//! instance that lives beside another has a process of its own.
+//! next; each instance that lives beside another has a process of its own.
 //!
 //! No process outlives this one: it ends when its standard input does,
 //! and `node_job` ends it while a stage computes. Only one side writes at
@@ -22,11 +20,10 @@ use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::{Front, Given, Program, StageRunner};
-use hd_syntax::columns::{Columns, Syntax};
+use crate::{Front, Program, StageRunner, UnitColumns};
 
 use super::{HOST, NODE_ENGINE, NodeChild, OLD_NODE, command, no_node, publish};
-use crate::columns::{copied, take};
+use crate::columns::{copied, put};
 
 /// The host's modules that the process loads.
 const MODULES: [&str; 4] = [
@@ -42,8 +39,8 @@ const DATA: u8 = 2;
 
 /// A frame from the process.
 enum Frame {
-    /// A column: its tag, the bytes per element, and the elements.
-    Column(u32, u8, Vec<u8>),
+    /// A column: its tag, and its bytes.
+    Column(u32, Vec<u8>),
     Ask(Vec<u8>),
     Done,
     Failed(String),
@@ -59,8 +56,6 @@ pub struct NodeStages {
     /// Where the host's modules are written, once.
     host: PathBuf,
     idle: Arc<Mutex<Vec<Process>>>,
-    /// Held during a syntax call.
-    parsing: Mutex<()>,
 }
 
 impl NodeStages {
@@ -78,7 +73,6 @@ impl NodeStages {
             modules: modules.iter().map(|(p, m)| (*p, m.to_path_buf())).collect(),
             host: host_dir(dir),
             idle: Arc::default(),
-            parsing: Mutex::new(()),
         }
     }
 
@@ -104,42 +98,6 @@ impl NodeStages {
         Ok(process)
     }
 
-    /// One instance of `program` on `source`: its columns, put in `given`.
-    /// cost: the stage's work, and one pipe write and read of the source and
-    /// of each column.
-    fn once(&self, program: Program, source: &[u8], given: Given) -> Result<Given, String> {
-        let name = program.name();
-        let mut process = self.begin(program)?;
-        process.send(DATA, source).map_err(|e| of(name, &e))?;
-        copied(source.len());
-        let mut given = Ok(given);
-        let ended = loop {
-            match process.receive().map_err(|e| of(name, &e))? {
-                Frame::Column(tag, width, bytes) => take(&mut given, tag, width, &bytes),
-                Frame::Ask(_) => return Err(of(name, "it asks for something")),
-                Frame::Done => break Ok(()),
-                Frame::Failed(why) => break Err(of(name, &why)),
-            }
-        };
-        lock(&self.idle).push(process);
-        ended.and(given)
-    }
-
-    /// The columns of the syntax stage alone for `source`, or `None` when
-    /// it gives none, or why it failed or they do not make a syntax. Each
-    /// call is a fresh instance.
-    ///
-    /// # Errors
-    /// The stage failed, or its columns do not make a syntax.
-    pub fn syntax(&self, source: &str) -> Result<Option<Syntax>, String> {
-        let _one = lock(&self.parsing);
-        let columns = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
-        match self.once(Program::Syntax, source.as_bytes(), columns)? {
-            Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
-            Given::Unit(_) => unreachable!("ruled out: the call began with a file's columns"),
-        }
-    }
-
     /// Starts an instance of `program` that takes jobs.
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
@@ -154,8 +112,7 @@ impl NodeStages {
     /// The same, with `settings` as the first job, which gives nothing.
     fn jobs_with(&self, program: Program, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
         let mut running = self.jobs(program)?;
-        let none = Given::Unit(Box::default());
-        running.run(settings, none, &mut |_| Vec::new())?;
+        running.run(settings, &mut |_| Vec::new())?;
         Ok(running)
     }
 }
@@ -196,13 +153,13 @@ impl Running {
         &mut self,
         process: &mut Process,
         job: &[u8],
-        given: &mut Result<Given, String>,
+        given: &mut Result<UnitColumns, String>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<(), String> {
         let mut answer = Some(job.to_vec());
         loop {
             match process.receive_unless(self.asked)? {
-                Some(Frame::Column(tag, width, bytes)) => take(given, tag, width, &bytes),
+                Some(Frame::Column(tag, bytes)) => put(given, tag, &bytes),
                 Some(Frame::Ask(request)) if request != b"next" => {
                     copied(request.len());
                     let answer = serve(&request);
@@ -247,13 +204,12 @@ impl Front for Running {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
+    ) -> Result<UnitColumns, String> {
         let Some(mut process) = self.live.take() else {
             return Err(self.failed.clone());
         };
-        let mut given = Ok(given);
+        let mut given = Ok(UnitColumns::default());
         if let Err(why) = self.job(&mut process, &job, &mut given, serve) {
             // The process goes with the instance: dropping it kills it.
             self.failed = of(self.name, &why);
@@ -363,14 +319,10 @@ impl Process {
             _ => return Err(bad(format!("it sent a frame of kind {kind}"))),
         }
         let len = len
-            .checked_sub(5)
+            .checked_sub(4)
             .ok_or_else(|| bad("it sent a column with no tag".to_owned()))?;
-        let [tag @ .., width] = self.array::<5>()?;
-        Ok(Frame::Column(
-            u32::from_le_bytes(tag),
-            width,
-            self.bytes(len)?,
-        ))
+        let tag = u32::from_le_bytes(self.array()?);
+        Ok(Frame::Column(tag, self.bytes(len)?))
     }
 
     fn array<const N: usize>(&mut self) -> io::Result<[u8; N]> {

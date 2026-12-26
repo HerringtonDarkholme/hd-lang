@@ -1,14 +1,9 @@
-## The compiler's side of a ported stage (#3389): the source in, the
-## columns out. `hd` runs a stage's `STAGE-stage` executable and provides
+## The compiler's side of a ported stage (#3389): its jobs in, the columns
+## out. `hd` runs a stage's `STAGE-stage` executable and provides
 ## this trait natively; each list is lent for one call, by address and
-## length in the stage's memory (module.host.package.native-references). The column tags are in
-## `crates/hd_syntax/DESIGN.md` §4.7.
+## length in the stage's memory (module.host.package.native-references).
 @host
 pub trait Compiler:
-    ## The source's length in bytes.
-    fn source_len(&mut self) -> usize
-    ## Writes the source into `into`, which holds `source_len()` bytes.
-    fn source(&mut self, into: &mut List[u8]) -> void
     ## Asks the compiler `request`, UTF-8 words, and gives its answer's
     ## length in bytes. The front stage's requests are in
     ## `crates/hd_iface/DESIGN.md` §4.13.
@@ -16,12 +11,8 @@ pub trait Compiler:
     ## Writes the last answer into `into`, which holds its length in
     ## bytes.
     fn answer(&mut self, into: &mut List[u8]) -> void
-    ## Gives column `tag`, of one-byte elements.
+    ## Gives column `tag`.
     fn bytes(&mut self, tag: u32, column: &List[u8]) -> void
-    ## Gives column `tag`, of two-byte elements.
-    fn halves(&mut self, tag: u32, column: &List[u16]) -> void
-    ## Gives column `tag`, of four-byte elements.
-    fn words(&mut self, tag: u32, column: &List[u32]) -> void
 
 ## What the playground's page gives a stage beside [`Compiler`]: a page
 ## cannot block a stage inside a call, so what the stage waits for between

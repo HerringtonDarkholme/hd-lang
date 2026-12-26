@@ -1,0 +1,314 @@
+# The lexer and the parser on every source of the repository and on random
+# text: std, the examples, the conformance suite and the stage cases.
+use pkg.syntax.kind.{ASSIGNMENT_STMT, ERROR_NODE}
+use pkg.syntax.lexer.{Diagnostic, NONE, TokenBuf, lex}
+use pkg.syntax.parser.{Parse, parse}
+use std.cmp.min
+use std.collections.Set
+use std.fs.{FsRead, glob, read_bytes, read_text}
+use std.path.Path
+use std.random.Rng
+
+let CONFORMANCE: string = "../spec/conformance/"
+
+# The conformance sources outside the grammar that no parse case names, by
+# file or folder: each belongs to a case about the report of its errors.
+let UNPARSABLE: List[string] = [
+    "cli/fmt-syntax-error/src/lib.hd",
+    "cli/fmt-files-syntax-error/bad.hd",
+    "cli/fmt-files-syntax-error/want/bad.hd",
+    "cli/check-fix-parser-byte-edits/src/lib.hd",
+    "cli/check-fix-parser-byte-edits/no-initializer.hd",
+    "cli/check-fix-parser-migrations/src/lib.hd",
+    "cli/check-fix-parser-punctuation/src/lib.hd",
+    "cli/check-fix-elif-continuations/src/lib.hd",
+    "cli/check-fix-legacy-syntax/src/lib.hd",
+    "cli/check-header-colon-ends-the-file/main.hd",
+    "cli/syntax-error-other-items/items.hd",
+    "cli/syntax-error-nameless-item/items.hd",
+    "cli/lint-mixed-script-prerequisites/src/main.hd",
+    "cli/hint-and-fix-texts/cast-before-comma.hd",
+    "cli/hint-and-fix-texts/cast-bracketed-type.hd",
+    "cli/hint-and-fix-texts/cast-long-operand.hd",
+    "cli/hint-and-fix-texts/cast-no-type.hd",
+    "cli/check-fix-named-edits/src/syntax.hd",
+]
+
+fn parsed(text: string) -> Parse:
+    parse(text.to_utf8())
+
+fn codes(diagnostics: &List[Diagnostic]) -> List[string]:
+    [for d in diagnostics => d.code]
+
+# The `.hd` files below `folder`.
+fn sources!(folder: string) -> List[Path] $ FsRead:
+    glob!("$folder/**/*.hd").expect("a folder")
+
+# The rows of a table, without its header.
+fn rows!(path: string) -> List[List[string]] $ FsRead:
+    text := read_text!(Path(path)).expect("a table")
+    [for line in text.lines().skip(1) if !line.is_empty() => line.split("\t").collect()]
+
+# The cases that may fail, which must: a fixture, or a case's folder.
+fn known!() -> Set[string] $ FsRead:
+    rows!("../KNOWN_FAILURES.tsv").iter().map(fn(row): row[0]).collect()
+
+# The tokens and the comments stand in order inside a text of `len` bytes.
+fn in_order(tokens: &TokenBuf, len: usize) -> bool:
+    ordered := fn(starts: List[u32], ends: List[u32]) -> bool:
+        let mut last: u32 = 0
+        for i in 0..starts.len():
+            if starts[i] < last || ends[i] < starts[i]:
+                return false
+            last = ends[i]
+        usize(last) <= len
+    (
+        ordered(tokens.start.clone(), tokens.end.clone())
+        && ordered(tokens.com_start.clone(), tokens.com_end.clone())
+    )
+
+# Each node's tokens lie inside its parent's, and a tree with an error node
+# has a diagnostic.
+fn sound(of: &Parse) -> bool:
+    tree := &of.tree
+    for node in 0..tree.len():
+        for child in tree.children(node):
+            if (
+                tree.first_token[child] != NONE
+                && (
+                    tree.first_token[child] < tree.first_token[node]
+                    || tree.last_token[child] > tree.last_token[node]
+                )
+            ):
+                return false
+    (
+        in_order(&of.tokens, of.source.len())
+        && (!of.diagnostics.is_empty() || !tree.kind.contains(&ERROR_NODE))
+    )
+
+it("lexes every source"):
+    let mut paths = sources!("../spec/conformance")
+    paths.extend(sources!("../lib/std"))
+    assert(paths.len() > 2000)
+    for path in paths:
+        source := read_bytes!(path).expect("a source")
+        assert(in_order(&lex(source.clone()).tokens, source.len()), reason="$path")
+
+# `lib/std`, the examples, and each conformance source but the rejected parse
+# cases and the known failures.
+it("parses every valid source without a diagnostic"):
+    let mut left_out = known!()
+    for row in rows!("${CONFORMANCE}cases.tsv"):
+        if row[1] == "parse" && row[2] == "reject":
+            left_out.insert(row[0])
+    for path in &UNPARSABLE:
+        left_out.insert(*path)
+    let mut paths: List[Path] = []
+    for path in sources!("../spec/conformance"):
+        name := string(path).strip_prefix(CONFORMANCE).expect("a case")
+        folder := name.split("/").take(2).collect::[List[string]]().join("/")
+        if !left_out.contains(&name) && !left_out.contains(&folder):
+            paths.push(path)
+    for folder in [
+        "../lib/std",
+        "../examples",
+        "../crates/hd_syntax/tests/corpus",
+        "../crates/hd_command/tests/cases/samples",
+    ]:
+        paths.extend(sources!(folder))
+    assert(paths.len() > 2500)
+    for path in paths:
+        of := parse(read_bytes!(path).expect("a source"))
+        assert_equal(codes(&of.diagnostics), [], reason="$path")
+        assert(sound(&of), reason="$path")
+
+# A listed parse case that passes is an error, so the list stays exact.
+it("reports each rejected parse case of the conformance suite"):
+    known := known!()
+    for row in rows!("${CONFORMANCE}cases.tsv"):
+        if row[1] != "parse":
+            continue
+        text := read_text!(Path(CONFORMANCE + row[0])).expect("a case")
+        reported := codes(&parsed(text).diagnostics)
+        passes := if row[2] == "accept":
+            reported.is_empty()
+        else if row[2] == "reject":
+            marker := "# diagnostic: "
+            line := text.lines().find(fn(line): line.contains(marker)).expect("a marker")
+            at := line.find(marker).expect("the marker") + marker.len()
+            reported.contains(&line.slice(at, line.len()).trim())
+        else:
+            !known.contains(&row[0])
+        assert_equal(passes, !known.contains(&row[0]), reason="${row[0]}: ${debug(reported)}")
+
+let CASES: string = "../crates/hd_syntax/tests/cases/"
+let DRIVER_CASES: string = "../crates/hd_driver/tests/cases/"
+
+# The snippets of a case that holds one per block: its blocks between blank
+# lines. A block that ends in a comment belongs to the code after it.
+fn blocks(text: string) -> List[string]:
+    let mut out: List[string] = []
+    let open = false
+    for block in text.split("\n\n"):
+        if block.trim().is_empty():
+            continue
+        whole := block.trim_end() + "\n"
+        if open:
+            last := out.pop().expect("a block")
+            out.push("$last\n$whole")
+        else:
+            out.push(whole)
+        end := whole.trim_end().lines().last().unwrap_or("").trim_start()
+        open = end.starts_with("#") || end.starts_with("///")
+    out
+
+# The snippets of a case that titles each: one runs from a comment after a
+# blank line to the next. The case's header is in the first one's title.
+fn titled(text: string) -> List[string]:
+    parts := text.split("\n\n#").collect::[List[string]]()
+    [for (i, part) in parts.iter().enumerate() => if i == 0: *part + "\n" else: "#${*part}\n"]
+
+it("the tree of each stage case is sound"):
+    paths := sources!("../crates/hd_syntax/tests/cases")
+    assert(!paths.is_empty())
+    for path in paths:
+        assert(sound(&parse(read_bytes!(path).expect("a case"))), reason="$path")
+
+# `grammar.recovery.statement`: each snippet alone has one diagnostic, and
+# the snippets together have no more.
+it("reports an error once without its fallout"):
+    case := fn!(path: string) -> string $ FsRead: read_text!(Path(path)).expect("a case")
+    fallout := case!("${CASES}recovery/an-error-reports-once-without-its-fallout.hd")
+    foreign := case!("${DRIVER_CASES}syntax-messages/foreign-syntax.hd")
+    for (text, snippets) in [(fallout, titled(fallout)), (foreign, blocks(foreign))]:
+        for snippet in &snippets:
+            assert_equal(parsed(*snippet).diagnostics.len(), 1, reason=*snippet)
+        assert_equal(parsed(text).diagnostics.len(), snippets.len())
+
+it("rejects each rejected form alone"):
+    for (case, kind) in [
+        ("impl-type-outside-a-function-annotation", ERROR_NODE),
+        # A copy assignment builds no assignment.
+        ("copy-assignment-is-not-a-statement", ASSIGNMENT_STMT),
+    ]:
+        for snippet in blocks(read_text!(Path("${CASES}recovery/$case.hd")).expect("a case")):
+            of := parsed(snippet)
+            assert(codes(&of.diagnostics).contains(&"syntax-error"), reason=snippet)
+            assert(kind == ERROR_NODE || !of.tree.kind.contains(&kind), reason=snippet)
+
+it("no message repeats its code"):
+    let mut paths = sources!("${DRIVER_CASES}syntax-messages")
+    paths.extend(sources!("${DRIVER_CASES}syntax-fix-its"))
+    for path in paths:
+        of := parse(read_bytes!(path).expect("a case"))
+        assert(!of.diagnostics.is_empty(), reason="$path")
+        for d in &of.diagnostics:
+            assert(!d.message.trim().is_empty() && d.message != d.code, reason="$path: ${d.code}")
+
+# `text` with the edits of the first fix of each of `diagnostics`.
+fn fixed(text: string, diagnostics: &List[Diagnostic]) -> string:
+    let mut edits: List[(u32, u32, string)] = []
+    for d in diagnostics:
+        for edit in &d.fixes[0].edits:
+            edits.push((edit.lo, edit.hi, edit.text))
+    edits.sort_by_key(fn(edit): edit._0)
+    let out = ""
+    let at: usize = 0
+    for (lo, hi, replacement) in edits:
+        out += text.slice(at, usize(lo)) + replacement
+        at = usize(hi)
+    out + text.slice(at, text.len())
+
+# A case of fixes is of one kind. Either each diagnostic has one fix, and the
+# text with all of them parses clean; or none has, and each snippet is
+# rejected alone.
+it("a case of fixes fixes every diagnostic or none"):
+    for path in sources!("${DRIVER_CASES}syntax-fix-its"):
+        text := read_text!(path).expect("a case")
+        found := parsed(text).diagnostics
+        if found.iter().all(fn(d): d.fixes.is_empty()):
+            for snippet in blocks(text):
+                alone := parsed(snippet).diagnostics
+                assert(!alone.is_empty(), reason=snippet)
+                assert(alone.iter().all(fn(d): d.fixes.is_empty()), reason=snippet)
+            continue
+        assert(found.iter().all(fn(d): d.fixes.len() == 1), reason="$path")
+        edited := fixed(text, &found)
+        assert_equal(codes(&parsed(edited).diagnostics), [], reason=edited)
+
+it("reads random bytes"):
+    let mut random = Rng::new(0x4844_5f53_594e_5441)
+    for _ in 0..4096:
+        source := [for _ in 0..random.int(0..256) => u8(random.int(0..256))]
+        assert(sound(&parse(source)))
+
+# Pieces that steer an edit into the grammar's layout and suites.
+let PIECES: List[string] = [
+    ":",
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    ",",
+    ".",
+    "..",
+    "...",
+    "=>",
+    "|>",
+    ":=",
+    "=",
+    "\n",
+    "\n    ",
+    "\n        ",
+    "if ",
+    "else",
+    "for ",
+    " in ",
+    "match ",
+    "fn ",
+    "fn(x): ",
+    "\$.with(",
+    "\"a \${",
+    "}\"",
+    "'",
+    "\"",
+    "@",
+    "pub ",
+    "let ",
+    "return ",
+    "-",
+    "<",
+    "::[",
+    "!",
+    "?",
+    "_",
+    "tests:",
+    "#",
+    "##",
+    "`",
+]
+
+fn insert(text: List[u8], at: usize, piece: List[u8]) -> List[u8]:
+    let mut out = text.slice(0, at)
+    out.extend(piece)
+    out.extend(text.slice(at, text.len()))
+    out
+
+it("reads std with random edits"):
+    texts := [for path in glob!("../lib/std/*.hd").expect("std") => read_bytes!(path)
+        .expect("a source")]
+    let mut random = Rng::new(0x6d75_7461_7465_2121)
+    for case in 0..600:
+        let text = texts[random.int(0..texts.len())].clone()
+        for _ in 0..random.int(1..7):
+            at := random.int(0..text.len() + 1)
+            end := min(at + random.int(0..80), text.len())
+            cut := text.slice(at, end)
+            to := random.int(0..text.len() + 1)
+            text = match random.int(0..3):
+                0 => insert(text, at, PIECES[random.int(0..PIECES.len())].to_utf8())
+                1 => insert(text.slice(0, at), at, text.slice(end, text.len()))
+                _ => insert(text, to, cut)
+        assert(sound(&parse(text)), reason="edit $case")

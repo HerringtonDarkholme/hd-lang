@@ -32,7 +32,6 @@ use crate::node::exit_unusable;
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
-        lex: |text| TEXTS.lex(text),
         modules: |job, ask| TEXTS.modules(job, ask),
         names: |text| TEXTS.names(text),
     });

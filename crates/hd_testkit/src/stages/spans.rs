@@ -1,14 +1,13 @@
 //! Where the instructions of a build's bodies stand in one of its files.
 
 use hd_base::{HashMap, NodeIdx};
-use hd_syntax::{Parse, SyntaxKind};
-use std::sync::Arc;
+use hd_syntax::columns::File;
 
 /// The bodies of the module that is a file.
 pub struct Spans {
-    /// How the paths of the module's items start, its text and its syntax;
-    /// `None` when the build has no such file.
-    module: Option<(String, Arc<str>, Parse)>,
+    /// How the paths of the module's items start, and its syntax; `None` when
+    /// the build has no such file.
+    module: Option<(String, File)>,
     /// By a body's path, the syntax node of each of its instructions.
     nodes: HashMap<String, Vec<NodeIdx>>,
 }
@@ -20,9 +19,7 @@ impl Spans {
         let m = built.files.iter().position(|f| f == file);
         let module = m.and_then(|m| {
             let items = built.modules[m].replacen('.', "/", 1) + "/";
-            let text = Arc::clone(built.texts.get(m)?);
-            let parse = hd_syntax::parse(text.as_bytes());
-            Some((items, text, parse))
+            Some((items, crate::file(built.texts.get(m)?)))
         });
         let positions = built.positions(&mut hd_driver::PositionPool::default());
         let mut nodes = HashMap::default();
@@ -51,28 +48,8 @@ impl Spans {
     /// The bytes of the syntax node `node`, in a body of the item `item` as a
     /// pass left it.
     pub(super) fn node_span(&self, item: &str, node: NodeIdx) -> Option<(usize, usize)> {
-        let (items, _, parse) = self.module.as_ref()?;
-        if !item.starts_with(items) || node == NodeIdx::NONE || node.idx() >= parse.tree.len() {
-            return None;
-        }
-        Some(Self::bytes(parse, node))
-    }
-
-    /// The bytes of the declaration of the struct `item`.
-    pub(super) fn structure(&self, item: &str) -> Option<(usize, usize)> {
-        let (items, text, parse) = self.module.as_ref()?;
-        let name = item.strip_prefix(&**items)?;
-        let mut declared = parse.tree.root().children();
-        let node = declared.find(|n| {
-            n.kind() == SyntaxKind::StructDecl
-                && parse.tokens.text(n.name_part(&parse.tokens), text) == name
-        })?;
-        Some(Self::bytes(parse, node.index()))
-    }
-
-    fn bytes(parse: &Parse, node: NodeIdx) -> (usize, usize) {
-        let (first, last) = parse.tree.span_tokens(node);
-        let at = |token| parse.tokens.span(token);
-        (at(first).0 as usize, at(last).1 as usize)
+        let (items, file) = self.module.as_ref()?;
+        let (lo, hi) = item.starts_with(items).then(|| file.node(node))??;
+        Some((lo as usize, hi as usize))
     }
 }

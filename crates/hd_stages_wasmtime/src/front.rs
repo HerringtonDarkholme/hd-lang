@@ -3,7 +3,7 @@
 //! stage's host trait, and the instance that takes one run's jobs
 //! ([`Front`]). The other programs that take jobs run the same way.
 //!
-//! Beside the column methods, the stage calls two methods of the trait:
+//! Beside the column method, the stage calls two methods of the trait:
 //!
 //! ```text
 //! ask(&mut self, request: &List[u8]) -> usize
@@ -28,11 +28,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
-use hd_syntax::columns::Column;
 
 use super::{Op, Ops};
 use hd_stages::columns::{copied, put};
-use hd_stages::{Front, Given};
+use hd_stages::{Front, UnitColumns};
 
 /// How the thread that runs a job answers what the job asks.
 type Serve = dyn FnMut(&[u8]) -> Vec<u8>;
@@ -54,7 +53,7 @@ struct State {
     /// The last request's answer, until `answer` takes it.
     held: Vec<u8>,
     /// The running job's columns, or why one was refused.
-    given: Option<Result<Given, String>>,
+    given: Option<Result<UnitColumns, String>>,
 }
 
 /// The provider of one instance. Whoever resumes the instance holds the
@@ -99,12 +98,9 @@ impl State {
     }
 
     /// Takes column `tag` of the running job. cost: one copy.
-    fn give(&mut self, tag: u32, column: Column<'_>) {
-        // After a refused column, the rest say nothing.
-        if let Some(Ok(given)) = &mut self.given
-            && let Err(why) = put(given, tag, column)
-        {
-            self.given = Some(Err(why));
+    fn give(&mut self, tag: u32, column: &[u8]) {
+        if let Some(given) = &mut self.given {
+            put(given, tag, column);
         }
     }
 
@@ -142,15 +138,7 @@ impl State {
                 self.answer(into).map_err(refuse)?;
             }
             Op::Bytes => {
-                let column = Column::Bytes(borrowed.slice::<u8>(0).map_err(threw)?);
-                self.give(d.unsigned().map_err(threw)?, column);
-            }
-            Op::Halves => {
-                let column = Column::Halves(borrowed.slice::<u16>(0).map_err(threw)?);
-                self.give(d.unsigned().map_err(threw)?, column);
-            }
-            Op::Words => {
-                let column = Column::Words(borrowed.slice::<u32>(0).map_err(threw)?);
+                let column = borrowed.slice::<u8>(0).map_err(threw)?;
                 self.give(d.unsigned().map_err(threw)?, column);
             }
         }
@@ -190,7 +178,7 @@ impl hd_native::Host for NativeCall {
         locked(&self.0).answer(into)
     }
 
-    fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String> {
+    fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String> {
         locked(&self.0).give(tag, column);
         Ok(())
     }
@@ -268,8 +256,7 @@ impl Running {
     /// The instance once it has done a first job, `settings`, which gives
     /// nothing.
     pub(super) fn set(mut self, settings: Vec<u8>) -> Result<Running, String> {
-        let none = Given::Unit(Box::default());
-        self.run(settings, none, &mut |_| Vec::new())?;
+        self.run(settings, &mut |_| Vec::new())?;
         Ok(self)
     }
 
@@ -292,9 +279,8 @@ impl Front for Running {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
+    ) -> Result<UnitColumns, String> {
         // Out of its place while it runs, so one that panics is gone.
         let Some(mut instance) = self.instance.take() else {
             return Err(self.failed.clone());
@@ -309,7 +295,7 @@ impl Front for Running {
         {
             let mut state = locked(&self.state);
             state.next = Some(job);
-            state.given = Some(Ok(given));
+            state.given = Some(Ok(UnitColumns::default()));
             state.serve = Some(lent);
         }
         let ran = instance.resume();

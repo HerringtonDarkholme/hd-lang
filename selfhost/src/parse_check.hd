@@ -1,0 +1,76 @@
+## Parses sources alone, for the tools that ask only what the grammar says
+## of a file: the program `parse_check` and the repository's metrics.
+use pkg.syntax.lexer.NONE
+use pkg.syntax.parser.{Parse, parse}
+use std.collections.Set
+
+pub use pkg.syntax.kind.{KIND_NAMES}
+
+## The names of the node kinds in the tree of `text`.
+pub fn node_kinds(text: string) -> Set[string]:
+    parse(text.to_utf8()).tree.kind.iter().map(fn(kind): KIND_NAMES[usize(*kind)]).collect()
+
+## What `parse_check` prints of the file `path`: its tree when `tree` asks,
+## then each diagnostic as `hd check` prints it; and the number of
+## diagnostics.
+##
+## Cost: O(the text and its tree). A diagnostic counts its line's characters
+## before it.
+pub fn report(path: string, text: string, tree: bool) -> (string, usize):
+    parsed := parse(text.to_utf8())
+    let mut out = if tree: outline(&parsed, text) else: ""
+    for d in &parsed.diagnostics:
+        line := parsed.tokens.line_of(d.lo)
+        start := usize(parsed.tokens.line_start[line])
+        column := text.slice(start, usize(d.lo)).chars().count() + 1
+        out += "error: $path:${line + 1}:$column: ${d.code}: ${d.message}\n"
+    (out, parsed.diagnostics.len())
+
+# One line per node, indented by its depth: its kind, its first and last
+# token, and the first line of its text.
+fn outline(parsed: &Parse, text: string) -> string:
+    tree := &parsed.tree
+    tokens := &parsed.tokens
+    let mut out = ""
+    # Where each open node ends.
+    let mut open: List[usize] = []
+    for node in 0..tree.len():
+        while open.last().is_some_and(fn(end): end <= node):
+            _ := open.pop()
+        let (first, last) = (tree.first_token[node], tree.last_token[node])
+        out += "${"  ".repeat(open.len())}${KIND_NAMES[usize(tree.kind[node])]} "
+        out += if first == NONE || last == NONE:
+            "-\n"
+        else:
+            source := text.slice(usize(tokens.start[usize(first)]), usize(tokens.end[usize(last)]))
+            "$first..$last ${debug(source.lines().next().unwrap_or(""))}\n"
+        open.push(tree.end(node))
+    out
+
+tests:
+    it("a report places a diagnostic by characters and counts it"):
+        assert_equal(
+            report("a.hd", "x := 1\ny := \"é\" ) 1\n", false),
+            ("error: a.hd:2:10: unmatched-delimiter: unexpected ')' delimiter\n", 1),
+        )
+
+    it("a tree has one line per node, indented by its depth"):
+        source := "fn f():\n    1\n\n1\n"
+        assert_equal(
+            report("a.hd", source, true),
+            (
+                [
+                    "Root 0..6 \"fn f():\"",
+                    "  FnDecl 0..5 \"fn f():\"",
+                    "    ParameterList 2..3 \"()\"",
+                    "    Block 5..5 \"1\"",
+                    "      ExprStmt 5..5 \"1\"",
+                    "        LiteralExpr 5..5 \"1\"",
+                    "  ExprStmt 6..6 \"1\"",
+                    "    LiteralExpr 6..6 \"1\"",
+                    "",
+                ].join("\n"),
+                0,
+            ),
+        )
+        assert(node_kinds(source).contains(&"FnDecl"))

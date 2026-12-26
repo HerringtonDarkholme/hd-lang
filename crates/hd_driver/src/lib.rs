@@ -633,6 +633,8 @@ pub struct OwnText {
 #[derive(Clone, Debug)]
 pub struct FixtureLayout {
     pub item: String,
+    /// Where its declaration is.
+    pub at: Option<Span>,
     pub layout: TypeLayout,
 }
 
@@ -4630,6 +4632,7 @@ impl Run<'_> {
             let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
                 .map(|(def, layout)| FixtureLayout {
                     item: names.path(*def),
+                    at: self.declaration(*def),
                     layout,
                 })
                 .collect();

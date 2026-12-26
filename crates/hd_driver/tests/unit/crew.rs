@@ -1,6 +1,6 @@
 //! The code stage's instances that share a link's work.
 
-use hd_driver::selfhost::{Front, Given, StageRunner, UnitColumns};
+use hd_driver::selfhost::{Front, StageRunner, UnitColumns};
 use hd_driver::testing::crew_answers;
 
 /// A code stage whose instances each answer a job with the bytes of it and
@@ -13,14 +13,13 @@ impl Front for Instance {
     fn run(
         &mut self,
         mut job: Vec<u8>,
-        _: Given,
         _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
-        let mut columns = Box::<UnitColumns>::default();
+    ) -> Result<UnitColumns, String> {
+        let mut columns = UnitColumns::default();
         assert_eq!(job.pop(), Some(3));
         self.0.extend(&job);
         columns[usize::from(job == b"x")] = Some(self.0.clone());
-        Ok(Given::Unit(columns))
+        Ok(columns)
     }
 }
 

@@ -1,14 +1,12 @@
 //! What `hd` asks of a stage's runner, whichever engine it runs on. The
 //! driver (`hd_driver::selfhost`) calls it.
 
-use hd_syntax::columns::Columns;
-
 use crate::Program;
 
-/// How many columns a unit's job gives: those of a unit's entry.
+/// How many columns a job gives at most: those of a unit's entry.
 pub const COLUMNS: usize = 13;
 
-/// What a unit's job gave, by column tag less one.
+/// What a job gave, by column tag less one.
 pub type UnitColumns = [Option<Vec<u8>>; COLUMNS];
 
 /// Runs a ported stage.
@@ -34,8 +32,7 @@ pub trait StageRunner: Send + Sync {
 /// until it is dropped, and keeps what they made for the jobs after
 /// them.
 pub trait Front: Send {
-    /// Runs `job` (`syntax KEY`, or a unit's bundle), whose columns go
-    /// into `given`. `serve` answers each request the stage makes, on
+    /// What `job` gives (`syntax KEY`, or a unit's bundle). `serve` answers each request the stage makes, on
     /// this thread, while the job runs.
     ///
     /// # Errors
@@ -44,15 +41,6 @@ pub trait Front: Send {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String>;
-}
-
-/// Where a front job's columns go.
-pub enum Given {
-    /// A file's token and tree columns, by `hd_syntax::columns::Tag`.
-    Syntax(Box<Columns>),
-    /// A unit's columns ([`UnitColumns`]).
-    Unit(Box<UnitColumns>),
+    ) -> Result<UnitColumns, String>;
 }

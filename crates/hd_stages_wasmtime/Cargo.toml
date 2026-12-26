@@ -22,7 +22,6 @@ hd_native = { workspace = true, optional = true }
 hd_run = { workspace = true }
 hd_run_wasmtime = { workspace = true }
 hd_stages = { workspace = true }
-hd_syntax = { workspace = true }
 
 [lints]
 workspace = true

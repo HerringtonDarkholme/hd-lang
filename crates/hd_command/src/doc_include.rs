@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn shared_includes_read_once_and_expansion_is_not_recursive()
     -> Result<(), Box<dyn std::error::Error>> {
-        hd_testkit::install_parser();
+        hd_testkit::install_lexer();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-work",
@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn include_markers_in_string_contents_are_not_documentation()
     -> Result<(), Box<dyn std::error::Error>> {
-        hd_testkit::install_parser();
+        hd_testkit::install_lexer();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-string",
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn a_kept_result_stands_while_its_included_files_do() -> Result<(), Box<dyn std::error::Error>>
     {
-        hd_testkit::install_parser();
+        hd_testkit::install_lexer();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-kept",
@@ -353,7 +353,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_symbolic_link_cannot_read_outside_the_package() -> Result<(), Box<dyn std::error::Error>> {
-        hd_testkit::install_parser();
+        hd_testkit::install_lexer();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-symlink",

@@ -18,8 +18,10 @@
 //! replays repeat its changes (`cli.repl.panic.mutations`); one that did
 //! not run or was stopped is dropped.
 
-use hd_base::SliceSort as _;
+use hd_base::lines::LineIndex;
+use hd_base::{FileId, SliceSort as _, Span};
 use hd_cache::MemoryStore;
+use hd_diag::Diagnostic;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
     BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, build_packages,
@@ -83,11 +85,19 @@ pub enum Goal {
 /// needs no session: no std is read and nothing is checked or stored.
 #[must_use]
 pub fn parse(path: &str, text: &str) -> Vec<Diag> {
-    let parse = hd_syntax::parse(text.as_bytes());
+    let start = Span {
+        file: FileId::from_raw(0),
+        lo: 0,
+        hi: 0,
+    };
+    let found = hd_driver::selfhost::file(text).map_or_else(
+        |why| vec![Diagnostic::internal_error(start, &why)],
+        |file| file.diagnostics,
+    );
     // cost: one parse, then one line index for all its diagnostics.
-    let at = |offset: u32| parse.line_column(text, (offset as usize).min(text.len()));
-    parse
-        .diagnostics
+    let lines = LineIndex::new(text.as_bytes());
+    let at = |offset: u32| lines.line_column((offset as usize).min(text.len()));
+    found
         .iter()
         .map(|d| {
             let (line, column) = at(d.primary.lo);

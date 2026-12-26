@@ -36,12 +36,10 @@ pub struct Sources {
 }
 
 /// The imports a stage may have, which `rt.rs` serves.
-const IMPORTS: [&str; 11] = [
+const IMPORTS: [&str; 9] = [
     "answer",
     "ask",
     "bytes",
-    "halves",
-    "words",
     "string_lower",
     "string_upper",
     "hash_seed",

@@ -41,7 +41,7 @@ use super::Env;
 use super::own::reads::Reads;
 use super::own::walk;
 use super::own::{Expanded, Node};
-use super::selfhost::{self, Front, Given};
+use super::selfhost::{self, Front};
 
 /// What a job asks for (`pkg.program.job`).
 const INSTANCE: u8 = 0;
@@ -451,16 +451,12 @@ impl Env<'_> {
         let mut job = Message::new(told);
         write(&mut job)?;
         let words = job.finish();
-        let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
+        let given = stage.run(words, &mut |request| {
             answer(&String::from_utf8_lossy(request), told)
         });
-        let Given::Unit(columns) = given? else {
-            // ruled out: a job's columns stay the kind it was given.
-            return Err("a body's job gave a file".to_owned());
-        };
+        let [result, ..] = given?;
         hd_base::work::add(Counter::StageCalls, 1);
         hd_base::work::add(Counter::StageOptJobs, 1);
-        let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);
         let reads = Reads::read(&mut r);

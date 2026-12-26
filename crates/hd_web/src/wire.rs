@@ -608,7 +608,7 @@ mod tests {
     /// check's own, from a parse alone.
     #[test]
     fn a_parse_answers_only_what_the_parser_reports() {
-        hd_stages::testing::install_parser();
+        hd_stages::testing::install_lexer();
         let mut session = Session::new(crate::std_fixture::std().clone());
         let mut ask = |text: &str, goal: u8| {
             let r = respond(

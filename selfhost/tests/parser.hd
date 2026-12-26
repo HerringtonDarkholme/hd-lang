@@ -1,0 +1,299 @@
+# What the parser accepts, reports and recovers from, by its public result.
+use pkg.resolve.hints.use_insertion
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    BLOCK,
+    DECORATOR,
+    DEREF_EXPR,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    ENUM_DECL,
+    ERROR_NODE,
+    FN_DECL,
+    IF_EXPR,
+    IMPL_TYPE,
+    POWER_EXPR,
+    REF_EXPR,
+    ROOT,
+    STRUCT_DECL,
+    UNARY_EXPR,
+}
+use pkg.syntax.lexer.{DOC, MODULE_DOC}
+use pkg.syntax.parser.{Parse, parse}
+
+fn parsed(text: string) -> Parse:
+    parse(text.to_utf8())
+
+fn codes(of: &Parse) -> List[string]:
+    [for d in &of.diagnostics => d.code]
+
+fn count(of: &Parse, kind: u16) -> usize:
+    of.tree.kind.iter().filter(fn(k: &(&u16)): *(*k) == kind).count()
+
+# The place and the code of each diagnostic.
+fn found(text: string) -> List[(u32, string)]:
+    [for d in &parsed(text).diagnostics => (d.lo, d.code)]
+
+fn too_deep(at: usize) -> List[(u32, string)]:
+    [(u32(at), "nesting-too-deep")]
+
+it("an empty text has a root alone"):
+    of := parsed("")
+    assert_equal((of.tree.kind.clone(), codes(&of)), ([ROOT], []))
+    assert_equal(of.tree.direct_tokens(0), [])
+
+# `grammar.limit.nesting`, `flow.if.else-if`: each branch is a sibling, so a
+# chain of any length parses.
+it("an else-if chain is one flat node"):
+    let mut text = "fn pick(x: i32) -> i32:\n    if x == +0: +0\n"
+    for n in 1..10000:
+        text += "    else if x == +$n: +$n\n"
+    of := parsed(text + "    else: -1\n")
+    assert_equal((codes(&of), count(&of, IF_EXPR)), ([], 1))
+    chain := of.tree.kind.iter().position(fn(k): *k == IF_EXPR).expect("an if")
+    children := [for n in of.tree.children(chain) => of.tree.kind[n]]
+    assert_equal(children.len(), 2 + 9999 + 1)
+    assert_equal((children[2], children[children.len() - 1]), (ELSE_IF_CLAUSE, ELSE_CLAUSE))
+
+it("an if nested in each else suite still nests too deep"):
+    let mut text = "fn pick(x: i32) -> i32:\n"
+    for n in 0..200:
+        pad := "    ".repeat(n + 1)
+        text += "${pad}if x == +$n:\n$pad    +$n\n${pad}else:\n"
+    of := parsed(text + "    ".repeat(201) + "-1\n")
+    assert(codes(&of).contains(&"nesting-too-deep"))
+    for opener in ["(", "[", "-", "fn(): ", "\"\${", "if a: "]:
+        assert(!found("x := ${opener.repeat(20000)}1\n").is_empty(), reason=opener)
+    parens := parsed("x := ${"(".repeat(200)}1${")".repeat(200)}\n")
+    assert_equal(
+        [for d in &parens.diagnostics if d.code == "nesting-too-deep" => d.message],
+        ["source nests deeper than the implementation limit"],
+    )
+
+let HEAD: string = "fn f(x: i32) -> i32:\n    "
+
+# `x` followed by `links` copies of `link`.
+fn chain(link: string, links: usize) -> string:
+    "${HEAD}x${link.repeat(links)}\n"
+
+# `grammar.limit.chain`: a binary operator, a member, a call, an index or a
+# `?` is one link; `.m(...)` and `T::f(...)` are one link each. A pipe step's
+# call is a link too, and `.m!` and `::[i32]` are one each.
+it("a chain of ten thousand links parses and one more is too deep"):
+    for (link, links) in [
+        (" |> f(_)", 9999),
+        (".m!::[i32]()", 3333),
+        (" + x", 10000),
+        (" ** x", 10000),
+        (".a", 10000),
+        ("()", 10000),
+        ("[0]", 10000),
+        ("?", 10000),
+        (".m()", 10000),
+    ]:
+        of := parsed(chain(link, links))
+        assert_equal(codes(&of), [], reason=link)
+        if link == " ** x":
+            assert_equal(count(&of, POWER_EXPR), links)
+        if links == 10000:
+            past := chain(link, links + 1)
+            at := past.len() - 1 - link.trim_start().len()
+            assert_equal(found(past), too_deep(at), reason=link)
+    assert_equal(found(chain(" ** x", 100000)).len(), 1)
+
+# Each `?` after a type is a link (#1827). 100,000 would overflow a stack.
+it("a type's suffix of ten thousand marks parses and one more is too deep"):
+    suffixed := fn(n: usize): "fn f(x: i32${"?".repeat(n)}) -> i32: 0\n"
+    assert_equal(found(suffixed(10000)), [])
+    assert_equal(found(suffixed(10001)), too_deep("fn f(x: i32".len() + 10000))
+    assert_equal(found(suffixed(100000)).len(), 1)
+    assert_equal(found("${HEAD}let y: i32${"?".repeat(10001)} = 1\n    0\n").len(), 1)
+
+it("a chain counts the links of its bracketed operand"):
+    nested := fn(inside: usize, after: usize) -> List[string]:
+        text := "$HEAD(x${" + x".repeat(inside)})${" + x".repeat(after)}\n"
+        [for (_, code) in found(text) => code]
+    assert_equal(nested(5000, 5000), [])
+    assert_equal(nested(5000, 5001), ["nesting-too-deep"])
+    # Two chains side by side are not one path.
+    side := " + x".repeat(6000)
+    assert_equal(found("${HEAD}g(x$side, x$side)\n"), [])
+
+# Each prefix operator, `*` included, is one link (#1955).
+it("a prefix chain of ten thousand operators parses and one more is too deep"):
+    prefixed := fn(op: string, n: usize): "$HEAD${op.repeat(n)}x\n"
+    for op in ["* ", "- ", "+ ", "! ", "~ ", "& ", "&mut ", "* - "]:
+        of := parsed(prefixed(op, if op == "* - ": 5000 else: 10000))
+        assert_equal(codes(&of), [], reason=op)
+        operators := count(&of, DEREF_EXPR) + count(&of, UNARY_EXPR) + count(&of, REF_EXPR)
+        assert_equal(operators, 10000, reason=op)
+    for op in ["* ", "- ", "! ", "&mut "]:
+        past := too_deep(HEAD.len() + op.len() * 10000)
+        assert_equal(found(prefixed(op, 10001)), past, reason=op)
+        assert_equal(found(prefixed(op, 100000)).len(), 1, reason=op)
+
+it("a prefix chain counts the links around it"):
+    let cases: List[(string, usize?)] = [
+        # The operand's own links lie below the operators.
+        ("${"- ".repeat(9999)}x.a", .None),
+        ("${"- ".repeat(9999)}x.a.b", .Some(2 * 9999)),
+        # So does the left operand of `**`.
+        ("x${".a".repeat(9999)} ** x", .None),
+        ("x${".a".repeat(10000)} ** x", .Some(1 + 2 * 10000 + 1)),
+        # An operator above the chain adds its link.
+        ("x + ${"- ".repeat(9999)}x", .None),
+    ]
+    for (body, at) in cases:
+        expected := at.map(fn(at: usize): too_deep(HEAD.len() + at)).unwrap_or([])
+        assert_equal(found("$HEAD$body\n"), expected, reason=body.slice(0, 10))
+    assert_equal(found("${HEAD}x + ${"- ".repeat(10000)}x\n").len(), 1)
+
+it("counts a flat text's tokens and an interpolation's parts once each"):
+    tokens := fn(text: string) -> usize:
+        of := parsed(text)
+        assert(of.diagnostics.is_empty())
+        of.tokens.len()
+    sum := fn(n: usize): "x := 1${" + 1".repeat(n)}\n"
+    assert_equal(tokens(sum(10000)) - tokens(sum(2500)), 2 * 7500)
+    parts := fn(n: usize): "x := \"${"\${a}".repeat(n)}\"\n"
+    assert_equal(tokens(parts(5000)) - tokens(parts(1250)), 2 * 3750)
+
+it("nests opaque results in a return type but not in one another's bound"):
+    for (result, occurrences) in [
+        ("Result[impl Iterator[i32], E]", 1),
+        ("(impl A, impl B)", 2),
+        ("impl Display?", 1),
+        ("List[(impl A, Result[impl B, E])]", 2),
+    ]:
+        of := parsed("fn f() -> $result: x\n")
+        assert_equal((codes(&of), count(&of, IMPL_TYPE)), ([], occurrences), reason=result)
+    for result in [
+        "impl Iterator[impl Display]",
+        "Result[impl Iterator[impl Display], E]",
+        "impl Source[Item = impl Display]",
+    ]:
+        text := "fn f() -> $result: +1\n"
+        nested := "an `impl` type may not appear inside another `impl` bound"
+        places := [for d in &parsed(text).diagnostics if d.message == nested => (d.code, d.lo)]
+        inner := u32(text.find("impl Display").expect("the inner one"))
+        assert_equal(places, [("syntax-error", inner)], reason=result)
+
+# `grammar.recovery.item` (#1879): an item's own errors are its own wherever
+# they stand, so a nameless declaration reaches no check and a whole item
+# after it still does.
+it("a missing name breaks the item that lacks it"):
+    broken := fn(text: string) -> List[u16]:
+        of := parsed(text)
+        [for n in &of.broken => of.tree.kind[*n]]
+    # The `impl` that the enum's line recovery skips is broken too.
+    assert_equal(broken("enum impl\n"), [ENUM_DECL, ERROR_NODE])
+    assert_equal(broken("struct\nfn f() -> i32:\n    +1\n"), [STRUCT_DECL])
+    # An error between items belongs to the one whose text holds it.
+    stray := "fn f() -> i32:\n    +1\n  x := 2\nfn g() -> i32:\n    +2\n"
+    assert_equal(broken(stray).len(), 1)
+
+# `lex.interp.spec.grammar`: an error spans from the first byte that the
+# grammar rejects. An inline `if` whose `:` started a spec gets the fix with
+# parentheses, and nothing else of that interpolation is reported.
+it("checks a format spec, and names an inline if that started one"):
+    for (text, expected) in [
+        ("fn f(x: i32) -> string: \"\${x:>8.2} \${x:+#010x}\"\n", []),
+        ("fn f(x: i32) -> string: \"\${x:>8q}\"\n", [("invalid-format-spec", 31, 0)]),
+        (
+            "fn f(ok: bool) -> string: \"a \${if ok: \"y\" else: \"n\"} b\"\n",
+            [("invalid-format-spec", 31, 1)],
+        ),
+        ("fn f(ok: bool) -> string: \"a \${(if ok: \"y\" else: \"n\"):>3} b\"\n", []),
+    ]:
+        reported := [for d in &parsed(text).diagnostics => (d.code, d.lo, d.fixes.len())]
+        assert_equal(reported, expected, reason=text)
+
+# `grammar.recovery.unclosed`, `cli.lsp.documents`: an item that only lacks a
+# closing bracket, or a member's name after a `.`, stays broken for a check,
+# yet its tree is whole for an analysis that reports nothing.
+it("an item cut short while it is typed stays whole"):
+    open := "unclosed-delimiter"
+    for (text, reported, whole) in [
+        ("fn call():\n    println(p.x\n", [open], 1),
+        ("fn list():\n    items := [p.x\n", [open], 1),
+        ("fn literal():\n    point := P { x: p.x\n", [open], 1),
+        ("fn nested():\n    f(g(p.x\n", [open, open], 1),
+        # A statement at the top level, as a REPL input is.
+        ("f(p.x\n", [open], 1),
+        # It closes at the next item, which is not broken.
+        ("fn first():\n    f(p.x\n\nfn second():\n    1\n", [open], 1),
+        # `2` is an error of the item's own, which the lexer's hides.
+        ("fn junk():\n    f(p.x 2\n", [open], 0),
+        ("fn end_of_line(p: P):\n    p.\n", ["syntax-error"], 1),
+        ("fn binding(p: P):\n    let n = p.\n", ["syntax-error"], 1),
+        ("fn call(p: P):\n    println(p.\n", [open], 1),
+        ("fn before_a_statement(p: P):\n    p.\n    println(p.x)\n", ["syntax-error"], 1),
+        # Inside a bracket the next line's name is the member
+        # (`lex.continue.delimiters`).
+        ("fn inside(p: P):\n    f(p.\n        x)\n    f(p.\n", [open], 1),
+    ]:
+        of := parsed(text)
+        assert_equal(
+            (codes(&of), of.whole.len(), of.broken.len()),
+            (reported, whole, 1),
+            reason=text,
+        )
+        if whole == 1 && text.starts_with("fn"):
+            assert_equal(of.tree.kind[of.whole[0]], FN_DECL, reason=text)
+
+# `grammar.annot.module-line`: a first-line `@deprecated` is the module's, and
+# the module's documentation still follows it (`lex.doc.module.v2`). Any other
+# decorator of the first line is its declaration's.
+it("a module's mark precedes its documentation"):
+    decorated := fn(of: &Parse) -> List[bool]:
+        [for n in of.tree.children(0) => of.tree.kind[n] == DECORATOR || of.tree.children(n)
+            .iter()
+            .any(fn(c: &(&usize)): of.tree.kind[*(*c)] == DECORATOR)]
+    of := parsed(
+        "@deprecated(\"use pkg.text2\")\n\n## The module.\n\n## Adds one.\npub fn f(x: i32) -> i32: x\n\n@deprecated\nfn g() -> i32: 1\n",
+    )
+    assert_equal((codes(&of), of.tokens.com_kind.clone()), ([], [MODULE_DOC, DOC]))
+    assert_equal(of.tree.kind[1], DECORATOR)
+    assert_equal(decorated(&of), [true, false, true])
+    point := parsed("@derive(Eq)\n## The point.\nstruct Point:\n    x: i32\n")
+    assert_equal((codes(&point), point.tokens.module_mark(&point.source)), ([], 0))
+    assert_equal((point.tree.kind[1], decorated(&point)), (STRUCT_DECL, [true]))
+
+# A missing import goes at the end of the last top-level `use` line, past its
+# comment; else after the module's documentation and its blank line; else at
+# the top, past the module's mark. The line takes the file's ending (#1862).
+it("finds the place of a missing import"):
+    for (text, at, after_use, newline) in [
+        ("use std.a\nfn f(): +1\nuse std.d # last\n\nfn g(): +1\n", 37, true, "\n"),
+        ("## Module.\n\n## The function.\nfn f(): +1\n", 12, false, "\n"),
+        ("## Attached.\nfn f(): +1\n", 0, false, "\n"),
+        ("# header\n\nfn f():\n    use std.a\n    +1\n", 0, false, "\n"),
+        ("", 0, false, "\n"),
+        ("fn f(): +1\r\nuse std.a", 21, true, "\r\n"),
+        ("use std.a", 9, true, "\n"),
+        ("use std.a\r\nfn f(): +1\r\nuse std.d # last\r\n\r\nfn g(): +1\r\n", 39, true, "\r\n"),
+        ("## Module.\r\n\r\n## The function.\r\nfn f(): +1\r\n", 14, false, "\r\n"),
+        ("fn f(): +1\r\n", 0, false, "\r\n"),
+        ("@deprecated\n\n## Module.\n\nfn f(): +1\n", 25, false, "\n"),
+        ("@experimental(\"x\")\nfn f(): +1\n", 19, false, "\n"),
+    ]:
+        place := use_insertion(&Src::new(0, text.to_utf8()))
+        assert_equal(
+            (place.at, place.after_use, place.newline),
+            (at, after_use, newline),
+            reason=text,
+        )
+
+it("repairs a long run of `mut` in one edit for each"):
+    for n in [1000, 10000]:
+        of := parsed("fn f(x: ${"mut ".repeat(n)}i32) -> void: pass\n")
+        edits := [for d in &of.diagnostics => [for f in &d.fixes => f.edits.len()]]
+        assert_equal(edits, [[n + 1, n]])
+
+it("a declaration's body is its one block"):
+    of := parsed("fn f() -> i32:\n    x := [1, (2, 3)]\n    x[0]\n\nstruct S:\n    a: i32\n")
+    blocks := [for n in of.tree.children(0) => of.tree.children(n)
+        .iter()
+        .filter(fn(c: &(&usize)): of.tree.kind[*(*c)] == BLOCK)
+        .count()]
+    assert_equal(blocks, [1, 1])

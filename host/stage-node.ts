@@ -4,10 +4,9 @@
 //
 // A frame is its kind, one byte, its payload's length, a little-endian
 // `u32`, and the payload. `hd` sends `RUN`, whose payload is the module's
-// path, and for a stage that reads one text, `DATA` with it. The process
-// sends `COLUMN`s and `ASK`s, whose answer is one `DATA`, and at the end
-// `DONE` or `FAILED`. So one side writes while the other reads: neither
-// waits for a full pipe the other is not emptying.
+// path. The process sends `COLUMN`s and `ASK`s, whose answer is one `DATA`,
+// and at the end `DONE` or `FAILED`. So one side writes while the other
+// reads: neither waits for a full pipe the other is not emptying.
 //
 // Reads and writes are synchronous, since a stage's call to its host is.
 // A Node older than the first argument exits with `OLD_NODE`, as the test
@@ -127,11 +126,10 @@ function send(kind: number, head: Uint8Array, bytes: Uint8Array): void {
 }
 
 const none = new Uint8Array(0);
-const caller: Omit<StageCaller, "source"> = {
-  column(tag, width, bytes) {
-    const head = new Uint8Array(5);
+const caller: StageCaller = {
+  column(tag, bytes) {
+    const head = new Uint8Array(4);
     new DataView(head.buffer).setUint32(0, tag, true);
-    head[4] = width;
     send(COLUMN, head, bytes);
   },
   ask(request) {
@@ -166,9 +164,7 @@ for (let path = receive(RUN); path; path = receive(RUN)) {
       module = new WebAssembly.Module(readFileSync(name));
       modules.set(name, module);
     }
-    const reads = WebAssembly.Module.imports(module).some((i) => i.name === "source");
-    const source = reads ? (receive(DATA) ?? undefined) : undefined;
-    runStage(module, { ...caller, source });
+    runStage(module, caller);
     send(DONE, none, none);
   } catch (error) {
     send(

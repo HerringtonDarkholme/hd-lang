@@ -1,0 +1,134 @@
+# What the tokens, lines and comments of a text are.
+use pkg.syntax.lexer.{CONTINUES_STRING, DOC, HAS_TAB, Lexed, NONE, PLAIN, lex}
+use pkg.syntax.parser.parse
+use pkg.syntax.token.{NAMES, is_keyword}
+
+fn lexed(text: string) -> Lexed:
+    lex(text.to_utf8())
+
+fn codes(of: &Lexed) -> List[string]:
+    [for d in &of.diagnostics => d.code]
+
+# The names of the tokens' kinds.
+fn kinds(of: &Lexed) -> string:
+    [for kind in &of.tokens.kind => NAMES[usize(*kind)]].join(" ")
+
+it("tells the kinds of tokens apart"):
+    for (text, expected) in [
+        (
+            "500ms 30s 1_500ms 90min 1h 0xffB ms min",
+            "Number Number Number Number Number Number Ident Ident",
+        ),
+        (
+            "0 1_000 0b1010 0o755 0xCAFE 1.25 6e23 9.0e-2",
+            "Number Number Number Number Number Number Number Number",
+        ),
+        (
+            "0B1010 0O755 0Xcafe 0b_1010_0110 0o_7_5 0X_a",
+            "Number Number Number Number Number Number",
+        ),
+        ("dyn Show ...= ..= >>= **=", "KwDyn Ident Ellipsis Eq DotDotEq ShrEq StarStar Eq"),
+        ("defer", "Ident"),
+        ("`type` `name` `_x` `été`", "RawIdent RawIdent RawIdent RawIdent"),
+        # An identifier may mix scripts.
+        ("аbc aαя `аbc` 日本a", "Ident Ident RawIdent Ident"),
+        # A closing `'` makes a character literal (`lex.lifetime.form`).
+        ("'a' '\\n' '_' ' '", "Char Char Char Char"),
+        ("'a", "Lifetime"),
+        ("'ab", "Lifetime"),
+        ("&'a mut T", "Amp Lifetime KwMut Ident"),
+        ("['a, T]", "LBracket Lifetime Comma Ident RBracket"),
+        (
+            "\"\"\"a\nb\"\"\" r\"\\q\" \"o \${f(\"i \${x}\")}\"",
+            "String String StrHead Ident LParen StrHead Ident StrTail RParen StrTail",
+        ),
+    ]:
+        of := lexed(text)
+        assert_equal((kinds(&of), codes(&of)), (expected, []), reason=text)
+    # A literal over two lines continues on the second.
+    assert(lexed("\"\"\"a\nb\"\"\"").tokens.line_flags[1] & CONTINUES_STRING != 0)
+
+it("refuses a malformed token"):
+    for (code, texts) in [
+        (
+            "invalid-token",
+            ["0xFF_u8", "0x_", "0b__1", "0O7_", "'ab'", "``", "`x", "`1a`", "`a b`", "`_`"],
+        ),
+        ("syntax-error", ["0o8", "0O8", "0x", "0X", "0b2", "0B2", "0b1z", "0b12", "0x1fs"]),
+        ("unterminated-string", ["\"unfinished"]),
+    ]:
+        for text in texts:
+            assert(codes(&lexed(text)).contains(&code), reason=text)
+    assert_equal(kinds(&lexed("'ab'")), "Char")
+    assert_equal(kinds(&lexed("\"unfinished")), "Error")
+
+it("reserves the words of the grammar and no other"):
+    words := lexed(
+        "Self break continue dyn else enum false fn for if impl in is let match mut pass pub return self struct tests trait true type while",
+    )
+    assert_equal(words.tokens.len(), 26)
+    assert(words.tokens.kind.iter().all(fn(kind: &(&u8)): is_keyword(*(*kind))))
+    assert_equal(
+        kinds(&lexed("use as where test selfs None async")),
+        "Ident Ident Ident Ident Ident Ident Ident",
+    )
+
+it("starts a format spec at the first colon outside brackets"):
+    for (text, specs) in [
+        ("\"\${x:>8.2} \${y:#x}\"", [":>8.2", ":#x"]),
+        # `#` and `"` in a spec are text, and the nested string has its own.
+        ("\"\${f(\"\${a:<3}\"):\"^9}\"", [":<3", ":\"^9"]),
+        ("\"\${x:::>8}\"", [":>8"]),
+        ("\"\${T::zero()}\"", []),
+        ("\"\${f(fn(x): x + 1)}\"", []),
+        ("\"\${xs[a.b(fn(): 1)]}\"", []),
+        ("\"\${P { x: 1 }}\"", []),
+        ("\"\$host:\$port\"", []),
+        ("\"a: \${b}\"", []),
+    ]:
+        of := lexed(text)
+        assert_equal(codes(&of), [], reason=text)
+        tokens := &of.tokens
+        found := [for i in 0..tokens.len() if NAMES[
+            usize(tokens.kind[i])
+        ] == "FormatSpec" => text.slice(usize(tokens.start[i]), usize(tokens.end[i]))]
+        assert_equal(found, specs, reason=text)
+    # A spec never crosses a line.
+    assert(!codes(&lexed("\"\${x:>8\n}\"")).is_empty())
+
+it("keeps what each line and comment is"):
+    of := lexed("# plain\n    # indented\n\tname\n")
+    assert_equal(of.tokens.line_tok.slice(0, 2), [NONE, NONE])
+    assert_equal(of.tokens.line_indent[1], 4)
+    assert(of.tokens.line_flags[2] & HAS_TAB != 0)
+    assert(codes(&of).contains(&"tab-whitespace"))
+    documented := lexed("## docs\nfn café(x: i32) -> string:\n    r\"hello \$x\" # tail\n")
+    assert_equal((codes(&documented), documented.tokens.com_kind.clone()), ([], [DOC, PLAIN]))
+
+# The line and column of each diagnostic, from 1, with its code.
+fn places(text: string) -> List[(usize, u32, string)]:
+    parsed := parse(text.to_utf8())
+    lines := &parsed.tokens
+    [for d in &parsed.diagnostics => (
+        lines.line_of(d.lo) + 1,
+        d.lo - lines.line_start[lines.line_of(d.lo)] + 1,
+        d.code,
+    )]
+
+# `lex.line.physical`, `lex.line.crlf`, `lex.line.bare-cr`.
+it("reads a carriage return and a line feed as one line ending"):
+    lf := lexed("a := 1\nb := 2\nc := 3\n")
+    crlf := lexed("a := 1\r\nb := 2\r\nc := 3\r\n")
+    # Each token stands at the same line and column of both.
+    place := fn(of: &Lexed, i: usize) -> (usize, u32):
+        line := of.tokens.line_of(of.tokens.start[i])
+        (line, of.tokens.start[i] - of.tokens.line_start[line])
+    for i in 0..crlf.tokens.len():
+        assert_equal(place(&crlf, i), place(&lf, i))
+    assert_equal(crlf.tokens.line_first, lf.tokens.line_first)
+    assert_equal(crlf.tokens.line_start, [0, 8, 16, 24])
+    for text in ["a := 1\r\nb := 2\r\nc := 'ab'\r\n", "x := \"\"\"a\r\nb\"\"\"\r\ny := 'ab'\r\n"]:
+        assert_equal(places(text), [(3, 6, "invalid-token")], reason=text)
+    assert_equal(places("a := 1\rb := 2\n"), [(1, 7, "invalid-token")])
+    of := lexed("# note\r\nx := 1\r\n")
+    assert_equal((of.tokens.com_start.clone(), of.tokens.com_end.clone()), ([0], [6]))

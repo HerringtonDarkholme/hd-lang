@@ -6,10 +6,7 @@
 //! supplies (`hd_command`'s runs a release image on Wasmtime or a module on
 //! Node; the page runs a module beside the compiler's). The stage reads its input and gives its
 //! output through its package host trait, which the runner provides: the
-//! source in, and the compiler's own columns out (`hd_syntax::columns`),
-//! each lent for one call, so the output becomes a `TokenBuf`, a
-//! `GreenTree` and diagnostics with one copy per column, and the next
-//! Rust stage reads them unchanged.
+//! source in, and the answer out, lent for one call, with one copy.
 //!
 //! The selection is process-wide, as swapping the compiler binary would
 //! be: [`install`] runs once, before any run, and its stages' keys join
@@ -30,9 +27,7 @@
 //!
 //! A stage of [`Ported`] declines what it has no result for, and its Rust
 //! version takes it, so a stage can be ported, and switched on, one part at
-//! a time. Tools that parse text outside the pipeline (import hints, docs,
-//! the language server) call `hd_syntax::parse`, which runs the front stage
-//! too.
+//! a time.
 
 use std::fmt::Write as _;
 
@@ -43,12 +38,12 @@ use std::thread::ThreadId;
 use hd_base::work::Counter;
 use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
-use hd_syntax::columns::{ColumnError, Columns, File, Syntax};
+use hd_syntax::columns::File;
 
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
-pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
+pub use hd_stages::{Front, StageRunner, UnitColumns};
 
 /// A stage beside the front one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,7 +85,7 @@ pub fn install(
     INSTALLED
         .set(installs(runner, front, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    install_syntax();
+    install_lexer();
     Ok(())
 }
 
@@ -117,7 +112,7 @@ fn installs(
 fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     INSTALLED.get_or_init(|| {
-        hd_stages::testing::install_parser();
+        hd_stages::testing::install_lexer();
         let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
@@ -253,16 +248,15 @@ impl Held<'_> {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
         bug: impl FnOnce(&str) -> NotImplemented,
-    ) -> Result<Given, NotImplemented> {
+    ) -> Result<UnitColumns, NotImplemented> {
         let ran = match &mut self.front {
-            Some(front) => front.run(job, given, serve),
+            Some(front) => front.run(job, serve),
             none => installed()
                 .ok_or_else(|| NOT_INSTALLED.to_owned())
                 .and_then(|installed| installed.runner.front())
-                .and_then(|front| none.insert(front).run(job, given, serve)),
+                .and_then(|front| none.insert(front).run(job, serve)),
         };
         hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
         ran.map_err(|why| {
@@ -280,31 +274,19 @@ impl Held<'_> {
     /// make a syntax, is a compiler bug: the caller records the stop at
     /// [`Stage::Parse`] (`report_stop`).
     pub(crate) fn file(&mut self, text: &str, path: &str) -> Result<File, NotImplemented> {
-        self.columns(text, path, Columns::file)
-    }
-
-    /// What `read` reads of the columns of the text `text`, of file `path`.
-    fn columns<T>(
-        &mut self,
-        text: &str,
-        path: &str,
-        read: fn(Columns) -> Result<Option<T>, ColumnError>,
-    ) -> Result<T, NotImplemented> {
         let job = format!("syntax {}", file_key(hash128(text.as_bytes()))).into_bytes();
-        let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Parse,
                 format!("the front stage failed on {path}: {why}"),
             )
         };
-        match self.run(job, given, &mut |_| source(text, Wanted::No), bug)? {
-            Given::Syntax(columns) => read(*columns)
-                .map_err(|e| bug(&e.0))?
-                .ok_or_else(|| bug(NOTHING)),
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Unit(_) => Err(bug("a file's job gave a unit")),
-        }
+        let [columns, ..] = self.run(job, &mut |_| source(text, Wanted::No), bug)?;
+        File::of(
+            crate::u32_of(text.len()),
+            columns.ok_or_else(|| bug(NOTHING))?,
+        )
+        .map_err(|e| bug(&e.0))
     }
 
     /// The columns the front stage gives for `job`, a job of the unit at
@@ -319,12 +301,11 @@ impl Held<'_> {
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, NotImplemented> {
         let bug = |why: &str| resolve_bug(path, why);
-        match self.run(job, Given::Unit(Box::default()), serve, bug)? {
-            Given::Unit(columns) if columns.iter().any(Option::is_some) => Ok(*columns),
-            Given::Unit(_) => Err(bug(NOTHING)),
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => Err(bug("a unit's job gave a file")),
+        let columns = self.run(job, serve, bug)?;
+        if columns.iter().all(Option::is_none) {
+            return Err(bug(NOTHING));
         }
+        Ok(columns)
     }
 
     /// What the checker gives for `job`, of the unit at `path`: each of its
@@ -376,15 +357,8 @@ impl Held<'_> {
                 format!("the front stage failed on the bodies of {path}: {why}"),
             )
         };
-        match self.run(job, Given::Unit(Box::default()), serve, bug)? {
-            Given::Unit(columns) => {
-                let [answer, ..] = *columns;
-                read(&answer.ok_or_else(|| bug(NOTHING))?)
-                    .ok_or_else(|| bug("its answer does not read"))
-            }
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => Err(bug("a unit's job gave a file")),
-        }
+        let [answer, ..] = self.run(job, serve, bug)?;
+        read(&answer.ok_or_else(|| bug(NOTHING))?).ok_or_else(|| bug("its answer does not read"))
     }
 }
 
@@ -470,12 +444,7 @@ impl Held<'_> {
             let what = format!("the front stage failed on the job `{ask}`: {why}");
             NotImplemented::bug(stage, what)
         };
-        let given = Given::Unit(Box::default());
-        let Given::Unit(columns) = self.run(job, given, serve, bug)? else {
-            // ruled out: a job's columns stay the kind it was given.
-            return Err(bug("a job of modules gave a file"));
-        };
-        let [answer, ..] = *columns;
+        let [answer, ..] = self.run(job, serve, bug)?;
         let bytes = answer.ok_or_else(|| bug(NOTHING))?;
         let mut r = hd_base::wire::Reader::new(&bytes);
         read(&mut r)
@@ -583,15 +552,10 @@ impl Session {
 const NOT_INSTALLED: &str = "it is not installed";
 const NOTHING: &str = "it gave nothing";
 
-/// Gives `hd_syntax` the parser and the lexer its callers use.
-fn install_syntax() {
-    hd_syntax::install_parser(parse);
-    // `hd` installed its own before this one, which the page keeps.
+/// Gives `hd_syntax` what finds modules and reads names. `hd` installed its
+/// own before this one, which the page keeps.
+fn install_lexer() {
     hd_syntax::install_lexer(hd_syntax::Lexer {
-        lex: |text| {
-            let syntax = alone(text);
-            syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
-        },
         modules: |job, ask| TEXTS.modules(job, ask),
         names: |text| TEXTS.names(text),
     });
@@ -602,18 +566,14 @@ static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
     installed.runner.tool(hd_stages::Program::Lex)
 });
 
-/// What `hd_syntax::parse` calls: each text in an instance of its own,
-/// dropped with its tree.
-fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
-    alone(text)
-        .map(Syntax::into_parse)
-        .map_err(|stop| stop.what)
-}
-
-fn alone(text: &str) -> Result<Syntax, NotImplemented> {
-    Session::default()
-        .hold(None, None)?
-        .columns(text, "a text a tool reads", Columns::finish)
+/// The file `text`, from an instance of its own.
+///
+/// # Errors
+/// The stage failed, a compiler bug.
+pub fn file(text: &str) -> Result<File, String> {
+    let session = Session::default();
+    let mut held = session.hold(None, None).map_err(|stop| stop.what)?;
+    held.file(text, "a text").map_err(|stop| stop.what)
 }
 
 /// Whether other instances want the parse an instance makes.
@@ -682,11 +642,8 @@ pub(crate) fn answer(
     // A request of 80 MB would grow to 160.
     job.reserve_exact(1);
     job.push(asked as u8);
-    let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
-        return Err("a unit's job gave a file".to_owned());
-    };
+    let [answer, rest @ ..] = stage.run(job, serve)?;
     hd_base::work::add(Counter::StageCalls, 1);
-    let [answer, rest @ ..] = *columns;
     if rest.iter().any(Option::is_some) {
         return Err("it gave a column that is not its answer".to_owned());
     }

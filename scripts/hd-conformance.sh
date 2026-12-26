@@ -3,11 +3,11 @@
 # (spec/conformance/README.md, Command Contract).
 #
 # `hd` has no `parse` command (the CLI specification removed it), so
-# `parse FILE` runs the parser alone, through hd_syntax's parse_check
-# example. Every other action goes to target/debug/hd. Each binary is
-# built in the dev profile when it is missing. Both live under cargo's
-# target directory: CARGO_TARGET_DIR when it is set, else target/ at the
-# repository root.
+# `parse FILE` runs the parser alone, through the program
+# selfhost/src/bin/parse_check.hd, which target/debug/hd builds; an unchanged
+# one comes from its cache. Every other action goes to that hd. It is built in
+# the dev profile when it is missing, under cargo's target directory:
+# CARGO_TARGET_DIR when it is set, else target/ at the repository root.
 #
 # hd prints `error: PATH:LINE:COL: CODE: message`, `warning: PATH:LINE:COL:
 # CODE: message` and indented `panic: CODE: message` lines; the contract
@@ -26,16 +26,14 @@ contract() {
         -e 's/^[[:space:]]+panic: //'
 }
 
-if [ "${1-}" = parse ]; then
-    shift
-    parser="$target/debug/examples/parse_check"
-    [ -x "$parser" ] || { bash "$root/scripts/build-stages.sh" &&
-        cargo build -q --manifest-path "$root/Cargo.toml" -p hd_syntax --example parse_check; } >&2
-    exec "$parser" "$@"
-fi
 hd="$target/debug/hd"
 [ -x "$hd" ] || { bash "$root/scripts/build-stages.sh" && cargo build -q --manifest-path "$root/Cargo.toml" -p hd_command; } >&2
 case "${1-}" in
+    parse)
+        shift
+        (cd "$root/selfhost" && "$hd" build --release --engine node --format wasm src/bin/parse_check.hd) >&2
+        exec "$hd" "$root/selfhost/build/release/files/parse_check.wasm" -- "$@"
+        ;;
     check | test) "$hd" "$@" 2> >(contract >&2) | contract ;;
     *) "$hd" "$@" 2> >(contract >&2) ;;
 esac

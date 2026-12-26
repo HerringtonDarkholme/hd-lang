@@ -900,7 +900,6 @@ name = "hd_native"
 version = "0.0.15"
 dependencies = [
  "hd_stages",
- "hd_syntax",
  "hd_testkit",
  "libc",
  "rustix",
@@ -1027,7 +1026,6 @@ dependencies = [
  "hd_run",
  "hd_run_wasmtime",
  "hd_stages",
- "hd_syntax",
 ]
 
 [[package]]
@@ -1109,7 +1107,6 @@ dependencies = [
  "hd_project",
  "hd_run",
  "hd_stages",
- "hd_syntax",
  "wasmprinter 0.261.0",
 ]
 

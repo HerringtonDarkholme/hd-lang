@@ -7,7 +7,7 @@ use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::programs::{
     alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest, literal_match,
-    nested, omitted_result_chain, ring, string_match, sum, tested_module_chain,
+    nested, omitted_result_chain, ring, string_match, tested_module_chain,
     trait_value_dispatch_impls, tuple_nest, wide, wide_struct,
 };
 
@@ -459,39 +459,12 @@ fn wide_match_dispatch_emitted_operators() -> Result<(), wasmparser::BinaryReade
     check_operators(enum_dispatch, 500, 2000, 1999)
 }
 
-/// Syntax: count each emitted interpolation part. Both sizes also type-check.
 #[test]
 fn interpolation_width_checks() {
     for width in [1250, 5000] {
-        let source = interpolation(width);
-        let out = compile(&source, &Goal::Analyze);
+        let out = compile(&interpolation(width), &Goal::Analyze);
         assert!(!out.diags.has_errors(), "size {width}: {}", out.render());
-        let parse = hd_testkit::parse(source.as_bytes());
-        assert!(parse.is_ok(), "{:?}", parse.diagnostic_codes());
-        let parts = parse
-            .tokens
-            .kind
-            .iter()
-            .filter(|kind| {
-                matches!(
-                    kind,
-                    hd_syntax::TokenKind::StrMid | hd_syntax::TokenKind::StrTail
-                )
-            })
-            .count();
-        assert_eq!(parts, width);
     }
-}
-
-/// Syntax: the full expression parses before the #1678 checker failure.
-#[test]
-fn flat_addition_parses_with_linear_token_count() {
-    let work = |n| {
-        let parsed = hd_testkit::parse(sum(n).as_bytes());
-        assert!(parsed.is_ok(), "{:?}", parsed.diagnostic_codes());
-        parsed.tokens.len()
-    };
-    assert_eq!(work(10_000) - work(2500), 2 * (10_000 - 2500));
 }
 
 // Checker: #1777 and #1834, a projection past `PROJECTION_DEPTH` bindings

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
-use hd_driver::selfhost::{self, Front, Given, StageRunner};
+use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_stages::Program;
@@ -95,9 +95,8 @@ impl Front for BuggyFront {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
+    ) -> Result<UnitColumns, String> {
         let bug = *locked(&BUG);
         let text = String::from_utf8_lossy(&job);
         let mut done = Done {
@@ -111,7 +110,7 @@ impl Front for BuggyFront {
         // The loop that names the jobs. On several threads it has an
         // instance that does no job.
         if job.starts_with(b"graph ") {
-            return self.0.run(job, given, serve);
+            return self.0.run(job, serve);
         }
         if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
             let entries = |job: &&Done| job.job.starts_with("goal entry");
@@ -121,10 +120,10 @@ impl Front for BuggyFront {
                 return Err("a trap".to_owned());
             }
         }
-        match (bug, given) {
-            (Bug::None | Bug::TrapsAt7 | Bug::TrapsAtHint, given) => {
+        match bug {
+            Bug::None | Bug::TrapsAt7 | Bug::TrapsAtHint => {
                 let mut trapped = false;
-                let ran = self.0.run(job, given, &mut |request| {
+                let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
                     if request.starts_with(b"source ") {
                         done.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
@@ -141,18 +140,16 @@ impl Front for BuggyFront {
                 }
                 ran
             }
-            (Bug::GivesNothing, given) => Ok(given),
-            (Bug::Stops, _) => Err("no job for me".to_owned()),
-            (Bug::OutOfOrder, given @ Given::Unit(_)) if done.job.starts_with("goal entry") => {
-                let mut ran = self.0.run(job, given, serve)?;
-                if let Given::Unit(columns) = &mut ran
-                    && let Some(digest) = &mut columns[8]
-                {
+            Bug::GivesNothing => Ok(UnitColumns::default()),
+            Bug::Stops => Err("no job for me".to_owned()),
+            Bug::OutOfOrder if done.job.starts_with("goal entry") => {
+                let mut ran = self.0.run(job, serve)?;
+                if let Some(digest) = &mut ran[8] {
                     *digest = naming(digest, "std.http");
                 }
                 Ok(ran)
             }
-            (Bug::OutOfOrder, given) => self.0.run(job, given, serve),
+            Bug::OutOfOrder => self.0.run(job, serve),
         }
     }
 }
