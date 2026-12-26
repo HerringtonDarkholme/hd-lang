@@ -1,8 +1,8 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the syntax stage, for
 //! `hd_syntax::parse`, the front, optimizer and code stages, for the driver
-//! (`hd_driver::selfhost`), the host bindings' generators, and the ABI
-//! model's program.
+//! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
+//! built with it), the host bindings' generators, and the ABI model's program.
 //!
 //! cost: one start of Node in a test process that parses or links, one per
 //! thread that optimizes at once, and one
@@ -18,19 +18,36 @@ use hd_base::Hash128;
 use hd_syntax::columns::Syntax;
 use hd_syntax::{Lexed, Lexer, Parse};
 
+use crate::examples::{self, DocTest, Documentation, IncludeError, Source, Wants};
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Front, Given, Program, StageRunner as _, Texts};
+use crate::{Front, Given, Program, StageRunner, Texts};
 
 /// The runner of the driver's embedded stages, and each one's key.
 pub struct Embedded {
-    pub runner: Arc<NodeStages>,
+    pub runner: Arc<dyn StageRunner>,
     pub front: Hash128,
     pub opt: Hash128,
     pub code: Hash128,
 }
 
-/// The stages that every link of the driver runs.
+impl Embedded {
+    /// The stages on `runner`. A key is its module's on every engine, since
+    /// the results are the same.
+    ///
+    /// cost: one hash of each module.
+    #[must_use]
+    pub fn on(runner: Arc<dyn StageRunner>) -> Embedded {
+        Embedded {
+            runner,
+            front: hd_base::hash128(crate::FRONT),
+            opt: hd_base::hash128(crate::OPT),
+            code: hd_base::hash128(crate::CODE),
+        }
+    }
+}
+
+/// The stages that every link of the driver runs, on Node.
 ///
 /// # Panics
 /// The stage's file cannot be written.
@@ -41,21 +58,16 @@ pub fn embedded() -> &'static Embedded {
 }
 
 fn start() -> Result<Embedded, String> {
-    let (front, resolver, _) = written(Program::Front, crate::FRONT)?;
-    let (opt, optimizer, _) = written(Program::Opt, crate::OPT)?;
-    let (code, coder, dir) = written(Program::Code, crate::CODE)?;
+    let (resolver, _) = written(Program::Front, crate::FRONT)?;
+    let (optimizer, _) = written(Program::Opt, crate::OPT)?;
+    let (coder, dir) = written(Program::Code, crate::CODE)?;
     let modules = [
         (Program::Front, resolver.as_path()),
         (Program::Opt, optimizer.as_path()),
         (Program::Code, coder.as_path()),
     ];
-    let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
-    Ok(Embedded {
-        runner,
-        front,
-        opt,
-        code,
-    })
+    let runner = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
+    Ok(Embedded::on(Arc::new(runner)))
 }
 
 /// The runner of the embedded parser and of the lexer of short texts.
@@ -65,8 +77,8 @@ fn texts() -> &'static NodeStages {
 }
 
 fn start_texts() -> Result<NodeStages, String> {
-    let (_, parser, _) = written(Program::Syntax, crate::SYNTAX)?;
-    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
+    let (parser, _) = written(Program::Syntax, crate::SYNTAX)?;
+    let (lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
         (Program::Syntax, parser.as_path()),
         (Program::Lex, lexer.as_path()),
@@ -76,7 +88,7 @@ fn start_texts() -> Result<NodeStages, String> {
 
 /// A runner of the embedded `module` of `program`.
 fn runner(program: Program, module: &[u8]) -> Result<NodeStages, String> {
-    let (_, module, dir) = written(program, module)?;
+    let (module, dir) = written(program, module)?;
     let modules = [(program, module.as_path())];
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
@@ -179,8 +191,8 @@ pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 
 /// Writes the module of `program` where every test process finds it, and
-/// gives its key, its file and its folder.
-fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf), String> {
+/// gives its file and its folder.
+fn written(program: Program, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
     let key = hd_base::hash128(wasm);
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
@@ -189,7 +201,7 @@ fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf),
     if !module.is_file() {
         publish(&module, wasm)?;
     }
-    Ok((key, module, dir))
+    Ok((module, dir))
 }
 
 static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
@@ -206,6 +218,41 @@ pub fn install_parser() {
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
         Ok(syntax.into_parse())
     });
+}
+
+/// The documentation of each of `files` ([`Texts::documentation`]).
+///
+/// # Panics
+/// The stage fails.
+pub fn documentation_of(
+    root: &str,
+    files: &[Source<'_>],
+    read: examples::Read<'_>,
+) -> Vec<Result<Documentation, IncludeError>> {
+    (TEXTS.documentation(root, Wants::Inputs, files, read)).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// The doc tests of the module `module` with the source `text`, which
+/// includes no file.
+///
+/// # Panics
+/// The stage fails, or the text has an include line.
+#[must_use]
+pub fn doc_tests(module: &str, text: &str) -> Vec<DocTest> {
+    // Most texts have none, and asking the stage costs a job.
+    if !text.contains("```") {
+        return Vec::new();
+    }
+    let source = Source {
+        file: module,
+        module,
+        text,
+    };
+    let read = &mut |_: &str| Err("no file to include".to_owned());
+    match documentation_of("package", &[source], read).pop() {
+        Some(Ok(found)) => found.tests,
+        other => panic!("{module}: {other:?}"),
+    }
 }
 
 /// What the embedded syntax stage gives of `text`.

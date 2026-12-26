@@ -3,6 +3,7 @@
 //! output muted, and goes on live. Together the two runs print what an
 //! uninterrupted run prints, and no completed call runs again.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
@@ -108,22 +109,20 @@ fn run(wasm: &[u8], engine: Tier1<Disk>) -> (Ran, Vec<u8>) {
     run_with(wasm, engine, None)
 }
 
-/// [`run`], under the embedder's cancel `cancel`.
-fn run_with(
-    wasm: &[u8],
-    engine: Tier1<Disk>,
-    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
-) -> (Ran, Vec<u8>) {
+/// [`run`], under the embedder's cancel, asked as `cancel` says ([`run_in`]).
+fn run_with(wasm: &[u8], engine: Tier1<Disk>, cancel: Option<usize>) -> (Ran, Vec<u8>) {
     let (ran, bytes, _) = run_in(wasm, engine, cancel, None);
     (ran, bytes)
 }
 
 /// [`run_with`], with the time limit `wall_ms`, and whether the engine
-/// still replays at the end.
+/// still replays at the end. With `cancel` the embedder can cancel, and does
+/// once the live run has made that many calls: how long the program takes to
+/// compile and start does not decide where.
 fn run_in(
     wasm: &[u8],
     engine: Tier1<Disk>,
-    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
+    cancel: Option<usize>,
     wall_ms: Option<u64>,
 ) -> (Ran, Vec<u8>, bool) {
     let engine = Arc::new(Mutex::new(engine));
@@ -143,12 +142,29 @@ fn run_in(
         args: vec![],
         program: "durable".into(),
     };
+    let interrupt = hd_run_wasmtime::HostInterrupt::new();
     let options = RunOptions {
         engine: Some(&wrapped),
-        cancel: cancel.map(|c| (c, std::time::Duration::from_secs(10))),
+        cancel: cancel.map(|_| (&interrupt, std::time::Duration::from_secs(10))),
         ..RunOptions::default()
     };
-    let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options);
+    let ended = AtomicBool::new(false);
+    let end = std::thread::scope(|s| {
+        if let Some(calls) = cancel.filter(|&calls| calls < usize::MAX) {
+            let (engine, interrupt, ended) = (&engine, &interrupt, &ended);
+            s.spawn(move || {
+                while !ended.load(Ordering::Relaxed) {
+                    if made(&engine.lock().unwrap()) >= calls {
+                        return interrupt.request();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            });
+        }
+        let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options);
+        ended.store(true, Ordering::Relaxed);
+        end
+    });
     let (bytes, replaying, diverged) = {
         let engine = engine.lock().unwrap();
         (
@@ -164,6 +180,18 @@ fn run_in(
         diverged,
     };
     (ran, bytes, replaying)
+}
+
+/// The calls that the live run `engine` has made; none while it replays.
+fn made(engine: &Tier1<Disk>) -> usize {
+    if engine.replaying() {
+        return 0;
+    }
+    let bytes = &engine.journal().sink().bytes;
+    let journal = durable::read(bytes, RUN).expect("a journal");
+    (journal.events().iter())
+        .filter(|e| matches!(e, Event::Intent { .. }))
+        .count()
 }
 
 /// A fresh run whose journal crashes at append `left` (the header is
@@ -182,12 +210,9 @@ fn resume(wasm: &[u8], bytes: &[u8]) -> (Journal, Ran, Vec<u8>) {
     resume_with(wasm, bytes, None)
 }
 
-/// [`resume`], under the embedder's cancel `cancel`.
-fn resume_with(
-    wasm: &[u8],
-    bytes: &[u8],
-    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
-) -> (Journal, Ran, Vec<u8>) {
+/// [`resume`], under the embedder's cancel, asked as `cancel` says
+/// ([`run_in`]).
+fn resume_with(wasm: &[u8], bytes: &[u8], cancel: Option<usize>) -> (Journal, Ran, Vec<u8>) {
     let journal = durable::read(bytes, RUN).expect("a journal");
     let disk = Disk {
         bytes: bytes[..journal.valid_len()].to_vec(),
@@ -681,24 +706,13 @@ fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
     }
 }
 
-/// An embedder's cancel, asked 200 ms from now, while the run waits in
-/// its long sleep; and the thread that asks it.
-fn cancel_soon() -> (hd_run_wasmtime::HostInterrupt, std::thread::JoinHandle<()>) {
-    let cancel = hd_run_wasmtime::HostInterrupt::new();
-    let asked = cancel.clone();
-    let thread = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        asked.request();
-    });
-    (cancel, thread)
-}
+/// The calls `cancelled.hd` has made once it waits in its long sleep.
+const IN_LONG_SLEEP: usize = 2;
 
 #[test]
 fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
     let wasm = build(include_str!("resume/cancelled.hd"));
-    let (cancel, thread) = cancel_soon();
-    let (whole, bytes) = run_with(&wasm, fresh(usize::MAX, false), Some(&cancel));
-    thread.join().unwrap();
+    let (whole, bytes) = run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP));
     assert_eq!(whole.end, Ok(Outcome::Cancelled), "{}", whole.err);
     assert_eq!(whole.out, "");
     let uninterrupted = durable::read(&bytes, RUN).unwrap();
@@ -729,16 +743,12 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
             } else {
                 ends[k - 1]
             };
-            let (again, thread) = if k <= cancel_row {
-                let (again, thread) = cancel_soon();
-                (again, Some(thread))
+            let again = if k <= cancel_row {
+                IN_LONG_SLEEP
             } else {
-                (hd_run_wasmtime::HostInterrupt::new(), None)
+                usize::MAX
             };
-            let (journal, second, after) = resume_with(&wasm, &bytes[..end], Some(&again));
-            if let Some(thread) = thread {
-                thread.join().unwrap();
-            }
+            let (journal, second, after) = resume_with(&wasm, &bytes[..end], Some(again));
             assert_eq!(journal.events().len(), k, "row {k}");
             assert_eq!(
                 second.end,

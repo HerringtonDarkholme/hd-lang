@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_diag::Code;
 use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
@@ -30,7 +30,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
     s
 }
 
-fn build_in(store: &MemoryStore, src: &MemorySources) -> Output {
+fn build_in(store: &dyn CacheStore, src: &MemorySources) -> Output {
     let host = hd_testkit::serial_host(src, store);
     build(
         &host,
@@ -80,7 +80,7 @@ fn run_status(name: &str, files: &[(&str, &str)]) -> std::process::Output {
 
 /// Builds cold, then warm from the same store; both link the same Wasm.
 fn build_twice(name: &str, files: &[(&str, &str)]) -> Vec<u8> {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let src = sources(files);
     let cold = build_in(&store, &src);
     assert!(cold.diags.is_empty(), "{name}: {}", cold.render());
@@ -172,7 +172,7 @@ fn statements_that_wait_on_each_other_stay_an_error() {
     let a = include_str!("programs/init_cycle_run/stuck/a.hd");
     let b = include_str!("programs/init_cycle_run/stuck/b.hd");
     let main = include_str!("programs/init_cycle_run/stuck/main.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let src = sources(&[("main.hd", main), ("shop/a.hd", a), ("shop/b.hd", b)]);
     // Cold, then warm: every run reports the cycle, once, at a's statement.
     for _ in 0..2 {
@@ -257,7 +257,7 @@ fn documentation_on_std_root_leaves_its_init_order() {
     let mut linked: Vec<Vec<u8>> = Vec::new();
     for root in [&plain, &documented] {
         sources.insert("mod.hd", root);
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         for warm in [false, true] {
             let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(&host, "std", &packages, &goal);

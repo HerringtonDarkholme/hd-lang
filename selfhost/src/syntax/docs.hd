@@ -20,6 +20,20 @@ pub fn line_text(text: string, toks: &TokenBuf, comment: usize) -> string:
 pub fn include_path(line: string) -> string?:
     line.strip_prefix("@include(\"")?.strip_suffix("\")")
 
+## The path that an include line writes, below the root it is relative to,
+## without its `.` and inner `..` parts (`cli.doc.include.path`); `.None`
+## when it leaves the root. Cost: one pass over its parts.
+pub fn below_root(path: string) -> string?:
+    if path.starts_with("/"):
+        return .None
+    let mut parts: List[string] = []
+    for part in path.split("/"):
+        if part == "..":
+            _ := parts.pop()?
+        else if part != "" && part != ".":
+            parts.push(part)
+    .Some(parts.join("/"))
+
 ## The `##` comments attached to the token `token` of the file `source`
 ## (`lex.doc.attach`): their index range. Cost: the attached lines.
 pub fn attached_to(source: &List[u8], toks: &TokenBuf, token: u32) -> (usize, usize):
@@ -82,3 +96,8 @@ tests:
             "@include(\"a.md\") x",
         ]:
             assert_equal(include_path(none), .None, reason=none)
+
+    it("folds a path inside its root and never leaves it"):
+        assert_equal(below_root("./a/../b/c.md"), .Some("b/c.md"))
+        for escaping in ["../a.md", "a/../../b.md", "/abs.md"]:
+            assert_equal(below_root(escaping), .None, reason=escaping)

@@ -79,6 +79,31 @@ pub enum Goal {
     Test,
 }
 
+/// What the parser reports in `text`, the file `path`, in source order. It
+/// needs no session: no std is read and nothing is checked or stored.
+#[must_use]
+pub fn parse(path: &str, text: &str) -> Vec<Diag> {
+    let parse = hd_syntax::parse(text.as_bytes());
+    // cost: one parse, then one line index for all its diagnostics.
+    let at = |offset: u32| parse.line_column(text, (offset as usize).min(text.len()));
+    parse
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let (line, column) = at(d.primary.lo);
+            let (end_line, end_column) = at(d.primary.hi);
+            Diag {
+                file: Some(path.to_owned()),
+                line: Some(line),
+                column: Some(column),
+                end_line: Some(end_line),
+                end_column: Some(end_column),
+                ..Diag::new(Some(d.code), d.severity, &d.message)
+            }
+        })
+        .collect()
+}
+
 /// What one compile produced.
 pub struct CompileResult {
     /// The programs, when no diagnostic is an error: Run's one program;

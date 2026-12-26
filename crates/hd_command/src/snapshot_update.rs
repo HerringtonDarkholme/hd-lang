@@ -244,7 +244,7 @@ fn line_starts(text: &str) -> Vec<usize> {
 }
 
 /// The length of a doc line's prefix: its indentation, `##`, and one
-/// space after it, as a doc test's code cuts it (`hd_project::doctest`).
+/// space after it, as a doc test's code cuts it (`selfhost/src/doc/examples.hd`).
 fn doc_prefix(line: &str) -> usize {
     let rest = line.trim_start();
     let cut = line.len() - rest.len();

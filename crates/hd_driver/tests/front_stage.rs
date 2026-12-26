@@ -69,7 +69,7 @@ struct BuggyFront(Box<dyn Front>, usize, bool);
 
 impl StageRunner for Buggy {
     fn front(&self) -> Result<Box<dyn Front>, String> {
-        let stage = &hd_stages::testing::embedded().runner;
+        let stage = &hd_driver::selfhost::embedded().runner;
         let at = INSTANCES.fetch_add(1, Ordering::Relaxed);
         Ok(Box::new(BuggyFront(stage.front()?, at, false)))
     }

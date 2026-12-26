@@ -35,7 +35,7 @@ pub fn main() -> void $ Console:
 fn work(width: usize) -> u64 {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source(width));
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         std: hd_testkit::std_library(),
         render_tir: &[],
