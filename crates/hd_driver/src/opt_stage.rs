@@ -139,6 +139,10 @@ impl std::ops::DerefMut for Message<'_> {
     }
 }
 
+/// What answers a job's question, with the notes and the types its
+/// instance keeps.
+type Answer<'a> = dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8> + 'a;
+
 /// What an answer read of the program. A job that uses a kept answer reads
 /// it all again, as the one that asked did.
 pub(super) struct Note {
@@ -154,10 +158,6 @@ thread_local! {
     /// other.
     static RUNNING: Cell<bool> = const { Cell::new(false) };
 }
-
-/// Answers one question of a job, with the notes its instance keeps and the
-/// types it was told.
-pub(super) type Answer<'a> = dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8> + 'a;
 
 /// What the stage made of a job.
 pub(super) enum Made<T> {
@@ -339,7 +339,7 @@ impl Env<'_> {
             Some((hash, made, read(r, told)?))
         })? {
             Made::Done(done) => done,
-            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+            Made::Refused(why) => return Err(self.failed(body, &why)),
         };
         *body = self
             .checked_made(body, made)

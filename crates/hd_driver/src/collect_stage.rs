@@ -353,11 +353,8 @@ impl Env<'_> {
             "c_select" => {
                 let (trait_, self_ty) = (t.def(r.u32())?, t.ty(r.u32())?);
                 let (args, choice) = (t.list(r.u32())?, t.def(r.u32()));
-                self.give_choice(
-                    self.pick(trait_, self_ty, args, choice, &mut given.memo)
-                        .as_ref(),
-                    w,
-                )
+                let picked = self.pick(trait_, self_ty, args, choice, &mut given.memo);
+                self.give_choice(picked.as_ref(), w)
             }
             "c_exclusive" | "c_promoted" | "c_relies" | "c_loan" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);

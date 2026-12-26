@@ -1,13 +1,13 @@
 ## XXH3, 128-bit, with the default secret and seed 0: the hash
 ## `hd_base::hash128` takes (`xxhash_rust::xxh3::xxh3_128`), bit for bit.
 ##
-## A port of the scalar path of the reference implementation (Yann
-## Collet's xxHash, as xxhash-rust 0.8 writes it). The reference picks
-## SIMD lanes for its 8 accumulators; hd's Wasm target here runs the
-## scalar lanes, the same arithmetic one lane at a time. Cost: O(n) for
-## n bytes, one multiply per 8 bytes in the long path.
+## A port of the reference implementation (Yann Collet's xxHash, as
+## xxhash-rust 0.8 writes it), with two of its 8 accumulators in a vector.
+## Cost: O(n) for n bytes, one multiply of two lanes per 16 bytes in the
+## long path.
 
 use std.num.Integer
+use std.simd.Simd
 
 ## A 128-bit hash: `lo` and `hi`, as the Rust `u128`'s halves.
 @derive(Eq, Hash, Debug)
@@ -192,56 +192,75 @@ pub fn xxh3_128(input: &List[u8]) -> Hash128:
         return finish(pair._0, pair._1, len)
     long(input)
 
+# The accumulators: the reference's 8, two in each.
+struct Lanes:
+    a: Simd[u64, 2]
+    b: Simd[u64, 2]
+    c: Simd[u64, 2]
+    d: Simd[u64, 2]
+
+fn pair_at(bytes: &List[u8], at: usize) -> Simd[u64, 2]:
+    Simd::[u8, 16].load(bytes, at).bitcast::[u64, 2]()
+
+# 16 bytes of a stripe into the two accumulators `acc`.
+fn mixed(acc: Simd[u64, 2], input: &List[u8], at: usize, secret: usize) -> Simd[u64, 2]:
+    value := pair_at(input, at)
+    key := value ^ pair_at(&SECRET, secret)
+    acc + value.reverse() + (key & Simd::splat(0xFFFFFFFF)) * (key >> 32)
+
 # One stripe of 64 bytes at `at` into the accumulators, keyed by the
 # secret at `secret`.
-fn accumulate(acc: &mut List[u64], input: &List[u8], at: usize, secret: usize) -> void:
-    for lane in 0..8:
-        value := read64(input, at + 8 * lane)
-        key := value ^ read64(&SECRET, secret + 8 * lane)
-        acc[lane ^ 1] = acc[lane ^ 1].wrapping_add(value)
-        acc[lane] = acc[lane].wrapping_add(mult32(key, key >> 32))
+fn accumulate(acc: Lanes, input: &List[u8], at: usize, secret: usize) -> Lanes:
+    Lanes {
+        a: mixed(acc.a, input, at, secret),
+        b: mixed(acc.b, input, at + 16, secret + 16),
+        c: mixed(acc.c, input, at + 32, secret + 32),
+        d: mixed(acc.d, input, at + 48, secret + 48),
+    }
 
-fn scramble(acc: &mut List[u64]) -> void:
-    for lane in 0..8:
-        key := read64(&SECRET, SECRET_SIZE - STRIPE_LEN + 8 * lane)
-        acc[lane] = (xorshift(acc[lane], 47) ^ key).wrapping_mul(PRIME32_1)
+fn scrambled(acc: Simd[u64, 2], secret: usize) -> Simd[u64, 2]:
+    (acc ^ (acc >> 47) ^ pair_at(&SECRET, secret)) * Simd::splat(PRIME32_1)
 
-fn merge(acc: &List[u64], secret: usize, start: u64) -> u64:
-    let result = start
-    for k in 0..4:
-        left := acc[2 * k] ^ read64(&SECRET, secret + 16 * k)
-        right := acc[2 * k + 1] ^ read64(&SECRET, secret + 16 * k + 8)
-        result = result.wrapping_add(fold64(left, right))
-    avalanche(result)
+fn folded(acc: Simd[u64, 2], secret: usize) -> u64:
+    key := acc ^ pair_at(&SECRET, secret)
+    fold64(key.lane(0), key.lane(1))
+
+fn merge(acc: Lanes, secret: usize, start: u64) -> u64:
+    let result = start.wrapping_add(folded(acc.a, secret))
+    result = result.wrapping_add(folded(acc.b, secret + 16))
+    result = result.wrapping_add(folded(acc.c, secret + 32))
+    avalanche(result.wrapping_add(folded(acc.d, secret + 48)))
 
 # Inputs over 240 bytes: blocks of stripes, the accumulators scrambled
 # after each block, then the last partial block and the last stripe.
 fn long(input: &List[u8]) -> Hash128:
     n := input.len()
-    let mut acc: List[u64] = [
-        PRIME32_3,
-        PRIME64_1,
-        PRIME64_2,
-        PRIME64_3,
-        PRIME64_4,
-        PRIME32_2,
-        PRIME64_5,
-        PRIME32_1,
-    ]
+    let acc = Lanes {
+        a: Simd::from_list([PRIME32_3, PRIME64_1]),
+        b: Simd::from_list([PRIME64_2, PRIME64_3]),
+        c: Simd::from_list([PRIME64_4, PRIME32_2]),
+        d: Simd::from_list([PRIME64_5, PRIME32_1]),
+    }
     stripes := (SECRET_SIZE - STRIPE_LEN) / SECRET_CONSUME_RATE
     block := STRIPE_LEN * stripes
     blocks := (n - 1) / block
+    keys := SECRET_SIZE - STRIPE_LEN
     for b in 0..blocks:
         for s in 0..stripes:
-            accumulate(&mut acc, input, b * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
-        scramble(&mut acc)
+            acc = accumulate(acc, input, b * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
+        acc = Lanes {
+            a: scrambled(acc.a, keys),
+            b: scrambled(acc.b, keys + 16),
+            c: scrambled(acc.c, keys + 32),
+            d: scrambled(acc.d, keys + 48),
+        }
     last := ((n - 1) - block * blocks) / STRIPE_LEN
     for s in 0..last:
-        accumulate(&mut acc, input, blocks * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
-    accumulate(&mut acc, input, n - STRIPE_LEN, SECRET_SIZE - STRIPE_LEN - SECRET_LASTACC_START)
+        acc = accumulate(acc, input, blocks * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
+    acc = accumulate(acc, input, n - STRIPE_LEN, keys - SECRET_LASTACC_START)
     len := u64(n)
-    lo := merge(&acc, SECRET_MERGEACCS_START, len.wrapping_mul(PRIME64_1))
-    hi := merge(&acc, SECRET_SIZE - 64 - SECRET_MERGEACCS_START, ~len.wrapping_mul(PRIME64_2))
+    lo := merge(acc, SECRET_MERGEACCS_START, len.wrapping_mul(PRIME64_1))
+    hi := merge(acc, keys - SECRET_MERGEACCS_START, ~len.wrapping_mul(PRIME64_2))
     Hash128 { lo, hi }
 
 tests:

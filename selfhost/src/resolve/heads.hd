@@ -353,24 +353,33 @@ fn local_heads(
 ## searched. An explicit stack, so the tree's depth is no native depth.
 fn local_decls(src: &Src, n: usize) -> List[(usize, usize)]:
     let mut out: List[(usize, usize)] = []
+    # Few declarations hold any, and then one look at each kind settles it.
+    let any = false
+    for c in n + 1..src.end(n):
+        if is_local_decl(src.kind(c)):
+            any = true
+            break
+    if !any:
+        return out
     let mut stack: List[(usize, usize)] = []
     push_children(src, n, &mut stack)
     while true:
         let .Some((c, parent)) = stack.pop() else:
             break
-        k := src.kind(c)
-        decl := (
-            k == STRUCT_DECL
-            || k == ENUM_DECL
-            || k == TRAIT_DECL
-            || k == TYPE_DECL
-            || k == IMPL_DECL
-        )
-        if decl && src.kind(parent) == BLOCK:
+        if is_local_decl(src.kind(c)) && src.kind(parent) == BLOCK:
             out.push((c, parent))
         else:
             push_children(src, c, &mut stack)
     out
+
+fn is_local_decl(kind: u16) -> bool:
+    (
+        kind == STRUCT_DECL
+        || kind == ENUM_DECL
+        || kind == TRAIT_DECL
+        || kind == TYPE_DECL
+        || kind == IMPL_DECL
+    )
 
 # Pushes `n`'s children with `n`, the last first, so they pop in order.
 fn push_children(src: &Src, n: usize, stack: &mut List[(usize, usize)]) -> void:

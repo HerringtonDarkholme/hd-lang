@@ -484,8 +484,12 @@ pub fn write_body_knowing(
     Ok((bytes, names))
 }
 
+/// An ID word of a told body is its position times this, and its kind.
+const ID_KINDS: usize = 4;
+
 /// Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how
-/// many types the talk had told, then the body as a blob.
+/// many types the talk had told, the tables, the item and kind, the columns
+/// ([`Form::Plain`]), then where the ID words of `extra` are.
 pub fn tell_body(
     b: &Body,
     pool: &InternPool,
@@ -494,9 +498,26 @@ pub fn tell_body(
     told: &mut Told,
     w: &mut Writer,
 ) -> StageResult<()> {
-    let (bytes, _, made) = write_body_for(b, pool, paths, syms, told)?;
+    let (body, words) = compact(b)?;
+    let mut t = TableWriter::new(pool, paths, syms).telling(told);
+    let (item, columns, _) = encode_columns(&body, &words, Form::Plain, &mut t)?;
     w.u32(crate::ir::u32_of(told.types().len()));
-    w.blob(&bytes);
+    t.write(w);
+    w.u32(item);
+    w.u8(b.kind as u8);
+    w.bytes.extend_from_slice(&columns.bytes);
+    w.u32(wire_length(Some(words.len()))?);
+    for word in &words {
+        let at = wire_length(word.at().checked_mul(ID_KINDS))?;
+        w.u32(
+            at + match word {
+                IdWord::Def(_) => 0,
+                IdWord::Ty(_) => 1,
+                IdWord::List(_) => 2,
+            },
+        );
+    }
+    let made = t.made();
     told.learn(&made);
     Ok(())
 }
@@ -510,15 +531,25 @@ pub fn read_told_body(
     syms: &ShardedInterner,
     told: &mut Told,
 ) -> Option<Body> {
-    let had = r.u32() as usize;
-    let bytes = r.blob();
-    if !r.ok() || had != told.types().len() {
+    if r.u32() as usize != told.types().len() {
         return None;
     }
     let mut made = Vec::new();
-    let (body, _) = decode(bytes, pool, paths, syms, told.types(), &mut made)?;
+    let t = Tables::read_making(r, pool, paths, syms, told.types(), &mut made)?;
+    let mut b = read_rest(r, &t, Form::Plain)?;
+    let ids: Vec<u32> = read_whole(r, &t)?;
+    for id in ids {
+        let at = id as usize / ID_KINDS;
+        let word = match id as usize % ID_KINDS {
+            0 => IdWord::Def(at),
+            1 => IdWord::Ty(at),
+            2 => IdWord::List(at),
+            _ => return None,
+        };
+        name_word(&mut b, word, &t)?;
+    }
     told.learn(&made);
-    Some(body)
+    Some(b)
 }
 
 /// A body's bytes for a reader that has `told`, the paths it names, and the
@@ -531,11 +562,11 @@ fn write_body_for(
     told: &Told,
 ) -> StageResult<(Vec<u8>, Vec<PathId>, Vec<Ty>)> {
     let (body, words) = compact(b)?;
-    let out = encode(&body, words, pool, paths, syms, told)?;
+    let out = encode(&body, &words, pool, paths, syms, told)?;
     debug_assert!(
         matches!(
             read_body_knowing(&out.0, pool, paths, syms, told.types()).map(|(back, _)| {
-                encode(&back, body_id_words(&back)?, pool, paths, syms, told)
+                encode(&back, &body_id_words(&back)?, pool, paths, syms, told)
             }),
             Some(Ok(again)) if again.0 == out.0
         ),
@@ -551,14 +582,14 @@ fn write_body_for(
 /// columns.
 fn encode(
     b: &Body,
-    words: Vec<IdWord>,
+    words: &[IdWord],
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
     told: &Told,
 ) -> StageResult<(Vec<u8>, Vec<PathId>, Vec<Ty>)> {
     let mut t = TableWriter::new(pool, paths, syms).telling(told);
-    let (item, columns, hashed_columns) = encode_columns(b, words, &mut t)?;
+    let (item, columns, hashed_columns) = encode_columns(b, words, Form::Packed, &mut t)?;
     let mut w = Writer::default();
     t.write(&mut w);
     w.u32(item);
@@ -583,7 +614,7 @@ fn encode(
 /// As [`write_body`]; `t` may then hold rows that no body names.
 pub fn write_body_in(b: &Body, t: &mut TableWriter<'_>) -> StageResult<Vec<u8>> {
     let (body, words) = compact(b)?;
-    let (item, columns, _) = encode_columns(&body, words, t)?;
+    let (item, columns, _) = encode_columns(&body, &words, Form::Packed, t)?;
     let mut w = Writer::default();
     w.u32(item);
     w.u8(b.kind as u8);
@@ -595,7 +626,8 @@ pub fn write_body_in(b: &Body, t: &mut TableWriter<'_>) -> StageResult<Vec<u8>> 
 /// the length of the hashed ones.
 fn encode_columns(
     b: &Body,
-    words: Vec<IdWord>,
+    words: &[IdWord],
+    form: Form,
     t: &mut TableWriter<'_>,
 ) -> StageResult<(u32, Writer, usize)> {
     let mut extra = b.extra.clone();
@@ -615,7 +647,7 @@ fn encode_columns(
             }
         }
     }
-    for w in words {
+    for &w in words {
         let slot = extra
             .get_mut(w.at())
             .ok_or_else(|| NotImplemented::bug(Stage::ModuleFinish, "a TIR ID past `extra`"))?;
@@ -627,7 +659,7 @@ fn encode_columns(
     }
     let item = t.def(b.item);
     let mut columns = Writer::default();
-    let hashed = write_columns(b, &mut Enc { t, extra }, &mut columns)?;
+    let hashed = write_columns(b, &mut Enc { t, extra, form }, &mut columns)?;
     Ok((item, columns, hashed))
 }
 
@@ -636,29 +668,96 @@ fn encode_columns(
 struct Enc<'e, 'p> {
     t: &'e mut TableWriter<'p>,
     extra: Vec<u32>,
+    form: Form,
 }
 
-/// One row of a column as packed `u32` words, its run IDs as table rows.
+/// What a column reader has: the tables its rows name, and the form.
+#[derive(Clone, Copy)]
+struct Dec<'d> {
+    t: &'d Tables,
+    form: Form,
+}
+
+/// How a body's columns lie in the bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// As stored: each word in one, three or five bytes ([`put_word`]), and
+    /// empty columns at the end left out, since a stored byte is hashed,
+    /// written and read back.
+    Packed,
+    /// As the two sides of a talk give each other a body: every column, its
+    /// words whole, so each side copies a column as a block, and after them
+    /// where the ID words are, so the reader does not look for them again.
+    /// Cap'n Proto and Arrow lay out messages so for the same reason.
+    Plain,
+}
+
+/// Where the words of a column's rows go.
+trait Put {
+    fn word(&mut self, word: u32);
+}
+
+/// Where they come from; `None` past the end or on a malformed word.
+trait Take {
+    fn word(&mut self) -> Option<u32>;
+}
+
+struct Packed<'w>(&'w mut Writer);
+
+impl Put for Packed<'_> {
+    fn word(&mut self, word: u32) {
+        put_word(self.0, word);
+    }
+}
+
+impl Take for &[u8] {
+    fn word(&mut self) -> Option<u32> {
+        get_word(self)
+    }
+}
+
+/// Words of `N` bytes, the lowest first: four, or one for a [`Row::BYTE`].
+struct Whole<T, const N: usize>(T);
+
+impl<const N: usize> Put for Whole<&mut Writer, N> {
+    fn word(&mut self, word: u32) {
+        self.0.bytes.extend_from_slice(&word.to_le_bytes()[..N]);
+    }
+}
+
+impl<const N: usize> Take for Whole<&[u8], N> {
+    fn word(&mut self) -> Option<u32> {
+        let mut out = [0; 4];
+        out[..N].copy_from_slice(self.0.split_off(..N)?);
+        Some(u32::from_le_bytes(out))
+    }
+}
+
+/// One row of a column as `u32` words, its run IDs as table rows.
 trait Row: Sized {
     /// The words of one row.
     const N: usize;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()>;
+    /// Whether a row is one word below 256, which [`Form::Plain`] gives one
+    /// byte.
+    const BYTE: bool = false;
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()>;
     /// The next row of `r`, `N` words; `None` on a malformed word.
-    fn get(r: &mut &[u8], t: &Tables) -> Option<Self>;
+    fn get(r: &mut impl Take, t: &Tables) -> Option<Self>;
 }
 
 /// [`Row`]s of one word.
 macro_rules! word_rows {
-    ($($ty:ty: |$x:ident, $t:ident| $put:expr, $get:expr;)*) => {$(
+    ($($ty:ty $(= $byte:literal)?: |$x:ident, $t:ident| $put:expr, $get:expr;)*) => {$(
         impl Row for $ty {
             const N: usize = 1;
-            fn put(&self, $t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+            $(const BYTE: bool = $byte;)?
+            fn put(&self, $t: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()> {
                 let $x = *self;
-                put_word(out, $put);
+                out.word($put);
                 Ok(())
             }
-            fn get(r: &mut &[u8], $t: &Tables) -> Option<Self> {
-                let $x = get_word(r)?;
+            fn get(r: &mut impl Take, $t: &Tables) -> Option<Self> {
+                let $x = r.word()?;
                 $get
             }
         }
@@ -668,15 +767,15 @@ macro_rules! word_rows {
 word_rows! {
     u32: |x, _t| x, Some(x);
     u16: |x, _t| u32::from(x), u16::try_from(x).ok();
-    u8: |x, _t| u32::from(x), u8::try_from(x).ok();
-    Tag: |x, _t| x as u32, Tag::from_u32(x);
+    u8 = true: |x, _t| u32::from(x), u8::try_from(x).ok();
+    Tag = true: |x, _t| x as u32, Tag::from_u32(x);
     LocalId: |x, _t| x.raw(), Some(LocalId::from_raw(x));
     SubId: |x, _t| x.raw(), Some(SubId::from_raw(x));
     NodeIdx: |x, _t| x.raw(), Some(NodeIdx::from_raw(x));
     Ty: |x, t| t.ty(x)?, t.ty(x);
     Symbol: |x, t| t.sym(x), t.sym(x);
     DefId: |x, t| t.def(x), t.def(x);
-    CaptureMode: |x, _t| x as u32, [
+    CaptureMode = true: |x, _t| x as u32, [
         CaptureMode::Copy,
         CaptureMode::Move,
         CaptureMode::Shared,
@@ -690,16 +789,16 @@ word_rows! {
 
 impl<const K: usize> Row for [u32; K] {
     const N: usize = K;
-    fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()> {
         for &word in self {
-            put_word(out, word);
+            out.word(word);
         }
         Ok(())
     }
-    fn get(r: &mut &[u8], _: &Tables) -> Option<Self> {
+    fn get(r: &mut impl Take, _: &Tables) -> Option<Self> {
         let mut out = [0; K];
         for word in &mut out {
-            *word = get_word(r)?;
+            *word = r.word()?;
         }
         Some(out)
     }
@@ -709,35 +808,35 @@ impl<const K: usize> Row for [u32; K] {
 /// copy left in it.
 impl Row for Range32 {
     const N: usize = 2;
-    fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
-        put_word(out, if self.len == 0 { 0 } else { self.start });
-        put_word(out, self.len);
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()> {
+        out.word(if self.len == 0 { 0 } else { self.start });
+        out.word(self.len);
         Ok(())
     }
-    fn get(r: &mut &[u8], _: &Tables) -> Option<Self> {
-        Some(Range32::new(get_word(r)?, get_word(r)?))
+    fn get(r: &mut impl Take, _: &Tables) -> Option<Self> {
+        Some(Range32::new(r.word()?, r.word()?))
     }
 }
 
 impl<A: Row, B: Row> Row for (A, B) {
     const N: usize = A::N + B::N;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()> {
         self.0.put(t, out)?;
         self.1.put(t, out)
     }
-    fn get(r: &mut &[u8], t: &Tables) -> Option<Self> {
+    fn get(r: &mut impl Take, t: &Tables) -> Option<Self> {
         Some((A::get(r, t)?, B::get(r, t)?))
     }
 }
 
 impl<A: Row, B: Row, C: Row> Row for (A, B, C) {
     const N: usize = A::N + B::N + C::N;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut impl Put) -> StageResult<()> {
         self.0.put(t, out)?;
         self.1.put(t, out)?;
         self.2.put(t, out)
     }
-    fn get(r: &mut &[u8], t: &Tables) -> Option<Self> {
+    fn get(r: &mut impl Take, t: &Tables) -> Option<Self> {
         Some((A::get(r, t)?, B::get(r, t)?, C::get(r, t)?))
     }
 }
@@ -750,7 +849,7 @@ trait Field {
     /// ([`Trailing`]).
     const TRAILING: bool = false;
     fn write(x: &Self::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()>;
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self::T>;
+    fn read(r: &mut Reader<'_>, d: Dec<'_>) -> Option<Self::T>;
 }
 
 /// One length-prefixed blob per column so location queries still skip
@@ -765,7 +864,25 @@ fn wire_length(length: Option<usize>) -> StageResult<u32> {
         .ok_or_else(|| NotImplemented::bug(Stage::ModuleFinish, "TIR wire length exceeds u32"))
 }
 
-fn write_col<R: Row>(x: &[R], t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
+fn write_col<R: Row>(
+    x: &[R],
+    t: &mut TableWriter<'_>,
+    form: Form,
+    w: &mut Writer,
+) -> StageResult<()> {
+    if form == Form::Plain {
+        w.u32(wire_length(Some(x.len()))?);
+        w.bytes
+            .reserve(x.len() * R::N * if R::BYTE { 1 } else { 4 });
+        for row in x {
+            if R::BYTE {
+                row.put(t, &mut Whole::<_, 1>(&mut *w))?;
+            } else {
+                row.put(t, &mut Whole::<_, 4>(&mut *w))?;
+            }
+        }
+        return Ok(());
+    }
     let offset = w.bytes.len();
     w.u32(0);
     if !x.is_empty() {
@@ -775,7 +892,7 @@ fn write_col<R: Row>(x: &[R], t: &mut TableWriter<'_>, w: &mut Writer) -> StageR
         // cost: one bounded write per word. Patch the byte count in
         // place instead of staging a second copy or sizing in a prepass.
         for row in x {
-            row.put(t, w)?;
+            row.put(t, &mut Packed(w))?;
         }
         let bytes = wire_length(Some(w.bytes.len() - offset - 4))?;
         w.bytes[offset..offset + 4].copy_from_slice(&bytes.to_le_bytes());
@@ -804,13 +921,37 @@ fn read_col<R>(
     payload.is_empty().then_some(rows)
 }
 
+/// The rows of a [`Form::Plain`] column.
+fn read_whole<R: Row>(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<R>> {
+    let rows = r.u32() as usize;
+    let width = R::N * if R::BYTE { 1 } else { 4 };
+    let bytes = r.take(rows.checked_mul(width)?);
+    if !r.ok() {
+        return None;
+    }
+    let (mut each, mut words) = (Whole::<_, 1>(bytes), Whole::<_, 4>(bytes));
+    // The bytes were there, so the count is no more than they hold.
+    let mut out = Vec::with_capacity(rows);
+    for _ in 0..rows {
+        out.push(if R::BYTE {
+            R::get(&mut each, t)?
+        } else {
+            R::get(&mut words, t)?
+        });
+    }
+    Some(out)
+}
+
 impl<R: Row + PartialEq> Field for Col<R> {
     type T = Vec<R>;
     fn write(x: &Vec<R>, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
-        write_col(x, e.t, w)
+        write_col(x, e.t, e.form, w)
     }
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<R>> {
-        read_col(r, R::N, |payload| R::get(payload, t))
+    fn read(r: &mut Reader<'_>, d: Dec<'_>) -> Option<Vec<R>> {
+        match d.form {
+            Form::Packed => read_col(r, R::N, |payload| R::get(payload, d.t)),
+            Form::Plain => read_whole(r, d.t),
+        }
     }
 }
 
@@ -818,7 +959,7 @@ impl<R: Row + PartialEq> Field for Col<R> {
 macro_rules! fields {
     ($($(#[$m:meta])* $name:ident: $ty:ty =
         |$x:tt, $e:tt, $w:ident| $write:block,
-        |$r:ident, $t:tt| $read:expr;)*) => {$(
+        |$r:ident, $d:tt| $read:expr;)*) => {$(
         $(#[$m])*
         struct $name;
         impl Field for $name {
@@ -827,7 +968,7 @@ macro_rules! fields {
                 $write
                 Ok(())
             }
-            fn read($r: &mut Reader<'_>, $t: &Tables) -> Option<$ty> {
+            fn read($r: &mut Reader<'_>, $d: Dec<'_>) -> Option<$ty> {
                 $read
             }
         }
@@ -838,8 +979,25 @@ fields! {
     /// `extra`, as [`encode`] remapped it; its ID words are mapped back
     /// once the whole body is read ([`read_body`]).
     Extra: Vec<u32> = |_, e, w| {
-        write_col(&e.extra, e.t, w)?;
-    }, |r, _| col(r);
+        write_col(&e.extra, e.t, e.form, w)?;
+    }, |r, d| <Col<u32> as Field>::read(r, d);
+    /// The two data words of each instruction: pairs as stored, since most
+    /// are small together, and in a talk two columns, as the stage has them.
+    Data: Vec<[u32; 2]> = |x, e, w| {
+        if e.form == Form::Packed {
+            return Col::write(x, e, w);
+        }
+        for k in 0..2 {
+            let words: Vec<u32> = x.iter().map(|row| row[k]).collect();
+            Col::write(&words, e, w)?;
+        }
+    }, |r, d| {
+        if d.form == Form::Packed {
+            return Col::read(r, d);
+        }
+        let (a, b): (Vec<u32>, Vec<u32>) = (Col::read(r, d)?, Col::read(r, d)?);
+        (a.len() == b.len()).then(|| a.into_iter().zip(b).map(|(a, b)| [a, b]).collect())
+    };
     /// The phase, one byte.
     PhaseByte: Phase = |x, _, w| { w.u8(*x as u8); }, |r, _| Phase::from_u8(r.u8());
     /// The instance mark, one byte, 0 or 1: an instance body and its
@@ -856,7 +1014,7 @@ fields! {
             w.u32(e.t.ty(ct)?);
             w.u64(bits);
         }
-    }, |r, t| (0..r.count()).map(|_| Some((t.ty(r.u32())?, r.u64()))).collect();
+    }, |r, d| (0..r.count()).map(|_| Some((d.t.ty(r.u32())?, r.u64()))).collect();
     /// The string pieces: a count, then each string.
     Strings: Vec<Box<str>> = |x, _, w| {
         w.len_of(x);
@@ -898,17 +1056,17 @@ fields! {
         Col::write(&x.shared, e, w)?;
         Col::write(&x.captures, e, w)?;
         Col::write(&x.borrowed, e, w)?;
-    }, |r, t| {
-        let frames: Vec<[u32; 4]> = Col::read(r, t)?;
+    }, |r, d| {
+        let frames: Vec<[u32; 4]> = Col::read(r, d)?;
         Some(Inlined {
             frames: frames
                 .into_iter()
-                .map(|[first, len, callee, call]| Some([first, len, t.def(callee)?.raw(), call]))
+                .map(|[first, len, callee, call]| Some([first, len, d.t.def(callee)?.raw(), call]))
                 .collect::<Option<_>>()?,
-            origins: Col::read(r, t)?,
-            shared: Col::read(r, t)?,
-            captures: Col::read(r, t)?,
-            borrowed: Col::read(r, t)?,
+            origins: Col::read(r, d)?,
+            shared: Col::read(r, d)?,
+            captures: Col::read(r, d)?,
+            borrowed: Col::read(r, d)?,
         })
     };
     PointerRows: Pointers = |x, e, w| {
@@ -953,11 +1111,11 @@ impl<C: Field> Field for Trailing<C> {
     fn write(x: &C::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
         C::write(x, e, w)
     }
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<C::T> {
-        if r.at_end() {
+    fn read(r: &mut Reader<'_>, d: Dec<'_>) -> Option<C::T> {
+        if d.form == Form::Packed && r.at_end() {
             Some(C::T::default())
         } else {
-            C::read(r, t)
+            C::read(r, d)
         }
     }
 }
@@ -1007,9 +1165,9 @@ macro_rules! columns {
             for k in (1..later.len()).rev() {
                 later[k - 1] |= later[k];
             }
-            if later[0] {
+            if later[0] || e.form == Form::Plain {
                 let mut later = later.into_iter();
-                $(if later.next() == Some(true) || !<$oc as Field>::TRAILING {
+                $(if later.next() == Some(true) || !<$oc as Field>::TRAILING || e.form == Form::Plain {
                     <$oc as Field>::write(&b.$o, e, w)?;
                 })*
             }
@@ -1018,11 +1176,11 @@ macro_rules! columns {
 
         /// Reads every column into `b` ([`write_columns`]); `None` on a
         /// malformed row.
-        fn read_columns(b: &mut Body, r: &mut Reader<'_>, t: &Tables) -> Option<()> {
-            $(b.$h = <$hc as Field>::read(r, t)?;)*
-            $(b.$l = <$lc as Field>::read(r, t)?;)*
-            if !r.at_end() {
-                $(b.$o = <$oc as Field>::read(r, t)?;)*
+        fn read_columns(b: &mut Body, r: &mut Reader<'_>, d: Dec<'_>) -> Option<()> {
+            $(b.$h = <$hc as Field>::read(r, d)?;)*
+            $(b.$l = <$lc as Field>::read(r, d)?;)*
+            if d.form == Form::Plain || !r.at_end() {
+                $(b.$o = <$oc as Field>::read(r, d)?;)*
             }
             Some(())
         }
@@ -1034,7 +1192,7 @@ columns! {
         phase: PhaseByte,
         instance: Mark,
         tags: Col<Tag>,
-        data: Col<[u32; 2]>,
+        data: Data,
         ty: Col<Ty>,
         extra: Extra,
         local_ty: Col<Ty>,
@@ -1262,21 +1420,31 @@ fn decode(
 ) -> Option<(Body, Vec<PathId>)> {
     let mut r = Reader::new(bytes.get(4..)?);
     let t = Tables::read_making(&mut r, pool, paths, syms, known, made)?;
+    let mut b = read_rest(&mut r, &t, Form::Packed)?;
+    for word in body_id_words(&b).ok()? {
+        name_word(&mut b, word, &t)?;
+    }
+    Some((b, t.paths))
+}
+
+/// The body after its tables, its ID words still rows of `t`.
+fn read_rest(r: &mut Reader<'_>, t: &Tables, form: Form) -> Option<Body> {
     let item = t.def(r.u32())?;
     let kind = *KINDS.get(r.u8() as usize)?;
     let mut b = Body::new(item, kind);
-    read_columns(&mut b, &mut r, &t)?;
-    if !r.ok() || b.data.len() != b.tags.len() || b.ty.len() != b.tags.len() {
-        return None;
-    }
-    for w in body_id_words(&b).ok()? {
-        match w {
-            IdWord::Def(at) => b.extra[at] = t.def(*b.extra.get(at)?)?.raw(),
-            IdWord::Ty(at) => b.extra[at] = t.ty(*b.extra.get(at)?)?.0,
-            IdWord::List(at) => b.extra[at] = t.list(*b.extra.get(at)?)?.0,
-        }
-    }
-    Some((b, t.paths))
+    read_columns(&mut b, r, Dec { t, form })?;
+    (r.ok() && b.data.len() == b.tags.len() && b.ty.len() == b.tags.len()).then_some(b)
+}
+
+/// Replaces the table row at `word` by the run ID it names.
+fn name_word(b: &mut Body, word: IdWord, t: &Tables) -> Option<()> {
+    let slot = b.extra.get_mut(word.at())?;
+    *slot = match word {
+        IdWord::Def(_) => t.def(*slot)?.raw(),
+        IdWord::Ty(_) => t.ty(*slot)?.0,
+        IdWord::List(_) => t.list(*slot)?.0,
+    };
+    Some(())
 }
 
 /// Rewrites every run ID of a body through `def` and `ty`: the item, the
@@ -1401,6 +1569,40 @@ mod tests {
                     assert!(r.is_empty());
                 }
             }
+        }
+    }
+
+    /// A told body reads back as the body, and a cut one does not read.
+    #[test]
+    fn a_told_body_reads_back_whole() {
+        use hd_base::wire::{Reader, Writer};
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let mut b = TirBuilder::new(paths.item("app", "main", "value"), BodyKind::Fn);
+        let node = NodeIdx::from_raw(70_000);
+        let block = b.open_block();
+        let value = b.const_value(Ty::I32, 3);
+        let made = b.coerce(Coercion::ClosureToFn, 1, value, Ty::I32, node);
+        let root = b.close_block(block, Some(made), Ty::I32, node);
+        let mut body = b.finish(root, &[]).expect("a body");
+        body.anchors = vec![0, 252, 70_000, NONE];
+        body.exit_tree = vec![[1, 2, 3]];
+        let want = write_body(&body, &pool, &paths, &syms).expect("its stored form");
+        let (mut to, mut w) = (super::Told::default(), Writer::default());
+        super::tell_body(&body, &pool, &paths, &syms, &mut to, &mut w).expect("told");
+        let read = |bytes: &[u8], told: &mut super::Told| {
+            super::read_told_body(&mut Reader::new(bytes), &pool, &paths, &syms, told)
+        };
+        let mut told = super::Told::default();
+        let back = read(&w.bytes, &mut told).expect("reads back");
+        assert_eq!(told.types(), to.types());
+        let again = write_body(&back, &pool, &paths, &syms).expect("writes again");
+        assert_eq!(again, want);
+        for end in 0..w.bytes.len() {
+            assert!(read(&w.bytes[..end], &mut super::Told::default()).is_none());
         }
     }
 

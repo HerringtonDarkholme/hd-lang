@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[usize]" (func $"impl[T < Clone] Clone for List[T].clone[usize]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
@@ -85,7 +85,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -187,7 +187,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 95 ;; &"collection capacity does not fit the address space"
+        i32.const 65 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -245,7 +245,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -334,7 +334,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[usize]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[usize]"
     local.set $alignment
     local.set $snap.buffer.capacity
     local.set $snap.buffer.ptr
@@ -377,7 +380,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -503,7 +506,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -639,7 +642,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -683,7 +686,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -718,14 +721,19 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[usize]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[usize]"
     local.set $n
     ;; 51 |     let mut out: List[usize] = []
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[usize]]"
+    ;; 57 |     out.clone()
     local.get $n
+    ;; 51 |     let mut out: List[usize] = []
     local.get $t0
     i32.const 40
     i32.add
@@ -803,7 +811,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -918,7 +926,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 65 ;; &"a buffer does not fit the heap"
+        i32.const 159 ;; &"a buffer does not fit the heap"
         i32.const 30
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -963,7 +971,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1086,7 +1094,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1130,7 +1138,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1240,7 +1248,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 65 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)

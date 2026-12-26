@@ -1,1 +1,3 @@
 path	view	issue	reason
+crates/hd_check/tests/cases/closure-parameter-annotation/a-written-lifetime-the-annotation-cannot-place-is-not-checked-yet-3.hd	bodies	#3384	the hd checker does not refuse a lifetime written inside a body
+spec/conformance/lang/annotations/two-annotate-forms/cfg-inactive-body-checked.hd	bodies	#3384	the hd checker takes the inactive body of a @cfg pair

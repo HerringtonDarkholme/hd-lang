@@ -140,6 +140,7 @@ mod signals;
 mod spread_position;
 #[cfg(feature = "wasmtime")]
 mod stage_work;
+#[cfg(feature = "wasmtime")]
 mod stage_work_collection;
 mod stat_manifest;
 mod test_bodies;

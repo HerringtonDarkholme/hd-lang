@@ -118,7 +118,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, given, &mut |request| {
                     let answer = serve(request);
                     if request.starts_with(b"source ") {
-                        done.parses += usize::from(answer[0] < 2);
+                        done.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
                     }
                     done.interfaces += usize::from(request.starts_with(b"interface "));
                     done.places

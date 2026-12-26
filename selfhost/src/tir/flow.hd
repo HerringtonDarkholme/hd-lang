@@ -2,7 +2,7 @@
 ## `hd_tir::ir::flow`. An analysis gives each instruction's transfer and
 ## the walk gives the paths; a join is a union ("on any path"). The
 ## backward walk ([`backward`]) takes one pass where no path goes back, and
-## solves a loop's generated/kept block transfers with a worklist, as
+## solves a loop's generated/kept block transfers in ordered sweeps, as
 ## rustc's gen/kill analyses do; the forward
 ## one ([`forward`]) runs the blocks in order, each loop to its fixed
 ## point. Both keep their continuations on the heap, so neither recurses
@@ -12,7 +12,7 @@
 ## three in a loop, and for each control boundary, or each round of a loop,
 ## what the states there differ in, not the facts the body has: the states
 ## share their common parts ([`BitArena`]).
-use std.cmp.max
+use std.cmp.{max, min}
 use std.mem.replace
 use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{Body, is_const, word}
@@ -601,9 +601,9 @@ impl Solver:
         for k in from..to:
             graph.apply(graph.catalog[k], b, s, a, self.at)
 
-    # Group `node`'s state becomes state `at`'s.
-    fn keep(&mut self, s: &mut Flow, node: usize, at: usize) -> void:
-        set := s.arena.hold(at)
+    # Group `node`'s state becomes the state in hand.
+    fn keep(&mut self, s: &mut Flow, node: usize) -> void:
+        set := s.arena.hold(self.at)
         s.arena.let_go(self.live[node])
         self.live[node] = set
 
@@ -618,10 +618,10 @@ impl Solver:
     ) -> void:
         self.out(s, node)
         self.transfer(b, s, a, graph, node)
-        self.keep(s, node, self.at)
+        self.keep(s, node)
 
-    # Solves the groups `first..=last`, which a path goes round, by a
-    # worklist over each one's transfer. Two probes give it, from no bit and
+    # Solves the groups `first..=last`, which a path goes round, by
+    # sweeps over each one's transfer. Two probes give it, from no bit and
     # from every bit: `live = generated | (out & keep)`.
     fn fixed_point[A < Backward](
         &mut self,
@@ -648,29 +648,31 @@ impl Solver:
                 if to >= first:
                     edges.push((word(to - first), word(node - first)))
         let (before_at, before) = csr(count, &edges)
-        now := s.arena.alloc()
-        # Successors come first but for the back edges.
-        let mut queue: List[u32] = [for k in 0..count => word(k)]
+        # Successors come first but for the back edges, so a sweep in order
+        # carries every loop's facts into the loops inside it, and what is
+        # left waits for the next one: Kam and Ullman's bound, the back
+        # edges of a path and two more sweeps.
         let mut queued: List[bool] = List::filled(count, true)
-        let head: usize = 0
-        while head < queue.len():
-            k := usize(queue[head])
-            head += 1
-            queued[k] = false
-            self.out(s, first + k)
-            s.arena.intersect(self.at, keep[k])
-            _ := s.arena.add(self.at, generated[k])
-            # What was live stays: a state only grows, and an unchanged one
-            # keeps its set.
-            s.arena.load(now, self.live[first + k])
-            if s.arena.union(now, self.at):
-                self.keep(s, first + k, now)
-                for p in usize(before_at[k])..usize(before_at[k + 1]):
-                    from := usize(before[p])
-                    if !queued[from]:
-                        queued[from] = true
-                        queue.push(before[p])
-        s.arena.free(now)
+        let from: usize = 0
+        while from < count:
+            let again = count
+            for k in from..count:
+                if !queued[k]:
+                    continue
+                queued[k] = false
+                self.out(s, first + k)
+                s.arena.intersect(self.at, keep[k])
+                _ := s.arena.add(self.at, generated[k])
+                # A state only grows from sweep to sweep, so it is the new
+                # one, and an unchanged one keeps its set.
+                if !s.arena.same(self.live[first + k], s.arena.set_of(self.at)):
+                    self.keep(s, first + k)
+                    for p in usize(before_at[k])..usize(before_at[k + 1]):
+                        node := usize(before[p])
+                        queued[node] = true
+                        if node <= k:
+                            again = min(again, node)
+            from = again
         for sets in [&generated, &keep]:
             for set in sets:
                 s.arena.let_go(*set)

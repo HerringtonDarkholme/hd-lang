@@ -54,7 +54,8 @@ impl<'a> Reader<'a> {
             bad: false,
         }
     }
-    fn take(&mut self, n: usize) -> &'a [u8] {
+    /// The next `n` bytes; none, and a bad reader, when fewer are left.
+    pub fn take(&mut self, n: usize) -> &'a [u8] {
         if let Some(s) = self.bytes.get(self.pos..self.pos.saturating_add(n)) {
             self.pos += n;
             s

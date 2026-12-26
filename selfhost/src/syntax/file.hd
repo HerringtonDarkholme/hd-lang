@@ -13,20 +13,19 @@ pub struct File:
     pub skeleton: List[u32]
 
 impl File:
-    ## Lexes and parses `source`, whose chains have at most `chain_limit`
-    ## links.
+    ## Lexes and parses `source`, UTF-8 text whose chains have at most
+    ## `chain_limit` links.
     pub fn new(source: List[u8], chain_limit: u32) -> File:
-        text := string::from_utf8_lossy(source.clone())
-        lexed := lex(source)
+        text := string::from_utf8_lossy(source)
+        lexed := lex(text.to_utf8())
         diagnostics := encode(&lexed.diagnostics)
         skeleton := skeleton_words(&skim_lexed(&lexed))
         File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skeleton }
 
-    ## The file whose parse `bytes` holds from `at`: another instance of
-    ## the front stage parsed it, and the compiler has its diagnostics and
-    ## its skeleton.
-    pub fn read(bytes: List[u8], at: usize) -> File:
-        parsed := read_file(bytes, at)
+    ## The file whose parse `bytes` holds: another instance of the front
+    ## stage parsed it, and the compiler has its diagnostics and its skeleton.
+    pub fn read(bytes: List[u8]) -> File:
+        parsed := read_file(bytes)
         text := string::from_utf8_lossy(parsed.source.clone())
         File { parse: box(parsed), text, diagnostics: [], skeleton: [] }
 

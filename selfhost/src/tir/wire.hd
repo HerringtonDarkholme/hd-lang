@@ -413,29 +413,14 @@ fn put_word(w: &mut Writer, value: u32) -> void:
 # A column: its byte length, then its word count and its packed words; an
 # empty one is a zero length.
 fn put_col(w: &mut Writer, words: &List[u32]) -> void:
+    at := w.bytes.len()
+    w.u32(0)
     if words.is_empty():
-        w.u32(0)
         return
-    let mut col = writer()
-    col.u32(word(words.len()))
+    w.u32(word(words.len()))
     for v in words:
-        put_word(&mut col, *v)
-    w.blob(&col.bytes)
-
-fn put_pairs(w: &mut Writer, rows: &List[(u32, u32)]) -> void:
-    let mut words: List[u32] = List::with_capacity(2 * rows.len())
-    for (x, y) in rows:
-        words.push(x)
-        words.push(y)
-    put_col(w, &words)
-
-fn put_triples(w: &mut Writer, rows: &List[(u32, u32, u32)]) -> void:
-    let mut words: List[u32] = List::with_capacity(3 * rows.len())
-    for (x, y, z) in rows:
-        words.push(x)
-        words.push(y)
-        words.push(z)
-    put_col(w, &words)
+        put_word(w, *v)
+    w.close(at)
 
 # The words of a column of `width`-word rows; `.None` when malformed.
 fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
@@ -462,31 +447,77 @@ fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
             out.push(u32(lead))
     if head.ok() && head.at_end(): .Some(out) else: .None
 
-fn get_pairs(r: &mut Reader) -> List[(u32, u32)]?:
-    words := get_col(r, 2)?
-    .Some([for k in 0..words.len() / 2 => (words[2 * k], words[2 * k + 1])])
-
-fn get_triples(r: &mut Reader) -> List[(u32, u32, u32)]?:
-    words := get_col(r, 3)?
-    .Some([for k in 0..words.len() / 3 => (words[3 * k], words[3 * k + 1], words[3 * k + 2])])
-
-# A column of small numbers, each below `end`.
-fn get_bytes(r: &mut Reader, end: u32) -> List[u8]?:
-    words := get_col(r, 1)?
-    let mut out: List[u8] = List::with_capacity(words.len())
-    for v in &words:
-        if *v >= end:
-            return .None
-        out.push(u8(*v))
-    .Some(out)
+# How a body's columns lie in the bytes.
+@derive(Clone, Eq)
+enum Form:
+    # As stored: each word in one, three or five bytes (`put_word`), and
+    # empty columns at the end left out, since a stored byte is hashed,
+    # written and read back.
+    Packed
+    # As the two sides of a talk give each other a body: every column, its
+    # words whole, so each side copies a column as a block, and after them
+    # where the id words are, so the reader does not look for them again.
+    # Cap'n Proto and Arrow lay out messages so for the same reason.
+    Plain
 
 # What a column writer has: the tables, and what they read.
 struct Enc['a]:
     t: &'a mut TableWriter
     pool: &'a Pool
     paths: &'a Paths
+    form: Form
 
 impl['a] Enc['a]:
+    fn col(&self, w: &mut Writer, words: &List[u32]) -> void:
+        match self.form:
+            .Packed => put_col(w, words)
+            .Plain =>
+                w.len(words.len())
+                w.words(words)
+
+    # A column of small numbers, in a talk a byte each.
+    fn bytes(&self, w: &mut Writer, small: &List[u8]) -> void:
+        match self.form:
+            .Packed =>
+                put_col(w, &small.map(fn(v: &u8) -> u32: u32(*v)))
+            .Plain => w.blob(small)
+
+    # Rows of `width` words, whose words `words` are.
+    fn rows(&self, w: &mut Writer, words: &List[u32], width: usize) -> void:
+        match self.form:
+            .Packed => put_col(w, words)
+            .Plain =>
+                w.len(words.len() / width)
+                w.words(words)
+
+    fn pairs(&self, w: &mut Writer, rows: &List[(u32, u32)]) -> void:
+        let mut words: List[u32] = List::with_capacity(2 * rows.len())
+        for (x, y) in rows:
+            words.push(x)
+            words.push(y)
+        self.rows(w, &words, 2)
+
+    fn triples(&self, w: &mut Writer, rows: &List[(u32, u32, u32)]) -> void:
+        let mut words: List[u32] = List::with_capacity(3 * rows.len())
+        for (x, y, z) in rows:
+            words.push(x)
+            words.push(y)
+            words.push(z)
+        self.rows(w, &words, 3)
+
+    # The two data words of each instruction: pairs as stored, since most
+    # are small together, and in a talk the body's own two columns.
+    fn data(&self, w: &mut Writer, b: &Body) -> void:
+        if self.form == .Plain:
+            self.col(w, &b.a)
+            self.col(w, &b.b)
+            return
+        let mut data: List[u32] = List::with_capacity(2 * b.len())
+        for i in 0..b.len():
+            data.push(b.a[i])
+            data.push(b.b[i])
+        put_col(w, &data)
+
     fn tys(&mut self, ts: &List[u32]) -> List[u32]?:
         let mut out: List[u32] = List::with_capacity(ts.len())
         for t in ts:
@@ -508,30 +539,28 @@ impl['a] Enc['a]:
 fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> usize?:
     w.u8(b.phase)
     w.u8(if b.instance: 1 else: 0)
-    put_col(w, &b.tags.map(fn(t: &u8) -> u32: u32(*t)))
-    let mut data: List[u32] = List::with_capacity(2 * b.len())
-    for i in 0..b.len():
-        data.push(b.a[i])
-        data.push(b.b[i])
-    put_col(w, &data)
-    put_col(w, &e.tys(&b.ty)?)
-    put_col(w, extra)
-    put_col(w, &e.tys(&b.local_ty)?)
+    e.bytes(w, &b.tags)
+    e.data(w, b)
+    tys := e.tys(&b.ty)?
+    e.col(w, &tys)
+    e.col(w, extra)
+    local_ty := e.tys(&b.local_ty)?
+    e.col(w, &local_ty)
     let mut names: List[u32] = List::with_capacity(b.local_name.len())
     for s in &b.local_name:
         names.push(e.t.sym(*s))
-    put_col(w, &names)
-    put_col(w, &b.local_flags.map(fn(f: &u16) -> u32: u32(*f)))
-    put_col(w, &b.sub_root)
+    e.col(w, &names)
+    e.col(w, &b.local_flags.map(fn(f: &u16) -> u32: u32(*f)))
+    e.col(w, &b.sub_root)
     # An empty range writes start 0, whatever offset a copy left in it.
     let mut params: List[(u32, u32)] = List::with_capacity(b.sub_params.len())
     for (start, len) in &b.sub_params:
         params.push((if len == 0: 0 else: start, len))
-    put_pairs(w, &params)
-    put_col(w, &b.sub_flags.map(fn(f: &u8) -> u32: u32(*f)))
-    put_col(w, &b.label_inst)
-    put_col(w, &b.cap_local)
-    put_col(w, &b.cap_mode.map(fn(m: &u8) -> u32: u32(*m)))
+    e.pairs(w, &params)
+    e.bytes(w, &b.sub_flags)
+    e.col(w, &b.label_inst)
+    e.col(w, &b.cap_local)
+    e.bytes(w, &b.cap_mode)
     w.len(b.consts.len())
     for (ty, bits) in &b.consts:
         w.u32(e.t.ty(e.pool, e.paths, ty)?)
@@ -540,7 +569,7 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
     for s in &b.strings:
         w.str(*s)
     w.str(b.label)
-    put_pairs(w, &b.held_args)
+    e.pairs(w, &b.held_args)
     w.len(b.loan_slots.len())
     for slot in &b.loan_slots:
         w.u32(slot.call)
@@ -551,20 +580,22 @@ fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> us
         for (variant, index) in &slot.path:
             w.u8(if variant: 1 else: 0)
             w.u32(index)
-    put_col(w, &e.bindings(&b.const_inits, false)?)
-    put_col(w, &e.bindings(&b.const_values, true)?)
-    put_col(w, &b.const_words)
+    inits := e.bindings(&b.const_inits, false)?
+    e.rows(w, &inits, 4)
+    values := e.bindings(&b.const_values, true)?
+    e.rows(w, &values, 4)
+    e.col(w, &b.const_words)
     hashed := w.bytes.len()
-    put_col(w, &b.syn)
-    put_col(w, &b.local_syn)
-    put_pairs(w, &b.fallback)
+    e.col(w, &b.syn)
+    e.col(w, &b.local_syn)
+    e.pairs(w, &b.fallback)
     write_owned(b, e, w)?
     .Some(hashed)
 
-# The ownership passes' columns, left out when all are empty; each of the
-# last seven is left out when it and the later ones are.
+# The ownership passes' columns. As stored they are left out when all are
+# empty, and each of the last seven when it and the later ones are.
 fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void?:
-    tail := if !b.taken.is_empty():
+    tail := if e.form == .Plain || !b.taken.is_empty():
         7
     else if !b.pointers.words.is_empty():
         6
@@ -589,40 +620,39 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void?:
         && b.inlined.is_empty()
     ):
         return .Some(())
-    put_pairs(w, &b.exit_drops)
-    put_triples(
-        w,
-        &b.storage.map(fn(r: &(u32, u32, u8)) -> (u32, u32, u32): (r._0, r._1, u32(r._2)))
-    )
-    put_pairs(w, &b.cancel)
-    put_col(w, &b.anchors)
+    e.pairs(w, &b.exit_drops)
+    e.triples(w, &b.storage.map(fn(r: &(u32, u32, u8)) -> (u32, u32, u32): (r._0, r._1, u32(r._2))))
+    e.pairs(w, &b.cancel)
+    e.col(w, &b.anchors)
     let mut frames: List[u32] = List::with_capacity(4 * b.inlined.frames.len())
     for (first, len, callee, call) in &b.inlined.frames:
         frames.push(first)
         frames.push(len)
         frames.push(e.t.def(e.paths, callee))
         frames.push(call)
-    put_col(w, &frames)
-    put_pairs(w, &b.inlined.origins)
-    put_pairs(w, &b.inlined.shared)
-    put_triples(w, &b.inlined.captures)
-    put_pairs(w, &b.inlined.borrowed)
+    e.rows(w, &frames, 4)
+    e.pairs(w, &b.inlined.origins)
+    e.pairs(w, &b.inlined.shared)
+    e.triples(w, &b.inlined.captures)
+    e.pairs(w, &b.inlined.borrowed)
     if tail >= 1:
-        put_pairs(w, &b.forwarded_reads)
+        e.pairs(w, &b.forwarded_reads)
     if tail >= 2:
-        put_col(w, &b.tail_calls)
+        e.col(w, &b.tail_calls)
     if tail >= 3:
-        put_triples(w, &b.exit_tree)
+        e.triples(w, &b.exit_tree)
     if tail >= 4:
-        put_pairs(w, &b.exits)
+        e.pairs(w, &b.exits)
     if tail >= 5:
-        put_pairs(w, &b.exit_empty)
+        e.pairs(w, &b.exit_empty)
     if tail >= 6:
-        put_col(w, &b.pointers.words)
-        put_col(w, &e.tys(&b.pointers.types)?)
-        put_col(w, &[for d in &b.pointers.defs => e.t.def(e.paths, *d)])
+        e.col(w, &b.pointers.words)
+        types := e.tys(&b.pointers.types)?
+        e.col(w, &types)
+        defs := [for d in &b.pointers.defs => e.t.def(e.paths, *d)]
+        e.col(w, &defs)
     if tail >= 7:
-        put_col(w, &b.taken)
+        e.col(w, &b.taken)
     .Some(())
 
 # Whether instruction `i` is no coercion or its evidence has a wire form: a
@@ -671,18 +701,49 @@ pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32
     t.knowing(known)
     write_body_with(b, pool, paths, &mut t)
 
+# An id word of a told body is its position times this, and its kind.
+let ID_KINDS: usize = 4
+
 ## Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how many
-## types the talk had told, then the body as a blob. `false`, and nothing
+## types the talk had told, the tables, the item and kind, the columns as
+## blocks, then where the id words of `extra` are. `false`, and nothing
 ## written, for a body with no wire form.
 pub fn tell_body(b: &Body, pool: &Pool, paths: &Paths, told: *mut Told, out: &mut Writer) -> bool:
-    let mut t = table_telling(told)
-    let .Some(bytes) = write_body_with(b, pool, paths, &mut t) else:
+    let .Some(refs) = references(b) else:
         return false
+    let mut refs = refs
+    match compact(b, &mut refs):
+        .Some(moved) => tell(&moved, &refs, pool, paths, told, out).is_some()
+        .None => tell(b, &refs, pool, paths, told, out).is_some()
+
+fn tell(
+    b: &Body,
+    refs: &Refs,
+    pool: &Pool,
+    paths: &Paths,
+    told: *mut Told,
+    out: &mut Writer,
+) -> void?:
+    let mut t = table_telling(told)
+    let mut columns = writer()
+    let (item, _) = encode_columns(b, refs, pool, paths, .Plain, &mut t, &mut columns)?
     out.u32(u32(told.len()))
-    out.blob(&bytes)
+    t.write(paths, out)
+    out.u32(item)
+    out.u8(b.kind)
+    out.append(replace(&mut columns.bytes, []))
+    out.len(refs.ids.len())
+    let mut ids: List[u32] = List::with_capacity(refs.ids.len())
+    for (kind, at) in &refs.ids:
+        of := match kind:
+            .Def => 0u32
+            .Ty => 1
+            .List => 2
+        ids.push(word(at * ID_KINDS) + of)
+    out.words(&ids)
     let mut told = told
     told.learn(t.told())
-    true
+    .Some(())
 
 fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     let mut refs = references(b)?
@@ -694,19 +755,8 @@ fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) ->
 # the bytes are the hashed length, the tables, the item and kind, then the
 # columns.
 fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
-    for i in 0..b.len():
-        if !evidence_writes(b, i):
-            return .None
-    let mut extra = b.extra.clone()
-    for (kind, at) in &refs.ids:
-        extra[at] = match kind:
-            .Def => t.def(paths, extra[at])
-            .Ty => t.ty(pool, paths, extra[at])?
-            .List => t.list(pool, paths, extra[at])?
-    item := t.def(paths, b.item)
     let mut columns = writer()
-    let mut e = Enc { t: &mut *t, pool, paths }
-    hashed := write_columns(b, &extra, &mut e, &mut columns)?
+    let (item, hashed) = encode_columns(b, refs, pool, paths, .Packed, t, &mut columns)?
     let mut w = writer()
     w.u32(0)
     t.write(paths, &mut w)
@@ -719,6 +769,31 @@ fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter
         w.bytes[k] = u8((prefix >> u32(8 * k)) & 0xFF)
     w.bytes.append(&mut columns.bytes)
     .Some(replace(&mut w.bytes, []))
+
+# Writes the columns of `b`, its run ids as rows of `t`: the row of its item,
+# and the length of the hashed columns.
+fn encode_columns(
+    b: &Body,
+    refs: &Refs,
+    pool: &Pool,
+    paths: &Paths,
+    form: Form,
+    t: &mut TableWriter,
+    columns: &mut Writer,
+) -> (u32, usize)?:
+    for i in 0..b.len():
+        if !evidence_writes(b, i):
+            return .None
+    let mut extra = b.extra.clone()
+    for (kind, at) in &refs.ids:
+        extra[at] = match kind:
+            .Def => t.def(paths, extra[at])
+            .Ty => t.ty(pool, paths, extra[at])?
+            .List => t.list(pool, paths, extra[at])?
+    item := t.def(paths, b.item)
+    let mut e = Enc { t, pool, paths, form }
+    hashed := write_columns(b, &extra, &mut e, columns)?
+    .Some((item, hashed))
 
 ## Decodes a body into this run's tables; `.None` when malformed, which a
 ## cache entry reads as a miss.
@@ -735,60 +810,128 @@ pub fn read_body_knowing(
     let mut r = reader(bytes)
     _ := r.u32()
     t := read_tables(&mut r, pool, paths, known)?
-    read_rest(&mut r, &t)
+    read_packed(&mut r, &t)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
 ## (`hd_tir::wire::write_body_in`): its item, its kind, then its columns.
 pub fn read_body_in(bytes: List[u8], t: &Tables) -> Body?:
     let mut r = reader(bytes)
-    read_rest(&mut r, t)
+    read_packed(&mut r, t)
 
 ## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
 ## `.None` when it does not read, or `told` is not what its writer had.
 pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Body?:
     if usize(r.u32()) != told.len():
         return .None
-    let mut body = reader(r.blob())
-    _ := body.u32()
-    t := read_tables(&mut body, pool, paths, told.types())?
-    made := read_rest(&mut body, &t)?
+    t := read_tables(r, pool, paths, told.types())?
+    let mut b = read_rest(r, &t, .Plain)?
+    n := usize(r.u32())
+    for id in &r.words(n):
+        at := usize(*id) / ID_KINDS
+        let kind: IdKind = match usize(*id) % ID_KINDS:
+            0 => .Def
+            1 => .Ty
+            2 => .List
+            _ => return .None
+        if at >= b.extra.len():
+            return .None
+        name_word(&mut b, &kind, at, &t)?
+    if !r.ok():
+        return .None
     told.learn(&t.made())
-    .Some(made)
+    .Some(b)
 
-# The body after its tables.
-fn read_rest(r: &mut Reader, t: &Tables) -> Body?:
+# A stored body after its tables.
+fn read_packed(r: &mut Reader, t: &Tables) -> Body?:
+    let mut b = read_rest(r, t, .Packed)?
+    refs := references(&b)?
+    for (kind, at) in &refs.ids:
+        name_word(&mut b, &kind, at, t)?
+    .Some(b)
+
+# Replaces the table row at `at` of `extra` by the run id it names.
+fn name_word(b: &mut Body, kind: &IdKind, at: usize, t: &Tables) -> void?:
+    row := b.extra[at]
+    b.extra[at] = match kind:
+        .Def => t.def(row)?
+        .Ty => t.ty(row)?
+        .List => t.list(row)?
+    .Some(())
+
+# The body after its tables, its id words still rows of `t`.
+fn read_rest(r: &mut Reader, t: &Tables, form: Form) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
     if usize(kind) >= KIND_NAMES.len():
         return .None
     let mut b = Body { item, kind }
-    if !read_columns(&mut b, r, t)? || !r.ok():
+    let mut d = Dec { r, t, form }
+    if !read_columns(&mut b, &mut d)? || !d.r.ok():
         return .None
-    if b.a.len() != b.len() || b.ty.len() != b.len():
+    if b.a.len() != b.len() || b.b.len() != b.len() || b.ty.len() != b.len():
         return .None
-    refs := references(&b)?
-    for (id, at) in &refs.ids:
-        row := b.extra[at]
-        b.extra[at] = match id:
-            .Def => t.def(row)?
-            .Ty => t.ty(row)?
-            .List => t.list(row)?
     .Some(b)
 
-fn tys_of(r: &mut Reader, t: &Tables) -> List[u32]?:
-    let mut out = get_col(r, 1)?
-    for k in 0..out.len():
-        out[k] = t.ty(out[k])?
-    .Some(out)
+# What a column reader has: the bytes, the tables their rows name, and the
+# form.
+struct Dec['a]:
+    r: &'a mut Reader
+    t: &'a Tables
+    form: Form
 
-fn bindings_of(r: &mut Reader, t: &Tables) -> List[(u32, u32, u32, u32)]?:
-    words := get_col(r, 4)?
-    let mut out: List[(u32, u32, u32, u32)] = List::with_capacity(words.len() / 4)
-    for k in 0..words.len() / 4:
-        out.push(
-            (t.def(words[4 * k])?, t.ty(words[4 * k + 1])?, words[4 * k + 2], words[4 * k + 3]),
-        )
-    .Some(out)
+impl['a] Dec['a]:
+    # The words of a column of `width`-word rows; `.None` when malformed.
+    fn col(&mut self, width: usize) -> List[u32]?:
+        if self.form == .Packed:
+            return get_col(self.r, width)
+        rows := usize(self.r.u32())
+        # More than the bytes left hold is a malformed count.
+        if rows > self.r.left():
+            return .None
+        words := self.r.words(rows * width)
+        if self.r.ok(): .Some(words) else: .None
+
+    fn pairs(&mut self) -> List[(u32, u32)]?:
+        words := self.col(2)?
+        .Some([for k in 0..words.len() / 2 => (words[2 * k], words[2 * k + 1])])
+
+    fn triples(&mut self) -> List[(u32, u32, u32)]?:
+        words := self.col(3)?
+        .Some([for k in 0..words.len() / 3 => (words[3 * k], words[3 * k + 1], words[3 * k + 2])])
+
+    # A column of small numbers, each below `end`.
+    fn bytes(&mut self, end: u32) -> List[u8]?:
+        if self.form == .Plain:
+            out := self.r.blob()
+            for v in &out:
+                if u32(*v) >= end:
+                    return .None
+            return if self.r.ok(): .Some(out) else: .None
+        words := get_col(self.r, 1)?
+        let mut out: List[u8] = List::with_capacity(words.len())
+        for v in &words:
+            if *v >= end:
+                return .None
+            out.push(u8(*v))
+        .Some(out)
+
+    fn tys(&mut self) -> List[u32]?:
+        let mut out = self.col(1)?
+        for k in 0..out.len():
+            out[k] = self.t.ty(out[k])?
+        .Some(out)
+
+    fn bindings(&mut self) -> List[(u32, u32, u32, u32)]?:
+        words := self.col(4)?
+        let mut out: List[(u32, u32, u32, u32)] = List::with_capacity(words.len() / 4)
+        for k in 0..words.len() / 4:
+            def := self.t.def(words[4 * k])?
+            out.push((def, self.t.ty(words[4 * k + 1])?, words[4 * k + 2], words[4 * k + 3]))
+        .Some(out)
+
+    # Whether no column is left, which a told body never leaves out.
+    fn done(&self) -> bool:
+        self.form == .Packed && self.r.at_end()
 
 fn loan_slot(r: &mut Reader) -> LoanSlot?:
     call := r.u32()
@@ -805,92 +948,96 @@ fn loan_slot(r: &mut Reader) -> LoanSlot?:
         return .None
     .Some(LoanSlot { call, arg, path, origin, expand: expand == 1 })
 
-fn read_columns(b: &mut Body, r: &mut Reader, t: &Tables) -> bool?:
-    b.phase = r.u8()
-    mark := r.u8()
+fn read_columns(b: &mut Body, d: &mut Dec) -> bool?:
+    b.phase = d.r.u8()
+    mark := d.r.u8()
     if b.phase > ELABORATED || mark > 1:
         return .None
     b.instance = mark == 1
-    b.tags = get_bytes(r, word(TAG_NAMES.len()))?
+    b.tags = d.bytes(word(TAG_NAMES.len()))?
     for tag in &b.tags:
         if TAG_NAMES[usize(*tag)].is_empty():
             return .None
-    for (x, y) in &get_pairs(r)?:
-        b.a.push(x)
-        b.b.push(y)
-    b.ty = tys_of(r, t)?
-    b.extra = get_col(r, 1)?
-    b.local_ty = tys_of(r, t)?
-    b.local_name = get_col(r, 1)?
+    if d.form == .Plain:
+        b.a = d.col(1)?
+        b.b = d.col(1)?
+    else:
+        for (x, y) in &d.pairs()?:
+            b.a.push(x)
+            b.b.push(y)
+    b.ty = d.tys()?
+    b.extra = d.col(1)?
+    b.local_ty = d.tys()?
+    b.local_name = d.col(1)?
     for k in 0..b.local_name.len():
-        b.local_name[k] = t.sym(b.local_name[k])?
-    for f in &get_col(r, 1)?:
+        b.local_name[k] = d.t.sym(b.local_name[k])?
+    for f in &d.col(1)?:
         if *f > 0xFFFF:
             return .None
         b.local_flags.push(u16(*f))
-    b.sub_root = get_col(r, 1)?
-    b.sub_params = get_pairs(r)?
-    b.sub_flags = get_bytes(r, 256)?
-    b.label_inst = get_col(r, 1)?
-    b.cap_local = get_col(r, 1)?
-    b.cap_mode = get_bytes(r, word(CAP_NAMES.len()))?
-    for _ in 0..r.count():
-        ty := t.ty(r.u32())?
-        b.consts.push((ty, r.u64()))
-    for _ in 0..r.count():
-        b.strings.push(r.str())
-    b.label = r.str()
-    b.held_args = get_pairs(r)?
-    for _ in 0..r.count():
-        b.loan_slots.push(loan_slot(r)?)
-    b.const_inits = bindings_of(r, t)?
-    b.const_values = bindings_of(r, t)?
-    b.const_words = get_col(r, 1)?
-    b.syn = get_col(r, 1)?
-    b.local_syn = get_col(r, 1)?
-    b.fallback = get_pairs(r)?
-    if !r.at_end():
-        read_owned(b, r, t)?
+    b.sub_root = d.col(1)?
+    b.sub_params = d.pairs()?
+    b.sub_flags = d.bytes(256)?
+    b.label_inst = d.col(1)?
+    b.cap_local = d.col(1)?
+    b.cap_mode = d.bytes(word(CAP_NAMES.len()))?
+    for _ in 0..d.r.count():
+        ty := d.t.ty(d.r.u32())?
+        b.consts.push((ty, d.r.u64()))
+    for _ in 0..d.r.count():
+        b.strings.push(d.r.str())
+    b.label = d.r.str()
+    b.held_args = d.pairs()?
+    for _ in 0..d.r.count():
+        b.loan_slots.push(loan_slot(d.r)?)
+    b.const_inits = d.bindings()?
+    b.const_values = d.bindings()?
+    b.const_words = d.col(1)?
+    b.syn = d.col(1)?
+    b.local_syn = d.col(1)?
+    b.fallback = d.pairs()?
+    if !d.done():
+        read_owned(b, d)?
     .Some(true)
 
-fn read_owned(b: &mut Body, r: &mut Reader, t: &Tables) -> void?:
-    b.exit_drops = get_pairs(r)?
-    for (sub, local, kind) in &get_triples(r)?:
+fn read_owned(b: &mut Body, d: &mut Dec) -> void?:
+    b.exit_drops = d.pairs()?
+    for (sub, local, kind) in &d.triples()?:
         if usize(kind) >= STORAGE_NAMES.len():
             return .None
         b.storage.push((sub, local, u8(kind)))
-    b.cancel = get_pairs(r)?
-    b.anchors = get_col(r, 1)?
-    words := get_col(r, 4)?
+    b.cancel = d.pairs()?
+    b.anchors = d.col(1)?
+    words := d.col(4)?
     let mut frames: List[(u32, u32, u32, u32)] = List::with_capacity(words.len() / 4)
     for k in 0..words.len() / 4:
-        frames.push((words[4 * k], words[4 * k + 1], t.def(words[4 * k + 2])?, words[4 * k + 3]))
+        frames.push((words[4 * k], words[4 * k + 1], d.t.def(words[4 * k + 2])?, words[4 * k + 3]))
     b.inlined = Inlined {
         frames,
-        origins: get_pairs(r)?,
-        shared: get_pairs(r)?,
-        captures: get_triples(r)?,
-        borrowed: get_pairs(r)?,
+        origins: d.pairs()?,
+        shared: d.pairs()?,
+        captures: d.triples()?,
+        borrowed: d.pairs()?,
     }
-    if !r.at_end():
-        b.forwarded_reads = get_pairs(r)?
-    if !r.at_end():
-        b.tail_calls = get_col(r, 1)?
-    if !r.at_end():
-        b.exit_tree = get_triples(r)?
-    if !r.at_end():
-        b.exits = get_pairs(r)?
-    if !r.at_end():
-        b.exit_empty = get_pairs(r)?
-    if !r.at_end():
-        words := get_col(r, 1)?
-        b.pointers = Pointers {
-            words,
-            types: [for row in &get_col(r, 1)? => t.ty(*row)?],
-            defs: [for row in &get_col(r, 1)? => t.def(*row)?],
-        }
-    if !r.at_end():
-        b.taken = get_col(r, 1)?
+    if !d.done():
+        b.forwarded_reads = d.pairs()?
+    if !d.done():
+        b.tail_calls = d.col(1)?
+    if !d.done():
+        b.exit_tree = d.triples()?
+    if !d.done():
+        b.exits = d.pairs()?
+    if !d.done():
+        b.exit_empty = d.pairs()?
+    if !d.done():
+        words := d.col(1)?
+        types := d.tys()?
+        let mut defs: List[u32] = []
+        for row in &d.col(1)?:
+            defs.push(d.t.def(*row)?)
+        b.pointers = Pointers { words, types, defs }
+    if !d.done():
+        b.taken = d.col(1)?
     .Some(())
 
 # The length of the hashed prefix a body's bytes begin with, past its word.
@@ -972,6 +1119,29 @@ tests:
         assert_equal(write_body(&back, &pool, &other).unwrap(), first.clone())
         for end in 0..first.len():
             assert(read_body(first.slice(0, end), &mut pool, &mut other).is_none())
+
+    it("tells a body whole, and refuses one cut short"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        let mut b = call_body(&mut paths, 9)
+        # Columns of every length around a vector's, with words of any size.
+        b.anchors = [for k in 0u32..18 => k * 0x0101_0101]
+        b.tail_calls = [NONE, 1, 70000]
+        b.exit_tree = [(1, 2, 3)]
+        want := write_body(&b, &pool, &paths).unwrap()
+        let mut out = writer()
+        assert(tell_body(&b, &pool, &paths, box(Told::new()), &mut out))
+        out.u32(7)
+        let mut r = reader(out.bytes.clone())
+        let mut told = Told::new()
+        back := read_told_body(&mut r, &mut pool, &mut paths, &mut told).unwrap()
+        assert_equal(r.u32(), 7)
+        assert(r.ok() && r.at_end())
+        assert_equal(&back.anchors, &b.anchors)
+        assert_equal(write_body(&back, &pool, &paths).unwrap(), want)
+        for end in 0..out.bytes.len() - 4:
+            let mut cut = reader(out.bytes.slice(0, end))
+            assert(read_told_body(&mut cut, &mut pool, &mut paths, &mut Told::new()).is_none())
 
     it("hashes a body without its node indices"):
         let mut paths = Paths::new()
