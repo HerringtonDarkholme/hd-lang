@@ -150,6 +150,19 @@ impl Ops {
 /// now when there is none.
 pub type File = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
+/// Whether this `hd` holds `program` as its own machine code (`hd_native`), so
+/// that it reads no image of it.
+#[must_use]
+pub fn holds(program: Program) -> bool {
+    #[cfg(feature = "native")]
+    return hd_native::holds(program);
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = program;
+        false
+    }
+}
+
 /// The stages' programs, each loaded and linked once for the process, by its
 /// first call: a command that links nothing takes no time for the code stage.
 pub struct Stages {
