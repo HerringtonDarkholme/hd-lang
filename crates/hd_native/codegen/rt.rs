@@ -34,17 +34,20 @@ pub struct Stopped(pub String);
 /// A translated stage.
 pub struct Stage {
     pub name: &'static str,
-    /// The size of its context: a [`Base`], and its globals.
+    /// The size of its context: a [`Base`], and its globals. It ends where the
+    /// heap starts, whose address each function below takes. So one register
+    /// reaches both, and the compiler sees that a store in the heap changes no
+    /// global.
     pub context: usize,
     /// How many pages each memory starts with.
     pub pages: [u32; 2],
     /// Bytes of the heap at its start, by their address.
     pub data: &'static [(u32, &'static [u8])],
     /// Gives the globals of a zeroed context their first values.
-    pub start: unsafe fn(*mut Base),
-    pub init: unsafe fn(*mut Base),
+    pub start: unsafe fn(*mut u8),
+    pub init: unsafe fn(*mut u8),
     /// Runs its task 0, which is `main`, and gives its status.
-    pub poll: unsafe fn(*mut Base, u32) -> u32,
+    pub poll: unsafe fn(*mut u8, u32) -> u32,
 }
 
 /// What each stage's context has first.

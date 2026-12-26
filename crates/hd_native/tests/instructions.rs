@@ -771,29 +771,32 @@ fn main() {
         let v = V::of(u128::from_le_bytes(bytes.try_into().unwrap()));
         assert_eq!(i8x16_bitmask(v), i8x16_bitmask_of_any_target(v), "{v:?}");
     }
+    // The context ends where the heap starts, at a multiple of 16.
+    let front = STAGE.context.next_multiple_of(16);
+    let layout = std::alloc::Layout::from_size_align(front + (1 << 16), 16).unwrap();
+    let heap = unsafe { std::alloc::alloc_zeroed(layout).add(front) };
+    let c: *mut Base = unsafe { heap.sub(STAGE.context) }.cast();
+    let at = |from: usize, length| unsafe { std::slice::from_raw_parts_mut(heap.add(from), length) };
     // Room for what `memory.grow` adds, which starts as zeros.
-    let mut memories = [vec![0u8; 1 << 16], vec![0u8; 1 << 28]];
-    let [heap, exchange] = &mut memories;
-    let layout = std::alloc::Layout::from_size_align(STAGE.context, 16).unwrap();
-    let c: *mut Base = unsafe { std::alloc::alloc_zeroed(layout) }.cast();
+    let mut exchange = vec![0u8; 1 << 28];
     let mut out = String::new();
     unsafe {
         c.write(Base {
-            heap: heap.as_mut_ptr(), exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
+            heap, exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
         });
-        for (at, bytes) in STAGE.data {
-            heap[*at as usize..][..bytes.len()].copy_from_slice(bytes);
+        for (start, bytes) in STAGE.data {
+            at(*start as usize, bytes.len()).copy_from_slice(bytes);
         }
-        (STAGE.start)(c);
-        (STAGE.init)(c);
+        (STAGE.start)(heap);
+        (STAGE.init)(heap);
         for n in 0..arguments[2].parse().unwrap() {
             for row in operands.chunks(48) {
-                heap[1024..1072].copy_from_slice(row);
-                heap[1072..1104].fill(0);
-                let poll = std::panic::AssertUnwindSafe(|| (STAGE.poll)(c, n));
+                at(1024, 48).copy_from_slice(row);
+                at(1072, 32).fill(0);
+                let poll = std::panic::AssertUnwindSafe(|| (STAGE.poll)(heap, n));
                 let ran = std::panic::catch_unwind(poll);
-                for byte in &heap[1072..1104] {
+                for byte in at(1072, 32) {
                     write!(out, "{byte:02x}").unwrap();
                 }
                 if let Err(why) = ran {
