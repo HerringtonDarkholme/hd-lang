@@ -36,7 +36,7 @@ use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT, GENERIC_PARAMETER_LIST}
 use pkg.types.few.Few
 use pkg.types.impls.{HeadKey, MemberStep}
-use pkg.types.intern.NONE
+use pkg.types.intern.{NONE, Symbols}
 use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
 
 ## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
@@ -1167,7 +1167,7 @@ impl Lower:
 
     ## The symbol of a token's text.
     pub fn sym(&self, t: u32) -> u32:
-        self.src.symbol(&mut self.names.paths.symbols, t)
+        token_symbol(&mut self.names.paths.symbols, &*self.src, t)
 
     ## Whether the module is std's.
     pub fn in_std(&self) -> bool:
@@ -1320,6 +1320,17 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
                 break
             node = .Some(rhs)
     out
+
+## The symbol of the text of the token `t` of `src` ([`Src.text`]), without a
+## string of its own for one that `symbols` met lately.
+pub fn token_symbol(symbols: &mut Symbols, src: &Src, t: u32) -> u32:
+    let (lo, hi) = src.text_range(t)
+    symbols.intern_in(src.text, lo, hi)
+
+## [`token_symbol`], when `symbols` has it.
+pub fn known_token(symbols: &mut Symbols, src: &Src, t: u32) -> u32?:
+    let (lo, hi) = src.text_range(t)
+    symbols.find_in(src.text, lo, hi)
 
 tests:
     use pkg.resolve.names.new_names

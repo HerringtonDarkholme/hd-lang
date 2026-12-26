@@ -429,6 +429,8 @@ use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.state.{
+    known_token,
+    token_symbol,
     MemberPlans,
     HOLES,
     Gen,
@@ -1545,7 +1547,7 @@ pub fn call_groups(
     for i in 0..nodes.len():
         match src.name(nodes[i]._1):
             .Some(t) =>
-                name := src.symbol(&mut names.paths.symbols, t)
+                name := token_symbol(&mut names.paths.symbols, src, t)
                 at := by_name.get(name).map(fn(k): usize(k)).unwrap_or(edges.len())
                 if at == edges.len():
                     by_name.set(name, word(at))
@@ -1558,7 +1560,7 @@ pub fn call_groups(
                 for t in src.tokens(body):
                     if src.is_ident(t):
                         # A name that no item has is no symbol yet.
-                        known := src.known_symbol(&mut names.paths.symbols, t)
+                        known := known_token(&mut names.paths.symbols, src, t)
                         match known.and_then(fn(name): by_name.get(name)):
                             .Some(k) => edges[i].push(usize(k))
                             .None => pass
@@ -2556,7 +2558,7 @@ impl Ck:
         known := self.m.symbols[k]
         if known != NONE:
             return known
-        found := self.src.symbol(&mut self.names.paths.symbols, t)
+        found := token_symbol(&mut self.names.paths.symbols, self.src, t)
         self.m.symbols[k] = found
         found
 

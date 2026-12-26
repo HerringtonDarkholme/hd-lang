@@ -8,7 +8,6 @@ use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
 use pkg.syntax.kind.{BLOCK, NAMED_TYPE, REQUIREMENT_ROW}
-use pkg.types.intern.Symbols
 
 ## A byte span of one module's file: the module's index in its unit and
 ## the bytes `lo..hi`.
@@ -148,19 +147,8 @@ impl Src:
             return self.text.slice(lo + 1, hi - 1)
         self.text.slice(lo, hi)
 
-    ## The symbol of [`Src.text`], without a string of its own for one that
-    ## `symbols` met lately.
-    pub fn symbol(&self, symbols: &mut Symbols, t: u32) -> u32:
-        let (lo, hi) = self.text_range(t)
-        symbols.intern_in(self.text, lo, hi)
-
-    ## [`Src.symbol`], when `symbols` has it.
-    pub fn known_symbol(&self, symbols: &mut Symbols, t: u32) -> u32?:
-        let (lo, hi) = self.text_range(t)
-        symbols.find_in(self.text, lo, hi)
-
-    # Where [`Src.text`] lies in the file.
-    fn text_range(&self, t: u32) -> (usize, usize):
+    ## Where [`Src.text`] lies in the file.
+    pub fn text_range(&self, t: u32) -> (usize, usize):
         let .Some(kind) = self.tkind(t) else:
             return (0, 0)
         lo := usize(self.parse.tokens.start[usize(t)])
