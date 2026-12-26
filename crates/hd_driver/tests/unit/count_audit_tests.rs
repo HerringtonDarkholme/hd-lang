@@ -3,8 +3,17 @@ use hd_driver::*;
 use std::io::Write as _;
 use std::process::Stdio;
 
+/// Both targets: a counter's place crosses to the host as an address.
+const TARGETS: [WasmTarget; 2] = [WasmTarget::Wasm32, WasmTarget::Wasm64];
+
 #[test]
 fn pending_counts_stop_at_observation_boundaries() {
+    for target in TARGETS {
+        pending_counts_on(target);
+    }
+}
+
+fn pending_counts_on(wasm_target: WasmTarget) {
     let mut sources = hd_testkit::std_sources();
     sources.insert(
         "rt_count_pair_tests/mod.hd",
@@ -15,7 +24,10 @@ fn pending_counts_stop_at_observation_boundaries() {
     let out = build_packages(
         &host,
         "std",
-        &Packages::default(),
+        &Packages {
+            wasm_target,
+            ..Packages::default()
+        },
         &Goal::Program {
             entry: "rt_count_pair_tests".into(),
         },
@@ -28,6 +40,13 @@ fn pending_counts_stop_at_observation_boundaries() {
 #[cfg(feature = "checked-report")]
 #[test]
 fn emitted_pairs_have_source_lines_and_observation_barriers() {
+    for target in TARGETS {
+        emitted_pairs_on(target);
+    }
+}
+
+#[cfg(feature = "checked-report")]
+fn emitted_pairs_on(wasm_target: WasmTarget) {
     let mut sources = hd_testkit::std_sources();
     sources.insert(
         "rt_count_pair_tests/mod.hd",
@@ -39,6 +58,7 @@ fn emitted_pairs_have_source_lines_and_observation_barriers() {
         &host,
         "std",
         &Packages {
+            wasm_target,
             checked: true,
             report: true,
             ..Packages::default()
@@ -48,8 +68,23 @@ fn emitted_pairs_have_source_lines_and_observation_barriers() {
         },
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
+    let wasm = out.wasm.expect("checked program builds");
+    let config = hd_run_wasmtime::EngineConfig::pipeline(OptLevel::Dev);
+    let setup = hd_run::HostSetup {
+        grants: hd_run::Grants::default(),
+        limits: hd_run::Limits::default(),
+        args: Vec::new(),
+        program: String::new(),
+    };
+    let ran = hd_run_wasmtime::run_captured(config, &wasm, &setup)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let report = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        ran.status == 0 && report.starts_with("cycles freed: "),
+        "Wasmtime on {wasm_target:?} reports what it freed: {report}"
+    );
     run_detector(
-        &out.wasm.expect("checked program builds"),
+        &wasm,
         r"
         const report=await import(new URL('./checked-report.ts',pathToFileURL(CORE)));
         const rows=report.countPairRows(module,instance);

@@ -3,7 +3,7 @@ use hd_base::SliceSort as _;
 use std::collections::BTreeSet;
 
 use crate::host::Host;
-use wasmtime::{Instance, Store};
+use wasmtime::{Instance, Store, Val};
 
 type SiteKey = (String, String, u32, String);
 pub type PairTotals = std::collections::BTreeMap<SiteKey, u128>;
@@ -46,6 +46,35 @@ pub fn count_sites(data: &[u8]) -> Option<Vec<CountSite>> {
 
 fn leb(bytes: &mut &[u8]) -> Option<usize> {
     usize::try_from(hd_base::leb::take(bytes, 32)?).ok()
+}
+
+/// The `usize` that the export `name` answers: an `i32` on Wasm32, an `i64`
+/// on Wasm64.
+fn exported(instance: Instance, store: &mut Store<Host>, name: &str) -> Option<usize> {
+    let mut answer = [Val::I32(0)];
+    instance
+        .get_func(&mut *store, name)?
+        .call(&mut *store, &[], &mut answer)
+        .ok()?;
+    match answer[0] {
+        Val::I32(n) => usize::try_from(n.cast_unsigned()).ok(),
+        Val::I64(n) => usize::try_from(n.cast_unsigned()).ok(),
+        _ => None,
+    }
+}
+
+/// The bytes of the `u64` counters whose address the export `pointer`
+/// answers and whose number the export `length` answers.
+fn counters<'a>(
+    instance: Instance,
+    store: &'a mut Store<Host>,
+    pointer: &str,
+    length: &str,
+) -> Option<&'a [u8]> {
+    let start = exported(instance, store, pointer)?;
+    let bytes = exported(instance, store, length)?.checked_mul(8)?;
+    let heap = instance.get_memory(&mut *store, "hd.heap")?;
+    heap.data(&*store).get(start..start.checked_add(bytes)?)
 }
 
 impl Report {
@@ -124,21 +153,7 @@ impl Report {
                     .err(&format!("count audit report: {error}\n"));
             }
         }
-        let pointer = instance
-            .get_typed_func::<(), i32>(&mut *store, "hd.cycles.pointer")
-            .ok()?
-            .call(&mut *store, ())
-            .ok()?
-            .cast_unsigned() as usize;
-        let length = instance
-            .get_typed_func::<(), i32>(&mut *store, "hd.cycles.length")
-            .ok()?
-            .call(&mut *store, ())
-            .ok()?
-            .cast_unsigned() as usize;
-        let memory = instance.get_memory(&mut *store, "hd.heap")?;
-        let heap = memory.data(&*store);
-        let counts = heap.get(pointer..pointer.checked_add(length.checked_mul(8)?)?)?;
+        let counts = counters(instance, store, "hd.cycles.pointer", "hd.cycles.length")?;
         self.format(counts)
     }
 
@@ -148,21 +163,12 @@ impl Report {
         store: &mut Store<Host>,
         previous: &mut PairTotals,
     ) -> Option<Vec<serde_json::Value>> {
-        let pointer = instance
-            .get_typed_func::<(), i32>(&mut *store, "hd.count.pairs.pointer")
-            .ok()?
-            .call(&mut *store, ())
-            .ok()?
-            .cast_unsigned() as usize;
-        let length = instance
-            .get_typed_func::<(), i32>(&mut *store, "hd.count.pairs.length")
-            .ok()?
-            .call(&mut *store, ())
-            .ok()?
-            .cast_unsigned() as usize;
-        let memory = instance.get_memory(&mut *store, "hd.heap")?;
-        let heap = memory.data(&*store);
-        let counts = heap.get(pointer..pointer.checked_add(length.checked_mul(8)?)?)?;
+        let counts = counters(
+            instance,
+            store,
+            "hd.count.pairs.pointer",
+            "hd.count.pairs.length",
+        )?;
         self.pair_rows(counts, previous)
     }
 

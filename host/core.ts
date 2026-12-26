@@ -813,9 +813,10 @@ export const usize = (raw: number): number => raw >>> 0;
 export const memory64 = (module: WebAssembly.Module | undefined): boolean =>
   module !== undefined && WebAssembly.Module.customSections(module, "hd.memory64").length > 0;
 
-// An address a thread import takes: an `i32` on Wasm32, a BigInt `i64` on
-// Wasm64, whose heap is at most 16 GiB, so a Number holds it exactly.
-const address = (raw: number | bigint): number =>
+// A `usize` that a thread import takes or a checked build's report answers:
+// an `i32` on Wasm32, a BigInt `i64` on Wasm64, whose heap is at most
+// 16 GiB, so a Number holds it exactly.
+export const address = (raw: number | bigint): number =>
   typeof raw === "bigint" ? Number(raw) : usize(raw);
 
 function argsDecoder(
