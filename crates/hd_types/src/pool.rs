@@ -944,11 +944,6 @@ impl<'a> Types<'a> {
 }
 
 impl Ty {
-    /// Whether this index is in a body-local pool.
-    #[must_use]
-    pub const fn is_local(self) -> bool {
-        self.0 & LOCAL != 0
-    }
     #[must_use]
     pub const fn prim(p: Prim) -> Ty {
         Ty(p as u32)

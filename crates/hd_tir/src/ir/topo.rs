@@ -254,7 +254,7 @@ pub(crate) fn for_blocks(b: &Body, i: usize, mut f: impl FnMut(u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, PrimOp, TirBuilder};
+    use crate::ir::{BodyKind, TirBuilder};
     use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
 
@@ -286,9 +286,9 @@ mod tests {
         let mut open = Vec::new();
         let mut inside = NONE;
         for _ in 0..tests {
-            let test = b.prim(PrimOp::Eq as u32, &[one, one], Ty::BOOL, n);
+            let test = b.prim(5, &[one, one], Ty::BOOL, n);
             let then = b.open_block();
-            let x = b.prim(PrimOp::Add as u32, &[one, one], Ty::I32, n);
+            let x = b.prim(0, &[one, one], Ty::I32, n);
             if inside == NONE {
                 inside = x.0;
             }

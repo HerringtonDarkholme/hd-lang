@@ -66,7 +66,7 @@ enum Holder {
     /// A sub-body's parameter record (`Body::sub_params`).
     SubParams(usize),
     /// The place word of a `CellFlag`, the constant row its one argument
-    /// names ([`crate::ir::IntrinsicOp::CellFlag`]).
+    /// names ([`crate::ir::CELL_FLAG`]).
     Const(usize),
 }
 
@@ -1707,7 +1707,8 @@ mod tests {
             n,
         );
         let ops = b.refs_record(&[one]);
-        let splat = crate::ir::VecOp::Splat as u32;
+        // `simd_splat`.
+        let splat = 0;
         b.emit(Tag::Vector, splat, ops, point, n);
         b.emit(Tag::Return, call.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
@@ -2046,12 +2047,7 @@ mod tests {
             n,
         );
         let wide = b.const_value(Ty::prim(hd_types::Prim::I64), u64::MAX - 1);
-        let sum = b.prim(
-            crate::ir::PrimOp::Add as u32,
-            &[get, wide],
-            Ty::prim(hd_types::Prim::I64),
-            n,
-        );
+        let sum = b.prim(0, &[get, wide], Ty::prim(hd_types::Prim::I64), n);
         b.emit(Tag::Return, sum.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
         let mut body = b.finish(root);
@@ -2261,7 +2257,7 @@ mod tests {
     /// moves with it, so the flag still names the drop's place.
     #[test]
     fn a_cell_flag_place_moves_with_its_record() {
-        use crate::ir::{IntrinsicOp, Proj, Ref};
+        use crate::ir::{CELL_FLAG, Proj, Ref};
         let (pool, paths, syms) = (
             InternPool::new(),
             PathTable::new(),
@@ -2280,13 +2276,7 @@ mod tests {
         let at = b.place(&want);
         let word = b.const_value(Ty::I32, u64::from(at));
         let args = b.refs_record(&[word]);
-        b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::CellFlag as u32,
-            args,
-            Ty::BOOL,
-            n,
-        );
+        b.emit(Tag::Intrinsic, CELL_FLAG, args, Ty::BOOL, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
         let body = b.finish(root);
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
@@ -2325,7 +2315,7 @@ mod tests {
         });
         let read = b.emit(Tag::Read, at, ReadMode::Use as u32, Ty::I32, n);
         let one = b.const_value(Ty::I32, 1);
-        let sum = b.prim(crate::ir::PrimOp::Add as u32, &[read, one], Ty::I32, n);
+        let sum = b.prim(0, &[read, one], Ty::I32, n);
         b.emit(Tag::Store, at, sum.0, Ty::VOID, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
         let body = b.finish(root);

@@ -40,7 +40,7 @@ pub enum Loc {
 
 /// What an operand word names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Word {
+pub(crate) enum Word {
     /// A value, an instruction's or a constant, and how it is used.
     Value(Role),
     /// A provider's value: a call's, or one a `With` or `ContextNew` binds.
@@ -216,18 +216,6 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
             }
         }
     }
-}
-
-/// The words of instruction `i`'s slots that `keep` keeps, in [`slots`]
-/// order.
-pub fn slot_words(b: &Body, i: usize, keep: impl Fn(Word) -> bool) -> Vec<u32> {
-    let mut out = Vec::new();
-    slots(b, i, |_, v, s| {
-        if keep(s) {
-            out.push(v);
-        }
-    });
-    out
 }
 
 /// The value word of the place record at `at`: a value or pointer root,

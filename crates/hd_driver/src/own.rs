@@ -497,7 +497,7 @@ impl Env<'_> {
     /// collection writes and owns any body one runs (a `dbg` body,
     /// `ProgramEnv::dbg_body`). So none is stored or looked up.
     fn collection_writes(&self, def: DefId) -> bool {
-        ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
+        ProgramEnv::intrinsic(self, def).is_some_and(|k| !k.starts_with("simd_"))
     }
 
     /// [`Env::inlined_instance`] without the run's layout cache in place.

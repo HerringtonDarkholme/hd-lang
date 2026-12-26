@@ -1,7 +1,6 @@
 //! The full TIR (`crates/hd_tir/DESIGN.md` §4.13.11; `docs/compiler/data-structures.md` §3.18):
 //! the instruction catalog with its operand schema, the body columns, the
-//! `TirBuilder` API, a text printer, a text parser that round-trips,
-//! and the verifier.
+//! `TirBuilder` that tests make bodies with.
 //!
 //! Constants: `Ref::konst(i)` names row `i` of the body's own constant
 //! column (`consts`), so a body and its TIR hash need no run-wide table.
@@ -20,10 +19,8 @@ mod view;
 #[cfg(any(test, feature = "testing"))]
 pub use builder::TirBuilder;
 pub(crate) use nest::Nest;
-pub use slots::Loc;
-pub use slots::Word;
-pub use slots::slot_words;
-pub use slots::{Operand, Role, operands, slots};
+pub use slots::{Role, operands};
+pub(crate) use slots::{Word, slots};
 pub use topo::Topology;
 pub use view::Root;
 
@@ -218,151 +215,10 @@ tags! {
     // keep the counter, and a suspending body's frame, until then.
     OwnLoans = 62: Place, None, inert;
     // A `std.simd` vector operation (docs/compiler/lowering-catalog.md, SIMD
-    // "TIR"): a is its [`VecOp`], b its operands. A
+    // "TIR"): a is its operation (`VEC_KEYS`
+    // in `selfhost/src/tir/tag.hd`), b its operands. A
     // lane-wise operation is a `Prim` on vector operands instead.
     Vector = 63: Meta, Values, inert;
-}
-
-/// The operations of the `Vector` tag (the `Meta` word of a `Vector`
-/// instruction): each `std.simd` intrinsic that is no lane-wise `Prim`,
-/// one per `@intrinsic("simd_...")` key. Its operands are the intrinsic's
-/// arguments in order, the receiver first; its type is the call's
-/// result. Each has an hd reference body in `std.simd`; a backend maps it
-/// to an instruction or a fixed sequence, and decides nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum VecOp {
-    /// `(T) -> Simd`: every lane the value. With `Lane` and `WithLane`,
-    /// the memory form itself: no reference body.
-    Splat,
-    /// `(Simd, usize) -> T`.
-    Lane,
-    /// `(Simd, usize, T) -> Simd`.
-    WithLane,
-    /// `(&List[T], usize) -> Simd`: one bounds check, one load.
-    Load,
-    /// `(string, usize) -> Simd[u8, N]`.
-    LoadStr,
-    /// `(Simd, &mut List[T], usize)`: one bounds check, one store.
-    Store,
-    /// `(T, ...) -> Simd`: a vector of `N` constant lanes.
-    Const,
-    /// `(Simd[u8, 16], Simd[u8, N]) -> Simd[u8, N]`.
-    Lookup16,
-    /// `(Simd, Simd[u8, N]) -> Simd`.
-    SwizzleDyn,
-    /// `(Simd) -> Simd`, indices made from `N`.
-    Reverse,
-    /// `(Simd, Simd) -> (Simd, Simd)`.
-    Interleave,
-    /// `(Simd[T, N]) -> Simd[U, M]` of the same size.
-    Bitcast,
-    /// `(Simd) -> T`, each as the halves tree.
-    ReduceSum,
-    ReduceMin,
-    ReduceMax,
-    /// `(Mask) -> bool`.
-    Any,
-    All,
-    /// `(Mask) -> usize?`.
-    FirstSet,
-    /// `(Mask) -> u64`.
-    ToBitmask,
-    /// `(Mask) -> usize`.
-    Count,
-    /// `(Mask) -> MaskLanes`.
-    SetLanes,
-    /// `(usize) -> Mask`.
-    FirstN,
-    /// `(bool) -> Mask`.
-    MaskSplat,
-    /// `(Mask, usize) -> bool`.
-    Test,
-    /// `(Mask[T, N]) -> Mask[U, N]`.
-    CastMask,
-    /// `(Simd[u8, 16]) -> Simd[u16, 8]`, `(Simd[u16, 8]) -> Simd[u32, 4]`.
-    SumPairs,
-    /// `(Simd[u8, 16]) -> (Simd[i16, 8], Simd[i16, 8])`.
-    Widen,
-    /// `(Simd[i16, 8], Simd[i16, 8]) -> Simd[i32, 4]`.
-    DotPairs,
-    /// `(V, usize) -> P`, `simd_legalize`'s alone: register piece `k`
-    /// (a constant) of vector `V`, 16 bytes; a narrower `V`'s lanes past
-    /// its own are dead.
-    Piece,
-    /// `(P, ...) -> V`, `simd_legalize`'s alone: the vector of the pieces,
-    /// in order; a narrower `V` keeps the first piece's first lanes.
-    Join,
-}
-
-impl VecOp {
-    /// Each operation with its `@intrinsic` key.
-    const TABLE: [(VecOp, &'static str); 30] = [
-        (VecOp::Splat, "simd_splat"),
-        (VecOp::Lane, "simd_lane"),
-        (VecOp::WithLane, "simd_with_lane"),
-        (VecOp::Load, "simd_load"),
-        (VecOp::LoadStr, "simd_load_str"),
-        (VecOp::Store, "simd_store"),
-        (VecOp::Const, "simd_const"),
-        (VecOp::Lookup16, "simd_lookup16"),
-        (VecOp::SwizzleDyn, "simd_swizzle_dyn"),
-        (VecOp::Reverse, "simd_reverse"),
-        (VecOp::Interleave, "simd_interleave"),
-        (VecOp::Bitcast, "simd_bitcast"),
-        (VecOp::ReduceSum, "simd_reduce_sum"),
-        (VecOp::ReduceMin, "simd_reduce_min"),
-        (VecOp::ReduceMax, "simd_reduce_max"),
-        (VecOp::Any, "simd_any"),
-        (VecOp::All, "simd_all"),
-        (VecOp::FirstSet, "simd_first_set"),
-        (VecOp::ToBitmask, "simd_to_bitmask"),
-        (VecOp::Count, "simd_count"),
-        (VecOp::SetLanes, "simd_set_lanes"),
-        (VecOp::FirstN, "simd_first_n"),
-        (VecOp::MaskSplat, "simd_mask_splat"),
-        (VecOp::Test, "simd_test"),
-        (VecOp::CastMask, "simd_cast_mask"),
-        (VecOp::SumPairs, "simd_sum_pairs"),
-        (VecOp::Widen, "simd_widen"),
-        (VecOp::DotPairs, "simd_dot_pairs"),
-        (VecOp::Piece, "legal_piece"),
-        (VecOp::Join, "legal_join"),
-    ];
-
-    /// The bit of a `Vector` operation word that says a proof cleared
-    /// its bounds check (`pkg.opt.prove`): a load's, a store's or a
-    /// lane index's. [`VecOp::from_u32`] reads the operation past it.
-    pub(crate) const UNCHECKED: u32 = 1 << 31;
-
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::TABLE
-            .get((v & !Self::UNCHECKED) as usize)
-            .map(|row| row.0)
-    }
-
-    /// Whether operation word `v` has its bounds check cleared.
-    #[must_use]
-    pub fn unchecked(v: u32) -> bool {
-        v & Self::UNCHECKED != 0
-    }
-
-    /// The operation an `@intrinsic(key)` declaration names: one prefix
-    /// test for any other intrinsic. `Piece` and `Join` have no key.
-    #[must_use]
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        key.starts_with("simd_")
-            .then(|| Self::TABLE.iter().find(|row| row.1 == key))
-            .flatten()
-            .map(|row| row.0)
-    }
-
-    /// The `@intrinsic` key, which the printers show without its `simd_`.
-    #[must_use]
-    pub fn key(self) -> &'static str {
-        Self::TABLE[self as usize].1
-    }
 }
 
 /// The kind word of a `LoanBegin`.
@@ -373,201 +229,18 @@ pub mod loan_word {
     pub const TRANSFER: u32 = 8;
 }
 
-pub mod count;
+/// The operation of an `Intrinsic` whose first operand is a constant that
+/// holds a place word (`I_CELL_FLAG` in `selfhost/src/tir/tag.hd`, which has
+/// the others and says what each does).
+pub(crate) const CELL_FLAG: u32 = 5;
 
-/// `Prim` operators (the `Meta` word of a `Prim` instruction).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum PrimOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    Neg,
-    And,
-    Or,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Shl,
-    Shr,
-    /// Logical or bitwise not: `!b` on `bool`, `~n` on an integer.
-    Not,
-    /// A numeric conversion to the instruction's type (`i64(x)`).
-    Conv,
-    /// `a ** b`: checked integer power with an unsigned exponent, or the
-    /// IEEE 754 `pow` of two floats (`expr.power.*`).
-    Pow,
-    /// Lane-wise, on `std.simd` vectors: the lesser and the greater by
-    /// the lane type, `+` and `-` held at the lane type's bounds, and
-    /// `(mask, if_true, if_false)` lane by lane. `Select` is also scalar,
-    /// `(bool, if_true, if_false)`, which `pkg.opt.select` writes.
-    Min,
-    Max,
-    SatAdd,
-    SatSub,
-    Select,
-}
+/// The operation of an `Intrinsic` that says whether this instance owns the
+/// parameter local that its constant operand names (`I_PARAM_OWNED`).
+pub(crate) const PARAM_OWNED: u32 = 4;
 
-impl PrimOp {
-    pub(crate) const ALL: [PrimOp; 27] = [
-        PrimOp::Add,
-        PrimOp::Sub,
-        PrimOp::Mul,
-        PrimOp::Div,
-        PrimOp::Rem,
-        PrimOp::Eq,
-        PrimOp::Ne,
-        PrimOp::Lt,
-        PrimOp::Le,
-        PrimOp::Gt,
-        PrimOp::Ge,
-        PrimOp::Neg,
-        PrimOp::And,
-        PrimOp::Or,
-        PrimOp::BitAnd,
-        PrimOp::BitOr,
-        PrimOp::BitXor,
-        PrimOp::Shl,
-        PrimOp::Shr,
-        PrimOp::Not,
-        PrimOp::Conv,
-        PrimOp::Pow,
-        PrimOp::Min,
-        PrimOp::Max,
-        PrimOp::SatAdd,
-        PrimOp::SatSub,
-        PrimOp::Select,
-    ];
-    /// The bit of a `Prim` operator word that says a proof showed both
-    /// operands of a signed `/` or `%` nonnegative (`pkg.opt.prove`'s
-    /// `signs`, #2922): the quotient and remainder are then the unsigned
-    /// ones, so a backend divides unsigned, with no sign correction and
-    /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
-    /// it and past [`PrimOp::EXACT`].
-    pub(crate) const NONNEG: u32 = 1 << 31;
-    /// The bit of a `Prim` operator word that says a range proof showed
-    /// the exact result of an integer `+`, `-`, `*` or unary `-` within
-    /// its type (`pkg.opt.prove`'s `signs`, #3370), as LLVM's `nsw` and
-    /// `nuw` flags do: a checked build then needs no overflow test
-    /// (`types.arith.checked`), and the native operation is exact.
-    pub(crate) const EXACT: u32 = 1 << 30;
-
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL
-            .get((v & !(Self::NONNEG | Self::EXACT)) as usize)
-            .copied()
-    }
-
-    /// Whether operator word `v` is an integer `+`, `-`, `*` or unary `-`
-    /// a proof showed exact ([`PrimOp::EXACT`]).
-    #[must_use]
-    pub fn exact(v: u32) -> bool {
-        v & Self::EXACT != 0
-            && matches!(
-                Self::from_u32(v),
-                Some(Self::Add | Self::Sub | Self::Mul | Self::Neg)
-            )
-    }
-
-    /// Whether operator word `v` is a division a proof gave nonnegative
-    /// operands.
-    #[must_use]
-    pub fn nonneg(v: u32) -> bool {
-        v & Self::NONNEG != 0 && matches!(Self::from_u32(v), Some(Self::Div | Self::Rem))
-    }
-
-    /// The lane-wise operator a `std.simd` method's `@intrinsic` key
-    /// names: a call of it is this `Prim` on vector operands.
-    #[must_use]
-    pub(crate) fn from_simd_key(key: &str) -> Option<Self> {
-        Some(match key.strip_prefix("simd_")? {
-            "eq" => PrimOp::Eq,
-            "ne" => PrimOp::Ne,
-            "lt" => PrimOp::Lt,
-            "le" => PrimOp::Le,
-            "gt" => PrimOp::Gt,
-            "ge" => PrimOp::Ge,
-            "min" => PrimOp::Min,
-            "max" => PrimOp::Max,
-            "saturating_add" => PrimOp::SatAdd,
-            "saturating_sub" => PrimOp::SatSub,
-            "cast" => PrimOp::Conv,
-            "select" => PrimOp::Select,
-            _ => return None,
-        })
-    }
-}
-
-/// Whether `@intrinsic(key)` is a `std.simd` operation: a `Vector` or a
-/// lane-wise `Prim`, never a call, whose hd body is its reference body.
-#[must_use]
-pub fn simd_key(key: &str) -> bool {
-    VecOp::from_key(key).is_some() || PrimOp::from_simd_key(key).is_some()
-}
-
-/// Built-in operations (the `Meta` word of an `Intrinsic` instruction):
-/// the indexing, concatenation and equality of `string`, calls of
-/// `@intrinsic` std functions, and the ownership passes' own operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum IntrinsicOp {
-    StrIndex,
-    /// `a + b` on two strings.
-    StrConcat,
-    /// `a == b` on two strings.
-    StrEq,
-    /// A call of an `@intrinsic` std function whose body is the compiler's.
-    Item,
-    /// `(l) -> bool`, `l` a constant: whether this instance owns its
-    /// parameter local `l`, a link-time fact (the whole-program lends);
-    /// a lent parameter's drop flag starts false (`own::drop_flags`).
-    ParamOwned,
-    /// `(place) -> bool`, the place word a constant: whether the drop
-    /// slot of the place's node holds, the node and all under it whole,
-    /// in the cell its root local lives in or the memory a `Deref` at its
-    /// start reaches (the backend's slot layout, `pkg.own.elaborate`).
-    CellFlag,
-    /// `()`: the place the `Read move` right before it (past its counts)
-    /// took, left empty: zeros where its values were, its enums still
-    /// reading their variants (`pkg.own.elaborate`).
-    Empty,
-    /// Internal pure mapping from an enum's logical variant to an integer.
-    /// Its value record is `selfhost/src/tir/tag_map.hd`'s, not a language intrinsic.
-    TagMap,
-}
-
-impl IntrinsicOp {
-    pub(crate) const ALL: [IntrinsicOp; 8] = [
-        IntrinsicOp::StrIndex,
-        IntrinsicOp::StrConcat,
-        IntrinsicOp::StrEq,
-        IntrinsicOp::Item,
-        IntrinsicOp::ParamOwned,
-        IntrinsicOp::CellFlag,
-        IntrinsicOp::Empty,
-        IntrinsicOp::TagMap,
-    ];
-
-    /// The bit of a `StrIndex` operation word that says a proof showed
-    /// the index below the string's length (`selfhost/src/opt/known_variant`): a
-    /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
-    /// operation past it.
-    pub(crate) const IN_RANGE: u32 = 1 << 31;
-
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get((v & !Self::IN_RANGE) as usize).copied()
-    }
-}
+/// The bit of an `Intrinsic`'s operation word that is no part of the
+/// operation: a proof showed a `StrIndex`'s index in range.
+pub(crate) const IN_RANGE: u32 = 1 << 31;
 
 /// Coercion kinds (§4.13.11 "Coercion kinds"; `crates/hd_check/DESIGN.md` (type checking) §4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -754,18 +427,6 @@ pub enum Storage {
     Static,
 }
 
-impl Storage {
-    /// Its name in the text form.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Slot => "slot",
-            Self::Cell => "cell",
-            Self::Static => "static",
-        }
-    }
-}
-
 /// The place encoding (`docs/compiler/tir-v2.md`, "Encoding, wire format
 /// and caching"). A place operand is one data word ([`Op::Place`]): with
 /// [`BARE_LOCAL`](place::BARE_LOCAL) set, a bare local `$n` in bits 0 to
@@ -901,91 +562,6 @@ impl std::fmt::Display for Place {
     }
 }
 
-#[cfg(test)]
-impl std::str::FromStr for Place {
-    type Err = String;
-
-    /// Parses the text form [`Place`]'s `Display` writes.
-    fn from_str(s: &str) -> Result<Place, String> {
-        let bad = || format!("bad place `{s}`");
-        let inner = s
-            .strip_prefix('[')
-            .and_then(|x| x.strip_suffix(']'))
-            .ok_or_else(bad)?;
-        let num = |t: &str| t.parse::<u32>().map_err(|_| bad());
-        let value = |t: &str| match t.strip_prefix("%c") {
-            Some(k) => num(k).map(Ref::konst),
-            None => t.strip_prefix('%').ok_or_else(bad).and_then(num).map(Ref),
-        };
-        let mut toks = inner.split_whitespace();
-        let mut first = toks.next().ok_or_else(bad)?;
-        let ptr = first == "ptr";
-        if ptr {
-            first = toks.next().ok_or_else(bad)?;
-        }
-        let root_text = first.trim_start_matches('*');
-        let lead = first.len() - root_text.len();
-        let root = match root_text.as_bytes().first() {
-            Some(b'$') => PlaceRoot::Local(LocalId::from_raw(num(&root_text[1..])?)),
-            Some(b'@') => {
-                let (d, t) = root_text[1..].split_once(':').ok_or_else(bad)?;
-                PlaceRoot::Global(DefId::from_raw(num(d)?), Ty(num(t)?))
-            }
-            Some(b'%') if ptr => PlaceRoot::Ptr(value(root_text)?),
-            Some(b'%') => PlaceRoot::Value(value(root_text)?),
-            _ => return Err(bad()),
-        };
-        if ptr && !matches!(root, PlaceRoot::Ptr(_)) {
-            return Err(bad());
-        }
-        let mut proj = vec![Proj::Deref; lead];
-        while let Some(t) = toks.next() {
-            proj.push(if t == "*" {
-                Proj::Deref
-            } else if t == "as" {
-                let k = toks.next().and_then(|k| k.strip_prefix('.'));
-                Proj::Variant(num(k.ok_or_else(bad)?)?)
-            } else if let Some(k) = t.strip_prefix('.') {
-                Proj::Field(num(k)?)
-            } else {
-                return Err(bad());
-            });
-        }
-        Ok(Place { root, proj })
-    }
-}
-
-/// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
-/// and references").
-pub mod ref_word {
-    /// `&mut`; clear for `&`.
-    pub const MUT: u32 = 1;
-    /// Set by the move pass ("Move" rule 4): a `Ref` of a whole local at
-    /// its last access takes the local's count of its cell, and leaves the
-    /// local empty. The checker never sets it (invariant 22).
-    pub const TAKES: u32 = 2;
-    /// Set by the checker: the `Ref` makes a local reference, `&T` or
-    /// `&mut T`, or the address a `&self` or `&mut self` receiver takes,
-    /// which never outlives its use
-    /// (spec/lang/13-values-and-references.md#local-references).
-    pub const LOCAL: u32 = 8;
-    /// Set by insertion: a `Ref` of the storage of a frame local, one that
-    /// the passes keep alive over every use of a value that may point into
-    /// it, so the backend may keep it in a slot of the function's frame
-    /// (`crates/hd_wasm/DESIGN.md` §23.38). Its count is never
-    /// taken (`TAKES`). The checker never sets it (invariant 22).
-    pub const FRAME: u32 = 16;
-    // Bit 32 was the builtin list's pinned element reference; unused.
-    /// Set by insertion: a `LOCAL` argument of a suspending call made cold
-    /// whose frame only awaits in the caller's root
-    /// (`pkg.own.lent`, #1355). The passes keep its local alive over those
-    /// awaits, so the backend builds that frame with no count of the
-    /// local's object (`Part::Lent`). The checker never sets it
-    /// (invariant 22).
-    pub const LENT: u32 = 64;
-    // Bit 128 was an argument the backend passes by value; unused.
-}
-
 /// How a `Read` reads its place (its `Meta` word b;
 /// `docs/compiler/tir-v2.md`, "Read modes"). The checker marks each read
 /// `copy`, `move` or `borrow` ([`marks`]), as a pass that makes one does;
@@ -1005,37 +581,10 @@ pub enum ReadMode {
     Borrow,
 }
 
-impl ReadMode {
-    pub(crate) const ALL: [ReadMode; 4] = [
-        ReadMode::Use,
-        ReadMode::Copy,
-        ReadMode::Move,
-        ReadMode::Borrow,
-    ];
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get(v as usize).copied()
-    }
-}
-
-/// Local flags (u16): READ | ASSIGNED | MUTATED | CAPTURED | `CAPTURED_ASSIGNED` | PARAM.
+/// The flags of a local that Rust reads (`L_PARAM` and the rest in
+/// `selfhost/src/tir/body.hd`).
 pub mod local_flags {
-    pub const READ: u16 = 1;
-    pub const ASSIGNED: u16 = 2;
-    pub const MUTATED: u16 = 4;
-    pub const CAPTURED: u16 = 8;
-    pub const CAPTURED_ASSIGNED: u16 = 16;
     pub const PARAM: u16 = 32;
-    /// A `:=` binding, which `=` cannot reassign.
-    pub const SHORT: u16 = 64;
-    /// A parameter of the function whose default is being checked, at or
-    /// after the default's own: named, but not yet visible
-    /// (`fn.default.later-parameter`). A read is an error.
-    pub const NOT_YET: u16 = 128;
-    /// A view: a binding that holds a part of a value in place, with no
-    /// count of its own, and that nothing takes out of. A match guard's
-    /// twin of its arm's binding is one (`flow.match.guard.borrow`).
-    pub const VIEW: u16 = 256;
 }
 
 /// Sub-body flags (u8).
@@ -1054,8 +603,8 @@ pub(crate) mod sub_flags {
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
 /// owned result convention; only ownership planning writes this mode.
-pub mod return_word {
-    pub const BORROWED: u32 = 1;
+pub(crate) mod return_word {
+    pub(crate) const BORROWED: u32 = 1;
 }
 
 /// How far a body is lowered: as the checker built it, built lowered, or
@@ -1485,14 +1034,12 @@ impl Body {
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// The parameter local whose ownership value `v` is (an
-    /// `IntrinsicOp::ParamOwned`), if it is one.
+    /// The parameter local whose ownership value `v` is ([`PARAM_OWNED`]), if
+    /// it is one.
     #[must_use]
     pub(crate) fn param_owned(&self, v: u32) -> Option<u32> {
         let i = Ref(v).as_inst()?.0 as usize;
-        if self.tags.get(i) != Some(&Tag::Intrinsic)
-            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::ParamOwned)
-        {
+        if self.tags.get(i) != Some(&Tag::Intrinsic) || self.data[i][0] & !IN_RANGE != PARAM_OWNED {
             return None;
         }
         let k = *self.record(self.data[i][1]).first()? & !Ref::CONST_BIT;
@@ -1537,12 +1084,10 @@ impl Body {
     }
 
     /// A `CellFlag` instruction's constant row and the place word it
-    /// holds ([`IntrinsicOp::CellFlag`]); `None` for any other instruction.
+    /// holds ([`CELL_FLAG`]); `None` for any other instruction.
     #[must_use]
-    pub fn cell_flag_place(&self, i: usize) -> Option<(usize, u32)> {
-        if self.tags[i] != Tag::Intrinsic
-            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::CellFlag)
-        {
+    pub(crate) fn cell_flag_place(&self, i: usize) -> Option<(usize, u32)> {
+        if self.tags[i] != Tag::Intrinsic || self.data[i][0] & !IN_RANGE != CELL_FLAG {
             return None;
         }
         let arg = Ref(*self.extra.get(self.data[i][1] as usize + 1)?);
@@ -1746,61 +1291,73 @@ pub fn u32_of(i: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BodyKind, Tag, TirBuilder};
-    use hd_base::{DefId, NodeIdx, Symbol};
+    use super::{BodyKind, TirBuilder};
+    use hd_base::{DefId, LocalId, NodeIdx};
     use hd_types::Ty;
 
     /// Places of every root and projection kind, from the design's
-    /// examples (`docs/compiler/tir-v2.md`, "Places").
-    fn places() -> Vec<super::Place> {
-        [
-            "[$3]",
-            "[*$0 .0]",
-            "[$1 .2 .0]",
-            "[*$0 .2 .3]",
-            "[*%3 .0]",
-            "[*$4 .1]",
-            "[$0 as .1 .0]",
-            "[@7:9 .1]",
-            "[%c2 * .1]",
-            "[**$2 .0 * .1]",
-        ]
-        .iter()
-        .map(|t| t.parse().expect(t))
-        .collect()
+    /// examples (`docs/compiler/tir-v2.md`, "Places"), each with its record's
+    /// words, or none for a bare local.
+    #[test]
+    fn a_place_reads_back_from_its_record() {
+        use super::{Place, PlaceRoot, Proj, Ref, place};
+        use Proj::{Deref, Field, Variant};
+        let local = |l| PlaceRoot::Local(LocalId::from_raw(l));
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        for (root, proj, words) in [
+            (local(3), vec![], None),
+            (
+                local(0),
+                vec![Deref, Field(0)],
+                Some(vec![4, 0, 0, 1 << 30, 0]),
+            ),
+            (
+                local(1),
+                vec![Field(2), Field(0)],
+                Some(vec![4, 0, 1, 2, 0]),
+            ),
+            (
+                local(0),
+                vec![Variant(1), Field(0)],
+                Some(vec![4, 0, 0, 3 << 30 | 1, 0]),
+            ),
+            (
+                PlaceRoot::Global(DefId::from_raw(7), Ty(9)),
+                vec![Field(1)],
+                Some(vec![4, 1, 7, 9, 1]),
+            ),
+            (
+                PlaceRoot::Value(Ref(3)),
+                vec![Deref],
+                Some(vec![3, 2, 3, 1 << 30]),
+            ),
+            (
+                PlaceRoot::Value(Ref::konst(2)),
+                vec![Deref, Field(1)],
+                Some(vec![4, 2, 1 << 31 | 2, 1 << 30, 1]),
+            ),
+            (PlaceRoot::Ptr(Ref(3)), vec![], Some(vec![2, 4, 3])),
+        ] {
+            let p = Place { root, proj };
+            let word = b.place(&p);
+            let body = b.body_mut();
+            assert_eq!(body.decode_place(word).as_ref(), Some(&p));
+            match words {
+                Some(words) => assert_eq!(body.extra[word as usize..], words, "{p:?}"),
+                None => assert_eq!(word, place::BARE_LOCAL | 3),
+            }
+        }
     }
 
+    /// Leading dereferences print before the root, later ones after.
     #[test]
-    fn places_round_trip_through_words_and_text() {
-        use super::{Place, PlaceRoot, Proj, place};
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        for p in places() {
-            let word = b.place(&p);
-            assert_eq!(b.body_mut().decode_place(word).as_ref(), Some(&p), "{p}");
-            assert_eq!(p.to_string().parse::<Place>().as_ref(), Ok(&p));
-            let bare = matches!(p.root, PlaceRoot::Local(_)) && p.proj.is_empty();
-            assert_eq!(word & place::BARE_LOCAL != 0, bare, "{p}");
-        }
-        // `self.x` through `self: &mut Point`: `[4, 0, 0, 1<<30, 0]`.
-        let p: Place = "[*$0 .0]".parse().expect("place");
-        let word = b.place(&p);
-        let body = b.body_mut();
-        assert_eq!(body.extra[word as usize..], [4, 0, 0, 1 << 30, 0]);
-        assert_eq!(p.proj, [Proj::Deref, Proj::Field(0)]);
-        // Leading dereferences print before the root, later ones after.
-        let p: Place = "[**$2 .0 * .1]".parse().expect("place");
-        assert_eq!(p.proj[..3], [Proj::Deref, Proj::Deref, Proj::Field(0)]);
-        assert_eq!(p.to_string(), "[**$2 .0 * .1]");
-        // A pointer's target: `[2, 4, %3]`.
-        let p: Place = "[ptr %3]".parse().expect("place");
-        let word = b.place(&p);
-        assert_eq!(b.body_mut().extra[word as usize..], [2, 4, 3]);
-        assert_eq!(p.to_string(), "[ptr %3]");
-        for bad in [
-            "$0", "[]", "[$x]", "[$0 .]", "[$0 as]", "[$0 [5]]", "[#1]", "[ptr $0]",
-        ] {
-            assert!(bad.parse::<Place>().is_err(), "{bad}");
-        }
+    fn a_place_prints_its_steps() {
+        use super::{Place, PlaceRoot, Proj};
+        let shown = |root, proj| Place { root, proj }.to_string();
+        let steps = vec![Proj::Deref, Proj::Field(0), Proj::Deref, Proj::Variant(1)];
+        let local = PlaceRoot::Local(LocalId::from_raw(2));
+        assert_eq!(shown(local, steps), "[*$2 .0 * as .1]");
+        assert_eq!(shown(PlaceRoot::Ptr(super::Ref(3)), vec![]), "[ptr %3]");
     }
 
     #[test]
@@ -1823,41 +1380,6 @@ mod tests {
         }
     }
 
-    /// Stage 1's forms (`docs/compiler/tir-v2.md`): `Point.shift`'s
-    /// `self.x += dx`, whose read and store share one place record, then
-    /// `p = 1; r := &mut p; *r = 5`. Types 40 to 42 stand in for `Point`,
-    /// `&mut Point` and `&mut i32`.
-    fn place_sample() -> super::Body {
-        use super::{Place, PlaceRoot, PrimOp, Proj, ReadMode, local_flags::PARAM};
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let _this = b.local(Ty(41), Symbol::from_raw(0), PARAM, n);
-        let dx = b.local(Ty::I32, Symbol::from_raw(1), PARAM, n);
-        let p = b.local(Ty::I32, Symbol::from_raw(2), 0, n);
-        let r = b.local(Ty(42), Symbol::from_raw(3), 0, n);
-        let x = b.place(&"[*$0 .0]".parse().expect("place"));
-        let read = b.emit(Tag::Read, x, ReadMode::Use as u32, Ty::I32, n);
-        let d = b.get(dx, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let sum = b.prim(PrimOp::Add as u32, &[read, d], Ty::I32, n);
-        b.emit(Tag::Store, x, sum.0, Ty::VOID, n);
-        let one = b.const_value(Ty::I32, 1);
-        let at_p = b.place(&Place::local(p));
-        b.emit(Tag::Store, at_p, one.0, Ty::VOID, n);
-        let rf = b.emit(Tag::Ref, at_p, 1, Ty(42), n);
-        let at_r = b.place(&Place::local(r));
-        b.emit(Tag::Store, at_r, rf.0, Ty::VOID, n);
-        let rv = b.get(r, crate::ir::ReadMode::Copy, Ty(42), n);
-        let five = b.const_value(Ty::I32, 5);
-        let through = b.place(&Place {
-            root: PlaceRoot::Value(rv),
-            proj: vec![Proj::Deref],
-        });
-        b.emit(Tag::Store, through, five.0, Ty::VOID, n);
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish(root)
-    }
-
     /// A top-level binding is read with `Read [@g]`: a place record with a
     /// global root and its type.
     #[test]
@@ -1870,49 +1392,11 @@ mod tests {
         let body = b.finish(root);
         assert_eq!(body.global_read(0), Some(DefId::from_raw(9)));
         assert_eq!(
-            body.decode_place(body.data[0][0])
-                .expect("place")
-                .to_string(),
-            format!("[@9:{}]", Ty::I32.0)
-        );
-    }
-
-    #[test]
-    fn place_tags_name_their_values() {
-        let b = place_sample();
-        let shown: Vec<String> = (0..b.len())
-            .filter(|&i| matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref))
-            .map(|i| {
-                let [a, w] = b.data[i];
-                let p = b.decode_place(a).expect("place");
-                format!(
-                    "{} {p} {:?}",
-                    b.tags[i].name(),
-                    super::slot_words(&b, i, |s| matches!(s, super::Word::Value(_)))
-                ) + &if b.tags[i] == Tag::Store {
-                    String::new()
-                } else {
-                    format!(" {w}")
-                }
+            body.decode_place(body.data[0][0]),
+            Some(super::Place {
+                root: super::PlaceRoot::Global(DefId::from_raw(9), Ty::I32),
+                proj: vec![],
             })
-            .collect();
-        let c = |k: u32| super::Ref::konst(k).0;
-        assert_eq!(
-            shown,
-            [
-                "Read [*$0 .0] [] 0".to_owned(),
-                "Read [$1] [] 1".to_owned(),
-                "Store [*$0 .0] [2]".to_owned(),
-                format!("Store [$2] [{}]", c(0)),
-                "Ref [$2] [] 1".to_owned(),
-                "Store [$3] [5]".to_owned(),
-                "Read [$3] [] 1".to_owned(),
-                format!("Store [*%7] [7, {}]", c(1)),
-            ]
         );
-        assert_eq!(b.global_read(1), None);
-        // The read and the store of `self.x` share one record.
-        let x = |t: Tag| b.tags.iter().position(|x| *x == t).map(|i| b.data[i][0]);
-        assert_eq!(x(Tag::Read), x(Tag::Store));
     }
 }

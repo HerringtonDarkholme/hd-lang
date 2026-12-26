@@ -657,13 +657,13 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Prim` | a: `PrimOp`, b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
+| `Prim` | a: the operator (`PRIM_OPS` in `selfhost/src/tir/tag.hd`), b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
 | `Is` | a: left, b: right | `bool`. Only on two operands whose types implement `AnyRef` (`&T`, `&mut T`, an `AnyRef` type parameter), or on trait values and `Any`. `is` on a struct, list, map, enum, optional, `Result`, tuple, primitive, string or function value is `identity-requires-references` before TIR ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand)); codegen lowers it by layout (crates/hd_wasm/DESIGN.md §15.2) |
 | `Intrinsic` | a: intrinsic, b: `[type arguments, arguments]` | the intrinsic's declared result |
-| `Vector` | a: `VecOp`, b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead ([lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n), SIMD "TIR") |
+| `Vector` | a: the operation (`VEC_KEYS`, in the same file), b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead ([lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n), SIMD "TIR") |
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
 
@@ -836,7 +836,7 @@ dereference writes or addresses a referent, not the local, and the passes and th
 | --- | --- | --- |
 | `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes) | the place's type; the value at the place |
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
-| `Ref` | a: place, b: `0` shared or `1` mutable (`ref_word::MUT`), plus `8` (`ref_word::LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`ref_word::TAKES`) after the move pass, and `16` (`ref_word::FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
+| `Ref` | a: place, b: `0` shared or `1` mutable (`REF_MUT` in `selfhost/src/tir/body.hd`), plus `8` (`REF_LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`REF_TAKES`) after the move pass, and `16` (`REF_FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 
 `value_operands` of these is the place's value root (then a `Store`'s
 value); a local or global root is no value.
@@ -1085,8 +1085,8 @@ The verifier checks each of these:
    Identity entries use exact-key lookup; open tails use the invocation
    context, never a trait search in the emitter.
 9. An `Intrinsic` only
-   where it is declared. A `Vector`'s operation word decodes to a
-   `VecOp`, it has that operation's operand count, and a `Const`'s
+   where it is declared. A `Vector`'s operation word names an
+   operation (`VEC_KEYS`), it has that operation's operand count, and a `Const`'s
    operands, one per lane, are constants.
 10. A `Closure`'s captures name locals of its enclosing sub-bodies, and
     after `finish` every capture has a mode.
@@ -1264,7 +1264,7 @@ from the solver, so neither is checked again.
 - **8.** The verifier rejects pending provider packets, malformed pair
   ranges and providers of the wrong reference kind. Explicit pairs may
   cover only projected keys: remaining keys retain exact lookup.
-- **9.** An `Intrinsic` must name a known `IntrinsicOp`. Std's provider
+- **9.** An `Intrinsic` must name a known operation (`INTRINSIC_OPS`). Std's provider
   bodies are generated in Wasm (`hd_wasm`), outside TIR.
 - **11.** A `SwitchTag` with no default must have a case for every
   variant of its scrutinee's enum or optional. A `SwitchInt` must have a

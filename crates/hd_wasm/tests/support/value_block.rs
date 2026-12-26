@@ -1,6 +1,9 @@
 use hd_base::NodeIdx;
-use hd_tir::ir::{Body, NONE, Phase, PrimOp, ReadMode, Ref, Tag, place};
+use hd_tir::ir::{Body, NONE, Phase, ReadMode, Ref, Tag, place};
 use hd_types::{Prim, Ty};
+
+/// The `==` of a `Prim` (`PRIM_OPS` in `selfhost/src/tir/tag.hd`).
+const EQ: u32 = 5;
 
 fn record(b: &mut Body, words: &[u32]) -> u32 {
     let at = u32::try_from(b.extra.len()).unwrap();
@@ -59,7 +62,7 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
         Ty::prim(Prim::Usize),
     );
     let operands = record(&mut b, &[n, zero]);
-    let cond = inst(&mut b, Tag::Prim, PrimOp::Eq as u32, operands, Ty::BOOL);
+    let cond = inst(&mut b, Tag::Prim, EQ, operands, Ty::BOOL);
     let take = inst(&mut b, Tag::Break, 0, five, Ty::NEVER);
     let yes = block(&mut b, &[take], NONE, Ty::VOID);
     let skip = inst(&mut b, Tag::Break, 1, NONE, Ty::NEVER);

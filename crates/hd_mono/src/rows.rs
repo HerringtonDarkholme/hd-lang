@@ -18,11 +18,6 @@ pub fn open_row(pool: &InternPool) -> Ty {
     pool.intern_ty(&TyData::Canon(ROW))
 }
 
-/// Whether a row key is the open row, whose keys only a context names.
-pub(crate) fn is_open_key(pool: &InternPool, k: Ty) -> bool {
-    matches!(pool.get(k), TyData::Canon(n) if n == ROW)
-}
-
 /// Whether an item or its parent declares a row parameter (`$R`): it takes the
 /// context of those rows' keys.
 #[must_use]

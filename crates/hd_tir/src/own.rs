@@ -49,7 +49,7 @@ impl Writes {
     }
 }
 
-pub use crate::ir::{Operand, Role, operands};
+pub use crate::ir::{Role, operands};
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
 /// of its tables.

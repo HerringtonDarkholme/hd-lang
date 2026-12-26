@@ -2882,14 +2882,6 @@ pub fn show_ty_full(names: &Names<'_>, t: Ty) -> String {
     .show(t)
 }
 
-/// [`show_ty`] cut at `bytes` only: a dump, which prints one type for each
-/// row and must stay linear in the rows, though a type's whole text can be
-/// exponential in its depth.
-#[must_use]
-pub fn show_ty_within(names: &Names<'_>, t: Ty, bytes: usize) -> String {
-    Shower::new(names, names.pool.types(), (false, false), bytes, u32::MAX).show(t)
-}
-
 /// [`show_ty`] for a type that may live in a body's local pool.
 #[must_use]
 pub(crate) fn show_ty_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {

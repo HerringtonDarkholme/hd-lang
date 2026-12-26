@@ -474,8 +474,8 @@ pub use rows::{has_row_params, open_row, rowless};
 pub struct DefIdOrd(pub Hash128, pub u32);
 
 /// The printable name of `t`'s runtime identity (trait.typeid.name.*),
-/// which a `TypeId` holds as its key (its printable name is
-/// [`printed_type_name`]). Equality of `TypeId`s compares keys
+/// which a `TypeId` holds as its key (hd writes its printable name,
+/// `printed_type_name` in `selfhost/src/mono/naming.hd`). Equality of `TypeId`s compares keys
 /// (`lib/std/meta.hd`), so the name spells exactly what runtime
 /// identity compares (trait.identity.*): each declaration by its qualified
 /// name, applied to its arguments; an inner `mut`, never the outer one;
@@ -483,27 +483,8 @@ pub struct DefIdOrd(pub Hash128, pub u32);
 #[must_use]
 pub fn type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, usize::MAX);
+    name_into(pool, env, t, &mut out, usize::MAX);
     out
-}
-
-/// The printable name of `t` (trait.typeid.name.*): what `Display` for a
-/// `TypeId` prints. It spells `t` as `type_name` does, but each
-/// declaration by its printable name, so two types of different identity
-/// can print alike.
-#[must_use]
-pub fn printed_type_name(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
-    let mut out = String::new();
-    name_into(pool, env, true, t, &mut out, usize::MAX);
-    out
-}
-
-fn def_name(env: &dyn ProgramEnv, printed: bool, def: DefId) -> String {
-    if printed {
-        env.printed_name(def)
-    } else {
-        env.type_name(def)
-    }
 }
 
 /// The longest type a diagnostic prints in full, in bytes; a longer one is
@@ -516,7 +497,7 @@ pub const SHOWN_TYPE_MAX: usize = 120;
 #[must_use]
 pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
     let mut out = String::new();
-    name_into(pool, env, false, t, &mut out, SHOWN_TYPE_MAX);
+    name_into(pool, env, t, &mut out, SHOWN_TYPE_MAX);
     if out.len() > SHOWN_TYPE_MAX {
         let mut cut = SHOWN_TYPE_MAX;
         while !out.is_char_boundary(cut) {
@@ -529,14 +510,7 @@ pub fn shown_type(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> String {
 }
 
 /// Spells `t` into `out`, and stops once `out` is longer than `limit`.
-fn name_into(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    printed: bool,
-    t: Ty,
-    out: &mut String,
-    limit: usize,
-) {
+fn name_into(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, out: &mut String, limit: usize) {
     if out.len() > limit {
         return;
     }
@@ -548,17 +522,17 @@ fn name_into(
             if k > 0 {
                 out.push_str(sep);
             }
-            name_into(pool, env, printed, *x, out, limit);
+            name_into(pool, env, *x, out, limit);
         }
     };
     match pool.get(t) {
         TyData::Opaque { bound, .. } => {
             out.push_str("impl ");
-            name_into(pool, env, printed, bound, out, limit);
+            name_into(pool, env, bound, out, limit);
         }
         // A closure's type is named by its item and sub-body.
         TyData::Closure { item, sub, .. } => {
-            out.push_str(&def_name(env, printed, item));
+            out.push_str(&env.type_name(item));
             out.push_str("#closure");
             out.push_str(&sub.to_string());
         }
@@ -567,7 +541,7 @@ fn name_into(
         // `Option[T]` is spelled `T?` (`types.option.sugar`).
         TyData::Adt(AdtId::Declared(def), args) if def == env.option() => {
             for &inner in pool.list_items(args) {
-                name_into(pool, env, printed, inner, out, limit);
+                name_into(pool, env, inner, out, limit);
             }
             out.push('?');
         }
@@ -580,7 +554,7 @@ fn name_into(
                 if nested {
                     out.push('(');
                 }
-                name_into(pool, env, printed, member, out, limit);
+                name_into(pool, env, member, out, limit);
                 if nested {
                     out.push(')');
                 }
@@ -593,7 +567,7 @@ fn name_into(
                 if i > 0 {
                     out.push_str(", ");
                 }
-                name_into(pool, env, printed, t, out, limit);
+                name_into(pool, env, t, out, limit);
                 if rest && i + 1 == elems.len() {
                     out.push_str("...");
                 }
@@ -601,7 +575,7 @@ fn name_into(
             out.push(')');
         }
         TyData::Adt(AdtId::Declared(def), args) => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             if !pool.list_items(args).is_empty() {
                 out.push('[');
                 list(pool.list_items(args), ", ", out);
@@ -615,7 +589,7 @@ fn name_into(
             args,
             bindings,
         } => {
-            out.push_str(&def_name(env, printed, def));
+            out.push_str(&env.type_name(def));
             let args = pool.list_items(args);
             if !args.is_empty() || !bindings.is_empty() {
                 out.push('[');
@@ -624,10 +598,10 @@ fn name_into(
                     if k > 0 || !args.is_empty() {
                         out.push_str(", ");
                     }
-                    let n = def_name(env, printed, *a);
+                    let n = env.type_name(*a);
                     out.push_str(n.rsplit('.').next().unwrap_or(&n));
                     out.push_str(" = ");
-                    name_into(pool, env, printed, *b, out, limit);
+                    name_into(pool, env, *b, out, limit);
                 }
                 out.push(']');
             }
@@ -640,7 +614,7 @@ fn name_into(
         } => {
             out.push(if counted { '*' } else { '&' });
             out.push_str(if mutable { "mut " } else { "" });
-            name_into(pool, env, printed, inner, out, limit);
+            name_into(pool, env, inner, out, limit);
         }
         // Not inspectable (trait.inspectable.not.*), but a diagnostic
         // spells them, and a typed fact's identity names its pattern's
@@ -655,7 +629,7 @@ fn name_into(
             out.push_str(if suspends { "fn!(" } else { "fn(" });
             list(pool.list_items(params), ", ", out);
             out.push_str(") -> ");
-            name_into(pool, env, printed, result, out, limit);
+            name_into(pool, env, result, out, limit);
             let keys = pool.row_data(row).keys;
             if !keys.is_empty() {
                 out.push_str(" $ ");
@@ -674,8 +648,8 @@ fn name_into(
         }
         TyData::Assoc { assoc, self_ty, .. } => {
             out.push('<');
-            name_into(pool, env, printed, self_ty, out, limit);
-            let n = def_name(env, printed, assoc);
+            name_into(pool, env, self_ty, out, limit);
+            let n = env.type_name(assoc);
             out.push_str(">.");
             out.push_str(n.rsplit('.').next().unwrap_or(&n));
         }
@@ -686,12 +660,11 @@ fn name_into(
         // function's instance keeps a sibling's parameter
         // (`pkg.mono.program.lifted_args`), and a stored unit names it (#2423).
         TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
+            let _ = write!(out, "T{}@{}", p.index, env.type_name(p.owner));
         }
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
         }
-        TyData::Canon(_) if printed && rows::is_open_key(pool, t) => out.push_str("{open row}"),
         TyData::Canon(i) => {
             let _ = write!(out, "^{i}");
         }
