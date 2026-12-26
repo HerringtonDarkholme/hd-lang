@@ -1,7 +1,7 @@
 //! Parser fix-it internals: where a missing import goes, by byte offset in LF
 //! and CRLF text, and the edit count of a long `mut` prefix. What each parser
 //! fix-it edits is a stage case under
-//! `crates/hd_check/tests/cases/syntax-fix-its/`.
+//! `crates/hd_driver/tests/cases/syntax-fix-its/`.
 
 use hd_base::SliceSort as _;
 use hd_syntax::UseInsertion;
@@ -16,7 +16,7 @@ use super::corpus::{blocks, stage_cases};
 fn a_fix_it_case_fixes_every_diagnostic_or_none() {
     // cost: one walk of the topic's folder; each case is parsed once whole,
     // then once more fixed or once per snippet.
-    for path in stage_cases("hd_check", "syntax-fix-its") {
+    for path in stage_cases("hd_driver", "syntax-fix-its") {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
         let parsed = parse(source.as_bytes());

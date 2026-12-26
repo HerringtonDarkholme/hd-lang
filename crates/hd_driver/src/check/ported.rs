@@ -18,18 +18,16 @@ use hd_tir::ir::{Body, BodyKind};
 use hd_types::wire::Tables;
 use hd_types::{RowId, Ty};
 
-use crate::comparison::SourceFacts;
-use crate::tests::TestReg;
+use super::comparison::SourceFacts;
+use super::tests::TestReg;
 
 /// One callable's inferred parts: what the module's items carry as its
-/// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
-/// C-bound method the sequences its parameters lend (`FnSig::spans`).
+/// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1).
 #[derive(Clone, Debug)]
 pub struct Inferred {
     pub def: DefId,
     pub ret: Option<Ty>,
     pub row: Option<RowId>,
-    pub spans: Vec<(u16, Ty)>,
 }
 
 /// What a body is of its definition (`selfhost/src/check/part.hd`). The
@@ -142,9 +140,9 @@ pub struct Hosts {
     /// The errors at another module's traits, and those of two
     /// implementations that conflict.
     pub elsewhere: Vec<Elsewhere>,
-    /// The sequences that the methods' parameters lend, by method
-    /// ([`Inferred::spans`]).
-    pub lent: Vec<Inferred>,
+    /// The C tables of its traits that a C library provides, for the
+    /// module's entry. Empty without one.
+    pub c_tables: Vec<u8>,
 }
 
 impl Hosts {
@@ -165,20 +163,7 @@ impl Hosts {
                 },
             });
         }
-        for _ in 0..r.count() {
-            let def = tables.def(r.u32())?;
-            let lent = (u16::try_from(r.u32()).ok()?, tables.ty(r.u32())?);
-            // A method's parameters follow each other.
-            match out.lent.last_mut().filter(|i| i.def == def) {
-                Some(i) => i.spans.push(lent),
-                None => out.lent.push(Inferred {
-                    def,
-                    ret: None,
-                    row: None,
-                    spans: vec![lent],
-                }),
-            }
-        }
+        out.c_tables = r.blob().to_vec();
         r.ok().then_some(out)
     }
 }
@@ -308,12 +293,7 @@ impl Summary {
                 u32::MAX => None,
                 row => Some(tables.row(row)?),
             };
-            out.inferred.push(Inferred {
-                def,
-                ret,
-                row,
-                spans: Vec::new(),
-            });
+            out.inferred.push(Inferred { def, ret, row });
         }
         out.passed = r.blob().to_vec();
         (r.ok() && r.at_end()).then_some(out)

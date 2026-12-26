@@ -1,7 +1,7 @@
 //! M4a's exit: every `lib/std` body checks through `InferTable`, the
 //! solver and `TirBuilder` to verified TIR with no diagnostic when std is
 //! the root package. The checker's errors in user programs are stage cases
-//! (`tests/cases/checker-programs/`, `hd_check`'s `tests/cases/checker/`).
+//! (`tests/cases/checker-programs/`, `tests/cases/checker/`).
 
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};

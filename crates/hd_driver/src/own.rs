@@ -368,7 +368,7 @@ impl Env<'_> {
         let m = run.item_module(def)?.idx();
         let names = run.names();
         let path = &run.table.modules[m].path;
-        let init = hd_check::init::default_body_def(&names, names.item(path, "init"), "init");
+        let init = crate::check::init::default_body_def(&names, names.item(path, "init"), "init");
         // Its value depends on the init body, which each asker records,
         // whatever the answer, as it does whether the binding is constant.
         if !self.module_constants(m, init)?.contains(&def) {

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use hd_check::tests::PANIC_CATEGORIES;
+use hd_driver::check::tests::PANIC_CATEGORIES;
 use hd_driver::{Executor, Goal, Host, TestCase};
 
 use crate::snapshot_update::Site;

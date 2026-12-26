@@ -1,0 +1,15 @@
+# test: a function parameter of an implementation has the row of the trait's
+# Spec 09 Explicit Implementations: trait.impl.signature.
+trait Log:
+    fn log(&self) -> i32
+
+trait Ap:
+    type Out
+    fn run(&self, g: fn(Self::Out) -> i32 $ Log) -> i32 $ Log
+
+struct P: pass
+
+impl Ap for P:
+    type Out = i32
+    fn run(&self, g: fn(i32) -> i32) -> i32 $ Log: # diagnostic: trait-method-signature
+        g(1)

@@ -79,7 +79,6 @@ pub struct FnSig:
     pub paths: List[ResultPath] = []
     pub wheres: List[(u32, u32)] = []
     pub crossing: List[Crossing] = []
-    pub spans: List[(u16, u32)] = []
 
 ## A field or payload member (`Field`).
 @derive(Eq, Clone)
@@ -477,11 +476,7 @@ impl ItemWriter:
         row := self.tables.row_id(&self.names.pool, &self.names.paths, s.row)
         self.row(row)
         self.out.u8(
-            bit(s.suspends, 0)
-            | bit(s.variadic, 1)
-            | bit(s.mut_self, 2)
-            | bit(!s.spans.is_empty(), 3)
-            | bit(s.receiver, 4),
+            bit(s.suspends, 0) | bit(s.variadic, 1) | bit(s.mut_self, 2) | bit(s.receiver, 3),
         )
         self.lifetimes(&s.lifetimes)
         self.lifetime_lists(&s.fn_lifetimes)
@@ -501,11 +496,6 @@ impl ItemWriter:
             self.out.u32(u32(c.param))
             self.def(c.marker)
             self.out.u32(u32(c.lifetime))
-        if !s.spans.is_empty():
-            self.out.len(s.spans.len())
-            for (param, elem) in &s.spans:
-                self.out.u32(u32(param))
-                self.ty(elem)
 
     fn fields(&mut self, fs: &List[Field]) -> void:
         self.out.len(fs.len())
@@ -923,11 +913,6 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
         param := count_u16(r)?
         marker := t.def_or_none(r.u32())?
         crossing.push(Crossing { param, marker, lifetime: count_u16(r)? })
-    let mut spans: List[(u16, u32)] = []
-    if flags & 8 != 0:
-        for _ in 0..r.count():
-            param := count_u16(r)?
-            spans.push((param, t.ty(r.u32())?))
     .Some(
         FnSig {
             generics,
@@ -938,14 +923,13 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
             row,
             suspends: flags & 1 != 0,
             variadic: flags & 2 != 0,
-            receiver: flags & 16 != 0,
+            receiver: flags & 8 != 0,
             mut_self: flags & 4 != 0,
             lifetimes,
             fn_lifetimes,
             paths,
             wheres,
             crossing,
-            spans,
         },
     )
 

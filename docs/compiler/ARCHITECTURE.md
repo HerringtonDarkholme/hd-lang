@@ -59,9 +59,8 @@ Front half:
   the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
   codecs, the `Unique` walk, and the methods of remote traits. The front
   stage makes a derivation's, the opt stage the others.
-- `hd_check`: reads the errors, typed bodies and facts that the hd checker
-  (`selfhost/src/check`) gives.
-  [DESIGN.md](../../crates/hd_check/DESIGN.md)
+- `selfhost/src/check`: the checker, which gives the errors, typed bodies
+  and facts. `hd_driver::check` reads them. [Type checking](type-checking.md)
 - `hd_tir`: TIR columns, builder, verifier, printer, wire form and TIR
   hash. [DESIGN.md](../../crates/hd_tir/DESIGN.md)
 
@@ -133,7 +132,7 @@ Tools and front ends:
 
 - **TIR is the contract between the halves.** The back half (`hd_mono`,
   `hd_opt`, `hd_wasm`) depends on `hd_tir` and `hd_types`, never on
-  `hd_syntax`, `hd_iface` or `hd_check`.
+  `hd_syntax` or `hd_iface`.
 - **Deterministic output.** Diagnostics are reported in a sorted order,
   and Wasm bytes do not depend on the executor, the thread count
   or task order. `hd_testkit`'s matrix compares the bytes.

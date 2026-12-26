@@ -1,6 +1,5 @@
 ## How a member's type refers to the type that declares it, a handle's
-## `self_ref` (annotations, "Self References";
-## `crates/hd_check/src/structure.rs`).
+## `self_ref` (annotations, "Self References").
 ##
 ## A type refers to the enclosing type when it can reach it through any
 ## argument, element, reference or member. The enclosing type names what its

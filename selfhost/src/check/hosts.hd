@@ -1,0 +1,219 @@
+## Whether a package's `[host]` table and its traits marked `@host` name each
+## other (`module.host.package.marker`, `cli.host.declaration.marker-mapped`,
+## `cli.host.declaration.mapped`). The build asks once a run, since no
+## unit's check knows the manifest.
+##
+## Cost: one parse per file given, which are those that a table lists or whose
+## text may hold a marker, and one look at each of their top-level items and
+## of the tables' entries.
+use std.collections.{Map, Set}
+use pkg.resolve.decorators.{Deco, deco}
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.{DECORATOR, GENERIC_PARAMETER_LIST, TRAIT_DECL}
+use pkg.syntax.token.KW_TRAIT
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# A package, by its number in the build.
+struct Package:
+    number: u32
+    # The path of its root module.
+    root: string
+    # Its manifest's path, and the line of the `[host]` table, 1 without one.
+    manifest: string
+    line: u32
+    # The traits that the table lists, each with its line.
+    listed: List[(string, u32)]
+
+# A file of a package.
+struct File:
+    package: u32
+    # Its module's path below the package's root, empty for the root.
+    module: string
+    # Its number in the build, or `NO_FILE` for one that the build leaves out.
+    file: u32
+    name: string
+    text: string
+
+## The number of a file that the build does not hold.
+let NO_FILE: u32 = 0xFFFF_FFFF
+
+# An `invalid-manifest` error.
+@derive(Eq, Debug)
+struct Told:
+    file: u32
+    lo: u32
+    hi: u32
+    message: string
+
+## The errors of the packages and files that `parts` holds: a count, and for
+## each the number of its file, its span there and its message.
+##
+## `parts` is a count of packages in the order of their numbers, each its
+## number, root, manifest, line and listed traits; and a count of files, each
+## its package, module, number, name and text.
+pub fn answer(parts: List[u8]) -> List[u8]:
+    let mut r = reader(parts)
+    packages := [for _ in 0..r.count() => read_package(&mut r)]
+    files := [for _ in 0..r.count() => read_file(&mut r)]
+    found := disagreements(&packages, &files)
+    let mut out = writer()
+    out.len(found.len())
+    for t in &found:
+        out.u32(t.file)
+        out.u32(t.lo)
+        out.u32(t.hi)
+        out.str(t.message)
+    out.bytes
+
+fn read_package(r: &mut Reader) -> Package:
+    Package {
+        number: r.u32(),
+        root: r.str(),
+        manifest: r.str(),
+        line: r.u32(),
+        listed: [for _ in 0..r.count() => (r.str(), r.u32())],
+    }
+
+fn read_file(r: &mut Reader) -> File:
+    File { package: r.u32(), module: r.str(), file: r.u32(), name: r.str(), text: r.str() }
+
+fn disagreements(packages: &List[Package], files: &List[File]) -> List[Told]:
+    let mut listed: Set[(u32, string)] = Set::new()
+    let mut of: Map[u32, usize] = {}
+    for (k, p) in packages.iter().enumerate():
+        of[p.number] = k
+        for (path, _) in &p.listed:
+            listed.insert((p.number, path))
+    # The marked traits, and where every trait of the build is.
+    let mut marked: Set[(u32, string)] = Set::new()
+    let mut declared: Map[(u32, string), Span] = {}
+    let mut modules: Map[(u32, string), usize] = {}
+    let mut out: List[Told] = []
+    for (k, f) in files.iter().enumerate():
+        built := f.file != NO_FILE
+        if built:
+            modules[(f.package, f.module)] = k
+        src := Src::new(k, f.text.to_utf8())
+        for n in src.each(0):
+            if src.kind(n) != TRAIT_DECL:
+                continue
+            let .Some(name) = src.name_after(n, KW_TRAIT) else:
+                continue
+            path := below(f.module, src.text(name))
+            if built:
+                declared[(f.package, path)] = src.token_span(name)
+            let .Some((at, line)) = marker(&src, n) else:
+                continue
+            plain := line.bare && !line.typed && src.is_pub(n)
+            if !built:
+                if plain:
+                    marked.insert((f.package, path))
+                continue
+            marked.insert((f.package, path))
+            # The checker refuses another marker, and a generic host trait at
+            # its parameters (`module.host.package.not-generic`), so no
+            # listing helps those.
+            generic := src.child(n, GENERIC_PARAMETER_LIST).is_some()
+            if !plain || generic || listed.contains(&(f.package, path)):
+                continue
+            let (manifest, row) = match of.get(&f.package):
+                .Some(p) => (packages[*p].manifest, packages[*p].line)
+                .None => ("hd.toml", 1)
+            out.push(
+                Told {
+                    file: f.file,
+                    lo: at.lo,
+                    hi: at.hi,
+                    message: "host trait `$path` is marked `@host` here but is missing from `[host]` at $manifest:$row; list `$path` in its owning package's manifest",
+                },
+            )
+    for p in packages:
+        for (path, row) in &p.listed:
+            if marked.contains(&(p.number, path)):
+                continue
+            module := match path.rsplit_once("."):
+                .Some((module, _)) => module
+                .None => ""
+            home := modules.get(&(p.number, module)).copied()
+            let mut told = Told { file: NO_FILE, lo: 0, hi: 0, message: "" }
+            for k in home:
+                told.file = files[k].file
+            for at in declared.get(&(p.number, path)):
+                told.file = files[at.file].file
+                told.lo = at.lo
+                told.hi = at.hi
+            place := match home:
+                .Some(k) => files[k].name
+                .None => below(p.root, module)
+            told.message = "host trait `$path` is listed at ${p.manifest}:$row but has no package-owned `@host pub trait` declaration in $place; mark the owning trait or remove the manifest entry"
+            out.push(told)
+    out
+
+# The first `@host` line of the trait at `n`, and where it is.
+fn marker(src: &Src, n: usize) -> (Span, Deco)?:
+    for d in src.each(n):
+        if src.kind(d) == DECORATOR:
+            for line in deco(src, d):
+                if line.name == "host":
+                    return .Some((src.span(d), line))
+    .None
+
+fn below(module: string, name: string) -> string:
+    if module == "" || name == "": "$module$name" else: "$module.$name"
+
+tests:
+    fn package(listed: List[(string, u32)]) -> Package:
+        Package { number: 0, root: "app", manifest: "hd.toml", line: 4, listed }
+
+    fn file(module: string, number: u32, text: string) -> File:
+        File { package: 0, module, file: number, name: "src/$module.hd", text }
+
+    fn messages(packages: List[Package], files: List[File]) -> List[string]:
+        [for t in disagreements(&packages, &files) => "${t.file} ${t.lo}..${t.hi} ${t.message}"]
+
+    it("a marked trait is listed (cli.host.declaration.marker-mapped)"):
+        source := "@host\npub trait Clock:\n    fn now(&self) -> i64\n"
+        assert_equal(messages([package([("io.Clock", 5)])], [file("io", 7, source)]), [])
+        assert_equal(
+            messages([package([])], [file("io", 7, source)]),
+            [
+                "7 0..5 host trait `io.Clock` is marked `@host` here but is missing from `[host]` at hd.toml:4; list `io.Clock` in its owning package's manifest",
+            ],
+        )
+        # A package without a table has no row to name.
+        assert_equal(
+            messages([], [file("", 1, source)]),
+            [
+                "1 0..5 host trait `Clock` is marked `@host` here but is missing from `[host]` at hd.toml:1; list `Clock` in its owning package's manifest",
+            ],
+        )
+
+    it("the checker alone reports a marker that is no bare `@host` of a public trait"):
+        for source in [
+            "@host\ntrait Clock: pass\n",
+            "@host()\npub trait Clock: pass\n",
+            "@host::[i32]\npub trait Clock: pass\n",
+            "@host\npub trait Clock[T]: pass\n",
+            "@other.host\npub trait Clock: pass\n",
+        ]:
+            assert_equal(messages([], [file("", 1, source)]), [], reason=source)
+
+    it("a listed trait is marked (cli.host.declaration.mapped)"):
+        told := "host trait `io.Clock` is listed at hd.toml:5 but has no package-owned `@host pub trait` declaration in"
+        fix := "mark the owning trait or remove the manifest entry"
+        packages := fn() -> List[Package]: [package([("io.Clock", 5)])]
+        # At the trait without a marker, in its module, or in no file.
+        assert_equal(
+            messages(packages(), [file("io", 7, "pub trait Clock: pass\n")]),
+            ["7 10..15 $told src/io.hd; $fix"],
+        )
+        assert_equal(messages(packages(), [file("io", 7, "")]), ["7 0..0 $told src/io.hd; $fix"])
+        assert_equal(messages(packages(), []), ["$NO_FILE 0..0 $told app.io; $fix"])
+
+    it("a file that the build leaves out marks a listed trait"):
+        source := "@host\npub trait Clock: pass\n"
+        assert_equal(messages([package([("io.Clock", 5)])], [file("io", NO_FILE, source)]), [])
+        assert_equal(
+            messages([package([("io.Clock", 5)])], [file("io", NO_FILE, source.slice(0, 6))]).len(),
+            1,
+        )

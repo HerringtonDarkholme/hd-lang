@@ -1,5 +1,5 @@
 # @dump: diagnostics
-# Header checks ask the same rows (`crates/hd_check/DESIGN.md` (trait solver) §3.7): a written
+# Header checks ask the same rows (`docs/compiler/type-checking.md` (trait solver) §3.7): a written
 # `Box[i32]` misses `Box`'s `AnyRef` bound, and an impl of a trait whose
 # supertrait is `AnyRef` misses it for `i32` but not for a reference type.
 # @file: a/defs.hd

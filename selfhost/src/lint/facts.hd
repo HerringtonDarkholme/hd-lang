@@ -1,5 +1,5 @@
 ## What the linter reads besides syntax: the checker's completed facts
-## (`hd_check::comparison::SourceFacts`), the module's resolved
+## (`hd_driver::check::comparison::SourceFacts`), the module's resolved
 ## declarations (`hd_iface::facts::DeclView`) and the executable graph
 ## (`hd_project::MainSite`).
 ##
