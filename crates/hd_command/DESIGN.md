@@ -189,7 +189,7 @@ temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
 
 A release holds the images too, in `lib/stages/` beside `hd`, and there `hd`
-makes none: making them was 9 of the 9.2 seconds of a first `hd FILE` (4 cores,
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
 2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it

@@ -663,15 +663,22 @@ mod tests {
         Ok(())
     }
 
-    /// Every program that a command may run is in a release, but the three
-    /// that only tests run.
+    /// Every program that a command may run is in a release, and none that
+    /// only tests or the website's compiler run.
     #[cfg(feature = "wasmtime")]
     #[test]
     fn a_release_holds_every_programs_image() {
         for (name, _) in hd_stages::ALL {
             let run = RUN.iter().any(|p| p.name() == *name);
-            let tests = ["syntax", "abi_model", "tir_view", "page"].contains(name);
-            assert!(run != tests, "{name}");
+            let others = [
+                "abi_model",
+                "cases",
+                "conformance",
+                "page",
+                "syntax",
+                "tir_view",
+            ];
+            assert!(run != others.contains(name), "{name}");
         }
     }
 
