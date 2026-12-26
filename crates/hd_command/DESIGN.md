@@ -194,8 +194,10 @@ makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
 (`hd_run_wasmtime/src/precompiled.rs`, `FEATURES`), so its key is the same on a
-user's machine. One without that level, an `hd` that `cargo install` built, and
-a run under `HD_WORK` find no image of their key and make their own, as above.
+user's machine. One without that level and a run under `HD_WORK` find no image
+of their key and make their own, as above. `cargo install hd-lang` makes the
+images in its build script and keeps them in `$HD_HOME/stages/`
+(`crates/hd-lang/build.rs`).
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
 that it touches. The five stages that `hd_native` holds as code of `hd` itself

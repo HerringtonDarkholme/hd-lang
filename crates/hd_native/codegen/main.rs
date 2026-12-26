@@ -23,6 +23,12 @@ const STAGES: [(&str, usize); 5] = [
     ("host_abi", 1),
 ];
 
+/// How often each branch of the stages ran (`scripts/hd-profile.sh`), which
+/// `rustc` lays their code out by. Only a published package has it
+/// (`tools/src/publish_crates.hd`): a release gives the profile of all of
+/// `hd` in its flags.
+const PROFILE: &str = "profile/stages.profdata";
+
 fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|why| panic!("{name}: {why}"))
 }
@@ -50,7 +56,16 @@ fn main() {
     // The flags of the build, such as the target's processor.
     let given = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
     let given = given.split('\u{1f}').filter(|flag| !flag.is_empty());
-    flags.extend(given.map(str::to_owned));
+    let given: Vec<String> = given.map(str::to_owned).collect();
+    let profile = std::path::Path::new(&variable("CARGO_MANIFEST_DIR")).join(PROFILE);
+    // One profile at a time: the build's own flags win. Another version of
+    // `rustc` uses it for each function that it compiles to the same branches,
+    // 857 of 910 with 1.98, and one that cannot read it builds without it.
+    if profile.is_file() && !given.iter().any(|flag| flag.contains("profile-")) {
+        println!("cargo::rerun-if-changed={PROFILE}");
+        flags.push(format!("-Cprofile-use={}", profile.display()));
+    }
+    flags.extend(given);
     let out = variable("OUT_DIR");
     let compiler = Compiler {
         rustc: variable("RUSTC"),

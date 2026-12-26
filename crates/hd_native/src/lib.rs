@@ -113,3 +113,18 @@ impl Instance {
         match *self {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Made, Program};
+
+    /// `cargo install` makes an image of each program that this crate leaves
+    /// out, by the list of `hd_stages`.
+    #[test]
+    fn the_translated_programs_are_those_listed() {
+        for program in Program::RUN {
+            let listed = Program::TRANSLATED.contains(&program);
+            assert_eq!(Made::of(program).is_some(), listed, "{program:?}");
+        }
+    }
+}

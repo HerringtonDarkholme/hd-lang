@@ -113,7 +113,8 @@ impl Image {
     pub(crate) fn file(&self) -> Result<PathBuf, String> {
         match self.module {
             Some((module, make)) => {
-                if let Some(shipped) = shipped(shipped_dir().as_deref(), self.key, &self.path) {
+                let found = |dir: PathBuf| shipped(Some(&dir), self.key, &self.path);
+                if let Some(shipped) = shipped_dirs().find_map(found) {
                     return Ok(shipped);
                 }
                 published(module, make, self.key, &self.path)
@@ -129,9 +130,20 @@ impl Image {
     }
 }
 
-/// Where a release keeps the images of the programs that `hd` holds.
-fn shipped_dir() -> Option<PathBuf> {
-    beside("lib/stages")
+/// The images that `cargo install hd-lang` made (`crates/hd-lang/build.rs`).
+static CARGO_INSTALLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Names the folder of the images that a `cargo install` build made, before
+/// any command runs.
+pub fn use_installed_images(dir: &str) {
+    let _ = CARGO_INSTALLED.set(PathBuf::from(dir));
+}
+
+/// Where a release keeps the images of the programs that `hd` holds, and
+/// where `cargo install` put them.
+fn shipped_dirs() -> impl Iterator<Item = PathBuf> {
+    let cargo = CARGO_INSTALLED.get().cloned();
+    beside("lib/stages").into_iter().chain(cargo)
 }
 
 /// What a shipped `hd` has as `name` in its own folder; none for a build of a
@@ -151,47 +163,18 @@ fn shipped(dir: Option<&Path>, key: hd_base::Hash128, path: &Path) -> Option<Pat
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
-/// The programs that a command may run: all but those for tests.
-#[cfg(feature = "wasmtime")]
-const RUN: [Program; 11] = [
-    Program::Code,
-    Program::Diag,
-    Program::Doc,
-    Program::Front,
-    Program::Hd,
-    Program::HostAbi,
-    Program::Lex,
-    Program::Lint,
-    Program::Lsp,
-    Program::Opt,
-    Program::Packages,
-];
-
-/// `hd --stage-images DIR`: writes the image of each program of [`RUN`] that
-/// this `hd` does not hold as its own machine code to the folder `dir`, for a
-/// release to hold as `lib/stages/`. A build that is not optimized holds none.
+/// `hd --stage-images DIR`: writes the image of each program of
+/// [`Program::RUN`] that this `hd` does not hold as its own machine code to
+/// the folder `dir`, for a release to hold as `lib/stages/`. A build that is
+/// not optimized holds none.
 ///
 /// cost: a native compile of each module, on `cli.jobs` threads, about 5 CPU
 /// seconds.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for program in RUN {
-        if hd_stages_wasmtime::holds(program) {
-            continue;
-        }
-        let name = program.name();
-        let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
-        let image = match program {
-            Program::Hd => own_image()?,
-            _ => embedded_image(program, module)?,
-        };
-        let (Some((module, make)), Some(file)) = (image.module, image.path.file_name()) else {
-            return Err(format!("the image of `{name}` has no module"));
-        };
-        crate::publish(&dir.join(file), &make(module, image.key)?)?;
-    }
-    Ok(())
+    let images = Program::RUN.into_iter();
+    let images = images.filter(|program| !hd_stages_wasmtime::holds(*program));
+    hd_stages_wasmtime::write_images(dir, images, crate::default_jobs()).map(|_| ())
 }
 
 /// What runs the front stage and those selected beside it, and their keys.
@@ -378,13 +361,10 @@ fn image_by(
     engine: hd_base::Hash128,
     make: Make,
 ) -> Image {
-    let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(engine);
-    key.hash(hd_base::hash128(module));
-    let key = key.finish();
+    let (key, file) = program.image(engine, module);
     Image {
         key,
-        path: image_path(program, key),
+        path: images_dir().join(file),
         module: Some((module, make)),
     }
 }
@@ -596,7 +576,7 @@ fn images_dir() -> PathBuf {
 }
 
 fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
-    images_dir().join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+    images_dir().join(program.image_file(key))
 }
 
 /// `program`'s release image, built now when the cache has none of its key.
@@ -679,7 +659,7 @@ mod tests {
     #[test]
     fn a_release_holds_every_programs_image() {
         for (name, _) in hd_stages::ALL {
-            let run = RUN.iter().any(|p| p.name() == *name);
+            let run = Program::RUN.iter().any(|p| p.name() == *name);
             let others = [
                 "abi_model",
                 "cases",

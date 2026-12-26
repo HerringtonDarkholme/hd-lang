@@ -1166,6 +1166,10 @@ jobs:
           cargo build -j 2 --release --locked -p hd_command --features wasmtime
           echo "$PWD/target/release" >> "$GITHUB_PATH"
       - name: Package and verify the crates
+        # The check installs hd twice, and each link with the ThinLTO that a
+        # user gets takes 15 processor minutes. The release links with it.
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
         run: bash scripts/hd-tools.sh publish-crates
 
   # The wasmtime host, the disk and dependency caches and the runtime's

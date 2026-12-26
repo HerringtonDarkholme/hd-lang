@@ -9,9 +9,17 @@
 //! Only a release build installs (`cargo install`'s default): the
 //! workspace's debug builds and tests of this crate write nothing.
 //!
+//! A published package makes the images of the compiler's own programs too, in
+//! `$HD_HOME/stages/`, as a release holds them in `lib/stages/`: the feature
+//! `images`, which `published.toml` adds. Without them the first command
+//! compiles those programs.
+//!
 //! cost: one byte comparison of the F std files (B bytes, now 92 and 2.3 MB)
 //! against an installed tree; on a difference one copy, O(F + B), and one
-//! rename. A rebuild of the same std writes nothing.
+//! rename. A rebuild of the same std writes nothing. The images take 5
+//! processor seconds, or a look at each when they are there.
+
+#![allow(unexpected_cfgs, reason = "`published.toml` declares `images`")]
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +45,8 @@ fn main() {
         println!("cargo::error=no home directory for the hd std tree; set HD_HOME");
         return;
     };
+    #[cfg(feature = "images")]
+    images(&home);
     let dest = home.join("std").join(hash);
     // A deleted or edited tree reruns this script, even in a kept target
     // directory, so `cargo install --force hd-lang` restores it.
@@ -47,6 +57,34 @@ fn main() {
             "cargo::error=cannot install the hd std sources to {}: {error}; \
              set HD_HOME to a writable directory",
             dest.display()
+        ),
+    }
+}
+
+/// Makes the image of each program that `hd` runs and `hd_native` does not
+/// have as machine code. They are for this machine's kind, so a build for
+/// another one makes none, and its `hd` makes them on first use.
+#[cfg(feature = "images")]
+fn images(home: &Path) {
+    use hd_stages_wasmtime::Program;
+    if std::env::var_os("HOST") != std::env::var_os("TARGET") {
+        return;
+    }
+    let dir = home.join("stages");
+    let programs = Program::RUN.into_iter();
+    let programs = programs.filter(|program| !Program::TRANSLATED.contains(program));
+    let jobs = std::env::var("NUM_JOBS").ok().and_then(|n| n.parse().ok());
+    match hd_stages_wasmtime::write_images(&dir, programs, jobs.unwrap_or(1)) {
+        Ok(files) => {
+            // A deleted image reruns this script, as a std file does.
+            for file in files {
+                println!("cargo::rerun-if-changed={}", file.display());
+            }
+            println!("cargo::rustc-env=HD_INSTALLED_STAGES={}", dir.display());
+        }
+        Err(error) => println!(
+            "cargo::error=cannot make the images of hd's own programs: {error}; \
+             set HD_HOME to a writable directory"
         ),
     }
 }
