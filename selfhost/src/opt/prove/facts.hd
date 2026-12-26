@@ -817,12 +817,11 @@ impl Facts:
     pub fn ty_of(&self, r: u32) -> u32:
         if r == NONE: VOID else: self.b.value_ty(r).unwrap_or(POISON)
 
-    ## The value of `usize` constant `r`, its low 32 bits.
+    ## The value of `usize` constant `r`, in the target's `usize`.
     pub fn const_usize(&self, r: u32) -> u64?:
-        # gap: a 64-bit target's constant keeps only its low half too, as in
-        # `Lists::const_usize`; the port gives Rust's body.
         match self.b.const_of(r):
-            .Some((ty, bits)) if ty == u32(USIZE) => .Some(bits & 0xFFFF_FFFF)
+            .Some((ty, bits)) if ty == u32(USIZE) =>
+                .Some(if self.cx.usize_bits() == 64: bits else: bits & 0xFFFF_FFFF)
             _ => .None
 
     ## Whether value `r` is a `Prim` of operator `op`.
