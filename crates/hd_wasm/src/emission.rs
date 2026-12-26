@@ -1,19 +1,19 @@
 //! A link's units: each from the store while its key and its reads are
 //! unchanged, else from the emitter written in hd ([`crate::ported`],
-//! #3384), which answers a few requests at once for the instances and one for
+//! #3384), which answers a few requests at once for the instances and then for
 //! the count shims, so what crosses to it is what an edit reaches, not the
 //! program.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, SliceSort, Stage, StageResult};
 use hd_tir::ir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;
 use crate::module::{Facts, Module, ShimRequest, Sym};
-use crate::ported::{Link, Reads, Unit};
+use crate::ported::{AskShims, Link, Reads, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
 
@@ -44,16 +44,13 @@ struct Part {
 ///
 /// Cost: one lookup for each instance, and one emission of each that the
 /// store does not hold; the emission ([`batches`]) and a part's reading and
-/// its locals run on the task's threads. Each request asks the cycle facts of
-/// the types that it names: `targets` are the link's mutation targets, and
-/// `layouts` its key for a thread's layout cache.
+/// its locals run on the task's `threads`.
 pub(crate) fn instances<'a>(
     input: &Input<'a>,
     m: &Module,
     groups: &emit::BodyGroups<'a>,
     keys: Option<&Keys<'_, '_>>,
-    targets: Option<&Arc<HashSet<Ty>>>,
-    layouts: u64,
+    threads: Threads<'_>,
 ) -> StageResult<Vec<Made>> {
     let facts = &*m.shared_facts();
     let table = &input.collected.table;
@@ -91,14 +88,10 @@ pub(crate) fn instances<'a>(
         .iter()
         .map(|&id| 1 + (input.body)(id).map_or(0, Body::len));
     let batches = batches(weights, hd_sched::map_width());
-    let answered = hd_sched::par_map(&batches, |ids_of| {
+    let answered = threads.each(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        // The link's own thread has these in place, and a map's thread not.
-        let _cycles = crate::cycle::mutation_targets(targets.cloned());
-        let link = hd_layout::cached_for_run(layouts, || {
-            Link::new(input, m, groups, &ids[ids_of.clone()])
-        });
+        let link = Link::new(input, m, groups, &ids[ids_of]);
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });
@@ -199,9 +192,32 @@ pub(crate) fn shim_sym(
     }
 }
 
+/// What a thread of the link's maps puts in place before it asks a type's
+/// facts, which the link's own thread has: the link's mutation targets, and its
+/// key for a thread's layout cache.
+#[derive(Clone, Copy)]
+pub(crate) struct Threads<'a> {
+    pub targets: Option<&'a Arc<HashSet<Ty>>>,
+    pub layouts: u64,
+}
+
+impl Threads<'_> {
+    /// Runs `f` for each part of a request, on the task's threads.
+    fn each<R: Send>(
+        self,
+        parts: &[Range<usize>],
+        f: impl Fn(Range<usize>) -> R + Sync + Send,
+    ) -> Vec<R> {
+        hd_sched::par_map(parts, |of| {
+            let _cycles = crate::cycle::mutation_targets(self.targets.cloned());
+            hd_layout::cached_for_run(self.layouts, || f(of.clone()))
+        })
+    }
+}
+
 /// The unit of each count shim that `m` waits for (`Module::shim_key`), and
 /// of each that those ask for, by key: the stored ones, then the rest from
-/// one request. A shim is an instance of its lang item at its type whose one
+/// the emitter. A shim is an instance of its lang item at its type whose one
 /// parameter is lent, so the shim's own statements are its only counts.
 ///
 /// With the link's unit `keys`, a shim is a unit too: stored under its
@@ -209,77 +225,157 @@ pub(crate) fn shim_sym(
 /// (`hd_layout::shims::Counts::shape`), and taken from the store while its
 /// reads are unchanged, as an instance's unit is (#2423). The link takes them
 /// in the order the module asks, wherever each came from, so the module's
-/// bytes do not depend on the store. Cost: each shim emitted or read once.
+/// bytes do not depend on the store or on the threads. Cost: each shim emitted
+/// or read once.
 pub(crate) fn shim_units(
     input: &Input<'_>,
     m: &Module,
     keys: Option<&Keys<'_, '_>>,
+    threads: Threads<'_>,
 ) -> StageResult<HashMap<Hash128, Emitted>> {
-    let facts = &*m.shared_facts();
-    let mut made = HashMap::default();
-    let mut checked = HashMap::default();
-    let mut missing = Vec::new();
-    let mut seen = HashSet::default();
-    let mut queue = m.shim_queue.clone();
-    // The key holds the shim's type, so its unit names that type and its
-    // parts by position: a nest's shims write a row per part, not their
-    // whole types (#3342).
-    let known = |ask: &ShimRequest| hd_types::wire::with_parts(input.pool, ask.0);
-    while let Some(ask) = queue.pop() {
-        if !seen.insert(ask.4) {
-            continue;
-        }
-        let found = keys.and_then(|keys| {
-            let key = keys.shim_key(ask.4, ask.0)?;
-            stored(facts, keys, key, &known(&ask))
+    let mut shims = Shims {
+        input,
+        facts: m.shared_facts(),
+        keys,
+        made: HashMap::default(),
+        checked: HashMap::default(),
+        seen: HashSet::default(),
+    };
+    let mut missing = shims.look(m.shim_queue.clone());
+    // Most shims that these ask for are among them. So threads make these
+    // alone, and one request makes what they lack with all that it asks for
+    // in turn: a nest of types is one request, not one for each level.
+    let parts = batches(missing.iter().map(|_| SHIM), hd_sched::map_width());
+    if parts.len() > 1 {
+        let answered = threads.each(&parts, |of| {
+            let ask = AskShims {
+                asked: missing[of].to_vec(),
+                had: None,
+            };
+            let link = Link::of_shims(input, m, ask);
+            let answers = input.ported.emit(&link)?;
+            Ok((link, answers))
         });
-        let Some((unit, again)) = found else {
-            missing.push(ask);
-            continue;
-        };
-        queue.extend(unit.shims());
-        made.insert(ask.4, unit);
-        if let Some(again) = again {
-            checked.insert(ask.4, again);
-            missing.push(ask);
+        let mut asked = Vec::new();
+        for (of, answered) in parts.iter().zip(answered) {
+            let (link, answers) = answered?;
+            for (&ask, answer) in missing[of.clone()].iter().zip(answers) {
+                asked.extend(shims.take(&link, ask, answer)?);
+            }
         }
+        missing = shims.look(asked);
     }
     if missing.is_empty() {
-        return Ok(made);
+        return shims.done();
     }
-    let link = Link::of_shims(input, m, missing.clone());
     // The stage answers with the shims asked for, then those each one asks
-    // for in turn.
-    let mut asked = HashSet::default();
+    // for in turn that the link does not have.
+    let mut asked: HashSet<Hash128> = (shims.made.keys())
+        .filter(|&key| !shims.checked.contains_key(key))
+        .copied()
+        .collect();
+    let mut have: Vec<Hash128> = asked.iter().copied().collect();
+    have.sort_stable();
+    let ask = AskShims {
+        asked: missing.clone(),
+        had: Some(have),
+    };
+    let link = Link::of_shims(input, m, ask);
     let mut order = Vec::new();
     let mut next = missing;
     for (at, answer) in input.ported.emit(&link)?.into_iter().enumerate() {
         order.extend(next.drain(..).filter(|ask| asked.insert(ask.4)));
         let ask = *(order.get(at)).ok_or_else(another_form)?;
-        let unit = answer.map_err(|why| stage_bug("a count shim", &why))?;
-        let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
-        next.extend(unit.shims());
-        if let Some(stored) = checked.remove(&ask.4) {
-            assert_same(&unit, &stored, || "a count shim".to_owned());
-            continue;
-        }
-        // One that a checked shim asks for came from the store too.
-        if made.contains_key(&ask.4) {
-            continue;
-        }
-        crate::work::shim_emitted();
-        if let Some(keys) = keys
-            && let Some(key) = keys.shim_key(ask.4, ask.0)
-        {
-            let read = link.shim_reads(input, &ask);
-            unit = store(facts, keys, (ask.4, key), unit, &read, &known(&ask));
-        }
-        made.insert(ask.4, unit);
+        next.extend(shims.take(&link, ask, answer)?);
     }
-    if next.iter().any(|ask| !asked.contains(&ask.4)) || !checked.is_empty() {
+    if next.iter().any(|ask| !asked.contains(&ask.4)) {
         return Err(another_form());
     }
-    Ok(made)
+    shims.done()
+}
+
+/// What a count shim adds to the weight of its request ([`batches`]), in
+/// instructions: its emission makes its body too.
+const SHIM: usize = 1 << 7;
+
+/// The count shims of a link, on their way to its request.
+struct Shims<'i, 'a, 'k, 's> {
+    input: &'i Input<'a>,
+    facts: Arc<Facts>,
+    keys: Option<&'i Keys<'k, 's>>,
+    made: HashMap<Hash128, Emitted>,
+    /// The stored form of each that is asked for again and compared.
+    checked: HashMap<Hash128, Unit>,
+    seen: HashSet<Hash128>,
+}
+
+impl Shims<'_, '_, '_, '_> {
+    /// The key holds the shim's type, so its unit names that type and its
+    /// parts by position: a nest's shims write a row per part, not their
+    /// whole types (#3342).
+    fn known(&self, ask: &ShimRequest) -> Vec<Ty> {
+        hd_types::wire::with_parts(self.input.pool, ask.0)
+    }
+
+    /// Takes the stored ones of `queue`, and of what those ask for. Returns
+    /// the ones to emit.
+    fn look(&mut self, mut queue: Vec<ShimRequest>) -> Vec<ShimRequest> {
+        let mut missing = Vec::new();
+        while let Some(ask) = queue.pop() {
+            if !self.seen.insert(ask.4) {
+                continue;
+            }
+            let found = self.keys.and_then(|keys| {
+                let key = keys.shim_key(ask.4, ask.0)?;
+                stored(&self.facts, keys, key, &self.known(&ask))
+            });
+            let Some((unit, again)) = found else {
+                missing.push(ask);
+                continue;
+            };
+            queue.extend(unit.shims());
+            self.made.insert(ask.4, unit);
+            if let Some(again) = again {
+                self.checked.insert(ask.4, again);
+                missing.push(ask);
+            }
+        }
+        missing
+    }
+
+    /// Takes the `answer` to `ask` of `link`, and returns the shims its unit
+    /// asks for.
+    fn take(
+        &mut self,
+        link: &Link<'_>,
+        ask: ShimRequest,
+        answer: Result<Unit, String>,
+    ) -> StageResult<Vec<ShimRequest>> {
+        let unit = answer.map_err(|why| stage_bug("a count shim", &why))?;
+        let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
+        let asked = unit.shims().collect();
+        if let Some(stored) = self.checked.remove(&ask.4) {
+            assert_same(&unit, &stored, || "a count shim".to_owned());
+            return Ok(asked);
+        }
+        crate::work::shim_emitted();
+        if let Some(keys) = self.keys
+            && let Some(key) = keys.shim_key(ask.4, ask.0)
+        {
+            let read = link.shim_reads(self.input, &ask);
+            let known = self.known(&ask);
+            unit = store(&self.facts, keys, (ask.4, key), unit, &read, &known);
+        }
+        self.made.insert(ask.4, unit);
+        Ok(asked)
+    }
+
+    fn done(self) -> StageResult<HashMap<Hash128, Emitted>> {
+        if !self.checked.is_empty() {
+            return Err(another_form());
+        }
+        Ok(self.made)
+    }
 }
 
 /// The unit stored under `key`, while what its emission read is unchanged, and

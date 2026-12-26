@@ -2981,8 +2981,10 @@ two. A request's last byte says what it asks.
 the stage frame of `crates/hd_syntax/DESIGN.md` §4.7. A small link or one
 thread makes one request. A larger one makes two a thread, each to an
 instance of its own, for runs of neighbours of about equal length: a unit
-does not depend on what is asked with it. Once the units ask for count
-shims, it asks for those in one request. So a link makes no host call per
+does not depend on what is asked with it. The count shims that the units ask
+for go the same way. The threads make those alone, and what they ask for in
+turn that the link lacks is one last request, so a nest of types is not one
+request for each level. So a link makes no host call per
 function, a rebuild sends what the edit reaches, and one whose units are all
 stored makes no call.
 

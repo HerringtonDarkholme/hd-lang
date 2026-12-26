@@ -1165,7 +1165,9 @@ mod instantiation_chain_tests {
         json.insert("types20.hd", &read("compile/json-decode/types20.hd"));
         let mut dyn_iter = MemorySources::default();
         dyn_iter.insert("main.hd", &read("programs/dyn-iter/main.hd"));
-        for sources in [&json, &dyn_iter] {
+        let mut shims = MemorySources::default();
+        shims.insert("main.hd", &many_shims());
+        for sources in [&json, &dyn_iter, &shims] {
             let release = Packages {
                 level: OptLevel::Optimized,
                 build_profile: BuildProfile::Release,
@@ -1191,6 +1193,28 @@ mod instantiation_chain_tests {
                 assert_eq!(wasm(Executor::Pool(1)), one, "{profile:?}, one pool thread");
             }
         }
+    }
+
+    /// A program of 256 types that no two count alike: more count shims than
+    /// one request makes when there are threads for two.
+    fn many_shims() -> String {
+        use std::fmt::Write;
+        let (mut out, mut main) = (String::new(), String::new());
+        for k in 0..256 {
+            let (mut fields, mut values) = (String::new(), String::new());
+            for bit in 0..8 {
+                let (ty, value) = [("u32", "1"), ("string", "s")][k >> bit & 1];
+                let _ = writeln!(fields, "    f{bit}: {ty}");
+                let _ = write!(values, "f{bit}: {value}, ");
+            }
+            let _ = writeln!(out, "struct S{k}:\n{fields}    last: string\n");
+            let _ = writeln!(out, "fn made{k}(s: string) -> List[S{k}]:");
+            let _ = writeln!(out, "    [S{k} {{ {values}last: s }}]\n");
+            let _ = writeln!(main, "    n += made{k}(\"$n\").len()");
+        }
+        let _ = writeln!(out, "pub fn main() -> void:\n    let mut n: usize = 0");
+        let _ = writeln!(out, "{main}    if n != 256:\n        panic(\"$n\")");
+        out
     }
 
     /// A store that holds no linked module, so a build again on it links

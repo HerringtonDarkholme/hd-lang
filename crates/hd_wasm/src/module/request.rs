@@ -52,6 +52,7 @@ pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
+    threads: emission::Threads<'_>,
     units: Vec<Made>,
     tools: bool,
     epoch: Option<Epoch<'_>>,
@@ -103,7 +104,7 @@ pub(crate) fn encode(
     let at = o.w.bytes.len();
     crate::rt::asked::put(input, m, &mut o)?;
     let asked = o.w.bytes.split_off(at);
-    let mut shims = emission::shim_units(input, m, keys)?;
+    let mut shims = emission::shim_units(input, m, keys, threads)?;
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.

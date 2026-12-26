@@ -51,7 +51,7 @@ use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -197,6 +197,15 @@ impl BodyCalls {
     }
 }
 
+/// The count shims that a link asks for.
+#[derive(Default)]
+pub(crate) struct AskShims {
+    pub asked: Vec<ShimRequest>,
+    /// When it asks for each one that those reach too: the keys of the ones
+    /// that it has.
+    pub had: Option<Vec<Hash128>>,
+}
+
 /// One instance to emit.
 struct Inst {
     key: Hash128,
@@ -322,6 +331,9 @@ pub struct Link<'a> {
     retain: Hash128,
     rows: Vec<Row>,
     bodies: Vec<&'a Body>,
+    /// The types of their instructions and locals, once each: what a walk that
+    /// asks about types reads, since a body names few and each many times.
+    types: Vec<Ty>,
     /// The vtable walks of each body's coercions: a function of its types
     /// and the slots the program keeps.
     body_paths: Vec<Paths>,
@@ -356,7 +368,7 @@ pub struct Link<'a> {
     reads_of: Vec<Reads>,
     /// The count shims it asks for, the names of the functions that retain
     /// and release a value, and the `Drop` hook of each type under them.
-    shims: Vec<ShimRequest>,
+    shims: AskShims,
     shim_items: [DefId; 2],
     hooks: Vec<Hook>,
     /// Each hook's callee row, by the type.
@@ -590,7 +602,8 @@ impl<'a> Link<'a> {
             link.insts.push(inst);
             link.reads_of.push(Reads { insts, summaries });
         }
-        link.lent = lent(input, m, &link.bodies, &link.insts);
+        link.types = distinct(&link.bodies);
+        link.lent = lent(input, m, &link);
         link.fn_rows = fn_rows(input, &link.bodies);
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
@@ -600,16 +613,16 @@ impl<'a> Link<'a> {
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
-    pub(crate) fn of_shims(input: &Input<'a>, m: &Module, shims: Vec<ShimRequest>) -> Self {
+    pub(crate) fn of_shims(input: &Input<'a>, m: &Module, shims: AskShims) -> Self {
         let mut link = Self::empty(input, m);
         link.ask_shims(input, m, shims);
         link
     }
 
-    /// Asks for `shims` too: the answer holds their units after the
-    /// instances', then those of the shims they reach. Cost: the types
+    /// Asks for `shims` too, whose units the answer holds after the
+    /// instances'. Cost: the types
     /// under them, twice, and one row for each `Drop` hook among those.
-    pub(crate) fn ask_shims(&mut self, input: &Input<'_>, m: &Module, shims: Vec<ShimRequest>) {
+    pub(crate) fn ask_shims(&mut self, input: &Input<'_>, m: &Module, shims: AskShims) {
         self.shims = shims;
         for row in self.layouts(input) {
             if let Some(hook) = self.hook(input, m, row.ty) {
@@ -624,8 +637,8 @@ impl<'a> Link<'a> {
     /// Whether an answer of `n` units holds what this link asks for.
     #[must_use]
     pub fn answers(&self, n: usize) -> bool {
-        let least = self.insts.len() + self.shims.len();
-        n == least || !self.shims.is_empty() && n > least
+        let least = self.insts.len() + self.shims.asked.len();
+        n == least || self.shims.had.is_some() && n > least
     }
 
     /// The `Drop` hook of type `t`, its instance's row added to the callees.
@@ -692,6 +705,7 @@ impl<'a> Link<'a> {
             retain: input.runtime.retain,
             rows: Vec::new(),
             bodies: Vec::new(),
+            types: Vec::new(),
             body_paths: Vec::new(),
             body_calls: Vec::new(),
             callees: Vec::new(),
@@ -707,7 +721,7 @@ impl<'a> Link<'a> {
             marking: input.runtime.cycle.marking,
             insts: Vec::new(),
             reads_of: Vec::new(),
-            shims: Vec::new(),
+            shims: AskShims::default(),
             shim_items: [input.shim_items.0, input.shim_items.1],
             hooks: Vec::new(),
             hook_at: HashMap::default(),
@@ -719,10 +733,8 @@ impl<'a> Link<'a> {
     fn layouts(&self, input: &Input<'_>) -> Vec<Row> {
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         let link = self;
-        let named: Vec<Ty> = (link.bodies.iter())
-            .flat_map(|b| {
-                (b.ty.iter().chain(&b.local_ty).copied()).chain(b.consts.iter().map(|c| c.0))
-            })
+        let named: Vec<Ty> = (link.types.iter().copied())
+            .chain((link.bodies.iter()).flat_map(|b| b.consts.iter().map(|c| c.0)))
             .chain(
                 link.callees
                     .iter()
@@ -739,8 +751,8 @@ impl<'a> Link<'a> {
             .chain((link.fn_rows.iter()).flat_map(|(t, _)| signature(input, *t)))
             .chain(link.asks().flat_map(|i| called(input.pool, i)))
             .chain(link.bodies.iter().flat_map(|b| referents(input, b)))
-            .chain(link.bodies.iter().flat_map(|b| opened(input, b)))
-            .chain(link.shims.iter().map(|s| s.0))
+            .chain(opened(input, &link.types))
+            .chain(link.shims.asked.iter().map(|s| s.0))
             .filter(|t| !matches!(input.pool.get(*t), hd_types::TyData::Poison))
             .collect();
         let mut rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
@@ -1221,12 +1233,13 @@ impl<'a> Link<'a> {
                 }
             }
         }
-        o.w.len_of(&self.shims);
-        for ask in &self.shims {
+        o.w.len_of(&self.shims.asked);
+        for ask in &self.shims.asked {
             // Only a unit's own request says the shape.
             Hash128::default().put(&mut o);
             ask.put(&mut o);
         }
+        self.shims.had.put(&mut o);
         for item in self.shim_items {
             def(&mut o, item);
         }
@@ -1422,9 +1435,9 @@ fn loans(m: &Module) -> HashMap<InstId, Loans> {
 
 /// The types among those the asked bodies' accesses reach whose objects a
 /// loan may hold. They are the link's (`Facts::lent`, `Facts::dyn_types`),
-/// which every unit's key holds. Cost: one pass over the bodies, and each
-/// type named once.
-fn lent(input: &Input<'_>, m: &Module, bodies: &[&Body], insts: &[Inst]) -> Vec<Lent> {
+/// which every unit's key holds. Cost: one pass over the bodies' accesses, and
+/// each type named once.
+fn lent(input: &Input<'_>, m: &Module, link: &Link<'_>) -> Vec<Lent> {
     if m.lent.is_empty() {
         return Vec::new();
     }
@@ -1443,12 +1456,12 @@ fn lent(input: &Input<'_>, m: &Module, bodies: &[&Body], insts: &[Inst]) -> Vec<
             });
         }
     };
-    for b in bodies {
-        for &t in b.ty.iter().chain(&b.local_ty) {
-            if let hd_layout::Kind::Ref { target, .. } = hd_layout::kind(pool, env, t) {
-                add(target, false, m.lent.get(&target).copied());
-            }
+    for &t in &link.types {
+        if let hd_layout::Kind::Ref { target, .. } = hd_layout::kind(pool, env, t) {
+            add(target, false, m.lent.get(&target).copied());
         }
+    }
+    for b in &link.bodies {
         for v in 0..b.len() {
             if let Some(tr) = crate::emit::borrow::dyn_receiver(pool, env, b, v) {
                 let of = crate::emit::borrow::lent_dyn(m, tr);
@@ -1456,7 +1469,7 @@ fn lent(input: &Input<'_>, m: &Module, bodies: &[&Body], insts: &[Inst]) -> Vec<
             }
         }
     }
-    let steps = (insts.iter()).flat_map(|i| i.loans.crossed.iter().flat_map(|c| &c.1.steps));
+    let steps = (link.insts.iter()).flat_map(|i| i.loans.crossed.iter().flat_map(|c| &c.1.steps));
     for &(_, object) in steps {
         add(object, false, m.lent.get(&object).copied());
     }
@@ -1538,12 +1551,27 @@ fn cold_transfers(input: &Input<'_>, item: DefId, args: TyList) -> Vec<bool> {
         .collect()
 }
 
-/// The types that code reads out of a value of a type of `b` and a layout
-/// of that type does not show: what a suspension or a pointer to one gives,
-/// and a trait value under two references. Cost: one pass over its types.
-fn opened(input: &Input<'_>, b: &Body) -> Vec<Ty> {
-    let (pool, suspend) = (input.pool, input.env.suspend_def());
+/// The types of the instructions and locals of `bodies`, once each, in the
+/// order they come. Cost: one pass over them.
+fn distinct(bodies: &[&Body]) -> Vec<Ty> {
     let mut seen = hd_base::HashSet::default();
+    let mut out = Vec::new();
+    for b in bodies {
+        let mut last = None;
+        for &t in b.ty.iter().chain(&b.local_ty) {
+            if last.replace(t) != Some(t) && seen.insert(t) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+/// The types that code reads out of a value of one of `types` and a layout
+/// of that type does not show: what a suspension or a pointer to one gives,
+/// and a trait value under two references. Cost: one pass over them.
+fn opened(input: &Input<'_>, types: &[Ty]) -> Vec<Ty> {
+    let (pool, suspend) = (input.pool, input.env.suspend_def());
     let mut out = Vec::new();
     let given = |t: Ty| match pool.get(t) {
         TyData::Adt(AdtId::Declared(def), args) if def == suspend => {
@@ -1551,10 +1579,7 @@ fn opened(input: &Input<'_>, b: &Body) -> Vec<Ty> {
         }
         _ => None,
     };
-    for &t in b.ty.iter().chain(&b.local_ty) {
-        if !seen.insert(t) {
-            continue;
-        }
+    for &t in types {
         out.extend(given(t));
         if let TyData::Adt(_, args) = pool.get(t) {
             out.extend(pool.list_items(args).iter().filter_map(|&t| given(t)));
