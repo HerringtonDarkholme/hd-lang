@@ -5253,7 +5253,7 @@ impl Run<'_> {
                         file: FileId::from_raw(u32_of(m)),
                         ..x.primary
                     };
-                    d.push(x.code, x.severity, span, &x.message, None);
+                    d.push(x.code, x.severity, span, &x.message);
                     for fix in &x.fixes {
                         // Parse spans are local to this module; the buffer
                         // already has fix columns for their remapped edits.
@@ -5899,7 +5899,7 @@ impl Run<'_> {
                 lo: 0,
                 hi: 0,
             });
-            d.push(*code, *severity, span, msg, None);
+            d.push(*code, *severity, span, msg);
             for label in labels {
                 if let Some(span) = self.place_label(label) {
                     d.add_label(span, &label.message);

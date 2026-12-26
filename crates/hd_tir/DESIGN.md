@@ -1387,13 +1387,10 @@ Those test-only queries do not require a second checker-facing fact API.
 **One per root cause.**
 
 1. Poison silences follow-ups.
-2. Each diagnostic may carry a `RootKey` (`crates/hd_diag/src/buf.rs`):
-   the item, plus the name or span that caused it. Only the first
-   diagnostic per root key is kept.
-3. An unknown name reports once per body, a broken header once per item, a
+2. An unknown name reports once per body, a broken header once per item, a
    failed import once per use, and arms naming unknown variants once per
    match and subject type.
-4. A header error in module `m` is reported in `m`, never again in its
+3. A header error in module `m` is reported in `m`, never again in its
    dependents, which see poison.
 
 **A real primary span.** Every diagnostic carries a primary span into

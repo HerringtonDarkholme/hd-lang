@@ -241,19 +241,16 @@ Each body's columns are built fresh, not reused per worker.
 ### 3.8 Diagnostic Records
 
 Every pass reports through a `DiagBuf`. The driver sorts diagnostics
-into content order, keeps one per root cause, and writes them to the
+into content order, keeps one of each, and writes them to the
 `check` entry. The renderer reads them at output; `hd check --fix` and
 `hd lint --fix` read
 fix-its.
 
 **Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,
-`severity`, `primary` span, `message`, `fixes` and
-`root: Option<RootKey>`, plus pooled fix-it and edit columns and
-one `text` buffer. A `RootKey` is `(item DefId, cause, value)`.
+`severity`, `primary` span, `message` and `fixes`, plus pooled fix-it
+and edit columns and one `text` buffer.
 `FixSafety::Exact` marks a fix-it that a `--fix` mode may try.
 
-- **Checkpoint.** `DiagMark` holds the column lengths; rollback
-  truncates them, as a trial needs (TC-5).
 - Messages are stored as text, rendered when reported through stable
   paths, so a message is the same on every run. Rendering into text
   or JSON lines happens at output (`selfhost/src/diag/render.hd`), so
@@ -264,9 +261,8 @@ one `text` buffer. A `RootKey` is `(item DefId, cause, value)`.
 
 **The stages in hd** report into `Diags` (`selfhost/src/resolve/diag.hd`),
 a list of records. `selfhost/src/diag/buf.hd` orders them, keeps one of
-each, and gives each its file, line and column. It has no `RootKey`: no
-stage makes one, since a poisoned type or name already stops a second
-report.
+each, and gives each its file, line and column. No diagnostic names its
+root cause, since a poisoned type or name already stops a second report.
 
 **Structured `NotImplemented` carries an optional span.**
 `hd_base::unsupported::NotImplemented` has `span: Option<Span>`;
