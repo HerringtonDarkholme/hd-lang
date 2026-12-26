@@ -239,7 +239,7 @@ impl Module<'_> {
     /// `function`'s declaration, with `mutable` before each parameter's name.
     fn declaration(&self, function: u32, mutable: &str) -> Result<String> {
         let ty = self.signature(function);
-        let mut out = format!("fn {}(c: *mut C", self.name(function));
+        let mut out = format!("fn {}(heap: *mut u8", self.name(function));
         for (index, param) in ty.params().iter().enumerate() {
             let _ = write!(out, ", {mutable}l{index}: {}", rust(*param)?);
         }
@@ -610,17 +610,17 @@ impl Writer<'_> {
         let module = self.module;
         let ty = module.signature(function);
         if let Some(import) = module.imports.get(function as usize) {
-            return self.invoke(&format!("import_{import}"), "c.cast()", ty);
+            return self.invoke(&format!("import_{import}"), "c(heap).cast()", ty);
         }
         self.calls.insert(function);
-        self.invoke(&module.name(function), "c", ty)
+        self.invoke(&module.name(function), "heap", ty)
     }
 
     fn call_indirect(&mut self, ty: u32) -> Result<()> {
         let module = self.module;
         let (canonical, ty) = (module.canonical(ty), &module.types[ty as usize]);
         let slot = self.pop()?.number();
-        let mut params = String::from("*mut C");
+        let mut params = String::from("*mut u8");
         for param in ty.params() {
             let _ = write!(params, ", {}", rust(*param)?);
         }
@@ -628,7 +628,7 @@ impl Writer<'_> {
         let found = format!("slot(&hd_{}_table, {slot}, {canonical})", module.stage);
         self.invoke(
             &format!("transmute::<*const (), {pointer}>({found})"),
-            "c",
+            "heap",
             ty,
         )
     }
@@ -764,12 +764,12 @@ impl Writer<'_> {
                     self.stack
                         .push(Value::fixed(global.ty, global.start.clone()));
                 } else {
-                    self.bind(global.ty, &format!("(*c).g{global_index}"));
+                    self.bind(global.ty, &format!("(*c(heap)).g{global_index}"));
                 }
             }
             Operator::GlobalSet { global_index } => {
                 let value = self.pop()?.number();
-                line!(self, "(*c).g{global_index} = {value};");
+                line!(self, "(*c(heap)).g{global_index} = {value};");
             }
             _ => return Ok(false),
         }
@@ -907,9 +907,11 @@ impl Writer<'_> {
                 self.store(memarg, "u16")?;
             }
             Operator::I64Store32 { memarg } => self.store(memarg, "u32")?,
-            Operator::MemorySize { mem } => self.bind(I32, &format!("(*c).base.pages[{mem}]")),
+            Operator::MemorySize { mem } => {
+                self.bind(I32, &format!("(*c(heap)).base.pages[{mem}]"));
+            }
             Operator::MemoryGrow { mem } => {
-                self.helper(I32, "(*c).base.grow", 1, &format!(", {mem}"))?;
+                self.helper(I32, "(*c(heap)).base.grow", 1, &format!(", {mem}"))?;
             }
             Operator::MemoryCopy { dst_mem, src_mem } => {
                 let (count, from, to) = (
@@ -1057,7 +1059,7 @@ fn memory(index: u32) -> &'static str {
     if index == 0 {
         "heap"
     } else {
-        "(*c).base.exchange"
+        "(*c(heap)).base.exchange"
     }
 }
 
@@ -1070,11 +1072,7 @@ fn function(
 ) -> Result<BTreeSet<u32>> {
     let ty = m.signature(function);
     let mut locals = ty.params().to_vec();
-    let _ = writeln!(
-        out,
-        "pub unsafe {} {{\nlet heap = (*c).base.heap;",
-        m.declaration(function, "mut ")?
-    );
+    let _ = writeln!(out, "pub unsafe {} {{", m.declaration(function, "mut ")?);
     for group in body.get_locals_reader().map_err(bad)? {
         let (count, ty) = group.map_err(bad)?;
         let zero = match ty {
@@ -1170,17 +1168,22 @@ pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
     })
 }
 
-/// The context that each function is given, and the table's declaration.
+/// The context ends where the heap starts, so a function that is given the
+/// heap has both.
+const CONTEXT: &str = "#[inline(always)]
+pub unsafe fn c(heap: *mut u8) -> *mut C { heap.sub(size_of::<C>()).cast() }
+";
+
+/// The context's type and its first values, and the table's declaration.
 fn globals(m: &Module<'_>) -> Result<String> {
     let mut context = String::from("#[repr(C)]\npub struct C {\npub base: Base,\n");
-    let mut starts =
-        String::from("pub unsafe fn start(c: *mut Base) {\nlet c: *mut C = c.cast();\n");
+    let mut starts = String::from("pub unsafe fn start(heap: *mut u8) {\n");
     for (index, global) in m.globals.iter().enumerate().filter(|(_, g)| !g.constant) {
         let _ = writeln!(context, "pub g{index}: {},", rust(global.ty)?);
-        let _ = writeln!(starts, "(*c).g{index} = {};", global.start);
+        let _ = writeln!(starts, "(*c(heap)).g{index} = {};", global.start);
     }
     Ok(format!(
-        "{context}}}\n{starts}}}\nunsafe extern \"Rust\" {{ pub static hd_{}_table: [Slot; {}]; }}\n",
+        "{context}}}\n{CONTEXT}{starts}}}\nunsafe extern \"Rust\" {{ pub static hd_{}_table: [Slot; {}]; }}\n",
         m.stage, m.slots
     ))
 }
@@ -1222,8 +1225,8 @@ fn root(m: &Module<'_>, small: &BTreeSet<u32>) -> Result<String> {
     let _ = writeln!(
         out,
         "pub static STAGE: Stage = Stage {{ name: {:?}, context: size_of::<C>(), \
-         pages: {:?}, data: &[{}], start, init: |c| unsafe {{ {}(c.cast()) }}, \
-         poll: |c, task| unsafe {{ {}(c.cast(), task) }} }};",
+         pages: {:?}, data: &[{}], start, init: {}, \
+         poll: {} }};",
         m.stage,
         m.pages,
         data.join(", "),
