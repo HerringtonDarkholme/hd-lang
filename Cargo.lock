@@ -894,6 +894,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hd_native"
+version = "0.0.15"
+dependencies = [
+ "hd_stages",
+ "hd_syntax",
+ "hd_testkit",
+ "libc",
+ "rustix",
+ "wasm-encoder 0.261.0",
+ "wasmparser 0.261.0",
+ "wasmtime-internal-fiber",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hd_node"
 version = "0.0.0"
 dependencies = [
@@ -1006,6 +1021,7 @@ version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_host_abi",
+ "hd_native",
  "hd_run",
  "hd_run_wasmtime",
  "hd_stages",
@@ -1068,16 +1084,9 @@ name = "hd_wasm"
 version = "0.0.15"
 dependencies = [
  "hd_base",
- "hd_intern",
- "hd_mono",
- "hd_opt",
- "hd_sched",
  "hd_testkit",
  "hd_tir",
- "hd_types",
- "hd_wasm",
  "wasm-encoder 0.261.0",
- "wasmparser 0.261.0",
 ]
 
 [[package]]

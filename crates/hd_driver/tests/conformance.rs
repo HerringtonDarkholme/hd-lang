@@ -2885,7 +2885,7 @@ fn scenarios_that_replace_execution_drive_or_stay_unsupported() {
 }
 
 /// A checked dev link stores each unit and, taking it again, emits it
-/// again and compares (`hd_wasm::UnitStore::verify`): the unit must be a
+/// again and compares (`selfhost/src/link/units.hd`): the unit must be a
 /// fixed function of its key. Both cases hold the same `depth`, whose
 /// lifted `walk` instance keeps the sibling `down`'s parameter, so the
 /// second case takes the first one's units. The checked report names that

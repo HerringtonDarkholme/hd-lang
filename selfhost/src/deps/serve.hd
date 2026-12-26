@@ -8,7 +8,6 @@ use pkg.deps.machine.Machine
 use pkg.deps.place.{file_in, targets}
 use pkg.deps.program.{Choice, Loaded, Loader}
 use pkg.deps.remote.Remote
-use pkg.deps.runnable.member_to_run
 use pkg.deps.select.{Edited, Mode}
 use pkg.deps.sum.Sum
 use pkg.deps.workspace.Manifests
@@ -28,8 +27,6 @@ pub struct Settings:
     pub cache: string
     ## This toolchain's version.
     pub toolchain: string
-    ## Whether paths are those of Windows.
-    pub windows: bool
     ## The target triple of this machine.
     pub target: string
     ## Whether this `hd` loads C libraries, and so fetches those that a
@@ -52,8 +49,6 @@ pub enum Job:
     ## A `Targets`, of a command that starts in a directory with the `-p`
     ## flags `names`.
     Targets(start: string, names: List[string])
-    ## The member that `hd run NAME` runs there.
-    MemberToRun(start: string, names: List[string], name: string?)
     ## A `FileIn`.
     File(path: string, written: string)
     ## A `Loaded` of the packages in `directories`, with `edited` read in
@@ -64,8 +59,6 @@ pub enum Job:
     ## Fetches the libraries that are not here: the lines that `hd.sum`
     ## lacks.
     FetchLibraries(wanted: List[Wanted], entries: Map[string, string])
-    ## The `Installed` that `hd install` builds.
-    Install(word: string)
     ## The version of the package in a directory of a worktree.
     PackageVersion(directory: string)
 
@@ -112,7 +105,6 @@ impl Server:
     ## The answer to `job`.
     pub fn answer!(&mut self, job: string) -> string $ FsRead + Machine:
         toolchain := self.settings.toolchain
-        windows := self.settings.windows
         assets := Assets {
             cache: Cache { root: self.settings.cache },
             target: self.settings.target,
@@ -129,7 +121,6 @@ impl Server:
                 said(Sum::parse(text).map(fn(sum): sum.entries))
             .WriteSum(entries) => said(Sum { entries }.text())
             .Targets(start, names) => said(targets!(start, &names))
-            .MemberToRun(start, names, name) => said(member!(start, &names, name))
             .File(path, written) => said(file_in!(path, written))
             .Load(directories, edited, mode) =>
                 let mut loader = Loader::new(toolchain, fetching, choice=Choice { mode, edited })
@@ -142,7 +133,6 @@ impl Server:
                     found.push(assets.find!(w, &entries))
                 said(found)
             .FetchLibraries(wanted, entries) => said(assets.fetch!(&wanted, &entries))
-            .Install(word) => said(installed!(word, windows, toolchain, fetching, remote))
             .PackageVersion(directory) =>
                 said(
                     Git::new()
@@ -151,52 +141,6 @@ impl Server:
                             v.map(fn(v): "$v")
                         )
                 )
-
-## The package that `hd install` builds: the program of `loaded`.
-@derive(Serialize)
-struct Installed:
-    directory: string
-    ## What a fetched package is a version of.
-    fetched: Fetched?
-    loaded: Loaded
-
-@derive(Serialize)
-struct Fetched:
-    host: string
-    version: string
-    ## Its `HOST_PATH@VERSION`.
-    key: string
-
-fn installed!(
-    word: string,
-    windows: bool,
-    toolchain: string,
-    assets: Assets?,
-    remote: &mut Remote,
-) -> Result[Installed, string] $ FsRead + Machine:
-    let mut loader = Loader::new(toolchain, assets)
-    match install_source!(word, windows, toolchain, remote)?:
-        .Path(text) =>
-            directory := "${canonicalize!(Path(text)).map_err(fn(e): "$e")?}"
-            if !Manifests::new().declares_package!(directory)?:
-                return .Err("installation source needs an hd.toml declaring a package")
-            loader.add!(directory, remote)
-            .Ok(Installed { directory, fetched: .None, loaded: loader.finish() })
-        .Fetched(source) =>
-            directory := source.selection.packages[source.first].directory
-            fetched := Fetched { host: source.host, version: source.version, key: source.key }
-            loader.add_selected!(source.selection, source.first)
-            .Ok(Installed { directory, fetched: .Some(fetched), loaded: loader.finish() })
-
-## The member whose executable or task `hd run NAME` runs, or `.None` when
-## the command starts in a package and has no `-p`.
-fn member!(start: string, names: &List[string], name: string?) -> Result[string?, string] $ FsRead:
-    let mut manifests = Manifests::new()
-    match manifests.scope!(start, names)?:
-        .Some(members) =>
-            member_to_run!(&mut manifests, &members, name, !names.is_empty())
-                .map(fn(m): Option.Some(m))
-        .None => .Ok(.None)
 
 tests:
     use pkg.deps.testing.{answered, json_repository}
@@ -207,7 +151,7 @@ tests:
         machine.reply("--show-toplevel", answered("/w\n"))
         machine.reply("--show-prefix", answered("lint/\n"))
         machine.reply("tag --no-sign", answered(""))
-        settings := "{\"cache\": \"/cache\", \"toolchain\": \"1.0.0\", \"windows\": false, \"target\": \"x86_64-unknown-linux-gnu\", \"fetches_assets\": false}"
+        settings := "{\"cache\": \"/cache\", \"toolchain\": \"1.0.0\", \"target\": \"x86_64-unknown-linux-gnu\", \"fetches_assets\": false}"
         $.with(Machine=machine, FsRead=machine.files):
             let mut server = Server::new(settings)
             server.answer!(job)

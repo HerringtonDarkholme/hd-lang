@@ -1,0 +1,61 @@
+## What a program's link asks of the compiler that runs it (`pkg.link.program`),
+## beside what the declarations say (`pkg.program.asker`): the entries of its
+## store of units, the bodies of the functions it emits, and other instances
+## of this stage that take part of the work. The compiler's side is
+## `crates/hd_driver/src/link.rs`.
+##
+## Cost: one copy of a question and of its answer.
+use pkg.host.Compiler
+use pkg.wasm_opt.parts.Crew
+
+## What a question is, in its last byte. Those of `pkg.program.asker` are text,
+## whose bytes are no control characters.
+##
+## A list of jobs for other instances of this stage, each its own; the answers,
+## one after another (`Crew.run`). What a job leaves out is in the units' bytes.
+pub let PARTS: u8 = 1
+## The entries of the units keyed as the question lists. For each, a 1 and the
+## entry, or a 0 where the store has none, or has one whose reads of other
+## bodies have another answer now.
+##
+## An entry is three blobs: the instances that the unit's emission read, each
+## by key, with its content then; the types that the unit names; and the unit.
+pub let GET: u8 = 2
+## Units to store: how many, then each one's key, the first two parts of its
+## entry, where its bytes start among the units' and how many there are, the
+## rows of the instances it read, and what the answers of the calls in its body
+## read (`pkg.program.reads`).
+pub let PUT: u8 = 3
+## Requests to the emitter (`pkg.emit.request`), each for an instance of its
+## own, all at once: for each the bodies it holds, by number, and the part of
+## it that is written here, a blob apiece. The answers, a blob each.
+pub let EMIT: u8 = 4
+## One such request, whole, for this instance to answer; the questions that it
+## asks end in [`INNER`].
+pub let REQUEST: u8 = 5
+## The answer to it, for the compiler to have the units' bytes.
+pub let KEEP: u8 = 6
+pub let INNER: u8 = 7
+
+## The units' bytes are the answers to `GET` and `EMIT` and what `KEEP` gave,
+## one after another in the order of the questions. `question` is as it was
+## after the answer.
+pub trait Host:
+    fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]
+
+## The compiler, through the stage's host trait.
+pub struct Outside:
+    pub compiler: *mut dyn Compiler
+
+impl Host for Outside:
+    fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]:
+        question.push(kind)
+        let mut into = List::filled(self.compiler.ask(question), u8(0))
+        _ := question.pop()
+        self.compiler.answer(&mut into)
+        into
+
+impl Crew for Outside:
+    fn run(&mut self, jobs: List[u8]) -> List[u8]:
+        let mut jobs = jobs
+        self.ask(PARTS, &mut jobs)

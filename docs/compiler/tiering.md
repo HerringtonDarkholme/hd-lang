@@ -82,8 +82,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   passes. The dev inliner considers hinted functions, including derived
   walks; release considers every ordinary function
   (`hd_opt::inline`).
-- Only the link passes valid code needs (`Module::finish_link`,
-  `hd_wasm/src/module.rs`). The fold of `std.rt` init constants
+- Only the link passes valid code needs (`selfhost/src/link/link.hd`). The fold of `std.rt` init constants
   (`fold_init_constants`) runs in every link, because the checked
   report's count audit reads them before the allocator's init runs. So
   does `coalesce`, because frame size bounds stack depth. The rest of the

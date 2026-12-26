@@ -23,8 +23,7 @@
 //! syncs the directory, so a crash leaves the old file or the new one.
 //! It reads `run.json` as plain JSON and does no replay, so it works on
 //! a run another hd made. The program's cleanup does not run, as after
-//! `kill -9`. [`list`] reads each run's `run.json` and journal, and
-//! [`latest_stopped`] picks the run a bare `hd resume` continues.
+//! `kill -9`. [`list`] reads each run's `run.json` and journal.
 //!
 //! Every file and directory call goes through [`Storage`], so tests can
 //! fail or crash at each one. [`Os`] (`sys`) is the operating system's.
@@ -385,6 +384,13 @@ pub fn open_with<S: Storage>(
     })
 }
 
+/// What run `id` under `root` pins; none when that does not read, which
+/// [`open_with`] then says.
+pub fn config<S: Storage>(storage: &mut S, root: &Path, id: u128) -> Option<RunConfig> {
+    let text = storage.read(&run_dir(root, id).join("run.json")).ok()?;
+    parse_config(&text).map(|(_, _, config)| config)
+}
+
 /// Whether `run.json`'s text marks the run cancelled.
 fn cancelled(text: &[u8]) -> bool {
     serde_json::from_slice::<Value>(text)
@@ -546,17 +552,6 @@ pub fn list<S: Storage>(
     }
     hd_base::SliceSort::sort_stable_by_key(&mut listed[..], |l| (l.started_ns, l.id));
     Ok(listed)
-}
-
-/// The stopped run a bare `hd resume` continues: the one that started
-/// last.
-#[must_use]
-pub fn latest_stopped(listed: &[Listed]) -> Option<u128> {
-    listed
-        .iter()
-        .rev()
-        .find(|l| l.status == Status::Stopped)
-        .map(|l| l.id)
 }
 
 fn check_identity(pinned: &Identity, serves: &Identity) -> Result<(), RunError> {

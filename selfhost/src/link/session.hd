@@ -99,13 +99,6 @@ impl Session:
                 _ => pass
         (places, stored)
 
-impl Coded for Epoch:
-    fn put(&self, o: &mut Out) -> void:
-        self.previous.put(o)
-
-    fn get(i: &mut In) -> Epoch?:
-        .Some(Epoch { previous: read(i)? })
-
 impl Exported:
     ## The function as a later module imports it.
     pub fn import(&self) -> Sym:

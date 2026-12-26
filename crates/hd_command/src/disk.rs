@@ -357,8 +357,6 @@ pub struct Program {
     /// A single-file program's FILE as the command line wrote it
     /// (`cli.diagnostic.file`).
     pub as_written: Option<String>,
-    /// Whether its manifest is no TOML, so nothing else of it is known.
-    pub unread: bool,
     /// Whether it is a single-file program, alone without an `hd.toml`
     /// (`trait.typeid.name.single-file`).
     pub single_file: bool,
@@ -398,7 +396,6 @@ impl Program {
             deps: Vec::new(),
             problems: Vec::new(),
             as_written: None,
-            unread: false,
             single_file: false,
             capabilities: Vec::new(),
             dev_capabilities: Vec::new(),
@@ -551,35 +548,27 @@ impl Program {
 /// entry is why its package has no program; a manifest's own problems are
 /// the program's.
 pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
-    load_edited(directories, None)
-}
-
-/// The same, with `edited` read in place of its package's `hd.toml`.
-fn load_edited(
-    directories: &[&Path],
-    edited: Option<hd_deps::Edits<'_>>,
-) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     // Taken before any file is listed, so a write after it is never trusted
     // as settled (`stamp`).
     let now = std::time::SystemTime::now();
     install();
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let loaded = remote.load(directories, edited, hd_deps::Mode::Verify)?;
-    with_libraries(&mut remote, directories, edited, loaded, now)
+    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
+    with_libraries(&mut remote, directories, None, loaded, now)
 }
 
-/// The package that the target `word` of `hd install` names
-/// (`cli.install.*`), and its program.
-pub(crate) fn load_installed(word: &str) -> Result<(hd_deps::Installed, Program), String> {
-    install();
-    let now = std::time::SystemTime::now();
+/// The programs of `loaded`, the packages in `directories` that the program
+/// `hd` listed from the time `now` on, with `edited` in place of a manifest.
+pub(crate) fn with_missing_libraries(
+    directories: &[&Path],
+    edited: Option<hd_deps::Edits<'_>>,
+    loaded: hd_deps::Loaded,
+    now: std::time::SystemTime,
+) -> Result<Vec<Result<Program, String>>, String> {
+    let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let mut found = remote.install_source(word)?;
-    let loaded = std::mem::take(&mut found.loaded);
-    let mut programs = with_libraries(&mut remote, &[&found.directory], None, loaded, now)?;
-    let program = programs.pop().ok_or("one package has one program")??;
-    Ok((found, program))
+    with_libraries(&mut remote, directories, edited, loaded, now)
 }
 
 /// The programs of `loaded`, once the C libraries they need are fetched.
@@ -608,22 +597,6 @@ fn with_libraries(
     programs(loaded, now)
 }
 
-/// The package that `hd run` runs in the directory `cwd`: in workspace mode,
-/// or with the `-p` flags `names`, the member with an executable or task
-/// `name` (`cli.workspace.run-*`, `cli.workspace.select.*`), else the
-/// package around it.
-pub(crate) fn package_to_run(
-    cwd: &Path,
-    name: Option<&str>,
-    names: &[String],
-) -> Result<Option<PathBuf>, String> {
-    let found = targets_in(cwd, names)?;
-    if found.members.is_none() {
-        return Ok(found.package);
-    }
-    hd_deps::member_to_run(cwd, names, name)
-}
-
 /// The members of a workspace that a command works on.
 pub(crate) fn load_members(
     members: &[hd_deps::Member],
@@ -633,18 +606,7 @@ pub(crate) fn load_members(
 
 /// The package in `root` ([`load_packages`]).
 pub fn load_package(root: &Path) -> Result<Program, String> {
-    load_package_with(root, None)
-}
-
-/// The package in the canonical directory `root`, with `manifest` read in
-/// place of its `hd.toml`.
-pub(crate) fn load_package_with(root: &Path, manifest: Option<&str>) -> Result<Program, String> {
-    let directory = root.to_string_lossy();
-    let edited = manifest.map(|text| hd_deps::Edits {
-        directory: &directory,
-        text,
-    });
-    let [program] = <[_; 1]>::try_from(load_edited(&[root], edited)?)
+    let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
         .map_err(|_| "one package has one program".to_owned())?;
     program
 }
@@ -703,7 +665,6 @@ pub(crate) fn programs(
             requires: p.requires,
             dev_requires: p.dev_requires,
             deps: deps.collect(),
-            unread: p.unread,
             problems: p.problems.into_iter().map(diag).collect(),
             capabilities: p.capabilities,
             dev_capabilities: p.dev_capabilities,
@@ -801,10 +762,9 @@ pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Progra
 /// A single-file program read from standard input (`cli.stdin.program`):
 /// the text as a synthetic `main.hd`, alone as a file with no `hd.toml`
 /// above it is: no package sources, requirements, or capabilities.
-pub fn load_stdin(text: &str) -> Result<Program, String> {
+pub(crate) fn load_text(text: &str, found: hd_deps::FileIn) -> Result<Program, String> {
     let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
-    install();
-    let found = hd_deps::file_in(&root.join("main.hd"), Path::new(""))?.single?;
+    let found = found.single?;
     // One name for every standard input: its one file's stamp is its
     // text's hash (`add_synthetic`), so its last-run record and stored
     // results are keyed by the text, and a new text replaces the record

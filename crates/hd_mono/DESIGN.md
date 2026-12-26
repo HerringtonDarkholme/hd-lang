@@ -924,6 +924,9 @@ printed:
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
   and printed name, without columns (`hd_run::frames::positions_section`).
+  A tail lists the rows whose value a debug build would have named
+  (`flow.panic.report.fallback`), each with its local, so a module that runs
+  far from its sources gives the same advice.
   The cached `link` entry stays anchored.
 
 So a comment edit above a panic changes the line it reports and nothing
@@ -957,7 +960,7 @@ thread (`hd_wasm::build`), and links them into one module.
   calls through it. A REPL session's table may grow; a program's has a
   fixed size.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
-  (`Module::finish_link`; docs/compiler/tiering.md §2.2).
+  (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one

@@ -1,0 +1,450 @@
+## `hd check` and `hd lint` (`cli.check.*`, `cli.lint.*`, `cli.file.check-test`,
+## `cli.package.whole`): this loads what the command line names, the compiler
+## checks it ([`pkg.command.compile`]), and this prints what it found. With
+## `--fix` it applies the safe fix-its first ([`pkg.diag.fix`]).
+##
+## Cost: the load, the compiler's check and the reports. A fix also reads each
+## file of the package once, each of its checks sends the texts that changed,
+## and one after a change of `hd.toml` loads the package again.
+use pkg.command.compile.{Builds, Check, Level, Target, check, named}
+use pkg.command.loaded.{Package as Loaded, alone, load, no_package, whose}
+use pkg.command.places.here
+use pkg.command.report.{HD_FAILURE, fail}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.deps.machine.Machine
+use pkg.deps.place.targets
+use pkg.deps.select.Edited
+use pkg.diag.fix.{Names, Package, run as fix_package}
+use pkg.diag.record.{Report, error}
+use pkg.diag.render.{Summary, check_report, lines, summary_line}
+use pkg.host.Launcher
+use std.console.{eprint, print}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text, write_atomic}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.time.Clock
+
+struct Options:
+    json: bool = false
+    ## Counts by file and code in place of the reports.
+    summary: bool = false
+    max_errors: u64? = .None
+    fix: bool = false
+    file: string? = .None
+    ## The members that `-p NAME` selects (`cli.workspace.select.anywhere`).
+    packages: List[string] = []
+    test_code: bool = false
+    all: bool = false
+    builds: Builds = Builds {}
+    ## Those of `hd lint`.
+    levels: List[(string, Level)]? = .None
+
+## The flags of `hd lint` that give a lint a level.
+fn level(word: string) -> Level?:
+    match word:
+        "--allow" => .Some(.Allow)
+        "--warn" => .Some(.Warn)
+        "--deny" => .Some(.Deny)
+        _ => .None
+
+fn at_least_one(value: string) -> Result[u64, string]:
+    match value.parse::[u64]():
+        .Ok(n) if n >= 1 => .Ok(n)
+        _ => .Err("`--max-errors` takes a whole number of at least 1, not `$value`")
+
+fn options(command: string, args: List[string]) -> Result[Options, string]:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut out = Options {}
+    let mut levels: List[(string, Level)] = []
+    lint := command == "lint"
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if flags.take(&mut words, word, &[.Format, .Jobs, .Package, .Target])?:
+            continue
+        flag := word.split("=").next().unwrap_or(word)
+        match level(flag):
+            .Some(level) if lint =>
+                name := words.value(word, flag, "`$flag` needs a lint name")?
+                levels.push((name.unwrap_or(""), level))
+                continue
+            _ => ()
+        match words.value(word, "--max-errors", "`--max-errors` needs a value")?:
+            .Some(value) =>
+                out.max_errors = .Some(at_least_one(value)?)
+                continue
+            .None => ()
+        match word:
+            "--fix" => out.fix = true
+            "--summary" => out.summary = true
+            "--tests" => out.test_code = true
+            "--all" => out.all = true
+            _ if word.starts_with("-") => return .Err("`hd $command` has no option `$word`")
+            _ if out.file.is_some() => return .Err("`hd $command` takes at most one FILE")
+            _ => out.file = .Some(word)
+    out.json = flags.json
+    out.packages = flags.packages
+    out.builds = Builds { target: flags.target, jobs: flags.jobs }
+    if lint:
+        out.levels = .Some(levels)
+    some := out.file.is_some() || !out.packages.is_empty()
+    if out.fix && (some || out.test_code || out.summary || out.max_errors.is_some() || out.json):
+        return .Err(
+            "`hd $command --fix` works on one whole package and takes no FILE, -p, --tests, --summary, --max-errors, or --format json",
+        )
+    if out.file.is_some() && !out.packages.is_empty():
+        return .Err("`hd $command` takes a FILE or `-p NAME`, not both")
+    .Ok(out)
+
+## The place of a report in what `hd lint` prints.
+fn place(report: &Report) -> (string?, u64?, u64?, string?):
+    (report.place.file, report.place.line, report.place.column, report.code)
+
+## `hd check`, or with the command `lint` `hd lint`.
+pub fn run!(
+    command: string,
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    options := match options(command, args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    # A wrong name is an error before any package is read.
+    for levels in options.levels.clone():
+        if !levels.is_empty():
+            match named!(levels):
+                .Ok(_) => ()
+                .Err(why) => return fail(why)
+    if options.fix:
+        return match fix!(command, options):
+            .Ok(status) => status
+            .Err(why) => fail(why)
+    let (modules_checked, reports): (u64, List[Report]) = match named_by!(command, &options):
+        .Ok(targets) =>
+            wanted := Check {
+                targets,
+                test_code: options.test_code,
+                all: options.all,
+                levels: options.levels.clone(),
+            }
+            match check!(&wanted):
+                .Ok(found) => found
+                .Err(why) => return fail(why)
+        .Err(why) => (0, [error(why)])
+    let mut reports = reports
+    if options.levels.is_some():
+        reports.sort_by_key(place)
+    let errors: u64 = 0
+    for report in &reports:
+        if report.is_error():
+            errors += 1
+    status := if errors > 0: HD_FAILURE else: 0
+    if options.json:
+        warnings := u64(reports.len()) - errors
+        summary := Summary { errors, warnings, status, modules_checked: .Some(modules_checked) }
+        print("${lines(&reports, true)}${summary_line(&summary)}")
+    else if reports.is_empty():
+        eprint("check result: ok.\n")
+    else:
+        eprint(check_report(&reports, options.summary, options.max_errors))
+    status
+
+## What the command checks: FILE's package or FILE alone, the package of the
+## working directory, or in workspace mode every member
+## (`cli.workspace.members`).
+fn named_by!(
+    command: string,
+    options: &Options,
+) -> Result[List[Target], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    let .Some(file) = options.file else:
+        found := targets!("${here()?}", &options.packages)?
+        match found.members:
+            .Some(members) =>
+                loaded := load!(members.map(fn(m): m.directory), &options.builds)?
+                let mut all: List[Target] = []
+                for (package, member) in loaded.into_iter().zip(members):
+                    all.push(Target { number: package.number, member: .Some(member.shown) })
+                return .Ok(all)
+            .None => ()
+        why := "${no_package(command)}; or pass a FILE to check it as a single-file program"
+        loaded := load!([found.package.ok_or(why)?], &options.builds)?
+        return .Ok(loaded.map(fn(package): Target { number: package.number }))
+    path := Path(file)
+    if path.extension() != .Some("hd"):
+        return .Err("`$path` is not an .hd file; `hd $command` takes a FILE.hd")
+    _ := canonicalize!(here()?.join(file)).map_err(fn(e): "$path: $e")?
+    found := whose!(file)?
+    match found.package:
+        .Some(directory) if !found.alone =>
+            loaded := load!([directory], &options.builds)?
+            only := Option.Some(found.listed)
+            .Ok(loaded.map(fn(package): Target { number: package.number, only }))
+        _ => .Ok([Target { number: alone!(file, .None, &options.builds)?.number }])
+
+## A file that a fix may change: the name its reports have, the path that the
+## compiler lists it by, and where it is.
+struct Fixable:
+    shown: string
+    listed: string
+    path: string
+
+let MANIFEST: string = "hd.toml"
+
+## The files of `package` that a fix may change, in the order of the names that
+## reports give them. A capability fix inserts a grant into `hd.toml`, which is
+## no source, so it is never parsed as hd.
+fn files(package: &Loaded) -> List[Fixable]:
+    root := Path(package.files.directory)
+    source := package.files.source_directory
+    let mut files: List[Fixable] = []
+    for listed in &package.files.files:
+        shown := match listed.strip_prefix("src/"):
+            .Some(below) if source != "src" => "$source/$below"
+            _ => *listed
+        files.push(Fixable { shown, listed: *listed, path: "${root.join(shown)}" })
+    files.push(Fixable { shown: MANIFEST, listed: MANIFEST, path: "${root.join(MANIFEST)}" })
+    files.sort_by_key(fn(file): file.shown)
+    files
+
+## The package here, whose files a fix may change.
+struct Here:
+    number: u64
+    directory: string
+    files: List[Fixable]
+    # What each file held at first.
+    before: List[string]
+    levels: List[(string, Level)]?
+    builds: Builds
+    clock: *mut dyn Clock
+    env: *dyn Env
+    launcher: *mut dyn Launcher
+    machine: *mut dyn Machine
+    read: *dyn FsRead
+    sys: *dyn Sys
+    write: *mut dyn FsWrite
+
+impl Here:
+    ## The number of the package with `manifest` for its `hd.toml`: what it
+    ## grants and requires is of the manifest as fixed.
+    fn with_manifest!(&mut self, manifest: string) -> Result[u64, string]:
+        edited := Edited { directory: self.directory, text: manifest }
+        $.with(
+            Clock=self.clock,
+            Env=self.env,
+            FsRead=self.read,
+            Launcher=self.launcher,
+            Machine=self.machine,
+            Sys=self.sys,
+        ):
+            for package in load!([self.directory], &self.builds, edited=.Some(edited))?:
+                return .Ok(package.number)
+            .Err("one package has one program")
+
+    fn with_texts!(&mut self, texts: List[(string, string)]) -> Result[List[Report], string]:
+        let number = self.number
+        for (listed, text) in &texts:
+            if listed == MANIFEST:
+                number = self.with_manifest!(text)?
+        wanted := Check {
+            targets: [Target { number }],
+            all: true,
+            levels: self.levels.clone(),
+            texts,
+        }
+        $.with(Launcher=self.launcher):
+            check!(&wanted).map(fn(found): found._1)
+
+impl Package for Here:
+    fn check!(&mut self, texts: &List[string]) -> List[Report]:
+        let mut changed: List[(string, string)] = []
+        for i in 0..texts.len():
+            if texts[i] != self.before[i]:
+                changed.push((self.files[i].listed, texts[i]))
+        match self.with_texts!(changed):
+            .Ok(reports) => reports
+            .Err(why) => [error(why)]
+
+    ## A file edited while fixing ran is left as it is.
+    fn write!(&mut self, file: usize, text: string) -> Result[void, string]:
+        path := Path(self.files[file].path)
+        $.with(FsRead=self.read, FsWrite=self.write):
+            now := read_text!(path).map_err(fn(e): "$e")?
+            if now != self.before[file]:
+                return .Err("the file changed while fixes ran, so it is left as it is")
+            write_atomic!(path, text.to_utf8()).map_err(fn(e): "$e")
+
+fn fix!(
+    command: string,
+    options: Options,
+) -> Result[u8, string] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    found := targets!("${here()?}", &[])?
+    if found.workspace.is_some():
+        return .Err(
+            "`hd $command --fix` works on one package, and this is a workspace root; run it in a member's directory",
+        )
+    directory := found.package.ok_or(no_package(command))?
+    for package in load!([directory], &options.builds)?:
+        let mut kept: List[Fixable] = []
+        let mut before: List[string] = []
+        for file in files(&package):
+            match read_text!(Path(file.path)):
+                .Ok(text) =>
+                    kept.push(file)
+                    before.push(text)
+                # The check says what is wrong with it.
+                .Err(_) => ()
+        names := Names::new([for file in &kept => file.shown])
+        let mut here = Here {
+            number: package.number,
+            directory: package.files.directory,
+            files: kept,
+            before: before.clone(),
+            levels: options.levels.clone(),
+            builds: options.builds,
+            clock: $.use(Clock),
+            env: $.use(Env),
+            launcher: $.use(Launcher),
+            machine: $.use(Machine),
+            read: $.use(FsRead),
+            sys: $.use(Sys),
+            write: $.use(FsWrite),
+        }
+        done := fix_package!(&mut here, command, &names, before, command == "lint")
+        eprint(done.text)
+        return .Ok(if done.failed: HD_FAILURE else: 0)
+    .Err("one package has one program")
+
+tests:
+    use pkg.command.testing.{SHOP, World}
+    use pkg.diag.record.{Edit, Fix, Place}
+    use std.testing.it_each
+
+    ## A report at `line` of `file` whose fix-it puts an `a` first.
+    fn found(code: string, file: string = "src/a.hd", line: u64 = 1) -> Report:
+        edit := Edit { file, start: 0, end: 0, text: "a" }
+        Report {
+            code: .Some(code),
+            message: "no `a`",
+            place: Place { file: .Some(file), line: .Some(line), column: .Some(1) },
+            fixes: [Fix { message: "insert a", exact: true, edits: [edit] }],
+        }
+
+    fn shop!() -> World:
+        World::new!([("/work/hd.toml", SHOP), ("/work/src/a.hd", "b\n"), ("/tmp/x.hd", "pass\n")])
+
+    fn check_!(
+        args: List[string],
+    ) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+        run!("check", args)
+
+    fn lint_!(
+        args: List[string],
+    ) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+        run!("lint", args)
+
+    it_each("a command prints what the compiler found", [
+        ("--all", "0 |check result: ok.\n"),
+        (
+            "--format json",
+            "0 {\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"status\":0,\"modules_checked\":3}\n|",
+        ),
+        ("--max-errors 0", "101 |error: `--max-errors` takes a whole number"),
+        ("--max-errors", "101 |error: `--max-errors` needs a value"),
+        ("--deny x", "101 |error: `hd check` has no option `--deny`"),
+        ("a.hd b.hd", "101 |error: `hd check` takes at most one FILE"),
+        ("a.hd -p x", "101 |error: `hd check` takes a FILE or `-p NAME`, not both"),
+        ("--fix --tests", "101 |error: `hd check --fix` works on one whole package"),
+        ("a.txt", "101 |error: `a.txt` is not an .hd file; `hd check` takes a FILE.hd\n"),
+        ("gone.hd", "101 |error: gone.hd: "),
+    ], body=fn!(row: (string, string)):
+        let (status, out, err) = shop!().run!(check_, row._0)
+        assert("$status $out|$err".starts_with(row._1), "$status $out|$err")
+    )
+
+    it_each("a job names what the command line does", [
+        ("--tests --jobs 2 --target=wasm64", " target=wasm64 jobs=2 now=5 /work", " 0 tests"),
+        ("src/a.hd", " jobs=0 now=5 /work", " 0 only=src/a.hd"),
+        ("/tmp/x.hd --all", " jobs=0 /tmp/x.hd", " 0 all"),
+    ], body=fn!(row: (string, string, string)):
+        world := shop!()
+        assert_equal(world.run!(check_, row._0)._0, 0)
+        jobs := world.compiler.lines()
+        assert(jobs[0].ends_with(row._1), jobs[0])
+        assert_equal(jobs[1], "check${row._2}")
+    )
+
+    it("a workspace's members are checked at once"):
+        world := World::new!(
+            [
+                ("/work/hd.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n"),
+                ("/work/a/hd.toml", "[package]\nname = \"a\"\n"),
+                ("/work/b/hd.toml", "[package]\nname = \"b\"\n"),
+            ],
+        )
+        assert_equal(world.run!(check_, "")._0, 0)
+        assert_equal(world.compiler.lines()[1], "check 0 member=a 1 member=b")
+        assert(world.run!(check_, "--fix")._2.contains("this is a workspace root"))
+
+    it("no package is a report"):
+        let (status, out, _) = World::new!([]).run!(check_, "--format=json")
+        assert_equal(status, 101)
+        assert(out.contains("or pass a FILE to check it as a single-file program"), out)
+
+    it("the levels of hd lint are names, and its reports are in order"):
+        world := shop!()
+        world.compiler.reports = [
+            found("unused-import", line=2),
+            found("missing-doc", line=2),
+            found("unused-import", file="hd.toml", line=9),
+        ]
+        let (status, _, err) = world.run!(lint_, "--deny=style --summary")
+        assert_equal(status, 101)
+        assert_equal(
+            world.compiler.lines(),
+            ["levels levels(style=3)", "programs jobs=0 now=5 /work", "check 0 levels(style=3)"],
+        )
+        assert(!err.is_empty())
+        listed := world.run!(lint_, "")._2
+        at := fn(text: string): listed.find(text).expect(listed)
+        assert(at("hd.toml:9") < at("a.hd:2:1: missing-doc"))
+        assert(at("missing-doc") < at("a.hd:2:1: unused-import"))
+        assert_equal(world.run!(lint_, "--deny unknown"), (101, "", "error: no such lint\n"))
+        assert_equal(world.run!(lint_, "--deny")._2, "error: `--deny` needs a lint name\n")
+
+    it("a fix is checked before it is written"):
+        world := shop!()
+        world.compiler.reports = [found("unknown-name")]
+        said := "fixed: src/a.hd:1:1: unknown-name: insert a\n"
+        let (status, out, err) = world.run!(check_, "--fix")
+        assert_equal((status, out), (0, ""))
+        assert(err.starts_with(said), err)
+        assert_equal(world.text!("/work/src/a.hd"), "ab\n")
+        jobs := world.compiler.lines()
+        assert_equal(
+            jobs.slice(0, 3),
+            ["programs jobs=0 now=5 /work", "check 0 all", "check 0 all src/a.hd:ab"],
+        )
+        world.compiler.reports = [found("redundant-let-mut")]
+        assert_equal(world.run!(lint_, "--fix")._0, 0)
+        assert_equal(world.text!("/work/src/a.hd"), "aab\n")
+
+    it("a fix of hd.toml loads the package again"):
+        world := shop!()
+        world.write!("/work/hd.toml", "# x\n$SHOP")
+        edit := Edit { file: "hd.toml", start: 0, end: 4, text: "" }
+        fixes := [Fix { message: "take it out", exact: true, edits: [edit] }]
+        let mut report = found("missing-capability", file="hd.toml")
+        report.fixes = fixes
+        world.compiler.reports = [report]
+        assert_equal(world.run!(check_, "--fix")._0, 0)
+        assert_equal(world.text!("/work/hd.toml"), SHOP)
+        assert(world.compiler.lines()[2].contains(" /work edited /work: $SHOP"))
+
+    it("the files of a fix are in the order of what reports call them"):
+        world := shop!()
+        world.write!("/work/hd.toml", "[package]\nname = \"shop\"\n[source]\nroot = \"code\"\n")
+        world.write!("/work/code/b.hd", "b\n")
+        world.compiler.reports = [found("unknown-name", file="code/b.hd")]
+        assert_equal(world.run!(check_, "--fix")._0, 0)
+        assert_equal(world.text!("/work/code/b.hd"), "ab\n")
+        assert_equal(world.compiler.lines()[2], "check 0 all src/b.hd:ab")

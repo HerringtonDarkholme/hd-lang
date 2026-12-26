@@ -1,6 +1,5 @@
 ## What the runtime's functions ask of the program they are written for: the
-## std functions they call and the facts of the finished link (`Runtime` and
-## `Module` of `crates/hd_wasm`).
+## std functions they call and the facts of the finished link.
 use std.collections.Set
 
 use pkg.emit.rt.write.{Asm, new_asm}

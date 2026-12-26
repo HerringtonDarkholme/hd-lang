@@ -348,7 +348,7 @@ fn host_of(setup: &HostSetup, io: HostIo) -> Host {
 /// The address space each linear memory reserves. A heap that threads share
 /// never moves, so it can't grow past its reservation, and neither can a
 /// memory of the test pool: this is what such a Wasm64 heap declares
-/// (`hd_wasm::module::shared_heap_pages`), 16 GiB. Any other heap moves once
+/// (`hd_wasm::shared_heap_pages`), 16 GiB. Any other heap moves once
 /// it outgrows this. A Wasm32 heap needs 4 GiB of it for its loads to go
 /// without bounds checks.
 ///
