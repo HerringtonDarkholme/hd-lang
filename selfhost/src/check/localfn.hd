@@ -435,6 +435,7 @@ fn leave(ck: &mut Ck, scope: Mark) -> void:
 ## new variable for each other parameter.
 fn instance_vars(
     ck: &mut Ck,
+    l: u32,
     made: &Template,
     written: List[u32],
     n: usize,
@@ -446,7 +447,8 @@ fn instance_vars(
         says := "${vars.len()} type arguments are written, but the function takes $takes"
         report(ck, "argument-count", n, says)
         vars.truncate(takes)
-    settle_constants(ck, &made.gs, NONE, &vars)?
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    settle_constants(ck, &made.gs, NONE, .Some(name), &vars)?
     while vars.len() < made.gs.len():
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
@@ -548,7 +550,7 @@ fn hold_uses(ck: &mut Ck, l: u32, of: &Template) -> Result[void, Declined]:
 pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("ruled out: local function form (the parser builds no other)")
-    vars := instance_vars(ck, &made, written, n)?
+    vars := instance_vars(ck, l, &made, written, n)?
     instance(ck, l, &vars, n)
 
 ## A call of the generic local function `of._0`, named at `of._1`, with the
@@ -566,7 +568,7 @@ pub fn call_instance(
         return .Err("ruled out: local function form (the parser builds no other)")
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
     given := written.len()
-    vars := instance_vars(ck, &made, written, n)?
+    vars := instance_vars(ck, l, &made, written, n)?
     match ck.names.pool.get(made.ty):
         .Fn(params, _, _, _, _, _) =>
             of := Slots { owner: ck.env, first: made.first, written: given }
