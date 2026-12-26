@@ -1566,8 +1566,8 @@ Each spec section maps to one checker module:
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
 
 `HD_WORK=1` prints the fuel that each stage spent, and
-`crates/hd_command/tests/checker_work.rs` holds each program shape to a
-cost that grows as its size does.
+the scale check (`tools/src/metrics_scale_checks.hd`) holds each program
+shape to a cost that grows as its size does.
 
 ## 15. Lifetimes: One Region Solver
 

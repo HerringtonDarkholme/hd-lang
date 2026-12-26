@@ -7,8 +7,6 @@
 //! pool's shared types, never their trees, so a type that doubles per call
 //! stops as fast as one that grows a level.
 
-use std::fmt::Write as _;
-
 use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
@@ -32,59 +30,6 @@ fn whole_program() -> Goal {
 
 fn codes(out: &Output) -> Vec<&str> {
     out.diags.code.iter().map(|c| c.as_str()).collect()
-}
-
-/// Each round pairs the receiver with itself: the instance at depth `d`
-/// has a tree of 2^d leaves, but only `d + 1` distinct types.
-const DOUBLING: &str = "\
-trait Grow:
-    fn grow(self, depth: i32) -> i32
-
-struct Pair[A, B]:
-    a: A
-    b: B
-
-impl[A < Copy, B < Copy] Grow for Pair[A, B]:
-    fn grow(self, depth: i32) -> i32:
-        if depth == 0: return depth
-        deeper(Pair { a: self, b: self }, depth - 1)
-
-fn deeper[G < Grow](value: G, depth: i32) -> i32:
-    value.grow(depth)
-
-pub fn main() -> void:
-    _ := deeper(Pair { a: +1, b: +2 }, +3)
-";
-
-#[test]
-fn a_doubling_type_stops_at_the_limit() {
-    // Without the depth limit the doubling cycle reaches 2^34 leaves; the
-    // limit stops it 33 levels past the chain's first argument.
-    let program = run_in(
-        &hd_testkit::warm_std_store(),
-        Executor::Serial(SerialOrder::Priority),
-        DOUBLING,
-        &whole_program(),
-    );
-    assert_eq!(
-        codes(&program),
-        ["instantiation-too-deep"],
-        "{}",
-        program.render()
-    );
-    let text = program.render();
-    assert!(
-        text.contains("nest 33 deeper than where it began, past the limit of 32"),
-        "{text}"
-    );
-    // The chain's first instances in full, the last one's 2^33-leaf
-    // argument cut short.
-    assert!(
-        text.contains("main/deeper[app.main.Pair[i32, i32]]`"),
-        "{text}"
-    );
-    assert!(text.contains("...]`"), "{text}");
-    assert!(text.len() < 1000, "{text}");
 }
 
 /// Generic calls at types that share their parts: pairs of pairs, and a
@@ -233,71 +178,6 @@ fn a_unit_call_cycle_tracks_edits_without_rechecking_unchanged_bodies() {
     }
 }
 
-/// Declarations over a tuple doubled through `n` aliases: a struct field
-/// of it, a generic alias doubled the same way over a parameter, and an
-/// implementation head that names it. The source grows linearly in `n`.
-fn doubled_declarations(n: usize) -> String {
-    let mut s = String::from("type D0 = ()\ntype G0[T] = T\n");
-    for i in 1..=n {
-        let p = i - 1;
-        let _ = writeln!(
-            s,
-            "type D{i} = (D{p}, D{p})\ntype G{i}[T] = (G{p}[T], G{p}[T])"
-        );
-    }
-    let _ = write!(
-        s,
-        "\nstruct Big:\n    a: D{n}\n\nstruct Wide[T]:\n    a: G{n}[T]\n\nstruct W[T]:\n    x: i32\n\n\
-         trait Tr:\n    fn f(&self) -> i32\n\nimpl Tr for W[D{n}]:\n    fn f(&self) -> i32: self.x\n\n\
-         pub fn main() -> void:\n    _ := +1\n"
-    );
-    s
-}
-
-// Resolve: the variance walk of a field and the implementation-head search
-// visited every part of a type, with no memo: `struct Big: a: D28` over
-// `()` did not check in 60 s, nor did `impl Tr for W[D130]` (the
-// checker's search for an associated type). Each now visits a distinct type (and polarity)
-// once (`selfhost/src/resolve/variance.hd`), or 130 levels never end. No call of `W[D130]`'s method: `inst_cycles::head_match` is a
-// separate gap.
-#[test]
-fn declarations_over_a_doubling_type_visit_each_type_once() {
-    let store = hd_testkit::warm_std_store();
-    for levels in [1, 13, 130] {
-        let out = run_in(
-            &store,
-            Executor::Serial(SerialOrder::Priority),
-            &doubled_declarations(levels),
-            &Goal::Analyze,
-        );
-        assert!(!out.diags.has_errors(), "{levels}: {}", out.render());
-    }
-}
-
-/// The ownership walk owns a body's callees before collection reaches
-/// them, in dev and release: it enters no instance past the depth limit,
-/// so a cycle whose type grows stops at collection's report instead of
-/// growing without end.
-#[test]
-fn the_ownership_walk_stops_at_the_depth_limit_in_each_profile() {
-    let text = include_str!(
-        "../cases/instantiation-depth/growth-through-a-bound-stops-at-the-depth-limit.hd"
-    );
-    let release = hd_driver::Packages {
-        level: hd_driver::OptLevel::Optimized,
-        build_profile: hd_driver::BuildProfile::Release,
-        ..hd_driver::Packages::default()
-    };
-    for packages in [hd_driver::Packages::default(), release] {
-        let mut src = MemorySources::default();
-        src.insert("main.hd", text);
-        let store = hd_testkit::warm_std_store();
-        let host = hd_testkit::serial_host(&src, &store);
-        let out = hd_driver::build_packages(&host, "app", &packages, &whole_program());
-        assert_eq!(codes(&out), ["instantiation-too-deep"], "{}", out.render());
-    }
-}
-
 /// A derivation template whose method calls itself at a growing type,
 /// in another file than the derivation (#2856). The derive instance's
 /// body is the template's (`annot.template.instance`), so the depth
@@ -409,63 +289,4 @@ fn a_derived_growing_call_reports_at_the_template_in_cold_and_warm_builds() {
             warm.render()
         );
     }
-}
-
-/// `types.generic.instantiation-depth`: a `List` level of a type the
-/// program writes is one level of that type, as for any other generic
-/// struct, and never an instantiation step that grows. A nest 64 deep, past
-/// the limit of 32, builds in a non-generic body and in a generic one at a
-/// shallow type argument; its drop instances shrink level by level.
-#[test]
-fn a_written_list_nest_past_the_depth_limit_builds_in_any_body() {
-    let ty = format!("{}i32{}", "List[".repeat(64), "]".repeat(64));
-    let value = format!("{}+1{}", "[".repeat(64), "]".repeat(64));
-    let store = hd_testkit::warm_std_store();
-    for body in [
-        format!("pub fn main() -> void:\n    let xs: {ty} = {value}\n    _ := xs.len()\n"),
-        format!(
-            "fn hold[T](_x: T) -> usize:\n    let xs: {ty} = {value}\n    xs.len()\n\n\
-             pub fn main() -> void:\n    _ := hold(+1)\n"
-        ),
-    ] {
-        let out = run_in(
-            &store,
-            Executor::Serial(SerialOrder::Priority),
-            &body,
-            &whole_program(),
-        );
-        assert!(out.wasm.is_some(), "{}", out.render());
-    }
-}
-
-/// A chain of 300 struct types, each holding a list of the next, with
-/// derived `Clone` and `Eq`, builds: each struct's method is not generic,
-/// so it starts a new request chain, and the chain limit of 256 never
-/// sees the program's types as one chain. Drop glue reaching each part
-/// consumes no chain step either.
-#[test]
-fn a_struct_chain_of_lists_past_the_chain_limit_builds() {
-    let n = 300;
-    // Explicit derivation keeps each Clone method non-generic. This tests
-    // request chains independently of the depth of a single trait proof.
-    let mut body = String::from("use std.meta.Structure\n\n");
-    for i in 0..n {
-        let next = if i + 1 < n {
-            format!("List[S{}]", i + 1)
-        } else {
-            "i32".to_owned()
-        };
-        let _ = writeln!(body, "@derive(Eq)\nstruct S{i}:\n    next: {next}\n");
-        let _ = writeln!(body, "impl Clone for S{i} by Structure\n");
-    }
-    body.push_str(
-        "pub fn main() -> void:\n    s := S0 { next: [] }\n    t := s.clone()\n    _ := s == t\n",
-    );
-    let out = run_in(
-        &hd_testkit::warm_std_store(),
-        Executor::Serial(SerialOrder::Priority),
-        &body,
-        &whole_program(),
-    );
-    assert!(out.wasm.is_some(), "{}", out.render());
 }

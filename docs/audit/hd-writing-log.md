@@ -2576,3 +2576,12 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | declaration hashes (#3384) | reference | `names.paths.hash(names.item(..))`, and `function(names, "f", names.pool.reference(..))`: the argument writes what the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
 | 2026-12-26 | declaration hashes (#3384) | name | A closure's parameter named `it` in a `tests:` block. | `prelude-name-shadow` | Yes | Another name. | Opus 5.6 |
 | 2026-12-26 | declaration hashes (#3384) | ownership | One list of names passed to three calls that take it by value. | `use-of-moved-value` | Yes | A closure that makes it. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | syntax | A `,` after a closure block that is the last argument: `each(n, fn(i):` … `),`. | `syntax-error` | Partly: it does not say that the block ends the arguments. | The closure last, and the `)` alone on its line. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | syntax | A line that goes on with `+` at its start, outside parentheses. | `syntax-error` | Yes | Parentheses around the whole. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | syntax | `{ ...base, power: 0 }` for a struct. | `type-mismatch`: it is a `Map` | Partly: it does not name the struct form. | `Program { ...base, power: 0 }`. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | syntax | `$ Console` in a multi-line string. | `syntax-error` | Yes | `\$ Console`. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | syntax | `.Build \| .Release => …` in a match, again. | `syntax-error: match patterns do not use '\|'` | Yes | An arm each. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | type | `for (says, ok) in [(.Once("a"), true)]`: variants in a list with no type. | `missing-contextual-enum-type` | Yes | `let rows: List[(Says, bool)] = [..]`. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | std | `parts := text.split(":").collect()`. | `cannot-infer-type` | Yes | `let parts: List[string] = ..`. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | ownership | `&[vars..., x]` where `vars` is read again. | `use-of-moved-value` | Yes | `vars.clone()...`. | Opus 5.6 |
+| 2026-12-26 | generated scale programs (#3384) | name | A generated `fn f$i` for 5,000 functions: `f32` and `f64` are prelude names. | `prelude-name-shadow`, among 5,000 errors | Yes | `fn bad$i`. | Opus 5.6 |

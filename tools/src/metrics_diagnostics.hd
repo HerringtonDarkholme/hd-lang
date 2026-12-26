@@ -12,6 +12,7 @@ pub struct Diagnostic:
     pub file: string = ""
     pub line: string
     pub position: f64
+    pub severity: string = ""
 
 pub fn describe(found: &List[Diagnostic]) -> string:
     if found.is_empty():
@@ -85,6 +86,7 @@ pub fn diagnostics(text: string) -> Result[List[Diagnostic], ToolError]:
                 file: if truthy(&file): value_text(file) else: "",
                 line: value_text(value.get("line")),
                 position: value_number(value.get("line")),
+                severity: value_text(value.get("severity")),
             }
         )
     .Ok(found)

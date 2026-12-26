@@ -588,8 +588,7 @@ fn the_modules_of_a_cycle_are_checked_apart() {
 
 /// A match just under `MATCH_WORK` builds; with one arm more it is
 /// `match-too-complex`. 500 guarded arms and `arms` arms `(0, k, _)` before a
-/// final `_` take `1009 * arms + 4016` steps: `match_of_work` of
-/// `crates/hd_driver/tests/all/match_work.rs`, for these numbers.
+/// final `_` take `1009 * arms + 4016` steps.
 #[test]
 fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     let dir = empty_package("match-work");

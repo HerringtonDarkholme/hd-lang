@@ -801,7 +801,7 @@ fn sleb(v: u32) -> u64:
 tests:
     use std.testing.assert_equal
     use pkg.emit.emitter.new_em
-    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.emit.layout.{Leaf, new_cx, new_env}
     use pkg.emit.request.Link
     use pkg.tir.body.{Body, ELABORATED}
     use pkg.types.intern.Paths
@@ -845,6 +845,25 @@ tests:
                 assert_equal((from, l.cases.len()), (usize(k), usize(n)))
                 assert_equal((l.least[from], l.most[from]), (0, n - 1 - k))
             assert_equal(em.ladders.walked, usize(n))
+
+    it("cuts a table past what V8 takes into full ones, in steps linear in the cases"):
+        for (n, sizes) in [
+            (65_520, [65_520]),
+            (65_521, [65_520, 1]),
+            (131_041, [65_520, 65_520, 1]),
+        ]:
+            let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
+            # The cell is value 0's, kept in local 0.
+            em.lazies[0] = place.Lazy { at: 0, off: 0, word: 0, ref_ty: NONE }
+            cell := Discr {
+                leaf: Leaf { offset: 0, val: I32, bytes: 4, signed: false },
+                value: 0,
+                enc: .Direct,
+            }
+            let cases: List[(usize, u32)] = [for k in 0..n => (k, 0)]
+            tables(&mut em, n, &cases, 1, &Index.Cell(0, cell, 0)).expect("tables")
+            assert_equal(em.code.f.labels.map(fn(l): l.len()), sizes)
+            assert_equal(em.steps, u64(2 * n))
 
     it("counts the bytes of a constant"):
         assert_equal([for v in [u64(0), 127, 128, 16_384] => uleb(v)], [1, 1, 2, 3])

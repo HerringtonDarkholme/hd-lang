@@ -1,4 +1,5 @@
-// The emitter's and the linker's work grows with the program, not faster. Each function entry,
+// The emitter's and the linker's work grows with the program, not faster, and
+// that of `std.text`'s case methods with their text. Each function entry,
 // each turn of a loop and each 16 bytes of a bulk copy or fill in the program,
 // std and the runtime included, adds one to a counter, so no loop is left out;
 // the counts are the same in every run. Programs of one shape at sizes N and 4N
@@ -38,6 +39,13 @@ const PROGRAMS = {
     most: 4.5,
     levels: ["debug"],
     shapes: { moves: 1000, drives: 1000, texts: 4000, cases: 1000, breaks: 1000 },
+  },
+  // Each byte is read and written a fixed number of times, so nothing is
+  // added to four times but what a call costs.
+  case_steps: {
+    most: 4.02,
+    levels: ["release"],
+    shapes: { whole: 4000, ascii: 4000, mixed: 4000 },
   },
 };
 
@@ -100,6 +108,10 @@ function run(program: WebAssembly.Module, ...args: string[]): { steps: number; o
     "hd:Console": {
       write_sync: (length: number) => (said(length), buffer().fill(0, 0, 1), 1),
       write_error_sync: (length: number) => (said(length), buffer().fill(0, 0, 1), 1),
+    },
+    "hd:prim": {
+      string_lower: () => assert.fail("asked the host"),
+      string_upper: () => assert.fail("asked the host"),
     },
     "hd:rt": { hash_seed: () => 7n, panic: () => {}, stderr: said },
   });
