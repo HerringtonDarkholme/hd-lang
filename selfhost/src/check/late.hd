@@ -11,7 +11,7 @@
 ## Cost: one pass over the instructions of the module's bodies, and one visit
 ## of each call. The bodies that read the last binding are met first, then
 ## those of the one before, so each body is visited once, for the latest
-## binding that it reaches.
+## binding that it reaches. Where no statement runs anything, none is visited.
 use std.mem.replace
 use std.collections.Set
 use pkg.check.body.{Checked, ImplUse, Module}
@@ -20,8 +20,9 @@ use pkg.check.part.{DERIVED, FUNCTION}
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.diag.Diags
 use pkg.resolve.item.{ERROR_IMPL, WRITTEN}
-use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BUILTIN, CHOICE_IMPL, ROOT_GLOBAL, is_call}
+use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BUILTIN, CHOICE_IMPL, ROOT_GLOBAL, is_call, word}
 use pkg.tir.tag.{DEFAULT_CALL, ITEM_REF, READ, REF, STORE}
+use pkg.types.ids.Ids
 use pkg.types.intern.{MEMBER, NONE}
 
 ## What some instructions read, store and run, as definitions. One may be
@@ -55,20 +56,21 @@ struct Graph:
     m: *Module
     # The statement of each binding, plus one.
     at: Map[u32, usize] = {}
-    # The number of each body, and that of a trait or a method of one, which
+    # The number of each body, and that of each trait or method of one, which
     # stands for its implementations.
-    number: Map[(u32, bool), usize] = {}
+    number: Ids = Ids::new()
+    stands: Ids = Ids::new()
     latest: List[Latest] = []
     callers: List[List[usize]] = []
-    answers: List[(u32, u32)] = []
 
 impl Graph:
     fn node(&mut self, def: u32, any: bool = false) -> usize:
-        match self.number.get(&(def, any)):
-            .Some(k) => return *k
+        of := if any: &mut self.stands else: &mut self.number
+        match of.get(def):
+            .Some(k) => return usize(k)
             .None => pass
         k := self.latest.len()
-        self.number[(def, any)] = k
+        of.set(def, word(k))
         self.latest.push((0, NONE))
         self.callers.push([])
         k
@@ -94,26 +96,11 @@ impl Graph:
             to := self.node(*c, true)
             self.callers[to].push(k)
 
-    # A trait's method runs that of each implementation, and a trait each
-    # method of them.
-    fn implement(&mut self, def: u32) -> void:
-        let .Some(item) = self.m.u.item(def) else:
-            return
-        let .Method(owner, _, _, _) = &item.data else:
-            return
-        let .Some(of) = self.m.u.item(owner) else:
-            return
-        let .Impl(data) = &of.data else:
-            return
-        if data.trait_def == NONE:
-            return
-        names := self.m.u.names
-        method := names.child(data.trait_def, MEMBER, names.text(item.name))
+    # The method `def` runs where the trait or the trait's method `key` does.
+    fn answer(&mut self, key: u32, def: u32) -> void:
         to := self.node(def)
-        for key in [data.trait_def, method]:
-            self.answers.push((key, def))
-            from := self.node(key, true)
-            self.callers[to].push(from)
+        from := self.node(key, true)
+        self.callers[to].push(from)
 
     # Gives each body the latest binding that it reads through what it runs.
     fn spread(&mut self, stmts: usize) -> void:
@@ -135,6 +122,23 @@ impl Graph:
                     for c in &self.callers[k]:
                         if !met[*c]:
                             work.push(*c)
+
+# What a trait's method runs is that of each implementation, and what a trait
+# runs each method of them: adds what the body `def` answers.
+fn answered(m: &Module, def: u32, answers: &mut List[(u32, u32)]) -> void:
+    let .Some(item) = m.u.item(def) else:
+        return
+    let .Method(owner, _, _, _) = &item.data else:
+        return
+    let .Some(of) = m.u.item(owner) else:
+        return
+    let .Impl(data) = &of.data else:
+        return
+    if data.trait_def == NONE:
+        return
+    names := m.u.names
+    answers.push((data.trait_def, def))
+    answers.push((names.child(data.trait_def, MEMBER, names.text(item.name)), def))
 
 # Notes the implementation `def`, taken for `key`, its trait or a method of it:
 # its methods, or only that named `only`. What the compiler writes for one,
@@ -230,6 +234,8 @@ pub fn refuse_late(
         number[stmts[i]] = i + 1
     for (name, node) in &m.tops:
         g.at[m.u.names.item(m.path, *name)] = number.get(node).copied().unwrap_or(0)
+    # How many of the answers and of the bodies are kept after each body.
+    let mut upto: List[(usize, usize)] = []
     let init: usize? = .None
     for k in 0..bodies.len():
         c := &bodies[k]
@@ -239,22 +245,20 @@ pub fn refuse_late(
         # A declaration's facts are constants, which no statement runs.
         if c.part >= DERIVED:
             continue
-        g.implement(c.def)
+        answered(&*m, c.def, &mut kept.answers)
         match &c.body:
             .Ok(b) =>
                 let mut f = facts_of(&*m, b, 0, b.len())
                 for t in &c.taken.impls:
                     note(&*m, t, &mut f)
-                g.add(c.def, &f)
                 kept.bodies.push((c.def, f))
             .Err(_) => pass
-    kept.answers = g.answers.clone()
+        upto.push((kept.answers.len(), kept.bodies.len()))
     let .Some(k) = init else:
         return kept
     let mut errors = Diags::new()
     match &bodies[k].body:
         .Ok(b) =>
-            g.spread(stmts.len())
             let mut taken: List[List[ImplUse]] = [for _ in stmts => []]
             for t in &bodies[k].taken.impls:
                 taken[usize(t.stmt)].push(*t)
@@ -263,7 +267,20 @@ pub fn refuse_late(
                 let mut f = facts_of(&*m, b, first[i], end)
                 for t in &taken[i]:
                     note(&*m, t, &mut f)
-                kept.stmts.push((first[i], stmts[i], f.clone()))
+                kept.stmts.push((first[i], stmts[i], f))
+            if kept.stmts.any(fn(s): !s._2.calls.is_empty() || !s._2.dispatch.is_empty()):
+                let (a, n) = (0usize, 0usize)
+                for (answers, all) in &upto:
+                    for (key, def) in kept.answers.slice(a, answers):
+                        g.answer(key, def)
+                    while n < all:
+                        let (def, f) = &kept.bodies[n]
+                        g.add(def, f)
+                        n += 1
+                    a = answers
+                g.spread(stmts.len())
+            for i in 0..stmts.len():
+                f := &kept.stmts[i]._2
                 # A chain reads back the bindings that it stores.
                 let mut last = g.latest_of(
                     &[for r in &f.reads if g.at.get(r) != .Some(&(i + 1)) => *r],
@@ -271,9 +288,9 @@ pub fn refuse_late(
                 let mut runs = [for c in &f.calls => (*c, false)]
                 runs.extend([for c in &f.dispatch => (*c, true)])
                 for c in &runs:
-                    for n in g.number.get(c):
-                        if g.latest[*n]._0 > last._0:
-                            last = g.latest[*n]
+                    for n in (if c._1: &g.stands else: &g.number).get(c._0):
+                        if g.latest[usize(n)]._0 > last._0:
+                            last = g.latest[usize(n)]
                 if last._0 <= i:
                     continue
                 name := m.u.names.display_name(last._1)

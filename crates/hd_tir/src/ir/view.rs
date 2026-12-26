@@ -73,11 +73,3 @@ impl Body {
         }
     }
 }
-
-impl PlaceView {
-    /// Whether the place is all of its root: no projection.
-    #[must_use]
-    pub(crate) fn whole(self) -> bool {
-        self.from == self.to
-    }
-}

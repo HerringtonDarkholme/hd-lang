@@ -9,7 +9,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_iface::{Lookup, ModOut, Src};
 use hd_project::{Role, Root};
 
-use crate::{BodyOut, Run, lock};
+use crate::{BodyOut, Run, lock, tir_view};
 
 impl Run<'_> {
     /// [`Self::body`] of module `m`, of which the stage gave `given`. Cost: one
@@ -204,10 +204,9 @@ impl Run<'_> {
         };
         for b in bodies {
             let path = names.path(b.item);
-            if self.renders_tir(&path)
-                && let Some(b) = b.read(&names)
-            {
-                lock(&self.tir_text).insert(path, hd_check::render(&names, &b, &field_names));
+            if self.renders_tir(&path) {
+                let text = tir_view::text(&names, b.bytes.to_vec(), &field_names);
+                lock(&self.tir_text).insert(path, text);
             }
         }
     }

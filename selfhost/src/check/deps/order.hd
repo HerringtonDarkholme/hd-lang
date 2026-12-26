@@ -45,11 +45,11 @@ impl['a] Order['a]:
             out.up.push(if t.is_root[i]: NONE else if t.owner[i] == NONE: t.blk[i] else: t.owner[i])
             if b.tags[i] == BLOCK:
                 let after: u8 = 0
-                list := b.record(b.a[i])
-                let k = list.len()
+                first := usize(b.a[i]) + 1
+                let k = b.record_len(b.a[i])
                 while k > 0:
                     k -= 1
-                    s := usize(list[k])
+                    s := usize(b.extra[first + k])
                     if out.topo.blk[s] == word(i):
                         out.rest[s] = after
                     if b.ty[s] == NEVER:

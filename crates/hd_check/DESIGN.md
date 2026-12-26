@@ -55,7 +55,7 @@ Section 1.6 states the interface between the two.
 | Resolution (`selfhost/src/resolve`, before) | uses, module scope, paths in headers, unit interfaces, impl tables, derived heads, the header checks that need no goal, the overlap check | anything in a body except path lookup through the frozen scope |
 | **Type checker (`hd_check`, this document)** | name lookup of locals, every expression, statement and pattern in a body; inference variables; coercions; rows used by bodies; suspension checks; exhaustiveness and match decisions; mutability; definite initialization; omitted results and rows; parameter-environment elaboration (`body::add_bound`); normalization of projections; body diagnostics; the header checks that need goals (`hd_check::header`) | trait impl search, impl matching, TIR encoding, instantiation |
 | Trait solver (`hd_types::solver`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
-| TIR builder (`hd_tir::ir::TirBuilder`, called by the checker) | the instruction encoding, checkpoints, the TIR verifier | types, names, any decision the checker makes |
+| TIR builder (`pkg.tir.builder`, called by the checker) | the instruction encoding, checkpoints | types, names, any decision the checker makes |
 | Collection and emission (`hd_mono`, after) | instances, layout, Wasm | re-deriving anything TIR states |
 
 **Rule TC-1. The checker decides; the builder records.** Every semantic
@@ -195,7 +195,7 @@ The checker is the builder's only caller. It writes through
 | `call` with a `Callee` and `Providers` | every resolved call |
 | `coerce` | each implicit conversion (section 4.2) |
 | `open_block`/`close_block`, `open_scope`/`defer`/`close_scope`, `open_loop`/`close_loop`, `open_sub`/`capture`/`close_sub` | every block, cleanup scope, loop and closure, in source nesting |
-| `TirBuilder::finish(root, capture_modes)` | once per body: the capture modes, then the verifier |
+| `TirBuilder.close(root, capture_modes)` | once per body: the root block and the capture modes |
 
 **A call decided later.** A trait method call whose impl waits on
 inference is emitted with a pending choice; the checker patches the
@@ -1239,7 +1239,7 @@ they give:
   `Shared` when both may
   ([`fn.capture.cell`](../../spec/lang/07-functions.md#r-fn.capture.cell)).
   The mode depends on statements after the closure, so the checker
-  passes the final modes to `TirBuilder::finish`.
+  passes the final modes to `TirBuilder.close`.
 
 ### 8.4 Definite Initialization
 
@@ -1563,7 +1563,7 @@ Each spec section maps to one checker module:
 | driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
 | unit tests | `hd_types` unifier, pool and solver tests |
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
-| TIR verifier | `TirBuilder::finish` verifies every body when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
+| TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
 
 `HD_WORK=1` prints the fuel that each stage spent, and
 `crates/hd_command/tests/checker_work.rs` holds each program shape to a

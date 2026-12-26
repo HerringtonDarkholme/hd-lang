@@ -95,35 +95,26 @@ impl Env<'_> {
             Made::Done(made) => made,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let checked = members.iter().zip(made).map(|(m, made)| {
+        let checked = made.into_iter().map(|made| {
             let owned = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
-            self.held(&m.body, owned)
+            self.held(owned)
         });
         Ok(checked.collect())
     }
 
-    /// `owned`, which the stage made of `body`, once it holds as a body.
-    fn held(&self, body: &Body, owned: Owned) -> StageResult<Decided> {
+    /// What the stage made of a body, or why no instance has it.
+    fn held(&self, owned: Owned) -> StageResult<Decided> {
         let Owned {
-            mut decided,
+            decided,
             uncopied,
             lowered,
         } = owned;
-        let check = |made| {
-            self.checked_made(body, made)
-                .map_err(|why| self.failed(body, &why))
-        };
-        decided.body = check(decided.body)?;
         if !uncopied.is_empty() {
             self.uncopied(&decided.body, &uncopied)?;
         }
         if let Err(why) = lowered {
             return Err(self.unlowered(&decided.body, why));
         }
-        decided.exclusive = match decided.exclusive {
-            Some(copy) => Some(check(copy)?),
-            None => None,
-        };
         Ok(decided)
     }
 

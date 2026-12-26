@@ -551,6 +551,12 @@ impl TableWriter:
             self.ty_words.push(*w)
         self.finish_row(tag, start, self.ty_words.len())
 
+    # A row of one word.
+    fn word_row(&mut self, tag: u8, word: u32) -> u32:
+        start := self.ty_words.len()
+        self.ty_words.push(word)
+        self.finish_row(tag, start, start + 1)
+
     ## Reserves a row's words before nested calls append their rows; only
     ## the range is kept across them.
     fn reserve_words(&mut self, len: usize) -> usize:
@@ -698,7 +704,7 @@ impl TableWriter:
     ## The row of `t`, which is not written yet.
     fn ty_row(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
         row := match pool.get(t):
-            .Prim(p) => self.row(TAG_PRIM, &[u32(p)])
+            .Prim(p) => self.word_row(TAG_PRIM, u32(p))
             .Never => self.row(TAG_NEVER, &[])
             .Poison => self.row(TAG_POISON, &[])
             .Adt(id, args) =>
@@ -708,7 +714,11 @@ impl TableWriter:
                     .Product(rest) =>
                         (if rest: 3u32 else: 2u32, NONE)
                 list := self.list(pool, paths, args)?
-                self.row(TAG_ADT, &[shape, declared, list])
+                start := self.ty_words.len()
+                self.ty_words.push(shape)
+                self.ty_words.push(declared)
+                self.ty_words.push(list)
+                self.finish_row(TAG_ADT, start, start + 3)
             .Opaque(owner, site, borrows, args, bound) =>
                 owner_row := self.def(paths, owner)
                 list := self.list(pool, paths, args)?
@@ -725,14 +735,17 @@ impl TableWriter:
                 )
             .Param(owner, index) =>
                 owner_row := self.def(paths, owner)
-                self.row(TAG_PARAM, &[owner_row, u32(index)])
+                start := self.ty_words.len()
+                self.ty_words.push(owner_row)
+                self.ty_words.push(u32(index))
+                self.finish_row(TAG_PARAM, start, start + 2)
             .Ref(inner, mutable, counted) =>
                 inner_row := self.ty(pool, paths, inner)?
                 tag := if counted:
                     (if mutable: TAG_CREF_MUT else: TAG_CREF)
                 else:
                     (if mutable: TAG_REF_MUT else: TAG_REF)
-                self.row(tag, &[inner_row])
+                self.word_row(tag, inner_row)
             .Fn(params, result, r, suspends, inputs, deps) =>
                 let mut words: List[u32] = [
                     self.list(pool, paths, params)?,
@@ -806,10 +819,10 @@ impl TableWriter:
         for (parent, path) in &self.path_rows:
             out.u32(parent)
             out.u8(paths.kind(path))
-            out.str(paths.segment(path))
+            paths.write_segment(path, &mut out)
         out.len(self.sym_rows.len())
         for s in &self.sym_rows:
-            out.str(paths.symbols.resolve(*s))
+            paths.symbols.write(*s, &mut out)
         out.len(self.ty_rows.len())
         for r in &self.ty_rows:
             out.u8(r.tag)

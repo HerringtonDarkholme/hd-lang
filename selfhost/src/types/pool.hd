@@ -509,6 +509,13 @@ pub struct Pool:
     ## Type nodes the walks have rebuilt or visited, one per node not answered
     ## by a memo: what the generated cost tests count.
     pub work: u64
+    # The record of the type being interned, and the items of the list being
+    # mapped: kept, so that the next one makes no list.
+    head: List[u32] = []
+    items: List[u32] = []
+    # The stack and the parts of `Subst.walk`.
+    steps: List[(u32, bool)] = []
+    kids: List[u32] = []
 
 ## A pool with the pre-seeded items (§3.3 item 5): the primitives first,
 ## so each primitive's type is its number, then `never`, `poison`, the
@@ -712,6 +719,14 @@ impl Pool:
                 out.push(self.global.tys[start + k])
         out
 
+    ## Appends a list's items to `out`.
+    pub fn list_onto(&self, l: u32, out: &mut List[u32]) -> void:
+        start := usize(self.rec(l, 0))
+        end := start + usize(self.rec(l, 1))
+        tys := if is_local(l): &self.local.tys else: &self.global.tys
+        for k in start..end:
+            out.push(tys[k])
+
     ## Interns a row. A key that is itself a row (a solved row variable) is
     ## flattened into this one (`req.row.set.parameter`); keys sort by id
     ## and parameters by (owner, index), each without duplicates.
@@ -905,7 +920,9 @@ impl Pool:
         let tag: u8 = 0
         let data: u32 = 0
         let meta: u32 = 0
-        let mut head: List[u32] = []
+        # The record is written into one buffer, which the pool keeps.
+        let mut head = replace(&mut self.head, [])
+        head.clear()
         match t:
             .Prim(p) =>
                 tag = T_PRIM
@@ -919,7 +936,8 @@ impl Pool:
                 match id:
                     .Declared(def) =>
                         tag = T_DECLARED
-                        head = [def, args]
+                        head.push(def)
+                        head.push(args)
                     .Sum =>
                         tag = T_SUM
                         data = args
@@ -933,7 +951,11 @@ impl Pool:
                     self.meta_of(row),
                 )
                 meta = HAS_FN | meta_level(joined)
-                head = [params, result, row, inputs_word(inputs, suspends), deps]
+                head.push(params)
+                head.push(result)
+                head.push(row)
+                head.push(inputs_word(inputs, suspends))
+                head.push(deps)
             .TraitValue(def, args, bindings) =>
                 tag = T_TRAIT_VALUE
                 let m = self.meta_of(args)
@@ -941,7 +963,9 @@ impl Pool:
                     m = meta_join(m, self.meta_of(b))
                 meta = meta_level(m)
                 sorted := bindings.sorted_by_key(fn(b): b._0)
-                head = [def, args, u32(sorted.len())]
+                head.push(def)
+                head.push(args)
+                head.push(u32(sorted.len()))
                 for (d, b) in &sorted:
                     head.push(d)
                     head.push(b)
@@ -949,7 +973,11 @@ impl Pool:
                 tag = T_OPAQUE
                 joined := meta_join(self.meta_of(args), self.meta_of(bound))
                 meta = HAS_OPAQUE | (if borrows: HAS_REF else: 0) | meta_level(joined)
-                head = [owner, site, args, bound, if borrows: 1 else: 0]
+                head.push(owner)
+                head.push(site)
+                head.push(args)
+                head.push(bound)
+                head.push(if borrows: 1 else: 0)
             .Closure(item, sub, args, sig, captures, writes) =>
                 tag = T_CLOSURE
                 joined := meta_join(
@@ -957,19 +985,30 @@ impl Pool:
                     self.meta_of(captures),
                 )
                 meta = HAS_FN | meta_level(joined)
-                head = [item, sub, args, sig, captures, if writes: 1 else: 0]
+                head.push(item)
+                head.push(sub)
+                head.push(args)
+                head.push(sig)
+                head.push(captures)
+                head.push(if writes: 1 else: 0)
             .Param(owner, index) =>
                 tag = T_PARAM
                 meta = HAS_PARAM
-                head = [owner, u32(index)]
+                head.push(owner)
+                head.push(u32(index))
             .Const(value) =>
                 tag = T_CONST
                 bits := value.bits()
-                head = [u32(value.prim()), u32(bits & 0xFFFFFFFF), u32(bits >> 32)]
+                head.push(u32(value.prim()))
+                head.push(u32(bits & 0xFFFFFFFF))
+                head.push(u32(bits >> 32))
             .Assoc(assoc, trait_def, self_ty, args) =>
                 tag = T_ASSOC
                 meta = HAS_ASSOC | meta_level(meta_join(self.meta_of(self_ty), self.meta_of(args)))
-                head = [assoc, trait_def, self_ty, args]
+                head.push(assoc)
+                head.push(trait_def)
+                head.push(self_ty)
+                head.push(args)
             .Ref(inner, mutable, counted) =>
                 tag = if counted:
                     (if mutable: T_CREF_MUT else: T_CREF)
@@ -994,7 +1033,9 @@ impl Pool:
                 data = r
                 meta = meta_level(self.meta_of(r))
         slot_word := self.slots_of_data(t)
-        self.intern(tag, data, &head, &[], meta, slot_word)
+        t := self.intern(tag, data, &head, &[], meta, slot_word)
+        self.head = head
+        t
 
     ## The `slots` of a type built from `t`'s parts, from their own words:
     ## one read per part, so each distinct type is counted once, when it is
@@ -1059,6 +1100,18 @@ impl Pool:
     ## The definition and arguments of a type already checked as an ADT.
     pub fn adt_parts(&self, t: u32) -> (u32, u32):
         (self.rec(t, 0), self.rec(t, 1))
+
+    ## The type and row parameters that the items from `from` on are or list,
+    ## each by its owner and number. Cost: one pass over those items.
+    pub fn params_from(&self, from: u32) -> List[(u32, u16)]:
+        let mut out: List[(u32, u16)] = []
+        for t in from..self.item_count():
+            tag := self.tag_of(t)
+            if tag == T_PARAM:
+                out.push((self.rec(t, 0), u16(self.rec(t, 1) & 0xFFFF)))
+            else if tag == T_ROW:
+                out.extend([for p in self.row_data(t).params => (p.owner, p.index)])
+        out
 
     ## Whether `t` is a declared type or a sum, or a parameter.
     pub fn is_adt_or_param(&self, t: u32) -> bool:
@@ -1406,11 +1459,14 @@ impl Pool:
     # the map failed.
     fn map_list[M < TyMap](&mut self, l: u32, m: &mut M) -> u32:
         n := self.list_len(l)
-        let mut items: List[u32] = List::with_capacity(n)
+        let mut items = replace(&mut self.items, [])
+        items.clear()
         for k in 0..n:
             x := self.list_at(l, k)
             items.push(m.ty(self, x))
-        if m.failed(): l else: self.list(&items)
+        mapped := if m.failed(): l else: self.list(&items)
+        self.items = items
+        mapped
 
     ## The map of a function type rebuilt from one with parameters `gp`,
     ## result `gr` and map `gd` by replacing type holes in it, now with
@@ -1827,6 +1883,19 @@ impl Pool:
                 if o == owner: args.get(usize(k)).unwrap_or(t) else: t
             _ => self.subst_parts(t, owner, args.clone())
 
+    ## [`Pool.subst_owner`] by the items of the list `args`, which are copied
+    ## out only for a type with parts.
+    pub fn subst_args(&mut self, t: u32, owner: u32, args: u32) -> u32:
+        if !self.has_param(t):
+            return t
+        match self.get(t):
+            .Param(o, k) =>
+                if o == owner && usize(k) < self.list_len(args):
+                    self.list_at(args, usize(k))
+                else:
+                    t
+            _ => self.subst_parts(t, owner, self.list_items(args))
+
     # [`Pool.subst_owner`] of a type with parts, apart since its closure keeps
     # what it is given.
     fn subst_parts(&mut self, t: u32, owner: u32, args: List[u32]) -> u32:
@@ -1976,8 +2045,9 @@ impl Subst:
     # rebuilt, each child it maps is a memo hit, a parameter or a part
     # with no parameter, so `ty` never nests.
     fn walk(&mut self, pool: &mut Pool, t: u32) -> u32:
-        let mut stack: List[(u32, bool)] = [(t, false)]
-        let mut kids: List[u32] = []
+        let mut stack = replace(&mut pool.steps, [])
+        let mut kids = replace(&mut pool.kids, [])
+        stack.push((t, false))
         while true:
             let .Some((u, ready)) = stack.pop() else:
                 break
@@ -1995,6 +2065,8 @@ impl Subst:
             pool.work += 1
             out := pool.map_children(u, self)
             self.memo.set(u, out)
+        pool.steps = stack
+        pool.kids = kids
         self.memo.get(&t).unwrap_or(t)
 
 impl TyMap for Subst:

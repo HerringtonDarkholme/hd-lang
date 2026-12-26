@@ -1193,7 +1193,7 @@ mod tests {
             b.body_mut().extra.extend(coercion);
             let made = b.emit(Tag::Coerce, value.0, record, Ty::I32, node);
             let root = b.close_block(block, Some(made), Ty::I32, node);
-            b.finish(root, &[]).expect("a coercion's body")
+            b.finish(root)
         };
         let (first, none, last) = (body("first", NONE), body("none", 1), body("last", NONE));
         let mut w = Writer::default();

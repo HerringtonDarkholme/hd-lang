@@ -239,13 +239,6 @@ impl Env<'_> {
 impl Env<'_> {}
 
 impl Env<'_> {
-    /// Whether `t` names a type parameter, an associated type or an opaque
-    /// type, which an instance decides.
-    pub(super) fn is_open(&self, t: Ty) -> bool {
-        let types = self.run.pool.types();
-        types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
-    }
-
     /// Owns the bodies `members` of one component ([`Env::own_in_stage`]).
     pub(super) fn own_passes(
         &self,
@@ -474,7 +467,7 @@ impl Env<'_> {
     /// collection writes and owns any body one runs (a `dbg` body,
     /// `ProgramEnv::dbg_body`). So none is stored or looked up.
     fn collection_writes(&self, def: DefId) -> bool {
-        ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
+        ProgramEnv::intrinsic(self, def).is_some_and(|k| !k.starts_with("simd_"))
     }
 
     /// [`Env::inlined_instance`] without the run's layout cache in place.

@@ -201,7 +201,7 @@ fn shown(
         named[label(h.names, &fields[k])] = types[k]
     # The `$name`s of the text itself, then the names between braces.
     let mut plain: List[string] = []
-    for t in src.direct_tokens(text):
+    for t in src.each_token(text):
         let .Some(kind) = src.tkind(t) else:
             continue
         if ![STRING, STR_HEAD, STR_MID, STR_TAIL].contains(&kind):

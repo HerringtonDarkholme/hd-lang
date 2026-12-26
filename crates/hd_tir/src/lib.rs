@@ -8,4 +8,4 @@ pub mod ir;
 pub mod own;
 pub mod wire;
 
-pub use ir::{Body, BodyKind, Callee, ChoiceKind, PrimOp, Ref, Tag, TirBuilder};
+pub use ir::{Body, BodyKind, Callee, ChoiceKind, Ref, Tag};

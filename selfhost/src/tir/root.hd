@@ -35,7 +35,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.builder
-use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.slots.{Loc, OperandTable, operand_table}
 use pkg.tir.splice.{Edits, edits, push_record}
 use pkg.tir.tag.{
     CALL,
@@ -94,19 +94,17 @@ let SPOILED: u32 = 0xFFFFFFFE
 fn may_fold(b: &Body, v: usize) -> bool:
     b.tags[v] == READ && b.b[v] != READ_MOVE
 
-fn uses(b: &Body) -> Uses:
+fn uses(b: &Body, ops: &OperandTable) -> Uses:
     n := b.len()
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     let mut first: List[u32] = List::filled(n, NONE)
     let mut rows: List[(u32, u32)] = []
     # From the last instruction, so each row comes before the later ones.
     for k in 0..n:
         i := n - 1 - k
-        operands(b, i, &mut scratch, &mut ops)
         # Not a raw pointer's: its place is what the pointer addresses.
         placed := is_access(b.tags[i]) && view(b, b.a[i]).at_value()
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             v := usize(op.value)
             if first[v] == SPOILED || !may_fold(b, v):
                 continue
@@ -141,15 +139,15 @@ pub fn root_places(b: &mut Body) -> Result[void, string]:
     fold_all(b, &[])
 
 ## Adds the folds of [`root_places`] to `batch`, the loans to be placed in
-## `b`, whose block structure is `topo`. They fold what [`root_places`]
-## would once `batch` is applied.
-pub fn root_edits(b: &mut Body, topo: &Topology, batch: &mut Edits) -> void:
-    fold_reads(b, topo, &[], batch)
+## `b`, whose block structure is `topo` and whose operands are `ops`. They
+## fold what [`root_places`] would once `batch` is applied.
+pub fn root_edits(b: &mut Body, topo: &Topology, ops: &OperandTable, batch: &mut Edits) -> void:
+    fold_reads(b, topo, ops, &[], batch)
 
 fn fold_all(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
     topo := topology(b)
     let mut batch = edits()
-    fold_reads(b, &topo, quiet, &mut batch)
+    fold_reads(b, &topo, &operand_table(b), quiet, &mut batch)
     if !batch.is_empty():
         _ := batch.apply(b, &topo)?
     .Ok(())
@@ -176,9 +174,15 @@ pub fn root_across(b: &mut Body, pure: impl Fn(&Callee) -> bool) -> Result[void,
 # place as it was beside the inert ones, and then only a read one of them
 # stands after folds; it is empty for the first rooting. The instructions
 # that `batch` inserts already count: none of them is inert.
-fn fold_reads(b: &mut Body, topo: &Topology, quiet: &List[bool], batch: &mut Edits) -> void:
+fn fold_reads(
+    b: &mut Body,
+    topo: &Topology,
+    ops: &OperandTable,
+    quiet: &List[bool],
+    batch: &mut Edits,
+) -> void:
     n := b.len()
-    all := uses(b)
+    all := uses(b, ops)
     let mut added: List[u64] = List::with_capacity(batch.inserts.len())
     for ed in &batch.inserts:
         added.push(place_key(ed.block, ed.pos))

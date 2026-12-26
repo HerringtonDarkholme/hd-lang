@@ -6,7 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "TIR: the typed IR in columns, its builder, verifier, printer and wire form (hd compiler internals, no stable API; install `hd-lang`)"
+description = "TIR: the typed IR in columns, its views and wire form (hd compiler internals, no stable API; install `hd-lang`)"
+
+[features]
+# The builder that tests make bodies with (`ir::TirBuilder`).
+testing = []
 
 [dependencies]
 hd_base = { workspace = true }

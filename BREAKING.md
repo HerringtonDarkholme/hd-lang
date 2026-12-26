@@ -45,6 +45,51 @@ anything says so with a `Breaking: none (<reason>)` trailer.
     checkout there, build `hd` from the pinned tag, which needs none, and run
     the script with `HD_STAGE0` set to its path and `HD_STAGE0_LOCAL=1`.
 
+- `hd` now refuses programs that the specification refuses and that
+  v0.0.14 accepted by mistake. The checker is written in hd now, and these
+  are the rules that the old one missed:
+  - A bare `return` in a function with a result (`type-mismatch`). Return a
+    value, or declare the result `void`.
+  - A top-level name bound twice, as in `a := 1` and later `a := 2`
+    (`duplicate-binding`), and a `use` of a name that a top-level statement
+    binds too (`duplicate-module-name`). Rename one of them.
+  - A method call on a type parameter when two of its bounds supply the
+    method (`ambiguous-method`). Name the trait: `A::get(&value)`.
+  - An associated function called as a method on a type parameter, as in
+    `value.made()` (`unknown-method`). Write `T::made()`.
+  - A pattern of another type that has a variant or a field of the same
+    name (`type-mismatch`). Name the type of the matched value.
+  - A receiver `self` in a function outside a trait or an implementation, or
+    after another parameter (`syntax-error`).
+  - A number as the result of a function that returns `never`
+    (`type-mismatch`).
+  - `Fn` as a type without its inputs (`partial-generic-arguments`). Write
+    the function type, as `fn(i32) -> i32`.
+  - `clone()`, `@derive(Eq)` or `@derive(Default)` of a type whose member
+    implements the trait only for `'static` references, when the reference is
+    not static (`local-reference-escapes`, `derive-field-missing-trait`,
+    `member-not-derivable`). Write the implementation by hand, or loosen the
+    member's.
+  - A `@cfg(.Debug)` and `@cfg(.Release)` pair that writes no requirement
+    row and whose bodies need different ones (`invalid-cfg-declaration`).
+    Write the row on both.
+  - A `using` binding whose type is known only from a later line and whose
+    `dispose` needs a key that the function's row does not have
+    (`missing-requirement`). Add the key to the row.
+- A test body that ends in a value is now a `type-mismatch`, as the
+  specification says: a body's result is `void`, or `Result[void, *dyn
+  Error]` when it uses `?`. The compiler used to drop the value. Drop it
+  yourself:
+
+  ```hd
+  # before
+  it("sums prices"):
+      total([1, 2, 3])
+  # after
+  it("sums prices"):
+      _ := total([1, 2, 3])
+  ```
+
 ## v0.0.14 — 2026-12-24
 
 - The Rust companion `NAME.host.rs` that `hd build --engine wasmtime`

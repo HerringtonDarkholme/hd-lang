@@ -479,7 +479,7 @@ diagnostic.
 | IR | Verifier checks | Where |
 | --- | --- | --- |
 | tokens and tree | text round-trips byte for byte | `GreenTree::reconstruct`, `hd_syntax` tests |
-| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `hd_tir::ir::verify_checked`, on verified builder finishes |
+| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
 | cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
 
@@ -687,7 +687,7 @@ The full encoding, instruction catalog and builder are in
 | `syn` | `NodeIdx` | diagnostics |
 | `extra` | `u32` | operand lists, callee and coercion records |
 | locals: `local_ty`, `local_name`, `local_syn`, `local_flags` | `local_flags` is a `u16` | emission, the checker |
-| subs: `sub_root`, `sub_params`, `sub_flags` (nesting comes from `Topology`) | | emission of closures |
+| subs: `sub_root`, `sub_params`, `sub_flags` (nesting comes from `Topology`, `selfhost/src/tir/topo.hd`) | | emission of closures |
 | captures: `cap_local`, `cap_mode` | | emission of closures |
 | `label_inst` | | emission |
 | `consts`, `strings` | `(Ty, u64)`; literal text | emission; indexed by a constant `Ref` |
