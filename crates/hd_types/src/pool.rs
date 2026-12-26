@@ -113,30 +113,11 @@ impl Prim {
         }
     }
     #[must_use]
-    pub const fn is_integer(self) -> bool {
-        matches!(
-            self,
-            Prim::I8
-                | Prim::I16
-                | Prim::I32
-                | Prim::I64
-                | Prim::U8
-                | Prim::U16
-                | Prim::U32
-                | Prim::U64
-                | Prim::Usize
-        )
-    }
-    #[must_use]
-    pub const fn is_unsigned(self) -> bool {
+    pub(crate) const fn is_unsigned(self) -> bool {
         matches!(
             self,
             Prim::U8 | Prim::U16 | Prim::U32 | Prim::U64 | Prim::Usize
         )
-    }
-    #[must_use]
-    pub const fn is_float(self) -> bool {
-        matches!(self, Prim::F32 | Prim::F64)
     }
 }
 
@@ -481,7 +462,7 @@ enum PoolTag {
 }
 
 /// Meta flags (§3.9.2).
-pub mod meta {
+pub(crate) mod meta {
     pub(crate) const HAS_INFER: u32 = 1;
     pub(crate) const HAS_POISON: u32 = 2;
     pub(crate) const HAS_PARAM: u32 = 4;
@@ -916,18 +897,6 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// The build's Wasm target ([`InternPool::target`]).
-    #[must_use]
-    pub fn target(self) -> WasmTarget {
-        self.global.target
-    }
-
-    /// The bits of a `usize` on the build's target ([`InternPool::usize_bits`]).
-    #[must_use]
-    pub fn usize_bits(self) -> u8 {
-        self.global.target.ptr_bits()
-    }
-
     /// The columns and row of an index.
     fn at(self, id: u32) -> (&'a Cols, u32) {
         if id & LOCAL == 0 {
@@ -1123,10 +1092,6 @@ impl InternPool {
     pub fn product(&self, elems: TyList, rest: Option<Ty>) -> Ty {
         self.types().product(elems, rest)
     }
-    #[must_use]
-    pub fn product_parts(&self, t: Ty) -> Option<(&[Ty], Option<Ty>)> {
-        self.types().product_parts(t)
-    }
     pub fn intern_ty(&self, t: &TyData) -> Ty {
         self.types().intern_ty(t)
     }
@@ -1147,21 +1112,6 @@ impl InternPool {
     pub fn adt(&self, t: Ty) -> Option<(DefId, TyList)> {
         self.types().adt(t)
     }
-    /// [`Types::adt_parts`].
-    #[must_use]
-    pub fn adt_parts(&self, t: Ty) -> (DefId, TyList) {
-        self.types().adt_parts(t)
-    }
-    /// [`Types::ref_inner`].
-    #[must_use]
-    pub fn ref_inner(&self, t: Ty) -> Ty {
-        self.types().ref_inner(t)
-    }
-    /// [`Types::trait_value`].
-    #[must_use]
-    pub fn trait_value(&self, t: Ty) -> Option<(DefId, TyList)> {
-        self.types().trait_value(t)
-    }
     /// [`Types::trait_value_parts`].
     #[must_use]
     pub fn trait_value_parts(&self, t: Ty) -> (DefId, TyList) {
@@ -1172,10 +1122,6 @@ impl InternPool {
     pub fn sole_arg(&self, t: Ty, def: DefId) -> Option<Ty> {
         self.types().sole_arg(t, def)
     }
-    /// [`Types::applied`].
-    pub fn applied(&self, def: DefId, arg: Ty) -> Ty {
-        self.types().applied(def, arg)
-    }
     #[must_use]
     pub fn has_poison(&self, t: Ty) -> bool {
         self.types().has_poison(t)
@@ -1184,19 +1130,9 @@ impl InternPool {
     pub fn has_param(&self, t: Ty) -> bool {
         self.types().has_param(t)
     }
-    /// `t`, or a closure type's signature: the function type a value of
-    /// `t` is called as (`fn.closure.own-type`).
-    #[must_use]
-    pub fn fn_view(&self, t: Ty) -> Ty {
-        self.types().fn_view(t)
-    }
     #[must_use]
     pub fn has_opaque(&self, t: Ty) -> bool {
         self.types().has_opaque(t)
-    }
-    #[must_use]
-    pub fn has_assoc(&self, t: Ty) -> bool {
-        self.types().has_assoc(t)
     }
     pub fn subst(&self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
         self.types().subst(t, f)
@@ -1204,9 +1140,6 @@ impl InternPool {
     #[must_use]
     pub fn subst_owner(&self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
         self.types().subst_owner(t, owner, args)
-    }
-    pub fn subst_row(&self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
-        self.types().subst_row(r, f)
     }
     /// [`Types::erase_fn_deps`].
     #[must_use]
@@ -1232,17 +1165,6 @@ impl<'a> Types<'a> {
 
     fn list_meta(self, l: TyList) -> u32 {
         self.meta_word(l.0)
-    }
-
-    pub(crate) fn list_has_infer(self, l: TyList) -> bool {
-        self.list_meta(l) & meta::HAS_INFER != 0
-    }
-    pub(crate) fn list_has_canon(self, l: TyList) -> bool {
-        self.list_meta(l) & meta::HAS_CANON != 0
-    }
-
-    pub(crate) fn list_has_param(self, l: TyList) -> bool {
-        self.list_meta(l) & meta::HAS_PARAM != 0
     }
 
     #[must_use]
@@ -1926,21 +1848,6 @@ impl<'a> Types<'a> {
         Ty(self.intern(tag, data, (rec, &[]), meta, slots))
     }
 
-    /// The inputs tuple of a function type with these `params`
-    /// (`fn.type.ctor.inputs`): `(A, B)`, `(A, List[T]...)`, or the one
-    /// type that stands for it.
-    #[must_use]
-    pub(crate) fn inputs_tuple(self, params: TyList, inputs: Inputs) -> Ty {
-        let ps = self.list_items(params);
-        match (inputs, ps) {
-            (Inputs::Tuple, [one]) => *one,
-            (Inputs::Rest, [.., _]) => {
-                self.intern_ty(&TyData::Adt(AdtId::Product { rest: true }, params))
-            }
-            _ => self.product(params, None),
-        }
-    }
-
     /// Constructs an anonymous product. Only the source's rest form needs
     /// a new combined member list; ordinary products reuse `elems` directly.
     #[must_use]
@@ -1986,16 +1893,6 @@ impl<'a> Types<'a> {
         let off = c.data[i];
         let def = DefId::from_raw(c.extra[off]);
         def.get().map(|def| (def, TyList(c.extra[off + 1])))
-    }
-
-    /// The definition and arguments of a type already checked as an ADT.
-    #[must_use]
-    pub fn adt_parts(self, t: Ty) -> (DefId, TyList) {
-        let (c, i) = self.at(t.0);
-        // ruled out: callers have established the ADT constructor.
-        debug_assert_eq!(c.tag[i], PoolTag::Adt(AdtTag::Declared));
-        let off = c.data[i];
-        (DefId::from_raw(c.extra[off]), TyList(c.extra[off + 1]))
     }
 
     /// The declared referent of an already checked reference constructor.
@@ -2072,9 +1969,9 @@ impl<'a> Types<'a> {
     }
 
     /// The trait and argument-list identity of a type its producer made a
-    /// trait value, as [`Types::adt_parts`] reads an ADT.
+    /// trait value.
     #[must_use]
-    pub fn trait_value_parts(self, t: Ty) -> (DefId, TyList) {
+    pub(crate) fn trait_value_parts(self, t: Ty) -> (DefId, TyList) {
         let (c, i) = self.at(t.0);
         // ruled out: callers name the producer that makes `t` a trait value.
         debug_assert_eq!(c.tag[i], PoolTag::TraitValue);
@@ -2182,14 +2079,6 @@ impl<'a> Types<'a> {
     #[must_use]
     pub fn has_poison(self, t: Ty) -> bool {
         self.meta_of(t) & meta::HAS_POISON != 0
-    }
-    /// [`InternPool::fn_view`].
-    #[must_use]
-    pub fn fn_view(self, t: Ty) -> Ty {
-        match self.get(t) {
-            TyData::Closure { sig, .. } => sig,
-            _ => t,
-        }
     }
     #[must_use]
     pub fn has_opaque(self, t: Ty) -> bool {
@@ -2516,13 +2405,13 @@ impl<'a> Types<'a> {
     /// declarations the backend reads; every reference type stays, its kind
     /// included (`ref.type.kind-distinct`).
     #[must_use]
-    pub fn erase_fn_deps(self, t: Ty) -> Ty {
+    pub(crate) fn erase_fn_deps(self, t: Ty) -> Ty {
         EraseDeps::ty(self, t)
     }
 
     /// [`Self::erase_fn_deps`] over a list.
     #[must_use]
-    pub fn erase_fn_deps_list(self, l: TyList) -> TyList {
+    pub(crate) fn erase_fn_deps_list(self, l: TyList) -> TyList {
         EraseDeps::list(self, l)
     }
 
@@ -2533,28 +2422,14 @@ impl<'a> Types<'a> {
     /// id, as `f` is a function of the parameter alone), so the work is the
     /// type's distinct nodes with a parameter, not its expansion as a tree:
     /// `(T, T)` nested n deep is n + 1 nodes, not 2^n leaves (#1886).
-    pub fn subst(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
+    pub(crate) fn subst(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
         Subst::new(self, f).ty(t)
-    }
-
-    /// Substitute a forest with one shared memo. Work is proportional
-    /// to the roots plus their distinct parameter-bearing nodes, even
-    /// when many roots share a large subtree.
-    pub(crate) fn subst_many<'t>(
-        self,
-        types: impl IntoIterator<Item = &'t mut Ty>,
-        f: &dyn Fn(ParamRef) -> Option<Ty>,
-    ) {
-        let mut subst = Subst::new(self, f);
-        for t in types {
-            *t = subst.ty(*t);
-        }
     }
 
     /// [`Self::subst`] of `owner`'s parameters by `args`, by index; a
     /// parameter of another owner, or past `args`, stays.
     #[must_use]
-    pub fn subst_owner(self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
+    pub(crate) fn subst_owner(self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
         self.subst(t, &|p| {
             (p.owner == owner)
                 .then(|| args.get(usize::from(p.index)).copied())
@@ -2579,62 +2454,6 @@ impl<'a> Types<'a> {
             def,
             args: TyList::EMPTY,
             bindings: vec![],
-        })
-    }
-
-    /// The function type from `params` to `result` with effect row `row`,
-    /// to finish and intern ([`FnTy`]).
-    pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {
-        FnTy {
-            pool: self,
-            params,
-            result,
-            row,
-            suspends: false,
-            inputs: Inputs::Fixed,
-            deps: FnDeps::NONE,
-        }
-    }
-
-    /// Replaces declared parameters in a row: a row parameter maps through
-    /// `f` like a type parameter of the same owner and index, and its
-    /// argument (a `TyData::Row`, or a row variable) joins the keys.
-    pub fn subst_row(self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
-        Subst::new(self, f).row(r)
-    }
-}
-
-/// A function type for [`Types::fn_ty`] to intern. Unless set, it does
-/// not suspend, takes one parameter per element ([`Inputs::Fixed`]) and
-/// has no dependency map.
-#[derive(Clone, Copy)]
-#[must_use]
-pub struct FnTy<'a> {
-    pool: Types<'a>,
-    params: TyList,
-    result: Ty,
-    row: RowId,
-    suspends: bool,
-    inputs: Inputs,
-    deps: FnDeps,
-}
-
-impl FnTy<'_> {
-    pub fn suspends(self, suspends: bool) -> Self {
-        Self { suspends, ..self }
-    }
-    pub fn inputs(self, inputs: Inputs) -> Self {
-        Self { inputs, ..self }
-    }
-    #[must_use]
-    pub fn intern(self) -> Ty {
-        self.pool.intern_ty(&TyData::Fn {
-            params: self.params,
-            result: self.result,
-            row: self.row,
-            suspends: self.suspends,
-            inputs: self.inputs,
-            deps: self.deps,
         })
     }
 }
@@ -3086,14 +2905,12 @@ mod tests {
     #[test]
     fn checked_parts_assert_the_constructor() {
         let g = InternPool::new();
+        assert_eq!(g.types().product_parts(Ty::I32), None);
         assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.adt_parts(Ty::I32)))
-                .is_err()
-        );
-        assert_eq!(g.product_parts(Ty::I32), None);
-        assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.ref_inner(Ty::I32)))
-                .is_err()
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g
+                .types()
+                .ref_inner(Ty::I32)))
+            .is_err()
         );
     }
 
@@ -3274,20 +3091,20 @@ mod tests {
         assert_ne!(product, rest);
         assert_eq!(p.product(fixed, None), product);
         assert_eq!(
-            p.product_parts(product),
+            p.types().product_parts(product),
             Some((&[Ty::I32, Ty::STRING][..], None))
         );
         assert_eq!(
-            p.product_parts(rest),
+            p.types().product_parts(rest),
             Some((&[Ty::I32][..], Some(Ty::STRING)))
         );
         assert_eq!(p.adt(product), None);
         assert_eq!(p.adt(sum), None);
-        assert_eq!(p.product_parts(sum), None);
+        assert_eq!(p.types().product_parts(sum), None);
         let before = p.cols.tag.len();
         for _ in 0..1000 {
             assert_eq!(
-                p.product_parts(rest),
+                p.types().product_parts(rest),
                 Some((&[Ty::I32][..], Some(Ty::STRING)))
             );
         }
@@ -3392,13 +3209,11 @@ mod tests {
         let tuple = p.product(pair, None);
         assert_eq!(of(tuple), plain);
         assert_eq!(p.subst(generic, &|_| Some(tuple)), plain);
-        assert_eq!(p.types().inputs_tuple(pair, Inputs::Fixed), tuple);
         let rest = p.product(p.list(&[Ty::I32]), Some(Ty::STRING));
         let TyData::Fn { params, inputs, .. } = p.get(of(rest)) else {
             panic!("a function type");
         };
         assert_eq!((params, inputs), (pair, Inputs::Rest));
-        assert_eq!(p.types().inputs_tuple(params, inputs), rest);
         let unit = p.product(TyList::EMPTY, None);
         assert!(matches!(
             p.get(of(unit)),

@@ -5,7 +5,7 @@ use pkg.program.build.{Build, new_build}
 use pkg.program.facts.{DECLARED, HAS_BODY}
 use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, VOID, new_pool}
 use pkg.types.wire.{
     Reader,
     TableWriter,
@@ -32,8 +32,8 @@ pub struct Decl:
 ## What the passes left of an item's one instance.
 pub struct Left:
     pub settled: bool = true
+    ## The parameter that every result of its checked body is.
     pub loan: u8? = .None
-    pub lent: u64 = 0
     pub lends: u64 = 0
     pub relies: u64 = 0
 
@@ -133,6 +133,7 @@ impl Items:
     # Tables, then a record for each item asked about.
     fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
         let mut tables = self.tables()
+        let mut pool = self.pool
         let mut w = writer()
         for _ in 0..r.u32():
             def := t.def(r.u32()).unwrap()
@@ -160,7 +161,9 @@ impl Items:
             w.len(decl.params.len())
             for p in &decl.params:
                 w.u32(self.row(&mut tables, *p))
-            w.u32(NONE)
+            # A signature has a row, though it be empty.
+            row := if decl.flags & DECLARED != 0: pool.intern_ty(&.Row(EMPTY_ROW)) else: NONE
+            w.u32(self.row(&mut tables, row))
             w.len(decl.bounded.len())
             for on in &decl.bounded:
                 w.u8(if *on: 1 else: 0)
@@ -237,9 +240,13 @@ impl Asker for Items:
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes
-        # No parameter has a bound.
-        if kind == "copies":
-            w.u8(2)
+        if kind == "loan":
+            def := t.def(r.u32()).unwrap()
+            w.u8(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(0xFF))
+            return w.bytes
+        if kind == "record":
+            # No test needs a whole declaration.
+            w.u8(0)
             return w.bytes
         if kind == "impls":
             self.units(&mut r, &t, &mut w)
@@ -252,12 +259,6 @@ impl Asker for Items:
             left := self.left.get(&t.def(def).unwrap()).unwrap_or(&plain)
             w.u32(note)
             w.u8(if left.settled: 1 else: 0)
-            match left.loan:
-                .Some(at) =>
-                    w.u8(1)
-                    w.u8(at)
-                .None => w.u8(0)
-            w.u64(left.lent)
             # No walk recorded what it writes.
             w.u8(0)
             # Nor the fields it reaches.

@@ -4,33 +4,23 @@
 
 use hd_base::{DefId, HashSet, SliceSort as _};
 use hd_iface::{ImplKind, ItemData};
-use hd_types::sealed::Declarations;
 use hd_types::{ParamRef, Ty, TyData, TyList};
 
 use super::Env;
-
-/// A remote trait a root implements, at the root's trait arguments, with
-/// the impl that answers it, none for a trait value's own dispatch, and
-/// its interface number (`module.remote.interface`).
-pub(super) struct Served {
-    pub(super) trait_: DefId,
-    pub(super) args: TyList,
-    pub(super) impl_: Option<DefId>,
-    pub(super) interface: u64,
-}
+use super::collect_stage::Rows;
 
 impl Env<'_> {
     /// Whether `trait_` extends `Remote`, directly or through another
     /// trait (`module.remote.trait`). Cost: its supertraits once.
     pub(super) fn is_remote_trait(&self, trait_: DefId) -> bool {
-        let remote = self.sealed.remote;
+        let remote = self.run.known.remote;
         let mut seen = HashSet::default();
         let mut stack = vec![trait_];
         while let Some(t) = stack.pop() {
             if t == remote || !seen.insert(t) {
                 continue;
             }
-            for &s in Declarations::supertraits(self, t) {
+            for &s in self.supertraits(t) {
                 if let TyData::TraitValue { def, .. } = self.run.pool.get(s) {
                     if def == remote {
                         return true;
@@ -104,84 +94,33 @@ impl Env<'_> {
         low_bits(digest)
     }
 
-    /// The remote traits the root `s` implements through a written impl,
-    /// at its arguments (`module.remote.handle-call.interface`); for the
-    /// trait value of a returned object (`module.remote.r3.returned`), its
-    /// trait and each remote supertrait. Cost: one head match per impl of a
-    /// remote trait, once per root type; a trait value's supertraits once.
-    pub(super) fn served(&self, s: Ty) -> Vec<Served> {
-        let pool = &self.run.pool;
-        let mut out = Vec::new();
-        if let TyData::TraitValue { def, args, .. } = pool.get(s) {
-            let mut stack = vec![(def, args)];
-            while let Some((trait_, args)) = stack.pop() {
-                if !self.is_remote_trait(trait_) || out.iter().any(|o: &Served| o.trait_ == trait_)
-                {
-                    continue;
-                }
-                let targs = pool.list_items(args).to_vec();
-                let at = |p: ParamRef| {
-                    (p.owner == trait_).then(|| match p.index {
-                        0 => s,
-                        i => targs[usize::from(i) - 1],
-                    })
-                };
-                for &sup in Declarations::supertraits(self, trait_) {
-                    if let TyData::TraitValue { def, args, .. } = pool.get(pool.subst(sup, &at)) {
-                        stack.push((def, args));
-                    }
-                }
-                let interface = self.interface(trait_, args);
-                out.push(Served {
-                    trait_,
-                    args,
-                    impl_: None,
-                    interface,
-                });
-            }
-            return out;
-        }
-        // gap: #2288 — a delegated impl (`by E`) of a remote trait is not
-        // served yet; its frames are `WrongHome`.
-        for item in self
-            .p
-            .items
+    /// The written implementations of the program's remote traits: a count,
+    /// and of each itself, its trait, its self type and its trait's
+    /// arguments (`pkg.mono.asked.Asked.served`).
+    pub(super) fn remote_impls(&self, rows: &mut Rows<'_>) -> Option<()> {
+        let items = &self.p.items;
+        let written: Vec<_> = items
             .impls(|kind, inherent| kind == ImplKind::Written && !inherent)
-        {
-            let ItemData::Impl {
-                trait_,
-                trait_args,
-                self_ty,
-                ..
-            } = &item.data
-            else {
-                continue;
-            };
-            if !self.is_remote_trait(*trait_) {
-                continue;
-            }
-            let mut binds = Vec::new();
-            hd_types::solver::bind_head(pool.types(), item.def, &[*self_ty], &[s], &mut binds);
-            let at = |p: ParamRef| {
-                (p.owner == item.def)
-                    .then(|| binds.get(usize::from(p.index)).copied().flatten())
-                    .flatten()
-            };
-            if pool.subst(*self_ty, &at) != s {
-                continue;
-            }
-            let args: Vec<Ty> = (pool.list_items(*trait_args).iter())
-                .map(|&t| pool.subst(t, &at))
-                .collect();
-            let args = pool.list(&args);
-            out.push(Served {
-                trait_: *trait_,
-                args,
-                impl_: Some(item.def),
-                interface: self.interface(*trait_, args),
-            });
+            .filter_map(|item| match &item.data {
+                ItemData::Impl {
+                    trait_,
+                    trait_args,
+                    self_ty,
+                    ..
+                } if self.is_remote_trait(*trait_) => {
+                    Some((item.def, *trait_, *self_ty, *trait_args))
+                }
+                _ => None,
+            })
+            .collect();
+        rows.count(written.len());
+        for (def, trait_, self_ty, args) in written {
+            rows.def(def);
+            rows.def(trait_);
+            rows.ty(self_ty)?;
+            rows.list(args)?;
         }
-        out
+        Some(())
     }
 
     /// Parameter `k` of `sig`, of type `ty`, as its body holds it: a `Wire`

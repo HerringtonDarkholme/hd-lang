@@ -52,7 +52,7 @@ impl Topology {
     }
 
     /// Rebuilds every column for `b`, reusing their storage.
-    pub fn build(&mut self, b: &Body) {
+    pub(crate) fn build(&mut self, b: &Body) {
         let n = b.len();
         fill(&mut self.blk, n, NONE);
         fill(&mut self.pos, n, 0);
@@ -234,18 +234,6 @@ impl Topology {
                 };
             }
         }
-    }
-
-    /// The blocks that enclose instruction `i` in its own sub-body,
-    /// innermost first. A sub-body's root block ends the walk, so a
-    /// closure's instructions are never inside the blocks around it.
-    pub fn enclosing(&self, i: u32) -> impl Iterator<Item = u32> + '_ {
-        std::iter::successors(Some(i), |&x| {
-            let x = x as usize;
-            (x < self.blk.len() && !self.is_root[x] && self.blk[x] != NONE).then(|| self.blk[x])
-        })
-        .skip(1)
-        .take(self.blk.len())
     }
 }
 

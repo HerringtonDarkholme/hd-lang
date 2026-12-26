@@ -121,7 +121,7 @@ tests:
         let mut pool = build.pool
         text := u32(STRING)
         f := program.declare("f", Decl { params: [text, text, u32(I32)] })
-        program.left[f] = Left { lent: 1, lends: 1 }
+        program.left[f] = Left { lends: 1 }
         refer := program.declare(
             "r",
             Decl { intrinsic: .Some(("ptr_ref", 4, 1)), params: [u32(I32)] },
@@ -135,7 +135,8 @@ tests:
             0,
         )
         # What may not copy moves in, and a text does not.
-        inputs := pool.list(&[pool.generic_param(f, 0, false), text])
+        held := pool.intern_ty(&.Assoc(f, f, pool.generic_param(f, 0, false), EMPTY_LIST))
+        inputs := pool.list(&[held, text])
         value := pool.intern_ty(&.Fn(inputs, u32(I32), EMPTY_ROW, false, FIXED, NO_DEPS))
         cx := owning(&build, &own_types(effects(build.clone())), Job { summarizes: true })
         # Each callee with its kind and count, then the function value.

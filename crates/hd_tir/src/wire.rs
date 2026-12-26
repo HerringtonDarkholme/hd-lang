@@ -2078,7 +2078,7 @@ mod tests {
             Ty::prim(hd_types::Prim::I64),
             hd_base::Range32::new(0, 3),
         )];
-        body.const_words = vec![crate::ir::const_value::SCALAR, 7, 0];
+        body.const_words = vec![0, 7, 0];
         body.cap_local = vec![LocalId::from_raw(0)];
         body.cap_mode = vec![CaptureMode::Shared];
         body.held_args = vec![(1, 0)];

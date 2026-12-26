@@ -79,6 +79,7 @@ impl Words<'_, '_> {
         let item = self.def()?;
         let args = self.list()?;
         let ret = self.ty()?;
+        let lends = self.r.u64();
         let kind = match self.r.u8() {
             0 => TargetKind::Instance,
             1 => TargetKind::Intrinsic(self.r.str().to_owned()),
@@ -97,7 +98,7 @@ impl Words<'_, '_> {
             args,
             ret,
             kind,
-            lends: 0,
+            lends,
         })
     }
 
@@ -158,6 +159,7 @@ impl Words<'_, '_> {
         };
         let args = self.list()?;
         let parent = InstId::from_raw(self.r.u32());
+        let lent = self.r.u64();
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
             derived: self.flag(),
@@ -181,6 +183,7 @@ impl Words<'_, '_> {
         t.item.push(item);
         t.sub.push(sub);
         t.args.push(args);
+        t.lent.push(lent);
         t.parent.push(parent);
         t.origin.push(origin);
         t.known.push(known.into());
@@ -397,6 +400,7 @@ pub fn read_collected(
     out.slot_facts = w.all(|w| Some(w.r.hash()))?;
     let supplied = w.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
     let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
+    out.borrowing = (w.all(|w| Some(InstId::from_raw(w.r.u32())))?.into_iter()).collect();
     out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
     w.maybe(&mut out.worker, Words::root)?;
     w.maybe(&mut out.step, Words::root)?;

@@ -84,7 +84,7 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let mut collected = asks.collected
     # A step's frame holds no slot, so its instance reads no decision that
     # only the whole program makes.
-    if asks.step.is_none():
+    if asks.step.is_none() && build.whole:
         decide_lending(build, &mut collected)
     let mut cx = new_cx(build, env, collected)
     cx.driven = asks.driven
@@ -132,7 +132,8 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
         build.decline("a table with a type in it")
     out.bytes
 
-# Asks what each target receives lent, all at once.
+# Asks what each target receives lent beside what its declaration says, all
+# at once.
 fn decide_lending(build: &Build, out: &mut Collected) -> void:
     let mut at: Map[(u32, u32), usize] = {}
     let mut tables = build.tables()

@@ -23,7 +23,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 34
+pub let VERSION: u32 = 35
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -172,7 +172,8 @@ pub enum Edit:
     FrameSpill(key: Hash128, spill: FrameSpill)
 
 ## A count shim the unit needs: its request's type, kind (`Shim`), portion
-## (`Portion`), whether it takes the value by value, and its key.
+## (`Portion`), whether it takes the value by value, whether it runs a `Drop`
+## hook, so that releasing nothing counted is not doing nothing, and its key.
 @derive(Eq, Hash)
 pub struct ShimRequest:
     pub at: Hash128
@@ -180,6 +181,7 @@ pub struct ShimRequest:
     pub kind: u8
     pub portion: u8
     pub by_value: bool
+    pub hooked: bool
     pub key: Hash128
 
 ## A static object a unit names (`module::Object`).
@@ -579,6 +581,7 @@ impl Coded for ShimRequest:
         self.kind.put(o)
         self.portion.put(o)
         self.by_value.put(o)
+        self.hooked.put(o)
         self.key.put(o)
 
     fn get(i: &mut In) -> ShimRequest?:
@@ -587,8 +590,9 @@ impl Coded for ShimRequest:
         let kind: u8 = read(i)?
         let portion: u8 = read(i)?
         let by_value: bool = read(i)?
+        let hooked: bool = read(i)?
         let key: Hash128 = read(i)?
-        .Some(ShimRequest { at, ty, kind, portion, by_value, key })
+        .Some(ShimRequest { at, ty, kind, portion, by_value, hooked, key })
 
 # A symbol's number, small when it is the unit's own ([`LOCAL`]) too.
 fn put_id(o: &mut Out, id: u32) -> void:

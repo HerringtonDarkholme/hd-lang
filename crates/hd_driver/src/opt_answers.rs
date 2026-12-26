@@ -10,7 +10,6 @@
 
 use super::own::supplied::GeneratedBody;
 use super::own::{note_reads, room_bytes};
-use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
@@ -18,7 +17,7 @@ use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
-use hd_types::solver::{Declarations as _, OWN_TABLE, TuplePlans as _};
+use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -204,7 +203,7 @@ impl Env<'_> {
         let (start, push) = self.fact_builder();
         words.push(row_of(&mut tables, start));
         words.push(row_of(&mut tables, push));
-        let sealed = self.sealed();
+        let sealed = &self.run.known;
         for def in [
             sealed.any,
             sealed.any_val,
@@ -297,15 +296,9 @@ impl Env<'_> {
         match kind {
             "item" => self.item_facts(r, t, w)?,
             "record" => self.item_record(t.def(r.u32())?, w)?,
-            // Whether a type parameter, a projection or an opaque result
-            // copies, by the bounds written for it.
-            "copies" => w.u8(tri(self.copies(t.ty(r.u32())?))),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
-            "lends" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
-                w.u64(if open { 0 } else { self.declared_lends(node) });
-            }
+            // The parameter that every result of the item's checked body is.
+            "loan" => w.u8(self.returned_param(t.def(r.u32())?).unwrap_or(u8::MAX)),
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
@@ -404,7 +397,7 @@ impl Env<'_> {
             self.has_requirement_row(def),
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
-            hd_mono::layout::LayoutEnv::has_drop(self, def),
+            self.has_drop(def),
             self.run.known.is_fact_lookup(def),
             reads.is_some(),
             ProgramEnv::has_body(self, def),
@@ -501,12 +494,7 @@ impl Env<'_> {
         for &lifetime in lifetimes {
             w.u32(lifetime.into());
         }
-        rows(
-            &mut hd_types::solver::Declarations::supertraits(self, def)
-                .iter()
-                .copied(),
-            w,
-        )?;
+        rows(&mut self.supertraits(def).iter().copied(), w)?;
         match data(def) {
             Some(ItemData::Struct(fields, _)) => {
                 w.u8(1);
@@ -607,7 +595,7 @@ impl Env<'_> {
         }
         if start {
             units.extend((self.run.table.units.iter()).map(|u| u.id).filter(|&id| {
-                (self.run.unit_impls(id)).is_some_and(hd_types::lookup::UnitImpls::in_universe)
+                (self.run.unit_impls(id)).is_some_and(hd_types::impls::UnitImpls::in_universe)
             }));
         }
         units.sort_stable_by_key(|u| u.idx());
@@ -617,7 +605,7 @@ impl Env<'_> {
         self.rows(w, |rows| {
             rows.count(units.len() + usize::from(own.is_some()));
             if let Some(table) = own {
-                rows.count(OWN_TABLE.raw() as usize);
+                rows.count(OWN_TABLE as usize);
                 rows.count(0);
                 rows.impls(table, |_| 0)?;
             }

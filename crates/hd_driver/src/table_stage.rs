@@ -192,7 +192,7 @@ impl Env<'_> {
             "t_lent" => {
                 while !r.at_end() {
                     let (item, args) = target(r, &t)?;
-                    w.u64(self.decided_lent_mask(self.node(item, args)));
+                    w.u64(self.program_lent(self.node(item, args)));
                 }
             }
             _ => return None,

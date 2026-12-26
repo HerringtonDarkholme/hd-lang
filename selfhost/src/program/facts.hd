@@ -280,6 +280,11 @@ impl ItemFacts:
             },
         )
 
+    ## Whether it is the body of a parameter's default, which has a signature
+    ## and no declaration of its own.
+    pub fn default_body(&self) -> bool:
+        self.flags & (SIGNED | DECLARED) == SIGNED
+
     pub fn suspends(&self) -> bool:
         self.flags & SUSPENDS != 0
 

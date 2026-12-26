@@ -24,7 +24,7 @@ use hd_check::ported::{
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
-use hd_types::solver::{MemberOn, MemberStep};
+use hd_types::impls::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
 use hd_stages::UnitColumns as Columns;

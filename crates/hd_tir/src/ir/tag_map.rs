@@ -39,7 +39,7 @@ pub(crate) enum TagMap {
 impl TagMap {
     /// Decode a value record without assuming its length or constant kinds.
     #[must_use]
-    pub fn decode(b: &Body, record: u32) -> Option<(u32, Self)> {
+    pub(crate) fn decode(b: &Body, record: u32) -> Option<(u32, Self)> {
         let start = (record as usize).checked_add(1)?;
         let end = start.checked_add(*b.extra.get(record as usize)? as usize)?;
         let words = b.extra.get(start..end)?;

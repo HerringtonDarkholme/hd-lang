@@ -612,7 +612,8 @@ loads in place of the MIR. Cost: linear in what the scans asked for.
 selection calls the solver on the concrete reference, including the
 impl's bounds and tuple-template member steps
 ([crates/hd_check/DESIGN.md §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
-The result names the impl and its concrete type arguments.
+The result names the impl and its concrete type arguments. Collection asks
+the solver inside its own stage (`pkg.program.build`).
 
 `select` and `normalize_concrete` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared

@@ -20,7 +20,7 @@ use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
-use hd_types::solver::{Declarations as _, ImplTable, MemberStep};
+use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyData, TyList};
 
@@ -99,7 +99,7 @@ impl Rows<'_> {
         Some(())
     }
 
-    fn list(&mut self, list: TyList) -> Option<()> {
+    pub(super) fn list(&mut self, list: TyList) -> Option<()> {
         let row = self.tables.list(list).ok()?;
         self.words.u32(row);
         Some(())
@@ -341,18 +341,15 @@ impl Env<'_> {
             }
             "c_nodes" => {
                 let scanned = r.u32() != 0;
-                let bodies = r.count();
-                let mut asked = Vec::new();
+                let mut left = Vec::new();
                 for _ in 0..r.count() {
-                    asked.push((t.def(r.u32())?, t.list(r.u32())?));
+                    left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
-                let next = asked.get(..bodies)?;
-                let mut left: Vec<Node> = next.to_vec();
                 if scanned {
-                    self.own_together(&asked);
-                    let kept = self.kept_scans(next);
-                    self.give_begun(&asked, &items, &kept, given, w)?;
+                    self.own_together(&left);
+                    let kept = self.kept_scans(&left);
+                    self.give_begun(&left, &items, &kept, given, w)?;
                     left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
                 }
                 self.give_nodes(&left, given, w)
@@ -374,7 +371,7 @@ impl Env<'_> {
                 let types = self.closed_types(t.def(r.u32())?);
                 self.rows(w, |rows| rows.types(&types))
             }
-            "c_exclusive" | "c_relies" | "c_loan" => {
+            "c_exclusive" | "c_relies" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
             }
@@ -392,9 +389,8 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_number" | "c_code" | "c_served" => {
-                self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w)
-            }
+            "c_number" | "c_code" => self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w),
+            "c_remote_impls" => self.rows(w, |rows| self.remote_impls(rows)),
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
                     Ok(expanded) => {
@@ -415,7 +411,7 @@ impl Env<'_> {
                 self.own_callees(callees);
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
-                    lent: declared && self.return_loan_layout(item, args).is_some(),
+                    declared,
                     silent: false,
                 };
                 self.own_words(item, settling, w);
@@ -443,7 +439,7 @@ impl Env<'_> {
     ) -> Option<()> {
         match kind {
             "c_closure" => {
-                if let Some(repr) = opt(self.closure_repr(t.ty(r.u32())?), w) {
+                if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
                     self.write_ty(repr, w)?;
                 }
             }
@@ -495,7 +491,7 @@ impl Env<'_> {
         Some(())
     }
 
-    /// Answers of an instance's copies and its result's loan.
+    /// Answers of an instance's exclusive copy.
     fn answer_instance(
         &self,
         kind: &str,
@@ -503,30 +499,16 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        match kind {
-            "c_relies" => {
-                if let Some((relies, _)) = opt(self.exclusive_body(def, args), w) {
-                    w.u64(relies);
-                }
-                Some(())
+        let made = self.exclusive_body(def, args);
+        if kind == "c_relies" {
+            if let Some((relies, _)) = opt(made, w) {
+                w.u64(relies);
             }
-            "c_loan" => {
-                if let Some(param) = opt(self.return_loan_parameter(def, args), w) {
-                    w.u8(param);
-                }
-                Some(())
-            }
-            _ => {
-                let made = self.exclusive_body(def, args);
-                match opt(made, w) {
-                    Some((_, body)) => {
-                        w.u32(1);
-                        self.give_body(Some(&body), &body, given, w)
-                    }
-                    None => Some(()),
-                }
-            }
+        } else if let Some((_, body)) = opt(made, w) {
+            w.u32(1);
+            self.give_body(Some(&body), &body, given, w)?;
         }
+        Some(())
     }
 
     /// The body that the stage wrote, after the ownership passes. A call's
@@ -586,17 +568,7 @@ impl Env<'_> {
                 Some(())
             }
             "c_code" => self.write_ty(self.crossing_code(item, ty)?, w),
-            _ => self.rows(w, |rows| {
-                let served = self.served(ty);
-                rows.count(served.len());
-                for one in served {
-                    rows.def(one.trait_);
-                    rows.list(one.args)?;
-                    rows.def(one.impl_.unwrap_or(DefId::NONE));
-                    rows.words.u64(one.interface);
-                }
-                Some(())
-            }),
+            _ => None,
         }
     }
 
@@ -679,26 +651,32 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let mut scanned = hd_base::HashSet::default();
+        // An item all of whose instances here came with their scans needs no
+        // types; the stage asks alone for one it wants after all.
+        let (mut scanned, mut spared) = (hd_base::HashSet::default(), hd_base::HashSet::default());
         let mut whole = Vec::new();
         for (k, &(def, args)) in nodes.iter().enumerate() {
             match kept
                 .get(&self.node(def, args))
                 .and_then(|s| s.kept.as_ref())
             {
-                Some(scans) => whole.push((k, scans)),
+                Some(scans) => {
+                    spared.insert(def);
+                    whole.push((k, scans));
+                }
                 None => {
                     scanned.insert(def);
                 }
             }
         }
         self.rows(w, |rows| {
-            for &(def, args) in nodes {
-                let loan = self.return_loan_parameter(def, args);
-                rows.words.u8(loan.unwrap_or(u8::MAX));
-            }
             for &def in items {
-                if opt(scanned.contains(&def).then_some(()), &mut rows.words).is_some() {
+                if opt(
+                    (scanned.contains(&def) || !spared.contains(&def)).then_some(()),
+                    &mut rows.words,
+                )
+                .is_some()
+                {
                     rows.types(&self.closed_types(def))?;
                 }
             }
@@ -830,7 +808,6 @@ impl Env<'_> {
             self.raw_buffer(def),
             self.vector(def).is_some(),
             self.has_drop(def),
-            self.cold_transfer_adapter(def),
             (intrinsic.as_deref()).is_some_and(hd_iface::intrinsics::crosses_host),
         ]));
         rows.def(self.generics_owner(def));
@@ -857,12 +834,6 @@ impl Env<'_> {
             .sig(def)
             .map(|s| self.run.pool.intern_ty(&TyData::Row(s.row)));
         rows.maybe_ty(row)?;
-        // An init's keys are its checked body's.
-        rows.types(&if row.is_none() {
-            self.init_keys(def)
-        } else {
-            Vec::new()
-        })?;
         rows.maybe_types(self.data_fields(def).as_deref())?;
         if let Some(variants) = opt(self.enum_declared(def), &mut rows.words) {
             rows.count(variants.len());

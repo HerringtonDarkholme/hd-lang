@@ -1,0 +1,111 @@
+## The keys of the context that a function takes: those of its signature's
+## row, or, for a module's initializer, which has no signature, those that its
+## body reads and binds nowhere. Scripts infer their entry row so
+## (`module.init.script-profile`); another initializer has none.
+use std.testing.assert_equal
+use pkg.mono.keys.canons
+use pkg.mono.declarations.Declarations
+use pkg.program.build.Build
+use pkg.tir.body.{Body, Callee, KIND_INIT, is_const, word}
+use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, PROVIDER_GET, WITH}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+
+## The keys of item `def` at `args`, in the order of a context's fields.
+pub fn context_keys(build: &Build, def: u32, args: u32) -> List[u32]:
+    item := build.item(def)
+    if item.row == NONE: init_keys(build, def) else: ordered(build, row_keys(build, def, args))
+
+## The keys of module initializer `def`; none for another item with no
+## signature. Cost: linear in the body and, per key it reads, the blocks
+## around the read.
+pub fn init_keys(build: &Build, def: u32) -> List[u32]:
+    let .Some(code) = build.body(def) else:
+        return []
+    if code.body.kind != KIND_INIT: [] else: ordered(build, unbound(build, &code.body))
+
+fn ordered(build: &Build, keys: List[u32]) -> List[u32]:
+    canons().key_order(&*build.pool, &*build.paths, &keys)
+
+fn row_keys(build: &Build, def: u32, args: u32) -> List[u32]:
+    item := build.item(def)
+    if item.row == NONE: [] else: keys_of(build, build.instance_type(item, args, item.row))
+
+# The keys of row or context type `t`, whose own projections a row keeps.
+fn keys_of(build: &Build, t: u32) -> List[u32]:
+    let mut pool = build.pool
+    row := match pool.get(t):
+        .Row(row) => row
+        .Context(row) => row
+        _ => return []
+    # Normalizing writes the pool.
+    keys := pool.row_data(row).keys.clone()
+    [for k in keys => normal(build, k)]
+
+# Key `k` with its projections normalized and its hidden types opened, once no
+# parameter is left in it, and no function type's dependencies.
+fn normal(build: &Build, k: u32) -> u32:
+    let mut pool = build.pool
+    settled := !pool.has_assoc(k) && !pool.has_opaque(k)
+    shown := if settled || pool.has_param(k): k else: Declarations.close(build, pool, k)
+    pool.erase_fn_deps(shown)
+
+# The keys that the initializer `b` itself reads outside a `$.with` that
+# provides them: a closure's reads are of the context it is called in.
+fn unbound(build: &Build, b: &Body) -> List[u32]:
+    let topo: Topology? = .None
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != PROVIDER_GET && tag != CALL_VALUE && tag != CALL && tag != AWAIT:
+            continue
+        found := read_at(build, b, i)
+        if found.is_empty():
+            continue
+        if topo.is_none():
+            topo = .Some(topology(b))
+        let .Some(within) = &topo else:
+            continue
+        if within.sub[i] != 0:
+            continue
+        for key in found:
+            if !provided(build, b, within, i, key):
+                out.push(key)
+    out
+
+# The keys that instruction `i` of `b` reads of its context.
+fn read_at(build: &Build, b: &Body, i: usize) -> List[u32]:
+    let mut pool = build.pool
+    tag := b.tags[i]
+    if tag == PROVIDER_GET:
+        return [pool.erase_fn_deps(b.record_at(b.a[i], 0))]
+    if tag == CALL_VALUE:
+        if is_const(b.a[i]):
+            return []
+        called := pool.erase_fn_deps(b.ty[usize(b.a[i])])
+        return match pool.get(pool.fn_view(called)):
+            .Fn(_, _, row, _, _, _) => [for k in pool.row_data(row).keys => pool.erase_fn_deps(k)]
+            _ => []
+    match b.callee(i):
+        .Some(.Item(def, args)) => row_keys(build, def, args)
+        .Some(.TraitMethod(_, method, on, args, _, _)) =>
+            let mut all = [on]
+            all.extend(pool.list_items(args))
+            given := pool.list(&all)
+            row_keys(build, method, given)
+        _ => []
+
+# Whether a `$.with` around `i` provides `key`, by itself or in the row of a
+# context that it spreads.
+fn provided(build: &Build, b: &Body, topo: &Topology, i: usize, key: u32) -> bool:
+    let at = topo.blk[i]
+    while at != NONE:
+        runs := topo.owner[usize(at)]
+        if runs != NONE && b.tags[usize(runs)] == WITH:
+            pairs := b.record(b.a[usize(runs)])
+            for k in (0..pairs.len()).step_by(2):
+                t := pairs[k]
+                if t == key || keys_of(build, t).contains(&key):
+                    return true
+        at = if topo.is_root[usize(at)]: NONE else: topo.blk[usize(at)]
+    false
