@@ -138,14 +138,8 @@ pub fn bind(em: &mut Em) -> void:
     let u: *Uses = match em.short_uses.get(&at):
         .Some(known) => *known
         .None =>
-            let none: List[u32] = []
             em.steps += u64(em.b.len())
-            made := box(
-                uses(
-                    &*em.b,
-                    em.link.body_calls.get_ref(usize(at)).map(fn(c): &c.quiet).unwrap_or(&none)
-                )
-            )
+            made := box(uses(&*em.b, &*em.link.sites.quiet(at, &*em.b)))
             em.short_uses[at] = made
             made
     for o in &origins:
@@ -571,7 +565,7 @@ fn span(b: &Body, topo: &Topology, o: u32, end: u32) -> List[(u32, u32, u32)]?:
 tests:
     use std.testing.assert_equal
     use pkg.emit.emitter.em_of_body
-    use pkg.emit.request.{BodyCalls, Call}
+    use pkg.emit.request.Call
     use pkg.emit.facts.facts
     use pkg.own.draft.{Draft, draft}
     use pkg.tir.body.READ_COPY
@@ -608,7 +602,7 @@ tests:
             _ := d.drop_value(origin)
         em.b = box(d.body())
         em.facts = box(facts(&*em.b, &[]))
-        em.link.body_calls = [BodyCalls { owned: [], kept: [], quiet }]
+        em.link.sites.know_quiet(0, quiet)
         let mut calls: Map[u32, Target] = {}
         for o in &origins:
             let kind: CallKind = .Intrinsic("ptr_ref", [])

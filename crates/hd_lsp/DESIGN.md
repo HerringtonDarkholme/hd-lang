@@ -89,7 +89,8 @@ them), and there is no document outline and there are no code actions.
   `hd check FILE...` checks. Its query names the request's file and
   offset. The run answers it while it holds its interners
   (`hd_driver::ide`): the queried module reads its whole `check` entry,
-  decodes its bodies, and takes the innermost instruction over the name
+  and the front stage takes the innermost instruction of its bodies over
+  the name (`selfhost/src/check/identified.hd`)
   (a local's read or binding, a call's callee, a global read, an item
   reference, a field's place); a name no body reads (a type, a `use`
   path, a declaration's name) resolves in the module's scope. The answer

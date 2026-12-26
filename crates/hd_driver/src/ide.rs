@@ -11,8 +11,6 @@
 //!
 //! [`Packages::query`]: crate::Packages::query
 
-use std::sync::OnceLock;
-
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
@@ -22,11 +20,10 @@ use hd_iface::lower::ModOut;
 use hd_iface::{Names, show_ty_full};
 use hd_intern::PathKind;
 use hd_syntax::TokenKind;
-use hd_tir::ir::{Callee, PlaceRoot, Proj};
 use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables};
 
-use crate::{Run, body_index};
+use crate::{Reads, Run, Stage, body_index, selfhost};
 
 /// A position to resolve: byte `offset` of the package-relative `file`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +241,15 @@ struct Hit {
     /// A local's declaration, by output file and span; an item's comes
     /// from its interface's anchors.
     declaration: Option<(usize, u32, u32)>,
+}
+
+/// What the checked bodies of a module say of its identifiers, by the bytes
+/// of each: what it stands for, and for a local's name where the local is
+/// declared, the one expression it borrows from.
+#[derive(Default)]
+struct Identified {
+    hits: hd_base::HashMap<(u32, u32), Hit>,
+    borrows: hd_base::HashMap<(u32, u32), (u32, u32)>,
 }
 
 impl Told {
@@ -697,10 +703,9 @@ impl Run<'_> {
         })
     }
 
-    /// Answers the run's query. Cost: one decode of the queried module's
-    /// bodies from its `check` entry and a pass over their instructions,
-    /// or one resolution of its scope when no body reads the name; nothing
-    /// for a run with no query.
+    /// Answers the run's query. Cost: one pass over the queried module's
+    /// bodies ([`Self::identified`]), or one resolution of its scope when no
+    /// body reads the name; nothing for a run with no query.
     pub(crate) fn reference(&self) -> Option<Reference> {
         let (_, name, (lo, hi), hit) = self.target()?;
         let names = self.names();
@@ -717,10 +722,9 @@ impl Run<'_> {
     }
 
     /// Answers an [`Ask::Annotate`] query: each queried module's
-    /// identifiers with what they refer to. Cost: per module, one decode
-    /// of its bodies per distinct identifier name and a pass over their
-    /// instructions, one scope resolution per capitalized name no body
-    /// reads, and one pass over the bodies for borrow sources.
+    /// identifiers with what they refer to. Cost: per module, one job
+    /// ([`Self::identified`]) and one scope resolution per capitalized name
+    /// no body reads.
     pub(crate) fn annotations(&self) -> Option<Vec<Annotated>> {
         self.query.as_ref().filter(|q| q.ask == Ask::Annotate)?;
         let names = self.names();
@@ -742,17 +746,16 @@ impl Run<'_> {
                         .push((tokens.start[t], tokens.end[t]));
                 }
             }
-            let borrows = self.borrow_sources(m);
+            let mut read = self.identified(m, "").unwrap_or_default();
             let mut facts = Vec::new();
             for (name, spans) in &by_name {
-                let hits = self.hits_in_bodies(m, spans, name);
                 let scoped = || {
                     name.starts_with(|c: char| c.is_ascii_uppercase())
                         .then(|| self.reference_in_scope(m, name))
                         .flatten()
                 };
-                for (&span, hit) in spans.iter().zip(hits) {
-                    let Some(hit) = hit.or_else(scoped) else {
+                for &span in spans {
+                    let Some(hit) = self.hit_at(m, &mut read, span).or_else(scoped) else {
                         continue;
                     };
                     // A local's binding is its name's token in the
@@ -771,7 +774,7 @@ impl Run<'_> {
                         item: hit.def.map(|d| (names.module_of(d), self.member_path(d))),
                         binding,
                         borrows: (binding == Some(span))
-                            .then(|| borrows.get(&span).copied())
+                            .then(|| read.borrows.get(&span).copied())
                             .flatten(),
                     });
                 }
@@ -825,127 +828,6 @@ impl Run<'_> {
         caps.sort_stable();
         caps.dedup();
         bodies.is_empty().then_some(caps)
-    }
-
-    /// Each local of module `m` whose borrow source the checker
-    /// establishes, by its name's token: the span of the one expression
-    /// its initializer borrows from. An initializer `&place` borrows from
-    /// the place; a call's result from the argument whose loan origin is
-    /// the result's, when exactly one argument has it. A result with no
-    /// loan row, or one several arguments share, has no single source and
-    /// is left out. Cost: one decode of the module's bodies and a pass
-    /// over their instructions and call-loan rows.
-    fn borrow_sources(&self, m: usize) -> hd_base::HashMap<(u32, u32), (u32, u32)> {
-        let mut out = hd_base::HashMap::default();
-        let Some(entry) = self.check[m]
-            .get()
-            .and_then(|c| c.as_ref())
-            .and_then(|c| c.entry.clone())
-        else {
-            return out;
-        };
-        let src = self.src(m);
-        let span_of = |node: NodeIdx| {
-            (node != NodeIdx::NONE && node.idx() < src.parse.tree.len()).then(|| {
-                let s = src.span(src.parse.tree.node(node));
-                (s.lo, s.hi)
-            })
-        };
-        // A local by its name's token: `names` in `mut names`.
-        let name_of = |node: NodeIdx| {
-            let (lo, hi) = span_of(node)?;
-            let toks = &src.parse.tokens;
-            let at = toks.start.partition_point(|&s| s < lo);
-            (at..toks.kind.len())
-                .take_while(|&t| toks.end[t] <= hi)
-                .find(|&t| toks.kind[t] == TokenKind::Ident)
-                .map(|t| (toks.start[t], toks.end[t]))
-        };
-        let Some(index) = body_index(&entry) else {
-            return out;
-        };
-        for (_, at) in index {
-            let Some(body) =
-                hd_tir::wire::read_body(&entry[at], &self.pool, &self.paths, &self.syms)
-            else {
-                continue;
-            };
-            if body.kind == hd_tir::ir::BodyKind::DeriveInstance {
-                continue;
-            }
-            for i in 0..body.len() {
-                if body.tags[i] != hd_tir::Tag::Store {
-                    continue;
-                }
-                let Some(place) = body.decode_place(body.data[i][0]) else {
-                    continue;
-                };
-                let PlaceRoot::Local(l) = place.root else {
-                    continue;
-                };
-                if !place.proj.is_empty() {
-                    continue;
-                }
-                let Some(decl) = body.local_syn.get(l.idx()).and_then(|&n| name_of(n)) else {
-                    continue;
-                };
-                let Some(value) = hd_tir::ir::Ref(body.data[i][1]).as_inst() else {
-                    continue;
-                };
-                let v = value.0 as usize;
-                let source = if body.tags.get(v) == Some(&hd_tir::Tag::Ref) {
-                    body.syn.get(v).and_then(|&n| span_of(n)).map(|(lo, hi)| {
-                        // `&xs` borrows from `xs`: the place after the `&`.
-                        let text = &src.text[lo as usize..hi as usize];
-                        let skip = text.len() - text.trim_start_matches(['&', ' ']).len();
-                        let skip = if text.trim_start_matches(['&', ' ']).starts_with("mut ") {
-                            skip + 4
-                        } else {
-                            skip
-                        };
-                        (lo + u32::try_from(skip).unwrap_or(0), hi)
-                    })
-                } else if body.tags.get(v).is_some_and(|t| t.takes_call_loans()) {
-                    Self::call_loan_source(&body, v).and_then(&span_of)
-                } else {
-                    None
-                };
-                if let Some(source) = source {
-                    out.insert(decl, source);
-                }
-            }
-        }
-        out
-    }
-
-    /// The syntax node of the one argument of call `c` whose loan origin
-    /// its result's reference fragments all have, when exactly one
-    /// argument has it.
-    fn call_loan_source(body: &hd_tir::Body, c: usize) -> Option<NodeIdx> {
-        let rows: Vec<_> = body
-            .loan_slots
-            .iter()
-            .filter(|r| r.call as usize == c)
-            .collect();
-        let mut result = rows
-            .iter()
-            .filter(|r| r.arg == hd_tir::ir::LoanSlot::RESULT);
-        let origin = result.next()?.origin;
-        if result.any(|r| r.origin != origin) {
-            return None;
-        }
-        let mut args = rows
-            .iter()
-            .filter(|r| r.arg != hd_tir::ir::LoanSlot::RESULT && r.origin == origin)
-            .map(|r| r.arg);
-        let arg = args.next()?;
-        if args.any(|a| a != arg) {
-            return None;
-        }
-        let value = hd_tir::ir::Ref(*body.call_args(c).get(arg as usize)?).as_inst()?;
-        let node = *body.syn.get(value.0 as usize)?;
-        // An auto-referenced receiver's `Ref` names the receiver itself.
-        Some(node)
     }
 
     /// The queried module, the identifier at the query's offset (the one
@@ -1290,391 +1172,100 @@ impl Run<'_> {
         Some(out)
     }
 
-    /// Each of the name's `spans` in module `m` (sorted, disjoint): what
-    /// a checked body reads there ([`Self::hits_in_checked`]), else what
-    /// the check of one with an error told ([`Told`]). Cost: the first,
-    /// and two searches per span.
+    /// Each of the name's `spans` in module `m`: what a checked body reads
+    /// there ([`Self::identified`]), else what the check of one with an error
+    /// told ([`Told`]). Cost: the first, and two searches per span.
     fn hits_in_bodies(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
-        let mut hits = self.hits_in_checked(m, spans, name);
-        let Some(told) = self.told.get(m).and_then(OnceLock::get) else {
-            return hits;
-        };
-        for (hit, at) in hits.iter_mut().zip(spans) {
-            if hit.is_none() {
-                *hit = told.at(m, *at);
-            }
-        }
-        hits
+        let mut read = self.identified(m, name).unwrap_or_default();
+        (spans.iter())
+            .map(|at| self.hit_at(m, &mut read, *at))
+            .collect()
     }
 
-    /// Each of the name's `spans` in module `m` (sorted, disjoint) as the
-    /// module's checked bodies read it: the innermost instruction over it
-    /// that names a local, item, method or field, the variant a value is
-    /// built as or a pattern tests, or the binding that declares a local
-    /// there; `None` where no body reads it.
-    fn hits_in_checked(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
-        let mut best: Vec<Option<(u32, Hit)>> = vec![None; spans.len()];
-        let Some(entry) = self.check[m]
-            .get()
-            .and_then(|c| c.as_ref())
-            .and_then(|c| c.entry.clone())
-        else {
-            return vec![None; spans.len()];
-        };
-        let src = self.src(m);
-        let names = self.names();
-        let span_of = |node: NodeIdx| {
-            (node != NodeIdx::NONE && node.idx() < src.parse.tree.len()).then(|| {
-                let s = src.span(src.parse.tree.node(node));
-                (s.lo, s.hi)
-            })
-        };
-        // The spans a node `(a, b)` covers, by index.
-        let covered = |(a, b): (u32, u32)| {
-            let first = spans.partition_point(|&(lo, _)| lo < a);
-            (first..spans.len())
-                .take_while(move |&i| spans[i].0 < b)
-                .filter(move |&i| spans[i].1 <= b)
-        };
-        // The innermost: the narrowest node over each span.
-        let mut offer = |i: usize, width: u32, hit: &Hit| {
-            if best[i].as_ref().is_none_or(|(w, _)| width < *w) {
-                best[i] = Some((width, hit.clone()));
-            }
-        };
-        let last = |d: DefId| names.display_name(d).rsplit('.').next() == Some(name);
-        let Some(index) = body_index(&entry) else {
-            return vec![None; spans.len()];
-        };
+    fn hit_at(&self, m: usize, read: &mut Identified, at: (u32, u32)) -> Option<Hit> {
+        (read.hits.remove(&at)).or_else(|| self.told.get(m)?.get()?.at(m, at))
+    }
+
+    /// What the identifiers `name` of module `m` stand for in its checked
+    /// bodies, or for an empty name, every identifier, with where each local
+    /// borrows from (`selfhost/src/check/identified.hd`). `None` when the
+    /// module has no stored bodies. Cost: a copy of the bodies and one job.
+    fn identified(&self, m: usize, name: &str) -> Option<Identified> {
+        let entry = self.check[m].get()?.as_ref()?.entry.clone()?;
+        let module = &self.table.modules[m];
+        let index = body_index(&entry)?;
+        let mut asked = Writer::default();
+        asked.str(name);
+        asked.len_of(&index);
         for (_, at) in index {
-            let Some(body) =
-                hd_tir::wire::read_body(&entry[at], &self.pool, &self.paths, &self.syms)
-            else {
-                continue;
+            asked.blob(&entry[at]);
+        }
+        let mut job = format!("names {} {}\n", module.path, self.file_key(m)).into_bytes();
+        job.append(&mut asked.bytes);
+        let unit = (module.unit.idx(), Reads::Module(m));
+        let given = self.front(unit, &module.path, job, &mut |_, _| {});
+        let [answer, ..] = self.stage(Stage::ModulePrep, given)?;
+        let read = answer.and_then(|bytes| self.read_identified(m, &bytes));
+        let bug = || selfhost::resolve_bug(&module.path, "the names it gave do not read");
+        self.stage(Stage::ModulePrep, read.ok_or_else(bug))
+    }
+
+    fn read_identified(&self, m: usize, bytes: &[u8]) -> Option<Identified> {
+        let mut r = Reader::new(bytes);
+        let tables = Tables::read(&mut r, &self.pool, &self.paths, &self.syms)?;
+        let id = |d: DefId| hd_base::PathId::from_raw(d.raw());
+        let mut out = Identified::default();
+        for _ in 0..r.count() {
+            let at = (r.u32(), r.u32());
+            let hit = |kind, def, ty| Hit {
+                kind,
+                ty,
+                def,
+                declaration: None,
             };
-            // A derived instance's nodes are its template's (#311).
-            if body.kind == hd_tir::ir::BodyKind::DeriveInstance {
-                continue;
-            }
-            // Local `l`'s declaring node, when it is named `name`.
-            let local = |l: usize| {
-                let same = self.syms.resolve(*body.local_name.get(l)?) == name;
-                same.then(|| span_of(*body.local_syn.get(l)?)).flatten()
-            };
-            let local_hit = |l: usize, decl: (u32, u32)| Hit {
-                kind: Kind::Local,
-                ty: body.local_ty.get(l).copied().map(Typed::Ty),
-                def: None,
-                declaration: Some((m, decl.0, decl.1)),
-            };
-            for l in 0..body.local_syn.len() {
-                if let Some(decl) = local(l) {
-                    let hit = local_hit(l, decl);
-                    for k in covered(decl) {
-                        offer(k, decl.1 - decl.0, &hit);
-                    }
-                }
-            }
-            // The variants the body's patterns test: `.Red` and
-            // `Color.Green(n)` of a match's arms.
-            for (at, width, hit) in self.tested_variants(&body, &src, name) {
-                if let Ok(k) = spans.binary_search(&at) {
-                    offer(k, width, &hit);
-                }
-            }
-            for i in 0..body.len() {
-                let Some(node) = body.syn.get(i).and_then(|&n| span_of(n)) else {
-                    continue;
-                };
-                let mut over = covered(node).peekable();
-                if over.peek().is_none() {
-                    continue;
-                }
-                let over: Vec<usize> = over.collect();
-                let width = node.1 - node.0;
-                let item = |def: DefId, ty: Option<Ty>| Hit {
-                    kind: if self.is_member(def) {
+            let hit = match r.u8() {
+                0 => Hit {
+                    ty: tables.ty(r.u32()).map(Typed::Ty),
+                    declaration: Some((m, r.u32(), r.u32())),
+                    ..hit(Kind::Local, None, None)
+                },
+                1 => {
+                    let def = tables.def(r.u32())?;
+                    let kind = if self.is_member(def) {
                         Kind::Method
                     } else {
                         Kind::Item
-                    },
-                    ty: ty.map(Typed::Ty),
-                    def: Some(def),
-                    declaration: None,
-                };
-                if body.tags[i].is_call() {
-                    let def = match body.callee(i) {
-                        Some(Callee::Item { def, .. }) => def,
-                        Some(Callee::TraitMethod { method, .. }) => method,
-                        None => continue,
                     };
-                    if last(def) {
-                        let hit = item(def, None);
-                        for &k in &over {
-                            offer(k, width, &hit);
-                        }
-                    }
-                    continue;
+                    hit(kind, Some(def), tables.ty(r.u32()).map(Typed::Ty))
                 }
-                let ty = body.ty.get(i).copied();
-                // The variant a value is built as: `Red` of `.Red`,
-                // `Green` of `Color.Green(2)`.
-                if body.tags[i] == hd_tir::Tag::NewVariant {
-                    let at = variant_token(&src, src.parse.tree.node(body.syn[i]));
-                    if let Some(at) =
-                        at.filter(|&at| src.text.get(at.0 as usize..at.1 as usize) == Some(name))
-                        && let Some(hit) = ty.and_then(|t| self.variant_hit(t, name))
-                        && let Ok(k) = spans.binary_search(&at)
-                    {
-                        offer(k, width, &hit);
-                    }
-                    continue;
-                }
-                // A field's label in a struct literal: `x` of `P { x: 1 }`.
-                if matches!(
-                    body.tags[i],
-                    hd_tir::Tag::NewStruct | hd_tir::Tag::CopyStruct
-                ) {
-                    let field = ty
-                        .and_then(|t| self.pool.types().adt(t))
-                        .map(|(d, _)| names.member(d, PathKind::Member, name))
-                        .filter(|&d| d != DefId::NONE);
-                    if let Some(def) = field {
-                        let hit = Hit {
-                            kind: Kind::Field,
-                            ty: None,
-                            def: Some(def),
-                            declaration: None,
-                        };
-                        let tokens = &src.parse.tokens;
-                        for &k in &over {
-                            let t = tokens.start.partition_point(|&s| s < spans[k].0);
-                            if tokens.kind.get(t + 1) == Some(&TokenKind::Colon) {
-                                offer(k, width, &hit);
-                            }
-                        }
-                    }
-                }
-                if let Some(d) = body.global_read(i) {
-                    if last(d) {
-                        let hit = item(d, ty);
-                        for &k in &over {
-                            offer(k, width, &hit);
-                        }
-                    }
-                    continue;
-                }
-                if body.tags[i] == hd_tir::Tag::ItemRef {
-                    if let Some(&d) = body.record(body.data[i][1]).first()
-                        && last(DefId::from_raw(d))
-                    {
-                        let hit = item(DefId::from_raw(d), ty);
-                        for &k in &over {
-                            offer(k, width, &hit);
-                        }
-                    }
-                    continue;
-                }
-                if !matches!(
-                    body.tags[i],
-                    hd_tir::Tag::Read | hd_tir::Tag::Store | hd_tir::Tag::Ref
-                ) {
-                    continue;
-                }
-                let Some(place) = body.decode_place(body.data[i][0]) else {
-                    continue;
-                };
-                // The name is the place's root local, which starts the
-                // expression, or its last field, which ends it.
-                if let PlaceRoot::Local(l) = place.root
-                    && let Some(&k) = over.iter().find(|&&k| spans[k].0 == node.0)
-                    && let Some(decl) = local(l.idx())
-                {
-                    offer(k, width, &local_hit(l.idx(), decl));
-                    continue;
-                }
-                if let Some(Proj::Field(_)) = place.proj.last()
-                    && let Some(&k) = over.iter().find(|&&k| spans[k].1 == node.1)
-                {
-                    // A `Ref` yields a reference to the field.
-                    let ty = match (body.tags[i], ty.map(|t| self.pool.types().get(t))) {
-                        (hd_tir::Tag::Ref, Some(hd_types::TyData::Ref { inner, .. })) => {
-                            Some(inner)
-                        }
-                        _ => ty,
+                // A field's path is made when first named.
+                2 => {
+                    let field = |owner| {
+                        let name = self.texts[m].get(at.0 as usize..at.1 as usize)?;
+                        let path = self.paths.intern(id(owner), PathKind::Member, name);
+                        Some(DefId::from_raw(path.raw()))
                     };
-                    let def = self.place_owner(&body, &place).and_then(|o| {
-                        let d = names.member(o, PathKind::Member, name);
-                        (d != DefId::NONE).then_some(d)
-                    });
-                    offer(
-                        k,
-                        width,
-                        &Hit {
-                            kind: Kind::Field,
-                            ty: ty.map(Typed::Ty),
-                            def,
-                            declaration: None,
-                        },
-                    );
+                    let def = tables.def(r.u32()).and_then(field);
+                    hit(Kind::Field, def, tables.ty(r.u32()).map(Typed::Ty))
                 }
-            }
-        }
-        best.into_iter().map(|b| b.map(|(_, hit)| hit)).collect()
-    }
-
-    /// Variant `name` of enum type `t`, or of the enum `t` refers to.
-    fn variant_hit(&self, t: Ty, name: &str) -> Option<Hit> {
-        let types = self.pool.types();
-        let t = match types.get(t) {
-            hd_types::TyData::Ref { inner, .. } => inner,
-            _ => t,
-        };
-        let (e, _) = types.adt(t)?;
-        let v = self
-            .paths
-            .find(hd_base::PathId::from_raw(e.raw()), PathKind::Variant, name)?;
-        Some(Hit {
-            kind: Kind::Item,
-            ty: None,
-            def: Some(DefId::from_raw(v.raw())),
-            declaration: None,
-        })
-    }
-
-    /// The variant patterns of `body` that name `name`: each one's name
-    /// token, width and variant. A match's own patterns test its value's
-    /// type. A sub-pattern tests the type of the payload, element or field
-    /// it matches, which the decision records on the read of its column,
-    /// once for the first row that reads it; later rows' sub-patterns at
-    /// the same position of the same type take that row's type. The body
-    /// records no type per pattern; this recovers each one's without
-    /// checking again. Cost: one pass over the body's instructions, then
-    /// one over each match's pattern nodes.
-    fn tested_variants(
-        &self,
-        body: &hd_tir::Body,
-        src: &hd_iface::Src<'_>,
-        name: &str,
-    ) -> Vec<((u32, u32), u32, Hit)> {
-        use hd_syntax::SyntaxKind as S;
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        enum At<'s> {
-            Position(usize),
-            Label(&'s str),
-        }
-        let tree = &src.parse.tree;
-        let node = |n: NodeIdx| (n != NodeIdx::NONE && n.idx() < tree.len()).then(|| tree.node(n));
-        let types = self.pool.types();
-        let deref = |t: Ty| match types.get(t) {
-            hd_types::TyData::Ref { inner, .. } => inner,
-            _ => t,
-        };
-        let matches: Vec<usize> = (0..body.len())
-            .filter(|&i| body.tags[i] == hd_tir::Tag::Match)
-            .collect();
-        if matches.is_empty() {
-            return Vec::new();
-        }
-        // The type of the value each read sub-pattern matches.
-        let mut read: hd_base::HashMap<NodeIdx, Ty> = hd_base::HashMap::default();
-        for i in 0..body.len() {
-            if matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref)
-                && let (Some(&n), Some(&t)) = (body.syn.get(i), body.ty.get(i))
-                && node(n).is_some_and(|p| is_pattern(p.kind()))
-            {
-                read.entry(n).or_insert(deref(t));
-            }
-        }
-        let ident = |t: hd_base::TokenIdx| {
-            matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent))
-        };
-        let mut out = Vec::new();
-        for i in matches {
-            let (Some(n), Some(t)) = (node(body.syn[i]), body.value_ty(body.data[i][0])) else {
-                continue;
+                3 => {
+                    let of = tables.def(r.u32())?;
+                    let name = self.texts[m].get(at.0 as usize..at.1 as usize)?;
+                    // What a conversion makes may have no such variant.
+                    let Some(v) = self.paths.find(id(of), PathKind::Variant, name) else {
+                        continue;
+                    };
+                    hit(Kind::Item, Some(DefId::from_raw(v.raw())), None)
+                }
+                _ => return None,
             };
-            let tops: Vec<_> = if n.kind() == S::MatchExpr {
-                n.children()
-                    .filter(|a| a.kind() == S::MatchArm)
-                    .filter_map(|a| a.children().next())
-                    .collect()
-            } else {
-                n.children().filter(|c| is_pattern(c.kind())).collect()
-            };
-            let mut level: Vec<_> = tops.into_iter().map(|p| (p, Some(deref(t)))).collect();
-            while !level.is_empty() {
-                // Each sub-pattern, by its parent's type, variant and position.
-                let mut next = Vec::new();
-                for (p, t) in level {
-                    let (variant, list) = match p.kind() {
-                        S::VariantPattern => {
-                            let tok = p.direct_tokens().filter(|&k| ident(k)).last();
-                            let text = tok.map(|k| src.text(k));
-                            let hit = t.zip(text).and_then(|(t, v)| self.variant_hit(t, v));
-                            if let (Some(k), Some(hit)) = (tok, &hit)
-                                && text == Some(name)
-                            {
-                                let span = src.span(p);
-                                let at = src.token_span(k);
-                                out.push(((at.lo, at.hi), span.hi - span.lo, hit.clone()));
-                            }
-                            let variant = hit.and_then(|h| h.def);
-                            (variant, p.child(S::PatternArgumentList))
-                        }
-                        S::TuplePattern | S::DataPattern => (None, Some(p)),
-                        _ => continue,
-                    };
-                    let Some(list) = list else { continue };
-                    for (k, c) in list.children().enumerate() {
-                        let (at, sub) = match c.kind() {
-                            S::NamedPattern | S::DataPatternField => {
-                                let label = c.direct_tokens().find(|&k| ident(k));
-                                let sub = c.children().find(|s| is_pattern(s.kind()));
-                                (At::Label(label.map_or("", |k| src.text(k))), sub)
-                            }
-                            _ => (At::Position(k), Some(c)),
-                        };
-                        if let Some(sub) = sub {
-                            next.push((sub, t.map(|t| (t, variant, at))));
-                        }
-                    }
-                }
-                let mut known = hd_base::HashMap::default();
-                for (sub, key) in &next {
-                    if let (Some(key), Some(&t)) = (key, read.get(&sub.index())) {
-                        known.entry(*key).or_insert(t);
-                    }
-                }
-                level = next
-                    .into_iter()
-                    .map(|(sub, key)| {
-                        let t = read.get(&sub.index()).or_else(|| known.get(&key?));
-                        (sub, t.copied())
-                    })
-                    .collect();
-            }
+            out.hits.insert(at, hit);
         }
-        out
-    }
-
-    /// The type that declares the field a one-step place projects: its
-    /// root's type, through a reference. `None` for a place with more
-    /// steps, whose middle types the body does not record.
-    fn place_owner(&self, body: &hd_tir::Body, place: &hd_tir::ir::Place) -> Option<DefId> {
-        let types = self.pool.types();
-        let deref = match place.proj.as_slice() {
-            [Proj::Field(_)] => false,
-            [Proj::Deref, Proj::Field(_)] => true,
-            _ => return None,
-        };
-        let ty = match place.root {
-            PlaceRoot::Local(l) => *body.local_ty.get(l.idx())?,
-            PlaceRoot::Value(v) => body.value_ty(v.0)?,
-            _ => return None,
-        };
-        let ty = if deref { types.ref_inner(ty) } else { ty };
-        types.adt(ty).map(|(d, _)| d)
+        for _ in 0..r.count() {
+            let declared = (r.u32(), r.u32());
+            out.borrows.insert(declared, (r.u32(), r.u32()));
+        }
+        (r.ok() && r.at_end()).then_some(out)
     }
 
     /// Where completion candidate `d` is declared ([`Declared`]): its
@@ -1892,41 +1483,4 @@ impl Run<'_> {
             }
         }
     }
-}
-
-/// Whether syntax of kind `k` is a pattern.
-fn is_pattern(k: hd_syntax::SyntaxKind) -> bool {
-    use hd_syntax::SyntaxKind as S;
-    matches!(
-        k,
-        S::WildcardPattern
-            | S::BindingPattern
-            | S::LiteralPattern
-            | S::VariantPattern
-            | S::DataPattern
-            | S::TuplePattern
-            | S::SpreadPattern
-            | S::RangePattern
-    )
-}
-
-/// The token naming the variant an expression builds: `Red` of `.Red`
-/// and of `Color.Red`, `Green` of `Color.Green(2)`.
-fn variant_token(src: &hd_iface::Src<'_>, n: hd_syntax::NodeRef<'_>) -> Option<(u32, u32)> {
-    use hd_syntax::SyntaxKind as S;
-    let n = match n.kind() {
-        S::CallExpr => n.children().next()?,
-        _ => n,
-    };
-    if !matches!(
-        n.kind(),
-        S::VariantExpr | S::FieldExpr | S::PathExpr | S::NameExpr
-    ) {
-        return None;
-    }
-    let t = n.last_token();
-    matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent)).then(|| {
-        let at = src.token_span(t);
-        (at.lo, at.hi)
-    })
 }

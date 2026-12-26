@@ -19,7 +19,6 @@ mod origins;
 pub mod ported;
 #[cfg(feature = "testing")]
 pub mod testing;
-use hd_mono::held;
 use module::units;
 pub mod views;
 pub mod work;
@@ -329,41 +328,12 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
-    /// What the calls of each body of a list do, asked once per body whose
-    /// units a link makes.
-    pub body_calls: &'a AskCalls<'a>,
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
     /// The stages written in hd ([`ported`], #3384): the emitter, which makes
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
-}
-
-/// Asks what the calls of some bodies do ([`BodyCalls`]); the second word: the
-/// build names its counts. The last is given what makes each body's, in the
-/// bodies' order: running it reads what the body's answers did
-/// ([`UnitStore::record`]).
-pub type AskCalls<'a> = dyn Fn(&[&Body], bool, &mut dyn FnMut(&mut dyn FnMut() -> BodyCalls)) -> StageResult<()>
-    + Sync
-    + 'a;
-
-/// What a body's calls do with counts and memory, which their callees'
-/// declarations and summaries say. The emitter decides what each value and
-/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
-/// Each list is in instruction order.
-#[derive(Default)]
-pub struct BodyCalls {
-    /// Each argument a call takes with its count, by the call and the
-    /// argument's position.
-    pub owned: Vec<(u32, u32)>,
-    /// In a build that names its counts: those of them whose thin counts
-    /// stay with the caller, as a function value's may.
-    pub kept: Vec<(u32, u32)>,
-    /// The calls that write no memory their caller can reach, of a body that
-    /// refers to a pointer's target or of a build that names its counts: only
-    /// a short loan and the reason of a copy depend on them.
-    pub quiet: Vec<u32>,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -852,13 +822,12 @@ impl Runtime {
 /// Builds the program's module, or says which construct the linear
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {
-    // Every layout and walk the link asks for is computed once.
-    held::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
+    link(input, false, None, None).map(|mapped| mapped.wasm)
 }
 
 /// Builds the same module bytes as [`build`], with instruction origins separately.
 pub fn build_with_origins(input: &Input<'_>) -> StageResult<MappedModule> {
-    held::cached(|| link(input, true, None, None))
+    link(input, true, None, None)
 }
 
 /// Builds a REPL base and records the symbols its later modules can import.
@@ -868,7 +837,7 @@ pub fn build_session_base(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), None))?;
+    let mapped = link(input, track_origins, Some(&mut session), None)?;
     Ok((mapped, session))
 }
 
@@ -879,11 +848,11 @@ pub fn build_session_extension(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
+    let mapped = link(input, track_origins, Some(&mut session), Some(previous))?;
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link with the same layout cache.
+/// Every entry point runs this link.
 fn link(
     input: &Input<'_>,
     track_origins: bool,
@@ -926,7 +895,6 @@ fn link_hooked(
         runtime: input.runtime,
         features: input.features,
         host_refs: input.host_refs,
-        body_calls: input.body_calls,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,
@@ -1023,12 +991,6 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    // A pool thread keeps one layout cache for this link's maps, as the
-    // link's own thread has its own (`hd_mono::held::cached_for_run`).
-    let layouts = {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
     const_globals(input, &mut m, session.is_some(), previous);
@@ -1044,7 +1006,7 @@ fn link_prepared(
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
     let written = input.collected.whole.written.as_deref();
     let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
-    let units = emission::instances(input, &m, &groups, keys.as_ref(), layouts)?;
+    let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
@@ -1057,7 +1019,6 @@ fn link_prepared(
         input,
         &mut m,
         keys.as_ref(),
-        layouts,
         units,
         track_origins,
         epoch,
@@ -1196,8 +1157,7 @@ fn address_globals(
         let mut address = module::Address::Binding(h);
         if !held(h) {
             let Some((size, align)) = sizes.next().flatten() else {
-                let error =
-                    hd_mono::held::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
+                let error = hd_mono::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
                 return Err(locate_layout_error(error, || {
                     global_source_span(input, def)
                 }));

@@ -657,13 +657,13 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Prim` | a: `PrimOp`, b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
+| `Prim` | a: the operator (`PRIM_OPS` in `selfhost/src/tir/tag.hd`), b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
 | `Is` | a: left, b: right | `bool`. Only on two operands whose types implement `AnyRef` (`&T`, `&mut T`, an `AnyRef` type parameter), or on trait values and `Any`. `is` on a struct, list, map, enum, optional, `Result`, tuple, primitive, string or function value is `identity-requires-references` before TIR ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand)); codegen lowers it by layout (crates/hd_wasm/DESIGN.md §15.2) |
 | `Intrinsic` | a: intrinsic, b: `[type arguments, arguments]` | the intrinsic's declared result |
-| `Vector` | a: `VecOp`, b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead ([lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n), SIMD "TIR") |
+| `Vector` | a: the operation (`VEC_KEYS`, in the same file), b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead ([lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n), SIMD "TIR") |
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
 
@@ -836,7 +836,7 @@ dereference writes or addresses a referent, not the local, and the passes and th
 | --- | --- | --- |
 | `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes) | the place's type; the value at the place |
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
-| `Ref` | a: place, b: `0` shared or `1` mutable (`ref_word::MUT`), plus `8` (`ref_word::LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`ref_word::TAKES`) after the move pass, and `16` (`ref_word::FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
+| `Ref` | a: place, b: `0` shared or `1` mutable (`REF_MUT` in `selfhost/src/tir/body.hd`), plus `8` (`REF_LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`REF_TAKES`) after the move pass, and `16` (`REF_FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 
 `value_operands` of these is the place's value root (then a `Store`'s
 value); a local or global root is no value.
@@ -985,8 +985,10 @@ unwraps the newtype.
 
 ##### The Builder API
 
+`selfhost/src/tir/builder.hd` is the builder. Its methods, in Rust's
+notation:
+
 ```rust
-/// What the checker calls (src/ir.rs).
 impl TirBuilder {
     fn konst(&mut self, index: u32) -> Ref;
     fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId;
@@ -1014,19 +1016,23 @@ impl TirBuilder {
 
 impl TirBuilder {
     pub fn new(item: DefId, kind: BodyKind) -> Self;
-    /// The root block, the capture modes, then the verifier.
-    pub fn finish(self, root: Ref, capture_modes: &[CaptureMode]) -> Result<Body, Vec<VerifyError>>;
+    /// The root block and the capture modes.
+    pub fn close(self, root: Ref, capture_modes: &[CaptureMode]) -> Body;
+    /// `close`, then the verifier.
+    pub fn finish(self, root: Ref, capture_modes: &[CaptureMode], tolerated: &[u8]) -> Result<Body, Vec<VerifyError>>;
 }
 ```
 
 - The builder is the only writer of TIR. An open block's instruction list
-  lives on a scratch stack until the block closes.
+  lives on a scratch stack until the block closes. The Rust `TirBuilder`
+  (`src/ir/builder.rs`) makes the bodies of Rust tests alone, and verifies
+  none.
 - The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
   builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal
   class, so a literal may be emitted before its class binds. The checker
   pushes the constant with its class variable as its type
-  (`TirBuilder::const_value`). Before `finish` the checker's final pass
+  (`TirBuilder::const_value`). Before `close` the checker's final pass
   resolves every `consts` type, as it resolves instruction types
   (`finish_with`, `selfhost/src/check/body.hd`). No placeholder bits and
   no operand rewrite are needed, since the `Ref` names the row whatever
@@ -1079,8 +1085,8 @@ The verifier checks each of these:
    Identity entries use exact-key lookup; open tails use the invocation
    context, never a trait search in the emitter.
 9. An `Intrinsic` only
-   where it is declared. A `Vector`'s operation word decodes to a
-   `VecOp`, it has that operation's operand count, and a `Const`'s
+   where it is declared. A `Vector`'s operation word names an
+   operation (`VEC_KEYS`), it has that operation's operand count, and a `Const`'s
    operands, one per lane, are constants.
 10. A `Closure`'s captures name locals of its enclosing sub-bodies, and
     after `finish` every capture has a mode.
@@ -1181,24 +1187,20 @@ The verifier checks each of these:
     whether a parameter is lent. The copy verifier (`pkg.own.uncopied`)
     checks the copies that result.
 
-`verify` checks invariants 1 to 6, 8 to 16
-and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `pkg.tir.owned.verify` the
+`verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
+8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `pkg.tir.owned.verify` checks 24 too, wherever it runs:
 one pass over the columns and the calls, O(1) per type by its flags.
-The checker finishes each body with `verify_checked` in debug compilers,
-allocation/count audit builds, or explicit verification (`HD_VERIFY=1` in
-the CLI and CI, `Packages::verify_tir` for embedders). Ordinary compilers
-without debug assertions skip this invariant pass. Direct builder clients
-verify by default. The verifier combines structural `verify` with
-context-free record checks (host calls, intrinsic IDs, switch defaults and
-pending providers). Its switches
-always have defaults, call provider contexts are constructed from their rows,
-and trait evidence comes from the solver.
-Unit tests additionally check contextual relationships with independent
-synthetic facts (`tests/support/context.rs`): malformed switches, provider
-pairs and builtin evidence.
-Those test-only queries do not require a second checker-facing fact API.
+The check stage runs it on each body it gives (`pkg.check.give`) in debug
+compilers, allocation/count audit builds, or explicit verification
+(`HD_VERIFY=1` in the CLI and CI, `Packages::verify_tir` for embedders), and
+the `opt` stage on each body that the inliner gives (`pkg.program.job`) in a
+build that verifies the ownership passes. Ordinary compilers without debug
+assertions skip these passes. The verifier combines the structural rules with
+context-free record checks (intrinsic IDs, tag maps and switch defaults). Call
+provider contexts are constructed from their rows, and trait evidence comes
+from the solver, so neither is checked again.
 - **Partial checks.**
   - 1 and 20: only def-before-use.
   - 2: only block lists.
@@ -1210,10 +1212,9 @@ Those test-only queries do not require a second checker-facing fact API.
     an error.
   - 4: only a `Store` value into a bare local against its local, and a
     `Break` value
-    against its target, and not in a module with errors
-    (`finish_tolerating`).
+    against its target.
   - 5: only that labels exist and are written.
-  - 6: only the cleanup-suite half (`CleanupSuites`).
+  - 6: only the cleanup-suite half (`Suites`).
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.
@@ -1263,7 +1264,7 @@ Those test-only queries do not require a second checker-facing fact API.
 - **8.** The verifier rejects pending provider packets, malformed pair
   ranges and providers of the wrong reference kind. Explicit pairs may
   cover only projected keys: remaining keys retain exact lookup.
-- **9.** An `Intrinsic` must name a known `IntrinsicOp`. Std's provider
+- **9.** An `Intrinsic` must name a known operation (`INTRINSIC_OPS`). Std's provider
   bodies are generated in Wasm (`hd_wasm`), outside TIR.
 - **11.** A `SwitchTag` with no default must have a case for every
   variant of its scrutinee's enum or optional. A `SwitchInt` must have a
@@ -1438,7 +1439,7 @@ same way on every run, thread count and cache state.
 | nesting depth | brackets, blocks, closures and interpolations open at once | 160 (`selfhost/src/syntax/parser.hd`) | `nesting-too-deep` |
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
-| projection depth | associated-type bindings one normalization follows, one after another, in the checker and in `hd_types::solver::normalize_concrete` | 64 (`hd_base::limits::PROJECTION_DEPTH`) | `trait-resolution-depth` |
+| projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
 | body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([crates/hd_check/DESIGN.md (type checking) §11.1](../hd_check/DESIGN.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
 | type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk in `hd_check` and `hd_types` stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |

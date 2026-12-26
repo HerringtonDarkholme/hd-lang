@@ -260,9 +260,6 @@ pub struct Fuel {
 }
 
 impl Fuel {
-    /// Default per-body budget (§4.15).
-    pub const BODY_DEFAULT: u64 = 1 << 24;
-
     #[must_use]
     pub const fn new(steps: u64) -> Self {
         Self {

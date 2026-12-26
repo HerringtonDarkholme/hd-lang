@@ -1,22 +1,57 @@
-## What the bodies that inlining made write, for the ownership passes: each
-## one's equation, as its job tells it to the driver, and one job that solves
-## the equations of a whole walk. The driver keeps an equation as words it
-## does not read, but for the instances a call names.
-##
-## Cost: linear in the calls (`pkg.own.memory_effects.solve`).
-use pkg.own.memory_effects.{Call, Equation, HandleOrigin, Origin, Transfer, Writes, solve}
+## What a body's callers read of its memory, for the ownership passes: what it
+## writes, the fields it touches, and its equation, from which the walk of all
+## that a build reached solves the first (`pkg.program.walk`). The driver
+## keeps each as bytes that it does not read: it gives them to a later job,
+## and it compares them to tell whether an answer changed. So equal facts have
+## equal bytes, and a body that writes nothing has none.
+use pkg.own.memory_effects.{Call, Equation, HandleOrigin, Origin, Transfer, Writes, external}
 use pkg.types.wire.{Reader, Writer}
 
-# How a word names no other body of a job.
-let ELSEWHERE: u32 = 0xFFFF_FFFF
-
 pub fn write_writes(w: &Writes, out: &mut Writer) -> void:
-    out.u8(if w.external: 1 else: 0)
-    out.u64(w.parameters)
-    out.u64(w.handles)
+    at := out.bytes.len()
+    out.len(0)
+    if w.any():
+        out.u8(if w.external: 1 else: 0)
+        out.u64(w.parameters)
+        out.u64(w.handles)
+        out.close(at)
 
 pub fn read_writes(r: &mut Reader) -> Writes:
+    if r.count() == 0:
+        return Writes {}
     Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() }
+
+## What a body the driver may know writes: a byte, whether it does, first.
+pub fn read_known(r: &mut Reader) -> Writes?:
+    if r.u8() != 0: .Some(read_writes(r)) else: .None
+
+## The first fields of each reference parameter's referent that a body and its
+## callees may touch, `.None` for any part of it, each by its position.
+pub fn write_fields(fields: &List[(u32, List[u32]?)], out: &mut Writer) -> void:
+    at := out.bytes.len()
+    out.len(0)
+    if fields.is_empty():
+        return
+    out.len(fields.len())
+    for (k, touched) in fields:
+        out.u32(k)
+        match touched:
+            .Some(touched) =>
+                out.u8(1)
+                out.len(touched.len())
+                out.words(touched)
+            .None => out.u8(0)
+    out.close(at)
+
+pub fn read_fields(r: &mut Reader) -> List[(u32, List[u32]?)]:
+    if r.count() == 0:
+        return []
+    let mut out: List[(u32, List[u32]?)] = []
+    for _ in 0..r.count():
+        k := r.u32()
+        some := r.u8() != 0
+        out.push((k, if some: .Some([for _ in 0..r.count() => r.u32()]) else: .None))
+    out
 
 ## A transfer's words after their count: how many references it has, then
 ## each reference and each handle.
@@ -57,59 +92,65 @@ fn read_transfer(r: &mut Reader) -> Transfer:
             handles.push(if w == 0: .Trusted else if w == 1: .Unknown else: .Parameter(w - 2))
     .WithHandles(references, handles)
 
-## The writes of each body of a job: a count, then for each what it writes
-## itself and its calls. A call is the callee's place in the job, or
-## `ELSEWHERE` and what the callee writes; then its transfer. Gives the count.
-pub fn solved(r: &mut Reader, out: &mut Writer) -> usize:
-    let mut work: usize = 0
-    let mut all: List[Equation] = []
-    for _ in 0..r.count():
-        let mut direct = read_writes(r)
-        let mut calls: List[Call] = []
-        for _ in 0..r.count():
-            callee := r.u32()
-            if callee == ELSEWHERE:
-                writes := read_writes(r)
-                _ := direct.join(&read_transfer(r).apply(&writes, &mut work))
-            else:
-                calls.push(Call { callee: usize(callee), transfer: read_transfer(r) })
-        all.push(Equation { direct, calls })
-    for w in &solve(&all, &mut work):
-        write_writes(w, out)
-    all.len()
+## A body's equation: the bodies it calls, a count and each one's number, then
+## the bytes the driver kept (`Effects.tell_walk`): what it writes itself and
+## each call's transfer, or none for a body of which nothing is known.
+pub fn read_equation(r: &mut Reader) -> Equation:
+    callees := [for _ in 0..r.count() => usize(r.u32())]
+    if r.count() == 0:
+        return Equation { direct: external(), calls: [] }
+    direct := read_writes(r)
+    Equation {
+        direct,
+        calls: [for callee in callees => Call { callee, transfer: read_transfer(r) }],
+    }
 
 tests:
     use std.testing.assert_equal
-    use pkg.own.memory_effects.external
     use pkg.types.wire.{reader, writer}
 
-    it("solves the bodies of a walk together, and reads what the others write"):
+    it("gives a body that does nothing no bytes, and reads the fields it was told"):
         let mut w = writer()
-        w.len(3)
-        # The first calls the second with its parameter, and a body elsewhere
-        # with a handle it is given.
         write_writes(&Writes {}, &mut w)
-        w.len(2)
-        w.u32(1)
-        write_transfer(&.Arguments([.Parameter(0)]), &mut w)
-        w.u32(ELSEWHERE)
-        write_writes(&Writes::handle(1), &mut w)
-        write_transfer(&.WithHandles([.Private, .Private], [.Unknown, .Parameter(3)]), &mut w)
-        # The second writes through its parameter; the third calls it with an
-        # address of its own.
-        write_writes(&Writes::parameter(0), &mut w)
-        w.len(0)
-        write_writes(&Writes {}, &mut w)
-        w.len(1)
-        w.u32(1)
-        write_transfer(&.Arguments([.Private]), &mut w)
+        write_fields(&[], &mut w)
+        assert_equal(w.bytes.clone(), List::filled(8, 0u8))
+        let fields: List[(u32, List[u32]?)] = [(1, .Some([0, 3])), (2, .Some([])), (4, .None)]
+        write_fields(&fields, &mut w)
+        w.u8(1)
+        write_writes(&Writes::handle(2), &mut w)
+        w.u8(0)
         let mut r = reader(w.bytes)
-        let mut out = writer()
-        assert_equal(solved(&mut r, &mut out), 3)
+        assert(!read_writes(&mut r).any())
+        assert_equal(read_fields(&mut r), [])
+        assert_equal(read_fields(&mut r), fields)
+        assert_equal(read_known(&mut r), .Some(Writes::handle(2)))
+        assert_equal(read_known(&mut r), .None)
         assert(r.ok() && r.at_end())
-        let mut got = reader(out.bytes)
-        first := read_writes(&mut got)
-        assert_equal(first, Writes { parameters: 1, handles: 8 })
-        assert_equal(read_writes(&mut got), Writes::parameter(0))
-        assert_equal(read_writes(&mut got), Writes {})
-        assert(first != external() && got.at_end())
+
+    it("reads an equation as it was written"):
+        let mut w = writer()
+        w.len(2)
+        w.u32(7)
+        w.u32(9)
+        at := w.bytes.len()
+        w.len(0)
+        write_writes(&external(), &mut w)
+        write_transfer(&.Arguments([.Parameter(0)]), &mut w)
+        write_transfer(&.WithHandles([.Private, .External], [.Unknown, .Parameter(3)]), &mut w)
+        w.close(at)
+        let mut r = reader(w.bytes)
+        got := read_equation(&mut r)
+        assert(r.ok() && r.at_end())
+        assert_equal(got.direct, external())
+        assert_equal(got.calls.map(fn(c): c.callee), [7, 9])
+        # What a callee that writes through its first two references and its
+        # first two handles does to its caller.
+        let mut work: usize = 0
+        for (writes, first, second) in [
+            (Writes::parameter(0), Writes::parameter(0), Writes {}),
+            (Writes::parameter(1), external(), external()),
+            (Writes::handle(0), external(), external()),
+            (Writes::handle(1), external(), Writes::handle(3)),
+        ]:
+            assert_equal(got.calls[0].transfer.apply(&writes, &mut work), first)
+            assert_equal(got.calls[1].transfer.apply(&writes, &mut work), second)
