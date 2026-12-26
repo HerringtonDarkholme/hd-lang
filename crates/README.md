@@ -18,7 +18,7 @@ in each crate's `Cargo.toml`.
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
+| `hd_project` | A manifest's data, and the modules, units and package graph as data | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |

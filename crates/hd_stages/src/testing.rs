@@ -31,7 +31,8 @@ pub struct Embedded {
     pub code: Hash128,
 }
 
-/// The stages that every link of the driver runs.
+/// The stages that every build of the driver runs, and the `lex` stage,
+/// which finds its modules.
 ///
 /// # Panics
 /// The stage's file cannot be written.
@@ -44,11 +45,13 @@ pub fn embedded() -> &'static Embedded {
 fn start() -> Result<Embedded, String> {
     let (front, resolver, _) = written(Program::Front, crate::FRONT)?;
     let (opt, optimizer, _) = written(Program::Opt, crate::OPT)?;
-    let (code, coder, dir) = written(Program::Code, crate::CODE)?;
+    let (code, coder, _) = written(Program::Code, crate::CODE)?;
+    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
         (Program::Front, resolver.as_path()),
         (Program::Opt, optimizer.as_path()),
         (Program::Code, coder.as_path()),
+        (Program::Lex, lexer.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
@@ -201,6 +204,7 @@ pub fn install_parser() {
     hd_syntax::install_lexer(Lexer {
         lex: |text| TEXTS.lex(text),
         highlight: |line| TEXTS.highlight(line),
+        modules: |job, ask| TEXTS.modules(job, ask),
     });
     hd_syntax::install_parser(|text| {
         let syntax = texts().syntax(text)?;

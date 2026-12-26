@@ -2587,6 +2587,7 @@ mod tests {
                 self.0.read(path)
             }
         }
+        hd_testkit::install_parser();
         for n in [1, 64, 512] {
             let mut sources = MemorySources::named("shop");
             sources.insert("src/lib.hd", "");

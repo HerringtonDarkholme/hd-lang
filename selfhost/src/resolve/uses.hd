@@ -1,112 +1,22 @@
-## Use declarations with their roots rewritten to absolute module paths, as
-## `hd_project::UseRoots::absolute` rewrites them for the Rust checker.
+## Use declarations with their roots rewritten to absolute module paths.
 use pkg.resolve.src.{Span, Src}
 use pkg.syntax.kind.{BLOCK, TESTS_BLOCK, USE_DECL, USE_GROUP, USE_ITEM}
 use pkg.syntax.token.{IDENT, KW_PUB, KW_SELF_VALUE, RAW_IDENT}
 
-## Use-root errors, as `hd_project::UseRootError`.
-pub let UNKNOWN_ROOT: u8 = 0
-pub let UNKNOWN_DEPENDENCY: u8 = 1
-pub let ABOVE_ROOT: u8 = 2
-pub let TEST_ONLY: u8 = 3
-pub let CYCLIC_TEST: u8 = 4
-pub let STD_ONLY: u8 = 5
-## No root error.
-pub let ROOT_OK: u8 = 255
-
-## Dev-dependency access, as `hd_project::DevAccess`, ordered.
-pub let ACCESS_NONE: u8 = 0
-pub let ACCESS_UNIT: u8 = 1
-pub let ACCESS_ALL: u8 = 2
-
-## A dev dependency: its name, its package root, and whether it depends
-## back on the package.
-pub struct DevDep:
-    pub name: string
-    pub root: string
-    pub cyclic: bool
-
-## What the roots of one module's use paths name (`hd_project::UseRoots`).
-pub struct UseRoots:
-    pub pkg: string
-    pub base: string
-    pub floor: string
-    pub deps: List[(string, string)] = []
-    pub dev: List[DevDep] = []
-    pub access: u8 = ACCESS_NONE
-    pub doc_test: bool = false
-
-fn segs(p: string) -> List[string]:
-    let mut out: List[string] = []
-    for s in p.split("."):
-        out.push(s)
-    out
-
-impl UseRoots:
-    ## `path` with its root replaced by the module path it names, for a
-    ## use with `access` to the dev dependencies; else the root error.
-    pub fn absolute_with(&self, path: &List[string], access: u8) -> Result[List[string], u8]:
-        if path.is_empty():
-            return .Err(UNKNOWN_ROOT)
-        first := path[0]
-        let rest: usize = 1
-        let mut out: List[string] = []
-        if first == "std":
-            out.push("std")
-        else if first == "pkg":
-            out = segs(self.pkg)
-        else if first == "self":
-            out = segs(self.base)
-        else if first == "dep":
-            if path.len() < 2:
-                return .Err(UNKNOWN_DEPENDENCY)
-            name := path[1]
-            rest = 2
-            let root = ""
-            let found = false
-            for (n, r) in &self.deps:
-                if n == name:
-                    root = r
-                    found = true
-                    break
-            if !found:
-                for d in &self.dev:
-                    if d.name == name:
-                        if access == ACCESS_NONE:
-                            return .Err(TEST_ONLY)
-                        if access == ACCESS_UNIT && d.cyclic:
-                            return .Err(CYCLIC_TEST)
-                        root = d.root
-                        found = true
-                        break
-            if !found:
-                return .Err(UNKNOWN_DEPENDENCY)
-            out = segs(root)
-        else if first == "super":
-            out = segs(self.base)
-            _ := out.pop()
-            while rest < path.len() && path[rest] == "super":
-                rest += 1
-                _ := out.pop()
-            if out.len() < segs(self.floor).len():
-                return .Err(ABOVE_ROOT)
-        else:
-            return .Err(UNKNOWN_ROOT)
-        for k in rest..path.len():
-            out.push(path[k])
-        if out.len() >= 2 && out[0] == "std" && out[1] == "rt" && self.pkg != "std":
-            return .Err(STD_ONLY)
-        .Ok(out)
-
-    ## A use at the module's top level.
-    pub fn absolute(&self, path: &List[string]) -> Result[List[string], u8]:
-        self.absolute_with(path, self.access)
-
-    ## A use inside a `tests:` block: test code, which may name a dev
-    ## dependency that does not depend back on the package.
-    pub fn absolute_in_tests(&self, path: &List[string]) -> Result[List[string], u8]:
-        access := if self.access > ACCESS_UNIT: self.access else: ACCESS_UNIT
-        self.absolute_with(path, access)
+pub use pkg.resolve.use_roots.{
+    ABOVE_ROOT,
+    ACCESS_ALL,
+    ACCESS_NONE,
+    ACCESS_UNIT,
+    CYCLIC_TEST,
+    DevDep,
+    ROOT_OK,
+    STD_ONLY,
+    TEST_ONLY,
+    UNKNOWN_DEPENDENCY,
+    UNKNOWN_ROOT,
+    UseRoots,
+}
 
 ## One name of a grouped use.
 pub struct UseName:

@@ -219,10 +219,22 @@ fn lookups(sources: &Counted, store: &CountingStore) -> (usize, usize, Output) {
     (store.gets(), store.bytes(), out)
 }
 
+/// Checks what warm runs read, as lookups and entry bytes, at 100 and at
+/// 1,000 modules: as many lookups, one of them for the table of the
+/// modules, whose bytes grow with it.
+fn proportional(warm: &[(usize, usize)], what: &str) {
+    let [(gets, bytes), (tenfold_gets, tenfold_bytes)] = *warm else {
+        unreachable!("two sizes")
+    };
+    assert_eq!(gets, tenfold_gets, "{what}: 100 and 1,000 modules");
+    let grown = tenfold_bytes - bytes;
+    assert!(grown <= 900 * 64, "{what}: {grown} bytes for 900 modules");
+}
+
 /// Cost Model (#1510): a warm `hd check` with nothing changed takes the
-/// stored package result, so it makes as many cache lookups and reads as
-/// many entry bytes at 1,000 modules as at 100; one edit takes the
-/// per-module path again.
+/// stored package result, so it makes as many cache lookups at 1,000
+/// modules as at 100 and reads only its module table's bytes more; one
+/// edit takes the per-module path again.
 #[test]
 fn a_warm_no_change_check_does_the_same_lookups_at_ten_times_the_modules() {
     let mut warm = Vec::new();
@@ -245,7 +257,7 @@ fn a_warm_no_change_check_does_the_same_lookups_at_ten_times_the_modules() {
         assert!(out.diags.has_errors(), "the edit is checked");
         assert_eq!(out.counters.hit("package"), 0);
     }
-    assert_eq!(warm[0], warm[1], "100 and 1,000 modules");
+    proportional(&warm, "a check");
 }
 
 /// `package`, with one diagnostic: `m1` returns a name it never binds.
@@ -276,8 +288,8 @@ fn lookups_of(
 
 /// Cost Model (#1510): a warm check whose run reported a diagnostic
 /// replays the cold run's diagnostics, byte for byte, from the stored
-/// package result: as many lookups and entry bytes at 1,000 modules as at
-/// 100, and one source read, of the file the diagnostic is located in.
+/// package result: as many lookups at 1,000 modules as at 100, and one
+/// source read, of the file the diagnostic is located in.
 #[test]
 fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_the_modules() {
     let mut warm = Vec::new();
@@ -298,7 +310,7 @@ fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_
         );
         warm.push((gets, bytes));
     }
-    assert_eq!(warm[0], warm[1], "100 and 1,000 modules");
+    proportional(&warm, "a check");
 }
 
 /// An edit, an added file and a removed file each miss the stored result
@@ -375,7 +387,7 @@ fn a_warm_file_check_and_a_warm_test_check_take_their_stored_results() {
             }
             warm.push((gets, bytes));
         }
-        assert_eq!(warm[0], warm[1], "{goal:?}: 100 and 1,000 modules");
+        proportional(&warm, &format!("{goal:?}"));
     }
 }
 

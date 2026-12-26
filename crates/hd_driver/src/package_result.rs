@@ -14,7 +14,8 @@
 //! Per-run cost, n files: the listing's one `stat` per file (as before), one
 //! hash of each listed path and stamp, and one entry lookup; on a hit, the
 //! entry's bytes, which grow with the diagnostics and the FILE closure,
-//! never with n. Writing costs one entry of that size, on a run that missed.
+//! never with n. The table of its modules, which its output names, is one
+//! lookup more and some 50 bytes per file (`crate::modules`). Writing costs one entry of that size, on a run that missed.
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
@@ -22,9 +23,10 @@ use hd_base::{FileId, Hash128, Range32, Span, StableHasher};
 use hd_cache::{CacheStore, EntryKind};
 use hd_diag::buf::{FixEdit, FixSafety};
 use hd_diag::{Code, DiagBuf, Severity};
-use hd_project::{ModuleTable, PackageIn, Scope};
+use hd_project::{PackageIn, Scope};
 
 use crate::analysis::Sink;
+use crate::modules::Listing;
 use crate::{CapabilityEntry, EntryCapability, Goal, Host, Packages};
 
 /// What a stored package result gives back.
@@ -53,7 +55,7 @@ pub(crate) fn key(
     host: &Host<'_>,
     analysis: Option<&Sink<'_>>,
     ins: &[PackageIn<'_>],
-    table: &ModuleTable,
+    listing: &Listing,
     toolchain: Hash128,
 ) -> Option<Hash128> {
     let goal_tag = match goal {
@@ -113,8 +115,8 @@ pub(crate) fn key(
         }
         k.u8(u8::from(sources.partial()));
     }
-    k.u32(u32::try_from(table.sources.len()).ok()?);
-    for ((package, path), stamp) in table.sources.iter().zip(&table.stamps) {
+    k.u32(u32::try_from(listing.files.len()).ok()?);
+    for ((package, path), stamp) in listing.files.iter().zip(&listing.stamps) {
         k.u16(*package);
         k.str(path);
         k.hash((*stamp)?);

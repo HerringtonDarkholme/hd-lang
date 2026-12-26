@@ -11,7 +11,7 @@ or the spec, the code and the spec win.
 
 `hd_driver` runs one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
-(`hd_syntax`). `hd_project` maps files to modules, units and packages.
+(`hd_syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, which
 `hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
@@ -47,8 +47,9 @@ Front half:
 - `hd_syntax`: the tokens, skeletons and green tree that the lexer, the skim
   and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
-- `hd_project`: a manifest's data, source discovery, modules, units and
-  the package graph. `selfhost/src/project` reads and edits the `hd.toml`
+- `hd_project`: a manifest's data, and the modules, units and package
+  graph as data, which `selfhost/src/modules` finds in the `lex` stage.
+  `selfhost/src/project` reads and edits the `hd.toml`
   text, in the package stage that `hd_deps` runs.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in

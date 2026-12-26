@@ -1,0 +1,136 @@
+## What each module uses, its use roots resolved: what the module graph and
+## the walks over a package read of a file.
+use pkg.modules.table.Table
+use pkg.resolve.prelude.{CORE_MODULE, TESTING_MODULE, prelude_rows}
+use pkg.resolve.use_roots.{ACCESS_NONE, UseRoots}
+use pkg.modules.paths.Role
+
+## What a file's text says of its uses (`pkg.syntax.file_skim`).
+pub struct Facts:
+    ## Its library `use` lines, in order.
+    pub uses: List[UseLine] = []
+    ## The path that each `use` line of its `tests:` block names, as written.
+    pub test_uses: List[string] = []
+    pub tests_block: bool = false
+    ## Whether every line that holds a token is a `use` line, so it declares
+    ## no item.
+    pub only_uses: bool = false
+    ## The modules it uses with no line of its own: those of a REPL input's
+    ## session.
+    pub session: List[string] = []
+
+pub struct UseLine:
+    ## The path as written, up to its group; empty for one that does not
+    ## parse.
+    pub path: string
+    pub grouped: bool = false
+    pub public: bool = false
+    ## The name of each declaration in its group.
+    pub names: List[string] = []
+
+## One use, its root resolved.
+pub struct Ref:
+    ## The absolute path up to its group: `app.shop` for `use pkg.shop.{x}`,
+    ## `app.shop.x` for `use pkg.shop.x`.
+    pub path: string
+    pub grouped: bool = false
+    pub public: bool = false
+    pub names: List[string] = []
+    ## Its place in `Facts.uses`; `.None` for an implicit use: a prelude row,
+    ## the test runtime, a REPL session's.
+    pub line: usize? = .None
+
+## The uses of one module.
+pub struct Refs:
+    ## Those of its library code: the written ones, then the implicit ones.
+    pub refs: List[Ref] = []
+    ## The absolute paths that only its `tests:` block uses, which make no
+    ## edge of the graph (`module.cycle.test-code`).
+    pub test_paths: List[string] = []
+    ## Whether a use line's root names nothing. Such a line makes no edge;
+    ## resolution reports it.
+    pub root_error: bool = false
+
+## Resolves the uses of modules, in any order.
+pub struct Resolving:
+    # Per package, what its roots name.
+    roots: List[UseRoots?]
+    # The package of `std.testing`, when a package holds it.
+    testing: usize?
+
+impl Resolving:
+    pub fn new(t: &Table) -> Resolving:
+        Resolving {
+            roots: [for _ in &t.packages => .None],
+            testing: t.module(TESTING_MODULE).map(fn(m): t.modules[m].package)
+        }
+
+    ## The uses of module `m`, whose text says `facts`. `implicit` adds the
+    ## uses that the language and a REPL session make. Cost: its uses, and
+    ## its package's requirements once.
+    pub fn refs(&mut self, t: &Table, m: usize, facts: &Facts, implicit: bool) -> Refs:
+        module := &t.modules[m]
+        if self.roots[module.package].is_none():
+            self.roots[module.package] = .Some(t.package_uses(module.package))
+        let mut out = Refs {}
+        match &mut self.roots[module.package]:
+            .Some(roots) =>
+                roots.base = module.base
+                roots.floor = module.floor
+                roots.access = module.access
+                written(roots, facts, &mut out)
+            .None => pass
+        if implicit:
+            self.implied(module.package, module.path, module.role == .Test, facts, &mut out)
+        out
+
+    fn implied(
+        &self,
+        package: usize,
+        path: string,
+        test: bool,
+        facts: &Facts,
+        out: &mut Refs,
+    ) -> void:
+        # Test code has the prelude's `std.testing` row
+        # (`module.prelude.test-assertions`), and its test cases run bodies
+        # of `std.testing` (`case_timeout` for a `timeout`); std's own test
+        # code makes no such edge. A test module is test code as a whole, in
+        # a unit no library code uses; a `tests:` block is test code only in
+        # the test role.
+        if self.testing.is_some() && self.testing != .Some(package):
+            if test:
+                out.refs.push(Ref { path: TESTING_MODULE })
+            else if facts.tests_block:
+                out.test_paths.push(TESTING_MODULE)
+        for used in &facts.session:
+            out.refs.push(Ref { path: *used })
+        # The prelude's fixed uses (`module.prelude.fixed-uses`): each row is
+        # a grouped use of its names.
+        if path != CORE_MODULE:
+            for (row, names) in prelude_rows(path):
+                out.refs.push(Ref { path: row, grouped: true, names })
+
+fn written(roots: &UseRoots, facts: &Facts, out: &mut Refs) -> void:
+    for line in 0..facts.uses.len():
+        u := &facts.uses[line]
+        if u.path.is_empty():
+            continue
+        match roots.absolute(&[for s in u.path.split(".") => s]):
+            .Ok(path) =>
+                out.refs.push(
+                    Ref {
+                        path: path.join("."),
+                        grouped: u.grouped,
+                        public: u.public,
+                        names: u.names.clone(),
+                        line: .Some(line),
+                    },
+                )
+            .Err(_) => out.root_error = true
+    # A `tests:` block's uses are test code's, dev dependencies included
+    # (`module.test.dev-dependency.in-tests`).
+    for path in &facts.test_uses:
+        match roots.absolute_in_tests(&[for s in path.split(".") => s]):
+            .Ok(absolute) => out.test_paths.push(absolute.join("."))
+            .Err(_) => pass

@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use hd_base::{DefId, Hash128};
 use hd_cache::{EntryKind, MemoryStore};
 use hd_diag::{Code, DiagBuf};
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
+use hd_project::{MemorySources, PackageIn, Scope, SourceSet};
 use hd_sched::SerialOrder;
 
 #[cfg(feature = "host-artifacts")]
@@ -239,7 +239,9 @@ mod host_declaration_tests {
                 dev_requires: Vec::new(),
             })
             .collect();
-        let table = ModuleTable::discover_all(&inputs);
+        let table = discover(&inputs, &listing(&inputs), &MemoryStore::default())
+            .unwrap()
+            .0;
         let texts = texts_ready(
             table
                 .sources
@@ -400,7 +402,7 @@ mod host_declaration_tests {
     #[test]
     fn a_package_named_std_is_not_the_compiler_owned_standard_library() {
         let files = sources(include_str!("programs/lib/marked_server.hd"));
-        let table = ModuleTable::discover_all(&[PackageIn {
+        let inputs = [PackageIn {
             name: "std",
             identity: "/local/std",
             sources: &files,
@@ -408,7 +410,10 @@ mod host_declaration_tests {
             requires: Vec::new(),
             entries: Vec::new(),
             dev_requires: Vec::new(),
-        }]);
+        }];
+        let table = discover(&inputs, &listing(&inputs), &MemoryStore::default())
+            .unwrap()
+            .0;
         let texts = texts_ready(vec![Arc::from(include_str!(
             "programs/lib/marked_server.hd"
         ))]);

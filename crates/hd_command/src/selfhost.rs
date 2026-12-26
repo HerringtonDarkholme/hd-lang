@@ -47,6 +47,7 @@ pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
         highlight: |line| TEXTS.highlight(line),
+        modules: |job, ask| TEXTS.modules(job, ask),
     });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();

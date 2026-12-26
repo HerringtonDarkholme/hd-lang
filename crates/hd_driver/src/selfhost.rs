@@ -667,6 +667,13 @@ fn install_syntax() {
             syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
         },
         highlight: |_| Err("this compiler has no highlighter".to_owned()),
+        modules: |job, ask| {
+            static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+                let installed = installed().ok_or(NOT_INSTALLED)?;
+                installed.runner.tool(hd_stages::Program::Lex)
+            });
+            TEXTS.modules(job, ask)
+        },
     });
 }
 

@@ -27,6 +27,7 @@ pub use self.{
     lower,
     module,
     names,
+    prelude,
     resolver,
     online,
     scc,
@@ -40,8 +41,10 @@ pub use self.{
     suggest,
     unify,
     unit,
+    use_roots,
     uses,
     variance,
     view,
+    visible,
     world,
 }
