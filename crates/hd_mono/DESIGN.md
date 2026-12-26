@@ -1134,7 +1134,7 @@ and a 64-bit `MIN / -1` is tested before `i64.div_s`. The `std.num`
 methods stay ordinary hd over those operators, as
 `spec/std/num.md` says, so they get no dedicated sequences above.
 
-`PrimOp::Pow` is one `Prim`. An integer base runs
+`Pow` is one `Prim`. An integer base runs
 square-and-multiply over the exponent widened to 64 bits, with each
 product the checked multiply above; a square is made only while exponent
 bits remain, so no product exceeds the final magnitude and a result in

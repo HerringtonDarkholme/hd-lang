@@ -123,7 +123,7 @@ impl Env<'_> {
             lowered,
         } = owned;
         let check = |made| {
-            self.checked_made(body, made)
+            self.closed_made(body, made)
                 .map_err(|why| self.failed(body, &why))
         };
         decided.body = check(decided.body)?;

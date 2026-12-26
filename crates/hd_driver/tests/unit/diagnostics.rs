@@ -38,32 +38,25 @@ mod tests {
         assert_eq!(super::decode(&[1, 0, 0]), None);
     }
 
-    use hd_base::{DefId, NodeIdx, NotImplemented, Stage};
+    use hd_base::{NotImplemented, Stage};
     use hd_diag::DiagBuf;
-    use hd_tir::ir::{BodyKind, TirBuilder, VerifyError};
-    use hd_types::Ty;
 
     use super::{Diag, report_stop};
 
-    /// A body whose reserved slot stays empty fails the TIR verifier; the
-    /// stop reads as a compiler bug with no code, never as `unsupported`.
+    /// A body that a stage's verifier refuses stops the build; the stop
+    /// reads as a compiler bug with no code, never as `unsupported`.
     #[test]
     fn a_verifier_failure_reports_an_internal_error() {
-        let mut b = TirBuilder::new(DefId::from_raw(0), BodyKind::Fn);
-        let blk = b.open_block();
-        let slot = b.reserve();
-        let root = b.close_block(blk, Some(slot.as_ref()), Ty::VOID, NodeIdx::NONE);
-        let errs = b.finish(root, &[]).expect_err("an unfilled slot");
-        assert!(errs.iter().any(|e| e.invariant == 14), "{errs:?}");
         let mut diags = DiagBuf::default();
-        let stop = VerifyError::bug(Stage::Body, "TIR verifier", &errs);
+        let why = "it breaks invariant 14 at %1: reserved slot never filled";
+        let stop = NotImplemented::bug(Stage::Body, why.to_owned());
         report_stop(&mut diags, Stage::Body, &stop);
         assert!(diags.is_internal(0));
         assert_eq!(diags.shown_code(0), None);
         let text = diags.get_text(diags.message[0]);
         assert!(
             text.starts_with(
-                "internal-error: the compiler hit a bug in stage Body (TIR verifier: invariant 14 at %"
+                "internal-error: the compiler hit a bug in stage Body (it breaks invariant 14 at %1"
             ),
             "{text}"
         );
@@ -97,12 +90,8 @@ mod tests {
             lo: u32::try_from(lo).unwrap(),
             hi: u32::try_from(lo + 5).unwrap(),
         };
-        let finding = VerifyError {
-            invariant: 24,
-            inst: 2,
-            what: "injected std instance finding".into(),
-        };
-        let stop = VerifyError::bug(Stage::Collect, "instance", &[finding]).at(span);
+        let why = "it breaks invariant 24 at %2: injected std instance finding";
+        let stop = NotImplemented::bug(Stage::Collect, why.to_owned()).at(span);
         report_stop(&mut out.diags, Stage::Collect, &stop);
         let user = Span {
             file: FileId::from_raw(

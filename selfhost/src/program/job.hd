@@ -68,6 +68,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
+use pkg.tir.verify.{VerifyError, verify_checked}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.declaring
@@ -861,7 +862,9 @@ impl Stage:
             out.u8(if u.copies == .No: 1 else: 0)
             out.u32(rows[k])
 
-    # The result: the body with its hash, or why there is none.
+    # The result: the body with its hash, or why there is none. In a build
+    # that verifies, the body is held to a checked body's invariants, which
+    # the ownership passes read it by.
     fn made(&self, body: &Body, made: Result[Hash128, string]) -> List[u8]:
         # A pass that went on past an answer it did not get proves nothing.
         why := self.build.take_declined()
@@ -870,6 +873,10 @@ impl Stage:
         match made:
             .Err(why) => flagged(FAILED, why)
             .Ok(hash) =>
+                if verifies() && self.folds.cleaner.gates.runs(VERIFY_OWNED):
+                    match finding("the inliner's output", &broken(body)):
+                        .Some(why) => return flagged(FAILED, why)
+                        .None => pass
                 pool := &*self.build.pool
                 paths := &*self.build.paths
                 let mut out = writer()
@@ -879,6 +886,20 @@ impl Stage:
                     what := unwritable(body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
+
+# What the verifier finds in `body`, which has no ownership yet. Its anchors,
+# which an inlined copy has and a checked body does not, are one per
+# instruction, and stand aside for it.
+fn broken(body: &Body) -> List[VerifyError]:
+    if body.anchors.is_empty():
+        return verify_checked(body)
+    let mut bare = body.clone()
+    bare.anchors = []
+    let mut errs = verify_checked(&bare)
+    if body.anchors.len() != body.len():
+        what := "its anchors are not one per instruction"
+        errs.push(VerifyError { invariant: 22, inst: NONE, what })
+    errs
 
 impl Passes for Stage:
     fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:

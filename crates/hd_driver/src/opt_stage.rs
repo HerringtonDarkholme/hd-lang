@@ -189,20 +189,6 @@ pub(super) enum Made<T> {
     Refused(String),
 }
 
-/// The first invariant a body between the inliner and the ownership passes
-/// breaks. Its anchors, which an inlined copy has and a checked body does
-/// not, are one per instruction, and stand aside for the verifier, whose
-/// rule is a checked body's.
-fn broken(body: &mut Body) -> Option<(u8, String)> {
-    if !body.anchors.is_empty() && body.anchors.len() != body.len() {
-        return Some((22, "its anchors are not one per instruction".to_owned()));
-    }
-    let anchors = std::mem::take(&mut body.anchors);
-    let first = hd_tir::ir::verify(body).into_iter().next();
-    body.anchors = anchors;
-    first.map(|e| (e.invariant, e.what))
-}
-
 /// What job `made` gave, which asked about `what` and no one body.
 fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
     match made {
@@ -224,8 +210,7 @@ impl Env<'_> {
     /// carries. With it, what the walk reads of the result.
     ///
     /// # Errors
-    /// A pass refused the body, the stage failed, or it gave a body that
-    /// breaks an invariant its input held: each is a compiler bug.
+    /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(
         &self,
         (def, args): Node,
@@ -265,8 +250,7 @@ impl Env<'_> {
             Made::Done(done) => done,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let body =
-            (self.checked_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        let body = (self.closed_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
         hd_base::stage_log::made();
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert((def, args), lifted);
@@ -565,17 +549,9 @@ impl Env<'_> {
         Ok(Made::Done(done))
     }
 
-    /// `made`, which a job made of `body`, once it holds as a body.
-    pub(super) fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
-        // The ownership passes' output is held to its own rules after them.
-        let checked = made.phase == hd_tir::ir::Phase::Checked;
-        if checked && let Some((invariant, what)) = broken(&mut made) {
-            // A body that came in broken is not the stage's doing.
-            let before = broken(&mut body.clone()).is_some_and(|(first, _)| first == invariant);
-            if !before {
-                return Err(format!("invariant {invariant}: {what}"));
-            }
-        }
+    /// `made`, which a job made of `body`, once it records no open type that
+    /// `body` does not. The stage verifies the rest (`pkg.program.job`).
+    pub(super) fn closed_made(&self, body: &Body, made: Body) -> Result<Body, String> {
         // A type the inliner missed to substitute has no layout, so it would
         // fail far from here. One pass over each body, in a debug build.
         if cfg!(debug_assertions)
