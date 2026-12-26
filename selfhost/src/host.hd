@@ -40,6 +40,17 @@ pub trait Page:
 pub trait Launcher:
     ## This toolchain's version.
     fn version(&self) -> string
+    ## How many threads the command uses when no flag says it (`cli.jobs.env`,
+    ## `cli.jobs.default`).
+    fn default_jobs(&self) -> u32
+    ## Sends `job` to the worker `member` and gives its answer; none when it
+    ## ended first. The first send to a number starts it: another instance of
+    ## this program, whose command line is `--worker` and which takes its jobs
+    ## with `next!`. std's `Workers` are one instance.
+    fn send!(&mut self, member: u32, job: List[u8]) -> List[u8]?
+    ## In a worker, answers its last job with `answer`, if it had one, and
+    ## waits for the next; none once there will be no more.
+    fn next!(&mut self, answer: List[u8]) -> List[u8]?
     ## Opens the lock file at `path`, made empty when there is none. Its
     ## directory must be there.
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]

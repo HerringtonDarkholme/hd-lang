@@ -2,8 +2,8 @@
 //! Wasmtime in this process.
 
 use std::any::Any;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_host_abi::schema::{Contract, Interface};
 use hd_run::{HostSetup, RunEnd};
@@ -16,6 +16,9 @@ use hd_run_wasmtime::native::{
 
 use super::{Answer, Answered, Asked, Held, Value, launcher};
 
+mod crew;
+use crew::Role;
+
 /// The program's two traits as its module has them: which of their methods
 /// it calls, by index.
 struct Traits {
@@ -25,22 +28,41 @@ struct Traits {
     handle: u32,
 }
 
-struct Launcher(Arc<Traits>);
+struct Launcher(Arc<Traits>, Role);
 
 struct File {
     held: Held,
     traits: Arc<Traits>,
 }
 
+/// The program, for each of its instances.
+struct Program {
+    file: PathBuf,
+    contract: Contract,
+    traits: Arc<Traits>,
+    /// The launcher's trait, as a binding names it.
+    encoded: &'static [u8],
+    identity: &'static str,
+    module: &'static str,
+}
+
 /// Runs the program's image `file`, whose module has `contract`, to its end,
 /// with its standard streams on `io`.
-#[allow(unsafe_code)]
-pub(super) fn run(
+pub(super) fn command(
     file: &Path,
     contract: &Contract,
     host: &HostSetup,
     io: HostIo,
 ) -> Result<RunEnd, String> {
+    let program = Arc::new(program(file, contract)?);
+    let role = Role::Command {
+        program: Arc::clone(&program),
+        workers: Vec::new(),
+    };
+    run(&program, host, io, role)
+}
+
+fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
     let (at, root) = contract
         .interfaces
         .iter()
@@ -62,24 +84,49 @@ pub(super) fn run(
         lock_file: methods(other),
         handle: other.and_then(|at| u32::try_from(at).ok()).unwrap_or(0),
     });
-    // Kept for the process, which runs the program once.
-    let encoded: &'static [u8] = Box::leak(contract.encode().into_boxed_slice());
-    let identity: &'static str = Box::leak(root.identity.to_string().into_boxed_str());
-    let module: &'static str = Box::leak(root.module.clone().into_boxed_str());
+    Ok(Program {
+        file: file.to_owned(),
+        contract: contract.clone(),
+        traits,
+        // Kept for the process, which runs one command.
+        encoded: Box::leak(contract.encode().into_boxed_slice()),
+        identity: Box::leak(root.identity.to_string().into_boxed_str()),
+        module: Box::leak(root.module.clone().into_boxed_str()),
+    })
+}
+
+/// Runs one instance of `program`, which is `role`.
+#[allow(unsafe_code)]
+fn run(program: &Program, host: &HostSetup, io: HostIo, role: Role) -> Result<RunEnd, String> {
+    let role = Mutex::new(Some(role));
     let bindings = || {
-        let mut bindings = Bindings::new(encoded);
-        let provider = Box::new(Launcher(Arc::clone(&traits)));
-        bindings.register_dispatch(identity, module, provider, ask_launcher);
+        let mut bindings = Bindings::new(program.encoded);
+        let mut role = role.lock().unwrap_or_else(PoisonError::into_inner);
+        // ruled out: a run makes its bindings once.
+        if let Some(role) = role.take() {
+            let provider = Box::new(Launcher(Arc::clone(&program.traits), role));
+            bindings.register_dispatch(program.identity, program.module, provider, ask_launcher);
+        }
         bindings
     };
     let options = hd_run_wasmtime::RunOptions {
         bindings: Some(&bindings),
         ..Default::default()
     };
-    let native = hd_run::artifact::Native::open(file)?;
+    let native = hd_run::artifact::Native::open(&program.file)?;
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
     // no writer changes in place (`selfhost::program_image`).
     unsafe { hd_run_wasmtime::run_native(&native, host, io, &options) }
+}
+
+/// What `send` and `next` give.
+fn encode_frame(frame: Option<Vec<u8>>, handles: &mut Handles) -> HostResult<Vec<u8>> {
+    let mut out = Encoder::new(handles);
+    out.tag(usize::from(frame.is_some()));
+    if let Some(frame) = frame {
+        out.bytes(&frame);
+    }
+    Ok(out.into_bytes())
 }
 
 /// The method `at` of `methods`, asked with the encoded `args`.
@@ -93,6 +140,7 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
     };
     Ok(match name.as_str() {
         "version" => Asked::Version,
+        "default_jobs" => Asked::DefaultJobs,
         "lock_file" => Asked::LockFile(wire::text(args)),
         "existing_lock_file" => Asked::ExistingLockFile(wire::text(args)),
         "lock" => decoded(|d| Ok(Asked::Lock(d.bool()?)))?,
@@ -112,7 +160,18 @@ fn ask_launcher(
     _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
-    let Launcher(traits) = wire::provider(provider)?;
+    let Launcher(traits, role) = wire::provider(provider)?;
+    if let Some(name @ ("send" | "next")) = traits.launcher.get(method).map(String::as_str) {
+        let mut decoder = Decoder::new(args);
+        let call = if name == "send" {
+            let (member, job) = (decoder.unsigned()?, decoder.bytes()?);
+            role.send(member, job)
+        } else {
+            NativeCall::Ready(Ok(role.next(decoder.bytes()?)))
+        };
+        decoder.finish()?;
+        return wire::answer(call, encode_frame, handles);
+    }
     let asked = asked(&traits.launcher, method, args)?;
     let mut out = Encoder::new(handles);
     let handle = |out: &mut Encoder<'_>, held| {
@@ -121,8 +180,9 @@ fn ask_launcher(
         out.handle(Box::new(File { held, traits }), number, ask_file)
     };
     match launcher(&asked) {
-        // `version`, whose type is no `Result`.
+        // `version` and `default_jobs`, whose types are no `Result`.
         Ok(Value::Text(text)) => out.string(&text),
+        Ok(Value::Count(count)) => out.unsigned(u64::try_from(count).unwrap_or(1)),
         Ok(Value::File(held)) => {
             out.tag(0);
             handle(&mut out, held)?;
@@ -185,7 +245,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
         Value::Nothing(()) => (),
         Value::Bool(value) => out.bool(*value),
         Value::Bytes(bytes) => out.bytes(bytes),
-        Value::Text(_) | Value::File(_) | Value::Maybe(_) => {
+        Value::Count(_) | Value::Text(_) | Value::File(_) | Value::Maybe(_) => {
             return Err(HostError(
                 "the launcher gave an answer of another type".into(),
             ));
@@ -237,7 +297,7 @@ mod tests {
             input: None,
         };
         let path = dir.join("own.lock").to_string_lossy().into_owned();
-        let end = run(
+        let end = command(
             &image,
             &contract,
             &super::super::setup(&contract, vec![path]),

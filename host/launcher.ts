@@ -4,12 +4,20 @@
 // it answers one JSON line for each asked of it, and gives every lock back
 // when this process ends.
 //
+// Its workers are `worker_threads` threads, each with an instance of the
+// program (`Crew`).
+//
 // cost: one process for a program that locks a file, and a line each way per
-// call.
+// call; one thread and one instance per worker, one compilation for all of
+// them, and a message each way per job.
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { MessagePort } from "node:worker_threads";
+import { type RunConfig, runHere } from "./run-here.ts";
 
 const { spawn } = process.getBuiltinModule("node:child_process");
 const { createInterface } = process.getBuiltinModule("node:readline");
+const { readFileSync } = process.getBuiltinModule("node:fs");
+const { Worker, MessageChannel, workerData } = process.getBuiltinModule("node:worker_threads");
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string };
 type Reply = { id: number; value?: unknown; error?: string };
@@ -104,11 +112,123 @@ class LockFiles {
   }
 }
 
-/** The program's `Launcher`, of the `hd` at `path` and its version. */
-export function launcher(path: string, version: string) {
+type Answer = (answer: Uint8Array | null) => void;
+
+/**
+ * The workers of a command, by number. The first job for a number starts its
+ * thread; one that ended answers its open jobs with null, and the next job
+ * starts another.
+ */
+class Crew {
+  readonly #workers = new Map<number, { port: MessagePort; open: Answer[] }>();
+  #module: Promise<WebAssembly.Module> | undefined;
+
+  async #start(member: number): Promise<{ port: MessagePort; open: Answer[] }> {
+    // `run.js MODULE CONFIG ARGS` runs the command.
+    const [, , program, config] = process.argv;
+    this.#module ??= WebAssembly.compile(readFileSync(program));
+    const module = await this.#module;
+    const started = this.#workers.get(member);
+    if (started) {
+      return started;
+    }
+    const { port1: port, port2 } = new MessageChannel();
+    const { grants, hostProviders, program: name }: RunConfig = JSON.parse(
+      readFileSync(config, "utf8"),
+    );
+    const thread = new Worker(new URL(import.meta.url), {
+      workerData: { hdCrew: { module, port: port2, config: { grants, hostProviders, program: name } } },
+      transferList: [port2],
+    });
+    thread.unref();
+    const worker = { port, open: [] as Answer[] };
+    this.#workers.set(member, worker);
+    port.on("message", (answer: Uint8Array) => {
+      worker.open.shift()?.(answer);
+      if (worker.open.length === 0) {
+        port.unref();
+      }
+    });
+    const ended = (): void => {
+      if (this.#workers.get(member) === worker) {
+        this.#workers.delete(member);
+      }
+      worker.open.splice(0).forEach((answer) => answer(null));
+      port.close();
+    };
+    thread.on("error", (error: Error) => {
+      process.stderr.write(`error: ${error.message}\n`);
+      ended();
+    });
+    thread.on("exit", ended);
+    return worker;
+  }
+
+  async send(member: number, job: Uint8Array): Promise<Uint8Array | null> {
+    const { port, open } = await this.#start(member);
+    return new Promise((answer) => {
+      open.push(answer);
+      port.ref();
+      port.postMessage(job, [job.buffer as ArrayBuffer]);
+    });
+  }
+}
+
+/** A worker's side: the jobs it was sent, in order. */
+class Jobs {
+  readonly #port: MessagePort;
+  readonly #jobs: Uint8Array[] = [];
+  #waits: ((job: Uint8Array) => void) | undefined;
+  #running = false;
+
+  constructor(port: MessagePort) {
+    this.#port = port;
+    port.on("message", (job: Uint8Array) => {
+      const waits = this.#waits;
+      this.#waits = undefined;
+      if (waits) {
+        waits(job);
+      } else {
+        this.#jobs.push(job);
+      }
+    });
+  }
+
+  next(answer: Uint8Array): Promise<Uint8Array> {
+    if (this.#running) {
+      this.#port.postMessage(answer, [answer.buffer as ArrayBuffer]);
+    }
+    this.#running = true;
+    const job = this.#jobs.shift();
+    return job ? Promise.resolve(job) : new Promise((waits) => (this.#waits = waits));
+  }
+}
+
+const jobs: Jobs | undefined = workerData?.hdCrew && new Jobs(workerData.hdCrew.port);
+
+if (workerData?.hdCrew) {
+  const { module, config } = workerData.hdCrew;
+  void runHere({
+    module,
+    config,
+    args: ["--worker"],
+    sink: {
+      out: (text: string) => void process.stdout.write(text),
+      err: (text: string) => void process.stderr.write(text),
+    },
+    // Its end tells the command.
+  }).finally(() => process.exit());
+}
+
+/** The program's `Launcher`, of the `hd` at `path`, its version and its thread count. */
+export function launcher(path: string, version: string, threads: number) {
   const files = new LockFiles(path);
+  const crew = new Crew();
   return {
     version: () => version,
+    default_jobs: () => threads,
+    send: (member: number, job: Uint8Array) => crew.send(member, job),
+    next: async (answer: Uint8Array) => (jobs ? jobs.next(answer) : null),
     lock_file: (file: string) => files.open({ lock_file: file }),
     existing_lock_file: (file: string) => files.open({ existing_lock_file: file }),
   };

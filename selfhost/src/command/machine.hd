@@ -140,10 +140,26 @@ pub fn remove_tree!(path: Path) -> Result[void, string] $ FsRead + FsWrite:
 ## A launcher for tests, of the version 9.8.7, which writes down each lock.
 pub struct FakeLauncher:
     pub locks: *mut List[string] = box([])
+    ## What a worker answers to a job, and the workers that had one.
+    pub answer: fn(List[u8]) -> List[u8]? = no_answer
+    pub sent: *mut List[u32] = box([])
+
+fn no_answer(_job: List[u8]) -> List[u8]?:
+    .None
 
 impl Launcher for FakeLauncher:
     fn version(&self) -> string:
         "9.8.7"
+
+    fn default_jobs(&self) -> u32:
+        1
+
+    fn send!(&mut self, member: u32, job: List[u8]) -> List[u8]?:
+        self.sent.push(member)
+        (self.answer)(job)
+
+    fn next!(&mut self, answer: List[u8]) -> List[u8]?:
+        .None
 
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]:
         .Ok(box(FakeLock { path, said: self.locks }))

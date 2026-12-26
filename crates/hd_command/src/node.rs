@@ -449,9 +449,10 @@ pub(crate) fn run_program(
     let dir = Scratch::with_glue(wasm, Some(glue))?;
     let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
     let provider = format!(
-        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {});\n",
+        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {});\n",
         quote(&hd.to_string_lossy()),
-        quote(crate::disk::TOOLCHAIN)
+        quote(crate::disk::TOOLCHAIN),
+        crate::default_jobs(),
     );
     let provider = HostProvider {
         module: root.module.clone(),

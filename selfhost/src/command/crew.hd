@@ -1,0 +1,92 @@
+## A command's workers: more instances of this program, which compute for it at
+## once (`cli.jobs`). A command gives work a name in [`Work`], and the program
+## runs the function of that name in the worker, on values that cross to it.
+##
+## With one thread there is no worker, and [`Crew.run`] calls the function.
+##
+## Closures of `std.remote` would name the work themselves, but none may read a
+## top-level `let`, which every public constant is.
+##
+## Cost: per worker one thread and one instance, from its first job; per job,
+## the encoding and one copy of the argument and of the result.
+use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.host.Launcher
+use std.cmp.{clamp, max}
+use std.task.{Receiver, Sender, channel}
+
+## What a worker can do. `bin/hd.hd` has the function of each.
+pub enum Work:
+    ## `pkg.command.fmt.changed`.
+    Format
+
+impl Coded for Work:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u8(
+            match self:
+                .Format => 0
+        )
+
+    fn get(i: &mut In) -> Work?:
+        match i.r.u8():
+            0 => .Some(.Format)
+            _ => .None
+
+pub struct Crew:
+    ## How many jobs run at once.
+    pub size: usize
+    launcher: *mut dyn Launcher
+    # The workers that have no job.
+    idle: Sender[u32]
+    next: Receiver[u32]
+
+## The crew of a command for `jobs` threads, else those of `cli.jobs.default`,
+## and for at most `most` jobs at once.
+pub fn crew!(jobs: usize?, most: usize) -> *mut Crew $ Launcher:
+    let launcher: *mut dyn Launcher = $.use(Launcher)
+    size := clamp(jobs.unwrap_or(usize(launcher.default_jobs())), 1, max(most, 1))
+    let (idle, next) = channel::[u32](size)
+    for member in 0..u32(size):
+        idle.send!(member)
+    box(Crew { size, launcher, idle, next })
+
+impl Crew:
+    ## `function` of `of`, run by a worker that has no other job; `function` is
+    ## the one of `work`. The error says that the worker ended.
+    pub fn run![A < Coded, B < Coded](
+        &mut self,
+        work: Work,
+        function: fn(A) -> B,
+        of: A,
+    ) -> Result[B, string]:
+        if self.size == 1:
+            return .Ok(function(of))
+        let mut o = new_out()
+        work.put(&mut o)
+        of.put(&mut o)
+        # ruled out: nothing closes the channel.
+        member := self.next.recv!().ok_or("no worker")?
+        answer := self.launcher.send!(member, o.w.bytes)
+        self.idle.send!(member)
+        answer.and_then(fn(bytes): read(&mut new_in(bytes, []))).ok_or("a worker of `hd` ended")
+
+## A worker's life: takes each job, and answers it with what `job` gives.
+pub fn serve!(job: fn(Work, &mut In) -> List[u8]?) -> void $ Launcher:
+    let launcher: *mut dyn Launcher = $.use(Launcher)
+    let answer: List[u8] = []
+    while true:
+        let .Some(bytes) = launcher.next!(answer) else:
+            return
+        # ruled out: what sent it is another instance of this program.
+        answer = answer_to(bytes, job).expect("a job in another form")
+
+## The answer to the job `bytes`, or none when they are not one.
+pub fn answer_to(bytes: List[u8], job: fn(Work, &mut In) -> List[u8]?) -> List[u8]?:
+    let mut i = new_in(bytes, [])
+    work := Work::get(&mut i)?
+    job(work, &mut i)
+
+## The encoded result of `function` for the argument that comes next in `i`.
+pub fn answered[A < Coded, B < Coded](function: fn(A) -> B, i: &mut In) -> List[u8]?:
+    let mut o = new_out()
+    function(read(i)?).put(&mut o)
+    .Some(o.w.bytes)

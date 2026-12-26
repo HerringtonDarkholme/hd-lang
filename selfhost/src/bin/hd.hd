@@ -3,12 +3,14 @@
 ## that are here; `PORTED` there lists them.
 ##
 ## Cost: its command's.
+use pkg.command.crew.{Work, answered, serve}
 use pkg.command.fmt
 use pkg.command.help
 use pkg.command.machine.host_machine
 use pkg.command.release
 use pkg.command.words.format_after_command
 use pkg.deps.machine.Machine
+use pkg.emit.codec.In
 use pkg.host.Launcher
 use std.cli.{Args, args}
 use std.console.print
@@ -40,12 +42,23 @@ fn command!(
                 release.run!(rest)
             machine.finish!()
             status
+        # The launcher starts a worker so; a user's `--worker` is no command.
+        .Some("--worker") =>
+            serve!(work)
+            0
         _ => help.usage()
 
+## A worker's answer to a job.
+fn work(name: Work, i: &mut In) -> List[u8]?:
+    match name:
+        .Format => answered(fmt.changed, i)
+
 tests:
+    use pkg.command.crew.answer_to
     use pkg.command.machine.FakeLauncher
     use std.console.MemoryConsole
-    use std.fs.MemoryFs
+    use std.fs.{MemoryFs, read_text, write_text}
+    use std.path.Path
     use std.host.{ScriptedEnv, ScriptedSys}
     use std.process.ScriptedProcess
     use std.testing.it_each
@@ -76,3 +89,52 @@ tests:
         said := "$status ${console.output().join("")}${console.error_output().join("")}"
         assert(said.starts_with(row._1), said)
     )
+
+    fn none(_job: List[u8]) -> List[u8]?:
+        .None
+
+    ## `hd fmt FLAGS` of 40 files, of which one does not parse and one is not
+    ## there: what it says, what the files hold then, and the workers that had
+    ## a job.
+    fn formatted!(flags: string, answer: fn(List[u8]) -> List[u8]?) -> (string, string, List[u32]):
+        console := MemoryConsole::new()
+        disk := MemoryFs::new()
+        launcher := box(FakeLauncher { answer })
+        let names: List[string] = [for k in 0..40 => "/f$k.hd"]
+        $.with(
+            Console=console,
+            FsRead=disk,
+            FsWrite=disk,
+            Launcher=launcher,
+            Sys=ScriptedSys::new({}),
+        ):
+            for k in 0..39:
+                text := if k == 20: "let = \n" else if k % 3 == 0: "pass\n" else: "let  x:i64=$k\n"
+                write_text!(Path(names[k]), text).unwrap()
+            let mut args: List[string] = flags.split(" ").collect()
+            args.extend(names.clone())
+            status := fmt.run!(args)
+            let mut now = ""
+            for k in 0..39:
+                text := read_text!(Path(names[k])).unwrap()
+                now += text
+            said := "$status ${console.output().join("")}${console.error_output().join("")}"
+            (said, now, launcher.sent.clone())
+
+    it("a command says and writes the same with any number of workers"):
+        for flags in ["--check", "--jobs 1"]:
+            let (said, now, sent) = formatted!(flags, none)
+            assert(sent.is_empty())
+            assert(said.contains("/f20.hd:1:5"), said)
+            let (said_by, now_by, sent_by) = formatted!(
+                "$flags --jobs 3",
+                fn(job): answer_to(job, work)
+            )
+            assert_equal((said_by, now_by), (said, now))
+            # A file is read before its job, and one of them cannot be.
+            assert_equal(sent_by.len(), 39)
+            assert(sent_by.contains(&2))
+
+    it("a worker that ends is an error of its file"):
+        let (said, _, _) = formatted!("--jobs 2", none)
+        assert(said.starts_with("101 error: a worker of `hd` ended\n"), said)

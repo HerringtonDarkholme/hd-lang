@@ -3,14 +3,16 @@
 //! this process, or on Node where this build has no Wasmtime. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.
 //!
-//! The trait is this toolchain's version and lock files, which std has not.
+//! The trait is this toolchain's version and thread count, lock files, and
+//! workers, more instances of the program, which std has one of.
 //! Both engines ask [`Asked`]: Wasmtime through native bindings
 //! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
 //! lines ([`serve`]) and holds the program's locks.
 //!
 //! cost: a command, the start of the program: on Wasmtime one mapped image,
 //! made once per `hd` and cache; on Node one process, and one more for a
-//! command that locks a file.
+//! command that locks a file; for each worker that a command asks for, one
+//! thread and one instance.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -75,7 +77,7 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
 #[cfg(feature = "wasmtime")]
 fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
     let image = crate::selfhost::program_image()?;
-    native::run(&image, contract, host, hd_run_wasmtime::HostIo::process())
+    native::command(&image, contract, host, hd_run_wasmtime::HostIo::process())
 }
 
 #[cfg(not(feature = "wasmtime"))]
@@ -95,6 +97,7 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String
 #[serde(rename_all = "snake_case")]
 enum Asked {
     Version,
+    DefaultJobs,
     LockFile(String),
     ExistingLockFile(String),
     Lock(bool),
@@ -111,6 +114,7 @@ enum Asked {
 enum Value<F = Held> {
     Nothing(()),
     Bool(bool),
+    Count(usize),
     Text(String),
     Bytes(Vec<u8>),
     File(F),
@@ -133,6 +137,7 @@ struct Held(Option<Arc<LockFile>>);
 fn launcher(asked: &Asked) -> Answered {
     let (path, create) = match asked {
         Asked::Version => return Ok(Value::Text(disk::TOOLCHAIN.to_owned())),
+        Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),
         other => return Err(format!("the launcher has no {other:?}")),
@@ -302,6 +307,7 @@ fn said(answered: Answered, number: &mut dyn FnMut(Held) -> usize) -> Said {
         Ok(Value::Maybe(file)) => Said::Value(Value::Maybe(file.map(number))),
         Ok(Value::Nothing(())) => Said::Value(Value::Nothing(())),
         Ok(Value::Bool(value)) => Said::Value(Value::Bool(value)),
+        Ok(Value::Count(count)) => Said::Value(Value::Count(count)),
         Ok(Value::Text(text)) => Said::Value(Value::Text(text)),
         Ok(Value::Bytes(bytes)) => Said::Value(Value::Bytes(bytes)),
         Err(error) => Said::Error(error),
