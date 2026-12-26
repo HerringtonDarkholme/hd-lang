@@ -777,7 +777,9 @@ mod tests {
             }
             // Each takes its unit before one is done, so no module is ready.
             let built: Vec<_> = (0..n as usize).filter_map(|k| g.pop_at(k % 2)).collect();
-            built.iter().for_each(|&id| g.complete(id));
+            for &id in &built {
+                g.complete(id);
+            }
             let mut ran = [vec![], vec![]];
             for k in 0..n as usize {
                 let id = g.pop_at(k % 2).expect("a module per unit");
@@ -810,7 +812,9 @@ mod tests {
         let first = near(&mut g, TaskKind::ModulePrep(1), units[1], 9);
         let second = near(&mut g, TaskKind::ModulePrep(2), units[1], 5);
         assert_eq!([g.pop_at(0), g.pop_at(1)], units.map(Some));
-        units.iter().for_each(|&id| g.complete(id));
+        for &id in &units {
+            g.complete(id);
+        }
         assert_eq!(g.pop_at(0), Some(own));
         assert_eq!(g.pop_at(0), Some(first), "nothing is left at home");
         assert_eq!(g.pop_at(2), Some(second), "worker 2 ran nothing");
