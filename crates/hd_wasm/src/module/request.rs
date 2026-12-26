@@ -22,6 +22,12 @@ use hd_types::Ty;
 /// The version of the form, which the linker checks.
 const VERSION: u32 = 7;
 
+/// The link of one input of a REPL session: what its earlier modules define.
+#[derive(Clone, Copy)]
+pub(crate) struct Epoch<'a> {
+    pub(crate) previous: Option<&'a Session>,
+}
+
 /// A link's request, and the types it names by number.
 pub(crate) struct Request {
     pub(crate) bytes: Vec<u8>,
@@ -30,15 +36,15 @@ pub(crate) struct Request {
 
 /// The request for `input`'s link, whose instances' `units` were made against
 /// `m`'s facts. `tools` asks what each function holds. `failed` says where the
-/// instance is whose unit the link refuses. `epoch` is what the earlier modules
-/// define, of the link of one input of a REPL session.
+/// instance is whose unit the link refuses. `session` is there for the
+/// link of one input of a REPL session.
 pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
     units: Vec<Made>,
     tools: bool,
-    epoch: Option<Option<&Session>>,
+    session: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Request> {
     let mut o = Out::default();
@@ -100,8 +106,8 @@ pub(crate) fn encode(
     o.w.bytes.extend(shims);
     o.w.bytes.extend(program.bytes);
     crate::asked::put(&input.entry, &mut o);
-    epoch.is_some().put(&mut o);
-    if let Some(previous) = epoch {
+    session.is_some().put(&mut o);
+    if let Some(Epoch { previous }) = session {
         previous.is_some().put(&mut o);
         if let Some(previous) = previous {
             o.w.bytes.extend(&previous.form);
