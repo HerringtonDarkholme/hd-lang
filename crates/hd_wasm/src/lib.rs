@@ -589,7 +589,7 @@ fn link_prepared(
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
     let failed = |id, error| locate_unit_error(input, id, error);
-    let epoch = (session.is_some()).then_some(previous);
+    let epoch = (session.is_some()).then_some(module::request::Epoch { previous });
     let request = module::request::encode(
         input,
         &mut m,
