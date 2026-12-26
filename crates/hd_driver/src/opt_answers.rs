@@ -206,12 +206,11 @@ impl Env<'_> {
             "impl[T < Lane, N < const usize] Simd[T, N]",
         );
         let made = |name| names.member(owner, PathKind::Member, name);
-        let list = &names.known.boundary;
         [
             made("from_fn"),
             made("from_list"),
-            list.push,
-            list.list_with_capacity,
+            names.known.list_push,
+            names.known.list_with_capacity,
         ]
     }
 

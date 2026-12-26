@@ -182,7 +182,6 @@ impl Env<'_> {
                 })?;
             }
             "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
-            "t_names" => self.names_of(t.def(r.u32())?, &mut w),
             "t_lent" => {
                 while !r.at_end() {
                     let (item, args) = target(r, &t)?;
@@ -212,19 +211,6 @@ impl Env<'_> {
         w.blob(&c.get(&def).map_or_else(Vec::new, |table| {
             hd_host_abi::c::encode(std::slice::from_ref(table))
         }));
-    }
-
-    /// The names a host's contract gives `def` and its parts.
-    fn names_of(&self, def: DefId, w: &mut Writer) {
-        w.str(&self.source_type_name(def));
-        texts(&self.parameter_names(def).unwrap_or_default(), w);
-        texts(&self.data_field_names(def).unwrap_or_default(), w);
-        let variants = self.enum_variant_names(def).unwrap_or_default();
-        w.len_of(&variants);
-        for (name, fields) in &variants {
-            w.str(name);
-            texts(fields, w);
-        }
     }
 }
 

@@ -331,8 +331,7 @@ impl Env<'_> {
         self.run.known.index_method
     }
     pub(super) fn list_iteration(&self) -> (DefId, DefId) {
-        let items = &self.run.known.boundary;
-        (items.into_iter, items.next)
+        (self.run.known.into_iter, self.run.known.next)
     }
     pub(super) fn describer_trait(&self) -> DefId {
         self.run.known.describer
