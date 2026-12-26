@@ -2,7 +2,8 @@
 ## walks its operands once through a worklist, rather than carrying
 ## parameter sets over every instruction. It admits candidates and proves
 ## nothing: whole-root aliases, mutations and unknown calls may mark extra
-## parameters.
+## parameters. A value whose type can hold no facts is not walked, as a
+## type-based points-to filter drops it: that is seven of eight.
 ##
 ## Cost: two walks of the resolved calls, and the demanded values and locals
 ## with their operands: a parameter's are its argument at each call of its
@@ -21,6 +22,7 @@ use pkg.tir.stores.{LocalStores, local_stores}
 use pkg.tir.tag.{BREAK, CLOSURE, OPS_A, OPS_B, OP_PLACE, RETURN}
 use pkg.tir.topo.{topology, view}
 use pkg.types.intern.NONE
+use pkg.types.pool.PRIMS
 
 ## The ordinary body an instance selected, before any fact context.
 pub struct Selected:
@@ -194,7 +196,7 @@ pub fn useful[F < FnMut(u32) -> bool](
     while true:
         let .Some(node) = queue.pop() else:
             break
-        if !seen.insert(node):
+        if !holds(&groups, &node) || !seen.insert(node):
             continue
         out.nodes += 1
         let mut next: List[Node] = []
@@ -253,6 +255,14 @@ pub fn useful[F < FnMut(u32) -> bool](
             out.flags[s.id] = flags
     out
 
+# Whether the value of `node` can hold facts, by its type: a number, a boolean
+# or a string cannot, so what one is made from supplies no receiver.
+fn holds(groups: &List[Group], node: &Node) -> bool:
+    match node:
+        .Value(g, row) => groups[usize(g)].body.ty.get(usize(row)).unwrap_or(NONE) >= u32(PRIMS)
+        .Local(g, local) => groups[usize(g)].body.local_ty[usize(local)] >= u32(PRIMS)
+        .Result(_, _) => true
+
 # What the value of instruction `i` reads: its operands, its places'
 # locals, and a closure's captures.
 fn operands_of(b: &Body, g: u32, i: usize, ops: &mut List[Operand], next: &mut List[Node]) -> void:
@@ -282,7 +292,7 @@ fn callee(
     instances.get(ids.get(&key)?).copied()
 
 tests:
-    use pkg.mono.useful_cases.{breaks_and_returns, forwarded, no_find}
+    use pkg.mono.useful_cases.{breaks_and_returns, forwarded, no_find, numbers}
 
     it("marks each node once through a recursive chain of forwarders"):
         forwarded()
@@ -292,3 +302,6 @@ tests:
 
     it("follows a result through explicit returns and break values"):
         breaks_and_returns()
+
+    it("does not follow what a number is made from"):
+        numbers()
