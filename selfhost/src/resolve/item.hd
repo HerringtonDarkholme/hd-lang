@@ -205,11 +205,11 @@ pub fn is_poisoned(it: &Item) -> bool:
 
 @derive(Eq, Clone)
 pub enum ItemData:
-    Fn(sig: FnSig, attrs: FnAttrs)
+    Fn(sig: *FnSig, attrs: FnAttrs)
     Struct(fields: List[Field], attrs: TypeAttrs)
     Trait(data: TraitData)
     Impl(data: ImplData)
-    Method(owner: u32, sig: FnSig, has_body: bool, call: CallAttrs)
+    Method(owner: u32, sig: *FnSig, has_body: bool, call: CallAttrs)
     Enum(shared: List[Field], variants: List[Variant], attrs: TypeAttrs)
     AssocType(owner: u32, bounds: List[u32], bound_lifetimes: List[List[u16]])
     ## `fn_lifetimes` is as [`Field.fn_lifetimes`].
@@ -252,7 +252,7 @@ impl Item:
             _ => false
 
     ## A callable's signature.
-    pub fn sig(&self) -> (&FnSig)?:
+    pub fn sig(&self) -> (*FnSig)?:
         match &self.data:
             .Fn(sig, _) => .Some(sig)
             .Method(_, sig, _, _) => .Some(sig)
@@ -260,11 +260,11 @@ impl Item:
 
     ## The generic parameters the item's own path owns: a callable's are
     ## its signature's (`param_names`).
-    pub fn own_generics(&self) -> &List[Generic]:
+    pub fn own_generics(&self) -> List[Generic]:
         match &self.data:
-            .Fn(sig, _) => &sig.generics
-            .Method(_, sig, _, _) => &sig.generics
-            _ => &self.generics
+            .Fn(sig, _) => sig.generics.clone()
+            .Method(_, sig, _, _) => sig.generics.clone()
+            _ => self.generics.clone()
 
     ## Replaces a function's attributes, or a method's call attributes.
     ## A pattern copies attributes out of an item, so writing one moves
@@ -1034,7 +1034,7 @@ fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
                 .None
             .Some(
                 .Fn(
-                    sig,
+                    box(sig),
                     FnAttrs {
                         call,
                         literal_fn,
@@ -1061,7 +1061,7 @@ fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
             owner := t.def(r.u32())?
             sig := get_sig(r, t)?
             let (call, flags) = get_call(r, t)?
-            .Some(.Method(owner, sig, flags & 4 != 0, call))
+            .Some(.Method(owner, box(sig), flags & 4 != 0, call))
         5 =>
             shared := get_fields(r, t)?
             let mut variants: List[Variant] = []

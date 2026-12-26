@@ -411,7 +411,7 @@ fn changing(ck: &Ck) -> Set[u32]:
 # whose parameters it names, which a default's body has beside its own.
 fn signature(ck: &Ck, of: u32) -> (*FnSig)?:
     item := ck.m.u.item(of)?
-    ck.m.known.sig_of(item)
+    item.sig()
 
 # The map of the default that the body is: a parameter's, after those it
 # sees, or a field's; and whether its value may be a temporary at any slot.
@@ -579,7 +579,7 @@ fn proved(
         if calls_signature(tag) || tag == NEW_STRUCT || tag == NEW_VARIANT:
             for x in ck.regions.get(&ck.b.body.syn[i]).map(fn(l): l.clone()).unwrap_or([]):
                 for item in ck.m.u.item(x.from._0):
-                    mine.extend(of_bound(ls, item.own_generics(), &x))
+                    mine.extend(of_bound(ls, &item.own_generics(), &x))
         if tag == NEW_STRUCT || tag == NEW_VARIANT:
             made := ck.b.body.ty[i]
             let .Some((def, args)) = ck.names.pool.adt(made) else:

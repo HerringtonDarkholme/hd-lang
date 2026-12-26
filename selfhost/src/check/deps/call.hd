@@ -251,7 +251,6 @@ pub struct Known:
     pub lives: Lives = Lives::new()
     shapes: Shapes = Shapes::new()
     pub parts: *mut FnParts
-    sigs: Map[u32, *FnSig] = {}
     # The maps of the plain calls, by their shape (`call_shape`): none for one
     # that keeps and asks nothing (`CallSig.is_silent`).
     plain: Map[List[u32], (*CallSig)?] = {}
@@ -263,24 +262,6 @@ pub struct Known:
 
 pub fn known(ls: Layouts) -> Known:
     Known { ls: box(ls), parts: box(fn_parts()) }
-
-impl Known:
-    ## `sig`, which the function `def` is declared with, as each body shares
-    ## it: copied once.
-    pub fn declared(&mut self, def: u32, sig: &FnSig) -> *FnSig:
-        match self.sigs.get(&def):
-            .Some(found) => return *found
-            .None => pass
-        kept := box(sig.clone())
-        self.sigs[def] = kept
-        kept
-
-    ## The signature of a function or a method.
-    pub fn sig_of(&mut self, item: &Item) -> (*FnSig)?:
-        match &item.data:
-            .Fn(sig, _) => .Some(self.declared(item.def, sig))
-            .Method(_, sig, _, _) => .Some(self.declared(item.def, sig))
-            _ => .None
 
 ## What the calls of one body are read with.
 pub struct Calls:
@@ -629,13 +610,6 @@ fn fields_of(u: *mut Unit, owner: u32) -> List[Field]:
                 _ => []
         .None => []
 
-## The signature of the function or method `item`.
-pub fn sig_of(item: &Item) -> FnSig?:
-    match &item.data:
-        .Fn(sig, _) => .Some(sig.clone())
-        .Method(_, sig, _, _) => .Some(sig.clone())
-        _ => .None
-
 # The function type of the values that call `i` takes and gives. A constant
 # holds no origin, whatever its type.
 fn engine_type(ls: &mut Layouts, b: &Body, i: usize) -> u32:
@@ -761,7 +735,7 @@ impl Calls:
         match self.known.called.get(&key):
             .Some(found) => return .Some(*found)
             .None => pass
-        let sig = self.known.sig_of(item)?
+        let sig = item.sig()?
         for t in ret:
             sig = box(FnSig { ...(*sig).clone(), ret: t })
         let mut dep = dep_of(ls, &*sig)
@@ -790,12 +764,12 @@ impl Calls:
         if !ls.holds(b.ty[i]):
             return .Ok(.None)
         owner := ls.u.names.paths.parent(b.record(b.a[i])[0])
-        let .Some(sig) = ls.u.item(owner).and_then(fn(item): sig_of(item)) else:
+        let .Some(sig) = ls.u.item(owner).and_then(fn(item): item.sig()) else:
             outs := [for _ in 0..ls.count(b.ty[i]) => []]
             fresh := self.fresh_field(ls, owner, b.record(b.a[i])[0])
             return .Ok(if fresh: .Some(CallSig { outs, fresh, default: true }) else: .None)
         count := b.call_args(i).len()
-        let mut dep = default_map(ls, &mut self.known.lives, &sig, count)
+        let mut dep = default_map(ls, &mut self.known.lives, &*sig, count)
         dep.params.truncate(count)
         by := Through { trait_def: NONE }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?

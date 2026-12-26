@@ -360,12 +360,18 @@ impl Unit:
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
         near := usize(d) % NEAR
+        if self.near_def.len() > near && self.near_def[near] == d:
+            return self.near_item[near]
+        self.item_far(d)
+
+    # [`Unit.item`] of one that is not among the last asked for. It stands
+    # apart because its closures would give each call of the other two boxes.
+    fn item_far(&mut self, d: u32) -> (*Item)?:
+        near := usize(d) % NEAR
         if self.built:
             if self.near_def.is_empty():
                 self.near_def = List::filled(NEAR, NONE)
                 self.near_item = List::filled(NEAR, .None)
-            else if self.near_def[near] == d:
-                return self.near_item[near]
             match self.items.get(&d).copied():
                 .Some(known) =>
                     self.near_def[near] = d
@@ -383,6 +389,11 @@ impl Unit:
             self.near_def[near] = d
             self.near_item[near] = found
         found
+
+    ## Forgets what [`Unit.item`] said of `d`, which has an item only now.
+    pub fn forget(&mut self, d: u32) -> void:
+        _ := self.items.remove(&d)
+        self.near_def = []
 
     ## Whether a lifecycle line marks `d`, an item or a module's path, or its
     ## member `member`, by its names below `d` (`Lookup::marks_of`). Cost: the
@@ -441,7 +452,9 @@ impl Unit:
 
     ## The implementations without a trait of the types `head`: this unit's,
     ## those of the unit that declares a nominal type, and for a type of the
-    ## language those of the std module that holds them (`inherent_home`).
+    ## language those of the std module that holds them (`inherent_home`). A
+    ## REPL input's session is one module, so any part of it may hold one of a
+    ## nominal type.
     ## Cost: the first ask of a unit reads its implementations once.
     pub fn inherent_of(&mut self, head: HeadKey) -> List[*Item]:
         if self.own_inherent.is_none():
@@ -461,6 +474,10 @@ impl Unit:
         match home:
             .Some(unit) if !units.contains(&unit) => units.push(unit)
             _ => pass
+        if declared.is_some():
+            for unit in self.session_units():
+                if !units.contains(&unit):
+                    units.push(unit)
         for unit in &units:
             match self.store.units.get_mut(unit):
                 .Some(i) =>
@@ -471,6 +488,23 @@ impl Unit:
                         ) => it],
                     )
                 .None => pass
+        out
+
+    # The other units of the session of a REPL input that can be read; empty
+    # for any other unit.
+    fn session_units(&mut self) -> List[string]:
+        let mut out: List[string] = []
+        if self.r.sessions.is_empty():
+            return out
+        let mut nodes: List[u32] = []
+        for (_, list) in &self.r.sessions:
+            nodes.extend(list.clone())
+        for node in nodes:
+            match self.unit_of(node):
+                .Some(unit) if unit != self.r.unit && !out.contains(&unit) =>
+                    if self.store.open(&mut self.r.world, unit):
+                        out.push(unit)
+                _ => pass
         out
 
     ## The derivations of the unit's own module `module`, its node, in the

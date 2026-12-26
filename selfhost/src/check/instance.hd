@@ -280,7 +280,7 @@ fn instance(
     if !whole:
         return .Err("ruled out: a template's body with no wire form (checked before)")
     sig := subst_sig(names, declared, at)
-    data := ItemData.Method(opt.impl_, sig, true, CallAttrs {})
+    data := ItemData.Method(opt.impl_, box(sig), true, CallAttrs {})
     .Ok((Item { def, name: item.name, public: item.public, data }, body))
 
 fn at_def(d: u32, method: u32, def: u32) -> u32:

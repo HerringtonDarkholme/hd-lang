@@ -425,8 +425,8 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     check_containment(h, it)
     promotions(h, src, node, it)
     generics := it.own_generics()
-    parameter_bounds(h, it, generics)
-    check_defaults(h, generics)
+    parameter_bounds(h, it, &generics)
+    check_defaults(h, &generics)
     match &it.data:
         .Trait(data) =>
             # `Self`, and what the trait's associated types are of it.

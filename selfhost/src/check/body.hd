@@ -6789,7 +6789,7 @@ impl Ck:
             .Some(h) => hints_of(self, ret, &formals, h)
             .None => []
         inputs := Formals {
-            sig: self.m.known.declared(c.def, sig),
+            sig: sig,
             vars: vars.clone(),
             types: formals,
             open,

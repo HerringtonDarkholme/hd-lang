@@ -61,7 +61,7 @@ pub fn marked_in(
             if span.lo > at.lo || at.hi > span.hi:
                 continue
             let mut x = Marked { def: c.def, at }
-            let why = signature(u, c.def).map(fn(sig): declared(&sig)).unwrap_or(.None)
+            let why = signature(u, c.def).map(fn(sig): declared(&*sig)).unwrap_or(.None)
             match &c.body:
                 .Ok(body) =>
                     # A row that it does not write is its body's.
@@ -104,13 +104,8 @@ pub fn copied_around(parts: &List[&List[Marked]]) -> List[Told]:
     out
 
 ## The signature of `def`, which both declarations of a `@cfg` pair have.
-pub fn signature(u: *mut Unit, def: u32) -> FnSig?:
-    let .Some(item) = u.item(def) else:
-        return .None
-    match &item.data:
-        .Fn(sig, _) => .Some(sig.clone())
-        .Method(_, sig, _, _) => .Some(sig.clone())
-        _ => .None
+pub fn signature(u: *mut Unit, def: u32) -> (*FnSig)?:
+    u.item(def)?.sig()
 
 # Why the signature `sig` keeps a call from being copied.
 fn declared(sig: &FnSig) -> string?:

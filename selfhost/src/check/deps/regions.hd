@@ -5,8 +5,9 @@
 ## Tarjan pass collapses strongly connected components, then one pass builds
 ## each component's set once, in topological order (`ref.dep.origin.set`), as
 ## rustc's NLL region inference does.
-use std.mem.replace
+use std.ops.Range
 use pkg.check.deps.loan_set.{Builder, LoanSet, Members}
+use pkg.tir.topo.csr
 
 ## Why an edge exists (`Category`). [`FLOW`] edges only propagate; every
 ## other category is a checked edge, whose source's loans must all be
@@ -99,9 +100,11 @@ pub struct Constraints:
 
 ## Every region's solved value.
 pub struct Solution:
-    # Each region's component.
+    # Each region's component, and each component's set. Components that take
+    # all of their loans from one set share it.
     comp: List[u32]
-    values: List[LoanSet]
+    set_of: List[u32]
+    sets: List[LoanSet]
     ## The words of loan sets built and read, for cost tests.
     pub work: usize = 0
 
@@ -208,48 +211,84 @@ impl Constraints:
             at[usize(e.from)] += 1
         sccs := condense(n, &off, &adj)
         count := sccs.starts.len() - 1
+        let mut into: List[(u32, u32)] = List::with_capacity(self.edges.len())
+        for e in &self.edges:
+            from := sccs.comp[usize(e.from)]
+            to := sccs.comp[usize(e.to)]
+            if from != to:
+                into.push((to, from))
+        let (into_at, sources) = csr(count, &into)
+        let (seeds_at, seeds) = csr(
+            count,
+            &[for x in &self.seeds => (sccs.comp[usize(x._0)], x._1)],
+        )
         # A component comes after every one it reaches, so every edge into a
         # component comes from a higher one: build each set once, from its
-        # seeds and the finished sets of its sources, each source once.
-        let mut parts: List[Builder] = [for _ in 0..count => Builder::new()]
-        for (r, l) in &self.seeds:
-            parts[usize(sccs.comp[usize(r)])].insert(l)
-        let mut from: List[u32] = List::filled(count, UNSEEN)
-        let mut values: List[LoanSet] = [for _ in 0..count => LoanSet::empty()]
+        # seeds and the finished sets of its sources, each set once.
+        let mut sets: List[LoanSet] = [LoanSet::empty()]
+        let mut set_of: List[u32] = List::filled(count, 0)
+        # By set, the last component that took it.
+        let mut taken: List[u32] = [UNSEEN]
+        let mut part = Builder::new()
         let work: usize = 0
         let c = count
         while c > 0:
             c -= 1
-            let mut part = replace(&mut parts[c], Builder::new())
+            # The first set that flows in, whose members wait for another part.
+            let only: u32 = 0
+            part.clear()
+            for k in usize(seeds_at[c])..usize(seeds_at[c + 1]):
+                part.insert(seeds[k])
+            let parts = usize(seeds_at[c + 1] - seeds_at[c])
+            for k in usize(into_at[c])..usize(into_at[c + 1]):
+                x := set_of[usize(sources[k])]
+                if x == 0 || taken[usize(x)] == u32(c):
+                    continue
+                taken[usize(x)] = u32(c)
+                parts += 1
+                if parts == 1:
+                    only = x
+                    continue
+                if only != 0:
+                    part.union(&sets[usize(only)])
+                    only = 0
+                part.union(&sets[usize(x)])
+            if parts == 0:
+                continue
+            if only != 0:
+                set_of[c] = only
+                continue
             work += part.parts()
-            value := part.finish()
-            for m in usize(sccs.starts[c])..usize(sccs.starts[c + 1]):
-                r := usize(sccs.members[m])
-                for k in usize(off[r])..usize(off[r + 1]):
-                    d := usize(sccs.comp[usize(adj[k])])
-                    if d != c && from[d] != u32(c):
-                        from[d] = u32(c)
-                        work += value.size()
-                        parts[d].union(&value)
-            values[c] = value
-        Solution { comp: sccs.comp, values, work }
+            set_of[c] = u32(sets.len())
+            sets.push(part.finish())
+            taken.push(UNSEEN)
+        Solution { comp: sccs.comp, set_of, sets, work }
 
 impl Solution:
+    ## The number of region `r`'s set: one key for every region that holds
+    ## the same loans for one reason. An empty one is 0.
+    pub fn set_id(&self, r: u32) -> usize:
+        usize(self.set_of[usize(self.comp[usize(r)])])
+
+    ## How many sets there are.
+    pub fn count(&self) -> usize:
+        self.sets.len()
+
     ## The loans region `r` may point into, in increasing order.
     pub fn loans['a](&'a self, r: u32) -> Members['a]:
-        self.values[usize(self.comp[usize(r)])].members()
+        self.sets[self.set_id(r)].members()
 
     ## Whether region `r` points into no loan.
     pub fn empty(&self, r: u32) -> bool:
-        self.values[usize(self.comp[usize(r)])].len() == 0
+        self.set_id(r) == 0
 
     ## The loan set of region `r`.
     pub fn set(&self, r: u32) -> &LoanSet:
-        &self.values[usize(self.comp[usize(r)])]
+        &self.sets[self.set_id(r)]
 
     ## Whether region `r` may point into loan `l`.
     pub fn holds(&self, r: u32, l: u32) -> bool:
-        self.values[usize(self.comp[usize(r)])].contains(l)
+        self.sets[self.set_id(r)].contains(l)
 
     ## The component `r` ended in: one key for every region sharing its
     ## value.
@@ -259,6 +298,32 @@ impl Solution:
     ## Whether `a` and `b` share a component, and so a value.
     pub fn same(&self, a: u32, b: u32) -> bool:
         self.comp[usize(a)] == self.comp[usize(b)]
+
+## What a pass keeps of each set of loans, found when it first asks for a
+## region that holds it. Cost: each set is read once, and an answer is a
+## range of one list.
+pub struct Kept:
+    # By set, where its items start, or [`UNSEEN`], and where they end.
+    from: List[u32]
+    to: List[u32]
+    pub items: List[u32] = []
+
+impl Kept:
+    pub fn new(sol: &Solution) -> Kept:
+        n := sol.count()
+        Kept { from: List::filled(n, UNSEEN), to: List::filled(n, 0) }
+
+    ## Where the items of region `r` lie: what `item` has for each of its loans,
+    ## in order, but for [`UNSEEN`]. A pass asks with one `item`.
+    pub fn of(&mut self, sol: &Solution, r: u32, item: &List[u32]) -> Range[usize]:
+        c := sol.set_id(r)
+        if self.from[c] == UNSEEN:
+            self.from[c] = u32(self.items.len())
+            for l in sol.sets[c].members():
+                if item[usize(l)] != UNSEEN:
+                    self.items.push(item[usize(l)])
+            self.to[c] = u32(self.items.len())
+        usize(self.from[c])..usize(self.to[c])
 
 tests:
     it("a cycle shares one value"):
