@@ -381,13 +381,9 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             for (_, wire) in sections.iter().skip(1).take(count) {
                 // Only inspect the item name. List's single type parameter
                 // needs a slot in dev, but its value lives in the key.
-                let Some((body, _)) = hd_tir::wire::read_body_knowing(
-                    wire,
-                    &pool,
-                    &paths,
-                    &syms,
-                    &[hd_types::Ty::VOID],
-                ) else {
+                let tables = (&pool, &paths, &syms);
+                let known = &[hd_types::Ty::VOID];
+                let Some((body, _)) = hd_tir::Body::read(wire, tables, known) else {
                     continue;
                 };
                 let path = hd_base::PathId::from_raw(body.item.raw());

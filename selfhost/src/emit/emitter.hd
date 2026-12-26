@@ -28,7 +28,7 @@ use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
-use pkg.emit.layout.{COUNTED, LOCAL, TRACKED, new_cx, new_env}
+use pkg.emit.layout.{COUNTED, LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -92,6 +92,7 @@ use pkg.emit.taken
 use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
+use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -208,8 +209,6 @@ pub struct Em:
     pub b: *Body
     pub code: Code
     pub calls: *Map[u32, Target]
-    ## The host leaf that each `task_step_frame` call makes.
-    pub leaves: Map[u32, Sym]
     ## Whether integer arithmetic wraps and shift counts are masked: in the
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
@@ -325,13 +324,12 @@ pub struct Em:
     ## visited, a unit apiece ([`answer`] gives them).
     pub steps: u64
 
-# What the answer says of a unit: it is refused, for a reason or for a type or
-# captures that break a limit of the language, or here it is.
+# What the answer says of a unit: it is refused, for a reason or because the
+# link's types break a limit of the language, or here it is.
 let REFUSED: u8 = 0
 let UNIT: u8 = 1
 let TOO_LARGE: u8 = 2
-let CAPTURES: u8 = 3
-let LANES: u8 = 4
+let LANES: u8 = 3
 
 ## A link's request in, its answer out: the bytes `read_units` of
 ## `crates/hd_wasm/src/ported.rs` reads, whose first says whether there are
@@ -378,14 +376,17 @@ fn written(link: &Link, steps: u64, units: List[Result[Stored, string]]) -> List
             .Ok(made) =>
                 for ty in &made.tys:
                     at.push(t.ty(&*pool, &*paths, *ty)?)
-                size += 20 + 4 * (at.len() + made.notes.len()) + made.bytes.len()
+                size += 24 + 4 * (at.len() + made.notes.len()) + made.bytes.len()
+                size += 16 * link.reads[named.len()].len()
         named.push(at)
-    let (refused, ty) = match link.cx.broken:
-        .None => (REFUSED, NONE)
-        .Some(.Captures) => (CAPTURES, NONE)
-        .Some(.Type(ty)) =>
-            limit := if link.cx.vector_shape(ty).is_some(): LANES else: TOO_LARGE
-            (limit, t.ty(&*pool, &*paths, ty)?)
+    # The first type to break a limit is why each unit is refused.
+    let (refused, message) = match (link.cx.broken, &link.asking):
+        (.Some(.Type(ty)), .Some(asking)) =>
+            match refused_lanes(pool, asking.env, ty):
+                .Some(message) if link.cx.vector_shape(ty).is_some() => (LANES, message)
+                _ => (TOO_LARGE, too_large(shown_type(pool, asking.env, ty)))
+        (.Some(_), _) => (TOO_LARGE, too_large("a closure's captures"))
+        (.None, _) => (REFUSED, "")
     let mut w = writer()
     w.u8(1)
     w.u64(steps)
@@ -397,13 +398,16 @@ fn written(link: &Link, steps: u64, units: List[Result[Stored, string]]) -> List
         match unit:
             .Err(why) =>
                 w.u8(refused)
-                w.u32(ty)
-                w.str(why)
+                w.str(if refused == REFUSED: why else: message)
             .Ok(made) =>
                 w.u8(UNIT)
-                for words in [&named[k], &made.notes]:
-                    w.len(words.len())
-                    w.words(words)
+                w.len(named[k].len())
+                w.words(&named[k])
+                w.len(link.reads[k].len())
+                for at in &link.reads[k]:
+                    w.hash(link.callees[usize(*at)].key)
+                w.len(made.notes.len())
+                w.words(&made.notes)
                 w.take_blob(made.bytes)
         k += 1
     .Some(replace(&mut w.bytes, []))
@@ -487,7 +491,6 @@ pub fn new_em(link: Link) -> Em:
         b: box(Body { item: 0, kind: 0 }),
         code: new_code("", [], [], false),
         calls: box({}),
-        leaves: {},
         wraps: false,
         retyped: new_dense(),
         vals: new_dense(),
@@ -645,12 +648,18 @@ impl Em:
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
         let mut calls = inst.calls
+        # The one call of a function reference's body has no number in the
+        # request ([`Inst.calls`]).
+        match calls.remove(&NONE):
+            .Some(target) =>
+                at := self.b.tags.iter().position(fn(t): *t == tag.CALL).unwrap_or(0)
+                calls[u32(at)] = target
+            .None => pass
         for (i, target) in &mut calls:
             match target:
                 .Dyn(_) => *target = .Dyn(self.dyn_call(*i))
                 _ => pass
         self.calls = box(calls)
-        self.leaves = inst.leaves
         root := self.b.sub_root[usize(self.sub)]
         let mut state = susp.plan(self, root)
         points := !state.states.is_empty()

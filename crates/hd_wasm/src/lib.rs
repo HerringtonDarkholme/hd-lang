@@ -9,7 +9,6 @@
 //! and encodes them. An optional `UnitStore` reuses emitted instance units;
 //! [`build`] still links one whole program at a time.
 
-mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod emission;
@@ -23,183 +22,16 @@ use module::units;
 pub mod views;
 pub mod work;
 
-use hd_base::{DefId, Hash128, InstId, StageResult};
-use hd_mono::{Collected, ProgramEnv};
+use hd_base::{DefId, Hash128, HashSet, InstId, Span, StageResult};
+use hd_mono::Collected;
 use hd_opt::steps::Gates;
-use hd_tir::ir::Body;
-use hd_types::{InternPool, Prim, Ty, TyData};
+use hd_tir::{Body, SourceAt};
+use hd_types::{InternPool, Ty};
 
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
 pub use module::{Session, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
-
-/// Where a data symbol's code comes from, which orders the layout
-/// (`selfhost/src/link/data.hd`): data the toolchain's code names (std and the runtime)
-/// first, then dependencies', then the root package's, which edits
-/// change most, so an edit there moves no other package's data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum DataRank {
-    #[default]
-    Toolchain,
-    Dependency,
-    Root,
-}
-
-/// The entry behavior of the program a module runs
-/// (`crates/hd_wasm/DESIGN.md` §15.4, "Init order").
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entry {
-    /// A program with `main`: `hd.init` runs `inits` in order, each
-    /// flagged one as a forbidden context, and `hd.poll` runs `main`'s
-    /// instance `key`; `report` turns its result into the exit status.
-    Main {
-        main: DefId,
-        key: Hash128,
-        inits: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-        /// A program that sends crossings to workers: `worker_serve` and its
-        /// instance, which `hd.worker` runs in a worker instance after
-        /// `hd.init` (`std-remote.workers.serve`).
-        worker: Option<(DefId, Hash128)>,
-        /// A program that runs steps in instances of their own:
-        /// `step_serve` and its instance at the open row, which `hd.step`
-        /// runs in a step instance after `hd.init`, with a context of the
-        /// providers of `main`'s row (`std-remote.steps.serve`).
-        step: Option<(DefId, Hash128)>,
-    },
-    /// A script (`module.init.script`): `hd.init` runs `before`, and
-    /// `hd.poll` runs the script's first own init body `key`, then
-    /// `after` (a flagged one as a forbidden context), and exits with 0.
-    Script {
-        init: DefId,
-        key: Hash128,
-        before: Vec<(Hash128, bool)>,
-        after: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-    },
-    /// A test program (`crates/hd_wasm/DESIGN.md` §15.4):
-    /// `hd.test.init(N)` runs the units group `N` reaches in `graph`, in
-    /// unit order, each init a forbidden context, and `hd.test(N, ctx)`
-    /// runs `cases[N]`, an item, its instance key and the report of its
-    /// result, as `hd.poll` runs `main`.
-    Tests {
-        cases: Vec<(DefId, Hash128, Option<Hash128>)>,
-        /// A test program that runs steps: `step_serve` and its instance
-        /// at the open row. `hd.test.step(N, ctx)` runs it in a step
-        /// instance after `hd.test.init`, with a context of the providers
-        /// of `cases[N]`'s row (`cli.test.durable`).
-        step: Option<(DefId, Hash128)>,
-        /// Case items indexed once for entry-root membership queries.
-        case_items: hd_base::HashSet<DefId>,
-        /// Each unit's inits (a module cycle's), in run order: a unit
-        /// runs after every unit it reaches.
-        units: Vec<Vec<Hash128>>,
-        /// The unit graph as `u32` words: per test module (group) an
-        /// offset (`groups + 1` words from word 0), each group's root
-        /// units, then per unit an offset (`units + 1` words from word
-        /// `unit_offsets`) and each unit's direct dependencies. Every
-        /// offset is a word index into `graph`.
-        graph: Vec<u32>,
-        unit_offsets: u32,
-        /// The inits among `inits` of std's runtime modules, which
-        /// checked mode's reset after a case never runs again (§23.24).
-        runtime_inits: Vec<Hash128>,
-    },
-    /// A runtime scenario's program (`spec/conformance/README.md`,
-    /// Runtime Scenarios): `main`'s entry as [`Entry::Main`] has it, with
-    /// `hd.scenario.cleanup` calling `cleanup` when the module declares
-    /// it, and every poll of `hold`'s suspension answering Pending
-    /// without running its body (flagging the frame active when the
-    /// flag is set).
-    Scenario {
-        main: DefId,
-        key: Hash128,
-        inits: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-        cleanup: Option<Hash128>,
-        hold: Option<(DefId, bool)>,
-    },
-    /// A REPL session's inputs, all in one module, which a host runs one
-    /// after another in one instance: `hd.init.N` and `hd.poll.N` run
-    /// input `N` as [`Entry::Script`]'s exports run a script, with no
-    /// audit at its end, since its bindings outlive it. After an input
-    /// that trapped or did not end with status 0, the host calls
-    /// `hd.reset`, which clears the runtime state a trap leaves set, so
-    /// the next input starts as the first did.
-    Inputs(Vec<ReplInput>),
-    /// Development-only fixture bodies, retained without executable exports.
-    /// Every supplied instance and its suspension parts survive link pruning.
-    Fixture { roots: Vec<Hash128> },
-}
-
-/// One input of [`Entry::Inputs`], as [`Entry::Script`] has a script.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReplInput {
-    pub number: u32,
-    pub init: DefId,
-    pub key: Hash128,
-    pub before: Vec<(Hash128, bool)>,
-    pub after: Vec<(Hash128, bool)>,
-}
-
-impl Entry {
-    /// Whether the program runs steps in instances of their own.
-    fn steps(&self) -> bool {
-        matches!(
-            self,
-            Self::Main { step: Some(_), .. } | Self::Tests { step: Some(_), .. }
-        )
-    }
-
-    /// The functions the entry polls, in its order, whose rows supply the
-    /// host's providers (`pkg.tables.program`). A step also uses its
-    /// caller's context, already among these roots.
-    #[must_use]
-    pub fn provider_roots(&self) -> Vec<DefId> {
-        match self {
-            Self::Main {
-                main, worker, step, ..
-            } => std::iter::once(*main)
-                .chain(worker.iter().chain(step).map(|(def, _)| *def))
-                .collect(),
-            Self::Scenario { main, .. } => vec![*main],
-            Self::Script { init, .. } => vec![*init],
-            Self::Tests { cases, step, .. } => cases
-                .iter()
-                .map(|(def, _, _)| *def)
-                .chain(step.iter().map(|(def, _)| *def))
-                .collect(),
-            Self::Inputs(inputs) => inputs.iter().map(|i| i.init).collect(),
-            Self::Fixture { .. } => Vec::new(),
-        }
-    }
-
-    /// Whether the polls of `item`'s suspensions are held, and whether
-    /// a held poll flags the frame active.
-    #[must_use]
-    pub fn held(&self, item: DefId) -> Option<bool> {
-        match self {
-            Entry::Scenario {
-                hold: Some((def, active)),
-                ..
-            } if *def == item => Some(*active),
-            _ => None,
-        }
-    }
-
-    /// Whether `item` is a root of the entry that only the entry calls:
-    /// `main`, or a test case.
-    #[must_use]
-    pub fn root(&self, item: DefId) -> bool {
-        work::entry_roots(1);
-        match self {
-            Entry::Main { main, .. } | Entry::Scenario { main, .. } => *main == item,
-            Entry::Tests { case_items, .. } => case_items.contains(&item),
-            Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => false,
-        }
-    }
-}
 
 /// WebAssembly extensions available to instruction selection. Raw Wasm
 /// defaults to the baseline, independently of optimizer tuning.
@@ -295,39 +127,41 @@ impl Reads for Input<'_> {
 #[derive(Clone)]
 pub struct Input<'a> {
     pub pool: &'a InternPool,
-    pub env: &'a (dyn ProgramEnv + Sync),
+    /// Where in the source an instruction is.
+    pub span: &'a (dyn Fn(SourceAt) -> Option<Span> + Sync),
     /// The lang items whose instances count shims are: the retain of a
     /// value and the release of one.
     pub shim_items: (DefId, DefId),
     /// An item's stable path, for function names.
     pub path: &'a (dyn Fn(DefId) -> String + Sync),
-    /// The rank of an item's package, which orders the static data its
-    /// instances name ([`DataRank`]).
-    pub data_rank: &'a (dyn Fn(DefId) -> DataRank + Sync),
     pub collected: &'a Collected,
     /// The instances in content order (`InstanceTable::content_order`).
     pub order: &'a [InstId],
     /// Each instance's TIR body, by instance: its instance body (a
     /// default argument's or a plan's), its supplied body, or its item's.
     pub body: &'a (dyn Fn(InstId) -> Option<&'a Body> + Sync),
-    /// The private `std.num` implementations of floating power and
-    /// remainder, which Wasm has no native instructions for.
-    pub float_ops: FloatOps,
     /// The known `std.core.Result` declaration, whose package host values
     /// cross as a result (`hd_host_abi::schema::Value::Result`).
     pub result: DefId,
-    pub entry: Entry,
+    /// What only the host calls: `main`, or the test cases.
+    pub roots: HashSet<DefId>,
+    /// The function whose polls a scenario holds, and whether a held poll
+    /// flags the frame active.
+    pub held: Option<(DefId, bool)>,
+    /// Whether a host runs it: not a fixture, whose definitions are only kept.
+    pub runs: bool,
+    /// Whether it is a REPL session's inputs, which later ones extend.
+    pub inputs: bool,
     /// The build's gates, which emission and the link read by step and
     /// phase ([`hd_opt::steps`]): the profile, the pipeline's flags and
     /// whether bodies are verified between phases.
     pub gates: Gates,
-    /// The required std runtime instances used by allocation and counting.
-    pub runtime: Runtime,
+    /// Whether the program links std's checked runtime, and whether that one
+    /// reports what it finds (`selfhost/src/emit/runtime.hd`).
+    pub checked: bool,
+    pub report: bool,
     /// Features of the engine selected for this module.
     pub features: WasmFeatures,
-    /// The `std.rt.host_provider` instance per entry row key whose host
-    /// provider is installed behind a reference (`req.ref.host.reference-values`).
-    pub host_refs: &'a [(Ty, Hash128)],
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
@@ -349,7 +183,7 @@ pub trait UnitStore: Sync {
     /// ([`UnitStore::decls`]).
     fn fingerprint(&self) -> Hash128;
     /// The hash of everything instance `id`'s body holds but its node
-    /// indices (`hd_tir::wire::content_hash`), as emission reads it, and
+    /// indices (`hd_tir::body::tir_hash`), as emission reads it, and
     /// every declaration the body names, with its ancestors. The key
     /// supplies the concrete instance's arguments and their declarations.
     fn body_hash(&self, id: InstId, args: hd_types::TyList) -> Option<(Hash128, Vec<DefId>)>;
@@ -359,6 +193,9 @@ pub trait UnitStore: Sync {
     /// path: what a unit's emission can read of the program's
     /// declarations. `None` when one has no record the store can hash.
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128>;
+    /// The hash of what `t` is ([`hd_types::content`]); `None` for a type that
+    /// no entry holds.
+    fn type_content(&self, t: Ty) -> Option<Hash128>;
     /// The unit stored under `key`: the reads it recorded, its types and
     /// its bytes. `known` are types the key pins, which the entry names
     /// by position instead of writing them (`hd_types::wire::TableWriter::knowing`):
@@ -426,399 +263,6 @@ pub(crate) fn absorb(input: &Input<'_>, reads: &SummaryReads) {
 /// fit a 4 GiB heap. A test in `hd_driver` compares the two.
 pub const ROOM_BYTES: u64 = 0xfffe_0000;
 
-/// The std module whose functions emitted code calls by key, and their
-/// names: the driver roots them for this backend ([`Runtime`]).
-pub const RUNTIME_MODULE: &str = "std.rt.alloc";
-pub const RUNTIME_FNS: [&str; 9] = [
-    "alloc",
-    "free",
-    "retain",
-    "release",
-    "retain_known",
-    "release_known",
-    "free_block",
-    "release_acyclic",
-    "release_known_acyclic",
-];
-
-/// The checked runtime (`crates/hd_wasm/DESIGN.md` §23.24): the same nine
-/// functions over the allocator, then the two the exit audit calls and the
-/// two count totals the entry exports.
-pub const CHECKED_MODULE: &str = "std.rt.checked";
-/// The checked report's hooks, linked only when a checked build asks for
-/// its report (`report`): a build that does not emits what a compiler
-/// without the `checked-report` feature emits (#2308).
-pub const REPORT_MODULE: &str = "std.rt.checked_report";
-pub const CHECKED_FNS: &[&str] = &[
-    "allocate",
-    "free",
-    "retain",
-    "release",
-    "retain_known",
-    "release_known",
-    "free_acyclic",
-    "release_acyclic",
-    "release_known_acyclic",
-    "live",
-    "audit",
-    "retained",
-    "released",
-];
-
-/// [`REPORT_MODULE`]'s functions, in [`Report`]'s order.
-#[cfg(feature = "checked-report")]
-const REPORT_FNS: &[&str] = &[
-    "collected",
-    "pointer",
-    "length",
-    "count_mark",
-    "count_mark_generated",
-    "count_observe",
-    "count_header",
-    "count_escape",
-    "count_escape_range",
-    "count_pairs_pointer",
-    "count_pairs_length",
-];
-#[cfg(not(feature = "checked-report"))]
-const REPORT_FNS: &[&str] = &[];
-
-/// Checked-only metrics, then the quarantine's drain, follow the ordinary
-/// checked entry points. Keep these at the end so optional reporter hooks
-/// retain their existing slots.
-pub const CHECKED_METRICS_FNS: [&str; 6] = [
-    "observe_unique",
-    "unique_checks",
-    "no_op_counts",
-    "skipped_test",
-    "skipped_tests",
-    "drain_quarantine",
-];
-
-/// The cycle collector (`crates/hd_wasm/DESIGN.md` §23.28), which both
-/// runtimes link, including shared-owner `release` and tracing `visit`.
-pub const CYCLE_MODULE: &str = "std.rt.cycle";
-pub const CYCLE_FNS: [&str; 8] = [
-    "collect",
-    "due",
-    "opaque",
-    "visit",
-    "marking",
-    "adopt_deferred",
-    "unregister",
-    "release",
-];
-
-/// The shared-loan spill (`docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2`),
-/// which both runtimes link: emitted code calls `loan_share` and
-/// `loan_unshare` at a full inline count, and `loan_shared` to read the
-/// exact count there.
-pub const LOAN_MODULE: &str = "std.rt.loan";
-pub const LOAN_FNS: [&str; 3] = ["loan_share", "loan_unshare", "loan_shared"];
-
-/// The ordinary std implementations of floating operators absent from Wasm.
-/// Collection reaches each through a corresponding operator or source call.
-pub const FLOAT_MODULE: &str = "std.num";
-pub const FLOAT_POW_F64: &str = "float_pow_f64";
-pub const FLOAT_REM_F64: &str = "float_rem_f64";
-pub const FLOAT_POW_F32: &str = "libm_powf";
-
-/// Collected floating operators' instance keys; unused implementations are absent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FloatOps {
-    pub pow: Option<Hash128>,
-    pub rem: Option<Hash128>,
-    pub pow_f32: Option<Hash128>,
-}
-
-/// The runtime module a build links: the checked one in checked mode.
-#[must_use]
-pub const fn runtime_module(checked: bool) -> &'static str {
-    if checked {
-        CHECKED_MODULE
-    } else {
-        RUNTIME_MODULE
-    }
-}
-
-/// The names of [`runtime_module`]'s functions that emitted code calls.
-#[must_use]
-pub const fn runtime_fns(checked: bool) -> &'static [&'static str] {
-    if checked { CHECKED_FNS } else { &RUNTIME_FNS }
-}
-
-/// Every runtime function that emitted code calls, as `(module, name)`:
-/// [`runtime_fns`] of [`runtime_module`], the report's hooks when a
-/// checked build asks for its `report` (and the `checked-report` feature
-/// has them), checked metrics when checked, then the collector's
-/// [`CYCLE_FNS`], then the allocator metadata/class paths, `block_of` and
-/// `block_bytes`, then the spill's [`LOAN_FNS`].
-/// [`Runtime::from_keys`] reads their keys in this order.
-#[must_use]
-pub fn runtime_items(checked: bool, report: bool) -> Vec<(&'static str, &'static str)> {
-    let module = runtime_module(checked);
-    runtime_fns(checked)
-        .iter()
-        .map(|n| (module, *n))
-        .chain(
-            (checked && report)
-                .then_some(REPORT_FNS)
-                .into_iter()
-                .flatten()
-                .map(|n| (REPORT_MODULE, *n)),
-        )
-        .chain(
-            checked
-                .then_some(CHECKED_METRICS_FNS)
-                .into_iter()
-                .flatten()
-                .map(|n| (CHECKED_MODULE, n)),
-        )
-        .chain(CYCLE_FNS.iter().map(|n| (CYCLE_MODULE, *n)))
-        .chain([
-            (RUNTIME_MODULE, "metadata"),
-            (RUNTIME_MODULE, "alloc_class"),
-            (RUNTIME_MODULE, "block_of"),
-            (RUNTIME_MODULE, "block_bytes"),
-        ])
-        .chain(LOAN_FNS.iter().map(|n| (LOAN_MODULE, *n)))
-        .collect()
-}
-
-/// The instance keys of the runtime functions that emitted code calls
-/// (`crates/hd_wasm/DESIGN.md` §23.16): the allocator and the counts, the
-/// collector's, and in checked mode the audit's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Runtime {
-    pub alloc: Hash128,
-    pub free: Hash128,
-    pub retain: Hash128,
-    pub release: Hash128,
-    pub retain_known: Hash128,
-    pub release_known: Hash128,
-    pub block_of: Hash128,
-    pub block_bytes: Hash128,
-    pub cycle: Cycle,
-    pub acyclic: Acyclic,
-    pub loan: Loan,
-    pub checked: Option<Checked>,
-    /// Private constant-class allocator entry points, unused by checked code.
-    pub small: SmallAlloc,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SmallAlloc {
-    pub metadata: Hash128,
-    pub alloc: Hash128,
-}
-
-/// The shared-loan spill's functions ([`LOAN_FNS`]): `share(header)` and
-/// `unshare(header)` begin and end a shared loan at a full inline count,
-/// and `shared(header)` is the exact count there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Loan {
-    pub share: Hash128,
-    pub unshare: Hash128,
-    pub shared: Hash128,
-}
-
-/// The runtime's free and releases without collector hooks, which a
-/// program links in place of [`Runtime`]'s when none of its objects takes
-/// part in cycle collection (`crates/hd_wasm/DESIGN.md` §23.28), so
-/// it links no `std.rt.cycle`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Acyclic {
-    pub free: Hash128,
-    pub release: Hash128,
-    pub release_known: Hash128,
-}
-
-/// The cycle collector's functions (`crates/hd_wasm/DESIGN.md` §23.28):
-/// `collect(trace, release, free)`, `due()`, whether a collection is due,
-/// `opaque(address)`, which marks a new frame as never entered, and
-/// `visit(address)`, which takes a reference that traced glue releases, and
-/// `marking()`, whether a collection traces release glue only to mark or
-/// scan, when glue changes nothing but through its releases.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cycle {
-    pub collect: Hash128,
-    /// Claims ended workers' unjoined candidates before collection, only
-    /// in a program whose reachable code starts threads.
-    pub adopt_deferred: Hash128,
-    pub due: Hash128,
-    pub opaque: Hash128,
-    pub visit: Hash128,
-    /// Resolves one arbitrary address for either counting or collector tracing.
-    pub release: Hash128,
-    pub marking: Hash128,
-    /// Removes a buffer from the sender's candidate roots at a crossing.
-    pub unregister: Hash128,
-}
-
-/// The checked runtime's audit functions (`crates/hd_wasm/DESIGN.md`
-/// §23.24): `live()`, the blocks allocated and not yet freed, and
-/// `audit(expected)`, which panics unless that is `expected`; `retained()`
-/// and `released()`, the counts added and taken so far, which the entry
-/// exports as `hd.retained` and `hd.released` for measuring elision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Checked {
-    pub live: Hash128,
-    pub audit: Hash128,
-    pub retained: Hash128,
-    pub released: Hash128,
-    pub observe_unique: Hash128,
-    pub unique_checks: Hash128,
-    pub no_op_counts: Hash128,
-    pub skipped_test: Hash128,
-    pub skipped_tests: Hash128,
-    /// `drain_quarantine()`, which gives every quarantined block back to
-    /// the allocator: a thread's last step before its heap retires.
-    pub drain_quarantine: Hash128,
-    /// The report's hooks, when the build asked for its report.
-    pub report: Option<Report>,
-}
-
-/// [`REPORT_MODULE`]'s hooks: the collector's report and the count audit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Report {
-    pub collected: Hash128,
-    pub pointer: Hash128,
-    pub length: Hash128,
-    pub count_audit: CountAudit,
-}
-
-/// Checked-only runtime hooks. Each address observer returns its address
-/// unchanged, so inserting it preserves the surrounding Wasm stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CountAudit {
-    pub mark: Hash128,
-    pub generated: Hash128,
-    pub observe: Hash128,
-    pub header: Hash128,
-    pub escape: Hash128,
-    pub escape_range: Hash128,
-    pub pointer: Hash128,
-    pub length: Hash128,
-}
-
-impl Runtime {
-    /// The checked report's hooks, when this checked build links them.
-    #[must_use]
-    pub fn report(&self) -> Option<Report> {
-        self.checked.and_then(|c| c.report)
-    }
-
-    /// The runtime from each of [`runtime_items`]' instance keys, in
-    /// order, when collection reached them all.
-    #[must_use]
-    pub fn from_keys(keys: &[Option<Hash128>]) -> Option<Runtime> {
-        let keys: Vec<Hash128> = keys.iter().copied().collect::<Option<_>>()?;
-        let (keys, [share, unshare, shared]) = keys.split_last_chunk::<3>()?;
-        let (keys, [metadata, alloc_class, block_of, block_bytes]) =
-            keys.split_last_chunk::<4>()?;
-        let (counts, rest) = keys.split_first_chunk::<9>()?;
-        let base = CHECKED_FNS.len() - 9 + CHECKED_METRICS_FNS.len();
-        let (checked, rest) = match rest.len() {
-            n if n == CYCLE_FNS.len() => (None, rest),
-            n if n == CYCLE_FNS.len() + base || n == CYCLE_FNS.len() + base + REPORT_FNS.len() => {
-                let (c, rest) = rest.split_at(n - CYCLE_FNS.len());
-                // The report's hooks follow the audit's four.
-                let report = (c.len() > base).then(|| Report {
-                    collected: c[4],
-                    pointer: c[5],
-                    length: c[6],
-                    count_audit: CountAudit {
-                        mark: c[7],
-                        generated: c[8],
-                        observe: c[9],
-                        header: c[10],
-                        escape: c[11],
-                        escape_range: c[12],
-                        pointer: c[13],
-                        length: c[14],
-                    },
-                });
-                (
-                    Some(Checked {
-                        live: c[0],
-                        audit: c[1],
-                        retained: c[2],
-                        released: c[3],
-                        observe_unique: c[c.len() - 6],
-                        unique_checks: c[c.len() - 5],
-                        no_op_counts: c[c.len() - 4],
-                        skipped_test: c[c.len() - 3],
-                        skipped_tests: c[c.len() - 2],
-                        drain_quarantine: c[c.len() - 1],
-                        report,
-                    }),
-                    rest,
-                )
-            }
-            _ => return None,
-        };
-        let [
-            collect,
-            due,
-            opaque,
-            visit,
-            marking,
-            adopt_deferred,
-            unregister,
-            cycle_release,
-        ] = *rest
-        else {
-            return None;
-        };
-        let [
-            alloc,
-            free,
-            retain,
-            release,
-            retain_known,
-            release_known,
-            acyclic_free,
-            acyclic_release,
-            acyclic_release_known,
-        ] = *counts;
-        Some(Runtime {
-            alloc,
-            free,
-            retain,
-            release,
-            retain_known,
-            release_known,
-            block_of: *block_of,
-            block_bytes: *block_bytes,
-            small: SmallAlloc {
-                metadata: *metadata,
-                alloc: *alloc_class,
-            },
-            cycle: Cycle {
-                collect,
-                adopt_deferred,
-                due,
-                opaque,
-                visit,
-                release: cycle_release,
-                marking,
-                unregister,
-            },
-            acyclic: Acyclic {
-                free: acyclic_free,
-                release: acyclic_release,
-                release_known: acyclic_release_known,
-            },
-            loan: Loan {
-                share: *share,
-                unshare: *unshare,
-                shared: *shared,
-            },
-            checked,
-        })
-    }
-}
-
 /// Builds the program's module, or says which construct the linear
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {
@@ -852,56 +296,6 @@ pub fn build_session_extension(
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link.
-fn link(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    #[cfg(not(feature = "testing"))]
-    return link_prepared(input, track_origins, session, previous);
-    #[cfg(feature = "testing")]
-    link_hooked(input, track_origins, session, previous)
-}
-
-/// [`link`], with the testing hook's final TIR in place of the input's.
-#[cfg(feature = "testing")]
-fn link_hooked(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    let Some(transformed) = testing::emit::transformed_bodies(input) else {
-        return link_prepared(input, track_origins, session, previous);
-    };
-    // Replace final TIR before the facts that its instances share.
-    // The hook's local input keeps both consistent throughout emission.
-    let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
-    let test_input = Input {
-        pool: input.pool,
-        env: input.env,
-        shim_items: input.shim_items,
-        path: input.path,
-        data_rank: input.data_rank,
-        collected: input.collected,
-        order: input.order,
-        body: &body,
-        float_ops: input.float_ops,
-        result: input.result,
-        entry: input.entry.clone(),
-        gates: input.gates,
-        runtime: input.runtime,
-        features: input.features,
-        host_refs: input.host_refs,
-        // The store's body hashes are of the bodies before the hook.
-        units: None,
-        ported: input.ported,
-    };
-    link_prepared(&test_input, track_origins, session, previous)
-}
-
 /// Says which of a link's units its store held: `HD_WORK`, the trace and the
 /// store's report.
 fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[emission::Made]) {
@@ -923,47 +317,26 @@ fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[
     );
 }
 
-/// The runtime's functions, which a session keeps even when input 1 does not
-/// use a facility that a later input needs: its state must have one owner.
-fn session_runtime(input: &Input<'_>) -> Vec<Hash128> {
-    (input.order.iter())
-        .filter_map(|id| {
-            let table = &input.collected.table;
-            runtime_item(&(input.path)(table.item[id.idx()])).then_some(table.key[id.idx()])
-        })
-        .collect()
-}
-
-fn link_prepared(
+fn link(
     input: &Input<'_>,
     track_origins: bool,
     session: Option<&mut Session>,
     previous: Option<&Session>,
 ) -> StageResult<MappedModule> {
-    let prepared = previous.map(|previous| {
-        let mut prepared = input.clone();
-        previous.prepare(&mut prepared.entry);
-        prepared
-    });
-    let input = prepared.as_ref().unwrap_or(input);
-    let mut m = module::Module::new(&input.runtime);
+    let mut m = module::Module::new();
     let facts = m.facts_mut();
     facts.target = input.pool.target();
     #[cfg(feature = "checked-report")]
     {
-        facts.allocation_kind_reporting =
-            input.runtime.report().is_some() && !matches!(input.entry, Entry::Fixture { .. });
-        facts.count_audit = input.runtime.report().is_some()
-            && !matches!(input.entry, Entry::Fixture { .. } | Entry::Inputs(_))
-            && session.is_none()
-            && previous.is_none();
+        facts.count_audit =
+            input.report && input.runs && !input.inputs && session.is_none() && previous.is_none();
         facts.track_origins = track_origins || facts.count_audit;
     }
     #[cfg(not(feature = "checked-report"))]
     {
         facts.track_origins = track_origins;
     }
-    facts.open_world = session.is_some() || matches!(input.entry, Entry::Inputs(_));
+    facts.open_world = session.is_some() || input.inputs;
     // ruled out: hd_driver collects every REPL input, the only open-world
     // link, with all slots (`pkg.mono.collect`'s `open_world`), so a later
     // input's call finds every slot it numbers.
@@ -973,48 +346,30 @@ fn link_prepared(
     );
     facts.init_insts.clone_from(&input.collected.inits);
     facts.threads = input.collected.threads;
+    facts.held = (session.is_some())
+        .then(|| previous.map_or_else(Default::default, module::Session::bindings));
     facts.gates = input.gates;
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
         facts.index_instance(key, *id);
-        let item = input.collected.table.item[id.idx()];
-        if (input.path)(item).starts_with("std/rt.cycle/") {
-            facts.cycle_insts.insert(key);
-        }
-        if runtime_item(&(input.path)(item)) {
-            facts.rt_insts.insert(key);
-        }
-        if input.env.cold(item) {
-            facts.cold_insts.insert(key);
-        }
-        if input.env.never_inline(item) {
-            facts.never_insts.insert(key);
-        }
     }
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
-    address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m, session.is_some(), previous);
     let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
     // §23.41).
-    let bases = input
+    let keys = input
         .units
         .filter(|_| session.is_none() && previous.is_none())
-        .map(|store| units::Bases::new(input, store, &groups));
+        .map(|store| units::Keys::new(input, store, &groups, &m.shared_facts()));
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
-    let written = input.collected.whole.written.as_deref();
-    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
     let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
     let failed = |id, error| locate_unit_error(input, id, error);
-    let epoch = (session.is_some()).then(|| module::request::Epoch {
-        previous,
-        kept: session_runtime(input),
-    });
+    let epoch = (session.is_some()).then_some(module::request::Epoch { previous });
     let request = module::request::encode(
         input,
         &mut m,
@@ -1032,24 +387,9 @@ fn link_prepared(
     };
     let mut linked = previous.cloned().unwrap_or_default();
     let mapped = module::request::decode(answer, &request.tys, track_origins, Some(&mut linked))?;
-    linked.complete(&input.entry);
+    linked.complete(&input.collected.inits);
     *session = linked;
     Ok(mapped)
-}
-
-/// Attach the requesting item's position when layout has no finer source
-/// context. Successful emission performs no source-position lookup.
-fn locate_layout_error(
-    error: hd_base::NotImplemented,
-    source: impl FnOnce() -> Option<hd_base::Span>,
-) -> hd_base::NotImplemented {
-    if error.limit.is_some()
-        && error.span.is_none()
-        && let Some(span) = source()
-    {
-        return error.at(span);
-    }
-    error
 }
 
 /// `error`, which instance `id`'s unit met, at the code that asked for the
@@ -1062,10 +402,10 @@ pub(crate) fn locate_unit_error(
     let table = &input.collected.table;
     locate_instance_layout_error(
         error,
-        || input.env.source_span(table.origin[id.idx()]),
+        || (input.span)(table.origin[id.idx()]),
         || {
             let item = table.item[id.idx()];
-            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
+            (input.span)(SourceAt::decl(item))
         },
     )
 }
@@ -1089,250 +429,4 @@ fn locate_instance_layout_error(
         return error.at(span);
     }
     error
-}
-
-fn global_source_span(input: &Input<'_>, global: DefId) -> Option<hd_base::Span> {
-    // cost: only a failed global layout asks this. Scan existing initializer
-    // roots and each unique body's rows once to find the binding's store,
-    // without adding successful-build
-    // metadata or decoding places. Sibling init roots may share one body;
-    // initializer stores retain their declaration syns.
-    let mut seen = hd_base::HashSet::default();
-    for id in input.order {
-        let Some(body) = (input.body)(*id).filter(|body| body.kind == hd_tir::ir::BodyKind::Init)
-        else {
-            continue;
-        };
-        if !seen.insert(std::ptr::from_ref(body)) {
-            continue;
-        }
-        for i in 0..body.len() {
-            if body.tags[i] == hd_tir::ir::Tag::Store
-                && matches!(body.view(body.data[i][0]).root, hd_tir::ir::Root::Global(def, _) if def == global)
-                && body.syn[i] != hd_base::NodeIdx::NONE
-                && let Some(span) = input
-                    .env
-                    .source_span(hd_tir::ir::SourceAt::of(body.item, body, i))
-            {
-                return Some(span);
-            }
-        }
-    }
-    input.env.source_span(hd_tir::ir::SourceAt::decl(global))
-}
-
-/// Gives each top-level binding that some reference refers to a static
-/// slot of its layout, which its reads and writes use from then on
-/// (`crates/hd_wasm/DESIGN.md` §23.20): a reference is its address.
-fn address_globals(
-    input: &Input<'_>,
-    m: &mut module::Module,
-    session: bool,
-    previous: Option<&Session>,
-) -> StageResult<()> {
-    let loans = &input.collected.loans;
-    let mut seen = hd_base::HashSet::default();
-    let globals: Vec<(DefId, Hash128, Ty)> = (input.order.iter())
-        .filter_map(|id| loans.addressed.get(id.idx()))
-        .flatten()
-        .map(|&(def, ty)| (def, input.env.path_hash(def), ty))
-        .filter(|&(_, h, _)| seen.insert(h))
-        .collect();
-    // An earlier input's binding has its slot.
-    let held = |h: Hash128| previous.is_some_and(|p| p.has_binding(h));
-    let new: Vec<Ty> = (globals.iter())
-        .filter(|&&(_, h, _)| !held(h))
-        .map(|&(_, _, ty)| ty)
-        .collect();
-    let mut sizes = input.ported.sizes(&new)?.into_iter();
-    for (def, h, ty) in globals {
-        if session && m.track_origins {
-            m.storage_names.insert(h, (input.path)(def));
-        }
-        // An object's slot follows a zero header (`ref.excl.alias.global`).
-        // A session's bindings all have one, as a later input may write
-        // one that this one only reads.
-        let object = session || loans.written.contains(&def);
-        let header = if object { module::HEADER } else { 0 };
-        let mut address = module::Address::Binding(h);
-        if !held(h) {
-            let Some((size, align)) = sizes.next().flatten() else {
-                let error = hd_mono::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
-                return Err(locate_layout_error(error, || {
-                    global_source_span(input, def)
-                }));
-            };
-            let at = m.static_slot(header + size, align.max(4)) + header;
-            m.label_static(at, &(input.path)(def));
-            if session {
-                m.facts_mut().binding_slots.insert(h, at);
-            } else {
-                address = module::Address::Static(at);
-            }
-        }
-        if object {
-            m.facts_mut().objects.insert(h);
-        }
-        m.facts_mut().addressed.insert(h, address);
-    }
-    Ok(())
-}
-
-/// The Wasm value that a `ty` of one scalar is; `None` for any other type.
-fn scalar_val(input: &Input<'_>, ty: Ty) -> Option<module::Val> {
-    let stripped = hd_mono::layout::strip_newtype(input.pool, input.env, ty);
-    let TyData::Prim(p) = input.pool.get(stripped) else {
-        return None;
-    };
-    Some(match p {
-        Prim::I64 | Prim::U64 => module::Val::I64,
-        Prim::Usize if input.pool.target().memory64() => module::Val::I64,
-        Prim::F32 => module::Val::F32,
-        Prim::F64 => module::Val::F64,
-        Prim::String => return None,
-        _ => module::Val::I32,
-    })
-}
-
-/// The constant-initialized bindings (`module.init.constant`): one in a
-/// Wasm global starts with its value ([`module::Module::const_inits`]); one
-/// in a static slot takes it at the start of the first init of its module
-/// cycle ([`module::Facts::slot_consts`]), as no statement of the cycle
-/// waits for it, so a cycle-mate that runs first reads its value.
-///
-/// A test program's units are its cycles, and each runs its first init
-/// whenever it runs. A program runs every init once, in order, so its
-/// first non-runtime init takes them all: an init before a binding's
-/// cycle cannot name it, as only a module that imports the binding's runs
-/// after it. A runtime module's go with its own init, which every thread's
-/// instance runs again.
-///
-/// A session's build runs, once and in order, each input's inits that no
-/// earlier build ran, then the input's own. Its first init takes the
-/// constants of every init it runs, the runtime's too (#3102): there each
-/// is a slot in the session's memory, and a cycle-mate whose init runs
-/// before the runtime module's may allocate. std's encoding module boxes
-/// a value at its init, before the allocator's own, which reads `PAGE`.
-/// So does a binding whose init an earlier build ran, when this build is
-/// the first to read it and so gives it its slot: that init does not run
-/// again, and no other would store the value.
-/// An earlier build's binding keeps the value its inputs gave it: a later
-/// input's init, whose unit joins the earlier ones', carries its row but
-/// stores nothing.
-///
-/// A binding of several values, a list's, a box's or a struct's, takes
-/// its value where a slot's would, whether it has a slot or Wasm
-/// globals ([`module::Facts::init_values`]), with whether some code
-/// writes it ([`hd_mono::Loans::written`]) and whether its init runs
-/// again, as a test program's does.
-/// Cost: one look at each init's rows.
-fn const_globals(
-    input: &Input<'_>,
-    m: &mut module::Module,
-    session: bool,
-    previous: Option<&Session>,
-) {
-    let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
-    let first = match (&input.entry, session) {
-        (Entry::Inputs(inputs), true) => {
-            (inputs.first()).map(|i| i.before.first().map_or(i.key, |(k, _)| *k))
-        }
-        (_, true) => None,
-        (_, false) => (input.collected.inits.iter())
-            .find(|k| !m.rt_insts.contains(*k))
-            .copied(),
-    };
-    let mut unit_of: hd_base::HashMap<Hash128, Hash128> = hd_base::HashMap::default();
-    if let Entry::Tests { units, .. } = &input.entry {
-        for unit in units {
-            for &k in unit {
-                unit_of.insert(k, unit[0]);
-            }
-        }
-    }
-    let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
-    let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
-    let stored = previous.map(Session::stored_bindings);
-    // The cycle start that stores binding `h` of init `key`, which `reset`
-    // says is no runtime module's: the session build's or program's first
-    // init, a test
-    // unit's, or the init's own.
-    let start = |key: Hash128, reset: bool| match (reset, unit_of.get(&key), first) {
-        (_, _, Some(first)) if session => first,
-        (false, ..) => key,
-        (true, Some(&unit), _) => unit,
-        (true, None, Some(first)) if unit_of.is_empty() => first,
-        _ => key,
-    };
-    for id in input.order {
-        let key = input.collected.table.key[id.idx()];
-        if !inits.contains(&key) {
-            continue;
-        }
-        let Some(b) = (input.body)(*id) else {
-            continue;
-        };
-        for &(def, ty, [lo, hi]) in &b.const_inits {
-            let h = input.env.path_hash(def);
-            if previous.is_some_and(|p| p.has_binding(h)) {
-                continue;
-            }
-            let bits = u64::from(lo) | u64::from(hi) << 32;
-            let reset = !runtime_item(&(input.path)(def));
-            if m.addressed.contains_key(&h) {
-                slots
-                    .entry(start(key, reset))
-                    .or_default()
-                    .push((h, ty, bits));
-                continue;
-            }
-            // ruled out: the checker gives a constant initializer only to
-            // an integer, a `bool` or a `char`, one Wasm value each.
-            let Some(v) = scalar_val(input, ty) else {
-                continue;
-            };
-            m.const_inits.insert(h, (v, bits, reset));
-        }
-        for &(def, ty, words) in &b.const_values {
-            let h = input.env.path_hash(def);
-            // A binding an earlier input holds as this input does, in a
-            // slot or in Wasm globals, keeps the values it stored then: a
-            // session extension places none of their data again. One an
-            // earlier input never read, or held the other way, takes its
-            // values here, where a read first needs them.
-            let held = if m.addressed.contains_key(&h) {
-                previous.is_some_and(|p| p.has_binding(h))
-            } else {
-                stored.is_some_and(|s| s.contains(&h))
-            };
-            if held {
-                continue;
-            }
-            let reset = !runtime_item(&(input.path)(def));
-            let words = (b.const_words)
-                .get(words.start as usize..(words.start + words.len) as usize)
-                .unwrap_or_default()
-                .to_vec();
-            values
-                .entry(start(key, reset))
-                .or_default()
-                .push(module::InitValue {
-                    binding: h,
-                    ty,
-                    words,
-                    written: input.collected.loans.written.contains(&def),
-                    reruns: !unit_of.is_empty(),
-                });
-        }
-    }
-    m.facts_mut().slot_consts = slots;
-    m.facts_mut().init_values = values;
-}
-
-/// Whether the item at `path` is in a runtime module, `std.rt` or one
-/// under it (`module.rt.std-only`), whose arithmetic wraps in every
-/// profile.
-#[must_use]
-pub fn runtime_item(path: &str) -> bool {
-    ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
 }

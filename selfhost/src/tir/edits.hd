@@ -1,0 +1,151 @@
+## How a body that the driver passes on differs from the block it is written
+## as (`pkg.tir.wire`): the driver reads no column, so it says what to change,
+## and whoever reads the body does it. A body made by a stage has none.
+##
+## Cost: nothing for a body with none; else a pass over its instructions.
+use std.collections.Set
+
+use pkg.tir.body_ids.BodyIds
+use pkg.tir.body.{Body, CONST_BIT, is_call, is_const, word}
+use pkg.tir.tag.CALL
+use pkg.types.pool.STRING
+use pkg.types.wire.{Reader, Tables}
+
+## What to change.
+pub struct Edits:
+    ## The functions that take a record of where they are called, in a body of
+    ## a fetched package: the records that it writes say that they are not in
+    ## the user's own code (`fn.caller.root-package`), so `dbg` prints nothing
+    ## there at run time (`module.dbg.dependency`). One that it received as its
+    ## own came from its caller and stays.
+    pub foreign: List[u32] = []
+    ## A function whose calls run another: in a checked build the rooms of raw
+    ## buffers are counted as objects are, before any caller has a copy.
+    pub instead: (u32, u32)? = .None
+    ## Which instructions of the root block run, from one and to another, and
+    ## the item that runs them: one step of a module cycle's initialization
+    ## (`module.init.cycle.step`). The others stay, unreached. The module's
+    ## constant bindings go with its first step, which starts at 0, so each is
+    ## found once (`module.init.constant`).
+    pub step: (u32, u32, u32)? = .None
+
+# Which edits follow, a bit each.
+let FOREIGN: u8 = 1
+let INSTEAD: u8 = 2
+let STEP: u8 = 4
+
+## Reads what the driver wrote of them (`hd_tir::body::Edits::put`): the
+## functions that the body names by their places in `ids`, the others as rows
+## of `t`. `.None` when they do not read.
+pub fn read_edits(r: &mut Reader, ids: &BodyIds, t: &Tables) -> Edits?:
+    let mut edits = Edits {}
+    bits := r.u8()
+    if bits & FOREIGN != 0:
+        n := usize(r.u32())
+        for place in &r.words(n):
+            edits.foreign.push(ids.def_at(*place)?)
+    if bits & INSTEAD != 0:
+        from := ids.def_at(r.u32())?
+        edits.instead = .Some((from, t.def(r.u32())?))
+    if bits & STEP != 0:
+        item := t.def(r.u32())?
+        start := r.u32()
+        edits.step = .Some((item, start, r.u32()))
+    if r.ok() && bits < 8: .Some(edits) else: .None
+
+impl Edits:
+    ## Makes `b`, as its block says it, the body that the driver passes on.
+    pub fn apply(&self, b: &mut Body) -> void:
+        if !self.foreign.is_empty():
+            mark_foreign(b, &self.foreign)
+        match self.instead:
+            .Some((from, to)) =>
+                for i in 0..b.len():
+                    at := usize(b.a[i])
+                    if b.tags[i] == CALL && b.extra[at + 1] == 0 && b.extra[at + 2] == from:
+                        b.extra[at + 2] = to
+            .None => pass
+        match self.step:
+            .Some(step) => keep_step(b, step)
+            .None => pass
+
+fn mark_foreign(b: &mut Body, takers: &List[u32]) -> void:
+    let mut sites: Set[u32] = Set::new()
+    for d in takers:
+        _ := sites.insert(*d)
+    for i in 0..b.len():
+        if !is_call(b.tags[i]):
+            continue
+        callee := usize(b.a[i]) + 1
+        if b.extra[callee] != 0 || !sites.contains(&b.extra[callee + 1]):
+            continue
+        # The arguments, the record last, then three words for the providers.
+        n := b.record_len(b.b[i])
+        if n < 4:
+            continue
+        site := b.record_at(b.b[i], n - 4)
+        if !is_const(site):
+            continue
+        let (ty, text) = b.consts[usize(site & ~CONST_BIT)]
+        if ty == u32(STRING) && b.strings[usize(text)].starts_with("1"):
+            now := b.strings[usize(text)]
+            b.strings[usize(text)] = "0${now.slice(1, now.len())}"
+
+fn keep_step(b: &mut Body, step: (u32, u32, u32)) -> void:
+    let (item, start, end) = step
+    b.item = item
+    if start != 0:
+        b.const_inits.clear()
+        b.const_values.clear()
+        b.const_words.clear()
+    root := usize(b.sub_root[0])
+    kept := b.record(b.a[root]).filter(fn(k): start <= *k && *k < end)
+    b.a[root] = word(b.extra.len())
+    b.extra.push(word(kept.len()))
+    b.extra.extend(kept)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.tir.body.{Callee, KIND_INIT}
+    use pkg.tir.tag.{BLOCK, STORE}
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{EMPTY_LIST, VOID}
+
+    # Three calls: of 7 with the record "1ab", of 8 with "1cd", and of 7 with a
+    # record that the body received.
+    fn calls() -> Body:
+        let mut b = Body { item: 1, kind: KIND_INIT, strings: ["1ab", "1cd"] }
+        b.consts = [(u32(STRING), 0), (u32(STRING), 1)]
+        for (def, site) in [(7u32, CONST_BIT), (8, CONST_BIT | 1), (7, 0)]:
+            b.a.push(word(b.extra.len()))
+            b.extra.extend([3, 0, def, EMPTY_LIST])
+            b.b.push(word(b.extra.len()))
+            b.extra.extend([4, site, 0, 0, 0])
+        b.a.push(word(b.extra.len()))
+        b.b.push(NONE)
+        b.extra.extend([3, 0, 1, 2])
+        b.tags = [CALL, CALL, CALL, BLOCK]
+        b.ty = List::filled(4, VOID)
+        b.sub_root = [3]
+        b.const_words = [5]
+        b
+
+    it("marks the records that a fetched body writes for those that take one"):
+        let mut b = calls()
+        Edits { foreign: [7] }.apply(&mut b)
+        assert_equal(&b.strings, &["0ab", "1cd"])
+        Edits { foreign: [7, 8] }.apply(&mut b)
+        assert_equal(&b.strings, &["0ab", "0cd"])
+
+    it("runs one function in place of another"):
+        let mut b = calls()
+        Edits { instead: .Some((7, 9)) }.apply(&mut b)
+        assert_equal([for k in 0..3 => b.record_at(b.a[k], 1)], [9, 8, 9])
+
+    it("keeps the instructions of one step, and the constants with the first"):
+        let mut b = calls()
+        Edits { step: .Some((4, 0, 2)) }.apply(&mut b)
+        assert_equal((b.item, b.record(b.a[3]), b.const_words.len()), (4, [0, 1], 1))
+        let mut b = calls()
+        Edits { step: .Some((5, 1, 3)) }.apply(&mut b)
+        assert_equal((b.item, b.record(b.a[3]), b.const_words.len()), (5, [1, 2], 0))

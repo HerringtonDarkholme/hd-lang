@@ -3,14 +3,25 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $read_wrapped (param $wrapped i32) (result i32)
-    ;; 14 |         .Ref(value) => value.x
+    ;; 12 |     match wrapped:
     block
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
+      block
+        block
+    ;; 13 |         .Ref(value) => value.x
+          local.get $wrapped
+          i32.load $heap
+          local.set $wrapped
+    ;; 12 |     match wrapped:
+          br 0
+          unreachable
+        end
+    ;; 13 |         .Ref(value) => value.x
+        local.get $wrapped
+        i32.load $heap
+        local.set $wrapped
+    ;; 12 |     match wrapped:
+        br 0
+      end
     end
     local.get $wrapped
   )
@@ -19,14 +30,25 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $read_wrapped (param $wrapped i32) (result i32)
-    ;; 14 |         .Ref(value) => value.x
+    ;; 12 |     match wrapped:
     block
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
-      local.get $wrapped
-      i32.load $heap
-      local.set $wrapped
+      block
+        block
+    ;; 13 |         .Ref(value) => value.x
+          local.get $wrapped
+          i32.load $heap
+          local.set $wrapped
+    ;; 12 |     match wrapped:
+          br 0
+          unreachable
+        end
+    ;; 13 |         .Ref(value) => value.x
+        local.get $wrapped
+        i32.load $heap
+        local.set $wrapped
+    ;; 12 |     match wrapped:
+        br 0
+      end
     end
     local.get $wrapped
   )
@@ -35,7 +57,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $read_wrapped (param $wrapped i32) (result i32)
-    ;; 14 |         .Ref(value) => value.x
+    ;; 13 |         .Ref(value) => value.x
     local.get $wrapped
     i32.load $heap
     i32.load $heap

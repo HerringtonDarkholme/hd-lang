@@ -25,7 +25,7 @@ use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, PathId, SliceSort as _};
 use hd_cache::EntryKind;
 use hd_mono::layout::Sub;
 use hd_mono::told::Trace;
-use hd_tir::ir::{Body, u32_of};
+use hd_tir::{Body, u32_of};
 use hd_types::wire::{TableWriter, Tables, with_parts};
 use hd_types::{Ty, TyData, TyList};
 
@@ -222,7 +222,7 @@ impl Run<'_> {
     /// hides (`types.opaque`): that function's body, which no declaration
     /// holds, says what it is.
     fn hides(&self, body: &Body) -> bool {
-        let mut types: Vec<Ty> = body.ty.iter().chain(&body.local_ty).copied().collect();
+        let mut types: Vec<Ty> = body.values().to_vec();
         let mut seen = HashSet::default();
         while let Some(t) = types.pop() {
             if !self.pool.has_opaque(t) || !seen.insert(t) {

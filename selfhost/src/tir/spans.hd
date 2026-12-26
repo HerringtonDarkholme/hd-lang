@@ -1,6 +1,6 @@
 ## Questions about the parts of a [`Nest`]: the marked instructions of a
 ## loop, the instructions of some statements, the blocks around one. They
-## are `hd_tir::ir::nest`'s `loop_holds`, `loop_members`, `statements` and
+## are `hd_tir::nest`'s `loop_holds`, `loop_members`, `statements` and
 ## `block_path`. Each reads the preorder numbers, never the whole body.
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{Body, word}

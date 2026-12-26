@@ -8,6 +8,7 @@
 ## life, and the bodies' own (`pkg.structure`).
 use std.mem.swap
 use std.ops.Fn
+use pkg.inline.policy.{COPY_METADATA_BUDGET, metadata_fits}
 use pkg.program.build.Build
 use pkg.resolve.item.Item
 use pkg.resolve.names.{Known, Names}
@@ -65,6 +66,18 @@ fn over[T, F < Fn(&Cx) -> T](build: &Build, ty: u32, write: F) -> T:
 pub struct Bodies:
     pub bodies: List[Body]
     pub returns: List[(u32, u32)]
+
+impl Bodies:
+    ## How many of them, from the first, a caller may copy: all of a family
+    ## whose first fits the metadata of a copy. A `build` counts through its
+    ## members in a counted build, which drops its records, so its own rows
+    ## and records alone decide.
+    pub fn copied(&self, paths: &Paths, method: u32) -> usize:
+        first := &self.bodies[0]
+        if metadata_fits(first):
+            return self.bodies.len()
+        small := first.len() + first.extra.len() <= COPY_METADATA_BUDGET
+        if small && paths.segment(method) == "build": 1 else: 0
 
 ## The family of the method `method` of `Structure` at the closed `ty`, which
 ## no source body gives; `.None` where the compiler writes none.

@@ -5,7 +5,7 @@
 ## and printed, its fields by number.
 use pkg.tir.render.{TYPE_BYTES, render}
 use pkg.tir.verify.verify_checked
-use pkg.tir.wire.{content_hash, read_body, tir_hash, write_body}
+use pkg.tir.wire.{read_body, tir_hash, write_body}
 use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
 use pkg.types.pool.new_pool
 use pkg.types.show.within
@@ -24,7 +24,7 @@ pub fn read(bytes: List[u8]) -> string:
         .Some(again) => again == bytes
         .None => false
     out.push(if same: "reencode identical\n" else: "reencode differs\n")
-    out.push("hash ${tir_hash(&bytes).hex()} content ${content_hash(&bytes).hex()}\n")
+    out.push("hash ${tir_hash(&bytes).hex()}\n")
     std_root := paths.intern(NONE, PACKAGE, "std")
     core := paths.intern(std_root, MODULE, "core")
     option := paths.intern(core, ITEM, "Option")

@@ -225,9 +225,12 @@ impl Paths:
             p = self.intern(p, MODULE, seg)
         self.intern(p, ITEM, item)
 
-    ## Records that parameter `index` of `owner` is written `name`.
+    ## Records that parameter `index` of `owner` is written `name`. That of an
+    ## `impl Trait` in a parameter's type has a label that no source has, as an
+    ## interface that is read says (`types.impl-parameter.distinct`).
     pub fn set_param_name(&mut self, owner: u32, index: u16, name: string) -> void:
-        self.param_names[(owner, index)] = name
+        shown := if name.starts_with("<impl:"): "impl Trait" else: name
+        self.param_names[(owner, index)] = shown
 
     ## The name parameter `index` of `owner` is written with, if recorded.
     pub fn param_name(&self, owner: u32, index: u16) -> string?:
@@ -339,3 +342,10 @@ tests:
                 _ := t.symbols.intern(name)
             _ := t.intern(root, ITEM, name)
             assert_equal(t.symbols.len(), i + 2)
+
+    it("shows a parameter that an `impl Trait` stands for without its label"):
+        let mut paths = Paths::new()
+        paths.set_param_name(1, 0, "T")
+        paths.set_param_name(1, 1, "<impl:1>")
+        assert_equal(paths.param_name(1, 0), .Some("T"))
+        assert_equal(paths.param_name(1, 1), .Some("impl Trait"))

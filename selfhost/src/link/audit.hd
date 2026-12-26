@@ -12,6 +12,7 @@ use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins, Site}
+use pkg.emit.runtime.Hooks
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
 use pkg.link.origins.{count_note, reason_text, source_origin}
@@ -30,43 +31,6 @@ use pkg.wasm_opt.ins.{
     word,
     word2,
 }
-
-## std's hooks (`std/rt.checked`). Each gives back the value it is told of, or
-## takes what the code no longer needs.
-@derive(Eq)
-pub struct Hooks:
-    ## Makes a site the one that counts are laid to, and gives the last one:
-    ## a source call, and a count that no source has.
-    pub mark: Hash128
-    pub generated: Hash128
-    ## A reference stored in a global.
-    pub observe: Hash128
-    ## The address, offset and width of a load.
-    pub header: Hash128
-    pub escape: Hash128
-    ## The address and length of a write.
-    pub escape_range: Hash128
-
-impl Hooks:
-    pub fn keys(&self) -> List[Hash128]:
-        [self.mark, self.generated, self.observe, self.header, self.escape, self.escape_range]
-
-impl Coded for Hooks:
-    fn put(&self, o: &mut Out) -> void:
-        for key in self.keys():
-            key.put(o)
-
-    fn get(i: &mut In) -> Hooks?:
-        .Some(
-            Hooks {
-                mark: read(i)?,
-                generated: read(i)?,
-                observe: read(i)?,
-                header: read(i)?,
-                escape: read(i)?,
-                escape_range: read(i)?,
-            },
-        )
 
 # The functions of the hooks.
 struct Calls:

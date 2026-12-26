@@ -12,7 +12,7 @@
 ## wins a tie.
 use pkg.emit.code.{F32, HEAP, I32, I64}
 use pkg.emit.count.emit
-use pkg.emit.layout.Leaf
+use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.rt.frame.{
     ABANDONED,
@@ -42,7 +42,7 @@ use pkg.emit.rt.frame.{
 }
 use pkg.emit.rt.glue.{count_here, counts}
 use pkg.emit.rt.object.{new_helper, push_desc, push_kind}
-use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.rt.program.Program
 use pkg.emit.rt.wake.waker_ready
 use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Counted, Elem, Helper, Sym, with_parts}

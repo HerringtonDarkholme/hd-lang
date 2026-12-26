@@ -1,0 +1,408 @@
+## std's functions that emitted code and the finished module call, by
+## instance: the allocator and the counts, the cycle collector, the spill of
+## shared loans, and what a checked build audits with. [`runtime_items`] names
+## them for the program's collection, whose roots they are, and
+## [`Runtime.of`] finds their instances there.
+##
+## Cost: constant; the lists are short.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.hash.xxh3.Hash128
+
+## The modules that hold them: the allocator; the checked one, whose functions
+## stand for its and call it; and what a checked build with the report calls.
+pub let ALLOC: string = "std.rt.alloc"
+pub let CHECKED: string = "std.rt.checked"
+pub let REPORT: string = "std.rt.checked_report"
+let CYCLE: string = "std.rt.cycle"
+let LOAN: string = "std.rt.loan"
+
+# The functions of the allocator, or of the checked module over it.
+let COUNTS: List[string] = [
+    "free",
+    "retain",
+    "release",
+    "retain_known",
+    "release_known",
+    "release_acyclic",
+    "release_known_acyclic",
+]
+# What a checked build calls beside them.
+let AUDITS: List[string] = [
+    "audit",
+    "observe_unique",
+    "drain_quarantine",
+    "retained",
+    "released",
+    "unique_checks",
+    "no_op_counts",
+    "skipped_tests",
+    "skipped_test",
+]
+# The report's own functions, then the hooks of the count audit.
+let REPORTS: List[string] = [
+    "collected",
+    "pointer",
+    "length",
+    "count_pairs_pointer",
+    "count_pairs_length",
+]
+let HOOKS: List[string] = [
+    "count_mark",
+    "count_mark_generated",
+    "count_observe",
+    "count_header",
+    "count_escape",
+    "count_escape_range",
+]
+let CYCLES: List[string] = [
+    "collect",
+    "adopt_deferred",
+    "due",
+    "opaque",
+    "visit",
+    "release",
+    "marking",
+]
+# What a module calls of the allocator whatever counts it links.
+let SMALL: List[string] = ["metadata", "alloc_class", "block_of", "block_bytes"]
+let LOANS: List[string] = ["loan_share", "loan_unshare", "loan_shared"]
+
+## The functions, each by its module and name, which a `checked` build calls,
+## with those of its `report`.
+pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
+    counts := if checked: CHECKED else: ALLOC
+    let mut out: List[(string, string)] = [
+        (counts, if checked: "allocate" else: "alloc"),
+        (counts, if checked: "free_acyclic" else: "free_block")
+    ]
+    let mut all = [(counts, &COUNTS)]
+    if checked:
+        all.push((CHECKED, &AUDITS))
+    if checked && report:
+        all.extend([(REPORT, &REPORTS), (REPORT, &HOOKS)])
+    all.extend([(CYCLE, &CYCLES), (ALLOC, &SMALL), (LOAN, &LOANS)])
+    for (module, names) in all:
+        for name in names:
+            out.push((module, *name))
+    out
+
+## std's hooks (`std/rt.checked`). Each gives back the value it is told of, or
+## takes what the code no longer needs.
+@derive(Eq, Debug, Clone)
+pub struct Hooks:
+    ## Makes a site the one that counts are laid to, and gives the last one:
+    ## a source call, and a count that no source has.
+    pub mark: Hash128
+    pub generated: Hash128
+    ## A reference stored in a global.
+    pub observe: Hash128
+    ## The address, offset and width of a load.
+    pub header: Hash128
+    pub escape: Hash128
+    ## The address and length of a write.
+    pub escape_range: Hash128
+
+impl Hooks:
+    pub fn keys(&self) -> List[Hash128]:
+        [self.mark, self.generated, self.observe, self.header, self.escape, self.escape_range]
+
+## A checked build's report: what is told of each block that the collector
+## frees, the pointer and the length of the cycles found and of the pairs of
+## counts that changed nothing, and the hooks that find those.
+@derive(Eq, Debug, Clone)
+pub struct Report:
+    pub collected: Hash128
+    pub cycles: (Hash128, Hash128)
+    pub pairs: (Hash128, Hash128)
+    pub hooks: Hooks
+
+## The checked build's audit, and the totals its module exports.
+@derive(Eq, Debug, Clone)
+pub struct Checked:
+    pub audit: Hash128
+    pub observe_unique: Hash128
+    pub drain_quarantine: Hash128
+    pub retained: Hash128
+    pub released: Hash128
+    pub uniques: Hash128
+    pub no_ops: Hash128
+    pub skipped: Hash128
+    ## What a skipped count's test calls.
+    pub skipped_test: Hash128
+    pub report: Report? = .None
+
+## std's runtime functions, by instance. The link puts the ones without
+## collector hooks in `free`, `release` and `release_known` when the program
+## is acyclic.
+@derive(Eq, Debug, Clone)
+pub struct Runtime:
+    pub alloc: Hash128
+    pub free: Hash128
+    pub retain: Hash128
+    pub release: Hash128
+    pub retain_known: Hash128
+    pub release_known: Hash128
+    pub block_of: Hash128
+    pub block_bytes: Hash128
+    ## The collector's.
+    pub collect: Hash128
+    pub adopt_deferred: Hash128
+    pub due: Hash128
+    pub opaque: Hash128
+    pub visit: Hash128
+    pub cycle_release: Hash128
+    ## Its test for a collection that traces a frame.
+    pub marking: Hash128
+    ## The free that skips the collector's candidate test.
+    pub raw_free: Hash128
+    ## `release` and `release_known` without collector hooks.
+    pub acyclic: (Hash128, Hash128)
+    ## The small classes' tables, and their slow path.
+    pub small_metadata: Hash128
+    pub small_alloc: Hash128
+    ## What keeps shared loans past an inline count: one more, one less, and
+    ## how many there are.
+    pub loan_share: Hash128
+    pub loan_unshare: Hash128
+    pub loan_shared: Hash128
+    pub checked: Checked? = .None
+
+impl Runtime:
+    ## The runtime whose functions' instances are `keys`, in the order of
+    ## [`runtime_items`]`(checked, report)`; `.None` when they are not all
+    ## there.
+    pub fn of(checked: bool, report: bool, keys: &List[Hash128?]) -> Runtime?:
+        names := runtime_items(checked, report)
+        if keys.len() != names.len():
+            return .None
+        let mut at: Map[(string, string), Hash128] = {}
+        for k in 0..names.len():
+            at[names[k]] = keys[k]?
+        counts := if checked: CHECKED else: ALLOC
+        of := fn(name: string) -> Hash128: at[&(counts, name)]
+        cycle := fn(name: string) -> Hash128: at[&(CYCLE, name)]
+        small := fn(name: string) -> Hash128: at[&(ALLOC, name)]
+        told := fn(name: string) -> Hash128: at[&(REPORT, name)]
+        let mut out = Runtime {
+            alloc: of(if checked: "allocate" else: "alloc"),
+            free: of("free"),
+            retain: of("retain"),
+            release: of("release"),
+            retain_known: of("retain_known"),
+            release_known: of("release_known"),
+            block_of: small("block_of"),
+            block_bytes: small("block_bytes"),
+            collect: cycle("collect"),
+            adopt_deferred: cycle("adopt_deferred"),
+            due: cycle("due"),
+            opaque: cycle("opaque"),
+            visit: cycle("visit"),
+            cycle_release: cycle("release"),
+            marking: cycle("marking"),
+            raw_free: of(if checked: "free_acyclic" else: "free_block"),
+            acyclic: (of("release_acyclic"), of("release_known_acyclic")),
+            small_metadata: small("metadata"),
+            small_alloc: small("alloc_class"),
+            loan_share: at[&(LOAN, "loan_share")],
+            loan_unshare: at[&(LOAN, "loan_unshare")],
+            loan_shared: at[&(LOAN, "loan_shared")],
+        }
+        if !checked:
+            return .Some(out)
+        let mut audits = Checked {
+            audit: of("audit"),
+            observe_unique: of("observe_unique"),
+            drain_quarantine: of("drain_quarantine"),
+            retained: of("retained"),
+            released: of("released"),
+            uniques: of("unique_checks"),
+            no_ops: of("no_op_counts"),
+            skipped: of("skipped_tests"),
+            skipped_test: of("skipped_test"),
+        }
+        if report:
+            audits.report = .Some(
+                Report {
+                    collected: told("collected"),
+                    cycles: (told("pointer"), told("length")),
+                    pairs: (told("count_pairs_pointer"), told("count_pairs_length")),
+                    hooks: Hooks {
+                        mark: told("count_mark"),
+                        generated: told("count_mark_generated"),
+                        observe: told("count_observe"),
+                        header: told("count_header"),
+                        escape: told("count_escape"),
+                        escape_range: told("count_escape_range"),
+                    },
+                },
+            )
+        out.checked = .Some(audits)
+        .Some(out)
+
+    ## A runtime whose functions have no instance, for a test that calls none.
+    pub fn unset() -> Runtime:
+        none := Hash128 { lo: 0, hi: 0 }
+        keys := List::filled(runtime_items(false, false).len(), .Some(none))
+        Runtime::of(false, false, &keys).unwrap()
+
+    # The instances every build calls, in the order of the stored form.
+    fn keys(&self) -> List[Hash128]:
+        [
+            self.alloc,
+            self.free,
+            self.retain,
+            self.release,
+            self.retain_known,
+            self.release_known,
+            self.block_of,
+            self.block_bytes,
+            self.collect,
+            self.adopt_deferred,
+            self.due,
+            self.opaque,
+            self.visit,
+            self.cycle_release,
+            self.marking,
+            self.raw_free,
+            self.acyclic._0,
+            self.acyclic._1,
+            self.small_metadata,
+            self.small_alloc,
+            self.loan_share,
+            self.loan_unshare,
+            self.loan_shared,
+        ]
+
+impl Coded for Runtime:
+    fn put(&self, o: &mut Out) -> void:
+        for key in self.keys():
+            key.put(o)
+        self.checked.put(o)
+
+    fn get(i: &mut In) -> Runtime?:
+        out := Runtime {
+            alloc: read(i)?,
+            free: read(i)?,
+            retain: read(i)?,
+            release: read(i)?,
+            retain_known: read(i)?,
+            release_known: read(i)?,
+            block_of: read(i)?,
+            block_bytes: read(i)?,
+            collect: read(i)?,
+            adopt_deferred: read(i)?,
+            due: read(i)?,
+            opaque: read(i)?,
+            visit: read(i)?,
+            cycle_release: read(i)?,
+            marking: read(i)?,
+            raw_free: read(i)?,
+            acyclic: read(i)?,
+            small_metadata: read(i)?,
+            small_alloc: read(i)?,
+            loan_share: read(i)?,
+            loan_unshare: read(i)?,
+            loan_shared: read(i)?,
+            checked: read(i)?,
+        }
+        if i.r.ok(): .Some(out) else: .None
+
+impl Coded for Checked:
+    fn put(&self, o: &mut Out) -> void:
+        for key in [
+            self.audit,
+            self.observe_unique,
+            self.drain_quarantine,
+            self.retained,
+            self.released,
+            self.uniques,
+            self.no_ops,
+            self.skipped,
+            self.skipped_test,
+        ]:
+            key.put(o)
+        self.report.put(o)
+
+    fn get(i: &mut In) -> Checked?:
+        .Some(
+            Checked {
+                audit: read(i)?,
+                observe_unique: read(i)?,
+                drain_quarantine: read(i)?,
+                retained: read(i)?,
+                released: read(i)?,
+                uniques: read(i)?,
+                no_ops: read(i)?,
+                skipped: read(i)?,
+                skipped_test: read(i)?,
+                report: read(i)?,
+            },
+        )
+
+impl Coded for Report:
+    fn put(&self, o: &mut Out) -> void:
+        self.collected.put(o)
+        self.cycles.put(o)
+        self.pairs.put(o)
+        for key in self.hooks.keys():
+            key.put(o)
+
+    fn get(i: &mut In) -> Report?:
+        .Some(
+            Report {
+                collected: read(i)?,
+                cycles: read(i)?,
+                pairs: read(i)?,
+                hooks: Hooks {
+                    mark: read(i)?,
+                    generated: read(i)?,
+                    observe: read(i)?,
+                    header: read(i)?,
+                    escape: read(i)?,
+                    escape_range: read(i)?,
+                },
+            },
+        )
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use std.testing.{assert, assert_equal}
+
+    fn key(n: usize) -> Hash128:
+        Hash128 { lo: u64(n), hi: 1 }
+
+    fn found(checked: bool, report: bool) -> Runtime?:
+        keys := [for k in 0..runtime_items(checked, report).len() => .Some(key(k))]
+        Runtime::of(checked, report, &keys)
+
+    it("each function has its own instance, by its name"):
+        for (checked, report) in [(false, false), (true, false), (true, true)]:
+            names := runtime_items(checked, report)
+            of := found(checked, report).unwrap()
+            at := fn(module: string, name: string) -> Hash128:
+                key(names.position(fn(n): n == (module, name)).unwrap())
+            assert_equal(of.release, at(if checked: CHECKED else: ALLOC, "release"))
+            assert_equal(of.cycle_release, at(CYCLE, "release"))
+            assert_equal(of.block_of, at(ALLOC, "block_of"))
+            assert_equal(of.loan_shared, at(LOAN, "loan_shared"))
+            assert_equal(of.checked.is_some(), checked)
+            match &of.checked:
+                .Some(c) =>
+                    assert_equal(c.skipped_test, at(CHECKED, "skipped_test"))
+                    assert_equal(c.report.is_some(), report)
+                    match &c.report:
+                        .Some(r) => assert_equal(r.pairs._1, at(REPORT, "count_pairs_length"))
+                        .None => pass
+                .None => pass
+
+    it("a runtime reads back as it was, and is none when a function is absent"):
+        for (checked, report) in [(false, false), (true, false), (true, true)]:
+            of := found(checked, report).unwrap()
+            let mut o = new_out()
+            of.put(&mut o)
+            again := Runtime::get(&mut new_in(o.w.bytes.clone(), []))
+            assert_equal(again.unwrap(), of)
+            let mut keys: List[Hash128?] = [for k in 0..runtime_items(checked, report)
+                .len() => .Some(key(k))]
+            keys[3] = .None
+            assert(Runtime::of(checked, report, &keys).is_none())

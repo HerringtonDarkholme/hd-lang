@@ -1,5 +1,5 @@
 ## Generic local functions lifted as Swift lifts them: a port of
-## `hd_tir::ir::lift`. Each generic local function is an instance of its
+## `hd_tir::lift`. Each generic local function is an instance of its
 ## own, keyed by its item and sub-body at the arguments of the item and of
 ## the functions around it, followed by its own. This file says where each
 ## sub-body stands and which code an instance keeps; cutting a body down

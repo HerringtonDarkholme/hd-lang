@@ -1,5 +1,5 @@
 ## A place word read where it lies, and a body's block structure: ports of
-## `hd_tir::ir::view` and `hd_tir::ir::topo`. The passes read a place's
+## `hd_tir::view` and `hd_tir::topo`. The passes read a place's
 ## root and steps in `extra` with no copy, and share one [`Topology`]:
 ## which block lists each instruction, which instruction runs each block,
 ## and what follows from the two (`docs/compiler/tir-v2.md`, "Data layout

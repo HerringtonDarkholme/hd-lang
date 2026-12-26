@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 
 use super::{Kind, record};
 use crate::own::{Exclusive, Node};

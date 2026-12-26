@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: dev | checked | release
 # @helper: app/main/borrow_field
-# Hand-built borrowed value-place fixture (#2441).
-# The emitter accepts a Read borrow of an instruction's field as well as Field.
+# A field of a tuple parameter (#2441). A borrow of a value's field is in
+# selfhost/src/emit/by_hand.hd: no source gives the emitter one.
 use std.meta.cold
 
 @cold

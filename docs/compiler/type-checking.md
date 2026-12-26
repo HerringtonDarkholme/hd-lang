@@ -1228,7 +1228,7 @@ Nested permissions convert only by declared variance, else
 ### 8.3 Local Flags
 
 Each local has a `u16` of flags in the builder's local table
-(`hd_tir::ir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`,
+(`hd_tir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`,
 `CAPTURED_ASSIGNED`, plus `PARAM`, `SHORT` (a `:=` binding), `NOT_YET` (a later parameter seen from a default), `VIEW`, `COPY_CAPTURE` and `UNREAD_SLOT`. With no extra pass
 they give:
 

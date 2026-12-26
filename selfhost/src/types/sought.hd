@@ -1,0 +1,297 @@
+## The tables of a blob ([`pkg.types.wire.TableWriter`]) whose rows are read
+## when something first asks for them, so a job that needs a few instances of
+## a program reads the types those name and no others.
+##
+## rustc reads a crate's metadata so, by the position of each entry; here one
+## pass over the rows' lengths finds the positions, and the form is the same.
+##
+## Cost: one step for each row to find where it lies, then each row asked for
+## is read once, after its parts, with a stack of its own.
+use pkg.types.intern.{KINDS, NONE, Paths}
+use pkg.types.pool.{Pool, STRING}
+use pkg.types.wire.{
+    Reader,
+    TAG_ADT,
+    TAG_ASSOC,
+    TAG_CLOSURE,
+    TAG_CONST,
+    TAG_CONTEXT,
+    TAG_CREF,
+    TAG_CREF_MUT,
+    TAG_FN,
+    TAG_LIST,
+    TAG_OPAQUE,
+    TAG_PARAM,
+    TAG_REF,
+    TAG_REF_MUT,
+    TAG_ROW,
+    TAG_ROW_TY,
+    TAG_TRAIT_VALUE,
+    Tables,
+    read_row,
+}
+
+pub struct Sought:
+    ## The blob, whose other parts its owner reads: a row leaves it where it
+    ## was.
+    pub r: Reader
+    pub pool: *mut Pool
+    paths: *mut Paths
+    # Where each path and each type row starts.
+    path_at: List[u32]
+    row_at: List[u32]
+    # Those read so far, [`NONE`] for another.
+    read: Tables
+    # The rows to read, a row's parts after it.
+    stack: List[u32] = []
+    words: List[u32] = []
+
+## The tables at `r`, which is past them then; `.None` when they do not read.
+pub fn sought(r: Reader, pool: *mut Pool, paths: *mut Paths) -> Sought?:
+    let mut r = r
+    let mut read = Tables { paths: [], syms: [], rows: [], tags: [] }
+    n := r.count()
+    let mut path_at: List[u32] = List::with_capacity(n)
+    for _ in 0..n:
+        path_at.push(u32(r.pos()))
+        r.skip(5)
+        r.skip_blob()
+    for _ in 0..r.count():
+        r.skip_blob()
+    rows := r.count()
+    let mut row_at: List[u32] = List::with_capacity(rows)
+    for _ in 0..rows:
+        row_at.push(u32(r.pos()))
+        read.tags.push(r.u8())
+        n := usize(r.u32())
+        r.skip(4 * n)
+    if !r.ok():
+        return .None
+    read.paths = List::filled(path_at.len(), NONE)
+    read.rows = List::filled(row_at.len(), NONE)
+    .Some(Sought { r, pool, paths, path_at, row_at, read })
+
+impl Sought:
+    ## The definition of path row `row`, and those it lies in.
+    pub fn def(&mut self, row: u32) -> u32?:
+        known := self.read.paths.get(usize(row))?
+        if known != NONE:
+            return .Some(known)
+        back := self.r.pos()
+        let mut chain: List[u32] = []
+        let at = row
+        let parent = NONE
+        while at != NONE:
+            # A path is after the one that it lies in.
+            let .Some(known) = self.read.paths.get(usize(at)) else:
+                return .None
+            if known != NONE:
+                parent = known
+                break
+            chain.push(at)
+            self.r.seek(usize(self.path_at[at]))
+            next := self.r.u32()
+            if next != NONE && next >= at:
+                return .None
+            at = next
+        while !chain.is_empty():
+            at := chain.pop().unwrap()
+            self.r.seek(usize(self.path_at[at]) + 4)
+            kind := self.r.u8()
+            if kind >= KINDS:
+                return .None
+            segment := self.r.str()
+            parent = self.paths.intern(parent, kind, segment)
+            self.read.paths[at] = parent
+        ok := self.r.ok()
+        self.r.seek(back)
+        if ok: .Some(parent) else: .None
+
+    pub fn def_or_none(&mut self, row: u32) -> u32?:
+        if row == NONE: .Some(NONE) else: self.def(row)
+
+    ## The type of row `row`, or its list or its keys.
+    pub fn ty(&mut self, row: u32) -> u32?:
+        known := self.read.rows.get(usize(row))?
+        if known != NONE:
+            return .Some(known)
+        back := self.r.pos()
+        self.stack.push(row)
+        while !self.stack.is_empty():
+            at := self.stack.last().unwrap()
+            if self.read.rows[at] != NONE:
+                _ := self.stack.pop()
+                continue
+            waits := self.stack.len()
+            made := self.row(at)
+            if self.stack.len() > waits:
+                continue
+            let .Some(made) = made else:
+                self.stack.clear()
+                self.r.seek(back)
+                return .None
+            self.read.rows[at] = made
+            _ := self.stack.pop()
+        self.r.seek(back)
+        .Some(self.read.rows[row])
+
+    pub fn list(&mut self, row: u32) -> u32?:
+        self.ty(row)
+
+    # Row `at`, or its unread parts on the stack.
+    fn row(&mut self, at: u32) -> u32?:
+        self.r.seek(usize(self.row_at[at]) + 1)
+        n := usize(self.r.u32())
+        self.words = self.r.words(n)
+        if !self.r.ok():
+            return .None
+        tag := self.read.tags[at]
+        let mut paths: List[u32] = []
+        for (word, is_path) in parts(tag, &self.words):
+            part := self.words.get(word)?
+            if is_path:
+                paths.push(part)
+            else if part >= at:
+                # A row is after its parts.
+                return .None
+            else if self.read.rows[part] == NONE:
+                self.stack.push(part)
+        if self.stack.last().unwrap() != at:
+            return .None
+        for p in &paths:
+            _ := self.def(*p)?
+        let mut pool = self.pool
+        read_row(&self.read, &mut *pool, tag, &self.words, &[], false)
+
+# The words of a row of `tag` that are rows of its blob, each with whether it
+# is a path's.
+fn parts(tag: u8, words: &List[u32]) -> List[(usize, bool)]:
+    if tag == TAG_LIST:
+        return [for i in 0..words.len() => (i, false)]
+    if tag == TAG_ADT:
+        return if words.first() == .Some(0): [(1, true), (2, false)] else: [(2, false)]
+    if [TAG_REF, TAG_REF_MUT, TAG_CREF, TAG_CREF_MUT, TAG_ROW_TY, TAG_CONTEXT].contains(&tag):
+        return [(0, false)]
+    if tag == TAG_FN:
+        return [(0, false), (1, false), (2, false)]
+    if tag == TAG_PARAM:
+        return [(0, true)]
+    if tag == TAG_OPAQUE:
+        return [(0, true), (2, false), (3, false)]
+    if tag == TAG_CLOSURE:
+        return [(0, true), (2, false), (3, false), (4, false)]
+    if tag == TAG_ASSOC:
+        return [(0, true), (1, true), (2, false), (3, false)]
+    if tag == TAG_CONST:
+        return if words.first() == .Some(u32(STRING)): [(1, true)] else: []
+    if tag == TAG_TRAIT_VALUE:
+        let mut out: List[(usize, bool)] = [(0, true), (1, false)]
+        for i in 2..words.len():
+            out.push((i, i % 2 == 0))
+        return out
+    if tag == TAG_ROW:
+        keys := usize(words.get(0).unwrap_or(0))
+        if keys >= words.len():
+            return [(words.len(), false)]
+        let mut out: List[(usize, bool)] = [for i in 1..keys + 1 => (i, false)]
+        let i = keys + 1
+        while i + 1 < words.len():
+            out.push((i, true))
+            i += 2
+        return out
+    []
+
+tests:
+    use pkg.types.intern.MEMBER
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NO_DEPS, RowData, RowParam, TyData, new_pool}
+    use pkg.types.wire.{reader, table_writer, writer}
+
+    it("reads each kind of type that a blob names, and leaves the reader where it was"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        point := paths.item("app", "geo", "Point")
+        view := paths.item("app", "geo", "View")
+        member := paths.intern(view, MEMBER, "Item")
+        i32_t := u32(I32)
+        optional := pool.reference(i32_t, false, false)
+        items := pool.list(&[optional, u32(BOOL)])
+        adt := pool.intern_ty(&.Adt(.Declared(point), items))
+        params := [RowParam { owner: point, index: 2 }]
+        row := pool.row(&RowData { keys: [pool.bare_trait(view), adt], params })
+        mask := pool.intern_ty(&.Param(point, 1))
+        text := pool.intern_ty(&.Const(.Str(member)))
+        all := [
+            adt,
+            pool.intern_ty(&.Adt(.Product(false), items)),
+            pool.intern_ty(&.Fn(items, adt, row, true, 0, NO_DEPS)),
+            pool.intern_ty(&.TraitValue(view, items, [(member, adt)])),
+            pool.intern_ty(&.Assoc(member, view, mask, EMPTY_LIST)),
+            pool.intern_ty(&.Opaque(point, 3, true, items, mask)),
+            pool.intern_ty(&.Closure(point, 1, items, adt, items, true)),
+            pool.intern_ty(&.Row(row)),
+            pool.intern_ty(&.Context(row)),
+            text,
+        ]
+        let mut t = table_writer()
+        rows := [for ty in &all => t.ty(&pool, &paths, *ty).unwrap()]
+        def := t.def(&paths, member)
+        let mut w = writer()
+        t.write(&paths, &mut w)
+        w.u32(7)
+        let mut into = new_pool()
+        let mut names = Paths::new()
+        let mut found = sought(reader(w.bytes), box(into), box(names)).unwrap()
+        got := [for r in &rows => found.ty(*r).unwrap()]
+        at := found.def(def).unwrap()
+        assert_equal(found.r.u32(), 7)
+        assert(found.r.ok() && found.r.at_end())
+        # What was read names the same as what was written.
+        assert_equal(found.paths.segment(at), "Item")
+        let mut again = table_writer()
+        assert_equal([for ty in &got => again.ty(&*found.pool, &*found.paths, *ty).unwrap()], rows)
+
+    it("reads the rows that a type names and no others"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        let mut t = table_writer()
+        let mut last: u32 = 0
+        for k in 0..100:
+            def := paths.item("app", "m", "S$k")
+            adt := pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+            last = t.ty(&pool, &paths, adt).unwrap()
+        let mut w = writer()
+        t.write(&paths, &mut w)
+        let mut found = sought(reader(w.bytes), box(new_pool()), box(Paths::new())).unwrap()
+        assert(found.ty(last).is_some())
+        read := [for r in &found.read.rows if *r != NONE => *r]
+        # The type, and its empty list.
+        assert_equal(read.len(), 2)
+
+    it("reads a type nested 20,000 deep with a stack of its own"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        boxed := paths.item("app", "values", "Box")
+        let t = u32(I32)
+        for _ in 0..20000:
+            t = pool.intern_ty(&.Adt(.Declared(boxed), pool.list(&[t, t])))
+        let mut tables = table_writer()
+        row := tables.ty(&pool, &paths, t).unwrap()
+        let mut w = writer()
+        tables.write(&paths, &mut w)
+        let mut found = sought(reader(w.bytes), box(new_pool()), box(Paths::new())).unwrap()
+        assert(found.ty(row).is_some())
+
+    it("a row that names itself, a later row or no row is none"):
+        for words in [[0u32], [1], [9], []]:
+            let mut w = writer()
+            w.u32(0)
+            w.u32(0)
+            w.u32(2)
+            for _ in 0..2:
+                w.u8(TAG_LIST)
+                w.len(words.len())
+                w.words(&words)
+            let mut found = sought(reader(w.bytes), box(new_pool()), box(Paths::new())).unwrap()
+            assert_equal(found.ty(0).is_some(), words.is_empty())
+            assert_equal(found.ty(9), .None)
+            assert_equal(found.def(0), .None)

@@ -1,5 +1,5 @@
 ## Bits bound to interned paths, found by the paths that may alias one: a
-## port of `PathBits` of `hd_tir::ir::paths`.
+## port of `PathBits` of `hd_tir::paths`.
 ##
 ## Cost: a binding makes one row per prefix; a query visits three kinds of
 ## step per depth of its path, and the bits it finds.

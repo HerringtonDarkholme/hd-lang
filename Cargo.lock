@@ -909,8 +909,6 @@ name = "hd_opt"
 version = "0.0.15"
 dependencies = [
  "hd_base",
- "hd_tir",
- "hd_types",
 ]
 
 [[package]]

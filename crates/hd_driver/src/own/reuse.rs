@@ -52,7 +52,7 @@ use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::TyList;
 
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
@@ -142,6 +142,24 @@ struct Log {
     unstable: bool,
 }
 
+impl Log {
+    /// Keeps the reads of a step within this one; how many there were.
+    fn keep(&mut self, n: usize, asks: impl Iterator<Item = (Ask, Hash128)>) -> usize {
+        // The first step within is often the only one, and later ones read
+        // much of what it did.
+        if self.asks.is_empty() {
+            self.asks.reserve(n);
+        }
+        let mut kept = 0;
+        for (ask, answer) in asks {
+            let first = *self.asks.entry(ask).or_insert(answer);
+            self.unstable |= first != answer;
+            kept += 1;
+        }
+        kept
+    }
+}
+
 thread_local! {
     /// The logs of the components this thread is owning, innermost last.
     static LOGS: RefCell<Vec<Log>> = const { RefCell::new(Vec::new()) };
@@ -207,14 +225,13 @@ pub(crate) fn absorb(reads: Option<&[u8]>) {
         let Some(log) = logs.last_mut() else {
             return;
         };
-        let Some(asks) = reads.and_then(|r| read_asks(&mut Reader::new(r))) else {
-            log.unstable = true;
-            return;
-        };
-        for (ask, answer) in asks {
-            let first = *log.asks.entry(ask).or_insert(answer);
-            log.unstable |= first != answer;
-        }
+        // As a stored record, read one by one: a unit's holds thousands.
+        let whole = reads.is_some_and(|reads| {
+            let r = &mut Reader::new(reads);
+            let n = r.count();
+            log.keep(n, (0..n).map_while(|_| read_ask(r))) == n && r.ok()
+        });
+        log.unstable |= !whole;
     });
 }
 
@@ -260,14 +277,15 @@ fn write_asks(run: &Run<'_>, w: &mut Writer, asks: &[(Ask, Hash128)]) {
     }
 }
 
+fn read_ask(r: &mut Reader<'_>) -> Option<(Ask, Hash128)> {
+    let kind = *Kind::ALL.get(usize::from(r.u8()))?;
+    let ask = Ask { kind, id: r.hash() };
+    Some((ask, r.hash()))
+}
+
 fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
-    let asks = (0..r.count())
-        .map(|_| {
-            let kind = *Kind::ALL.get(usize::from(r.u8()))?;
-            let ask = Ask { kind, id: r.hash() };
-            Some((ask, r.hash()))
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let n = r.count();
+    let asks = (0..n).map(|_| read_ask(r)).collect::<Option<Vec<_>>>()?;
     r.ok().then_some(asks)
 }
 
@@ -467,9 +485,8 @@ struct Wrote {
 }
 
 impl Run<'_> {
-    /// Node `n`'s identity across builds: its item's path and its type
-    /// arguments' canonical digests (`hd_mono::layout::instance_key`), as
-    /// the link keys its instance. Once per node and run.
+    /// Node `n`'s identity across builds ([`Run::node_content`]). Once per node
+    /// and run.
     pub(super) fn stable_id(&self, n: Node) -> Hash128 {
         let Some(all) = &self.summaries else {
             return Hash128::default();
@@ -477,18 +494,8 @@ impl Run<'_> {
         if let Some(&id) = lock(&all.ids).get(&n) {
             return id;
         }
-        let names = self.names();
-        let args: Vec<_> = (self.pool.list_items(n.1).iter())
-            .map(|&t| hd_mono::layout::KeyArg::Canon(t))
-            .collect();
-        let id = hd_mono::layout::instance_key(
-            &self.pool,
-            &|d| names.path_hash(d),
-            &mut lock(&self.own_canons),
-            n.0,
-            hd_mono::layout::Sub::Body(0),
-            &args,
-        );
+        // ruled out: an instance's arguments hold no inference variable.
+        let id = self.node_content(n).expect("finished types");
         lock(&all.ids).insert(n, id);
         id
     }
@@ -637,8 +644,7 @@ impl Run<'_> {
         }
         let mut wires = wires.iter();
         let decode = |wire: &CacheSection| {
-            let (body, names) =
-                hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
+            let (body, names) = Body::read(wire, self.tables(), &[])?;
             Some((body, named(wire, &names, hd_types::TyList::EMPTY)))
         };
         let mut bodies = Vec::with_capacity(members.len());
@@ -683,11 +689,19 @@ impl Run<'_> {
             }));
             asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0));
             asks.dedup_by_key(|&mut (ask, _)| ask);
+            // The step around this one read all that it did.
+            LOGS.with_borrow_mut(|logs| {
+                if let Some(around) = logs.last_mut() {
+                    around.keep(asks.len(), asks.iter().copied());
+                }
+            });
             let mut w = Writer::default();
             write_asks(self, &mut w, &asks);
             w.bytes
         });
-        absorb(encoded.as_deref());
+        if encoded.is_none() {
+            absorb(None);
+        }
         encoded
     }
 
@@ -752,8 +766,7 @@ impl Run<'_> {
         let wire =
             match &made {
                 Ok(Some(Expanded { body, .. })) => {
-                    let wire =
-                        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms);
+                    let wire = body.stored(self.tables(), &[]);
                     let read = super::peek_reads();
                     note_decls((wire.as_ref().ok()).and_then(|(_, out)| {
                         self.decl_rows(p, &[n], &read, &self.path_hashes(out))
@@ -841,9 +854,7 @@ impl Run<'_> {
             // A body the wire form refuses (an instance whose types hold
             // a variable) is not stored: its component runs the passes in
             // every build.
-            if let Ok((wire, out)) =
-                hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
-            {
+            if let Ok((wire, out)) = body.stored(self.tables(), &[]) {
                 if let Some(named) = named.borrow_mut().as_mut() {
                     named.extend(self.path_hashes(&out));
                 }
@@ -872,9 +883,7 @@ impl Run<'_> {
             summary.write(&mut meta);
             sections.push(wire);
             if let Some(copy) = copy {
-                let Ok((wire, _)) =
-                    hd_tir::wire::write_body_named(&copy, &self.pool, &self.paths, &self.syms)
-                else {
+                let Ok((wire, _)) = copy.stored(self.tables(), &[]) else {
                     return;
                 };
                 sections.push(wire);

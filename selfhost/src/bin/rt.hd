@@ -9,7 +9,8 @@ use std.process.ExitCode
 use pkg.emit.code.{ABSOLUTE, I32, I64}
 use pkg.emit.layout.Leaf
 use pkg.emit.rt.probe.{Given, instances, key, module, runtime, show, std_given}
-use pkg.emit.rt.program.{ConstInit, Masks, Program}
+use pkg.emit.rt.program.{Masks, Program}
+use pkg.emit.tables.ConstInit
 use pkg.emit.sym.{
     Counted,
     DataAddr,

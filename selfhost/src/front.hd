@@ -106,6 +106,7 @@ impl Held:
             built.scopes.push(whole.scopes[k].clone())
             built.heads.push(whole.heads[k].clone())
             built.anchors.push(whole.anchors[k].clone())
+            built.test_diags.push(Diags { rows: whole.test_diags[k].rows.clone() })
         (asked, built)
 
     # Shares out what the build recorded, once.

@@ -728,6 +728,23 @@ impl Tables {
         r.ok().then_some(out)
     }
 
+    /// Steps over the tables `r` starts at and gives the text of each symbol,
+    /// interning nothing; `None` when they are cut short.
+    pub fn skip<'a>(r: &mut Reader<'a>) -> Option<Vec<&'a str>> {
+        for _ in 0..r.count() {
+            r.u32();
+            r.u8();
+            r.blob();
+        }
+        let texts = (0..r.count()).map(|_| r.str()).collect();
+        for _ in 0..r.count() {
+            r.u8();
+            let n = r.count();
+            r.skip(n.checked_mul(4)?);
+        }
+        r.ok().then_some(texts)
+    }
+
     /// Reads the tables; `None` when a row is malformed (a cache miss).
     pub fn read(
         r: &mut Reader<'_>,

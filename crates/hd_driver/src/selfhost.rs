@@ -372,9 +372,8 @@ impl Held<'_> {
             .map(drop)
     }
 
-    /// What the checker gives for `job`, of the unit at `path`: one table for
-    /// each of its `modules`, made from the build this instance holds of the
-    /// unit. `HD_WORK`'s `stage_bodies` counts the bodies.
+    /// What the checker gives for `job`, of the unit at `path`: each of its
+    /// `modules`, made from the build this instance holds of the unit.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -384,7 +383,7 @@ impl Held<'_> {
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<crate::check::ported::Ported>, NotImplemented> {
+    ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::bodies(names, bytes, modules)
         })
@@ -477,8 +476,8 @@ fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
 
 impl Held<'_> {
     /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`crate::check::ported::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`crate::check::ported::Flow::part`] of
+    /// gave of each: for `unit`, [`crate::joint::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`crate::joint::Flow::part`] of
     /// those of a package.
     ///
     /// # Errors
@@ -492,7 +491,7 @@ impl Held<'_> {
     }
 
     /// How the statements of the modules of a cycle run, whose
-    /// [`crate::check::ported::Flow::part`]s are `parts`, or why none can run next.
+    /// [`crate::joint::Flow::part`]s are `parts`, or why none can run next.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
@@ -805,6 +804,8 @@ fn answer(
     mut job: Vec<u8>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
 ) -> Result<Vec<u8>, String> {
+    // A request of 80 MB would grow to 160.
+    job.reserve_exact(1);
     job.push(asked as u8);
     let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
         return Err("a unit's job gave a file".to_owned());
@@ -1013,7 +1014,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
     /// `HD_WORK`'s `stage_units` counts the units.
     fn emit(
         &self,
-        link: &hd_wasm::ported::Link<'_>,
+        link: &hd_wasm::ported::Link<'_, '_>,
     ) -> hd_base::StageResult<Vec<hd_wasm::ported::Answer>> {
         let bug = |why: String| {
             NotImplemented::bug(
@@ -1023,13 +1024,11 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         };
         let (settings, mut told) = (self.env.opt_settings())
             .ok_or_else(|| bug("its settings have no wire form".to_owned()))?;
-        let mut request = link.encode(&settings, self.pool, self.paths, self.syms)?;
-        let bytes = std::mem::take(&mut request.bytes);
+        let bytes = link.encode(&settings, self.pool, self.paths, self.syms)?;
         #[cfg(feature = "testing")]
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {
-            written: link.written(),
-            units: Some(link),
+            callee: Some(&|row| link.callee_body(row)),
             c: self.c_tables,
             given: std::cell::RefCell::default(),
         };
@@ -1051,9 +1050,8 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             let read = run.record_link(p, &mut || of.iter().for_each(|note| note.read()));
             Some(read.map(Into::into))
         };
-        let mut units =
+        let units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms, &reads)?;
-        request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }
@@ -1063,10 +1061,6 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         asks: &hd_wasm::ported::TableAsks<'_>,
     ) -> hd_base::StageResult<hd_wasm::ported::Program> {
         self.env.program_tables(asks, self.c_tables)
-    }
-
-    fn sizes(&self, tys: &[hd_types::Ty]) -> hd_base::StageResult<Vec<Option<(u32, u32)>>> {
-        self.env.sizes(tys)
     }
 
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {

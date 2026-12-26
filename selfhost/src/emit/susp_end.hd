@@ -349,7 +349,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         em.code.get(FRAME)
         em.code.put(mem(op.I32_LOAD, u64(F_STATE), 2, HEAP))
         em.code.block(op.IF)
-        em.code.call(.Inst(em.link.marking))
+        em.code.call(.Inst(em.link.runtime.marking))
         em.code.op(op.I32_EQZ)
         em.code.block(op.IF)
         em.code.op(op.UNREACHABLE)
@@ -616,7 +616,7 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, strin
 fn count_capture(em: &mut Em, l: u32, ls: &List[u32]) -> Result[void, string]:
     if em.is_cell(l):
         em.code.get(ls[0])
-        count_address(&mut em.code, em.link.retain, true, true)
+        count_address(&mut em.code, em.link.runtime.retain, true, true)
         return .Ok(())
     count_locals(em, ls, em.b.local_ty[usize(l)], true)
 
