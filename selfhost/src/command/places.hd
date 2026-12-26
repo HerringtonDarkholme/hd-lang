@@ -1,0 +1,35 @@
+## The directories a command starts from: the one it was started in, and the
+## cache directory (`cli.cache.directory`).
+use std.host.{Env, Sys, cache_dir, current_dir, temp_dir}
+use std.path.Path
+
+## The directory the command was started in.
+pub fn here() -> Result[Path, string] $ Sys:
+    current_dir().map_err(fn(e): "$e")
+
+## The cache directory. A relative `HD_CACHE` is below the current directory
+## (`cli.clean.cache.unowned-entry`). A user without a home directory gets
+## one below the temporary directory.
+pub fn cache_root() -> Result[Path, string] $ Env + Sys:
+    match $.use(Env).get("HD_CACHE"):
+        .Some(named) => .Ok(here()?.join(named))
+        .None =>
+            base := cache_dir().map_err(fn(e): "the cache directory: $e")?
+            .Ok(base.unwrap_or(temp_dir()).join("hd"))
+
+tests:
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.testing.it_each
+
+    it_each("the cache directory is the user's, unless HD_CACHE names it", [
+        ("linux", { "HOME": "/home/a" }, "/home/a/.cache/hd"),
+        ("linux", { "HOME": "/home/a", "XDG_CACHE_HOME": "/c" }, "/c/hd"),
+        ("macos", { "HOME": "/home/a", "XDG_CACHE_HOME": "/c" }, "/home/a/Library/Caches/hd"),
+        ("linux", { "HOME": "/home/a", "HD_CACHE": "/x" }, "/x"),
+        ("linux", { "HD_CACHE": "own" }, "/work/own"),
+        ("linux", {}, "/tmp/hd"),
+    ], body=fn!(row: (string, Map[string, string], string)):
+        sys := ScriptedSys::new({ "current_dir": "/work", "os": row._0 })
+        $.with(Env=ScriptedEnv::new(row._1), Sys=sys):
+            assert_equal(cache_root(), .Ok(Path(row._2)))
+    )
