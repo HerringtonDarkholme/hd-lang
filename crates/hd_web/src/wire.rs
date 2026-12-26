@@ -611,6 +611,7 @@ mod tests {
     /// check's own, from a parse alone.
     #[test]
     fn a_parse_answers_only_what_the_parser_reports() {
+        hd_stages::testing::install_parser();
         let mut session = Session::new(crate::std_fixture::std().clone());
         let mut ask = |text: &str, goal: u8| {
             let r = respond(
@@ -620,12 +621,12 @@ mod tests {
             assert!(r.wasm.is_empty());
             (r.status, r.json)
         };
-        let unclosed = "fn f() -> i32:\n    (1 + 2\n";
+        let unclosed = include_str!("../tests/all/inputs/unclosed.hd");
         let parsed = ask(unclosed, 11);
         assert_eq!(parsed.0, STATUS_ERRORS);
         assert!(parsed.1.contains("\"code\":\"unclosed-delimiter\""));
         assert_eq!(parsed, ask(unclosed, 1));
-        let unknown = "fn f() -> i32: missing\n";
+        let unknown = include_str!("../tests/all/inputs/unknown_name.hd");
         assert_eq!(ask(unknown, 1).0, STATUS_ERRORS);
         assert_eq!(
             ask(unknown, 11),
