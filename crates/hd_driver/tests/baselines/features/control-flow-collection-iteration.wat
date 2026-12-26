@@ -4,14 +4,15 @@
   (import "fixture" "impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (func $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "release_value[(string, string)?]" (func $"release_value[(string, string)?]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
+  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -145,14 +146,26 @@
         local.get $m.entry_capacity
         local.get $m.slots.capacity
         local.get $m.slots.ptr
-        call $"release_value[(string, string)?]"
+        drop
+        local.set $t1
+        drop
+        local.tee $t2
+        if
+          local.get $t2
+          call $rt:release_ref
+          local.get $t1
+          call $rt:release_ref
+        end
         br 0
       end
     end
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    local.tee $t1
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     ;; 22 |     out
     local.get $alignment
     local.get $out.buffer.capacity
@@ -238,7 +251,7 @@
     ;; 16 |     n
     local.get $n
   )
-  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32)
+  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 7 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -308,14 +321,26 @@
         local.get $m.entry_capacity
         local.get $m.slots.capacity
         local.get $m.slots.ptr
-        call $"release_value[(string, string)?]"
+        drop
+        local.set $t1
+        drop
+        local.tee $t2
+        if
+          local.get $t2
+          call $rt:release_ref
+          local.get $t1
+          call $rt:release_ref
+        end
         br 0
       end
     end
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    local.tee $t1
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     ;; 10 |     n
     local.get $n
     ;; 7 |     let n: usize = 0

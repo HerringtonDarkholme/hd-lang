@@ -28,6 +28,7 @@ use pkg.link.data.{TOOLCHAIN, no_data}
 use pkg.link.inits
 use pkg.link.input.{COLD, COLLECTOR, Input, NEVER, RUNTIME}
 use pkg.link.leaves
+use pkg.link.tiny
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.origins
 use pkg.link.session
@@ -306,6 +307,8 @@ fn lower(l: &mut Linker) -> Result[void, string]:
     bulk_operations(l)
     l.reach()
     leaves.run(l)
+    if optimizes() && l.p.optimized && !l.p.checked():
+        tiny.run(l)
     .Ok(())
 
 fn bulk_operations(l: &mut Linker) -> void:

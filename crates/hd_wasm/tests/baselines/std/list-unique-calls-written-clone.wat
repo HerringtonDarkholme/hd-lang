@@ -6,7 +6,7 @@
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[&Token]" (func $"impl[T < Eq & Hash] Set[T].insert[&Token]" (param i32 i32) (result i32)))
   (import "fixture" "impl Clone for Token.clone" (func $"impl Clone for Token.clone" (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Token]" (func $"impl[T] List[T].reserve_for[Token]" (param i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]" (func $"release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -157,7 +157,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]"
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[&Token, ()]]"
     local.get $t2
     local.get $t7
     local.get $t8

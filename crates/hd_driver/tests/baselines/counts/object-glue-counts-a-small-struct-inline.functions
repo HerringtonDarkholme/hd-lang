@@ -31,7 +31,6 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -49,7 +48,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#2
 rt:panic#3
-rt:entry_poll
 rt:collect
 rt:cycle_trace
 rt:cycle_release

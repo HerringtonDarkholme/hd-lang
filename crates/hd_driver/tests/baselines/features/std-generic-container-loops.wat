@@ -4,7 +4,8 @@
   (import "fixture" "impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -12,11 +13,10 @@
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[(i64, usize)]" (func $"impl[T] List[T].push[(i64, usize)]" (param i32 i64 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (func $"impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[(i64, usize)]]" (func $"release_value[std.rt.memory.Buffer[(i64, usize)]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[(i64, usize)]" (func $"impl[T] Drop for Buffer[T].drop[(i64, usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -479,7 +479,7 @@
     local.get $value
     i64.store $heap
   )
-  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32)
+  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32) (local $t1 i32)
     ;; 45 |     let mut q = Queue::[string].new()
     global.get $stack
     global.get $stack_limit
@@ -569,7 +569,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t1
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     i32.const 0
     local.get $a.0
     i32.ge_u
@@ -972,7 +975,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
     i32.const 24
     i32.add
@@ -1090,7 +1093,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[(i64, usize)]]"
+    call $"impl[T] Drop for Buffer[T].drop[(i64, usize)]"
     local.get $t0
     i32.const 24
     i32.add

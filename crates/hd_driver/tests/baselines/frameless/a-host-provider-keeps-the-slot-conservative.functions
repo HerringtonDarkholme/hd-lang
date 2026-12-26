@@ -184,7 +184,6 @@ app/main/pause#0.poll
 app/main/pause#0.cancel
 app/main/pause#0.drop
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -202,7 +201,6 @@ rt:dyn_trap
 rt:drive
 rt:hd:Console/write_sync
 rt:hd:Clock/sleep.drive
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -211,7 +209,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#0
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:panic#1
@@ -250,7 +247,6 @@ rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:panic#7
-rt:dyn_slot
 rt:entry_poll
 rt:panic#8
 rt:new/class-4

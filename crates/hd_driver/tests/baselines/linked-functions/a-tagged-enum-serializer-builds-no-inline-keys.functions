@@ -169,32 +169,15 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[List[usize]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[List[usize]]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/release_value#0 [std.meta.VariantInfo]
-std/rt.alloc/release_value#0 [List[(string, *std.meta.Inspectable)]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, *std.meta.Inspectable)]]
-std/rt.alloc/release_value#0 [Map[(usize, usize?), *Map[string, bool]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
-std/rt.alloc/release_value#0 [app.main.Shape]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [std.encoding.json.WalkChecks]
-std/rt.alloc/release_value#0 [List[std.encoding.json.CheckedFrame]]
-std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.FrameKind]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.encoding.inline_keys.InlineCache]
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.InlineCache]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
@@ -202,7 +185,6 @@ std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 rt:dyn_slot
 rt:type_id
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -247,7 +229,6 @@ rt:panic#8
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:entry_poll
 rt:alloc_class/3
 rt:alloc_class/2
 rt:free_class_loaded

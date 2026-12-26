@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -251,7 +251,8 @@
     local.set $xs.buffer.capacity
     if
       local.get $block
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $xs.buffer.capacity
     end
     local.get $xs.buffer.capacity

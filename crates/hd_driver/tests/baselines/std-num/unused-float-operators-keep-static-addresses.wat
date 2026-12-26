@@ -13,13 +13,5 @@
 )
 == @build: release program
 (module
-  (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 11 |     println("marker")
-    i32.const 440 ;; &"marker"
-    i32.const 6
-    local.get $provider0
-    local.get $provider0.vtable
-    return_call $"println[string]"
-  )
+  ;; no code from the subject
 )

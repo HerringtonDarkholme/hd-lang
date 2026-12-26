@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -39,7 +39,8 @@
     local.set $t2
     if
       local.get $t1
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t2
     end
     local.get $t2
@@ -125,7 +126,8 @@
     local.set $t2
     if
       local.get $t1
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t2
     end
     local.get $t2

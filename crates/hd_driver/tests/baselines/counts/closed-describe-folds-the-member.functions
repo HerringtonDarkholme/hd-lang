@@ -31,22 +31,16 @@ std/collections.list/growth_capacity#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:panic#0
 rt:panic_with
 rt:release_spilled
-rt:str
 rt:release_ref
 rt:release_known
 rt:panic#1
 rt:new/class-6
 rt:entry_init
 rt:collect_poll
-rt:entry_poll
 rt:release_drain
 rt:to_buf
 rt:panic#2

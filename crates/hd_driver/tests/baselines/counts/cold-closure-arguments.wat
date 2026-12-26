@@ -3,10 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -23,6 +22,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 27 funcref))
@@ -210,7 +210,8 @@
           i32.const 1
           i32.add
           local.tee $t1
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.tee $key.0
           local.tee $t5
           local.get $key.1
@@ -357,7 +358,9 @@
   )
   (func $fetch.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 7 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -840,7 +843,9 @@
   )
   (func $cancel#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 15 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1380,7 +1385,9 @@
   )
   (func $live#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1544,7 +1551,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 27 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2067,7 +2076,9 @@
   )
   (func $stored.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 11 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2537,7 +2548,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 27 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3030,7 +3043,9 @@
   )
   (func $stored#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 11 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3582,7 +3597,9 @@
   )
   (func $live.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

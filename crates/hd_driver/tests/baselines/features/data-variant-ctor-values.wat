@@ -6,14 +6,15 @@
   (import "fixture" "impl[T] List[T].reserve_for[SyncError]" (func $"impl[T] List[T].reserve_for[SyncError]" (param i32 i32)))
   (import "fixture" "retain_value[SyncError]" (func $"retain_value[SyncError]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[FsError]]" (func $"release_value[std.collections.list.ListIntoIter[FsError]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[FsError]" (func $"impl[T] Drop for ListIntoIter[T].drop[FsError]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[FsError]" (func $"impl[T] Drop for Buffer[T].drop[FsError]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
@@ -180,7 +181,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[FsError]]"
+    local.tee $t3
+    call $"impl[T] Drop for ListIntoIter[T].drop[FsError]"
+    local.get $t3
+    call $"impl[T] Drop for Buffer[T].drop[FsError]"
     local.get $errors.len
     local.get $errors.buffer.ptr
     local.get $t1
@@ -189,7 +193,7 @@
     i32.add
     global.set $stack
   )
-  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t2 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $t3 i32)
+  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t2 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $t3 i32) (local $t4 i32)
     ;; 18 |     [for e in errors => wrap(e)]
     global.get $stack
     global.get $stack_limit
@@ -362,7 +366,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[FsError]]"
+    local.tee $t4
+    call $"impl[T] Drop for ListIntoIter[T].drop[FsError]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[FsError]"
     local.get $errors.len
     local.get $errors.buffer.ptr
     local.get $t2

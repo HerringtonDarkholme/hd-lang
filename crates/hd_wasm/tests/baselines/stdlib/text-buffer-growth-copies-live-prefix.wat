@@ -9,7 +9,7 @@
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -216,7 +216,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[u8]]"
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t0
     i32.const 16
     i32.add

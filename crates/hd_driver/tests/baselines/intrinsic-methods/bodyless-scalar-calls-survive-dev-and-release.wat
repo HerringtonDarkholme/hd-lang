@@ -612,8 +612,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -766,7 +766,8 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $scalar_sort
+    i32.const 4
+    call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
     ;; 42 |     assert_equal(values[0], -4i64)
     i32.const 0
     local.get $t0
@@ -861,7 +862,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
     i32.const 96
     i32.add
@@ -915,7 +916,7 @@
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
     ;; (no span)
-    i32.const 5
+    i32.const 4
     return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)

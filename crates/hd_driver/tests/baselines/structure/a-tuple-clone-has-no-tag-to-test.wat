@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -134,7 +134,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[usize]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 10 |     println(other._0[0])
     i32.const 0
     local.get $other.0.len

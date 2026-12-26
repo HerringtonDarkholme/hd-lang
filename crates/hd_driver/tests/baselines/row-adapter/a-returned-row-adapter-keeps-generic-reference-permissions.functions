@@ -275,7 +275,6 @@ app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
-app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.cycle/release#0
@@ -291,7 +290,6 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -314,7 +312,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#3
 rt:panic#4
-rt:entry_poll
 rt:collect
 rt:cycle_trace
 rt:cycle_release

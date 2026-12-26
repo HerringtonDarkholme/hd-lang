@@ -4,14 +4,15 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[*mut Ring]" (func $"impl[T < Clone] List[T] #2.cloned[*mut Ring]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Ring]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Ring]" (param i32 i32)))
-  (import "fixture" "release_value[List[*mut Ring]]" (func $"release_value[List[*mut Ring]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[*Ring]" (func $"impl[T] Drop for List[T].drop[*Ring]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[*Ring]" (func $"impl[T] Drop for Buffer[T].drop[*Ring]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     let mut held = xs.clone()
     global.get $stack
     global.get $stack_limit
@@ -122,7 +123,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[*mut Ring]]"
+    local.tee $t3
+    call $"impl[T] Drop for List[T].drop[*Ring]"
+    local.get $t3
+    call $"impl[T] Drop for Buffer[T].drop[*Ring]"
     local.get $t0
     i32.load $heap offset=32
     local.get $t0

@@ -4,12 +4,13 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[List[i32]]]" (func $"release_value[std.collections.list.ListIntoIter[List[i32]]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (func $"impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[List[i32]]" (func $"impl[T] Drop for Buffer[T].drop[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32)
+  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32) (local $t2 i32)
     ;; 10 |     total := fn(xs: List[i32]) -> i32:
     global.get $stack
     global.get $stack_limit
@@ -157,7 +158,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[List[i32]]]"
+    local.tee $t2
+    call $"impl[T] Drop for ListIntoIter[T].drop[List[i32]]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[List[i32]]"
     ;; 19 |     out
     local.get $alignment
     local.get $out.buffer.capacity

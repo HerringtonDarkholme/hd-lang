@@ -9,13 +9,14 @@
   (import "fixture" "impl[T] Clone for T by Structure.clone[Wrap]" (func $"impl[T] Clone for T by Structure.clone[Wrap]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "release_value[Choice]" (func $"release_value[Choice]" (param i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[Choice]]" (func $"release_value[std.collections.list.ListIntoIter[Choice]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[Choice]" (func $"impl[T] Drop for ListIntoIter[T].drop[Choice]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[Choice]" (func $"impl[T] Drop for Buffer[T].drop[Choice]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 26 |     row := Row { items: [7] }
     global.get $stack
     global.get $stack_limit
@@ -230,7 +231,10 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[Choice]]"
+    local.tee $t4
+    call $"impl[T] Drop for ListIntoIter[T].drop[Choice]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[Choice]"
     local.get $t0
     i32.const 120
     i32.add

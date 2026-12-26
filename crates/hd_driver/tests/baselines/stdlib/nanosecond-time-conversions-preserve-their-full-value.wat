@@ -3319,7 +3319,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "parse_duration_text" (func $parse_duration_text (param i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "debug[&std.time.ParseTimeError]" (func $"debug[&std.time.ParseTimeError]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "f64_text" (func $f64_text (param f64) (result i32 i32)))
@@ -3473,7 +3473,8 @@
       local.set $t3
       if
         local.get $t2
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $t3
       end
       local.get $t3
@@ -3581,7 +3582,8 @@
       local.set $t1
       if
         local.get $text.1
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $t1
       end
       local.get $t1
@@ -3735,7 +3737,8 @@
         local.set $t7
         if
           local.get $t6
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.set $t7
         end
         local.get $t7
@@ -3864,7 +3867,8 @@
         local.set $t7
         if
           local.get $t6
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.set $t7
         end
         local.get $t7
@@ -4092,7 +4096,8 @@
       local.set $t7
       if
         local.get $t6
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $t7
       end
       local.get $t7

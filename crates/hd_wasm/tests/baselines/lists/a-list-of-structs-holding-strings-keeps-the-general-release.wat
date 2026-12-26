@@ -3,7 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $count#1 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32 i32 i32)
@@ -53,7 +53,7 @@
     ;; 13 |     pairs.len()
     local.get $text.0
   )
-  (func $"impl[T] Drop for List[T].drop[Pair]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl[T] Drop for List[T].drop[Pair]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     block
       loop
     ;; (no span)
@@ -77,7 +77,12 @@
         i32.load $heap offset=8
         local.get $t2
         i32.load $heap offset=12
-        call $"release_value[Pair]"
+        drop
+        local.set $t3
+        drop
+        call $rt:release_ref
+        local.get $t3
+        call $rt:release_ref
         local.get $t0
         i32.const 1
         i32.add

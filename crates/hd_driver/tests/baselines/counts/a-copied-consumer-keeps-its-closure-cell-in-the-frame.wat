@@ -3,20 +3,21 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "parse_integer" (func $parse_integer (param i32 i32 i64 i64) (result i32 i32 i32 i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[fn(i64) -> i64]" (func $"impl[T] List[T].reserve_for[fn(i64) -> i64]" (param i32 i32)))
-  (import "fixture" "release_value[List[fn(i64) -> i64]]" (func $"release_value[List[fn(i64) -> i64]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[fn(i64) -> i64]" (func $"impl[T] Drop for List[T].drop[fn(i64) -> i64]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[fn(i64) -> i64]" (func $"impl[T] Drop for Buffer[T].drop[fn(i64) -> i64]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -71,7 +72,8 @@
         local.get $value
         i64.store $heap offset=8
         local.get $t2
-        call $rt:retain_fields
+        i32.load $heap offset=4
+        call $retain_known
     ;; 48 |     for round in 0..rounds:
         local.get $stepper
         if
@@ -199,7 +201,8 @@
     local.set $t5
     if
       local.get $t4
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t5
     end
     local.get $t5
@@ -417,7 +420,7 @@
     local.get $provider0.vtable
     return_call $kept
   )
-  (func $kept (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $alignment i32) (local $t1 i64) (local $value i64) (local $size i32) (local $total i64) (local $t2 i32) (local $t3 i32) (local $index i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
+  (func $kept (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $alignment i32) (local $t1 i64) (local $value i64) (local $size i32) (local $total i64) (local $t2 i32) (local $t3 i32) (local $index i32) (local $t5 i32) (local $t6 i32) (local $destination i32) (local $t4 i32)
     ;; 60 |     let seen: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -491,7 +494,8 @@
         local.get $value
         i64.store $heap offset=8
         local.get $alignment
-        call $rt:retain_fields
+        i32.load $heap offset=4
+        call $retain_known
         local.get $t0
         i32.load $heap offset=32
         local.set $size
@@ -606,7 +610,10 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[List[fn(i64) -> i64]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[fn(i64) -> i64]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[fn(i64) -> i64]"
     ;; 70 |     println("$total $seen")
     local.get $total
     local.tee $rounds
@@ -644,14 +651,15 @@
     i32.add
     local.tee $index
     i32.const 16
-    local.set $t4
+    local.set $t5
     if
       local.get $index
-      call $rt:str
-      local.set $t4
+      i32.const 0
+      call $rt:new
+      local.set $t5
     end
-    local.get $t4
-    local.tee $t5
+    local.get $t5
+    local.tee $t6
     local.set $destination
     local.get $total
     i64.const 0
@@ -704,12 +712,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t5
+    local.get $t6
     local.get $size
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
+    local.get $t6
     local.get $t2
     i32.add
     local.get $alignment
@@ -739,17 +747,17 @@
         br 0
       end
     end
-    local.get $t4
+    local.get $t5
     local.get $index
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 60 |     let seen: usize = 0
-    local.get $t4
+    local.get $t5
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_known
     end
     local.get $t0
@@ -964,7 +972,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     ;; 36 |     println("$total $seen")
     local.get $total'2
     local.tee $rounds
@@ -1005,7 +1013,8 @@
     local.set $cursor.source.span.items
     if
       local.get $cursor.source.span.start
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $cursor.source.span.items
     end
     local.get $cursor.source.span.items

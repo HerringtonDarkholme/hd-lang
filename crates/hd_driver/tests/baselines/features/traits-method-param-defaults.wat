@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -17,7 +18,7 @@
     i32.const 311 ;; &", "
     i32.const 2
   )
-  (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
     ;; 18 |     j.join()
     global.get $stack
     global.get $stack_limit
@@ -58,7 +59,11 @@
     i32.add
     local.get $t2
     local.get $t1
-    call $"impl Joiner.join"
+    local.set $t4
+    drop
+    i32.load $heap offset=8
+    local.get $t4
+    i32.mul
     local.get $t2
     global.get $heap_floor
     i32.ge_u
@@ -69,7 +74,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24
     i32.add
@@ -82,7 +90,7 @@
     local.get $sep.1
     i32.mul
   )
-  (func $generic_method (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $generic_method (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t4 i32)
     ;; 21 |     j.tagged(s).len()
     global.get $stack
     global.get $stack_limit
@@ -121,7 +129,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t1
     local.get $t0
     i32.const 24

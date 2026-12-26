@@ -28,4 +28,3 @@ rt:memory_copy/0/1
 std/rt.entry/host_provider#0 [Console]
 rt:entry_init
 rt:collect_poll
-rt:entry_poll

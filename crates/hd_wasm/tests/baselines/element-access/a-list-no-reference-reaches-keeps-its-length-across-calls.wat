@@ -4,8 +4,8 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
@@ -128,7 +128,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     i64.extend_i32_u
     local.tee $value'2
     call $unsigned_width
@@ -144,7 +144,8 @@
     local.set $t5
     if
       local.get $t4
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t5
     end
     local.get $t5
@@ -1127,7 +1128,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     ;; 43 |     n := xs.len()
     local.get $t1
     if

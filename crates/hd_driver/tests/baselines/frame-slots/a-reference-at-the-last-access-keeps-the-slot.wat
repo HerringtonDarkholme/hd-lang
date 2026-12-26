@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Body]" (func $"impl[T] List[T].push[Body]" (param i32 f64 f64)))
   (import "fixture" "advance" (func $advance (param i32 f64)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[Body]]" (func $"release_value[std.rt.memory.Buffer[Body]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[Body]" (func $"impl[T] Drop for Buffer[T].drop[Body]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -120,7 +120,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[Body]]"
+    call $"impl[T] Drop for Buffer[T].drop[Body]"
     local.get $t0
     i32.const 48
     i32.add

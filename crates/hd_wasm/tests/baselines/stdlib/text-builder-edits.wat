@@ -3,6 +3,8 @@
   ;; @helper std/rt.bytes/impl TextBuffer #2.clear: inlined or removed by this build
   ;; @helper std/rt.bytes/impl TextBuffer #2.truncate: inlined or removed by this build
   ;; @helper std/text/impl StringBuilder.clear: inlined or removed by this build
+  ;; @helper std/text/impl StringBuilder.insert: inlined or removed by this build
+  ;; @helper std/text/impl StringBuilder.pop: inlined or removed by this build
   ;; @helper std/text/impl StringBuilder.truncate: inlined or removed by this build
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -150,18 +152,6 @@
     local.get $t2
     i32.store $heap offset=8
     local.get $t1
-  )
-  (func $"impl StringBuilder.insert" (param $t0 i32) (param $t1 i32) (param $t2 i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    local.get $t2
-    return_call $"impl TextBuffer #2.insert"
-  )
-  (func $"impl StringBuilder.pop" (param $t0 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    return_call $"impl TextBuffer #2.pop"
   )
   (func $"impl TextBuffer #2.insert" (param $t1 i32) (param $t0 i32) (param $t4 i32) (local $t2 i32) (local $t3 i32)
     block

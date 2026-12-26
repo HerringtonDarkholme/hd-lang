@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -177,7 +177,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"

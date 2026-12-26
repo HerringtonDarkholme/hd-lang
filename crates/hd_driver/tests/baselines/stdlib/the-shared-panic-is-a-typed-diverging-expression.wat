@@ -1346,18 +1346,16 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Choice.eq" (func $"derive Eq for Choice.eq" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.rt_tests.stage_case.Choice]" (func $"release_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
-  (import "fixture" "impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (func $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (func $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "retain_value[std.rt_tests.stage_case.Choice]" (func $"retain_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -1521,7 +1519,14 @@
       local.get $actual.0
       local.get $t1
       local.get $actual
-      call $"release_value[std.rt_tests.stage_case.Choice]"
+      drop
+      drop
+      local.set $t2
+      i32.eqz
+      if
+        local.get $t2
+        call $rt:release_ref
+      end
     end
     local.get $t0
     i32.load $heap offset=72
@@ -1542,7 +1547,14 @@
       local.get $actual.0
       local.get $t1
       local.get $actual
-      call $"release_value[std.rt_tests.stage_case.Choice]"
+      drop
+      drop
+      local.set $t2
+      i32.eqz
+      if
+        local.get $t2
+        call $rt:release_ref
+      end
     end
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
     i32.const 4
@@ -1829,7 +1841,7 @@
     end
     unreachable
   )
-  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64)
+  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t0 i32)
     ;; 29 |     stopped(value)
     block
       block
@@ -1846,7 +1858,14 @@
           local.get $value.1
           local.get $value.2
           local.get $value.3
-          call $"retain_value[std.rt_tests.stage_case.Choice]"
+          drop
+          drop
+          local.set $t0
+          i32.eqz
+          if
+            local.get $t0
+            call $retain
+          end
         end
         local.get $value.0
         local.get $value.1

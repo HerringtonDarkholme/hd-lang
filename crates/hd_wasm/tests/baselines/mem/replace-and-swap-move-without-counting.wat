@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "release_value[Table]" (func $"release_value[Table]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -53,7 +53,7 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $block'1 i32) (local $t0 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (local $block'1 i32) (local $t0 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
@@ -223,7 +223,12 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[Table]"
+    local.tee $t4
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
+    local.get $t4
+    i32.const 12
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     i32.add
     i32.const 3
     i32.ne

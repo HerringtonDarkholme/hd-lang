@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $drops (param $x i64) (result i64) (local $r.0 i32) (local $r.1 i32) (local $r.2 i32) (local $r.3 i64) (local $o.0 i32) (local $o.1 i32) (local $t2 i64) (local $t1 i64) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $drops (param $x i64) (result i64) (local $r.0 i32) (local $r.1 i32) (local $r.2 i32) (local $r.3 i64) (local $o.0 i32) (local $o.1 i32) (local $t2 i64) (local $t1 i64) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; 54 |     if x >= 0:
     global.get $stack
     global.get $stack_limit
@@ -174,7 +174,13 @@
         local.get $r.1
         local.get $r.2
         local.get $r.3
-        call $"release_value[Result[i64, string]]"
+        drop
+        drop
+        local.set $t9
+        if
+          local.get $t9
+          call $rt:release_ref
+        end
       end
       local.get $x
     else
@@ -185,15 +191,7 @@
     i32.add
     global.set $stack
   )
-  (func $"release_value[Result[i64, string]]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
-    ;; (no span)
-    local.get $t0
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-  )
-  (func $"release_value[Item]" (param $t0 i32) (param $t1 i32) (param $t5 i64) (param $t2 i32) (param $t3 i32) (param $t4 i64) (param $t6 i32)
+  (func $"release_value[Item]" (param $t0 i32) (param $t1 i32) (param $t6 i64) (param $t2 i32) (param $t3 i32) (param $t4 i64) (param $t7 i32) (local $t5 i32)
     block
       block
         block
@@ -217,23 +215,21 @@
           local.get $t2
           local.get $t3
           local.get $t4
-          call $"release_value[Value]"
+          drop
+          drop
+          local.set $t5
+          i32.const 2
+          i32.eq
+          if
+            local.get $t5
+            call $rt:release_ref
+          end
         end
         return
       end
       local.get $t3
       call $rt:release_ref
       return
-    end
-  )
-  (func $"release_value[Value]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
-    ;; (no span)
-    local.get $t0
-    i32.const 2
-    i32.eq
-    if
-      local.get $t1
-      call $rt:release_ref
     end
   )
   (func $"release_value[Both]" (param $t0 i32) (local $t1 i32)
@@ -261,13 +257,8 @@
       local.get $t0
       i32.const 4
       i32.add
-      call $"release_value[std.rt.memory.Buffer[i64]]"
+      call $"impl[T] Drop for Buffer[T].drop[i64]"
       return
     end
-  )
-  (func $"release_value[std.rt.memory.Buffer[i64]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
   )
 )

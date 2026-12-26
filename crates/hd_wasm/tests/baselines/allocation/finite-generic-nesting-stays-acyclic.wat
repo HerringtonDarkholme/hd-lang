@@ -7,7 +7,7 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -165,7 +165,9 @@
     i32.const 515 ;; &"inner"
     i32.const 5
     i32.const 1
-    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
+    drop
+    drop
     local.get $t0
     i32.load $heap offset=96
     local.set $t2

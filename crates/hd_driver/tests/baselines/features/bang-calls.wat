@@ -4,28 +4,28 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
+  (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
-  (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:waker_new" (func $rt:waker_new (param i32) (result i32)))
-  (import "fixture" "rt:waker_parent" (func $rt:waker_parent (param i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
+  (import "fixture" "rt:waker_new" (func $rt:waker_new (param i32) (result i32)))
+  (import "fixture" "rt:wake_link" (func $rt:wake_link (param i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "waker" (global $waker (mut i32)))
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -354,7 +354,9 @@
   )
   (func $one.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 13 |     label!(s).len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -435,7 +437,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t8 i32) (local $t7 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 20 |     race!(label(a), label(b)).len()
     global.get $stack
     global.get $stack_limit
@@ -512,7 +514,16 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            call $label'2
+            local.set $t4
+            local.set $t5
+            call $rt:frame'2
+            local.tee $t6
+            local.get $t5
+            i32.store $heap offset=24
+            local.get $t6
+            local.get $t4
+            i32.store $heap offset=28
+            local.get $t6
             local.get $t1
             i32.load $heap offset=8
             local.get $t1
@@ -523,7 +534,16 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=12
-            call $label'2
+            local.set $t4
+            local.set $t5
+            call $rt:frame'2
+            local.tee $t6
+            local.get $t5
+            i32.store $heap offset=24
+            local.get $t6
+            local.get $t4
+            i32.store $heap offset=28
+            local.get $t6
             local.set $b.0
             i32.const 16 ;; &"heap-exhausted"
             call $alloc
@@ -542,7 +562,7 @@
             i32.const 0
             i32.const 0
             call $rt:frame_ensure'2
-            local.set $t4
+            local.set $t7
             local.tee $frame
             i32.const 48
             i32.add
@@ -639,10 +659,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $t4
+                  local.get $t7
                   i32.const 1
                   call $rt:frame_ensure'2
-                  local.set $t4
+                  local.set $t7
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -703,7 +723,7 @@
             i32.const 0
             local.set $b.0
             i32.const 1
-            local.set $t5
+            local.set $t8
             br 1
           end
           local.get $alignment
@@ -726,7 +746,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t8
         if (result i32)
           local.get $frame
           local.get $frame
@@ -736,10 +756,12 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $t4
+          local.get $t7
           if
             local.get $frame
-            call $rt:free_frame
+            i32.const 8
+            i32.sub
+            call $rt:free_class
             i32.const 0
             local.set $frame
           end
@@ -765,7 +787,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $t4
+    local.get $t7
     i32.const 1
     call $rt:frame_ensure'2
     drop
@@ -842,7 +864,9 @@
   )
   (func $either.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 20 |     race!(label(a), label(b)).len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -926,7 +950,7 @@
   )
   (func $either'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 20 |     race!(label(a), label(b)).len()
-    call $rt:frame'2
+    call $rt:frame'3
     local.tee $t0
     local.get $t1
     i32.store $heap offset=48
@@ -941,7 +965,7 @@
     i32.store $heap offset=60
     local.get $t0
   )
-  (func $both'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $y.0 i32) (local $t4 i32) (local $t3 i32) (local $x.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $both'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $y.0 i32) (local $t7 i32) (local $t6 i32) (local $x.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 16 |     let (x, y) = join!(label(a), label(b))
     global.get $stack
     global.get $stack_limit
@@ -1018,7 +1042,16 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            call $label'2
+            local.set $t3
+            local.set $t4
+            call $rt:frame'2
+            local.tee $t5
+            local.get $t4
+            i32.store $heap offset=24
+            local.get $t5
+            local.get $t3
+            i32.store $heap offset=28
+            local.get $t5
             local.set $b.0
             local.get $t1
             local.get $b.0
@@ -1033,7 +1066,16 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=12
-            call $label'2
+            local.set $t3
+            local.set $t4
+            call $rt:frame'2
+            local.tee $t5
+            local.get $t4
+            i32.store $heap offset=24
+            local.get $t5
+            local.get $t3
+            i32.store $heap offset=28
+            local.get $t5
             local.set $b.0
             local.get $t1
             local.get $b.0
@@ -1066,7 +1108,9 @@
               end
               local.get $t1
               i32.load $heap offset=44
-              call $rt:waker_parent
+              global.get $waker
+              global.get $wake_bit
+              call $rt:wake_link
               global.get $waker
               local.set $y.0
               global.get $wake_bit
@@ -1259,12 +1303,14 @@
               local.set $b.1
               local.set $y.0
               local.set $x.0
-              local.set $t3
+              local.set $t6
               br 1
             end
             i32.const 0
             local.set $a.1
-            call $rt:cancel_enter
+            global.get $ab_seen
+            i32.const 0
+            global.set $ab_seen
             local.set $b.0
             local.get $t1
             i32.load $heap offset=24
@@ -1390,16 +1436,16 @@
             i32.store $heap offset=16
             local.get $t1
             i32.load $heap offset=20
-            local.tee $t3
+            local.tee $t6
             if
-              local.get $t3
+              local.get $t6
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t3
+                local.get $t6
                 call $rt:release_known
               end
             end
@@ -1407,7 +1453,7 @@
             i32.const 0
             i32.store $heap offset=20
             i32.const 1
-            local.set $t4
+            local.set $t7
             br 1
           end
           local.get $t1
@@ -1446,12 +1492,12 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $t3
+          local.get $t6
     ;; 17 |     x.len() + y.len()
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t3
+            local.get $t6
             call $rt:release_ref
           end
           local.get $y.0
@@ -1488,7 +1534,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -1597,7 +1643,9 @@
   )
   (func $both.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     let (x, y) = join!(label(a), label(b))
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1668,7 +1716,7 @@
   )
   (func $both'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 16 |     let (x, y) = join!(label(a), label(b))
-    call $rt:frame'3
+    call $rt:frame'4
     local.tee $t0
     local.get $t1
     i32.store $heap offset=24
@@ -1761,7 +1809,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1810,7 +1860,7 @@
   )
   (func $pause#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 25 |     step := fn!() -> void: pass
-    call $rt:frame'4
+    call $rt:frame'5
     local.tee $t0
     local.get $t1
     i32.store $heap offset=24
@@ -2010,7 +2060,8 @@
           i32.const 1
           i32.add
           local.tee $t1
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.tee $s.0
           local.tee $t5
           local.get $s.1
@@ -2157,7 +2208,9 @@
   )
   (func $label.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 9 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2205,7 +2258,7 @@
   )
   (func $label'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 9 |     pause!()
-    call $rt:frame'5
+    call $rt:frame'2
     local.tee $t0
     local.get $t1
     i32.store $heap offset=24
@@ -2569,7 +2622,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2667,7 +2722,7 @@
     local.get $t0
     i32.eqz
     if
-      call $rt:frame'2
+      call $rt:frame'3
       local.tee $t0
       local.get $t0
       i32.load $heap offset=12
@@ -2698,7 +2753,7 @@
     local.get $t0
     i32.eqz
     if
-      call $rt:frame'3
+      call $rt:frame'4
       local.tee $t0
       local.get $t0
       i32.load $heap offset=12
@@ -2729,7 +2784,7 @@
     local.get $t0
     i32.eqz
     if
-      call $rt:frame'5
+      call $rt:frame'2
       local.tee $t0
       local.get $t0
       i32.load $heap offset=12

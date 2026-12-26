@@ -5,7 +5,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "release_value[Row]" (func $"release_value[Row]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i64 i64 i32 i32 i32 i64 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -190,7 +190,9 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[Row]"
+    i32.const 32
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     ;; 18 |     println(other.a + other.b + other.items[0] + other.c + other.d)
     local.get $other.b
     i64.add

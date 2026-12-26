@@ -10,16 +10,17 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[List[*Cell]]" (func $"impl[T] List[T].push[List[*Cell]]" (param i32 i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
-  (import "fixture" "release_value[List[List[*mut Cell]]]" (func $"release_value[List[List[*mut Cell]]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[List[*Cell]]" (func $"impl[T] Drop for List[T].drop[List[*Cell]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[List[*Cell]]" (func $"impl[T] Drop for Buffer[T].drop[List[*Cell]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[Cell]" (func $"impl[T] List[T].push[Cell]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[List[List[Cell]]]" (func $"release_value[List[List[Cell]]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[List[Cell]]" (func $"impl[T] Drop for List[T].drop[List[Cell]]" (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $block i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $block i32) (local $t0 i32) (local $t4 i32)
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     global.get $stack
     global.get $stack_limit
@@ -223,7 +224,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[List[*mut Cell]]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[List[*Cell]]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[List[*Cell]]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
@@ -335,7 +339,10 @@
     local.get $t0
     i32.const 128
     i32.add
-    call $"release_value[List[List[Cell]]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[List[Cell]]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[List[*Cell]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

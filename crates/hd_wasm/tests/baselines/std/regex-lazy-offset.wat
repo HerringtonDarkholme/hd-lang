@@ -3,15 +3,14 @@
   ;; @helper std/regex/search_start: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Regex.find_all" (func $"impl Regex.find_all" (param i32 i32 i32 i32)))
-  (import "fixture" "Iterator.take[std.regex.Matches, std.regex.Match]" (func $"Iterator.take[std.regex.Matches, std.regex.Match]" (param i32 i32 i32)))
   (import "fixture" "impl Iterator[Match] for Matches.next" (func $"impl Iterator[Match] for Matches.next" (param i32) (result i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.regex.Match?]" (func $"release_value[std.regex.Match?]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.regex.SearchCursor]" (func $"release_value[std.regex.SearchCursor]" (param i32)))
   (import "fixture" "impl Regex.find_at" (func $"impl Regex.find_at" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i64) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $found i32)
+  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i64) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $found i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 12 |     regex.find_all(text).take(2).count()
     global.get $stack
     global.get $stack_limit
@@ -63,7 +62,16 @@
     local.get $t1
     i32.const 2
     local.get $regex
-    call $"Iterator.take[std.regex.Matches, std.regex.Match]"
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.get $t2
+    local.get $t4
+    i32.const 96
+    memory.copy $heap $heap
+    local.get $t2
+    local.get $t3
+    i32.store $heap offset=96
     local.get $t0
     local.get $regex
     i32.load $heap
@@ -119,9 +127,6 @@
     local.set $text.0
     local.set $text.1
     local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $t4
     local.set $t5
     local.set $t6
     local.set $t7
@@ -135,57 +140,60 @@
     local.set $t15
     local.set $t16
     local.set $t17
+    local.set $t18
+    local.set $t19
+    local.set $t20
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     local.get $t0
-    local.get $t17
+    local.get $t20
     i32.store $heap offset=12
     local.get $t0
-    local.get $t16
+    local.get $t19
     i32.store $heap offset=56
     local.get $t0
-    local.get $t15
+    local.get $t18
     i32.store $heap offset=16
     local.get $t0
-    local.get $t14
+    local.get $t17
     i32.store $heap offset=20
     local.get $t0
-    local.get $t13
+    local.get $t16
     i32.store $heap offset=32
     local.get $t0
-    local.get $t12
+    local.get $t15
     i64.store $heap offset=24
     local.get $t0
-    local.get $t11
+    local.get $t14
     i32.store $heap offset=36
     local.get $t0
-    local.get $t10
+    local.get $t13
     i32.store $heap offset=40
     local.get $t0
-    local.get $t9
+    local.get $t12
     i32.store $heap offset=44
     local.get $t0
-    local.get $t8
+    local.get $t11
     i32.store $heap offset=48
     local.get $t0
-    local.get $t7
+    local.get $t10
     i32.store $heap offset=60
     local.get $t0
-    local.get $t6
+    local.get $t9
     i32.store $heap offset=64
     local.get $t0
-    local.get $t5
+    local.get $t8
     i32.store $heap offset=68
     local.get $t0
-    local.get $t4
+    local.get $t7
     i32.store $heap offset=72
     local.get $t0
-    local.get $t3
+    local.get $t6
     i32.store $heap offset=80
     local.get $t0
-    local.get $t2
+    local.get $t5
     i32.store $heap offset=84
     local.get $t0
     local.get $t1
@@ -250,7 +258,14 @@
         local.get $text.1
         local.get $text.0
         local.get $regex
-        call $"release_value[std.regex.Match?]"
+        drop
+        drop
+        drop
+        local.tee $t2
+        if
+          local.get $t2
+          call $rt:release_ref
+        end
         br 0
       end
     end

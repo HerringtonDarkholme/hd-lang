@@ -8,7 +8,6 @@
   (import "fixture" "impl Workers for LoopbackWorkers.send" (func $"impl Workers for LoopbackWorkers.send" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -20,8 +19,7 @@
   (import "fixture" "impl dyn Workers.run[u32]" (func $"impl dyn Workers.run[u32]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl dyn Workers.run[string]" (func $"impl dyn Workers.run[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "release_value[Result[string, std.remote.CrossError]]" (func $"release_value[Result[string, std.remote.CrossError]]" (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -36,6 +34,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 58 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
@@ -476,7 +475,9 @@
   )
   (func $"impl Workers for PausingWorkers.send.cancel" (param $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 20 |         pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -625,7 +626,7 @@
     i32.store $heap offset=44
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
@@ -1214,7 +1215,13 @@
               local.get $provider0
               local.get $b.1
               local.get $provider0.vtable
-              call $"release_value[Result[string, std.remote.CrossError]]"
+              drop
+              drop
+              local.tee $t6
+              if
+                local.get $t6
+                call $rt:release_ref
+              end
               local.get $self.2
               local.tee $provider0.vtable
               i32.const 1
@@ -1227,7 +1234,8 @@
               local.set $self.1
               if
                 local.get $provider0
-                call $rt:str
+                i32.const 0
+                call $rt:new
                 local.set $self.1
               end
               local.get $self.1
@@ -1505,7 +1513,9 @@
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1709,7 +1719,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2129,7 +2141,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2263,7 +2277,7 @@
     local.get $env
     local.get $t4
   )
-  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32)
+  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t4 i32)
     block
       block
         block
@@ -2286,7 +2300,12 @@
           i32.const 4596 ;; &vtable[std/remote/crossing_absent#adapter]
           local.get $t1
           i32.const 0
-          call $main#1
+          drop
+          local.set $t4
+          drop
+          local.get $t4
+          i32.const 2
+          i32.mul
           call $"crossing_reply[u32]"
           local.set $t1
           local.set $t2

@@ -7,12 +7,6 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $ready'1 (param $value i32) (result i32)
-    ;; 8 |     value + 1
-    local.get $value
-    i32.const 1
-    i32.add
-  )
   (func $ready.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 8 |     value + 1
     local.get $t0
@@ -56,7 +50,8 @@
     i32.const 1
     local.get $t0
     i32.load $heap offset=24
-    call $ready'1
+    i32.const 1
+    i32.add
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -81,34 +76,32 @@
       i32.store $heap offset=12
     end
   )
-  (func $ready'2 (param $t1 i32) (result i32) (local $t0 i32)
-    ;; 8 |     value + 1
-    call $rt:frame
-    local.tee $t0
-    local.get $t1
-    i32.store $heap offset=24
-    local.get $t0
-  )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     _ := ready(0)
     i32.const 0
-    call $ready'2
-    local.tee $t0
+    local.set $t0
+    call $rt:frame
+    local.tee $t1
+    local.get $t0
+    i32.store $heap offset=24
+    local.get $t1
+    local.tee $t2
     if
-      local.get $t0
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $t2
         call $rt:release_known
       end
     end
     ;; 16 |     println(caller!(41))
     i32.const 41
-    call $ready'1
+    i32.const 1
+    i32.add
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"

@@ -565,7 +565,6 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/path_windows_internal/prefix#0
 std/rt.cycle/sweep#0
-std/text/impl string.len#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/core/impl[T] Clone for T by Structure.clone#0 [std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u64]
@@ -593,7 +592,6 @@ std/text/impl string.slice#0
 std/rt.cycle/release#0
 std/collections.map/impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index#0 [u64, *std.fs.StoredFile]
 std/meta/Structure.structure tuple.structure members 0#1 [std.fs.StoredFile]
-std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/fs/impl MemoryFs.dir_at#0
@@ -630,13 +628,11 @@ std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/fs/impl MemoryFs.resolve#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u32]
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/fs/impl MemoryFs.file_above#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.time.Timestamp]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
-std/fs/same_record#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [u8]
 std/rt.cycle/collect#0
@@ -649,39 +645,17 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.Sto
 std/rt.alloc/take#0
 std/fs/impl MemoryFs.missing_parent#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, u32]]
-std/rt.alloc/release_value#0 [Map[u64, *std.fs.StoredFile]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[u64, *std.fs.StoredFile]]]
 std/rt.alloc/release_value#0 [std.fs.MemoryFile]
 std/rt.alloc/release_value#0 [std.fs.MemoryFile]
 std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [Map[string, u32]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
-std/rt.alloc/release_value#0 [Map[string, string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, std.time.Timestamp]]]
-std/rt.alloc/release_value#0 [Map[string, std.time.Timestamp]]
-std/rt.alloc/release_value#0 [Map[string, std.fs.FileId]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, u64]]]
 std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, u64]]
 std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[u64, *std.fs.StoredFile]]
 std/rt.alloc/release_value#0 [std.fs.StoredFile]
-std/rt.alloc/release_value#0 [std.fs.StoredFile]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [Map[string, u64]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.time.Timestamp]]
-std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.fs.FileId]]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.text.Split]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:dyn_trap#0
@@ -693,7 +667,6 @@ rt:drive#2
 rt:dyn_trap#3
 rt:drive#3
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -713,7 +686,6 @@ rt:new/class-9
 rt:drop
 rt:new/class-1
 rt:new/class-3
-rt:retain_fields
 rt:map_seed
 rt:new/class-14
 rt:new/class-6
@@ -737,10 +709,9 @@ rt:dec#2
 rt:dec#3
 rt:panic#5
 rt:panic#6
-rt:dyn_slot#0
 rt:release_drain
+rt:dyn_slot#0
 rt:dyn_slot#1
-rt:dyn_slot#2
 rt:alloc_class/1
 rt:collect
 rt:cycle_trace
@@ -750,9 +721,8 @@ rt:alloc_class/9
 rt:alloc_class/3
 rt:new
 rt:panic#7
-rt:dyn_slot#3
+rt:dyn_slot#2
 rt:alloc_class/6
-rt:entry_poll
 rt:alloc_class/14
 rt:free_class_loaded
 rt:free_class

@@ -4,10 +4,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -102,7 +101,8 @@
     i32.const 1
     i32.add
     local.tee $t.1
-    call $rt:str
+    i32.const 0
+    call $rt:new
     local.tee $t.0
     local.tee $t0
     local.get $s.0
@@ -127,7 +127,8 @@
       local.set $s.1
       if
         local.get $s.0
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $s.1
       end
       local.get $s.1
@@ -161,13 +162,14 @@
       call $rt:release_known
     end
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $s.1
     i32.const 1
     i32.add
     local.tee $r.name.1
-    call $rt:str
+    i32.const 0
+    call $rt:new
     local.tee $t0
     local.tee $t1
     local.get $s.0
@@ -207,7 +209,11 @@
     i32.const 0
     i32.const 0
     local.get $log
-    call $"release_value[Res]"
+    local.set $t2
+    drop
+    drop
+    local.get $t2
+    call $rt:release_known
     ;; 27 |     r.name.len()
     local.get $r.name.1
   )

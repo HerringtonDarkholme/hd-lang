@@ -990,33 +990,16 @@ std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
 std/text/plain_windows#0
 std/collections.list/impl[T] List[T].reserve_for#0 [app.main.Row]
-std/rt.alloc/release_value#0 [Map[string, usize]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
-std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
-std/rt.alloc/release_value#0 [List[app.main.Row]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
-std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -1064,7 +1047,6 @@ rt:panic#7
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:entry_poll
 rt:alloc_class/3
 rt:free_class_loaded
 rt:free_class

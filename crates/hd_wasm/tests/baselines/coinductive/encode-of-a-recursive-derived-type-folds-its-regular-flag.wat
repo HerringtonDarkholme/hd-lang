@@ -5,13 +5,14 @@
   (import "fixture" "derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (func $"derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (param i32 i32) (result i32)))
   (import "fixture" "impl TextRoom.take_text" (func $"impl TextRoom.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (func $"release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (param i32)))
-  (import "fixture" "release_value[List[Node]]" (func $"release_value[List[Node]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[Node]" (func $"impl[T] Drop for List[T].drop[Node]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[Node]" (func $"impl[T] Drop for Buffer[T].drop[Node]" (param i32)))
   (import "fixture" "release_value[std.encoding.json.JsonWriteError]" (func $"release_value[std.encoding.json.JsonWriteError]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $entry (param $n.kids.buffer.ptr i32) (param $n.kids.buffer.capacity i32) (param $n.kids.len i32) (result i32 i32) (local $t0 i32)
+  (func $entry (param $n.kids.buffer.ptr i32) (param $n.kids.buffer.capacity i32) (param $n.kids.len i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 16 |     if Node::regular():
     global.get $stack
     global.get $stack_limit
@@ -71,7 +72,10 @@
     local.get $t0
     i32.const 40
     i32.add
-    call $"release_value[List[Node]]"
+    local.tee $t1
+    call $"impl[T] Drop for List[T].drop[Node]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[Node]"
     local.get $t0
     i64.const 0
     i64.store $heap

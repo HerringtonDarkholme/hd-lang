@@ -5,10 +5,10 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -99,7 +99,7 @@
       end
     end
   )
-  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
+  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     using first = Res { name: a, log: log }
     local.get $log
     if
@@ -136,7 +136,11 @@
     i32.const 0
     i32.const 0
     local.get $log
-    call $"release_value[Res]"
+    local.set $t0
+    drop
+    drop
+    local.get $t0
+    call $rt:release_known
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
     i32.const 1
@@ -153,7 +157,11 @@
     i32.const 0
     i32.const 0
     local.get $log
-    call $"release_value[Res]"
+    local.set $t0
+    drop
+    drop
+    local.get $t0
+    call $rt:release_known
   )
   (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     using held = r
@@ -213,7 +221,7 @@
     ;; 30 |     held.name.len()
     local.get $self.1
   )
-  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32)
+  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -325,7 +333,11 @@
         i32.const 0
         i32.const 0
         local.get $log
-        call $"release_value[Res]"
+        local.set $t2
+        drop
+        drop
+        local.get $t2
+        call $rt:release_known
     ;; 24 |     for x in xs:
         br 0
       end
@@ -333,7 +345,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t2
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $log
     if
       local.get $log

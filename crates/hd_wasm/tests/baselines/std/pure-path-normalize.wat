@@ -6,15 +6,14 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[(usize, usize)]" (func $"impl[T] Drop for Buffer[T].drop[(usize, usize)]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -23,7 +22,7 @@
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -37,7 +36,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t9 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -128,7 +127,10 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[string]]"
+      local.tee $t9
+      call $"impl[T] Drop for List[T].drop[string]"
+      local.get $t9
+      call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
       local.set $t3
       local.set $t7
       block
@@ -209,13 +211,13 @@
         i32.const 222 ;; &"\\"
         local.set $t1
         i32.const 1
-        local.set $t9
+        local.set $t10
       else
         i32.const 16 ;; &""
         local.set $t1
       end
       local.get $t2
-      local.get $t9
+      local.get $t10
       i32.add
       local.tee $t4
       i32.eqz
@@ -223,18 +225,19 @@
         i32.const 16 ;; &""
       else
         local.get $t4
-        call $rt:str
+        i32.const 0
+        call $rt:new
       end
-      local.tee $t10
       local.tee $t11
+      local.tee $t12
       local.get $t8
       local.get $t2
       call $rt:memory_copy/0/0
-      local.get $t11
+      local.get $t12
       local.get $t2
       i32.add
       local.get $t1
-      local.get $t9
+      local.get $t10
       call $rt:memory_copy/0/0
       local.get $t8
       global.get $heap_floor
@@ -274,14 +277,15 @@
         i32.const 16 ;; &""
       else
         local.get $t1
-        call $rt:str
+        i32.const 0
+        call $rt:new
       end
       local.tee $t2
-      local.tee $t9
-      local.get $t10
+      local.tee $t10
+      local.get $t11
       local.get $t4
       call $rt:memory_copy/0/0
-      local.get $t9
+      local.get $t10
       local.get $t4
       i32.add
       local.get $t7
@@ -294,11 +298,11 @@
         local.get $t7
         call $rt:release_ref
       end
-      local.get $t10
+      local.get $t11
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t10
+        local.get $t11
         call $rt:release_known
       end
       local.get $t6
@@ -314,17 +318,31 @@
           call $"impl string.find"
           local.get $t2
           local.get $t1
-          call $"impl string.len"
-          call $"impl[T] T?.unwrap_or[usize]"
           local.set $t9
+          drop
+          local.get $t9
+          local.set $t9
+          local.set $t13
+          local.set $t14
+          block (result i32)
+            block
+              local.get $t14
+              i32.eqz
+              br_if 0
+              local.get $t13
+              br 1
+            end
+            local.get $t9
+          end
+          local.set $t10
           local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t9
+          local.get $t10
           call $"impl string.slice"
-          local.set $t9
+          local.set $t10
           local.tee $t3
-          local.get $t9
+          local.get $t10
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
@@ -337,12 +355,13 @@
           end
           if (result i32)
             local.get $t1
-            local.set $t9
+            local.set $t10
             i32.const 2
-            local.get $t9
+            local.get $t10
             i32.add
             local.tee $t1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.tee $t3
             local.tee $t4
             i32.const 23598
@@ -351,7 +370,7 @@
             i32.const 2
             i32.add
             local.get $t2
-            local.get $t9
+            local.get $t10
             call $rt:memory_copy/0/0
             local.get $t3
           else
@@ -394,12 +413,13 @@
           i32.eq
           if
             local.get $t1
-            local.set $t9
+            local.set $t10
             i32.const 2
-            local.get $t9
+            local.get $t10
             i32.add
             local.tee $t1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.tee $t3
             local.tee $t4
             i32.const 11868
@@ -408,7 +428,7 @@
             i32.const 2
             i32.add
             local.get $t2
-            local.get $t9
+            local.get $t10
             call $rt:memory_copy/0/0
             local.get $t2
             global.get $heap_floor
@@ -431,7 +451,7 @@
     i32.add
     global.set $stack
   )
-  (func $append_clean (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t7 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $append_clean (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t7 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -645,13 +665,16 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t8
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t8
+    call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $std/path_posix_internal/normalize (param $t2 i32) (param $t1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
+  (func $std/path_posix_internal/normalize (param $t2 i32) (param $t1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -964,7 +987,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t6
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t6
+    call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
     local.set $t2
     local.set $t1
     local.get $t3
@@ -973,7 +999,8 @@
       local.get $t2
       i32.add
       local.tee $t3
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.tee $t4
       local.tee $t5
       i32.const 47
@@ -1030,15 +1057,14 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[(usize, usize)]" (func $"impl[T] Drop for Buffer[T].drop[(usize, usize)]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -1047,7 +1073,7 @@
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1061,7 +1087,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t9 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1152,7 +1178,10 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[string]]"
+      local.tee $t9
+      call $"impl[T] Drop for List[T].drop[string]"
+      local.get $t9
+      call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
       local.set $t3
       local.set $t7
       block
@@ -1233,13 +1262,13 @@
         i32.const 222 ;; &"\\"
         local.set $t1
         i32.const 1
-        local.set $t9
+        local.set $t10
       else
         i32.const 16 ;; &""
         local.set $t1
       end
       local.get $t2
-      local.get $t9
+      local.get $t10
       i32.add
       local.tee $t4
       i32.eqz
@@ -1247,18 +1276,19 @@
         i32.const 16 ;; &""
       else
         local.get $t4
-        call $rt:str
+        i32.const 0
+        call $rt:new
       end
-      local.tee $t10
       local.tee $t11
+      local.tee $t12
       local.get $t8
       local.get $t2
       call $rt:memory_copy/0/0
-      local.get $t11
+      local.get $t12
       local.get $t2
       i32.add
       local.get $t1
-      local.get $t9
+      local.get $t10
       call $rt:memory_copy/0/0
       local.get $t8
       global.get $heap_floor
@@ -1298,14 +1328,15 @@
         i32.const 16 ;; &""
       else
         local.get $t1
-        call $rt:str
+        i32.const 0
+        call $rt:new
       end
       local.tee $t2
-      local.tee $t9
-      local.get $t10
+      local.tee $t10
+      local.get $t11
       local.get $t4
       call $rt:memory_copy/0/0
-      local.get $t9
+      local.get $t10
       local.get $t4
       i32.add
       local.get $t7
@@ -1318,11 +1349,11 @@
         local.get $t7
         call $rt:release_ref
       end
-      local.get $t10
+      local.get $t11
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t10
+        local.get $t11
         call $rt:release_known
       end
       local.get $t6
@@ -1338,17 +1369,31 @@
           call $"impl string.find"
           local.get $t2
           local.get $t1
-          call $"impl string.len"
-          call $"impl[T] T?.unwrap_or[usize]"
           local.set $t9
+          drop
+          local.get $t9
+          local.set $t9
+          local.set $t13
+          local.set $t14
+          block (result i32)
+            block
+              local.get $t14
+              i32.eqz
+              br_if 0
+              local.get $t13
+              br 1
+            end
+            local.get $t9
+          end
+          local.set $t10
           local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t9
+          local.get $t10
           call $"impl string.slice"
-          local.set $t9
+          local.set $t10
           local.tee $t3
-          local.get $t9
+          local.get $t10
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
@@ -1361,12 +1406,13 @@
           end
           if (result i32)
             local.get $t1
-            local.set $t9
+            local.set $t10
             i32.const 2
-            local.get $t9
+            local.get $t10
             i32.add
             local.tee $t1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.tee $t3
             local.tee $t4
             i32.const 23598
@@ -1375,7 +1421,7 @@
             i32.const 2
             i32.add
             local.get $t2
-            local.get $t9
+            local.get $t10
             call $rt:memory_copy/0/0
             local.get $t3
           else
@@ -1418,12 +1464,13 @@
           i32.eq
           if
             local.get $t1
-            local.set $t9
+            local.set $t10
             i32.const 2
-            local.get $t9
+            local.get $t10
             i32.add
             local.tee $t1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.tee $t3
             local.tee $t4
             i32.const 11868
@@ -1432,7 +1479,7 @@
             i32.const 2
             i32.add
             local.get $t2
-            local.get $t9
+            local.get $t10
             call $rt:memory_copy/0/0
             local.get $t2
             global.get $heap_floor
@@ -1455,7 +1502,7 @@
     i32.add
     global.set $stack
   )
-  (func $append_clean (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t7 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $append_clean (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t7 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1669,13 +1716,16 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t8
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t8
+    call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $std/path_posix_internal/normalize (param $t2 i32) (param $t1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
+  (func $std/path_posix_internal/normalize (param $t2 i32) (param $t1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1988,7 +2038,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t6
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t6
+    call $"impl[T] Drop for Buffer[T].drop[(usize, usize)]"
     local.set $t2
     local.set $t1
     local.get $t3
@@ -1997,7 +2050,8 @@
       local.get $t2
       i32.add
       local.tee $t3
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.tee $t4
       local.tee $t5
       i32.const 47

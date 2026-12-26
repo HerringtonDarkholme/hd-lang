@@ -68,7 +68,7 @@
     ;; 21 |     total
     local.get $total
   )
-  (func $"lengths[label#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1.0 i32) (param $f.1.1 i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32) (local $t1 i64)
+  (func $"lengths[label#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1.0 i32) (param $f.1.1 i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32) (local $t1 i64) (local $t2 i64)
     ;; 33 |     let mut total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -121,7 +121,12 @@
         i32.add
         local.get $t1
         i32.const 0
-        call $label#1
+        drop
+        local.set $t2
+        i32.load $heap offset=8
+        local.get $t2
+        i32.wrap_i64
+        i32.add
         i32.add
         local.set $total
     ;; 34 |     for x in xs:

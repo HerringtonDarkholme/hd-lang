@@ -96,18 +96,11 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
-std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
 rt:dyn_slot
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -145,7 +138,6 @@ rt:panic#7
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:entry_poll
 rt:alloc_class/3
 rt:free_class_loaded
 rt:free_class

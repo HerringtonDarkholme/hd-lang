@@ -11,7 +11,7 @@
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[&User]]" (func $"release_value[std.rt.memory.Buffer[&User]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[&User]" (func $"impl[T] Drop for Buffer[T].drop[&User]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1308,7 +1308,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[std.rt.memory.Buffer[&User]]"
+    call $"impl[T] Drop for Buffer[T].drop[&User]"
     local.get $t0
     i32.load $heap offset=8
     local.tee $gmask

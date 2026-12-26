@@ -280,7 +280,7 @@
 == @build: release
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
@@ -294,7 +294,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1

@@ -5,11 +5,12 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[List[*Cell]]" (func $"release_value[List[*Cell]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[*Cell]" (func $"impl[T] Drop for List[T].drop[*Cell]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[*Cell]" (func $"impl[T] Drop for Buffer[T].drop[*Cell]" (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].swap[*Cell]" (func $"impl[T] List[T].swap[*Cell]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -62,7 +63,7 @@
     ;; 21 |     cell.alive
     i32.load8_u $heap
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t0 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t0 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
     global.get $stack
     global.get $stack_limit
@@ -257,7 +258,8 @@
     local.set $t7
     if
       local.get $t6
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t7
     end
     local.get $t7
@@ -390,7 +392,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[*Cell]]"
+    local.tee $t9
+    call $"impl[T] Drop for List[T].drop[*Cell]"
+    local.get $t9
+    call $"impl[T] Drop for Buffer[T].drop[*Cell]"
     local.set $block'1
     ;; 44 |     println("$before_swap $before_store")
     if (result i32)
@@ -425,7 +430,8 @@
     local.set $t3
     if
       local.get $t2
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t3
     end
     local.get $t3

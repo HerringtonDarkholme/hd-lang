@@ -8,7 +8,6 @@
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (param i32 i32) (result i32)))
@@ -591,7 +590,7 @@
     i32.add
     global.set $stack
   )
-  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32)
+  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32) (local $t6 i32)
     ;; 18 |     m.get_or_insert(k, []).push(v)
     global.get $stack
     global.get $stack_limit
@@ -1172,7 +1171,12 @@
     call $rt:release_spilled'1
     local.get $m
     local.get $entry
-    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]"
+    local.set $t6
+    i32.load $heap
+    local.get $t6
+    i32.const 24
+    i32.mul
+    i32.add
     local.set $m
     block
       block

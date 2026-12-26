@@ -4,9 +4,8 @@
   (import "fixture" "rt:new/class-9" (func $rt:new/class-9 (param i32 i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
-  (import "fixture" "impl Sha256.update" (func $"impl Sha256.update" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -14,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32)
+  (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 11 |     h := sha256.Sha256.new()
     global.get $stack
     global.get $stack_limit
@@ -204,7 +203,11 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"impl Sha256.update"
+    local.set $t2
+    local.tee $t3
+    local.get $t2
+    call $"impl[S < Copy & BlockState] BlockHash[S].absorb[std.crypto.sha256.Sha256State]"
+    local.get $t3
     ;; 11 |     h := sha256.Sha256.new()
     local.tee $alignment'1
     if
@@ -220,7 +223,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[u8]]"
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t0
     i32.const 48
     i32.add

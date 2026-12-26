@@ -332,7 +332,6 @@ rt:memory_copy/0/1
 std/rt.cycle/compact#0
 app/main/value#0.poll
 app/main/value#0.drop
-app/main/value#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
@@ -352,14 +351,11 @@ app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
-app/main/main#0
-app/main/impl Read for Ready.read#0
 app/main/impl Read for Ready.read#0.poll
 app/main/impl Read for Ready.read#0.drop
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -386,7 +382,6 @@ rt:drive#1
 rt:hd:Console/write_sync
 rt:frame#0
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:panic#0
@@ -403,7 +398,6 @@ rt:frame#2
 rt:frame#3
 rt:frame_ensure#2
 rt:frame#4
-rt:str
 rt:fmt_i64
 rt:panic_str
 rt:entry_init
@@ -430,7 +424,6 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:dyn_slot#2
 rt:entry_poll
 rt:panic#7
 rt:new/class-4

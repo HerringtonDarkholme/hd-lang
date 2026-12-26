@@ -71,7 +71,9 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $read#1
+    drop
+    i32.load $heap offset=4
+    i32.load $heap
     local.get $callback.0
     i32.const 16
     i32.add

@@ -6,7 +6,6 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (func $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -146,7 +145,7 @@
     ;; 24 |     r.name.len()
     local.get $log
   )
-  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
     global.get $stack
     global.get $stack_limit
@@ -209,7 +208,14 @@
     local.get $log
     local.get $s.0
     local.get $s.1
-    call $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]"
+    drop
+    local.set $t1
+    local.set $t2
+    drop
+    local.get $t2
+    call $rt:release_known
+    local.get $t1
+    call $rt:release_ref
     local.get $log
     if
       local.get $log

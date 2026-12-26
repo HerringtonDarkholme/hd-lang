@@ -121,20 +121,11 @@ std/rt.alloc/take#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [List[app.main.Row]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[app.main.Row]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
-std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
-std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.FrameKind]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 rt:dyn_slot
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -173,7 +164,6 @@ rt:panic#7
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:entry_poll
 rt:alloc_class/3
 rt:free_class_loaded
 rt:free_class

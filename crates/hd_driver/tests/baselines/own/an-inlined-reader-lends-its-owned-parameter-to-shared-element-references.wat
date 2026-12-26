@@ -1623,11 +1623,12 @@
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -1827,7 +1828,8 @@
     local.set $t5
     if
       local.get $t4
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t5
     end
     local.get $t5
@@ -1971,7 +1973,7 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32)
+  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32) (local $t4 i32)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -2120,7 +2122,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 62 |     n
     local.get $n
     ;; 59 |     let n: usize = 0
@@ -2215,7 +2220,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     ;; 53 |     match cursor.next():
     local.get $t1
     i32.const 0
@@ -2313,7 +2318,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     ;; 70 |     match cursor.next():
     local.get $t1
     ;; 68 |     f()

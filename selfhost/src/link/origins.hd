@@ -176,27 +176,32 @@ fn origin_of(f: &Func, at: u32) -> u32?:
         .Some(all) => all[at]
         .None => .None
 
-fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[CountOperation]:
-    # A release helper does its caller's count, which is listed there. So do
-    # the drain and the collector's trace, which run a release glue's work.
-    wrapper := match &l.m.names[id]:
+## Whether function `id` does its callers' counts, which are listed there: a
+## release helper, and the drain and the collector's trace, which run a
+## release glue's work.
+pub fn is_wrapper(l: &Linker, id: u32) -> bool:
+    match &l.m.names[id]:
         .Helper(.ReleaseDrain) => true
         .Helper(.CycleTrace) => true
         .Helper(_) => l.action(id) == .Some(CountAction.Release)
         _ => false
+
+## The subject and the reason of a count that the source itself calls.
+pub fn source_call(action: &CountAction) -> (string, Reason):
+    block := *action == CountAction.Free
+    (if block: "block" else: "counted reference", Reason.Conservative("source call"))
+
+fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[CountOperation]:
+    wrapper := is_wrapper(l, id)
     let mut sites: Set[u32] = Set::new()
     let mut out: List[CountOperation] = []
     for (offset, at) in places:
         origin := origin_of(f, at)
         note := count_note(f, origin)
-        action := match f.body[at]:
-            .Call(to, _) => l.action(to)
-            # A count's code in place is one count, of one site, which its
-            # store stands for.
-            .Op(_) =>
-                match note:
-                    .Some(n) if n.inlined => .Some(n.action.clone())
-                    _ => .None
+        let action: CountAction? = match (note, f.body[at]):
+            # A count's code in place is one count, of one site.
+            (.Some(n), _) if n.inlined => .Some(n.action.clone())
+            (_, .Call(to, _)) => l.action(to)
             _ => .None
         let .Some(action) = action else:
             continue
@@ -209,10 +214,7 @@ fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[Coun
                     continue
         let (subject, reason) = match note:
             .Some(n) => (n.subject.clone(), n.reason.clone())
-            # A call that the source itself makes.
-            .None =>
-                block := action == CountAction.Free
-                (if block: "block" else: "counted reference", Reason.Conservative("source call"))
+            .None => source_call(&action)
         out.push(
             CountOperation { offset, origin: source_origin(f, origin), action, subject, reason },
         )

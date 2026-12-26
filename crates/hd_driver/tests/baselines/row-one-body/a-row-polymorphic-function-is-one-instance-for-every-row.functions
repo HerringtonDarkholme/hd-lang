@@ -132,7 +132,6 @@ std/rt.alloc/release_acyclic#0
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
-app/main/impl Clock for Fixed.now#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
@@ -142,7 +141,6 @@ std/rt.bytes/unsigned_width#0
 std/rt.alloc/take#0
 rt:dyn_slot
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -160,7 +158,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#2
 rt:panic#3
-rt:entry_poll
 rt:release_drain
 rt:new
 rt:panic#4

@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (func $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[char]" (func $"impl[T < Clone] List[T] #2.cloned[char]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[char]" (func $"impl[T] List[T].reserve_for[char]" (param i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[char]]" (func $"release_value[std.rt.memory.Buffer[char]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[char]" (func $"impl[T] Drop for Buffer[T].drop[char]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -283,7 +283,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[char]]"
+    call $"impl[T] Drop for Buffer[T].drop[char]"
     local.get $text.0
     ;; 36 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
     local.get $chars.buffer.ptr
@@ -365,7 +365,7 @@
           local.get $parser
           if
             local.get $parser
-            call $"release_value[std.rt.memory.Buffer[char]]"
+            call $"impl[T] Drop for Buffer[T].drop[char]"
           end
           local.get $text.0
           local.get $text.1
@@ -404,7 +404,7 @@
       local.get $parser
       if
         local.get $parser
-        call $"release_value[std.rt.memory.Buffer[char]]"
+        call $"impl[T] Drop for Buffer[T].drop[char]"
       end
     end
     local.get $text.1

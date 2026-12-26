@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.collections.list.ListIntoIter[string], string, loud#closure1], string, string, loud#closure2]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.collections.list.ListIntoIter[string], string, loud#closure1], string, string, loud#closure2]]" (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $loud (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32)
@@ -33,7 +33,8 @@
     i32.const 1
     i32.add
     local.tee $env
-    call $rt:str
+    i32.const 0
+    call $rt:new
     local.tee $ctx
     local.tee $t0
     local.get $s.0

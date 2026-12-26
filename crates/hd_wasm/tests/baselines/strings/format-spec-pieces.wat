@@ -203,7 +203,7 @@
   (import "fixture" "fixed_text" (func $fixed_text (param f64 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "spec_digits_len" (func $spec_digits_len (param i64 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
   (import "fixture" "write_spec_digits" (func $write_spec_digits (param i32 i64 i32 i32 i32 i32)))
   (func $fixed (param $x f64) (result i32 i32)
@@ -271,7 +271,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1

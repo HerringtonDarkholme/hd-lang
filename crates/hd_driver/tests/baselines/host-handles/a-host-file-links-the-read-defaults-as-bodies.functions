@@ -608,7 +608,6 @@ std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -628,7 +627,6 @@ std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
@@ -675,8 +673,6 @@ std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
 rt:dyn_slot#0
 rt:dyn_slot#1
@@ -689,7 +685,6 @@ rt:drive#0
 rt:drive#1
 rt:drive#2
 rt:drive#3
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -698,7 +693,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#0
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:panic#1
@@ -709,7 +703,6 @@ rt:release_spilled#0
 rt:frame_ensure#2
 rt:release_spilled#1
 rt:release_spilled#2
-rt:free_frame
 rt:frame#2
 rt:frame_ensure#3
 rt:drop#0
@@ -729,7 +722,6 @@ rt:collect_poll
 rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
-rt:dyn_slot#2
 rt:release_drain
 rt:to_buf
 rt:panic#2
@@ -744,9 +736,6 @@ rt:cycle_release
 rt:cycle_free
 rt:new/class-7
 rt:alloc_class/7
-rt:dyn_slot#3
-rt:dyn_slot#4
-rt:handle_slot
 rt:hd:FsRead/File.read
 rt:new
 rt:hd:FsRead/File.read.poll

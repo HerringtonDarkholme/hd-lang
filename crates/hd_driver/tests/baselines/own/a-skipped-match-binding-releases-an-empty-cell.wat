@@ -192,11 +192,10 @@
 (module
   (import "fixture" "parse" (func $parse (param i32 i32) (result i32 i32 i32 i32 i32 i32 i64 f64 i32)))
   (import "fixture" "release_value[std.encoding.json.Json]" (func $"release_value[std.encoding.json.Json]" (param i32)))
-  (import "fixture" "release_value[std.encoding.json.Json?]" (func $"release_value[std.encoding.json.Json?]" (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 31 funcref))
-  (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64) (local $t6 i32)
+  (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64) (local $t6 i32) (local $t7 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
     i32.const 6590 ;; &"[1]"
@@ -284,7 +283,14 @@
     local.get $t6
     i32.const 136
     i32.add
-    call $"release_value[std.encoding.json.Json?]"
+    local.tee $t7
+    i32.load8_u $heap
+    i32.const 6
+    i32.ne
+    if
+      local.get $t7
+      call $"release_value[std.encoding.json.Json]"
+    end
     i32.eqz
     if
       i32.const 6574 ;; &"assertion-failed"

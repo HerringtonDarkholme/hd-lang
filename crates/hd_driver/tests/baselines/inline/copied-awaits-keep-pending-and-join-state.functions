@@ -574,7 +574,6 @@ app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
-app/main/main#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
@@ -596,7 +595,6 @@ app/main/consumer#0.cancel
 app/main/consumer#0.drop
 app/main/consumer#0
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -641,14 +639,10 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
 std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -659,7 +653,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#1
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:wait_cell
@@ -674,7 +667,6 @@ rt:wait_cold
 rt:frame_ensure#3
 rt:frame#3
 rt:frame_ensure#4
-rt:free_frame
 rt:frame#4
 rt:frame_ensure#5
 rt:frame#5
@@ -688,7 +680,6 @@ rt:fmt_i64
 rt:frame_ensure#7
 rt:frame#7
 rt:waker_new
-rt:waker_parent
 rt:frame_ensure#8
 rt:frame#8
 rt:frame_ensure#9

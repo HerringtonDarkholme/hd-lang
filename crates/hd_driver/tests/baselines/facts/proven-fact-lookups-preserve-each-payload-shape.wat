@@ -738,7 +738,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "retain_value[Choice]" (func $"retain_value[Choice]" (param i32 i32 i64)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
@@ -930,7 +929,7 @@
     i32.add
     global.set $stack
   )
-  (func $"read[Choice]'2" (param $t1 i32) (result i32 i32 i32 i64) (local $t0 i32) (local $t3 i32) (local $t2 i64)
+  (func $"read[Choice]'2" (param $t1 i32) (result i32 i32 i32 i64) (local $t0 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -982,7 +981,13 @@
     local.tee $t3
     local.get $t1
     local.get $t2
-    call $"retain_value[Choice]"
+    drop
+    drop
+    local.tee $t4
+    if
+      local.get $t4
+      call $retain
+    end
     i32.const 1
     local.get $t3
     local.get $t1

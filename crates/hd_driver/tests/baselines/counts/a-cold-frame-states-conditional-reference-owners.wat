@@ -3,9 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "release_value[Input[(&i32, i32)]]" (func $"release_value[Input[(&i32, i32)]]" (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -17,10 +15,11 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32)
     ;; 15 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -189,12 +188,18 @@
               i32.load $heap offset=4
               local.get $t1
               i32.load $heap offset=8
-              call $"release_value[Input[(&i32, i32)]]"
+              drop
+              local.set $t5
+              i32.eqz
+              if
+                local.get $t5
+                call $rt:release_ref
+              end
             end
             i32.const 0
             local.set $value.1
             i32.const 1
-            local.set $t5
+            local.set $t6
             br 1
           end
     ;; 16 |     match value:
@@ -243,7 +248,13 @@
             local.get $t4
             local.get $value.0
             local.get $value.2
-            call $"release_value[Input[(&i32, i32)]]"
+            drop
+            local.set $t5
+            i32.eqz
+            if
+              local.get $t5
+              call $rt:release_ref
+            end
           end
         end
         local.get $t1
@@ -269,7 +280,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t6
         if (result i32)
           local.get $frame
           local.get $frame
@@ -377,7 +388,9 @@
   )
   (func $tagged.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 15 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -416,7 +429,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $tagged.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $tagged.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 15 |     pause!()
     local.get $t0
     i32.load $heap offset=12
@@ -439,7 +452,13 @@
         local.get $t1
         local.get $t2
         local.get $t3
-        call $"release_value[Input[(&i32, i32)]]"
+        drop
+        local.set $t4
+        i32.eqz
+        if
+          local.get $t4
+          call $rt:release_ref
+        end
       end
       local.get $t0
       i32.load $heap offset=36
@@ -592,7 +611,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 22 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1012,7 +1033,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 22 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1372,7 +1395,9 @@
   )
   (func $optional.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 9 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

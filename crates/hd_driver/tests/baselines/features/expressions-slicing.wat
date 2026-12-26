@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] List[T] #2.slice[string]" (func $"impl[T < Clone] List[T] #2.slice[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -10,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $list_full (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $list_full (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32) (local $t4 i32)
     ;; 17 |     xs.slice(0, xs.len())
     global.get $stack
     global.get $stack_limit
@@ -50,13 +51,16 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $list_slice_len (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $list_slice_len (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
     ;; 20 |     xs.slice(0, 2).len()
     global.get $stack
     global.get $stack_limit
@@ -97,7 +101,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t2
     local.get $t0
     i32.const 24
@@ -202,7 +209,7 @@
     i32.const 0
     i32.sub
   )
-  (func $list_slice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $list_slice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32) (local $t4 i32)
     ;; 14 |     xs.slice(1, xs.len())
     global.get $stack
     global.get $stack_limit
@@ -242,7 +249,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24
     i32.add

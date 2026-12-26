@@ -5,7 +5,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -14,15 +13,16 @@
   (import "fixture" "impl[T] List[T].push[Suspend[usize]]" (func $"impl[T] List[T].push[Suspend[usize]]" (param i32 i32)))
   (import "fixture" "race[usize]" (func $"race[usize]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $quick'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 16 |     sleep!(ms(1))
@@ -318,7 +318,9 @@
   )
   (func $quick.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     sleep!(ms(1))
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -667,7 +669,8 @@
           local.set $provider0
           if
             local.get $provider0.vtable
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.set $provider0
           end
           local.get $provider0
@@ -735,7 +738,9 @@
           local.get $alignment
           if
             local.get $frame
-            call $rt:free_frame
+            i32.const 8
+            i32.sub
+            call $rt:free_class
             i32.const 0
             local.set $frame
           end
@@ -831,7 +836,9 @@
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1016,7 +1023,8 @@
             i32.const 2
             i32.add
             local.tee $provider0
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.tee $provider0.vtable
             local.tee $t4
             local.get $s.1
@@ -1305,7 +1313,9 @@
   )
   (func $slow.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 10 |     a := s + "-a"
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

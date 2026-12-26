@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[f64]" (func $"impl[T] List[T].push[f64]" (param i32 f64)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[f64]]" (func $"release_value[std.rt.memory.Buffer[f64]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[f64]" (func $"impl[T] Drop for Buffer[T].drop[f64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -179,7 +179,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[f64]]"
+    call $"impl[T] Drop for Buffer[T].drop[f64]"
     local.get $t0
     i32.const 24
     i32.add
@@ -192,7 +192,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[f64]" (func $"impl[T] List[T].push[f64]" (param i32 f64)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[f64]]" (func $"release_value[std.rt.memory.Buffer[f64]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[f64]" (func $"impl[T] Drop for Buffer[T].drop[f64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -366,7 +366,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[f64]]"
+    call $"impl[T] Drop for Buffer[T].drop[f64]"
     local.get $t0
     i32.const 24
     i32.add

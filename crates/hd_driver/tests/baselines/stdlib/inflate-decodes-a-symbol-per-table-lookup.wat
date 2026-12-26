@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "debug[&std.compress.CompressError]" (func $"debug[&std.compress.CompressError]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
@@ -237,7 +237,8 @@
       local.set $provider0.vtable
       if
         local.get $provider0
-        call $rt:str
+        i32.const 0
+        call $rt:new
         local.set $provider0.vtable
       end
       local.get $provider0.vtable

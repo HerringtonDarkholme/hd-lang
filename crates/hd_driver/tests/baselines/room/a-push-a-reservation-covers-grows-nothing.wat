@@ -10,15 +10,15 @@
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i32]" (func $"impl[T < Debug] Debug for List[T].debug[i32]" (param i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i64]" (func $"impl[T < Debug] Debug for List[T].debug[i64]" (param i32 i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (func $"impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
@@ -556,7 +556,7 @@
     local.get $t0
     i32.const 200
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
@@ -720,7 +720,7 @@
     local.get $t0
     i32.const 176
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
@@ -885,7 +885,7 @@
     local.get $t0
     i32.const 152
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t2
     i32.const 1
     i32.add
@@ -903,7 +903,8 @@
     local.set $text.0'3
     if
       local.get $t6
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $text.0'3
     end
     local.get $text.0'3
@@ -1130,7 +1131,7 @@
     local.get $t0
     i32.const 128
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
@@ -1294,7 +1295,7 @@
     local.get $t0
     i32.const 104
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t0
     i32.const 32
     i32.add
@@ -1466,7 +1467,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     i32.const 3
     call $"impl[T] List[T].with_capacity[usize]"
     local.set $t1
@@ -1736,7 +1737,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t2
     i32.const 1
     i32.add
@@ -1766,7 +1767,8 @@
     local.set $t13
     if
       local.get $t12
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t13
     end
     local.get $t13
@@ -1856,7 +1858,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i64]]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t13
     local.get $t12
     local.get $provider0

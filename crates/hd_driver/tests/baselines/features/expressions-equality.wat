@@ -3,7 +3,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (func $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Rec.eq" (func $"derive Eq for Rec.eq" (param i32 i32) (result i32)))
@@ -90,7 +91,7 @@
     i32.add
     global.set $stack
   )
-  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32)
+  (func $map_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (result i32) (local $t0 i32) (local $t13 i32)
     ;; 27 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -158,11 +159,17 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    local.tee $t13
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t13
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[Map[string, string]]"
+    local.tee $t13
+    call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
+    local.get $t13
+    call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 80
     i32.add

@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e.buffer.ptr i32) (local $r.e.buffer.capacity i32) (local $r.e.len i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c.buffer.ptr i32) (local $o.x.c.buffer.capacity i32) (local $o.x.c.len i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c.buffer.ptr i32) (local $o.z.c.buffer.capacity i32) (local $o.z.c.len i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3.buffer.ptr i32) (local $u.3.buffer.capacity i32) (local $u.3.len i32) (local $u.4 i32) (local $t0 i32)
+  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e.buffer.ptr i32) (local $r.e.buffer.capacity i32) (local $r.e.len i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c.buffer.ptr i32) (local $o.x.c.buffer.capacity i32) (local $o.x.c.len i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c.buffer.ptr i32) (local $o.z.c.buffer.capacity i32) (local $o.z.c.len i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3.buffer.ptr i32) (local $u.3.buffer.capacity i32) (local $u.3.len i32) (local $u.4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; ...
     block
       ;; ...
@@ -55,7 +55,20 @@
         local.get $t.c.1
         local.get $t.d.0
         local.get $t.d.1
-        call $"release_value[Trio[string]]"
+        drop
+        local.set $t0
+        drop
+        local.set $t1
+        drop
+        local.set $t2
+        drop
+        call $rt:release_ref
+        local.get $t2
+        call $rt:release_ref
+        local.get $t1
+        call $rt:release_ref
+        local.get $t0
+        call $rt:release_ref
         local.get $u.0.0
         local.get $u.0.1
         local.get $u.1.0
@@ -67,7 +80,7 @@
         local.get $u.3.len
         local.get $u.4
         call $rt:release_spilled'3
-        local.get $t0
+        local.get $t3
         i32.const 8
         i32.add
         call $"release_value[Shape]"
@@ -111,7 +124,7 @@
         local.get $t0
         i32.const 4
         i32.add
-        call $"release_value[std.rt.memory.Buffer[i32]]"
+        call $"impl[T] Drop for Buffer[T].drop[i32]"
         return
       end
       local.get $t0
@@ -123,11 +136,6 @@
       call $rt:release_ref
       return
     end
-  )
-  (func $"release_value[std.rt.memory.Buffer[i32]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for Buffer[T].drop[i32]"
   )
   (func $"release_value[(string, string, string, List[i32], i32)]" (param $t0 i32)
     ;; (no span)
@@ -143,18 +151,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
-  )
-  (func $"release_value[Trio[string]]" (param $t0 i32) (param $t4 i32) (param $t1 i32) (param $t5 i32) (param $t2 i32) (param $t6 i32) (param $t3 i32) (param $t7 i32)
-    ;; (no span)
-    local.get $t0
-    call $rt:release_ref
-    local.get $t1
-    call $rt:release_ref
-    local.get $t2
-    call $rt:release_ref
-    local.get $t3
-    call $rt:release_ref
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
   )
   (func $"release_value[Inner]" (param $t0 i32)
     ;; (no span)
@@ -167,7 +164,7 @@
     local.get $t0
     i32.const 16
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
   )
   (func $"release_value[Outer]" (param $t0 i32)
     ;; (no span)
@@ -198,7 +195,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     local.get $t0
     i32.load $heap offset=44
     local.tee $t0

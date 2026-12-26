@@ -438,10 +438,26 @@ impl Frames {
         for (f, item, rows) in table.functions() {
             // The function's body, found once for all of its rows.
             let body = self.positions.body(&item);
+            // An inlined copy's frames come first, and stay in a function
+            // whose own is left out: glue or an export may hold a copy.
+            for (k, row) in rows.iter().enumerate().filter(|(_, r)| r.len() > 1) {
+                // A frame that prints nothing is left out: a `@track_caller`
+                // function's, and one without a line.
+                let frames = row[..row.len() - 1].iter().filter_map(|a| {
+                    let (file, line) = (!self.positions.hidden(&a.item))
+                        .then(|| self.positions.line(&a.item, a.inst))
+                        .flatten()?;
+                    Some((src.display(file), self.positions.name(&a.item), line))
+                });
+                let frames: Vec<_> = frames.collect();
+                if !frames.is_empty() {
+                    inlined.push(((f, u32::try_from(k).unwrap_or(u32::MAX)), frames));
+                }
+            }
             if body.as_ref().is_some_and(hd_driver::BodyAt::hidden) {
                 continue;
             }
-            // A row's own frame is its last; an inlined copy's come first.
+            // A row's own frame is its last.
             let at: Vec<Option<(&str, u32)>> = rows
                 .iter()
                 .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
@@ -449,17 +465,6 @@ impl Frames {
             let Some(&(file, _)) = at.iter().flatten().next() else {
                 continue;
             };
-            for (k, row) in rows.iter().enumerate().filter(|(_, r)| r.len() > 1) {
-                let frames = row[..row.len() - 1].iter().map(|a| {
-                    // Line 0 leaves an inlined `@track_caller` frame out.
-                    let (file, line) = (!self.positions.hidden(&a.item))
-                        .then(|| self.positions.line(&a.item, a.inst))
-                        .flatten()
-                        .unwrap_or(("", 0));
-                    (src.display(file), self.positions.name(&a.item), line)
-                });
-                inlined.push(((f, u32::try_from(k).unwrap_or(u32::MAX)), frames.collect()));
-            }
             let lines = at.iter().map(|x| x.map_or(0, |(_, l)| l)).collect();
             funcs.push((f, src.display(file), self.positions.name(&item), lines));
         }

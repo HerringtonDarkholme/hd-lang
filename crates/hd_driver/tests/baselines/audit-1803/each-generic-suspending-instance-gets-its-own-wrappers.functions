@@ -24,7 +24,6 @@ app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.entry/host_provider#0 [std.time.Clock]
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -42,11 +41,9 @@ app/main/relay#0.poll
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [std.task.BlockOn[string]]
 rt:hd:Console/write_sync
 rt:dyn_trap
 rt:hd:Clock/sleep.drive
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -55,7 +52,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#0
 rt:poll_check
-rt:cancel_enter
 rt:cancel_leave
 rt:frame_ensure#1
 rt:frame#1
@@ -63,8 +59,6 @@ rt:panic#1
 rt:frame_ensure#2
 rt:frame#2
 rt:panic_with
-rt:forbid_check
-rt:idle_block
 rt:wake_mark
 rt:frame_ensure#3
 rt:frame#3
@@ -96,7 +90,6 @@ rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:panic#7
-rt:entry_poll
 rt:new/class-4
 rt:opaque
 rt:alloc_class/4

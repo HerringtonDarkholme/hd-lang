@@ -397,22 +397,9 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [Map[string, usize]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
-std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 rt:dyn_slot
 rt:hd:Console/write_sync
@@ -420,7 +407,6 @@ rt:release_ref
 rt:panic_with
 rt:panic#0
 rt:panic#1
-rt:str
 rt:panic_str
 rt:release_known
 rt:panic#2
@@ -454,7 +440,6 @@ rt:panic#6
 rt:release_drain
 rt:new
 rt:panic#7
-rt:entry_poll
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1

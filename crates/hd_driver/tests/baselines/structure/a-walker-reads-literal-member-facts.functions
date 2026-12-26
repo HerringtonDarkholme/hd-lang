@@ -45,8 +45,6 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:type_id#0
 rt:type_id#1
 rt:hd:Console/write_sync
@@ -58,7 +56,6 @@ rt:to_buf
 rt:panic#2
 rt:new/class-1
 rt:new/class-3
-rt:str
 rt:fmt_i64
 rt:panic_str
 rt:release_known
@@ -74,7 +71,6 @@ rt:panic#4
 rt:panic#5
 rt:type_info#0
 rt:type_info#1
-rt:entry_poll
 rt:collect
 rt:cycle_trace
 rt:cycle_release

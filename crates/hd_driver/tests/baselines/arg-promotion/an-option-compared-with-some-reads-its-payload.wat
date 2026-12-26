@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "clear#adapter" (func $clear#adapter (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -174,7 +173,7 @@
       call $rt:release_ref
     end
   )
-  (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32)
+  (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32) (local $t0 i32)
     ;; 55 |         match self:
     block
     ;; 56 |             .Just(item) => change(item)
@@ -185,7 +184,11 @@
       local.get $change
       local.get $self
       i32.const 0
-      call $clear#adapter
+      drop
+      local.set $t0
+      drop
+      local.get $t0
+      call $clear
     ;; 55 |         match self:
       return
     end

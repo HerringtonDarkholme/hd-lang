@@ -5,8 +5,8 @@
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "release_value[Parser]" (func $"release_value[Parser]" (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -195,7 +195,7 @@
     local.get $mark
     i32.store $heap offset=24
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment'1 i32) (local $alignment'2 i32) (local $t0 i32) (local $t1 i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment'1 i32) (local $alignment'2 i32) (local $t0 i32) (local $t1 i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t2 i32)
     ;; 33 |     let mut p = Parser { index: [], pending: [], held: 0 }
     global.get $stack
     global.get $stack_limit
@@ -340,7 +340,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Parser]"
+    local.tee $t2
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
+    local.get $t2
+    i32.const 12
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     i64.extend_i32_u
     local.tee $remaining'2
     call $unsigned_width
@@ -348,19 +353,20 @@
     local.tee $alignment'2
     i32.const 1
     i32.add
-    local.tee $t2
+    local.tee $t3
     local.get $alignment'1
     i32.add
-    local.tee $t3
+    local.tee $t4
     i32.const 16
-    local.set $t4
+    local.set $t5
     if
-      local.get $t3
-      call $rt:str
-      local.set $t4
+      local.get $t4
+      i32.const 0
+      call $rt:new
+      local.set $t5
     end
-    local.get $t4
-    local.tee $t5
+    local.get $t5
+    local.tee $t6
     local.get $t1
     i32.add
     local.set $t1
@@ -388,13 +394,13 @@
         br 0
       end
     end
-    local.get $t5
+    local.get $t6
     local.get $alignment'2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
+    local.get $t6
+    local.get $t3
     i32.add
     local.get $alignment'1
     i32.add
@@ -423,17 +429,17 @@
         br 0
       end
     end
+    local.get $t5
     local.get $t4
-    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 33 |     let mut p = Parser { index: [], pending: [], held: 0 }
-    local.get $t4
+    local.get $t5
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_known
     end
     local.get $t0

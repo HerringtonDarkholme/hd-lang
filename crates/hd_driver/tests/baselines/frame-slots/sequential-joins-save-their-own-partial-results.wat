@@ -4,7 +4,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -13,13 +12,14 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:waker_new" (func $rt:waker_new (param i32) (result i32)))
-  (import "fixture" "rt:waker_parent" (func $rt:waker_parent (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:wake_link" (func $rt:wake_link (param i32 i32 i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "waker" (global $waker (mut i32)))
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
@@ -330,7 +330,9 @@
   )
   (func $ready.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 8 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -497,7 +499,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 18 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -917,7 +921,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 18 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -970,7 +976,7 @@
     ;; 18 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $sequential'1 (param $frame i32) (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32 i32) (local $c.0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $d.0 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $sequential'1 (param $frame i32) (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32 i32) (local $c.0 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $d.0 i32) (local $t9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 12 |     let (a, b) = join!(ready(left), ready(right))
     global.get $stack
     global.get $stack_limit
@@ -1063,7 +1069,16 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=4
-              call $ready'2
+              local.set $t3
+              local.set $t4
+              call $rt:frame'1
+              local.tee $t5
+              local.get $t4
+              i32.store $heap offset=24
+              local.get $t5
+              local.get $t3
+              i32.store $heap offset=28
+              local.get $t5
               local.set $right.0
               local.get $t1
               local.get $right.0
@@ -1078,7 +1093,16 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=12
-              call $ready'2
+              local.set $t3
+              local.set $t4
+              call $rt:frame'1
+              local.tee $t5
+              local.get $t4
+              i32.store $heap offset=24
+              local.get $t5
+              local.get $t3
+              i32.store $heap offset=28
+              local.get $t5
               local.set $right.0
               local.get $t1
               local.get $right.0
@@ -1111,7 +1135,9 @@
                 end
                 local.get $t1
                 i32.load $heap offset=44
-                call $rt:waker_parent
+                global.get $waker
+                global.get $wake_bit
+                call $rt:wake_link
                 global.get $waker
                 local.set $c.0
                 global.get $wake_bit
@@ -1305,13 +1331,15 @@
                 i32.load $heap offset=40
                 local.set $right.1
                 local.set $d.0
-                local.set $t3
-                local.set $t4
+                local.set $t6
+                local.set $t7
                 br 1
               end
               i32.const 0
               local.set $left.1
-              call $rt:cancel_enter
+              global.get $ab_seen
+              i32.const 0
+              global.set $ab_seen
               local.set $right.0
               local.get $t1
               i32.load $heap offset=24
@@ -1455,18 +1483,18 @@
               i32.store $heap offset=20
               local.get $t1
               i32.load $heap offset=52
-              local.tee $t3
+              local.tee $t6
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $t3
+                local.get $t6
                 call $rt:release_ref
               end
               i32.const 0
               local.tee $left.1
               local.set $left.0
               i32.const 1
-              local.set $t5
+              local.set $t8
               br 2
             end
             local.get $t1
@@ -1506,10 +1534,10 @@
             i32.const 0
             i32.store $heap offset=16
             local.get $t1
-            local.get $t3
+            local.get $t6
             i32.store $heap offset=56
             local.get $t1
-            local.get $t4
+            local.get $t7
             i32.store $heap offset=52
             local.get $d.0
     ;; 13 |     let (c, d) = join!(ready(a), ready(b))
@@ -1527,7 +1555,16 @@
             end
             local.get $d.0
             local.get $left.0
-            call $ready'2
+            local.set $t3
+            local.set $t4
+            call $rt:frame'1
+            local.tee $t5
+            local.get $t4
+            i32.store $heap offset=24
+            local.get $t5
+            local.get $t3
+            i32.store $heap offset=28
+            local.get $t5
             local.set $right.0
             local.get $t1
             local.get $right.0
@@ -1535,7 +1572,16 @@
     ;; 12 |     let (a, b) = join!(ready(left), ready(right))
             local.get $right.1
     ;; 13 |     let (c, d) = join!(ready(a), ready(b))
-            call $ready'2
+            local.set $t3
+            local.set $t4
+            call $rt:frame'1
+            local.tee $t5
+            local.get $t4
+            i32.store $heap offset=24
+            local.get $t5
+            local.get $t3
+            i32.store $heap offset=28
+            local.get $t5
             local.set $right.0
             local.get $t1
             local.get $right.0
@@ -1570,7 +1616,9 @@
               end
               local.get $t1
               i32.load $heap offset=88
-              call $rt:waker_parent
+              global.get $waker
+              global.get $wake_bit
+              call $rt:wake_link
               global.get $waker
               local.set $left.0
               global.get $wake_bit
@@ -1762,13 +1810,15 @@
               i32.load $heap offset=84
               local.set $right.1
               local.set $d.0
-              local.set $t3
-              local.set $t4
+              local.set $t6
+              local.set $t7
               br 1
             end
             i32.const 0
             local.set $left.1
-            call $rt:cancel_enter
+            global.get $ab_seen
+            i32.const 0
+            global.set $ab_seen
             local.set $right.0
             local.get $t1
             i32.load $heap offset=68
@@ -1923,7 +1973,7 @@
             local.tee $left.1
             local.set $left.0
             i32.const 1
-            local.set $t5
+            local.set $t8
             br 1
           end
           local.get $t1
@@ -1962,15 +2012,15 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=60
-          local.get $t4
-          local.get $t3
+          local.get $t7
+          local.get $t6
     ;; 14 |     a + c + d
           local.get $t1
           i32.load $heap offset=52
           local.get $t1
           i32.load $heap offset=56
           local.set $left.0
-          local.set $t3
+          local.set $t6
           local.get $t1
           i32.const 0
           i32.store $heap offset=52
@@ -1978,7 +2028,7 @@
           i32.const 0
           i32.store $heap offset=56
           local.set $right.0
-          local.set $t4
+          local.set $t7
           local.get $left.0
           local.get $right.0
           i32.add
@@ -1988,31 +2038,32 @@
             i32.const 16
           else
             local.get $left.1
-            call $rt:str
+            i32.const 0
+            call $rt:new
           end
           local.tee $c.0
-          local.tee $t6
-          local.get $t3
-          local.get $left.0
-          call $rt:memory_copy/0/0
+          local.tee $t9
           local.get $t6
           local.get $left.0
+          call $rt:memory_copy/0/0
+          local.get $t9
+          local.get $left.0
           i32.add
-          local.get $t4
+          local.get $t7
           local.get $right.0
           call $rt:memory_copy/0/0
-          local.get $t4
+          local.get $t7
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t4
+            local.get $t7
             call $rt:release_ref
           end
-          local.get $t3
+          local.get $t6
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t3
+            local.get $t6
             call $rt:release_ref
           end
           local.get $d.0
@@ -2028,14 +2079,15 @@
             i32.const 16
           else
             local.get $right.1
-            call $rt:str
+            i32.const 0
+            call $rt:new
           end
           local.tee $d.0
-          local.tee $t3
+          local.tee $t6
           local.get $c.0
           local.get $left.1
           call $rt:memory_copy/0/0
-          local.get $t3
+          local.get $t6
           local.get $left.1
           i32.add
           local.get $right.0
@@ -2090,7 +2142,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t8
         if (result i32)
           local.get $frame
           local.get $frame
@@ -2204,7 +2256,9 @@
   )
   (func $sequential.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 12 |     let (a, b) = join!(ready(left), ready(right))
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

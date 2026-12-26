@@ -239,7 +239,6 @@ std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -253,11 +252,8 @@ app/main/main#0.drop
 app/main/main#0
 std/io/error Display for IoError.to_string#0
 std/rt.alloc/move_table#0
-std/fs/impl OpenOptions.read#0
-std/fs/impl OpenOptions.write#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
@@ -288,7 +284,6 @@ std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync
@@ -300,7 +295,6 @@ rt:dyn_trap#2
 rt:drive#1
 rt:release_ref
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:panic#0
@@ -318,7 +312,6 @@ rt:new/class-2
 rt:drop#1
 rt:release_spilled#1
 rt:frame#1
-rt:str
 rt:fmt_u64
 rt:panic_str
 rt:entry_init
@@ -326,7 +319,6 @@ rt:collect_poll
 rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
-rt:handle_slot#0
 rt:release_drain
 rt:to_buf
 rt:panic#2
@@ -349,7 +341,6 @@ rt:wake_remove
 rt:wake_slot
 rt:panic#5
 rt:panic#6
-rt:handle_slot#1
 rt:hd:FsRead/File.read
 rt:hd:FsRead/File.read.poll
 rt:dec#3
@@ -362,7 +353,6 @@ rt:dec#6
 rt:dec#7
 rt:drop#2
 rt:hd:FsWrite/open_options.poll
-rt:enc#2
 rt:leb_put
 rt:fit
 rt:dec#8

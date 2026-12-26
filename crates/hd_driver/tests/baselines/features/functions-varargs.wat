@@ -3,14 +3,15 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $spread (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32)
+  (func $spread (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     total(xs...)
     global.get $stack
     global.get $stack_limit
@@ -69,14 +70,17 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t1
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $n
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32)
+  (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32) (local $t1 i32)
     ;; 15 |     total(a, b, c)
     global.get $stack
     global.get $stack_limit
@@ -182,14 +186,17 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t1
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $n
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $through_value (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32)
+  (func $through_value (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32) (local $t1 i32)
     ;; 24 |     f := total
     global.get $stack
     global.get $stack_limit
@@ -294,7 +301,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t1
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $n
     ;; 24 |     f := total
     local.get $t0
@@ -302,7 +312,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $parts.buffer.ptr i32) (param $parts.buffer.capacity i32) (param $parts.len i32) (result i32) (local $n i32) (local $t0 i32)
+  (func $total (param $parts.buffer.ptr i32) (param $parts.buffer.capacity i32) (param $parts.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -368,7 +378,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t1
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 12 |     n
     local.get $n
     ;; 9 |     let n: usize = 0
@@ -377,7 +390,7 @@
     i32.add
     global.set $stack
   )
-  (func $none (result i32) (local $alignment i32) (local $n i32) (local $t0 i32) (local $t1 i32)
+  (func $none (result i32) (local $alignment i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     total()
     global.get $stack
     global.get $stack_limit
@@ -443,7 +456,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t2
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $n
     local.get $t0
     i32.const 24

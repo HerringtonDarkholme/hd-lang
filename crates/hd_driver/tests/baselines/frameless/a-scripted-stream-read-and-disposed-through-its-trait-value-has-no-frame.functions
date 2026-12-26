@@ -634,7 +634,6 @@ std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/rt.alloc/free#0
-std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.loan/loan_unshare#0
@@ -645,7 +644,6 @@ std/rt.alloc/alloc#0
 std/rt.cycle/release#0
 std/net/impl ScriptedNet.queue_connection#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
-std/net/impl AsyncDisposable for ScriptedStream.dispose#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -654,7 +652,6 @@ std/rt.cycle/hold_room#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.cycle/trace_resolved#0
-std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/collections.list/impl List[u8].grow_bytes#0
 std/rt.hash/impl FoldHasher.write_long_str#0
@@ -679,25 +676,12 @@ std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedNet]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, std.collections.deque.Deque[*mut std.net.ScriptedUdp]]]]
-std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[*mut std.net.ScriptedUdp]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, List[string]]]]
-std/rt.alloc/release_value#0 [Map[string, List[string]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedNet]
-std/rt.alloc/release_value#0 [List[std.net.ScriptedConnection?]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.net.ScriptedConnection?]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
-std/rt.alloc/release_value#0 [List[*std.net.ScriptedUdp?]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.net.ScriptedUdp?]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
-std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
-std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
@@ -710,7 +694,6 @@ rt:drive#1
 rt:drive#2
 rt:drive#3
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -754,8 +737,6 @@ rt:cycle_release
 rt:cycle_free
 rt:dyn_slot#1
 rt:dyn_slot#2
-rt:dyn_slot#3
-rt:entry_poll
 rt:alloc_class/12
 rt:alloc_class/11
 rt:free_class_loaded

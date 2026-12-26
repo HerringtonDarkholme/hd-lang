@@ -2,12 +2,10 @@
 std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/encoding.json/escape_text#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].leave_inline#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.serde/member_name_nonempty#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
@@ -30,11 +28,9 @@ app/main/Row.structure handle 0#1
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/text/replace_text#0
 app/main/Row.structure handle 0 0#2
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].enter_inline#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/block_of#0
 app/main/Row.structure handle 0 0#0
 app/main/main#0
@@ -82,7 +78,6 @@ std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open_object#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
-std/encoding.serde/impl Serialize for i32.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/encoding.serde/joined_name#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl List[u8].grow_bytes#0
@@ -105,16 +100,10 @@ std/text/pair_windows#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Result[string, std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
-std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
@@ -122,7 +111,6 @@ rt:dyn_slot#3
 rt:dyn_slot#4
 rt:type_id
 rt:hd:Console/write_sync
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -163,7 +151,6 @@ rt:panic#8
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:entry_poll
 rt:alloc_class/3
 rt:alloc_class/1
 rt:free_class_loaded

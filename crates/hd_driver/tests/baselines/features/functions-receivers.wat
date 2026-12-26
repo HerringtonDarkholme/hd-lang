@@ -40,7 +40,6 @@
   (func $counted (param $b i32) (result i32)
     ;; 49 |     b.keep().name.len()
     local.get $b
-    call $"impl Vec2.keep"
     drop
     local.get $b
     i32.load $heap offset=4

@@ -3,7 +3,8 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*Node]" (func $"impl[T] List[T].reserve_for[*Node]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "release_value[List[*Node]]" (func $"release_value[List[*Node]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[*Node]" (func $"impl[T] Drop for List[T].drop[*Node]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[*Node]" (func $"impl[T] Drop for Buffer[T].drop[*Node]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -108,7 +109,7 @@
       br 0
     end
   )
-  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32)
+  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32) (local $t1 i32)
     ;; 38 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
@@ -175,7 +176,10 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[List[*Node]]"
+    local.tee $t1
+    call $"impl[T] Drop for List[T].drop[*Node]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[*Node]"
     i64.extend_i32_u
     i64.add
     ;; 38 |     let mut total = Total { sum: 0 }

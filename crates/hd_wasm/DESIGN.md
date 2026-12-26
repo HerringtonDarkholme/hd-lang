@@ -2314,6 +2314,26 @@ references, and open values.
   data references, which keep alive the data a folded address names (a
   debug build asserts that no reference is lost). A REPL session keeps
   the calls for its later inputs. 
+- **Tiny functions copied at the link** (`selfhost/src/link/tiny.hd`).
+  An optimized build then copies each function of at most 8 instructions
+  and no loop wherever it is called, as Binaryen's `alwaysInlineMaxSize`
+  does: glue, the runtime's own and the program's alike. The TIR inliner
+  cannot, as it sees neither the emitter's glue nor what a count or a
+  wide signature becomes. Callees go first, and a function counts at its
+  size once its own calls are copies, so a call becomes at most 8
+  instructions however deep the chain, and a cycle keeps the call that
+  closes it. A call in a copy takes the callee's anchor as an inlined
+  frame (`hd.inlined`, §15.9), so a panic's trace reads as if the call
+  were there; a function whose calls stand for more than 8 frames is not
+  copied. A function that ends in a trap and one marked
+  `@inline(.Never)` or `@cold` keep their calls. For a tool that lists
+  counts, the copy of a function that does its caller's count is that
+  count, and any other brings the counts of its own, at the call
+  (`noted`), so the bytes are the same with and without a tool. A limit
+  of 8 adds 0.2% to the compiler's front stage and at most 0.2% to any
+  benchmark program. 10 adds up to 1% to a small program that builds
+  strings, 16 adds 7.6% to the front stage as it puts the empty test of
+  `Buffer.drop` at every drop, and neither runs measurably faster.
 
 ### 23.31 Parameter And Projection Loans
 
@@ -3120,7 +3140,8 @@ REPL input also get each function's map and the session's new tables.
 4. **Lower**: counts become calls, bulk operations helpers or loops
    (`bulk.hd`), signatures and frames past the engines' limits go through
    the shadow stack (`wide.hd`, §23.29), and a call that costs more than
-   what it runs becomes that (`leaves.hd`, §23.30).
+   what it runs becomes that (`leaves.hd`, §23.30). Last, an optimized
+   build copies the smallest functions into their callers (`tiny.hd`).
 5. **Write** (`object.hd`, `fold.hd`, `write.hd`). Each function is encoded
    once, with a relocation for each number that is not settled. Identical
    ones fold after their callees, as with lld's `--icf=safe`; only functions

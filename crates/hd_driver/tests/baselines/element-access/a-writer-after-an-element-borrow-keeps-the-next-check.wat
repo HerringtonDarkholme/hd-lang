@@ -322,7 +322,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[Pair]]" (func $"release_value[std.rt.memory.Buffer[Pair]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[Pair]" (func $"impl[T] Drop for Buffer[T].drop[Pair]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -410,7 +410,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[Pair]]"
+    call $"impl[T] Drop for Buffer[T].drop[Pair]"
     ;; 22 |     let mut items = values
     local.get $t0
     i32.const 24
@@ -423,7 +423,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[Pair]]" (func $"release_value[std.rt.memory.Buffer[Pair]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[Pair]" (func $"impl[T] Drop for Buffer[T].drop[Pair]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -511,7 +511,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[Pair]]"
+    call $"impl[T] Drop for Buffer[T].drop[Pair]"
     ;; 22 |     let mut items = values
     local.get $t0
     i32.const 24

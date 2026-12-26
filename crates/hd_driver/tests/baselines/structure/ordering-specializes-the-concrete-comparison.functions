@@ -15,7 +15,6 @@ rt:hd:Console/write_sync
 rt:panic#0
 rt:panic_with
 rt:panic#1
-rt:str
 rt:panic_str
 rt:release_known
 rt:entry_init
@@ -29,7 +28,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#3
 rt:panic#4
-rt:entry_poll
 rt:release_drain
 rt:new
 rt:panic#5

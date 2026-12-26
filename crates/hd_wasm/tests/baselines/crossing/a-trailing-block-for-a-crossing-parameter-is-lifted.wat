@@ -819,13 +819,14 @@
   ;; @helper app/main/run_wire: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
+  (import "fixture" "unique_list[string]" (func $"unique_list[string]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
@@ -835,7 +836,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
     ;; 26 |     shared := words.clone()
     global.get $stack
     global.get $stack_limit
@@ -889,7 +890,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"unique[List[string]]"
+    call $"unique_list[string]"
     local.get $t0
     i32.load $heap offset=32
     local.get $t0
@@ -907,7 +908,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t3
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t3
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     i32.add
     ;; 26 |     shared := words.clone()
     local.get $t0
@@ -915,7 +919,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $block'2 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $block'2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32) (local $t2 i32)
     ;; 32 |     println("${wire(40, ["a", "b"])} ${send(["c"])}")
     global.get $stack
     global.get $stack_limit
@@ -1068,7 +1072,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"unique[List[string]]"
+    call $"unique_list[string]"
     local.get $t0
     i32.load $heap offset=80
     local.get $t0
@@ -1084,7 +1088,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t2
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     i64.extend_i32_u
     local.tee $value'2
     call $unsigned_width
@@ -1092,19 +1099,20 @@
     local.tee $t1
     i32.const 1
     i32.add
-    local.tee $t2
+    local.tee $t3
     local.get $block'2
     i32.add
-    local.tee $t3
+    local.tee $t4
     i32.const 16
-    local.set $t4
+    local.set $t5
     if
-      local.get $t3
-      call $rt:str
-      local.set $t4
+      local.get $t4
+      i32.const 0
+      call $rt:new
+      local.set $t5
     end
-    local.get $t4
-    local.tee $t5
+    local.get $t5
+    local.tee $t6
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -1157,13 +1165,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t5
+    local.get $t6
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
+    local.get $t6
+    local.get $t3
     i32.add
     local.get $block'2
     i32.add
@@ -1192,16 +1200,16 @@
         br 0
       end
     end
+    local.get $t5
     local.get $t4
-    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t4
+    local.get $t5
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_known
     end
     local.get $t0
