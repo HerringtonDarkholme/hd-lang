@@ -1256,24 +1256,10 @@ mod instantiation_chain_tests {
     /// made that. One thread shares nothing.
     #[test]
     fn a_shared_copy_is_made_again_after_an_edit_to_what_is_inside_it() {
-        use std::fmt::Write as _;
-
-        let program = |added: u32| {
-            let mut source = format!(
-                "use std.meta.inline\n\nfn least(x: u32) -> u32:\n    x * 3 + {added}\n\n\
-                 fn inner(x: u32) -> u32:\n    least(x) ^ least(x + 1)\n\n\
-                 fn outer(x: u32) -> u32:\n    inner(x) + inner(x + 7)\n\n"
-            );
-            let mut main = String::from("pub fn main() -> void:\n    let mut n: u32 = 0\n");
-            for k in 0..200 {
-                // Each is a body of its own, for some worker.
-                writeln!(source, "@inline(.Never)\nfn user{k}(x: u32) -> u32:").unwrap();
-                writeln!(source, "    outer(x + {k}) | outer(x * {k})\n").unwrap();
-                writeln!(main, "    n += user{k}(n)").unwrap();
-            }
-            writeln!(main, "    if n == 1:\n        panic(\"one\")").unwrap();
+        const PROGRAM: &str = include_str!("../programs/shared_copies.hd");
+        let program = |least: &str| {
             let mut sources = MemorySources::default();
-            sources.insert("main.hd", &(source + &main));
+            sources.insert("main.hd", &PROGRAM.replace("x * 3 + 1", least));
             sources
         };
         let release = Packages {
@@ -1294,7 +1280,7 @@ mod instantiation_chain_tests {
             (out.wasm.expect("wasm"), out.counters.inline_work)
         };
         let serial = Executor::Serial(SerialOrder::Priority);
-        let (before, after) = (program(1), program(2));
+        let (before, after) = (program("x * 3 + 1"), program("x * 3 + 2"));
         let store = MemoryStore::default();
         let (cold, _) = built(&before, &store, Executor::Pool(8));
         let (warm, _) = built(&after, &store, Executor::Pool(8));
@@ -1302,9 +1288,9 @@ mod instantiation_chain_tests {
         assert!(cold != one, "the edit changes the program");
         assert!(warm == one, "eight threads, after the edit");
         assert_eq!(work.taken, 0);
-        // Each function once: the 200, the three that they copy, and those
+        // Each function once: the 12, the three that they copy, and those
         // of std that `main` runs.
-        assert!(work.preparations < 400, "{work:?}");
+        assert!(work.preparations < 200, "{work:?}");
     }
 
     /// A generic local function is lifted (`pkg.tir.lift`, #2180):
