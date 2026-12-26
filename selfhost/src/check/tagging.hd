@@ -36,7 +36,7 @@ use pkg.types.pool.{STRING, TyData}
 fn arguments(src: &Src, e: usize) -> List[(string?, usize)]:
     let mut out: List[(string?, usize)] = []
     for list in src.child(e, ARGUMENT_LIST):
-        for a in src.children(list):
+        for a in src.each(list):
             named := src.kind(a) == NAMED_ARGUMENT
             if !named && src.kind(a) != ARGUMENT:
                 continue

@@ -123,6 +123,12 @@ impl Carried:
             .Some(why) => .Some(.Err(*why))
             .None => .None
 
+    fn answered(&mut self, b: &Bounds, t: u32, copies: bool) -> void:
+        if rests(b, t):
+            self.here[t] = copies
+        else:
+            self.known[t] = copies
+
     fn refuse(&mut self, b: &Bounds, t: u32, why: Refused) -> void:
         if rests(b, t):
             self.refused_here[t] = why
@@ -146,12 +152,26 @@ impl Carried:
             .Some(answer) => return answer
             .None => pass
         self.start()
+        b.u.work += 1
+        let mut parts: List[u32] = []
+        first := match self.step(b, t, &mut parts):
+            .Ok(own) => own
+            .Err(why) =>
+                self.refuse(b, t, why)
+                return .Err(why)
+        # Most types hold no other by value.
+        if parts.is_empty():
+            self.answered(b, t, first)
+            return .Ok(first)
         # The types met, and for each type the ones that hold it.
         let mut seen: Seen[u32] = Seen::new()
+        _ := seen.insert(t)
         let mut holders: Map[u32, List[u32]] = {}
-        let mut moving: List[u32] = []
-        let mut work = [t]
-        let mut parts: List[u32] = []
+        let mut moving: List[u32] = if first: [] else: [t]
+        let mut work: List[u32] = []
+        for p in &parts:
+            holders[*p] = [t]
+            work.push(*p)
         while true:
             let .Some(at) = work.pop() else:
                 break
@@ -185,10 +205,7 @@ impl Carried:
                 work.push(*p)
         moves := reach(moving, &mut holders)
         for s in seen.items():
-            if rests(b, *s):
-                self.here[*s] = !moves.contains(s)
-            else:
-                self.known[*s] = !moves.contains(s)
+            self.answered(b, *s, !moves.contains(s))
         .Ok(!moves.contains(&t))
 
     ## The first part of the carried type `t`, in the order of its fields,
@@ -238,7 +255,7 @@ impl Carried:
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
                     _ =>
-                        work.extend(pool.list_items(args))
+                        pool.list_onto(args, work)
                         .Ok(true)
             # It copies where its declaration says so (`ref.copy.generic`).
             .Assoc(assoc, _, _, _) =>
@@ -258,7 +275,7 @@ impl Carried:
             .Fn(_, _, _, _, _, _) => .Ok(true)
             # A closure copies when its captures do.
             .Closure(_, _, _, _, captures, _) =>
-                work.extend(pool.list_items(captures))
+                pool.list_onto(captures, work)
                 .Ok(true)
             # The hidden type's copies do not leak (`ref.copy.opaque`).
             .Opaque(_, _, _, _, bound) =>

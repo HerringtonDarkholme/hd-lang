@@ -116,7 +116,7 @@ pub fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> boo
     if l.src.first_child(t).is_some():
         return false
     let mut idents: List[u32] = []
-    for k in l.src.direct_tokens(t):
+    for k in l.src.each_token(t):
         if l.src.tkind(k) == .Some(IDENT):
             idents.push(k)
     if idents.len() != 1:
@@ -512,7 +512,7 @@ pub fn field_nodes(l: &Lower, holder: usize?) -> List[usize]:
     let mut out: List[usize] = []
     match holder:
         .Some(h) =>
-            for c in l.src.children(h):
+            for c in l.src.each(h):
                 k := l.src.kind(c)
                 if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD:
                     out.push(c)
@@ -622,7 +622,7 @@ fn repeated_names(l: &mut Lower, holder: usize?, what: string) -> void:
 # Whether a type written at `n` names one of the lifetimes in scope.
 fn names_lifetime(l: &Lower, n: usize) -> bool:
     for c in n..l.src.end(n):
-        for t in l.src.direct_tokens(c):
+        for t in l.src.each_token(c):
             if l.src.tkind(t) == .Some(LIFETIME) && l.gn.lifetimes.contains(l.sym(t)):
                 return true
     false

@@ -607,8 +607,9 @@ impl Bounds:
     ## The solver's own answer to `goal`, once every unit it asks for is
     ## read; `.None` when the checker cannot tell.
     pub fn answer(&mut self, goal: TraitRef) -> Answer?:
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_projections(a)
+        if self.u.names.pool.has_assoc(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_projections(a)
         self.assume_projections(goal.self_ty)
         self.settle(IMPLEMENTS, goal)
 
@@ -849,6 +850,9 @@ impl Bounds:
     ## What a value of the declaration `def` holds inline, once every unit
     ## that decides it is read.
     pub fn holding(&mut self, def: u32) -> (*Holding)?:
+        known := self.decls.contained.known(def)
+        if known.is_some():
+            return known
         let (u, missing) = (self.u, self.decls.missing)
         while true:
             missing.clear()
@@ -1182,8 +1186,7 @@ impl Bounds:
         at := usize(row.row)
         for (k, t) in &table.assoc[at]:
             if k == assoc:
-                items := self.u.names.pool.list_items(args)
-                return .Some(self.u.names.pool.subst_owner(t, table.def[at], &items))
+                return .Some(self.u.names.pool.subst_args(t, table.def[at], args))
         .None
 
     # [`Bounds.assume_projections`] of each type of `goal`.
